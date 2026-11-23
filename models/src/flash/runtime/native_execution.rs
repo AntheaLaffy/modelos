@@ -2,6 +2,7 @@
 //! Native views in the activation's existing argument/workspace Objects.
 //! Layout and borrowing only; the Step owner orders initialization and recovery.
 use super::{
+    checkpoints::{ConversationFrame, ConversationLayout},
     composition::Span,
     native_frame::{append, array, range},
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
@@ -30,6 +31,7 @@ pub struct NativeExecutionLayout {
     pub window: NativeWindowLayout,
     pub mtp: NativeMtpLayout,
     pub recovery: FrameLayout,
+    pub conversation: ConversationLayout,
     pub frame: Layout,
     pub workspace: Layout,
     pub banks: u32,
@@ -39,6 +41,7 @@ pub struct NativeExecutionLayout {
     mtp_device: Span,
     recovery_host: Span,
     versions: Span,
+    conversation_host: Span,
 }
 impl NativeExecutionLayout {
     pub fn new(model: &Model<'_>, composition: CompositionLayout) -> Result<Self> {
@@ -78,11 +81,14 @@ impl NativeExecutionLayout {
             )
             .map_err(|_| Error::Capacity)?,
         )?;
+        let conversation = model.conversation_layout()?;
+        let conversation_host = append(&mut frame, conversation.storage)?;
         Ok(Self {
             composition,
             window,
             mtp,
             recovery,
+            conversation,
             frame: frame.pad_to_align(),
             workspace: workspace.pad_to_align(),
             banks,
@@ -92,6 +98,7 @@ impl NativeExecutionLayout {
             mtp_device,
             recovery_host,
             versions,
+            conversation_host,
         })
     }
 }
@@ -102,6 +109,7 @@ pub struct NativeExecutionArguments<'a> {
     composition: CompositionFrame<'a>,
     cpu: &'a [UnsafeCell<u8>],
     host: Option<MappedRange<'a>>,
+    conversation: Option<ConversationFrame<'a>>,
 }
 impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
@@ -129,6 +137,7 @@ impl<'a> NativeExecutionArguments<'a> {
             composition,
             cpu: core::slice::from_raw_parts(native.as_ptr().cast(), native.len()),
             host: None,
+            conversation: None,
         })
     }
     /// Bind the actual argument Mapping after its MMU fence; not a state fence.
@@ -145,6 +154,20 @@ impl<'a> NativeExecutionArguments<'a> {
                 bytes: self.layout.composition.frame.size() as u64,
             },
         )?)?;
+        let span = self.layout.conversation_host;
+        self.conversation = Some(
+            self.layout.conversation.initialize(
+                core::slice::from_raw_parts_mut(
+                    self.cpu
+                        .as_ptr()
+                        .cast::<u8>()
+                        .add((span.offset - self.layout.window_host.offset) as usize)
+                        .cast_mut(),
+                    span.bytes as usize,
+                ),
+                range(host, span)?,
+            )?,
+        );
         self.host = Some(host);
         Ok(())
     }
@@ -176,6 +199,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 cpu: self.cpu,
                 host,
                 workspace,
+                conversation: self.conversation.ok_or(Error::State)?,
                 saved: Cell::new(None),
                 published: Cell::new([false; MAX_REQUESTS]),
             },
@@ -189,6 +213,7 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
+    conversation: ConversationFrame<'a>,
     saved: Cell<Option<SavedBank>>,
     published: Cell<[bool; MAX_REQUESTS]>,
 }
@@ -200,6 +225,11 @@ pub(super) struct SavedBank {
 impl<'a> NativeExecutionFrame<'a> {
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout
+    }
+    /// Charged RAM metadata/payload views, not completed checkpoint receipts.
+    /// Save/restore and retention are ordered by this activation's same Step.
+    pub fn conversation(&self) -> ConversationFrame<'a> {
+        self.conversation
     }
     pub(super) fn saved(&self) -> Option<SavedBank> {
         self.saved.get()

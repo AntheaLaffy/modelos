@@ -94,6 +94,31 @@ fn deepest_prefix_mounts_but_an_equal_live_session_needs_no_restore() {
 }
 
 #[test]
+fn resume_leaves_the_last_prompt_input_for_the_sampling_window() {
+    // generate.cpp starts_with rejects L > n-1, even for the live session.
+    // Running-state snapshots contain no sampled output for that last input.
+    let tokens = [1, 2, 3, 4, 5, 6, 7, 8];
+    let mut policy = CheckpointPolicy::new();
+    for n in [2, 4, 6] {
+        assert!(policy.record(saved(&tokens, n)).is_none());
+    }
+    for (n, expected) in [(6, Some(4)), (4, Some(2)), (2, None)] {
+        assert_eq!(
+            policy.resume(&tokens[..n], Some(&tokens[..n])),
+            expected.map(|position| CheckpointResume::Snapshot {
+                position,
+                snapshot: position
+            })
+        );
+    }
+    assert_eq!(policy.resume(&tokens[..1], Some(&tokens[..1])), None);
+    assert_eq!(
+        policy.resume(&tokens, Some(&tokens[..6])),
+        Some(CheckpointResume::Live { position: 6 })
+    );
+}
+
+#[test]
 fn a_rewind_drops_deeper_snapshots_even_if_the_new_tokens_match() {
     let tokens = [1; 10];
     let mut policy = CheckpointPolicy::new();

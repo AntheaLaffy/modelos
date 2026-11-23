@@ -16,6 +16,8 @@ use modelos_core::{
 #[path = "checkpoint_frame.rs"]
 mod frame;
 pub use frame::{ConversationFrame, ConversationLayout};
+#[path = "checkpoint_cache.rs"]
+pub(super) mod cache;
 #[path = "checkpoint_save.rs"]
 pub(super) mod save;
 
@@ -155,14 +157,20 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
         retired
     }
     /// Mount the deepest retained prefix. As in Strata, an equally deep live
-    /// session wins and does not need a restore. Snapshot matches update LRU.
+    /// session wins and does not need a restore. As in generate.cpp's
+    /// starts_with, leave the prompt's last row for the first sampling window.
+    /// Snapshot matches update LRU.
     pub fn resume(&mut self, prompt: &[u32], live: Option<&[u32]>) -> Option<CheckpointResume<K>> {
-        let live = live.filter(|tokens| !tokens.is_empty() && prompt.starts_with(tokens));
+        let live = live.filter(|tokens| {
+            !tokens.is_empty() && tokens.len() < prompt.len() && prompt.starts_with(tokens)
+        });
         let best = self
             .entries
             .iter()
             .flatten()
-            .filter(|e| prompt.starts_with(e.checkpoint.tokens))
+            .filter(|e| {
+                e.checkpoint.tokens.len() < prompt.len() && prompt.starts_with(e.checkpoint.tokens)
+            })
             .max_by_key(|e| e.checkpoint.tokens.len())
             .map(|e| e.checkpoint);
         if let Some(tokens) =

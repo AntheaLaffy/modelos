@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+//! Six retained running-state records and one spare/live token record.
+//! The existing Step owns transfers, fences, pending saves and bank recovery.
+use super::{
+    save::{consumed, ConversationCheckpoint, ConversationSave},
+    CachedCheckpoint, CheckpointPolicy, CheckpointResume, ConversationFrame, ConversationLayout,
+};
+use modelos_core::{memory::Version, Error, Result};
+
+pub struct ConversationCache<'a> {
+    frame: ConversationFrame<'a>,
+    policy: CheckpointPolicy<'a, ConversationCheckpoint>,
+    bank: Option<u32>,
+    spare: usize,
+    live: Option<Version>,
+}
+impl<'a> ConversationFrame<'a> {
+    /// Retention metadata only; no allocation, state initialization or copy.
+    pub fn cache(self) -> ConversationCache<'a> {
+        ConversationCache {
+            frame: self,
+            policy: CheckpointPolicy::new(),
+            bank: None,
+            spare: 0,
+            live: None,
+        }
+    }
+}
+impl<'a> ConversationCache<'a> {
+    pub fn bank(&self) -> Option<u32> {
+        self.bank
+    }
+    /// The recorded live Version, for comparison with the actual bank owner;
+    /// this metadata alone supplies no state or recovery fence.
+    pub fn live_version(&self) -> Option<Version> {
+        self.live
+    }
+    pub fn retained(&self) -> impl Iterator<Item = ConversationCheckpoint> + '_ {
+        self.policy
+            .entries
+            .iter()
+            .flatten()
+            .map(|e| e.checkpoint.snapshot)
+    }
+    fn spare(&self) -> usize {
+        // At most six retained entries in seven physical slots. A completed
+        // save is recorded before selecting the evicted/unused slot again.
+        (0..ConversationLayout::SLOTS)
+            .find(|slot| self.retained().all(|key| key.slot != *slot))
+            .unwrap()
+    }
+    /// Select only within the bank whose positional cells hold this chain.
+    /// The caller separately excludes active writers and pending recovery.
+    pub fn resume(
+        &mut self,
+        bank: u32,
+        prompt: &[u32],
+    ) -> Option<CheckpointResume<ConversationCheckpoint>> {
+        if self.bank != Some(bank) {
+            return None;
+        }
+        let live = self
+            .live
+            .and_then(|_| unsafe { self.frame.tokens(self.spare) }.ok());
+        self.policy.resume(prompt, live)
+    }
+    /// Withdraw stale keys before any positional rewrite. Switching the
+    /// selected bank starts another chain, as Strata's main session does.
+    /// Earlier transfer/readers remain the Step owner's responsibility;
+    /// this only withdraws metadata and releases no Object or mapping.
+    pub fn rewriting(&mut self, bank: u32, prompt: &[u32], resume: usize) {
+        self.live = None;
+        if self.bank != Some(bank) {
+            let _ = self.policy.clear();
+            self.bank = Some(bank);
+        } else {
+            let _ = self.policy.rewriting(prompt, resume);
+        }
+        self.spare = self.spare();
+    }
+    /// Stage a save in the sole unretained slot. Existing lengths are LRU
+    /// uses, with no new transfer, exactly as source checkpoint_at does.
+    /// # Safety
+    /// As for ConversationFrame::prepare_save. No other save/live writer or
+    /// reader uses the spare until this save drains; the caller keeps its
+    /// pending record and excludes another prepare/rewrite until then.
+    pub unsafe fn prepare_save(
+        &mut self,
+        version: Version,
+        sequence: &[u32],
+        serial: u64,
+    ) -> Result<Option<ConversationSave<'a>>> {
+        let bank = self.bank.ok_or(Error::State)?;
+        let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
+        if position == 0 || self.policy.touch(position).is_some() {
+            return Ok(None);
+        }
+        let save = self
+            .frame
+            .prepare_save(self.spare, bank, version, sequence, serial)?;
+        self.live = None;
+        Ok(Some(save))
+    }
+    /// Accept only the caller's exact completed save retirement. Its tokens
+    /// stay in the retained slot; the old victim becomes the next spare.
+    /// No payload is moved or released by this metadata publication.
+    pub fn saved(&mut self, completed: CachedCheckpoint<'a, ConversationCheckpoint>) -> Result<()> {
+        if completed.snapshot.slot != self.spare || Some(completed.snapshot.bank) != self.bank {
+            return Err(Error::Stale);
+        }
+        let _ = self.policy.record(completed);
+        self.spare = self.spare();
+        self.live = None;
+        Ok(())
+    }
+    /// Keep a finished or exactly fenced partial request's consumed key
+    /// independently of its reusable Request buffer. Its live state needs no
+    /// RAM payload save or restore (generate.cpp's live.swap/pp_exact path).
+    /// # Safety
+    /// The exact canonical Version's state/whole Step fenced in this bank.
+    /// All earlier spare-slot readers/writers drained and no save is pending.
+    /// The source sequence is disjoint from the spare's token records. Keep
+    /// positional cells and invalidate live before subsequent state writes.
+    pub unsafe fn record_live(&mut self, version: Version, sequence: &[u32]) -> Result<()> {
+        self.bank.ok_or(Error::State)?;
+        let tokens = consumed(version, sequence)?;
+        self.frame.stage(self.spare, tokens)?;
+        self.live = Some(version);
+        Ok(())
+    }
+    /// A reset or untracked writer invalidates this bank's whole chain.
+    /// Withdrawing metadata is not a completed reset or recovery receipt.
+    pub fn invalidate(&mut self, bank: u32) {
+        if self.bank == Some(bank) {
+            let _ = self.policy.clear();
+            self.live = None;
+            self.spare = 0;
+        }
+    }
+}

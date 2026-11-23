@@ -2,6 +2,11 @@
 use super::*;
 extern crate std;
 use modelos_core::memory::{Kind, Range, Tier};
+use modelos_core::{
+    resources::{Completion, Device, Op, Posted, Status, Ticket},
+    step::{Node, Step},
+    Work,
+};
 use std::{
     alloc::{alloc, dealloc, Layout},
     vec,
@@ -102,6 +107,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             assert!(frame.payload(ConversationLayout::SLOTS).is_err());
             assert!(unsafe { frame.tokens(ConversationLayout::SLOTS) }.is_err());
             save_metadata_follows_the_exact_step(frame);
+            cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(frame);
             drop(views);
             owner.retire(host);
             unsafe { dealloc(cpu, allocation) };
@@ -111,29 +117,25 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
         .unwrap();
 }
 
-fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
-    use modelos_core::{
-        memory::state::{self, Commit},
-        resources::{Completion, Device, Op, Posted, Status, Ticket},
-        step::{Node, Step},
-        Work,
-    };
-    // Host protocol fixture only: no tensor data or device-copy completion is
-    // asserted by this mock. The common Step still owns/drains its real ticket.
-    struct Port(Option<Ticket>);
-    impl Device for Port {
-        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-            self.0 = Some(ticket);
-            Ok(Posted::Accepted)
-        }
-        fn poll(&mut self) -> Result<Option<Completion>> {
-            Ok(self.0.take().map(|ticket| Completion {
-                ticket,
-                result: Ok(()),
-                busy_ns: 0,
-            }))
-        }
+// Host protocol fixture only: no tensor data or device-copy completion is
+// asserted by this mock. The common Step still owns/drains its real ticket.
+struct Port(Option<Ticket>);
+impl Device for Port {
+    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        self.0 = Some(ticket);
+        Ok(Posted::Accepted)
     }
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        Ok(self.0.take().map(|ticket| Completion {
+            ticket,
+            result: Ok(()),
+            busy_ns: 0,
+        }))
+    }
+}
+
+fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
+    use modelos_core::memory::state::{self, Commit};
     let mut version = modelos_core::memory::Version::default();
     assert_eq!(unsafe { state::initialize(&mut version) }, 0);
     let inputs = [10i32, 11, 12];
@@ -302,4 +304,103 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
             assert_eq!(destination.valid, 1);
         }
     }
+}
+
+fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
+    frame: ConversationFrame<'_>,
+) {
+    use modelos_core::memory::{
+        state::{self, Commit},
+        Version,
+    };
+    let tokens = vec![7u32; 24];
+    let version = |position: u32| {
+        let mut version = Version::default();
+        assert_eq!(unsafe { state::initialize(&mut version) }, 0);
+        let commit = Commit {
+            version: &mut version,
+            tokens: tokens.as_ptr().cast(),
+            rows: position,
+            keep: position,
+            position: 0,
+        };
+        assert_eq!(unsafe { state::commit_batch(&commit, 1) }, 0);
+        version
+    };
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut cache = frame.cache();
+    assert_eq!(cache.bank(), None);
+    assert_eq!(cache.live_version(), None);
+    cache.rewriting(0, &tokens, 0);
+    assert_eq!(cache.bank(), Some(0));
+    for n in [2, 4, 6, 8, 10, 12, 16] {
+        if n == 16 {
+            // The spare also holds a finished request's independent live key.
+            unsafe { cache.record_live(version(14), &tokens) }.unwrap();
+            assert_eq!(cache.live_version(), Some(version(14)));
+            assert_eq!(
+                cache.resume(0, &tokens),
+                Some(super::super::CheckpointResume::Live { position: 14 })
+            );
+        }
+        let save = unsafe { cache.prepare_save(version(n), &tokens, u64::from(n) + 200) }
+            .unwrap()
+            .unwrap();
+        let mut step = Step::<1>::new(u64::from(n) + 200, &nodes, &[]).unwrap();
+        let mut port = Port(None);
+        step.post_ready(&mut [&mut port]).unwrap();
+        step.complete(0, port.poll().unwrap().unwrap()).unwrap();
+        let completed = match unsafe { save.retire(&step, true) } {
+            Ok(Some(completed)) => completed,
+            _ => panic!("only a completed save is retained"),
+        };
+        cache.saved(completed).unwrap();
+        assert!(cache.retained().count() <= CheckpointPolicy::<usize>::CAPACITY);
+        for key in cache.retained() {
+            let key_tokens = unsafe { frame.tokens(key.slot) }.unwrap();
+            assert_eq!(key_tokens.len() as u64, key.version.position);
+            assert!(key_tokens.iter().all(|&t| t == 7));
+        }
+    }
+    let mut kept: std::vec::Vec<_> = cache.retained().map(|key| key.version.position).collect();
+    kept.sort_unstable();
+    assert_eq!(kept, [2, 6, 8, 10, 12, 16]);
+    unsafe { cache.record_live(version(18), &tokens) }.unwrap();
+    for key in cache.retained() {
+        assert_eq!(
+            unsafe { frame.tokens(key.slot) }.unwrap().len() as u64,
+            key.version.position
+        );
+    }
+    assert!(matches!(
+        cache.resume(0, &tokens[..6]),
+        Some(super::super::CheckpointResume::Snapshot { position: 2, .. })
+    ));
+    let branch = [7, 7, 9, 9];
+    cache.rewriting(0, &branch, 2);
+    assert_eq!(cache.retained().count(), 1);
+    assert!(matches!(
+        cache.resume(0, &branch),
+        Some(super::super::CheckpointResume::Snapshot { position: 2, .. })
+    ));
+    cache.invalidate(0);
+    assert_eq!(cache.resume(0, &branch), None);
+    cache.rewriting(1, &tokens, 0);
+    let mut request = tokens.clone();
+    unsafe { cache.record_live(version(3), &request) }.unwrap();
+    request.fill(99);
+    assert_eq!(
+        cache.resume(1, &tokens),
+        Some(super::super::CheckpointResume::Live { position: 3 })
+    );
+    assert_eq!(cache.resume(0, &tokens), None);
+    assert_eq!(cache.resume(1, &tokens[..3]), None);
 }

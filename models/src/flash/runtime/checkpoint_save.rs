@@ -42,7 +42,7 @@ pub struct ConversationRestore<'a> {
     serial: u64,
 }
 
-fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
+pub(super) fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
     version.checkpoint().map_err(|_| Error::Invalid)?;
     let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
     let tokens = sequence.get(..position).ok_or(Error::Invalid)?;

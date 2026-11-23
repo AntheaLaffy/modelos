@@ -120,7 +120,7 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
-- Lane `q27`: policy/transfers (`fc79193c`) and six-plus-pending RAM storage (`1cd5671b`); save/restore now binds consumed Versions to exact-Step retirement and shared Version copy, preserving the old cache on abort. Focused8/binding3/program9/OS and fresh freestanding0warnings pass; full151 confirmation is running (prior required149 passed). Next serving integration; `CHECKPOINT_BANK` remains active, F9 partial. Codex's controller work is untouched.
+- Lane `q27`: activation now charges/maps six-plus-pending slots in its same argument Object; bounded LRU/live metadata rotates only spare/evicted token records and resume leaves the last prompt row as Strata does. Shared full153 plus final checkpoint9/native-binding1/binding3/program9/freestanding0warnings pass; fresh full confirmation is running. Prior transfer/Version ports: `fc79193c`, `1cd5671b`, `523e3499`. Next serving admission/root/turn/periodic save/restore hooks; `CHECKPOINT_BANK` remains active and F9 partial. Codex's controller WIP is untouched.
 
 ### 11. F3: the profile's residency rank.
 

@@ -40,6 +40,14 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                     >= layout.window_device.offset + layout.window_device.bytes
             );
             assert_eq!(layout.recovery.space.region_capacity, 38);
+            assert!(
+                layout.conversation_host.offset
+                    >= layout.recovery_host.offset + layout.recovery_host.bytes
+            );
+            assert_eq!(
+                layout.conversation_host.bytes,
+                layout.conversation.storage.size() as u64
+            );
             let allocation = Layout::from_size_align(
                 layout.frame.size().next_multiple_of(4096),
                 layout.frame.align(),
@@ -48,8 +56,11 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             let cpu = unsafe { alloc(allocation) };
             assert!(!cpu.is_null());
             let sentinel = layout.recovery_host.offset as usize + layout.recovery.payload as usize;
+            let conversation_sentinel =
+                (layout.conversation_host.offset + layout.conversation_host.bytes - 4096) as usize;
             unsafe {
                 cpu.add(sentinel).write(0xa7);
+                cpu.add(conversation_sentinel).write(0x3c);
             }
             let mut owner = support::Owner::new();
             let physical = Range {
@@ -86,6 +97,29 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             let (composition, native) = args.finish(graph, full(&device)).unwrap();
             assert_eq!(composition.layout().rows, model.prompt().chunk());
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
+            assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);
+            let conversation = native.conversation();
+            let recovery = native.recovery_range().unwrap();
+            let last_payload = conversation.payload(ConversationLayout::SLOTS - 1).unwrap();
+            assert!(
+                last_payload.address() <= host.virtual_address() + conversation_sentinel as u64
+            );
+            assert!(
+                host.virtual_address() + (conversation_sentinel as u64)
+                    < last_payload.address() + last_payload.bytes()
+            );
+            let mut payloads = Vec::new();
+            for slot in 0..ConversationLayout::SLOTS {
+                assert!(unsafe { conversation.tokens(slot) }.unwrap().is_empty());
+                let payload = conversation.payload(slot).unwrap();
+                assert_eq!(payload.mapping().object(), object);
+                assert_eq!(payload.bytes(), layout.recovery.space.payload_bytes);
+                assert!(!modelos_core::gpu::program::overlap(payload, recovery));
+                assert!(payloads
+                    .iter()
+                    .all(|&p| !modelos_core::gpu::program::overlap(payload, p)));
+                payloads.push(payload);
+            }
             for bank in 0..layout.banks {
                 let record = unsafe { native.version_record(bank) }.unwrap();
                 assert_eq!(unsafe { record.read() }, Version::default());
@@ -144,6 +178,16 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             };
             let mappings: Vec<_> = states.iter().collect();
             let bank = unsafe { BankBinding::after_activation(schema, &mappings) }.unwrap();
+            for slot in [0, ConversationLayout::SLOTS - 1] {
+                unsafe { conversation.stage(slot, &vec![7; 2048]) }.unwrap();
+                for (direction, count) in [(Direction::Save, 38), (Direction::Restore, 50)] {
+                    let plan =
+                        unsafe { conversation.plan(&model, slot, &bank, &mappings, direction) }
+                            .unwrap();
+                    assert_eq!(plan.copy_count(), count);
+                    assert_eq!(plan.payload_bytes(), layout.conversation.payload_bytes);
+                }
+            }
             for (direction, count) in [(Direction::Save, 38), (Direction::Restore, 50)] {
                 let plan =
                     unsafe { native.recovery_plan(&model, &bank, 2048, &mappings, direction) }
@@ -176,6 +220,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                 unsafe { native.recovery_plan(&model, &bank, 2048, &[], Direction::Save) }.is_err()
             );
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
+            assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);
             drop(bank);
             drop(mappings);
             drop(native);
