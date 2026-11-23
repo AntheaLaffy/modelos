@@ -152,11 +152,32 @@ use modelos_core::{
 
 #[test]
 fn native_gdn_graph_binds_selected_state_and_retains_projection_inputs() {
+    gdn_graph(false);
+}
+#[test]
+fn native_gdn_graph_connects_original_projections_and_retains_commit_inputs() {
+    gdn_graph(true);
+}
+fn gdn_graph(full: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(|| {
+        .spawn(move || {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
-            let model = crate::flash::Model::parse(&data).unwrap();
+            let mut model = crate::flash::Model::parse(&data).unwrap();
+            // Actual canonical producer output, borrowed for the host call
+            // fixture. Parts/Registry admission is checked after repacking.
+            let catalogue = if full {
+                std::fs::read(
+                    "/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin",
+                )
+                .unwrap()
+            } else {
+                Vec::new()
+            };
+            if full {
+                model.prompt = crate::flash::Prompt::parse(&catalogue).unwrap();
+            }
+
             let mut owner = support::Owner::new();
             let schema = model.slot_schema(0).unwrap();
             let state_maps: Vec<_> = if schema.ranges() != 0 {
@@ -194,12 +215,39 @@ fn native_gdn_graph_binds_selected_state_and_retains_projection_inputs() {
             let bank =
                 unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_refs) }
                     .unwrap();
+            let geometry = model.prompt().weights().geometry().unwrap();
+            let layers: Vec<_> = if full {
+                (0..geometry.layers)
+                    .filter(|l| l % geometry.attention_interval != geometry.attention_interval - 1)
+                    .collect()
+            } else {
+                std::vec![0]
+            };
             let mut spans = Vec::new();
-            for role in 11..=16 {
-                let w = model.prompt().weights().tensor(0, role).unwrap();
-                let n =
-                    u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 0 { 4 } else { 2 };
-                spans.push((w.data & !4095, (w.data + n).next_multiple_of(4096)));
+            for &layer in &layers {
+                for role in (if full { 8 } else { 11 })..=16 {
+                    let w = model.prompt().weights().tensor(layer, role).unwrap();
+                    let (address, n) = if role <= 10 {
+                        let block = (0..model.prompt().weights().blocks())
+                            .map(|i| model.prompt().weights().block(i).unwrap())
+                            .find(|b| b.kind == w.kind)
+                            .unwrap();
+                        (
+                            w.native,
+                            u64::from(w.ne0 / block.elements)
+                                * u64::from(w.ne1)
+                                * u64::from(block.bytes),
+                        )
+                    } else {
+                        (
+                            w.data,
+                            u64::from(w.ne0)
+                                * u64::from(w.ne1.max(1))
+                                * if w.kind == 0 { 4 } else { 2 },
+                        )
+                    };
+                    spans.push((address & !4095, (address + n).next_multiple_of(4096)));
+                }
             }
             spans.sort();
             let mut merged: Vec<(u64, u64)> = Vec::new();
@@ -249,12 +297,62 @@ fn native_gdn_graph_binds_selected_state_and_retains_projection_inputs() {
                     rows: u32,
                     o: &[Resolved],
                 ) -> modelos_core::Result<()> {
-                    assert_eq!(op, "native_gdn");
                     let range = |i: usize| {
                         crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
                     };
-                    self.model
-                        .native_gdn_calls(
+                    use crate::flash::native_mmvq as native;
+                    let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
+                    let mut sink = |c: crate::flash::program::Call<'_>| {
+                        self.calls.borrow_mut().push((
+                            c.index,
+                            c.parameters.to_vec(),
+                            c.grid,
+                            c.block,
+                        ));
+                        Ok(())
+                    };
+                    let result = match op {
+                        "native_quantize" => self.model.native_quantize_calls(
+                            &native::QuantizeInput {
+                                inputs: o[2].value as u32,
+                                rows,
+                                input: range(0),
+                                output: range(1),
+                            },
+                            role(native::QUANTIZE_KEY),
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_interleave" if rows == 1 => Ok(()),
+                        "native_interleave" => self.model.native_interleave_calls(
+                            &native::InterleaveInput {
+                                inputs: o[2].value as u32,
+                                rows,
+                                input: range(0),
+                                output: range(1),
+                            },
+                            role(native::INTERLEAVE_KEY),
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_mmvq" => self.model.native_mmvq_calls(
+                            &native::Projection {
+                                weight: crate::flash::linear::WeightId::Layer {
+                                    layer,
+                                    role: o[3].value as u32,
+                                },
+                                rows,
+                                input: range(0),
+                                interleaved: Some(range(1)),
+                                output: range(2),
+                            },
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_gdn" | "native_gdn_phase" => self.model.native_gdn_phase_calls(
                             &Read {
                                 layer,
                                 rows,
@@ -272,140 +370,268 @@ fn native_gdn_graph_binds_selected_state_and_retains_projection_inputs() {
                                 beta: range(6),
                                 output: range(7),
                             },
-                            [0, 1, 2],
+                            if self.model.prompt().native_mmvq_rows() == 0 {
+                                [0, 1, 2]
+                            } else {
+                                [
+                                    role(ab_key(rows).unwrap()),
+                                    role(CONV_KEY),
+                                    role(step_key(o[3].bytes == 0, false)),
+                                ]
+                            },
+                            if op == "native_gdn" {
+                                Phase::All
+                            } else {
+                                match o[8].value {
+                                    0 => Phase::Convolution,
+                                    1 => Phase::Gates,
+                                    2 => Phase::Recurrence,
+                                    _ => unreachable!(),
+                                }
+                            },
                             &[],
                             self.maps,
-                            &mut |c| {
-                                self.calls.borrow_mut().push((
-                                    c.index,
-                                    c.parameters.to_vec(),
-                                    c.grid,
-                                    c.block,
-                                ));
-                                Ok(())
-                            },
-                        )
-                        .map_err(|_| modelos_core::Error::Invalid)
+                            &mut sink,
+                        ),
+                        _ => unreachable!(),
+                    };
+                    result.map_err(|_| modelos_core::Error::Invalid)
                 }
             }
-            for rows in 1..=8 {
-                for self_commit in [false, true] {
-                    let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
-                    let n =
-                        crate::flash::arch::decode_gdn_suffix(&model, 0, self_commit, &mut bytes)
-                            .unwrap();
-                    let graph = Graph::parse(&bytes[..n]).unwrap();
-                    let mut offsets = [0; MAX_BUFFERS];
-                    let n = graph.layout(rows, &mut offsets).unwrap();
-                    let arena = owner.map(0xa000000000, n);
-                    let mut maps: Vec<_> = state_refs.clone();
-                    maps.extend(weights.iter());
-                    maps.extend([&inputs, &arena]);
-                    let slice = Slice {
-                        model: &model,
-                        bank: &bank,
-                        maps: &maps,
-                        calls: RefCell::new(Vec::new()),
-                    };
-                    let result = graph::compose(
-                        &graph,
-                        &slice,
-                        &Ports(&inputs),
-                        0..1,
-                        1 << crate::flash::arch::segment::ATTENTION,
-                        rows,
-                        arena.virtual_address(),
-                    );
-                    if self_commit && rows != 1 {
-                        assert!(result.is_err());
-                        assert!(slice.calls.borrow().is_empty());
-                    } else {
-                        assert_eq!(result.unwrap(), 1);
-                        let calls = slice.calls.borrow();
-                        assert_eq!(calls.len(), 3);
-                        let ab = crate::flash::record::<Ab>(
-                            &{
-                                let mut b = calls[0].1.clone();
-                                b.resize(72, 0);
-                                b
-                            },
-                            0,
-                        )
-                        .unwrap();
-                        let conv = crate::flash::record::<Conv>(
-                            &{
-                                let mut b = calls[1].1.clone();
-                                b.resize(56, 0);
-                                b
-                            },
-                            0,
-                        )
-                        .unwrap();
-                        let step = crate::flash::record::<Step>(&calls[2].1, 0).unwrap();
-                        assert_eq!(
-                            (ab.rows, ab.mixed, ab.alpha_weight),
-                            (
-                                rows,
-                                inputs.virtual_address(),
-                                model.prompt().weights().tensor(0, 11).unwrap().data
+            for layer in layers {
+                for rows in 1..=8 {
+                    for self_commit in [false, true] {
+                        let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
+                        let n = if full {
+                            crate::flash::arch::decode_gdn(&model, layer, self_commit, &mut bytes)
+                        } else {
+                            crate::flash::arch::decode_gdn_suffix(
+                                &model,
+                                layer,
+                                self_commit,
+                                &mut bytes,
                             )
+                        }
+                        .unwrap();
+                        let graph = Graph::parse(&bytes[..n]).unwrap();
+                        let mut offsets = [0; MAX_BUFFERS];
+                        let n = graph.layout(rows, &mut offsets).unwrap();
+                        let arena = owner.map(0xa000000000, n);
+                        let mut maps: Vec<_> = state_refs.clone();
+                        maps.extend(weights.iter());
+                        maps.extend([&inputs, &arena]);
+                        let slice = Slice {
+                            model: &model,
+                            bank: &bank,
+                            maps: &maps,
+                            calls: RefCell::new(Vec::new()),
+                        };
+                        let result = graph::compose(
+                            &graph,
+                            &slice,
+                            &Ports(&inputs),
+                            layer..layer + 1,
+                            1 << crate::flash::arch::segment::ATTENTION,
+                            rows,
+                            arena.virtual_address(),
                         );
-                        assert_eq!(conv.qkv, inputs.virtual_address() + (1 << 20));
-                        assert_eq!(conv.commit, self_commit);
-                        assert_eq!(
-                            step.keep,
-                            if self_commit {
-                                inputs.virtual_address() + (3 << 20)
+                        if self_commit && rows != 1 {
+                            assert!(result.is_err());
+                            assert_eq!(slice.calls.borrow().len(), if full { 3 } else { 0 });
+                        } else {
+                            assert_eq!(result.unwrap(), if full { 10 } else { 1 });
+                            let all_calls = slice.calls.borrow();
+                            assert_eq!(
+                                all_calls.len(),
+                                if full {
+                                    if rows == 1 {
+                                        8
+                                    } else {
+                                        10
+                                    }
+                                } else {
+                                    3
+                                }
+                            );
+                            let start = if full {
+                                if rows == 1 {
+                                    2
+                                } else {
+                                    3
+                                }
                             } else {
                                 0
-                            }
-                        );
-                        assert_eq!(
-                            conv.history,
-                            step.state + model.prompt().weights().state().unwrap().gdn_conv_offset
-                        );
-                        assert_eq!(step.z, inputs.virtual_address() + (2 << 20));
-                        assert_eq!(step.convolved, conv.output);
-                        assert_eq!(step.gate, ab.gate);
-                        assert_eq!(step.beta, ab.beta);
-                        assert_eq!(step.output, arena.virtual_address() + offsets[3]);
-                        assert_eq!((calls[0].2, calls[0].3), ([48, 1, 1], [64, 1, 1]));
-                        assert_eq!((calls[1].2, calls[1].3), ([80, rows, 1], [128, 1, 1]));
-                        assert_eq!((calls[2].2, calls[2].3), ([48, 1, 1], [128, 4, 1]));
-                        assert_eq!(step.groups.count, 0);
-                        // A projection input cannot be overwritten by a GDN result.
-                        let at = |i: u32| {
-                            MappedRange::new(
-                                &arena,
-                                offsets[i as usize],
-                                graph.buffer_bytes(i, rows).unwrap(),
+                            };
+                            let calls = if full {
+                                [
+                                    &all_calls[start + 1],
+                                    &all_calls[start],
+                                    &all_calls[start + 3],
+                                ]
+                            } else {
+                                [&all_calls[0], &all_calls[1], &all_calls[2]]
+                            };
+                            let ab = crate::flash::record::<Ab>(
+                                &{
+                                    let mut b = calls[0].1.clone();
+                                    b.resize(72, 0);
+                                    b
+                                },
+                                0,
                             )
-                            .unwrap()
-                        };
-                        let bad = Read {
-                            layer: 0,
-                            rows,
-                            bank: &bank,
-                            mixed: MappedRange::new(&inputs, 0, u64::from(rows) * 2560 * 4)
+                            .unwrap();
+                            let conv = crate::flash::record::<Conv>(
+                                &{
+                                    let mut b = calls[1].1.clone();
+                                    b.resize(56, 0);
+                                    b
+                                },
+                                0,
+                            )
+                            .unwrap();
+                            let step = crate::flash::record::<Step>(&calls[2].1, 0).unwrap();
+                            assert_eq!(
+                                (ab.rows, ab.mixed, ab.alpha_weight),
+                                (
+                                    rows,
+                                    inputs.virtual_address(),
+                                    model.prompt().weights().tensor(layer, 11).unwrap().data
+                                )
+                            );
+                            assert_eq!(
+                                conv.qkv,
+                                if full {
+                                    arena.virtual_address() + offsets[2]
+                                } else {
+                                    inputs.virtual_address() + (1 << 20)
+                                }
+                            );
+                            assert_eq!(conv.commit, self_commit);
+                            assert_eq!(
+                                step.keep,
+                                if self_commit {
+                                    inputs.virtual_address() + (3 << 20)
+                                } else {
+                                    0
+                                }
+                            );
+                            assert_eq!(
+                                conv.history,
+                                step.state
+                                    + model.prompt().weights().state().unwrap().gdn_conv_offset
+                            );
+                            assert_eq!(
+                                step.z,
+                                if full {
+                                    arena.virtual_address() + offsets[3]
+                                } else {
+                                    inputs.virtual_address() + (2 << 20)
+                                }
+                            );
+                            assert_eq!(step.convolved, conv.output);
+                            assert_eq!(step.gate, ab.gate);
+                            assert_eq!(step.beta, ab.beta);
+                            assert_eq!(
+                                step.output,
+                                arena.virtual_address() + offsets[if full { 7 } else { 3 }]
+                            );
+                            if full {
+                                for (index, output, weight_role) in
+                                    [(start - 1, conv.qkv, 8), (start + 2, step.z, 9)]
+                                {
+                                    let call = &all_calls[index];
+                                    let name = model.prompt().kernel(call.0).unwrap().unwrap().name;
+                                    let at = if name.contains("native_mmvq_il_kernel") {
+                                        24
+                                    } else {
+                                        16
+                                    };
+                                    let y =
+                                        u64::from_le_bytes(call.1[at..at + 8].try_into().unwrap());
+                                    assert_eq!(y, output);
+                                    let weight =
+                                        u64::from_le_bytes(call.1[..8].try_into().unwrap());
+                                    assert_eq!(
+                                        weight,
+                                        model
+                                            .prompt()
+                                            .weights()
+                                            .tensor(layer, weight_role)
+                                            .unwrap()
+                                            .native
+                                    );
+                                }
+                                // The output quantizer consumes the recurrence result;
+                                // the final projection writes this frame's output.
+                                let q =
+                                    crate::flash::record::<crate::flash::native_mmvq::Quantize>(
+                                        &{
+                                            let mut b = all_calls[start + 4].1.clone();
+                                            b.resize(24, 0);
+                                            b
+                                        },
+                                        0,
+                                    )
+                                    .unwrap();
+                                assert_eq!(
+                                    (q.input, q.output),
+                                    (step.output, arena.virtual_address() + offsets[8])
+                                );
+                                let last = all_calls.last().unwrap();
+                                let il = model
+                                    .prompt()
+                                    .kernel(last.0)
+                                    .unwrap()
+                                    .unwrap()
+                                    .name
+                                    .contains("native_mmvq_il_kernel");
+                                let y = u64::from_le_bytes(
+                                    last.1[if il { 24..32 } else { 16..24 }].try_into().unwrap(),
+                                );
+                                assert_eq!(y, arena.virtual_address() + offsets[10]);
+                            }
+                            assert_eq!((calls[0].2, calls[0].3), ([48, 1, 1], [64, 1, 1]));
+                            assert_eq!((calls[1].2, calls[1].3), ([80, rows, 1], [128, 1, 1]));
+                            assert_eq!((calls[2].2, calls[2].3), ([48, 1, 1], [128, 4, 1]));
+                            assert_eq!(step.groups.count, 0);
+                            // A projection input cannot be overwritten by a GDN result.
+                            let at = |i: u32| {
+                                MappedRange::new(
+                                    &arena,
+                                    offsets[i as usize],
+                                    graph.buffer_bytes(i, rows).unwrap(),
+                                )
+                                .unwrap()
+                            };
+                            let bad = Read {
+                                layer,
+                                rows,
+                                bank: &bank,
+                                mixed: MappedRange::new(&inputs, 0, u64::from(rows) * 2560 * 4)
+                                    .unwrap(),
+                                qkv: MappedRange::new(
+                                    &inputs,
+                                    1 << 20,
+                                    u64::from(rows) * 10240 * 4,
+                                )
                                 .unwrap(),
-                            qkv: MappedRange::new(&inputs, 1 << 20, u64::from(rows) * 10240 * 4)
-                                .unwrap(),
-                            z: MappedRange::new(&inputs, 2 << 20, u64::from(rows) * 6144 * 4)
-                                .unwrap(),
-                            keep: None,
-                            convolved: at(0),
-                            gate: at(1),
-                            beta: at(2),
-                            output: MappedRange::new(&inputs, 0, u64::from(rows) * 6144 * 4)
-                                .unwrap(),
-                        };
-                        assert!(model
-                            .native_gdn_calls(&bad, [0, 1, 2], &[], &maps, &mut |_| Ok(()))
-                            .is_err());
+                                z: MappedRange::new(&inputs, 2 << 20, u64::from(rows) * 6144 * 4)
+                                    .unwrap(),
+                                keep: None,
+                                convolved: at(if full { 4 } else { 0 }),
+                                gate: at(if full { 5 } else { 1 }),
+                                beta: at(if full { 6 } else { 2 }),
+                                output: MappedRange::new(&inputs, 0, u64::from(rows) * 6144 * 4)
+                                    .unwrap(),
+                            };
+                            assert!(model
+                                .native_gdn_calls(&bad, [0, 1, 2], &[], &maps, &mut |_| Ok(()))
+                                .is_err());
+                        }
+                        drop(slice);
+                        drop(maps);
+                        owner.retire(arena);
                     }
-                    drop(slice);
-                    drop(maps);
-                    owner.retire(arena);
                 }
             }
             drop(bank);

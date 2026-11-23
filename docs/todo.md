@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
-- `7f0e4137` retained-bank GDN; `e29e6a78` typed native selector metadata; Q4_K/Q6_K quantize/interleave/projection recipes now in the vocabulary. Next connect GDN, remaining native graph, then9b; serving still captured.
+- `e29e6a78` typed selector data, `c09ed8a3` native projections; GDN graph now connects QKV/Z/recurrence/output across its four quantizations. Next native QSA/MoE/head/MTP, then9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

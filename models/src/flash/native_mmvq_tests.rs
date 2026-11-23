@@ -23,16 +23,16 @@ out=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
  seen=set()
- for c in a.invocations(p['name'],ordinals=set(range(64))):
+ for c in a.invocations(p['name'],ordinals=set(range(512))):
   name=c['name']
-  if not any(k in name for k in ('27native_quantize_q8_1_kernelE','29native_q8_1_interleave_kernelE','23native_q4_k_mmvq_kernelI','23native_q6_k_mmvq_kernelI','24native_mmvq_multi_kernelINS1_9Q4K','24native_mmvq_multi_kernelINS1_9Q6K','21native_mmvq_il_kernelINS1_5IlQ4K','21native_mmvq_il_kernelINS1_5IlQ6K')):continue
+  if not any(k in name for k in ('27native_quantize_q8_1_kernelE','29native_q8_1_interleave_kernelE','23native_q4_k_mmvq_kernelI','23native_q6_k_mmvq_kernelI','23native_q5_k_mmvq_kernelI','25native_iq4_xs_mmvq_kernelI','24native_mmvq_multi_kernelINS1_9Q4K','24native_mmvq_multi_kernelINS1_9Q6K','24native_mmvq_multi_kernelINS1_9Q5K','24native_mmvq_multi_kernelINS1_11IQ4XS','21native_mmvq_il_kernelINS1_5IlQ4K','21native_mmvq_il_kernelINS1_5IlQ6K','21native_mmvq_il_kernelINS1_5IlQ5K','21native_mmvq_il_kernelINS1_7IlIQ4XS')):continue
   if name in seen:continue
   seen.add(name)
   size=max(off+n for _,off,n in c['layout'])
   pub=next((v for v in p['publications'] if v['seq']==c['publication']),None)
   raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
-  warp=re.search(r'IlQ[46]KELi\d+ELi(\d+)EEE',name)
-  kind=12 if 'q4_k_' in name or 'Q4K' in name else 14
+  warp=re.search(r'(?:IlQ[456]K|IlIQ4XS)ELi\d+ELi(\d+)EEE',name)
+  kind=12 if 'q4_k_' in name or 'Q4K' in name else 13 if 'q5_k_' in name or 'Q5K' in name else 23 if 'iq4_xs_' in name or 'IQ4XS' in name else 14
   out.append(dict(rows=rows,kind=kind,warp_rows=int(warp[1]) if warp else 0,name=name,parameters=list(raw),grid=c['grid'],block=c['block']))
 print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
 "#).output().unwrap();
@@ -42,7 +42,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         std::string::String::from_utf8_lossy(&output.stderr)
     );
     let source: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(source["entries"], 60);
+    assert_eq!(source["entries"], 118);
     let names: Vec<_> = source["names"]
         .as_array()
         .unwrap()
@@ -50,7 +50,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         .map(|v| v.as_str().unwrap())
         .collect();
     for inputs in [512, 2560] {
-        for kind in [12, 14] {
+        for kind in [12, 13, 14, 23] {
             for columns in 1..=8 {
                 for warp_rows in [0, 1, 2, 4] {
                     let s = Selection::new(
@@ -138,11 +138,20 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
                 "{name} {}",
                 selection.symbol
             );
-            // IL's xq is block-major for both formats. Reconstruct the
+            // IQ4_XS reads position-major; K-quants read block-major. Reconstruct the
             // original view's base from that pointer; plain input is unused
             // by the IL kernel after the interleave has completed.
             let interleave = if il && rows > 1 {
-                Some(Interleave::new(0, ptr(8), inputs, rows).unwrap())
+                {
+                    let shape = Interleave::new(0, 0, inputs, rows).unwrap();
+                    let base = ptr(8)
+                        - if call["kind"] == 23 {
+                            shape.position_major
+                        } else {
+                            0
+                        };
+                    Some(Interleave::new(0, base, inputs, rows).unwrap())
+                }
             } else {
                 None
             };

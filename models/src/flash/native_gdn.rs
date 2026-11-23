@@ -192,11 +192,29 @@ pub(in crate::flash) struct Read<'a, 'b> {
     pub beta: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::flash) enum Phase {
+    All,
+    Convolution,
+    Gates,
+    Recurrence,
+}
 impl super::Model<'_> {
     pub(in crate::flash) fn native_gdn_calls(
         &self,
         p: &Read<'_, '_>,
         roles: [u32; 3],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.native_gdn_phase_calls(p, roles, Phase::All, private, operands, sink)
+    }
+    pub(in crate::flash) fn native_gdn_phase_calls(
+        &self,
+        p: &Read<'_, '_>,
+        roles: [u32; 3],
+        phase: Phase,
         private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
@@ -301,7 +319,9 @@ impl super::Model<'_> {
             rows: p.rows,
         }
         .parameters();
-        sink(ab.0.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+        if matches!(phase, Phase::All | Phase::Gates) {
+            sink(ab.0.call_with(roles[0], [g.hv, 1, 1], [64, 1, 1], 0))?;
+        }
         let conv = Conv {
             history: state.address() + at,
             qkv: qkv.address(),
@@ -314,10 +334,12 @@ impl super::Model<'_> {
             commit: keep.is_some(),
         }
         .parameters();
-        sink(
-            conv.0
-                .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
-        )?;
+        if matches!(phase, Phase::All | Phase::Convolution) {
+            sink(
+                conv.0
+                    .call_with(roles[1], [channels / 128, p.rows, 1], [128, 1, 1], 0),
+            )?;
+        }
         let step = Step {
             state: state.address(),
             convolved: h.address(),
@@ -335,7 +357,10 @@ impl super::Model<'_> {
             ..Step::default()
         }
         .parameters();
-        sink(step.0.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))
+        if matches!(phase, Phase::All | Phase::Recurrence) {
+            sink(step.0.call_with(roles[2], [g.hv, 1, 1], [128, 4, 1], 0))?;
+        }
+        Ok(())
     }
 }
 

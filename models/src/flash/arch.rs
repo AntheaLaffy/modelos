@@ -372,6 +372,158 @@ pub fn decode_gdn_suffix(
     w.finish(out)
 }
 
+/// A native GDN layer's frame. QKV and convolved rows remain owned until
+/// verification Commit consumes them; different layers need distinct frames.
+pub mod decode_gdn_buffer {
+    pub const MIXED_QUANTIZED: u32 = 0;
+    pub const MIXED_INTERLEAVED: u32 = 1;
+    pub const QKV: u32 = 2;
+    pub const Z: u32 = 3;
+    pub const CONVOLVED: u32 = 4;
+    pub const GATE: u32 = 5;
+    pub const BETA: u32 = 6;
+    pub const VALUE: u32 = 7;
+    pub const VALUE_QUANTIZED: u32 = 8;
+    pub const VALUE_INTERLEAVED: u32 = 9;
+    pub const OUTPUT: u32 = 10;
+}
+
+/// The original native GDN sequence from actual mixed rows through the
+/// output projection. HC supplies GDN_MIXED; only the solo keep word is Live.
+/// The caller retains this layer's frame through verification Commit.
+pub fn decode_gdn(
+    model: &Model<'_>,
+    layer: u32,
+    self_commit: bool,
+    out: &mut [u8],
+) -> Result<usize> {
+    use decode_gdn_buffer::*;
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval == g.attention_interval - 1
+        || g.n == 0
+        || g.n % 32 != 0
+        || g.zv == 0
+        || g.zv % 32 != 0
+    {
+        return Err(Error::Invalid);
+    }
+    let channels =
+        g.hk.checked_mul(g.s)
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(g.zv))
+            .ok_or(Error::Capacity)?;
+    let mut w =
+        modelos_core::model::graph::Writer::<4, 11, 10, 512>::new([g.n, channels, g.hv, g.zv]);
+    let one = Term::constant(1);
+    w.buffer(
+        MIXED_QUANTIZED,
+        "mixed_q81",
+        36,
+        [Term::rows(), Term::constant(g.n / 32), one],
+    )?;
+    // Source cp is 2/4/8. Reserve the source maximum for a reusable frame;
+    // the operation writes only the active cp, with no capture geometry.
+    w.buffer(
+        MIXED_INTERLEAVED,
+        "mixed_il",
+        68,
+        [Term::constant(g.n / 32), Term::constant(8), one],
+    )?;
+    for (index, name, fact) in [
+        (QKV, "qkv", 1),
+        (Z, "z", 3),
+        (CONVOLVED, "convolved", 1),
+        (GATE, "gate", 2),
+        (BETA, "beta", 2),
+        (VALUE, "value", 3),
+    ] {
+        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
+    }
+    w.buffer(
+        VALUE_QUANTIZED,
+        "value_q81",
+        36,
+        [Term::rows(), Term::constant(g.zv / 32), one],
+    )?;
+    w.buffer(
+        VALUE_INTERLEAVED,
+        "value_il",
+        68,
+        [Term::constant(g.zv / 32), Term::constant(8), one],
+    )?;
+    w.buffer(OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one])?;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    let mut stage =
+        |op, args: &[Operand]| w.stage(op, layer, layer, 0, 0, segment::ATTENTION, args);
+    stage(
+        "native_quantize",
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            b(MIXED_QUANTIZED),
+            c(g.n),
+        ],
+    )?;
+    stage(
+        "native_interleave",
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
+    )?;
+    stage(
+        "native_mmvq",
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(QKV), c(8), c(0)],
+    )?;
+    let mut gdn = [
+        live(super::vocabulary::GDN_MIXED),
+        b(QKV),
+        b(Z),
+        if self_commit {
+            live(super::vocabulary::GDN_KEEP)
+        } else {
+            c(0)
+        },
+        b(CONVOLVED),
+        b(GATE),
+        b(BETA),
+        b(VALUE),
+        c(0),
+    ];
+    // Verifier::record_window's ordinary dependency order: QKV, convolution,
+    // alpha/beta, Z, recurrence. Separate phases let the graph express it.
+    stage("native_gdn_phase", &gdn)?;
+    gdn[8] = c(1);
+    stage("native_gdn_phase", &gdn)?;
+    stage(
+        "native_mmvq",
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), b(Z), c(9), c(0)],
+    )?;
+    gdn[8] = c(2);
+    stage("native_gdn_phase", &gdn)?;
+    stage("native_quantize", &[b(VALUE), b(VALUE_QUANTIZED), c(g.zv)])?;
+    stage(
+        "native_interleave",
+        &[b(VALUE_QUANTIZED), b(VALUE_INTERLEAVED), c(g.zv)],
+    )?;
+    stage(
+        "native_mmvq",
+        &[
+            b(VALUE_QUANTIZED),
+            b(VALUE_INTERLEAVED),
+            b(OUTPUT),
+            c(10),
+            c(0),
+        ],
+    )?;
+    w.finish(out)
+}
+
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
 /// into `out`; returns the graph's bytes.
 pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {

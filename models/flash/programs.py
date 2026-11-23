@@ -140,7 +140,7 @@ NATIVE_GDN_KERNELS = [
     for all_out in (0,1) for q8 in (0,1)
 ]
 
-# The original unpacked Q4_K/Q6_K projection vocabulary, including plain
+# The original unpacked GDN projection vocabulary, including plain
 # fallback and interleaved entries. Wider IL calls instantiate R=1/2 only.
 NATIVE_MMVQ_KERNELS = [
     ('native_quantize_q8_1', '6strata7kernels', 'native_quantize_q8_1_kernel', '', 'native_mmvq_cu'),
@@ -148,15 +148,15 @@ NATIVE_MMVQ_KERNELS = [
 ] + [
     (f'native_{kind}_{small}', '6strata7kernels', f'native_{kind}_mmvq_kernel',
      f'ILb{small}EE', 'native_mmvq_cu')
-    for kind in ('q4_k','q6_k') for small in (0,1)
+    for kind in ('q4_k','q6_k','q5_k','iq4_xs') for small in (0,1)
 ] + [
     (f'native_{kind}_multi_{columns}', '6strata7kernels', 'native_mmvq_multi_kernel',
-     f'INS1_9{kind}TraitsELi{columns}ELi4ELi2ELb0ELb0EE', 'native_mmvq_cu')
-    for kind in ('Q4K','Q6K') for columns in range(2,9)
+     f'INS1_{len(kind)+6}{kind}TraitsELi{columns}ELi4ELi2ELb0ELb0EE', 'native_mmvq_cu')
+    for kind in ('Q4K','Q6K','Q5K','IQ4XS') for columns in range(2,9)
 ] + [
     (f'native_{kind}_il_{columns}_{rows}', '6strata7kernels', 'native_mmvq_il_kernel',
-     f'INS1_5Il{kind}ELi{columns}ELi{rows}EE', 'native_mmvq_cu')
-    for kind in ('Q4K','Q6K') for columns in range(1,9)
+     f'INS1_{len(kind)+2}Il{kind}ELi{columns}ELi{rows}EE', 'native_mmvq_cu')
+    for kind in ('Q4K','Q6K','Q5K','IQ4XS') for columns in range(1,9)
     for rows in ((1,2,4) if columns<=4 else (1,2))
 ]
 

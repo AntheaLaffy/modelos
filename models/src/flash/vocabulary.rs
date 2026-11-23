@@ -34,9 +34,10 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 32] = [
+pub const OPERATIONS: [&str; 33] = [
     "native_hc",
     "native_gdn",
+    "native_gdn_phase",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -401,6 +402,8 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.operands,
                 &mut sink,
             ),
+            // The original single-column path consumes plain Q8_1 blocks.
+            "native_interleave" if rows == 1 => Ok(()),
             "native_interleave" => self.model.native_interleave_calls(
                 &super::native_mmvq::InterleaveInput {
                     inputs: scalar(2)?,
@@ -532,7 +535,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
-            "native_gdn" => {
+            "native_gdn" | "native_gdn_phase" => {
                 let keep = if o.get(3).ok_or(gpu::Error::Invalid)?.bytes == 0 {
                     None
                 } else {
@@ -543,25 +546,39 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     role(super::native_gdn::CONV_KEY)?,
                     role(super::native_gdn::step_key(keep.is_none(), false))?,
                 ];
-                self.model.native_gdn_calls(
-                    &super::native_gdn::Read {
-                        layer,
-                        rows,
-                        bank: self.bank,
-                        mixed: range(0)?,
-                        qkv: range(1)?,
-                        z: range(2)?,
-                        keep,
-                        convolved: range(4)?,
-                        gate: range(5)?,
-                        beta: range(6)?,
-                        output: range(7)?,
-                    },
-                    roles,
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = super::native_gdn::Read {
+                    layer,
+                    rows,
+                    bank: self.bank,
+                    mixed: range(0)?,
+                    qkv: range(1)?,
+                    z: range(2)?,
+                    keep,
+                    convolved: range(4)?,
+                    gate: range(5)?,
+                    beta: range(6)?,
+                    output: range(7)?,
+                };
+                if op == "native_gdn" {
+                    self.model
+                        .native_gdn_calls(&input, roles, private, self.operands, &mut sink)
+                } else {
+                    use super::native_gdn::Phase;
+                    let phase = match scalar(8)? {
+                        0 => Phase::Convolution,
+                        1 => Phase::Gates,
+                        2 => Phase::Recurrence,
+                        _ => return Err(gpu::Error::Invalid),
+                    };
+                    self.model.native_gdn_phase_calls(
+                        &input,
+                        roles,
+                        phase,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    )
+                }
             }
             "mtp_projection" => {
                 let g = self

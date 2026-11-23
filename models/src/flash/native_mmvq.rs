@@ -143,20 +143,23 @@ impl Selection {
         if inputs % 256 != 0 || binding.outputs == 0 || binding.outputs > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
-        let (kind, il) = match binding.kind {
-            12 => ("q4_k", "Q4K"),
-            14 => ("q6_k", "Q6K"),
+        let (kind, il, small_blocks) = match binding.kind {
+            12 => ("q4_k", "Q4K", 8),
+            13 => ("q5_k", "Q5K", 8),
+            14 => ("q6_k", "Q6K", 4),
+            23 => ("iq4_xs", "IQ4XS", 16),
             _ => return Err(Error::Unsupported),
         };
         let mut symbol = String::new();
         let columns = binding.columns;
         let (layout, blocks, block) = match binding.warp_rows {
             0 if columns == 1 => {
-                // Unchanged native_q4_k_mmvq/native_q6_k_mmvq wrappers.
-                let small = inputs / 256 < if binding.kind == 12 { 8 } else { 4 };
+                // The unchanged format-specific single-column wrappers.
+                let small = inputs / 256 < small_blocks;
                 write!(
                     symbol,
-                    "23native_{kind}_mmvq_kernelILb{}EEE",
+                    "{}native_{kind}_mmvq_kernelILb{}EEE",
+                    kind.len() + 19,
                     u8::from(small)
                 )
                 .map_err(|_| Error::Bounds)?;
@@ -169,7 +172,8 @@ impl Selection {
             0 => {
                 write!(
                     symbol,
-                    "24native_mmvq_multi_kernelINS1_9{il}TraitsELi{columns}ELi4ELi2ELb0ELb0EEE"
+                    "24native_mmvq_multi_kernelINS1_{}{il}TraitsELi{columns}ELi4ELi2ELb0ELb0EEE",
+                    il.len() + 6,
                 )
                 .map_err(|_| Error::Bounds)?;
                 (Layout::Multiple, binding.outputs.div_ceil(2), [32, 4, 1])
@@ -183,7 +187,8 @@ impl Selection {
                 };
                 write!(
                     symbol,
-                    "21native_mmvq_il_kernelINS1_5Il{il}ELi{columns}ELi{rows}EEE"
+                    "21native_mmvq_il_kernelINS1_{}Il{il}ELi{columns}ELi{rows}EEE",
+                    il.len() + 2,
                 )
                 .map_err(|_| Error::Bounds)?;
                 (
@@ -223,7 +228,14 @@ impl Selection {
                 {
                     return Err(Error::Invalid);
                 }
-                (i.block_major, i.scales)
+                (
+                    if self.binding.kind == 23 {
+                        i.position_major
+                    } else {
+                        i.block_major
+                    },
+                    i.scales,
+                )
             };
             p.wide(input);
             p.wide(scales);
