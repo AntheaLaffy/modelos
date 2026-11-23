@@ -161,6 +161,11 @@ pub const NATIVE_HIT_COUNT: u32 = 48;
 pub const NATIVE_RESIDUAL: u32 = 49;
 pub const NATIVE_BLOCK_OUTPUT: u32 = 50;
 pub const NATIVE_INJECTION: u32 = 51;
+/// Native input records are caller-owned; captured WINDOW_* ports keep their
+/// existing PlanPlaces binding for the replay path.
+pub const NATIVE_WINDOW_TOKENS: u32 = 52;
+pub const NATIVE_WINDOW_STEPS: u32 = 53;
+pub const NATIVE_WINDOW_POSITIONS: u32 = 54;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.

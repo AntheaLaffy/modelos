@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: MIT
+extern crate std;
+use super::*;
+use crate::flash::vocabulary as V;
+use modelos_core::{
+    memory::{Kind, Range, Tier},
+    model::graph::{self, Resolved},
+};
+use std::{
+    alloc::{alloc, dealloc},
+    cell::RefCell,
+    vec::Vec,
+};
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+use crate::flash;
+use support::Owner;
+#[path = "../../../../tests/support/flash_registry.rs"]
+mod registry;
+struct Base;
+impl Places for Base {
+    fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn state(&self, _: u32) -> Result<(u64, u64)> {
+        Err(Error::Invalid)
+    }
+    fn live(&self, _: u32, r: u32) -> Result<(u64, u64)> {
+        Ok((0xfd00000000 + u64::from(r) * 4096, 4096))
+    }
+}
+#[derive(Default)]
+struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
+impl graph::Vocabulary for Trace {
+    fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
+        self.0.borrow_mut().push((op.into(), o.to_vec()));
+        Ok(())
+    }
+}
+#[test]
+fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = Model::parse(&data).unwrap();
+            for capacity in [1, 3, 8] {
+                let layout = NativeInputLayout::new(&model, capacity).unwrap();
+                assert_eq!(
+                    layout.heads,
+                    [
+                        model.live().shape[0] as u32,
+                        model.live().shape[1] as u32,
+                        model.live().shape[4] as u32
+                    ]
+                );
+                assert_eq!(layout.planes[0].offset, 0);
+                assert_eq!(layout.planes[1].offset, layout.planes[0].bytes);
+                assert_eq!(
+                    layout.planes[2].offset,
+                    layout.planes[0].bytes + layout.planes[1].bytes
+                );
+                let allocation =
+                    Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                        .unwrap();
+                let cpu = unsafe { alloc(allocation) };
+                assert!(!cpu.is_null());
+                let mut owner = support::Owner::new();
+                let physical = Range {
+                    address: cpu as u64,
+                    bytes: allocation.size() as u64,
+                };
+                owner.memory.add_range(Tier::Ram, physical).unwrap();
+                let id = owner
+                    .memory
+                    .import(Kind::Program, Tier::Ram, physical)
+                    .unwrap();
+                let host = owner.map_object(id, 0xd300000000);
+                let device = owner.map(0xd400000000, layout.device.size() as u64);
+                fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
+                    MappedRange::new(m, 0, m.bytes()).unwrap()
+                }
+                for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
+                    for position in [0, 3, 4096] {
+                        let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
+                        let frame = unsafe {
+                            NativeInputFrame::initialize(
+                                layout,
+                                &model,
+                                &tokens,
+                                position,
+                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                                full(&host),
+                                full(&device),
+                            )
+                        }
+                        .unwrap();
+                        assert_eq!(frame.rows(), rows);
+                        let places = frame.places(&Base);
+                        let ids = unsafe {
+                            core::slice::from_raw_parts(
+                                cpu.add(layout.tokens.offset as usize).cast::<i32>(),
+                                rows as usize,
+                            )
+                        };
+                        assert_eq!(ids, tokens.iter().map(|&n| n as i32).collect::<Vec<_>>());
+                        let steps = unsafe {
+                            core::slice::from_raw_parts(
+                                cpu.add(layout.steps.offset as usize).cast::<i32>(),
+                                rows as usize * 4,
+                            )
+                        };
+                        // CPU fixture models an ordered prelude publication only;
+                        // this is no hardware upload/fence receipt.
+                        let published = unsafe { frame.positions() }.unwrap();
+                        assert_eq!(published.words(), steps);
+                        for (plane, heads) in layout.planes.iter().zip(layout.heads) {
+                            let words = unsafe {
+                                core::slice::from_raw_parts(
+                                    cpu.add((layout.positions.offset + plane.offset) as usize)
+                                        .cast::<i32>(),
+                                    plane.bytes as usize / 4,
+                                )
+                            };
+                            if heads > 0 {
+                                for (row, step) in words
+                                    .chunks_exact(heads as usize)
+                                    .zip(steps.chunks_exact(4))
+                                {
+                                    assert!(row.iter().all(|&p| p == step[0]));
+                                }
+                            }
+                        }
+                        let trace = Trace::default();
+                        graph::compose(
+                            frame.graph(),
+                            &trace,
+                            &places,
+                            0..1,
+                            1 << arch::segment::PRELUDE,
+                            rows,
+                            frame.arena().address(),
+                        )
+                        .unwrap();
+                        let calls = trace.0.borrow();
+                        assert_eq!(calls.len(), 5);
+                        for (index, span) in [layout.tokens, layout.steps, layout.positions]
+                            .into_iter()
+                            .enumerate()
+                        {
+                            assert_eq!(calls[index].0, "mapped_i32");
+                            assert_eq!(
+                                calls[index].1[0].value,
+                                host.virtual_address() + span.offset
+                            );
+                            assert_eq!(
+                                calls[index].1[1].value,
+                                frame.buffer(index as u32).unwrap().address()
+                            );
+                        }
+                        assert_eq!(calls[0].1[1].bytes, u64::from(rows) * 4);
+                        assert_eq!(calls[1].1[1].bytes, u64::from(rows) * 16);
+                        assert_eq!(calls[2].1[1].bytes, layout.positions.bytes);
+                        assert_ne!(calls[0].1[0].value, model.live().roles.tok.va);
+                        let pos = frame.buffer(arch::window_input::POSITIONS).unwrap();
+                        for (role, plane) in [
+                            (V::QSA_QUERY_POSITIONS, 0),
+                            (V::QSA_KEY_POSITIONS, 1),
+                            (V::QSA_INDEX_POSITIONS, 2),
+                        ] {
+                            assert_eq!(
+                                places.live(3, role).unwrap(),
+                                (
+                                    pos.address() + layout.planes[plane].offset,
+                                    layout.planes[plane].bytes
+                                )
+                            );
+                        }
+                        assert_eq!(
+                            places.live(3, V::QSA_INDEX_STEPS).unwrap().0,
+                            frame.buffer(arch::window_input::STEPS).unwrap().address()
+                        );
+                        assert_eq!(
+                            places.live(47, V::MTP_RESIDUAL).unwrap().0,
+                            frame.residual().unwrap().address()
+                        );
+                        assert_eq!(
+                            frame.residual().unwrap().bytes(),
+                            u64::from(rows) * 2560 * 4 * 4
+                        );
+                        assert_eq!(places.live(3, V::JOIN_TABLE), Base.live(3, V::JOIN_TABLE));
+                    }
+                }
+                for tokens in [&[][..], &[u32::MAX][..]] {
+                    assert!(matches!(
+                        unsafe {
+                            NativeInputFrame::initialize(
+                                layout,
+                                &model,
+                                tokens,
+                                0,
+                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                                full(&host),
+                                full(&device),
+                            )
+                        },
+                        Err(Error::Invalid)
+                    ));
+                }
+                assert!(matches!(
+                    unsafe {
+                        NativeInputFrame::initialize(
+                            layout,
+                            &model,
+                            &[17],
+                            u32::MAX,
+                            core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                            full(&host),
+                            full(&device),
+                        )
+                    },
+                    Err(Error::Invalid)
+                ));
+                owner.retire(device);
+                owner.retire(host);
+                unsafe { dealloc(cpu, allocation) };
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_input_copies_compile_without_any_captured_live_mapping() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            use core::cell::UnsafeCell;
+            use modelos_core::{
+                gpu::{
+                    entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage,
+                },
+                image::BankBinding,
+                resources::Handle,
+                Work,
+            };
+            let data = flash::runtime::tests::physical_parts().unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut owner = Owner::new();
+            let registry::Modules {
+                modules,
+                code,
+                indices,
+                mut templates,
+                max_local,
+            } = registry::modules(&model, &mut owner);
+            let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+            let windows = DriverWindows {
+                shared: 0x5000000000,
+                local: 0x5800000000,
+            };
+            let (entries, functions) = registry::register(
+                &model,
+                &indices,
+                &modules,
+                &code,
+                &mut templates,
+                command.virtual_address(),
+                &windows,
+            );
+            let (_, n) = LocalStorage::requirements(max_local, 512).unwrap();
+            let local_map = owner.map(0x6000000000, n);
+            let local = LocalStorage {
+                address: local_map.virtual_address(),
+                bytes: local_map.bytes(),
+                bytes_per_thread: max_local,
+                tpc_slots: 512,
+            };
+            let layout = NativeInputLayout::new(&model, 8).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xd300000000);
+            let device = owner.map(0xd400000000, layout.device.size() as u64);
+            {
+                fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
+                    MappedRange::new(m, 0, m.bytes()).unwrap()
+                }
+                let input = unsafe {
+                    NativeInputFrame::initialize(
+                        layout,
+                        &model,
+                        &[17, 18, 19],
+                        29,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        full(&host),
+                        full(&device),
+                    )
+                }
+                .unwrap();
+                let places = input.places(&Base);
+                let mut bytes = std::vec![0;arch::GRAPH_BYTES];
+                let n = arch::decode_inputs(&model, 8, &mut bytes).unwrap();
+                let graph = Graph::parse(&bytes[..n]).unwrap();
+                let bank = BankBinding::new(modelos_core::memory::Bank::identity(), &[]).unwrap();
+                let work = [Work {
+                    handle: Handle {
+                        slot: 0,
+                        generation: 1,
+                    },
+                    request: 1,
+                    position: 29,
+                    token: 17,
+                    count: 3,
+                }];
+                let mut maps: Vec<_> = code.iter().collect();
+                maps.extend([&command, &local_map, &host, &device]);
+                let mut stage = std::vec![0;1<<20];
+                let mut push = std::vec![0;1024];
+                let signal = UnsafeCell::new(0);
+                let program = model
+                    .compile_graph(
+                        &graph,
+                        0..1,
+                        1 << arch::segment::PRELUDE,
+                        3,
+                        input.arena().address(),
+                        &places,
+                        &[],
+                        &[],
+                        &bank,
+                        None,
+                        flash::program::Registry {
+                            entries: &entries,
+                            functions: &functions,
+                        },
+                        Storage {
+                            descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
+                            descriptor_source: None,
+                            descriptor_bytes: &mut stage,
+                            push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
+                            push_words: &mut push,
+                            signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
+                            signal_cpu: &signal,
+                            value: 91,
+                            windows: DriverWindows {
+                                shared: windows.shared,
+                                local: windows.local,
+                            },
+                            local,
+                            timing: None,
+                            initialize_context: true,
+                        },
+                        Key {
+                            program: 1,
+                            segment: 1,
+                            bindings: 1,
+                        },
+                        &work,
+                        &maps,
+                    )
+                    .unwrap();
+                assert_eq!(program.recording().kernels, 3);
+                assert_eq!(program.recording().roots, 1);
+                assert!(maps
+                    .iter()
+                    .all(|m| model.live().roles.tok.va < m.virtual_address()
+                        || model.live().roles.tok.va >= m.virtual_address() + m.bytes()));
+            }
+            owner.retire(device);
+            owner.retire(host);
+            unsafe { dealloc(cpu, allocation) };
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -143,9 +143,9 @@ impl Places for Ports<'_> {
     fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         use flash::vocabulary::*;
         let r = match role {
-            WINDOW_TOKENS => self.0.live().roles.tok,
-            WINDOW_STEPS => self.0.live().roles.step,
-            WINDOW_POSITIONS => self.0.live().roles.pos,
+            NATIVE_WINDOW_TOKENS => self.0.live().roles.tok,
+            NATIVE_WINDOW_STEPS => self.0.live().roles.step,
+            NATIVE_WINDOW_POSITIONS => self.0.live().roles.pos,
             _ => unreachable!(),
         };
         Ok((r.va, r.bytes))

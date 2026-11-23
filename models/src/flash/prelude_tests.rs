@@ -82,9 +82,9 @@ impl Places for Ports<'_> {
     fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         let p = &self.0.live().roles;
         let p = match role {
-            flash::vocabulary::WINDOW_TOKENS => p.tok,
-            flash::vocabulary::WINDOW_STEPS => p.step,
-            flash::vocabulary::WINDOW_POSITIONS => p.pos,
+            flash::vocabulary::NATIVE_WINDOW_TOKENS => p.tok,
+            flash::vocabulary::NATIVE_WINDOW_STEPS => p.step,
+            flash::vocabulary::NATIVE_WINDOW_POSITIONS => p.pos,
             _ => panic!("unexpected prelude port {role}"),
         };
         Ok((p.va, p.bytes))

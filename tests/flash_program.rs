@@ -5836,11 +5836,16 @@ fn composed_decode_inputs_match_the_captured_launches() {
     std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
         use flash::arch::{self, window_input as B};
         use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
-        struct NoPlaces;
-        impl Places for NoPlaces {
+        struct OriginalPorts<'a,'image>(&'a flash::Model<'image>);
+        impl Places for OriginalPorts<'_, '_> {
             fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input graph reads no weights") }
             fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input graph reads no state") }
-            fn live(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input ports belong to the model") }
+            fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+                use flash::vocabulary as V;
+                let p=&self.0.live().roles;
+                let p=match role {V::NATIVE_WINDOW_TOKENS=>p.tok,V::NATIVE_WINDOW_STEPS=>p.step,V::NATIVE_WINDOW_POSITIONS=>p.pos,_=>panic!("unexpected source input role")};
+                Ok((p.va,p.bytes))
+            }
         }
         let data = current();
         let model = flash::Model::parse(&data).unwrap();
@@ -5905,7 +5910,7 @@ fn composed_decode_inputs_match_the_captured_launches() {
             let mut descriptors = vec![0; 1 << 20]; let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
             let program = model.compile_graph(&graph, 0..1, 1 << arch::segment::PRELUDE,
-                rows, arena.virtual_address(), &NoPlaces, &[], &[], &bank, None,
+                rows, arena.virtual_address(), &OriginalPorts(&model), &[], &[], &bank, None,
                 Registry { entries: &entries, functions: &functions },
                 staging(&frame, &mut descriptors, &mut push, &signal, local),
                 Key { program: 700, segment: 0, bindings: 0 }, &work, &operands).unwrap();

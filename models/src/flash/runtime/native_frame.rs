@@ -42,7 +42,7 @@ pub struct NativeLayerLayout {
     graph: Span,
     fields: [Span; 11],
 }
-fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
+pub(super) fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
     let part = part.align_to(256).map_err(|_| Error::Capacity)?;
     let (next, offset) = layout.extend(part).map_err(|_| Error::Capacity)?;
     *layout = next;
@@ -51,11 +51,11 @@ fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
         bytes: part.size() as u64,
     })
 }
-fn array<T>(n: u64) -> Result<Layout> {
+pub(super) fn array<T>(n: u64) -> Result<Layout> {
     Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
         .map_err(|_| Error::Capacity)
 }
-fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange<'a>> {
+pub(super) fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange<'a>> {
     if span.offset > base.bytes() || span.bytes > base.bytes() - span.offset {
         return Err(Error::Capacity);
     }

@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+//! Native window records in charged storage, independent of captured ports.
+use super::composition::Span;
+use super::native_frame::{append, array, range};
+use crate::flash::{arch, qsa::PositionRows, Model};
+use core::{alloc::Layout, cell::UnsafeCell};
+use modelos_core::{
+    image::Part,
+    memory::state::transfer::MappedRange,
+    model::graph::{Graph, Places, MAX_BUFFERS},
+    Error, Result,
+};
+#[derive(Clone, Copy)]
+pub struct NativeInputLayout {
+    pub capacity: u32,
+    pub host: Layout,
+    pub device: Layout,
+    graph: Span,
+    tokens: Span,
+    steps: Span,
+    positions: Span,
+    planes: [Span; 3],
+    heads: [u32; 3],
+    block: u32,
+    top_k: u32,
+}
+impl NativeInputLayout {
+    pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
+        crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let state = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
+        let qsa = crate::flash::state::qsa_layer(state, 0)?;
+        let heads = [g.heads, g.kv_heads, g.idx_heads];
+        let mut planes = [Span::default(); 3];
+        let mut positions = Layout::new::<[i32; 0]>();
+        for (slot, heads) in planes.iter_mut().zip(heads) {
+            let part = array::<i32>(u64::from(capacity) * u64::from(heads))?;
+            let (next, offset) = positions.extend(part).map_err(|_| Error::Capacity)?;
+            *slot = Span {
+                offset: offset as u64,
+                bytes: part.size() as u64,
+            };
+            positions = next;
+        }
+        let mut host = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
+        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
+        let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
+        let positions = append(&mut host, positions)?;
+        let mut raw = [0; arch::GRAPH_BYTES];
+        let n = arch::decode_prelude(model, capacity, &mut raw)?;
+        let graph_data = Graph::parse(&raw[..n])?;
+        let mut offsets = [0; MAX_BUFFERS];
+        let device = Layout::from_size_align(
+            usize::try_from(graph_data.layout(capacity, &mut offsets)?)
+                .map_err(|_| Error::Capacity)?,
+            256,
+        )
+        .map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            capacity,
+            host: host.pad_to_align(),
+            device: device.pad_to_align(),
+            graph,
+            tokens,
+            steps,
+            positions,
+            planes,
+            heads,
+            block: qsa.index_block,
+            top_k: g.idx_top_k,
+        })
+    }
+}
+pub struct NativeInputFrame<'a> {
+    layout: NativeInputLayout,
+    rows: u32,
+    graph: Graph<'a>,
+    cpu: &'a [UnsafeCell<u8>],
+    host: MappedRange<'a>,
+    device: MappedRange<'a>,
+}
+impl<'a> NativeInputFrame<'a> {
+    /// # Safety
+    /// The CPU slice/host Mapping are the same exclusive charged RAM; device
+    /// is its charged prelude frame, all MMU-fenced. Prior users have drained.
+    /// Hold the Objects, mappings and immutable records through every accepted
+    /// reader, including cancellation/error. This performs no upload or launch.
+    pub unsafe fn initialize(
+        layout: NativeInputLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        position: u32,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
+        if rows == 0
+            || rows > layout.capacity
+            || tokens.iter().any(|&t| i32::try_from(t).is_err())
+            || cpu.len() != layout.host.size()
+            || cpu.as_ptr() as usize % layout.host.align() != 0
+        {
+            return Err(Error::Invalid);
+        }
+        let host = range(
+            host,
+            Span {
+                offset: 0,
+                bytes: layout.host.size() as u64,
+            },
+        )?;
+        let device = range(
+            device,
+            Span {
+                offset: 0,
+                bytes: layout.device.size() as u64,
+            },
+        )?;
+        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let words = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr()
+                .add(layout.steps.offset as usize)
+                .cast::<i32>(),
+            rows as usize * 4,
+        );
+        PositionRows::write(words, position, rows, layout.top_k, layout.block)
+            .map_err(|_| Error::Invalid)?;
+        let ids = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr()
+                .add(layout.tokens.offset as usize)
+                .cast::<i32>(),
+            rows as usize,
+        );
+        for (out, &token) in ids.iter_mut().zip(tokens) {
+            *out = token as i32;
+        }
+        for (plane, heads) in layout.planes.iter().zip(layout.heads) {
+            if heads == 0 {
+                continue;
+            }
+            let positions = core::slice::from_raw_parts_mut(
+                cpu.as_mut_ptr()
+                    .add((layout.positions.offset + plane.offset) as usize)
+                    .cast::<i32>(),
+                plane.bytes as usize / 4,
+            );
+            for (out, step) in positions
+                .chunks_exact_mut(heads as usize)
+                .zip(words.chunks_exact(4))
+            {
+                out.fill(step[0]);
+            }
+        }
+        let output = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr().add(layout.graph.offset as usize),
+            layout.graph.bytes as usize,
+        );
+        let n = arch::decode_prelude(model, layout.capacity, output)?;
+        let graph = Graph::parse(core::slice::from_raw_parts(output.as_ptr(), n))?;
+        Ok(Self {
+            layout,
+            rows,
+            graph,
+            cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
+            host,
+            device,
+        })
+    }
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+    pub fn graph(&self) -> &Graph<'a> {
+        &self.graph
+    }
+    pub fn arena(&self) -> MappedRange<'a> {
+        self.device
+    }
+    pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
+        let mut offsets = [0; MAX_BUFFERS];
+        self.graph.layout(self.rows, &mut offsets)?;
+        let bytes = self.graph.buffer_bytes(index, self.rows)?;
+        range(
+            self.device,
+            Span {
+                offset: offsets[index as usize],
+                bytes,
+            },
+        )
+    }
+    pub fn residual(&self) -> Result<MappedRange<'a>> {
+        self.buffer(arch::window_input::RESIDUAL)
+    }
+    /// # Safety
+    /// The prelude's exact step upload/coherent publication has fenced and its
+    /// records remain immutable through every returned PositionRows reader.
+    pub unsafe fn positions(&self) -> Result<PositionRows<'a>> {
+        let words = core::slice::from_raw_parts(
+            self.cpu
+                .as_ptr()
+                .cast::<u8>()
+                .add(self.layout.steps.offset as usize)
+                .cast::<i32>(),
+            self.rows as usize * 4,
+        );
+        PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?)
+            .map_err(|_| Error::Invalid)
+    }
+    pub fn places<'p>(&'p self, base: &'p dyn Places) -> NativeInputPlaces<'p, 'a> {
+        NativeInputPlaces { frame: self, base }
+    }
+}
+pub struct NativeInputPlaces<'p, 'a> {
+    frame: &'p NativeInputFrame<'a>,
+    base: &'p dyn Places,
+}
+impl Places for NativeInputPlaces<'_, '_> {
+    fn weight(&self, l: u32, r: u32) -> Result<(u64, u64)> {
+        self.base.weight(l, r)
+    }
+    fn state(&self, g: u32) -> Result<(u64, u64)> {
+        self.base.state(g)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        use crate::flash::vocabulary as V;
+        let f = self.frame;
+        let l = &f.layout;
+        let r = match role {
+            V::NATIVE_WINDOW_TOKENS => range(f.host, l.tokens)?,
+            V::NATIVE_WINDOW_STEPS => range(f.host, l.steps)?,
+            V::NATIVE_WINDOW_POSITIONS => range(f.host, l.positions)?,
+            V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
+            V::QSA_QUERY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[0])?,
+            V::QSA_KEY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[1])?,
+            V::QSA_INDEX_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[2])?,
+            V::NATIVE_RESIDUAL | V::MTP_RESIDUAL => f.residual()?,
+            _ => return self.base.live(layer, role),
+        };
+        Ok((r.address(), r.bytes()))
+    }
+}
+#[cfg(test)]
+#[path = "native_inputs_tests.rs"]
+mod tests;
