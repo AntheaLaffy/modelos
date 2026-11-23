@@ -14,7 +14,7 @@ use modelos_core::{
         page_tables::Mapping,
         program::{overlap, Storage},
     },
-    image::{BankBinding, Part},
+    image::BankBinding,
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -225,11 +225,7 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let end = p.position.checked_add(p.rows).ok_or(gpu::Error::Bounds)?;
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
+        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let state = state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| gpu::Error::Invalid)?;
         let index = state.running;

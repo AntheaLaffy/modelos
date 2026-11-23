@@ -1129,6 +1129,22 @@ impl<'a> FlashSlot<'a> {
             Ok(())
         };
         let model = self.model();
+        if let Some(state) = model.native_state() {
+            if let Some((from, to)) = moved {
+                let (a, b) = (state.bank(from as u32)?, state.bank(to as u32)?);
+                for index in 0..a.ranges() {
+                    let (a, b) = (
+                        a.range(index).map_err(|_| Error::Invalid)?,
+                        b.range(index).map_err(|_| Error::Invalid)?,
+                    );
+                    push(Some(a.selected), b.selected, a.bytes)?;
+                }
+            }
+            for &bank in reset {
+                n += state.reset_copies(bank as u32, &mut copies[n..])?;
+            }
+            return Ok(n);
+        }
         if !self.uploaded.get() {
             self.keep_tables()?;
         }
@@ -2765,11 +2781,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let Some(model) = self.model else {
             return Ok(None);
         };
-        let Some(raw) = model
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| Error::Invalid)?
-        else {
+        let Some(raw) = model.state_opt()? else {
             return Ok(None);
         };
         for (slot, bank) in self.state_banks.iter().enumerate() {

@@ -6,7 +6,7 @@
 use crate::flash::{state, Model};
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::{
         state::transfer::{CopyPlan, Direction, MappedRange},
         Region,
@@ -41,11 +41,7 @@ impl Model<'_> {
         snapshot: MappedRange<'a>,
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'a>> {
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
+        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (count, _) =
             state::running_regions(raw, position, regions).map_err(|_| gpu::Error::Invalid)?;
         let regions = regions

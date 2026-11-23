@@ -5,7 +5,6 @@ use super::native_frame::{append, array, range};
 use crate::flash::{arch, qsa::PositionRows, Model};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
-    image::Part,
     memory::state::transfer::MappedRange,
     model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result,
@@ -34,8 +33,7 @@ impl NativeInputLayout {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let state = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
-        let qsa = crate::flash::state::qsa_layer(state, 0)?;
+        let (block, _, _) = model.index_shape(0)?;
         let heads = [g.heads, g.kv_heads, g.idx_heads];
         let mut planes = [Span::default(); 3];
         let mut positions = Layout::new::<[i32; 0]>();
@@ -87,7 +85,7 @@ impl NativeInputLayout {
             ple,
             planes,
             heads,
-            block: qsa.index_block,
+            block,
             top_k: g.idx_top_k,
         })
     }

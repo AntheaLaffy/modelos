@@ -8,7 +8,7 @@ use super::super::{
 };
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::state::transfer::MappedRange,
 };
 type Result<T> = gpu::Result<T>;
@@ -366,11 +366,7 @@ impl Model<'_> {
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
+        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let pool = state::draft_pool(raw).map_err(|_| gpu::Error::Invalid)?;
         let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
         if rows == 0

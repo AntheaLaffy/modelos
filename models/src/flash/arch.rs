@@ -11,7 +11,6 @@
 //! layer 1, as in Strata Prefill::run_impl. The
 //! operations are registered in `flash::vocabulary`.
 use super::Model;
-use modelos_core::image::Part;
 use modelos_core::model::graph::{Operand, Term};
 use modelos_core::{Error, Result};
 
@@ -467,19 +466,13 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
     {
         return Err(Error::Invalid);
     }
-    let raw = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
-    let s = super::state::qsa_layer(raw, layer / g.attention_interval)?;
-    let tail = s
-        .index_block
+    let (block, width, pooled) = model.index_shape(layer / g.attention_interval)?;
+    let tail = block
         .checked_sub(1)
-        .and_then(|n| n.checked_mul(s.index_width))
+        .and_then(|n| n.checked_mul(width))
         .ok_or(Error::Capacity)?;
     let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
-    let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([
-        tail,
-        s.running.pooled_rows,
-        capacity,
-    ]);
+    let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([tail, pooled, capacity]);
     let one = Term::constant(1);
     w.buffer(0, "index_tail_snapshot", 4, [one, Term::fact(0), one])?;
     w.buffer(1, "index_scores", 4, [Term::rows(), Term::fact(1), one])?;
@@ -735,15 +728,7 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     if g.layers == 0 || g.attention_interval < 2 || g.attention_interval > 32 {
         return Err(Error::Invalid);
     }
-    let raw = model
-        .image()
-        .part(Part::State)
-        .map_err(|_| Error::Invalid)?
-        .ok_or(Error::Invalid)?;
-    let pooled = super::state::qsa_layer(raw, 0)
-        .map_err(|_| Error::Invalid)?
-        .running
-        .pooled_rows;
+    let (_, _, pooled) = model.index_shape(0)?;
     let product = |a: u32, b: u32| a.checked_mul(b).ok_or(Error::Invalid);
     let channels = product(g.hk, g.s)?
         .checked_mul(2)
@@ -1564,12 +1549,10 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
     let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
     let iq = g.idx_heads.checked_mul(g.idx_dim).ok_or(Error::Capacity)?;
     let cap = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
-    let state = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
-    let s = super::state::qsa_layer(state, layer / g.attention_interval)?;
-    let tail = s
-        .index_block
+    let (block, width, pooled) = model.index_shape(layer / g.attention_interval)?;
+    let tail = block
         .checked_sub(1)
-        .and_then(|n| n.checked_mul(s.index_width))
+        .and_then(|n| n.checked_mul(width))
         .ok_or(Error::Capacity)?;
     let scratch = super::native_qsa::attention_scratch_floats(g.heads, g.head_dim, cap)
         .map_err(|_| Error::Invalid)?;
@@ -1581,7 +1564,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
         q.checked_mul(2).ok_or(Error::Capacity)?,
         q,
         tail,
-        s.running.pooled_rows,
+        pooled,
         cap,
         u32::try_from(scratch).map_err(|_| Error::Capacity)?,
     ]);

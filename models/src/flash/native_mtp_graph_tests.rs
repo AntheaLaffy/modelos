@@ -6,6 +6,7 @@ use crate::flash::{
     state,
 };
 use core::cell::{RefCell, UnsafeCell};
+use modelos_core::image::Part;
 use modelos_core::{
     gpu::{
         entry::DriverWindows, execution::Key, launch::LocalStorage, page_tables::Mapping,

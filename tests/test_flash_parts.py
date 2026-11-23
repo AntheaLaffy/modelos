@@ -61,10 +61,10 @@ class FlashParts(unittest.TestCase):
                 for part in (prompt,data['checkpoint'],data['catalog']):
                     original.seek(part['offset']);fixture.seek(part['offset'])
                     fixture.write(original.read(part['bytes']))
-                def decode(live_bytes):
+                def decode(live_bytes,state=None):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
                         data=data['source'],controls=data['controls']['source'],graphs=graph,
-                        state=data['checkpoint'],text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
+                        state=state,text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
                         prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=experts)
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
                     return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
@@ -82,6 +82,14 @@ class FlashParts(unittest.TestCase):
                 self.assertEqual(out['prompt']['chunk'],chunk)
                 self.assertIsNotNone(out['prompt']['draft'])
                 self.assertGreater(out['factory_context_bytes'],0)
+                self.assertEqual(out['state_bytes'],0)
+                self.assertGreater(out['state_device_bytes'],0)
+                self.assertGreater(out['state_metadata_bytes'],0)
+                # The same producer still admits a retained schema. Native
+                # allocation is independent of its presence in the Image.
+                retained=decode(native,data['checkpoint'])
+                self.assertEqual(retained.returncode,0,retained.stderr)
+                self.assertEqual(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
 
     def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
         with tempfile.TemporaryDirectory() as directory:

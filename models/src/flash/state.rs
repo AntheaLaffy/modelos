@@ -7,6 +7,8 @@ use core::{
     ptr,
 };
 pub use modelos_core::memory::{Region, SchemaWorkspace};
+/// Configured state views in the common activation's existing Objects.
+pub mod allocation;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

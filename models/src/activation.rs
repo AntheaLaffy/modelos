@@ -602,6 +602,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// tokens, 3.65 GiB of VRAM that nothing read, which left Flash's own
     /// VRAM-tier banks no room beside 0.6B and 8B (`graph-native-route-r76`).
     fn state_layout(&self) -> Result<modelos_core::model::StateLayout> {
+        if self.model.image().graphs.count() == 0 {
+            let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
+            return Ok(modelos_core::model::StateLayout {
+                kv_tokens: layout
+                    .context
+                    .checked_mul(layout.banks)
+                    .ok_or(Error::Capacity)?,
+                kv_stride: 1,
+                kv_bytes: layout.device.size() as u64,
+                input_bytes: 0,
+                metadata_bytes: layout.metadata.size() as u64,
+                page_tokens: 1,
+            });
+        }
         let kv_tokens = self.model.live().max_tokens;
         Ok(modelos_core::model::StateLayout {
             kv_tokens,
@@ -804,12 +818,22 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     }
     unsafe fn initialize_metadata(
         &self,
-        _: MappedRange<'a>,
-        _: &'a [UnsafeCell<u8>],
-        _: MappedRange<'a>,
-        _: &'a Mapping,
+        source: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<u8>],
+        destination: MappedRange<'a>,
+        pool: &'a Mapping,
     ) -> Result<()> {
-        Err(Error::Invalid)
+        if self.model.image().graphs.count() != 0 {
+            return Err(Error::Invalid);
+        }
+        if self.model.native_state().is_some() {
+            return Err(Error::State);
+        }
+        let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
+        let kv =
+            MappedRange::new(pool, 0, layout.device.size() as u64).map_err(|_| Error::Invalid)?;
+        self.model
+            .bind_native_state(layout.bind(source, cpu, destination, kv)?)
     }
     /// The graph's `out` role writes one sampled token per row; the OS
     /// retains the coherent Object at `range`, and these are its cells.
@@ -881,6 +905,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         *self.composition_frame.get() = None;
         self.pool_mappings.set(&[]);
         *self.output.get() = None;
+        self.model.release_native_state();
     }
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no

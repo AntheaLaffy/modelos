@@ -15,7 +15,7 @@ use modelos_core::{
         page_tables::Mapping,
         program::{overlap, Storage},
     },
-    image::{BankBinding, Part},
+    image::BankBinding,
     Work,
 };
 type Result<T> = gpu::Result<T>;
@@ -309,11 +309,7 @@ impl<'image> Model<'image> {
         }
         let state = weights.state().map_err(|_| gpu::Error::Invalid)?;
         let conv = program::locate(operands, state.ple_conv, d * 4 * 2)?;
-        let schema = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
+        let schema = self.state().map_err(|_| gpu::Error::Invalid)?;
         let (canonical, bytes) = state::ple_history(schema).map_err(|_| gpu::Error::Invalid)?;
         if bytes != 9 * d * 4 {
             return Err(gpu::Error::Unsupported);

@@ -610,6 +610,51 @@ fn prefix_body_with_tail(
     });
     let g = model.prompt().weights().geometry().unwrap();
     let mut owner = Owner::new();
+    // The owned prefix uses freshly declared state Objects. Device payloads
+    // remain emulated by completion metadata, as throughout this fixture.
+    let fresh_layout = (owned && tail_case.is_none())
+        .then(|| crate::flash::state::allocation::StateLayout::for_model(&model).unwrap());
+    let fresh_cpu = fresh_layout.map(|l| unsafe { alloc_zeroed(l.metadata) });
+    let fresh_source = fresh_layout.map(|l| {
+        let range = Range {
+            address: fresh_cpu.unwrap() as u64,
+            bytes: l.metadata.size() as u64,
+        };
+        owner.memory.add_range(Tier::Ram, range).unwrap();
+        let object = owner
+            .memory
+            .import(Kind::Program, Tier::Ram, range)
+            .unwrap();
+        owner.map_object(object, 0xf100000000)
+    });
+    let fresh_destination = fresh_layout.map(|l| owner.map(0xf200000000, l.metadata.size() as u64));
+    let fresh_kv = fresh_layout.map(|l| {
+        let object = owner
+            .memory
+            .allocate(Kind::KvBlock, Tier::Vram, l.device.size() as u64, 4096)
+            .unwrap();
+        owner.map_object(object, 0xf300000000)
+    });
+    if let Some(l) = fresh_layout {
+        unsafe {
+            let frame = l
+                .bind(
+                    MappedRange::new(fresh_source.as_ref().unwrap(), 0, l.metadata.size() as u64)
+                        .unwrap(),
+                    core::slice::from_raw_parts(fresh_cpu.unwrap().cast(), l.metadata.size()),
+                    MappedRange::new(
+                        fresh_destination.as_ref().unwrap(),
+                        0,
+                        l.metadata.size() as u64,
+                    )
+                    .unwrap(),
+                    MappedRange::new(fresh_kv.as_ref().unwrap(), 0, l.device.size() as u64)
+                        .unwrap(),
+                )
+                .unwrap();
+            model.bind_native_state(frame).unwrap();
+        }
+    }
     let flash_registry::Modules {
         modules,
         code,
@@ -948,6 +993,9 @@ fn prefix_body_with_tail(
     mappings.extend(native_device.iter());
     mappings.extend(mtp_host.iter());
     mappings.extend(mtp_device.iter());
+    mappings.extend(fresh_source.iter());
+    mappings.extend(fresh_destination.iter());
+    mappings.extend(fresh_kv.iter());
     let selected = if other_bank {
         model.live().slots.count as usize - 1
     } else {
@@ -1980,6 +2028,17 @@ fn prefix_body_with_tail(
     drop(slot);
     drop(bank);
     drop(mappings);
+    unsafe { model.release_native_state() };
+    for map in fresh_kv
+        .into_iter()
+        .chain(fresh_destination)
+        .chain(fresh_source)
+    {
+        owner.retire(map);
+    }
+    if let Some(l) = fresh_layout {
+        unsafe { dealloc(fresh_cpu.unwrap(), l.metadata) }
+    }
     if let Some(map) = pool_mapping {
         owner.retire(map);
     }

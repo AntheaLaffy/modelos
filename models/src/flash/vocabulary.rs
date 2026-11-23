@@ -1811,11 +1811,7 @@ impl<'image> Model<'image> {
         &self,
         bank: &'a BankBinding<'a>,
     ) -> gpu::Result<[MappedRange<'a>; 5]> {
-        let raw = self
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| gpu::Error::Invalid)?
-            .ok_or(gpu::Error::Missing)?;
+        let raw = self.state().map_err(|_| gpu::Error::Invalid)?;
         let pool = super::state::draft_pool(raw).map_err(|_| gpu::Error::Invalid)?;
         let bytes = [
             pool.physical_slots,

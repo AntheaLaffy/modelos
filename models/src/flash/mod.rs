@@ -68,6 +68,10 @@ pub struct Model<'a> {
     experts: Experts<'a>,
     slot_data: &'a [u8],
     sources: modelos_core::image::Sources<'a>,
+    // The record itself is in the activation's charged metadata Object.
+    // Erasing its pointer keeps the immutable Image borrow covariant; the
+    // unsafe activation bind/retire contract retains the actual record.
+    native_state: core::cell::Cell<*const ()>,
 }
 impl<'a> Model<'a> {
     /// Physical storage shared by the logical prompt chunk and the original
@@ -236,6 +240,7 @@ impl<'a> Model<'a> {
             live,
             experts,
             slot_data,
+            native_state: core::cell::Cell::new(core::ptr::null()),
         })
     }
     /// The Image header this model's own bytes and Live port declare.
@@ -382,7 +387,84 @@ impl<'a> Model<'a> {
     }
     /// Metadata only, for the Engine to reserve/initialize the declared banks.
     pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
+        if let Some(state) = self.native_state() {
+            return state.bank(slot);
+        }
         slots::bank(self.slot_data, &self.live, slot)
+    }
+    /// Effective state is owned by this activation, or the retained Image.
+    pub(crate) fn state(&self) -> Result<&'a [u8]> {
+        self.state_opt()?.ok_or(Error::Invalid)
+    }
+    pub(crate) fn state_opt(&self) -> Result<Option<&'a [u8]>> {
+        if let Some(state) = self.native_state() {
+            return Ok(Some(state.schema()));
+        }
+        Ok(self.image.part(modelos_core::image::Part::State)?)
+    }
+    pub(crate) fn native_state(&self) -> Option<state::allocation::StateFrame<'a>> {
+        unsafe {
+            self.native_state
+                .get()
+                .cast::<state::allocation::StateFrame<'a>>()
+                .as_ref()
+                .copied()
+        }
+    }
+    pub(crate) fn running_space(&self) -> Result<(u32, u64)> {
+        if self.image.graphs.count() == 0 {
+            return state::allocation::StateLayout::for_model(self)?.running_space();
+        }
+        state::running_regions(self.state()?, 0, &mut [])
+    }
+    pub(crate) fn state_access_count(&self) -> Result<usize> {
+        if self.image.graphs.count() == 0 {
+            return state::allocation::StateLayout::for_model(self)?.access_count();
+        }
+        state::access_region_count(self.state()?)
+    }
+    /// # Safety
+    /// Exclusive activation before any state/Program reader. Retain all of
+    /// frame's original Objects through retirement; binding grants no Version.
+    pub(crate) unsafe fn bind_native_state(
+        &self,
+        frame: state::allocation::StateFrame<'a>,
+    ) -> Result<()> {
+        if !self.native_state.get().is_null()
+            || self.image.graphs.count() != 0
+            || frame.layout().context as u64 != self.image.description().context
+            || frame.layout().banks != self.live().slots.count
+        {
+            return Err(Error::State);
+        }
+        self.native_state.set(frame.record());
+        Ok(())
+    }
+    /// # Safety
+    /// Every old reader, including cancelled Steps and state transfers, drained.
+    pub(crate) unsafe fn release_native_state(&self) {
+        self.native_state.set(core::ptr::null());
+    }
+    /// Architecture facts before state binding need no nominal addresses.
+    pub(crate) fn index_shape(&self, layer: u32) -> Result<(u32, u32, u32)> {
+        if self.image.graphs.count() == 0 {
+            let g = self.prompt.weights().geometry()?;
+            if layer >= g.layers / g.attention_interval {
+                return Err(Error::Invalid);
+            }
+            let block = u32::try_from(self.live().shape[6]).map_err(|_| Error::Capacity)?;
+            if block < 2 {
+                return Err(Error::Invalid);
+            }
+            let rows = u32::try_from(self.image.description().context / u64::from(block))
+                .map_err(|_| Error::Capacity)?
+                .checked_add(2)
+                .ok_or(Error::Capacity)?;
+            Ok((block, g.idx_dim, rows))
+        } else {
+            let q = state::qsa_layer(self.state()?, layer)?;
+            Ok((q.index_block, q.index_width, q.running.pooled_rows))
+        }
     }
     /// State extents of a selected slot. A solo Image has identity addresses
     /// and takes its extents from the same state declarations as access views.
@@ -397,11 +479,7 @@ impl<'a> Model<'a> {
                 each(schema.range(index).map_err(|_| Error::Invalid)?)?;
             }
         } else {
-            let raw = self
-                .image()
-                .part(modelos_core::image::Part::State)
-                .map_err(|_| Error::Invalid)?
-                .ok_or(Error::Invalid)?;
+            let raw = self.state()?;
             state::visit_access_regions(raw, |_, region| {
                 each(modelos_core::memory::BankRange {
                     canonical: region.address,

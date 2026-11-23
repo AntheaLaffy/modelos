@@ -1168,12 +1168,7 @@ impl<'a> FlashSlot<'a> {
                             0
                         };
                         if let Some(options) = self.model().prompt().weights().draft_options() {
-                            let raw = self
-                                .model()
-                                .image()
-                                .part(modelos_core::image::Part::State)
-                                .map_err(|_| Error::Invalid)?
-                                .ok_or(Error::Invalid)?;
+                            let raw = self.model().state()?;
                             let pool = crate::flash::state::draft_pool(raw)?;
                             // The current append recipe binds the resident Q8
                             // pool. Streamed rings need the original host mirror

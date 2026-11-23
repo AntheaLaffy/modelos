@@ -2,6 +2,7 @@
 extern crate std;
 use super::*;
 use crate::flash;
+use modelos_core::image::Part;
 const COPY_KEY: &str = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
 // Original copy_from_mapped defines its actual 16-byte unit.

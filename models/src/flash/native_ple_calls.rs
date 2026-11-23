@@ -9,7 +9,7 @@ use crate::flash::{
 };
 use modelos_core::{
     gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::state::transfer::MappedRange,
     Work,
 };
@@ -101,11 +101,7 @@ impl<'image> Model<'image> {
             w.state().map_err(|_| Error::Invalid)?.ple_conv,
             d * 4 * 2,
         )?;
-        let schema = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let schema = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, history_bytes) =
             crate::flash::state::ple_history(schema).map_err(|_| Error::Invalid)?;
         if history_bytes != 9 * d * 4 {

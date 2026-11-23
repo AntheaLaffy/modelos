@@ -7,7 +7,7 @@ use super::{
 };
 use modelos_core::{
     gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::state::transfer::MappedRange,
     Work,
 };
@@ -76,11 +76,7 @@ impl<'image> Model<'image> {
         let table_bytes = u64::from(r.max_pos) * u64::from(g.rope_dims / 2) * 4;
         let cos = program::locate(operands, r.cos, table_bytes)?;
         let sin = program::locate(operands, r.sin, table_bytes)?;
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::draft_pool(raw).map_err(|_| Error::Invalid)?;
         if (s.kv_heads, s.head_dim) != (g.kv_heads, g.head_dim) {
             return Err(Error::Invalid);

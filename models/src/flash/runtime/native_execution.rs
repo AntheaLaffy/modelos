@@ -8,7 +8,7 @@ use super::{
     Composition, CompositionFrame, CompositionLayout, NativeMtpFrame, NativeMtpLayout,
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
-use crate::flash::{state, Model};
+use crate::flash::Model;
 use core::{
     alloc::Layout,
     cell::{Cell, UnsafeCell},
@@ -16,7 +16,7 @@ use core::{
 };
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::{
         state::transfer::{frame_layout, CopyPlan, Direction, FrameLayout, MappedRange},
         Region, SchemaWorkspace, Version,
@@ -49,8 +49,7 @@ impl NativeExecutionLayout {
         let context =
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?;
         let mtp = NativeMtpLayout::new(model, composition.units, context, MAX_WINDOW as u32)?;
-        let raw = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
-        let (count, payload_bytes) = state::running_regions(raw, 0, &mut [])?;
+        let (count, payload_bytes) = model.running_space()?;
         let recovery = frame_layout(SchemaWorkspace {
             bytes: u64::from(count) * size_of::<Region>() as u64,
             region_capacity: count,

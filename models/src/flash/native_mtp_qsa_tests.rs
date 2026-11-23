@@ -3,6 +3,7 @@ extern crate std;
 use super::*;
 use crate::flash::{self, native_qsa, state};
 use core::cell::UnsafeCell;
+use modelos_core::image::Part;
 use modelos_core::{
     gpu::{entry::DriverWindows, launch::LocalStorage},
     image::{FileRange, ProgramPayload},

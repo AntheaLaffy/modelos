@@ -477,7 +477,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        use modelos_core::image::Part;
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| Error::Invalid)?;
         if !(1..=8).contains(&p.rows)
@@ -491,11 +490,7 @@ impl super::Model<'_> {
         if (g.idx_dim, g.idx_heads, g.rope_dims) != (128, 4, 64) {
             return Err(Error::Unsupported);
         }
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
         if (state.index_width, state.index_block) != (g.idx_dim, 4) {
@@ -737,11 +732,7 @@ impl super::Model<'_> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let raw = self
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
         let pool = state.pool;
@@ -934,11 +925,7 @@ impl super::Model<'_> {
         if g.head_dim != 256 || g.kv_heads.checked_mul(12) != Some(g.heads) {
             return Err(Error::Unsupported);
         }
-        let raw = self
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?
             .pool;

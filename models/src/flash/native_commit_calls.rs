@@ -4,7 +4,7 @@ use super::*;
 use crate::flash::{mmq, program, Model};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::state::transfer::MappedRange,
 };
 
@@ -72,11 +72,7 @@ impl Model<'_> {
         {
             return Err(Error::Unsupported);
         }
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::gdn_layer(raw, p.layer - p.layer / g.attention_interval)
                 .map_err(|_| Error::Invalid)?;
@@ -148,11 +144,7 @@ impl Model<'_> {
         {
             return Err(Error::Unsupported);
         }
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let s = crate::flash::state::qsa_layer(raw, p.layer / g.attention_interval)
             .map_err(|_| Error::Invalid)?;
         if (s.index_width, s.index_block) != (g.idx_dim, 4) {
@@ -237,11 +229,7 @@ impl Model<'_> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let (canonical, bytes) =
             crate::flash::state::ple_history(raw).map_err(|_| Error::Invalid)?;
         if bytes != 9 * u64::from(g.n) * u64::from(g.hc) * 4 {

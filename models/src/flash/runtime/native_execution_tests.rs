@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::flash::state;
+use modelos_core::image::Part;
 use modelos_core::memory::{Kind, Range, Tier};
 use std::{
     alloc::{alloc, dealloc},

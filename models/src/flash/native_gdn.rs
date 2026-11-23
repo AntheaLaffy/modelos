@@ -219,7 +219,7 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        use modelos_core::{image::Part, memory::state::transfer::MappedRange};
+        use modelos_core::memory::state::transfer::MappedRange;
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| Error::Invalid)?;
@@ -259,11 +259,7 @@ impl super::Model<'_> {
         let norm = tensor(14, g.s, 1, 0)?;
         let dt = tensor(15, g.hv, 1, 0)?;
         let ssm_a = tensor(16, g.hv, 1, 0)?;
-        let raw = self
-            .image()
-            .part(Part::State)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
+        let raw = self.state().map_err(|_| Error::Invalid)?;
         let ordinal = p.layer - p.layer / g.attention_interval;
         let (address, n) = super::state::gdn_layer(raw, ordinal).map_err(|_| Error::Invalid)?;
         let state = self.bank_operand(p.bank, address, n)?;

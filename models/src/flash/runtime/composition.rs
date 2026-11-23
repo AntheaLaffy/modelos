@@ -160,14 +160,7 @@ impl CompositionLayout {
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = [Span::default(); 23];
-        let state_rows = match model
-            .image()
-            .part(modelos_core::image::Part::State)
-            .map_err(|_| Error::Invalid)?
-        {
-            Some(raw) => super::super::state::access_region_count(raw)? as u64,
-            None => 0,
-        };
+        let state_rows = model.state_access_count()? as u64;
         let row = u64::from(rows);
         let pairs = u64::from(entries);
         for (slot, size) in host.iter_mut().zip([

@@ -2,17 +2,14 @@
 //! Charged RAM views for conversation running state. The existing owner
 //! allocates/maps storage and posts the common CopyPlan on its actual Step.
 use super::{CheckpointPolicy, Model};
-use crate::flash::{
-    runtime::{
-        composition::Span,
-        native_frame::{append, array, range},
-    },
-    state,
+use crate::flash::runtime::{
+    composition::Span,
+    native_frame::{append, array, range},
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
-    image::{BankBinding, Part},
+    image::BankBinding,
     memory::{
         state::transfer::{CopyPlan, Direction, MappedRange},
         Region,
@@ -41,8 +38,7 @@ impl ConversationLayout {
     pub const SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY + 1;
 
     pub fn new(model: &Model<'_>) -> Result<Self> {
-        let raw = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
-        let (region_count, payload_bytes) = state::running_regions(raw, 0, &mut [])?;
+        let (region_count, payload_bytes) = model.running_space()?;
         let capacity = model.image().description().context;
         let mut storage = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut slots = [Slot::default(); Self::SLOTS];

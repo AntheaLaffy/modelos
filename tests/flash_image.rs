@@ -221,7 +221,7 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         std::alloc::Layout::new::<modelos_models::activation::FlashContext<'_>>()
     );
     let mut context = Box::<modelos_models::activation::FlashContext<'_>>::new_uninit();
-    let facts = unsafe {
+    let bound = unsafe {
         // The factory initializes this exact exclusive type. No device,
         // assignment or binding reader has used it before returning facts.
         factory
@@ -230,16 +230,17 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
                 std::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), context_layout.size()),
             )
             .map_err(|_| "factory binding")?
-            .facts()
     };
+    let facts = bound.facts();
+    let state_layout = bound.state_layout().map_err(|_| "state layout")?;
     assert_eq!(
         (facts.layers, facts.batch),
         (g.layers, model.live().slots.count)
     );
     drop(unsafe { context.assume_init() });
-    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"factory_context_bytes\":{},\"draft_appends\":{},\"prompt\":{}}}",
+    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),
-        image.part(image::Part::State).map_err(|_|"state")?.ok_or("missing state")?.len(),context_layout.size(),
+        image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),
         model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
