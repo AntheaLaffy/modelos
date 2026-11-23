@@ -618,15 +618,28 @@ def output_agreement(scene, output, receipt):
     reference = Path(reference)
     if not reference.is_absolute():
         reference = ROOT / reference
-    if not reference.is_file():
+    # A Strata job keeps its receipt in `strata-baseline/` beside its `done.json`, with the matrix,
+    # the prompts it sent and the events in separate files, so the reference may name that directory
+    # as well as a single file.
+    if not reference.exists():
         return dict(measured=False, reason=f"reference receipt is missing: {reference}")
     left = agreement.from_observed(observed)
-    right = agreement.from_strata_receipt(reference)
+    # The job's own corpus, so a receipt that snapshots prompts rather than `corpus.jsonl` rows
+    # (`http-prompts.json`) still aligns by the text both sides sent.
+    corpus = (scene.get("scene") or {}).get("corpus") or scene.get("corpus")
+    if corpus is None:
+        try:
+            corpus = (json.loads((Path(output) / "inputs.json").read_text()).get("perf") or {}).get("corpus")
+        except (OSError, ValueError):
+            corpus = None
+    if corpus and not Path(corpus).is_absolute():
+        corpus = ROOT / corpus
+    right = agreement.from_strata_receipt(reference, corpus=corpus)
     if not left or not right:
         return dict(measured=False, reason=f"no comparable token IDs (this run {len(left)} cases, reference {len(right)})")
     result = agreement.rate(left, right)
     if result is None:
-        return dict(measured=False, reason="the two sides share no case_id")
+        return dict(measured=False, reason="the two sides share no case_id or text")
     return dict(measured=True, reference=str(reference), cases=result["cases"], tokens=result["tokens"],
                 agreement_rate=result["agreement_rate"],
                 common_prefix_median=result["common_prefix_median"])

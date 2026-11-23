@@ -26,5 +26,6 @@
    "path": "bench/corpora/agent-swesmith-flash.jsonl"
   }
  ],
- "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json"
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "strata_baseline_reference": "/workspaces/modelos/jobs/bench-strata-agent-1client-1795332917434832902/strata-baseline"
 }

@@ -56,40 +56,72 @@ def from_observed(path, key="case_id"):
     return by_case(rows, key)
 
 
-def from_strata_receipt(path):
+def from_strata_receipt(path, corpus=None):
     """A Strata job's `http-matrix.json` (or the directory holding it), keyed by corpus case.
 
-    The client sends `corpus.jsonl` in file order, one request per row, so record i answers case i, and
-    the corpus row carries the `case_id` both engines' rows use. Without that file the records still have
-    token IDs but no shared identity, and a rate computed on a guessed alignment would be worse than none.
+    The client sends the corpus in file order, one request per row, so record i answers the corpus's
+    row i, and that row carries the `case_id` both engines' rows use. A job snapshots the corpus it
+    sent in one of two forms, and both hold the same prompts in the same order (checked on
+    `bench-strata-agent-1client-1795332917434832902`: its `http-prompts.json` cells are the 61 texts
+    of `corpora/agent-swesmith-flash.jsonl`, identical and in order):
+
+    - `corpus.jsonl`: one JSON object a line, `case_id` among its keys.
+    - `http-prompts.json`: the prompts as the client sent them, `cells` one entry a client, with no
+      `case_id`. Alignment is then by the prompt's own text against `corpus`, the run's corpus (a
+      scene's `corpus`, or a list of its rows), which is the only identity the two sides share.
+
+    Without either file the records still have token IDs but no shared identity, and a rate computed
+    on a guessed alignment would be worse than none, so it returns nothing.
     """
     path = Path(path)
     directory = path if path.is_dir() else path.parent
     matrix_path = path if path.is_file() else directory / "http-matrix.json"
+    rows = strata_rows(matrix_path)
     corpus_path = directory / "corpus.jsonl"
     if corpus_path.is_file():
-        return from_strata_corpus(corpus_path, matrix_path)
+        cases = [json.loads(line) for line in corpus_path.read_text().splitlines() if line.strip()]
+        return strata_by(cases, rows, key="case_id")
+    prompts_path = directory / "http-prompts.json"
+    if prompts_path.is_file() and corpus is not None:
+        cases = (corpus if isinstance(corpus, list)
+                 else [json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()])
+        by_text = {case.get("text"): case.get("case_id") for case in cases}
+        prompts = strata_prompts(prompts_path)
+        keyed = [dict(case_id=by_text.get(prompt.get("text")))
+                 for prompt in prompts]
+        return strata_by(keyed, rows, key="case_id")
     return {}
 
 
-def from_strata_corpus(corpus_path, matrix_path):
-    """Align Strata's records with the corpus order its client used.
-
-    The client sends `corpus.jsonl` in file order, one request per row, so record i answers case i. The
-    corpus row carries the `case_id` both engines' rows use.
-    """
-    cases = [json.loads(line) for line in Path(corpus_path).read_text().splitlines() if line.strip()]
+def strata_rows(matrix_path):
+    """One engine row a request, in the order the client sent the prompts."""
     rows = []
     matrix = json.loads(Path(matrix_path).read_text())
     for cell in matrix if isinstance(matrix, list) else [matrix]:
         for record in ((cell.get("account") or {}).get("records") or []):
             for engine in record.get("engine") or []:
                 rows.append(engine)
+    return rows
+
+
+def strata_prompts(path):
+    """The prompts a Strata job sent, in send order: `cells` one entry a client."""
+    cells = json.loads(Path(path).read_text()).get("cells") or []
+    return [prompt for cell in cells for prompt in (cell if isinstance(cell, list) else [cell])]
+
+
+def strata_by(cases, rows, key):
+    """Align Strata's records with the corpus order its client used.
+
+    Record i answered prompt i; `key` names what the corpus row carries to be identified by (`case_id`,
+    or a prompt's `text` mapped to the case it belongs to).
+    """
     grouped = {}
     for case, row in zip(cases, rows):
         ids = tokens_of(row)
-        if ids is not None and case.get("case_id"):
-            grouped[case["case_id"]] = ids
+        name = case.get(key)
+        if ids is not None and name:
+            grouped[name] = ids
     return grouped
 
 

@@ -56,6 +56,24 @@ class Agreement(unittest.TestCase):
             (root / "corpus.jsonl").write_text(json.dumps({"case_id": "sg5-0"}) + "\n")
             self.assertEqual(agreement.from_strata_receipt(root), {"sg5-0": [1, 2, 3]})
 
+    def test_a_prompt_snapshot_aligns_by_text_when_the_job_kept_no_corpus_rows(self):
+        # A Strata job can keep `http-prompts.json` (the prompts as sent, no case_id) instead of
+        # `corpus.jsonl`. The text is then the identity both sides share; the run's own corpus
+        # supplies the case_id the results rows are keyed by.
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "http-matrix.json").write_text(json.dumps([{"account": {"records": [
+                {"engine": [{"output_ids": [1, 2, 3]}]},
+                {"engine": [{"output_ids": [4, 5]}]}]}}]))
+            (root / "http-prompts.json").write_text(json.dumps({"cells": [
+                [{"text": "first"}], [{"text": "second"}]]}))
+            corpus = [{"case_id": "swe-0-0", "text": "first"}, {"case_id": "swe-1-0", "text": "second"}]
+            self.assertEqual(agreement.from_strata_receipt(root), {},
+                             "without the run's corpus there is no shared identity")
+            self.assertEqual(agreement.from_strata_receipt(root, corpus=corpus),
+                             {"swe-0-0": [1, 2, 3], "swe-1-0": [4, 5]})
+
 
 if __name__ == "__main__":
     unittest.main()

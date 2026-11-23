@@ -33,5 +33,6 @@
   {
    "path": "bench/corpora/agent-swesmith-27b-flash.jsonl"
   }
- ]
+ ],
+ "strata_baseline_reference": "/workspaces/modelos/jobs/bench-strata-agent-1client-1795332917434832902/strata-baseline"
 }
