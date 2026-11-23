@@ -14,13 +14,13 @@ def prepare(recipe, output, *, compare=None):
     recipe, output = Path(recipe), Path(output)
     config = json.loads(recipe.read_text())
     output.mkdir(parents=True, exist_ok=False)
-    programs, program = code_banks.prepare(config['offload_programs'])
+    programs, program = code_banks.prepare(config.get('offload_programs'))
     graph = program_templates.prepare(config['offload_graphs'], output/'graphs.h',
-                                 programs=config['offload_programs'],
+                                 programs=config.get('offload_programs'),
                                  state=config['offload_data'].get('prefill_state'))
     initializer, data = initializers.prepare(config['offload_data'], output/'data.h',
-        programs=program['source'], graphs=graph['source'])
-    report = dict(recipe=str(recipe), programs=str(programs), initializer=str(initializer),
+        programs=program['source'] if program is not None else None, graphs=graph['source'])
+    report = dict(recipe=str(recipe), programs=str(programs) if programs is not None else None, initializer=str(initializer),
         program=program, graph=graph, data=data,
         boundary='Original Flash cold input producers only; readonly weight pack, no Image publication, guest or GPU execution')
     if compare is not None:
@@ -29,8 +29,11 @@ def prepare(recipe, output, *, compare=None):
         with Path(parts['path']).open('rb') as stream:
             for kind, source in [('7', programs), ('8', initializer)]:
                 span = parts['parts'][kind]
-                if source.stat().st_size != span['bytes']:
+                if (source.stat().st_size if source is not None else 0) != span['bytes']:
                     raise ValueError('Rebuilt Flash input length differs: '+kind)
+                if source is None:
+                    counts[kind] = 0
+                    continue
                 stream.seek(span['offset'])
                 sink = Compare(stream)
                 copy_input(source, sink)

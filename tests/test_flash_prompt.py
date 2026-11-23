@@ -189,6 +189,90 @@ class Prompt(unittest.TestCase):
                 with self.subTest(kind=kind,bits=bits,bytes=conv_bytes):
                     with self.assertRaisesRegex(ValueError,'original F16 dense pool'):
                         prepare()
+    def test_original_source_producer_needs_no_capture_or_dense_pool(self):
+        from models.flash import weights
+        for width,context in ((32,19),(64,23)):
+            geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
+            geometry.update(layers=2,n=width,hc=2,s=8,hv=4,conv=4,head_dim=32,
+                            rope_dims=16,experts=4,top_k=2)
+            meta={'general.architecture':'flash','flash.attention.layer_norm_rms_epsilon':1e-6,
+                  'flash.rope.freq_base':1e6}
+            meta.update({'flash.'+key:geometry[name] for name,key in GEOMETRY})
+            objects={'source/model.gguf':dict(source=1,logical=0,bytes=65536)}
+            for i,name in enumerate(['blk.0.hc_attn_norm.weight',*GLOBALS,
+                    'blk.1.ple_conv1d.weight','blk.1.attn_q.weight']):
+                kind=1 if name.endswith('ple_conv1d.weight') else (8 if name.endswith('attn_q.weight') else 0)
+                shape=[4,width*2] if kind==1 else [width,1]
+                objects['tensor/'+name]=dict(source=1,logical=i*4096,
+                    bytes=weights.tensor_bytes(kind,shape),dtype=kind,shape=shape)
+            catalogue=self.root/'source-catalog.json'
+            catalogue.write_text(json.dumps(dict(logical_bytes=65536,objects=objects)))
+            class Pack:
+                def __init__(self,path):pass
+                def lookup(self,path):raise AssertionError('No captured/converted pool discovery: '+path)
+            with patch.object(weights,'Ext4',Pack),patch.object(weights,'metadata',return_value=meta),\
+                    patch.object(weights,'Placement',side_effect=AssertionError('No captured placement')):
+                binding,report=weights.prepare('original-pack',catalogue,execution={},native_rotary=True,
+                    arguments=['--max-context',str(context)])
+            header=BINDING_HEADER.unpack_from(binding)
+            self.assertEqual(header[1],6)
+            self.assertEqual(report['from_disk'],[])
+            source=report['source']
+            self.assertEqual(source['raw_bytes'],0)
+            self.assertTrue(all(a['va']==0 for a in source['aliases']))
+            self.assertEqual(len(source['banks']),3) # two layers and globals
+            expected=sorted((o['logical'],o['bytes']) for n,o in objects.items() if n.startswith('tensor/'))
+            self.assertEqual(sorted((s['source'],s['bytes']) for s in source['spans']),expected)
+            self.assertTrue(all(s['kind']==2 for s in source['spans']))
+            # Every nonempty operand records the exact original source span.
+            for offset,count in ((header[11],header[4]*header[5]),(header[12],header[6])):
+                for i in range(count):
+                    data,native,_,_,_,tags=weights.BINDING_WEIGHT.unpack_from(binding,offset+i*32)
+                    for value,tag in ((data,tags&0xffff),(native,tags>>16)):
+                        if not tag:continue
+                        bank=source['banks'][tag-1]
+                        spans=source['spans'][bank['first']:bank['first']+bank['count']]
+                        self.assertIn(value,[s['offset'] for s in spans])
+            prompt=encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
+                [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
+                chunk=2949,parallel=False,weights=binding)
+            decoded=self.decode(prompt)
+            self.assertEqual(decoded['first_tensor'],0)
+            self.assertEqual(decoded['state']['ple_conv'],0)
+            self.assertEqual(decoded['rotary_table_bytes'],context*8*4*2)
+
+    def test_source_head_gather_preserves_opaque_rows_and_vocabulary(self):
+        from models.flash.weights import Source,Reference,head_weights
+        rows=[3,4,1,1,7,8,9]
+        ids=struct.pack('<7i',*rows)
+        # Native Q8_0 row bytes come from the existing catalogue layout.
+        full=dict(logical=1024,bytes=340,shape=[32,10],dtype=8,source=1)
+        objects={'tensor/output.weight':full,
+                 'source/model.gguf':dict(logical=0,source=1),
+                 'source/mtp/draft_vocab.bin':dict(logical=2048,bytes=len(ids),source=2)}
+        class Pack:
+            def lookup(self,path):
+                self_path='mtp/draft_vocab.bin'
+                assert path==self_path
+                return ids
+            def file_range(self,*args):raise AssertionError('No raw head-content search')
+        source=Source(4096)
+        result=head_weights(Pack(),objects,source,['--mtp','/model/mtp'])
+        self.assertIsInstance(result[1][1],Reference)
+        descriptor=source.description()
+        subset=descriptor['banks'][result[1][1].alias]
+        spans=descriptor['spans'][subset['first']:subset['first']+subset['count']]
+        self.assertEqual([(s['offset'],s['bytes'],s['source']) for s in spans],
+                         [(0,68,1024+3*34),(68,34,1024+34),(102,34,1024+34),(136,102,1024+7*34)])
+        original=bytes(range(256))*16
+        gathered=bytearray(len(rows)*34)
+        for span in spans:
+            at,size,start=(span[k] for k in ('offset','bytes','source'))
+            gathered[at:at+size]=original[start:start+size]
+        self.assertEqual(gathered,b''.join(original[1024+r*34:1024+(r+1)*34] for r in rows))
+        with self.assertRaisesRegex(ValueError,'outside full output head'):
+            Source(4096).gather(full,struct.pack('<i',10))
+
     def test_native_rotary_tables_and_mtp_flags_reach_the_typed_reader(self):
         from kernels.capture.rotary import tables,configuration
         metadata={'general.architecture':'flash','flash.rope.freq_base':1e6,

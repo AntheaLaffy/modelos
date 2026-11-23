@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Native Tensor banks/Weight v6 now declare alias views and offsets; common residency binds actual subranges before dispatch and clears borrows on retirement. All4 mapped prefix/E-9/known/spec/no-MTP paths pass after relocating every immutable view; the actual48-layer producer/typed reader also passes. Required161models/OS/Python37/freestanding0warnings pass. Next replace legacy raw/manifest discovery with original pack/catalogue source initialization, then one joint recorded-agent check and9b.
+- `44832735` binds native Weight v6/Tensor offsets through actual mappings. The cold-input producer now uses original pack/catalogue extents directly, with no captured manifest/raw/state/controls or opaque Programs; full48-layer source-only Model/Factory admission preserves chunk2949. Python40/required163models/OS/freestanding0warnings pass. Next integrate the source recipe into the sole parts build with profile ranks, finish remaining activation limits, then one joint recorded-agent check and9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

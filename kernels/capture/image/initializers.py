@@ -82,77 +82,89 @@ def prepare(config, header, *, programs=None, graphs=None):
     if config is None:
         header.write_text('/* No Flash model input selected. */\n')
         return None, None
-    manifest = Path(config['manifest'])
-    m = json.loads(manifest.read_text())
-    if m.get('format') != 'modelos-strata-initial-sources-v1':
-        raise ValueError('Unsupported Tensor source format')
-    raw = Path(m['raw'])
-    if not raw.is_absolute():
-        raw = manifest.parent / raw
-    if raw.is_symlink() or raw.stat().st_size != m['raw_bytes']:
-        raise ValueError('Changed fresh raw source size')
-    # The immutable catalog has already translated physical file provenance
-    # into this source1 view. It stays a fixed input, not another data copy.
-    if not Path(m['source_catalog']).is_file() or not Path(m['source_pack']).is_file():
-        raise ValueError('Missing admitted source1 inputs')
-    _spans_per_bank = {}
-    for _s in m['spans']:
-        _spans_per_bank[_s['allocation']] = _spans_per_bank.get(_s['allocation'], 0) + 1
-    banks, spans, aliases, seen, host_banks = [], [], [], set(), set()
-    solid_banks = {a: c == 1 for a, c in _spans_per_bank.items()}
-    initialized = 0
-    for b in m['banks']:
-        allocation, size = b['allocation'], b['backing_bytes']
-        if allocation in seen or allocation in m['excluded_expert_allocations'] or size <= 0 or size & 4095:
-            raise ValueError('Invalid/duplicate/expert Tensor backing')
-        seen.add(allocation)
-        if b['host_bank'] is not None:
-            if b['host_bank'] in host_banks:
-                raise ValueError('Shared host bank needs a coalesced backing descriptor')
-            host_banks.add(b['host_bank'])
-        first, end, coverage = len(spans), 0, []
-        for s in (s for s in m['spans'] if s['allocation'] == allocation):
-            offset, n, kind = s['offset'], s['bytes'], s['kind']
-            if n <= 0 or offset < end or offset > size or n > size-offset or kind not in ('zero', 'raw', 'pack'):
-                raise ValueError('Invalid fresh initialized interval')
-            source = s['logical'] if kind == 'pack' else s['source']
-            capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
-            if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
-                raise ValueError('Invalid fresh span source')
-            # A ZERO run is a compression extent, not a token-major state region: even one solid span
-            # divisible by the window can hold several layer/head planes, so a byte prefix misses later
-            # planes (measured: 5 of 5 prompts identical before a prefix bound, 1 of 5 after, diverging at
-            # token 0-1). A count therefore needs real region geometry from the producer, and it must NOT
-            # ride in `reserved`: both loaders reject a nonzero reserved as EINVAL
-            # (serve/offload/data-image.c:21, data-input.c:26), which failed activation outright with
-            # ROLE_FLASH_HTTP_LOAD_ERROR status=-22. Reserved stays 0 until a named ABI carries the layout.
-            # The version-3 native descriptor directory (kernels/capture/image/native_descriptor.py) carries family
-            # geometry and per-tensor extents, but no per-ZERO-span region count, so it does not close this
-            # yet; a caller that needs the count must get it from the producer, not derive it from `bytes`.
-            spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind]))
-            if coverage and coverage[-1][1] == offset:
-                coverage[-1][1] += n
-            else:
-                coverage.append([offset, offset+n])
-            end = offset+n; initialized += n
-        if len(spans) == first or coverage != b['initial_spans']:
-            raise ValueError('Initialized intervals differ from initial ownership')
-        alias = len(aliases)
-        for a in b['aliases']:
-            if a['offset'] != 0 or a['bytes'] != size or a['va'] <= 0 or a['va'] & 4095 or a['va']+size > 1 << 47:
-                raise ValueError('Partial/invalid Tensor view requires a view contract')
-            aliases.append((len(banks), a['va'], size))
-        if len(aliases) == alias:
-            raise ValueError('Tensor has no GPU alias')
-        # Preserve the producer's device tier. Live CPU ports remain RAM
-        # when the Instance binds them. Request state uses typed checkpoints.
-        tier = int(b['host_bank'] is None)
-        banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier))
-    ordered = sorted(aliases, key=lambda a: a[1])
-    if not banks or any(a[1]+a[2] > b[1] for a, b in zip(ordered, ordered[1:])):
-        raise ValueError('Overlapping fresh Tensor aliases')
-    if initialized != m['bytes'] or len(spans) != len(m['spans']):
-        raise ValueError('Fresh source coverage differs')
+    native_rotary = graphs is not None and graphs.get('templates') == []
+    direct = config.get('manifest') is None
+    if direct:
+        # Original immutable inputs, with no captured allocation inventory.
+        catalog_path = Path(config['source_catalog'])
+        catalogue = json.loads(catalog_path.with_name('catalog.json').read_text())
+        m = dict(source_pack=config['source_pack'], source_catalog=str(catalog_path),
+                 source_logical_bytes=catalogue['logical_bytes'],
+                 producer_commit=catalogue.get('producer_commit'), raw_bytes=0)
+        manifest, raw = None, None
+        banks, spans, aliases, initialized = [], [], [], 0
+    else:
+        manifest = Path(config['manifest'])
+        m = json.loads(manifest.read_text())
+        if m.get('format') != 'modelos-strata-initial-sources-v1':
+            raise ValueError('Unsupported Tensor source format')
+        raw = Path(m['raw'])
+        if not raw.is_absolute():
+            raw = manifest.parent / raw
+        if raw.is_symlink() or raw.stat().st_size != m['raw_bytes']:
+            raise ValueError('Changed fresh raw source size')
+        # The immutable catalog has already translated physical file provenance
+        # into this source1 view. It stays a fixed input, not another data copy.
+        if not Path(m['source_catalog']).is_file() or not Path(m['source_pack']).is_file():
+            raise ValueError('Missing admitted source1 inputs')
+        _spans_per_bank = {}
+        for _s in m['spans']:
+            _spans_per_bank[_s['allocation']] = _spans_per_bank.get(_s['allocation'], 0) + 1
+        banks, spans, aliases, seen, host_banks = [], [], [], set(), set()
+        solid_banks = {a: c == 1 for a, c in _spans_per_bank.items()}
+        initialized = 0
+        for b in m['banks']:
+            allocation, size = b['allocation'], b['backing_bytes']
+            if allocation in seen or allocation in m['excluded_expert_allocations'] or size <= 0 or size & 4095:
+                raise ValueError('Invalid/duplicate/expert Tensor backing')
+            seen.add(allocation)
+            if b['host_bank'] is not None:
+                if b['host_bank'] in host_banks:
+                    raise ValueError('Shared host bank needs a coalesced backing descriptor')
+                host_banks.add(b['host_bank'])
+            first, end, coverage = len(spans), 0, []
+            for s in (s for s in m['spans'] if s['allocation'] == allocation):
+                offset, n, kind = s['offset'], s['bytes'], s['kind']
+                if n <= 0 or offset < end or offset > size or n > size-offset or kind not in ('zero', 'raw', 'pack'):
+                    raise ValueError('Invalid fresh initialized interval')
+                source = s['logical'] if kind == 'pack' else s['source']
+                capacity = m['raw_bytes'] if kind == 'raw' else m['source_logical_bytes']
+                if source < 0 or (kind == 'zero' and source != 0) or (kind != 'zero' and source+n > capacity):
+                    raise ValueError('Invalid fresh span source')
+                # A ZERO run is a compression extent, not a token-major state region: even one solid span
+                # divisible by the window can hold several layer/head planes, so a byte prefix misses later
+                # planes (measured: 5 of 5 prompts identical before a prefix bound, 1 of 5 after, diverging at
+                # token 0-1). A count therefore needs real region geometry from the producer, and it must NOT
+                # ride in `reserved`: both loaders reject a nonzero reserved as EINVAL
+                # (serve/offload/data-image.c:21, data-input.c:26), which failed activation outright with
+                # ROLE_FLASH_HTTP_LOAD_ERROR status=-22. Reserved stays 0 until a named ABI carries the layout.
+                # The version-3 native descriptor directory (kernels/capture/image/native_descriptor.py) carries family
+                # geometry and per-tensor extents, but no per-ZERO-span region count, so it does not close this
+                # yet; a caller that needs the count must get it from the producer, not derive it from `bytes`.
+                spans.append((offset, n, source, {'zero': 0, 'raw': 1, 'pack': 2}[kind]))
+                if coverage and coverage[-1][1] == offset:
+                    coverage[-1][1] += n
+                else:
+                    coverage.append([offset, offset+n])
+                end = offset+n; initialized += n
+            if len(spans) == first or coverage != b['initial_spans']:
+                raise ValueError('Initialized intervals differ from initial ownership')
+            alias = len(aliases)
+            for a in b['aliases']:
+                if a['offset'] != 0 or a['bytes'] != size or a['va'] <= 0 or a['va'] & 4095 or a['va']+size > 1 << 47:
+                    raise ValueError('Partial/invalid Tensor view requires a view contract')
+                aliases.append((len(banks), a['va'], size))
+            if len(aliases) == alias:
+                raise ValueError('Tensor has no GPU alias')
+            # Preserve the producer's device tier. Live CPU ports remain RAM
+            # when the Instance binds them. Request state uses typed checkpoints.
+            tier = int(b['host_bank'] is None)
+            banks.append((size, first, len(spans)-first, alias, len(aliases)-alias, tier))
+        ordered = sorted(aliases, key=lambda a: a[1])
+        if not banks or any(a[1]+a[2] > b[1] for a, b in zip(ordered, ordered[1:])):
+            raise ValueError('Overlapping fresh Tensor aliases')
+        if initialized != m['bytes'] or len(spans) != len(m['spans']):
+            raise ValueError('Fresh source coverage differs')
     text_directory = config.get('tokenizer_directory')
     catalog_blob=None
     catalog_source=None
@@ -175,7 +187,6 @@ def prepare(config, header, *, programs=None, graphs=None):
     # the Programs, follow the vocabulary in the same source.
     prefill_source, prefill_lines, prefill_report = None, [], None
     checkpoint_bytes=b''
-    native_rotary = graphs is not None and graphs.get('templates') == []
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
@@ -190,10 +201,10 @@ def prepare(config, header, *, programs=None, graphs=None):
         else:
             state_lines,state_report=prefill_state(config['prefill_state'])
         draft_profile = config.get('draft_qsa')
-        if draft_profile is None and config.get('prefill_state'):
+        if not direct and draft_profile is None and config.get('prefill_state'):
             draft_profile = json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa')
         weight_data,weight_report=prefill_weights(
-            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'],
+            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),None if direct else m,execution=state_report['execution'],
             arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,native_bindings=native_rotary)
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
@@ -219,7 +230,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         payload, control_lines, control_report = raw, [], None
     else:
         payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
-    text_offset = payload.stat().st_size
+    text_offset = payload.stat().st_size if payload is not None else 0
     prompt_offset=(text_offset+text_bytes+7)&~7
     parts = [part for part in (text_source, prefill_source) if part is not None]
     checkpoint_source=None
@@ -237,7 +248,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         temporary = combined.with_suffix('.next')
         try:
             with temporary.open('wb') as output:
-                for part in (payload, *parts):
+                for part in (p for p in (payload, *parts) if p is not None):
                     if part == prefill_source:
                         output.write(bytes(prompt_offset-output.tell()))
                     with part.open('rb') as source:
@@ -252,7 +263,11 @@ def prepare(config, header, *, programs=None, graphs=None):
         finally:
             temporary.unlink(missing_ok=True)
         payload = combined
-    tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
+    if direct:
+        tensor_source = weight_report['source']
+        tensor_source['raw_bytes'] = payload.stat().st_size
+    else:
+        tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
     if native_rotary:
         for alias in tensor_source['aliases']:alias['va']=0
     description = None
@@ -331,14 +346,15 @@ def prepare(config, header, *, programs=None, graphs=None):
     lines += control_lines
     lines += prefill_lines
     header.write_text('\n'.join(lines)+'\n')
-    return payload, dict(manifest=str(manifest), **(dict(live_roles=live_report) if live_report else {}), controls=control_report, description=description,source=tensor_source,
+    return payload, dict(manifest=str(manifest) if manifest is not None else None, **(dict(live_roles=live_report) if live_report else {}), controls=control_report, description=description,source=tensor_source,
                      checkpoint=checkpoint_source,catalog=catalog_source,
                      tokenizer=dict(directory=str(text_directory), bytes=text_bytes, offset=text_offset,
                                     producer_commit=text_meta.get('producer_commit')) if text_meta else None,
                      prefill=prefill_report, model_raw_bytes=m['raw_bytes'], producer_commit=m['producer_commit'],
-                     objects=len(banks), aliases=len(aliases), spans=len(spans), initialized_bytes=initialized,
-                     backing_bytes=sum(b[0] for b in banks), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
-                     boundary='Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward')
+                     objects=len(tensor_source['banks']), aliases=len(tensor_source['aliases']), spans=len(tensor_source['spans']), initialized_bytes=tensor_source['initialized_bytes'],
+                     backing_bytes=sum(b['bytes'] for b in tensor_source['banks']), raw_bytes=payload.stat().st_size, source_catalog=m['source_catalog'],
+                     boundary=('Original immutable source extents and unplaced Tensor views declared; no GPU execution or full model forward'
+                               if direct else 'Fresh initial sources and exact GPU views admitted; no GPU execution or full model forward'))
 
 
 def controls(directory, model, raw, header, model_aliases, extra_raw_bytes=0):

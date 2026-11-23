@@ -135,6 +135,75 @@ class FlashParts(unittest.TestCase):
                     result=subprocess.run([str(self.decoder),'--live',str(path)],capture_output=True,text=True)
                     self.assertNotEqual(result.returncode,0)
 
+    def test_source_initializer_uses_original_pack_without_capture_inputs(self):
+        from tools.paths import paths
+        from kernels.capture.image import initializers
+        from kernels.capture.image.flash_descriptor import ROOT,LOCATOR,TEXT
+        from models.flash import weights
+        from models.flash.prompt import HEADER as PH
+        report=paths['build']/'capture/flash-8k/rebuild.json'
+        if not report.is_file():
+            self.skipTest('Workspace Flash source catalogue unavailable')
+        build=json.loads(report.read_text());old=build['data']
+        # Use only original source paths/arguments from the retained receipt.
+        inputs=json.loads(Path(old['manifest']).read_text())
+        config=dict(source_pack=inputs['source_pack'],source_catalog=inputs['source_catalog'],
+            arguments=inputs['source_args'],draft_qsa=dict(key_transforms=[]),
+            tokenizer_directory=old['tokenizer']['directory'],prefill_executable='registered-modules',
+            prefill_state='/absent-captured-state',control_directory='/absent-captured-controls')
+        graph=dict(context=build['graph']['source']['context'],templates=[],
+            chunk=initializers.prompt_chunk(config['arguments'],build['graph']['source']))
+        # Reuse only the registered module catalogue. This host fixture does
+        # not compile CUDA, import opaque launches or copy captured tensors.
+        with Path(build['initializer']).open('rb') as original:
+            original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
+            original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
+            original.seek(locator[1]+root[18]);at,size=TEXT.unpack(original.read(TEXT.size))
+            original.seek(at);registered=original.read(size)
+        with tempfile.TemporaryDirectory() as temporary:
+            directory=Path(temporary)
+            def modules(executable,output,*args,**kwargs):
+                self.assertEqual(executable,'registered-modules')
+                prompt=bytearray(registered);h=list(PH.unpack_from(prompt))
+                binding=kwargs['weights'];delta=len(binding)-h[-1]
+                prompt[h[-2]:h[-2]+h[-1]]=binding
+                module_count,module_at=h[4],h[8]
+                h[3]+=delta;h[13]+=delta;h[-1]=len(binding)
+                PH.pack_into(prompt,0,*h)
+                for i in range(module_count):
+                    start,n=struct.unpack_from('<QQ',prompt,module_at+i*16)
+                    struct.pack_into('<QQ',prompt,module_at+i*16,start+delta,n)
+                path=output/'registered-prompt.bin';path.write_bytes(prompt)
+                return path,[],dict(bytes=len(prompt))
+            def capture(*args,**kwargs):raise AssertionError('Capture input was consulted')
+            from kernels.capture.flash import prepare as cold_inputs
+            recipe=directory/'source.json'
+            recipe.write_text(json.dumps(dict(offload_data=config,offload_graphs=graph)))
+            with patch.object(initializers,'prefill_modules',modules),\
+                    patch.object(initializers,'prefill_state',capture),\
+                    patch.object(initializers,'live_roles',capture),\
+                    patch.object(initializers,'controls',capture),\
+                    patch.object(weights,'Placement',capture):
+                result=cold_inputs(recipe,directory/'cold')
+            payload=Path(result['initializer']);produced=result['data']
+            self.assertIsNone(result['programs'])
+            self.assertIsNone(result['graph']['directory'])
+            self.assertEqual(result['graph']['source'],graph)
+            self.assertIsNone(produced['manifest'])
+            self.assertIsNone(produced['controls'])
+            self.assertIsNone(produced['checkpoint'])
+            self.assertEqual(produced['model_raw_bytes'],0)
+            source=produced['source']
+            self.assertTrue(all(a['va']==0 for a in source['aliases']))
+            self.assertTrue(all(s['kind']==2 for s in source['spans']))
+            self.assertGreater(produced['initialized_bytes'],payload.stat().st_size)
+            decoded=json.loads(subprocess.check_output([str(self.decoder),'--initializer',str(payload)],text=True))
+            self.assertEqual((decoded['templates'],decoded['program_banks'],decoded['control_banks'],decoded['state_bytes']),
+                             (0,0,0,0))
+            self.assertEqual(decoded['prompt']['chunk'],graph['chunk'])
+            self.assertEqual(decoded['prompt']['state']['ple_conv'],0)
+            self.assertGreater(decoded['factory_context_bytes'],0)
+
     def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);pack,code,init=inputs(root)

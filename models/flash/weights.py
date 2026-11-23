@@ -1,15 +1,18 @@
-"""The prompt path's weights: where each tensor Strata's Prefill reads sits in the Image.
+"""Flash's immutable weights, shapes and source views in the Image.
 
 Strata keeps two forms of a dense tensor. Its pack (pack/index.txt in the
 model disk) places float and BF16 tensors in one pool loaded from dense.bin;
 quantized ones keep their GGUF blocks (WeightRef::native_data), uploaded
-verbatim. Both are model data in the Image: the data manifest maps the
-pack's logical bytes to the allocations, and so to their GPU addresses.
+verbatim. Native Images declare compact banks of original source extents
+and typed alias/offset references. The retained captured path instead maps
+the data manifest's bytes to its original allocations and GPU addresses.
 Layer count, roles present per layer, shapes and types all come from the
 model; the roles the prompt path reads are listed once, in ROLES.
 """
 import argparse
 import bisect
+from dataclasses import dataclass
+from itertools import groupby
 import json
 import mmap
 import os
@@ -20,6 +23,8 @@ from pathlib import Path
 
 from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.catalog import GEOMETRY as BLOCKS
+from kernels.capture.image.catalog import tensor_bytes
+from kernels.capture.image.native_image import align
 from models.flash.state import gdn_layout
 
 # Per-layer tensors Prefill::run_impl reads, by their name after "blk.N.".
@@ -169,6 +174,68 @@ class Placement:
         return found.pop() if len(found) == 1 else 0
 
 
+@dataclass(frozen=True)
+class Reference:
+    """An immutable Tensor alias and byte offset, never a device address."""
+    alias: int
+    offset: int = 0
+
+    def __add__(self, offset):
+        return Reference(self.alias, self.offset + offset)
+
+
+class Source:
+    """Compact immutable banks filled by the existing SourceLogical Move path."""
+
+    def __init__(self, capacity):
+        self.capacity = capacity
+        self.groups = {}
+        self.views = {}
+
+    def add(self, logical, size, group):
+        key = (logical, size)
+        if key in self.views:
+            return self.views[key]
+        if logical < 0 or size <= 0 or logical + size > self.capacity:
+            raise ValueError('Immutable tensor outside original source')
+        bank = self.groups.setdefault(group, dict(alias=len(self.groups), bytes=0, spans=[]))
+        offset = align(bank['bytes'])
+        bank['spans'].append((offset, size, logical, 2))
+        bank['bytes'] = offset + size
+        result = Reference(bank['alias'], offset)
+        self.views[key] = result
+        return result
+
+    def logical(self, at, n=1):
+        return self.add(at, n, ('asset', at))
+
+    def gather(self, tensor, ids):
+        """Copy original quantized head rows; contiguous IDs share one Move."""
+        row_bytes = tensor_bytes(tensor['dtype'], tensor['shape'][:1])
+        rows = [row for row, in struct.iter_unpack('<i', ids)]
+        if any(row < 0 or row >= tensor['shape'][1] for row in rows):
+            raise ValueError('Draft vocabulary outside full output head')
+        bank = dict(alias=len(self.groups), bytes=len(rows)*row_bytes, spans=[])
+        self.groups[('draft-head', tensor['logical'])] = bank
+        for _, run in groupby(enumerate(rows), lambda item: item[1] - item[0]):
+            run = list(run)
+            offset, first = run[0]
+            bank['spans'].append((offset*row_bytes, len(run)*row_bytes,
+                                  tensor['logical'] + first*row_bytes, 2))
+        return Reference(bank['alias'])
+
+    def description(self):
+        from kernels.capture.image.initializers import data_source
+        banks, spans, aliases = [], [], []
+        for bank in self.groups.values():
+            size = align(bank['bytes'])
+            banks.append((size, len(spans), len(bank['spans']), len(aliases), 1, 1))
+            aliases.append((len(banks)-1, 0, size))
+            spans.extend(bank['spans'])
+        return data_source(banks, spans, aliases, self.capacity,
+                           sum(s[1] for s in spans), 0)
+
+
 def head_weights(pack, objects, place, arguments):
     """NativeHead/MtpDrafter::bind views of existing immutable source bytes."""
     full = objects.get('tensor/output.weight')
@@ -202,8 +269,11 @@ def head_weights(pack, objects, place, arguments):
              for name, o in objects.items() if name.startswith('source/')}
     path, base = files[full['source']]
     # Strata gathers the subset's rows verbatim from the native full head.
-    window = pack.file_range(path, full['logical'] - base + first * row_bytes, 64)
-    draft = place.contents({'draft_head': (window, 0)}).get('draft_head', 0)
+    if isinstance(place, Source):
+        draft = place.gather(full, ids)
+    else:
+        window = pack.file_range(path, full['logical'] - base + first * row_bytes, 64)
+        draft = place.contents({'draft_head': (window, 0)}).get('draft_head', 0)
     mapping = place.logical(source['logical'], source['bytes']) or place.asset(ids)
     result[1] = (0, draft, inputs, count, kind)
     result[2] = (mapping, 0, count, 1, 26)
@@ -258,10 +328,10 @@ def draft_experts(objects, place, arguments):
     return place.logical(source['logical'], source['bytes']), 0, source['bytes'], 1, 24
 
 
-def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False):
+def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False):
     pack = Ext4(pack_disk)
     rows = {}
-    for line in pack.lookup('pack/index.txt').decode().splitlines():
+    for line in (() if manifest is None else pack.lookup('pack/index.txt').decode().splitlines()):
         if line.startswith('#') or not line.strip():
             continue
         f = shlex.split(line, comments=True)
@@ -269,25 +339,32 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
             continue
         rows[f[0]] = dict(file=int(f[1]), kind=int(f[2]), dst=int(f[5]), dst_bytes=int(f[6]),
                           elements=int(f[7])*max(int(f[8]),1),code_bits=int(f[9]))
-    objects = json.loads(Path(catalog).read_text())['objects']
-    place = Placement(manifest)
+    catalogue = json.loads(Path(catalog).read_text())
+    objects = catalogue['objects']
+    direct = manifest is None
+    if direct and not native_rotary:
+        raise ValueError('Source-defined weights require native rotary initialization')
+    place = Source(catalogue['logical_bytes']) if direct else Placement(manifest)
     files = {o['source']: (n[len('source/'):], o['logical']) for n, o in objects.items() if n.startswith('source/')}
     # The pool is one allocation whose first bytes are dense.bin's; a tensor
     # sits at its pool offset, whether loaded verbatim or converted.
-    pool = place.logical(objects['source/pack/dense.bin']['logical'])
-    if not pool:
+    pool = None if direct else place.logical(objects['source/pack/dense.bin']['logical'])
+    if not direct and not pool:
         raise ValueError('The dense pool is not placed in the Image')
 
     def tensors(name):
         return objects.get('tensor/' + name), rows.get(name)
 
-    layers = 1 + max(int(m.group(1)) for n in rows for m in [re.match(r'blk\.(\d+)\.', n)] if m)
+    layers = 1 + max(int(m.group(1)) for n in (objects if direct else rows)
+                     for m in [re.match(r'(?:tensor/)?blk\.(\d+)\.', n)] if m)
     names = [f'blk.{l}.{role}' for l in range(layers) for role in ROLES] + GLOBALS
     native = {}
     for name in names:
         o, _ = tensors(name)
         if o is not None and o['dtype'] not in (0, 1, 30):
-            native[name] = place.logical(o['logical'], o['bytes'])
+            group = name.split('.', 2)[:2] if name.startswith('blk.') else ['globals']
+            native[name] = (place.add(o['logical'], o['bytes'], tuple(group)) if direct else
+                            place.logical(o['logical'], o['bytes']))
     heads = {}
     for name in [n for n, va in native.items() if not va]:
         # Leading blocks repeat across tensors (zero or uniform scales);
@@ -299,13 +376,22 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
             if len(set(lead[offset:offset + 64])) >= 32:
                 heads[name] = (lead[offset:offset + 64], offset)
                 break
-    native.update(place.contents(heads))
+    if not direct:
+        native.update(place.contents(heads))
     unplaced = sorted(n for n, va in native.items() if not va)
 
     def weight(name):
         o, r = tensors(name)
         if o is None and r is None:
             return None
+        if direct:
+            if o['dtype'] in (0, 1, 30):
+                group = tuple(name.split('.', 2)[:2]) if name.startswith('blk.') else ('globals',)
+                data = place.add(o['logical'], o['bytes'], group)
+            else:
+                data = 0
+            shape = o['shape'] + [0, 0]
+            return data, native.get(name, 0), shape[0], shape[1], o['dtype']
         data = pool + r['dst'] if r is not None and r['dst_bytes'] and r['file'] == POOL_FILE else 0
         shape = (o['shape'] if o is not None else []) + [0, 0]
         return data, native.get(name, 0), shape[0], shape[1], o['dtype'] if o is not None else 0
@@ -330,17 +416,24 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     # session state. Index kind 5 is raw F16, 3 is F16InF32, and verbatim 0
     # must be unquantized and two bytes per element. Any conversion already
     # belongs to the declared dense pool; raw F32/BF16 is never reinterpreted.
-    conv=rows.get('blk.1.ple_conv1d.weight')
-    if (conv is None or conv['dst']<0 or conv['kind'] not in (0,3,5)
-        or (conv['kind']==0 and conv['code_bits']!=0)
-        or conv['elements']<=0 or conv['dst_bytes']!=conv['elements']*2):
-        raise ValueError('PLE convolution requires its original F16 dense pool view')
+    if direct:
+        conv = objects.get('tensor/blk.1.ple_conv1d.weight')
+        if conv is None or conv['dtype'] != 1 or conv['bytes'] != tensor_bytes(1, conv['shape']):
+            raise ValueError('PLE convolution requires its original F16 source view')
+        ple_conv = place.add(conv['logical'], conv['bytes'], ('blk', '1'))
+    else:
+        conv=rows.get('blk.1.ple_conv1d.weight')
+        if (conv is None or conv['dst']<0 or conv['kind'] not in (0,3,5)
+            or (conv['kind']==0 and conv['code_bits']!=0)
+            or conv['elements']<=0 or conv['dst_bytes']!=conv['elements']*2):
+            raise ValueError('PLE convolution requires its original F16 dense pool view')
+        ple_conv=pool+conv['dst']
     rotary_table=None
     if native_rotary:
         from kernels.capture.rotary import tables
         rotary,rotary_table=tables(arguments,meta,geometry['rope_dims'])
         execution=dict(execution,rotary=rotary)
-    execution=dict(execution,ple_conv=pool+conv['dst'],
+    execution=dict(execution,ple_conv=ple_conv,
                    gdn_conv_offset=gdn_layout(geometry)['conv_offset'])
     f32=lambda value:struct.unpack('<f',struct.pack('<f',value))[0]
     n=geometry['n'];head=geometry['head_dim']
@@ -349,18 +442,28 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
-        draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table)
-    if native_bindings:
+        draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table,references=direct)
+    if native_bindings and not direct:
         binding=declaration(binding,[(a['va'],b['backing_bytes']) for b in manifest['banks'] for a in b['aliases']])
     present=sum(w is not None for row in table for w in row)
     all_globals = globals_ + (heads or []) + (rest or [])
-    return binding,dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
+    report=dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
                         from_disk=unplaced,geometry=geometry,binding_bytes=len(binding),
                         head_bindings=heads,execution=execution,
                         native_mmvq_shapes=sorted({(w[4],columns,w[3])
                             for row in [*table,all_globals] for w in row
                             if w is not None and w[1] and w[3] and w[4] not in (0,1,30)
                             for columns in range(1,9)}))
+    if direct:
+        # Producer reports contain offsets too; no Reference escapes as a VA.
+        def description(value):
+            if isinstance(value, Reference):return dict(alias=value.alias,offset=value.offset)
+            if isinstance(value, dict):return {k:description(v) for k,v in value.items()}
+            if isinstance(value, (list, tuple)):return [description(v) for v in value]
+            return value
+        report=description(report)
+        report['source']=place.description()
+    return binding,report
 
 BINDING_HEADER = struct.Struct('<8sIIQ12I')
 BINDING_WEIGHT = struct.Struct('<QQIIII')
@@ -371,7 +474,7 @@ BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
 def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
-           draft_flags=None, heads=None, draft_rest=None, rotary_table=None):
+           draft_flags=None, heads=None, draft_rest=None, rotary_table=None, references=False):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
         or not blocks or (draft_flags is not None and draft_flags & ~3)):
@@ -395,17 +498,29 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     sa=wa+len(globals_)*BINDING_WEIGHT.size
     ba=sa+len(sources)*BINDING_SOURCE.size
     empty=(0,0,0,0,0)
+    def reference(value):
+        if not value:return 0,0
+        if not isinstance(value,Reference) or not 0<=value.alias<0xffff or value.offset<0:
+            raise ValueError('Expected typed immutable Tensor reference')
+        return value.offset,value.alias+1
+    def weight(w):
+        data,native,ne0,ne1,kind=w or empty
+        if not references:return BINDING_WEIGHT.pack(data,native,ne0,ne1,kind,0)
+        data,dt=reference(data);native,nt=reference(native)
+        return BINDING_WEIGHT.pack(data,native,ne0,ne1,kind,dt|(nt<<16))
     blob=(BINDING_GEOMETRY.pack(*(geometry[field] for field,_ in GEOMETRY),eps,rope_base,ple_scale,attn_scale)+
-          b''.join(BINDING_WEIGHT.pack(*(w or empty),0) for row in table for w in row)+
-          b''.join(BINDING_WEIGHT.pack(*(w or empty),0) for w in globals_)+
+          b''.join(weight(w) for row in table for w in row)+
+          b''.join(weight(w) for w in globals_)+
           b''.join(BINDING_SOURCE.pack(layer,role,key) for layer,role,key in sources)+
           b''.join(BINDING_BLOCK.pack(*b) for b in blocks))
     blob+=bytes(-len(blob)%8)
     ra=BINDING_HEADER.size+len(blob)
     rotary=execution['rotary']
+    views=[rotary[k] for k in ('mrope','cos','sin')]+[execution['ple_conv']]
+    values,tags=zip(*(reference(v) for v in views)) if references else (views,[])
     blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
-                             *(rotary[k] for k in ('mrope','cos','sin')))
-    blob+=struct.pack('<QQ',execution['gdn_conv_offset'],execution['ple_conv'])
+                             *values[:3])
+    blob+=struct.pack('<QQ',execution['gdn_conv_offset'],values[3])
     if rotary_table is not None:
         expected=rotary['max_pos']*(geometry['rope_dims']//2)*4*2
         if len(rotary_table)!=expected or any(rotary[k] for k in ('cos','sin','mrope')):
@@ -413,6 +528,10 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
         blob+=rotary_table
     version=5 if rotary_table is not None else (4 if draft_flags is not None else 3)
     flags=(draft_flags or 0) | (4 if version==5 and draft_flags is not None else 0)
+    if references:
+        blob+=struct.pack('<4H',*tags)
+        flags|=(4 if draft_flags is not None else 0)|(8 if rotary_table is not None else 0)
+        version=6
     return BINDING_HEADER.pack(b'MOSWGT01',version,
         BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
         len(table),len(ROLES),len(globals_),len(sources),len(blocks),flags,ga,ta,wa,sa,ba,ra)+blob
