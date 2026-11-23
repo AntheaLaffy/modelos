@@ -230,7 +230,6 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::State);
         }
-        self.native_untracked()?;
         let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
@@ -238,6 +237,18 @@ impl<'a> FlashSlot<'a> {
         let bank = r.bank.unwrap_or(0);
         if reset && r.frontier != 0 {
             return Err(Error::State);
+        }
+        let owned = self.native_execution.as_ref().is_some_and(|frame| {
+            reset
+                || frame
+                    .saved()
+                    .filter(|s| s.bank as usize == bank)
+                    .map(|s| s.version)
+                    .or_else(|| frame.version(bank as u32))
+                    .is_some_and(|v| v.position == u64::from(work.position))
+        });
+        if !owned {
+            self.native_untracked()?;
         }
         if !self
             .model()
@@ -269,7 +280,7 @@ impl<'a> FlashSlot<'a> {
             )
         }?;
         let mut copies = [(0, 0, 0); MAX_COPIES];
-        let copied = if reset {
+        let copied = if reset && !owned {
             self.round_copies(None, None, &[0], &mut copies)?
         } else {
             0
@@ -289,7 +300,7 @@ impl<'a> FlashSlot<'a> {
             inputs: Some(inputs),
             window: None,
             native_tail: None,
-            owned: false,
+            owned,
             reset,
             copies,
             copied,
@@ -572,7 +583,9 @@ impl<'a> FlashSlot<'a> {
                     key,
                     round.batch,
                     round.operands,
-                    if segments & (1 << S::PRELUDE) != 0 {
+                    if segments & (1 << S::PRELUDE) != 0
+                        || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore)
+                    {
                         &round.copies[..round.copied]
                     } else {
                         &[]

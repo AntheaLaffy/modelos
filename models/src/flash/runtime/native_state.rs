@@ -188,6 +188,13 @@ pub(super) fn publish(
     vocab: u32,
     out: &mut [u32],
 ) -> Result<()> {
+    let work = r.batch.first().ok_or(Error::State)?;
+    if request.work.handle != work.handle || request.work.request != work.request {
+        return Err(Error::Stale);
+    }
+    if r.window.is_none() {
+        return publish_prefix(r, request, frame, out);
+    }
     let window = r.window.ok_or(Error::State)?;
     let tail = r.native_tail.as_ref().ok_or(Error::State)?;
     let saved = frame.saved().ok_or(Error::State)?;
@@ -224,21 +231,7 @@ pub(super) fn publish(
     };
     // These are actual immutable inputs, not target IDs or newly emitted text.
     let tokens = window.inputs().tokens();
-    let record = unsafe { frame.version_record(r.bank as u32) }?;
-    if unsafe { record.read() } != saved.version {
-        return Err(Error::Stale);
-    }
-    let item = Commit {
-        version: record,
-        tokens: tokens.as_ptr().cast(),
-        rows: r.rows,
-        keep: tail.keep,
-        position: u64::from(r.position),
-    };
-    let rc = unsafe { state::commit_batch(&item, 1) };
-    if rc != 0 {
-        return Err(Error::Invalid);
-    }
+    commit_inputs(r, frame, tokens, tail.keep)?;
     // Everything below was validated above; publication cannot fail halfway.
     if tail.known {
         if end == request.count {
@@ -256,5 +249,58 @@ pub(super) fn publish(
     frame.release_saved();
     frame.published(r.bank as u32);
     out[0] = answer;
+    Ok(())
+}
+
+fn publish_prefix(
+    r: &PromptRound<'_>,
+    request: &mut Request,
+    frame: &NativeExecutionFrame<'_>,
+    out: &mut [u32],
+) -> Result<()> {
+    let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)? as usize;
+    if end >= request.count || out.len() != 1 {
+        return Err(Error::State);
+    }
+    let tokens = r.inputs.as_ref().ok_or(Error::State)?.tokens;
+    let answer = request.prompt[end];
+    commit_inputs(r, frame, tokens, r.rows)?;
+    request.bank = Some(r.bank);
+    request.frontier = end as u32;
+    request.draft_count = 0;
+    request.drafts_at = end as u32;
+    frame.release_saved();
+    frame.published(r.bank as u32);
+    out[0] = answer;
+    Ok(())
+}
+
+fn commit_inputs(
+    r: &PromptRound<'_>,
+    frame: &NativeExecutionFrame<'_>,
+    tokens: &[u32],
+    keep: u32,
+) -> Result<()> {
+    let saved = frame.saved().ok_or(Error::State)?;
+    if saved.bank as usize != r.bank
+        || saved.version.position != u64::from(r.position)
+        || tokens.len() != r.rows as usize
+    {
+        return Err(Error::Stale);
+    }
+    let record = unsafe { frame.version_record(r.bank as u32) }?;
+    if unsafe { record.read() } != saved.version {
+        return Err(Error::Stale);
+    }
+    let item = Commit {
+        version: record,
+        tokens: tokens.as_ptr().cast(),
+        rows: r.rows,
+        keep,
+        position: u64::from(r.position),
+    };
+    if unsafe { state::commit_batch(&item, 1) } != 0 {
+        return Err(Error::Invalid);
+    }
     Ok(())
 }

@@ -85,6 +85,9 @@ fn forbidden_late_join(
 }
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> Result<()> {
+        if kernel == crate::flash::walk::HELD {
+            return Ok(());
+        }
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
         // Same mailbox executed by Walk::run; no PLE payload, Expert
         // arithmetic or GPU result is supplied by this control fixture.
@@ -916,7 +919,12 @@ fn prefix_body_with_tail(
     }
     .unwrap();
     let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
+    let mut held_queue = CpuQueue::<1>::new();
+    let (held_device, mut held_worker) = held_queue.split().unwrap();
     let mut slot = FlashSlot::device_less(73, &model);
+    if owned {
+        slot.cpu = Some(CpuRings::new(held_device));
+    }
     slot.device = Some(device);
     slot.storage = Some(storage);
     slot.registry = Some(registry);
@@ -1004,7 +1012,7 @@ fn prefix_body_with_tail(
         request: 17,
         position: start,
         token: 7,
-        count: if owned && !tail_case.unwrap().known {
+        count: if owned && tail_case.is_some_and(|t| !t.known) {
             1
         } else {
             rows
@@ -1102,11 +1110,19 @@ fn prefix_body_with_tail(
         cancellations = std::vec![
             Some(super::Phase::Prelude),
             Some(super::Phase::NativeSave),
-            Some(super::Phase::NativeCommit),
+            Some(if tail_case.is_some() {
+                super::Phase::NativeCommit
+            } else {
+                super::Phase::Route
+            }),
             Some(super::Phase::NativeRestore),
-            Some(super::Phase::NativeFront)
+            Some(if tail_case.is_some() {
+                super::Phase::NativeFront
+            } else {
+                super::Phase::Mtp
+            })
         ];
-        if tail_case.unwrap().drafts != 0 {
+        if tail_case.is_some_and(|t| t.drafts != 0) {
             cancellations.push(Some(super::Phase::NativeDraft));
         }
         cancellations.push(None);
@@ -1162,7 +1178,7 @@ fn prefix_body_with_tail(
             }
             .unwrap()
         });
-        let prepared = if owned {
+        let prepared = if owned && tail_case.is_some() {
             unsafe {
                 slot.prepare_owned_native_window(
                     &prompt[start as usize..(start + rows) as usize],
@@ -1274,7 +1290,7 @@ fn prefix_body_with_tail(
                 // Expert result, sampled token or arithmetic is supplied.
                 if routes == 0
                     && draft_rows == 0
-                    && (native_rows.is_none() || phase == super::Phase::Prelude)
+                    && ((native_rows.is_none() && !owned) || phase == super::Phase::Prelude)
                 {
                     let round = slot.native.as_ref().unwrap();
                     assert_eq!(round.reset, !other_bank);
@@ -1349,7 +1365,7 @@ fn prefix_body_with_tail(
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
                     super::Phase::Prelude | super::Phase::Ple | super::Phase::Head => {
-                        assert!(native_rows.is_some());
+                        assert!(native_rows.is_some() || owned);
                         if phase == super::Phase::Head {
                             if let Some(tail) = tail_case {
                                 // Frozen token-ID metadata only. No head arithmetic
@@ -1488,6 +1504,32 @@ fn prefix_body_with_tail(
             }
         }
         assert!(step.is_drained());
+        if owned && cancel_at.is_none() {
+            let v = unsafe {
+                slot.native_execution
+                    .as_ref()
+                    .unwrap()
+                    .version_record(selected as u32)
+                    .unwrap()
+                    .read()
+            };
+            let work = slot.requests[0].as_ref().unwrap().work;
+            slot.requests[0].as_mut().unwrap().work.request += 1;
+            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::Stale));
+            assert_eq!(output, [0xdeadbeef]);
+            assert_eq!(
+                unsafe {
+                    slot.native_execution
+                        .as_ref()
+                        .unwrap()
+                        .version_record(selected as u32)
+                        .unwrap()
+                        .read()
+                },
+                v
+            );
+            slot.requests[0].as_mut().unwrap().work = work;
+        }
         if cancel_at.is_some() {
             assert_eq!(step.status(), Status::Cancelled);
             slot.retire(&step, &mut output, false).unwrap();
@@ -1509,6 +1551,25 @@ fn prefix_body_with_tail(
                     assert_eq!(slot.native_untracked(), Err(Error::State));
                 }
             }
+        } else if owned && tail_case.is_none() {
+            assert_eq!((routes, tails, mtp, saves), (1, 0, 1, 1));
+            assert!(restores <= 1);
+            assert_eq!(slot.version(batch[0]).unwrap().valid, 0);
+            slot.retire(&step, &mut output, true).unwrap();
+            let v = slot.version(batch[0]).unwrap();
+            assert_eq!(v.position, u64::from(start + rows));
+            assert_eq!(
+                v.history,
+                [
+                    prompt[(start + rows - 2) as usize] as i32,
+                    prompt[(start + rows - 1) as usize] as i32
+                ]
+            );
+            assert_eq!(
+                slot.consumed(batch[0]).unwrap(),
+                &prompt[..(start + rows) as usize]
+            );
+            assert_eq!(output, [7 + rows]);
         } else if owned {
             let expected = tail_case.unwrap();
             assert_eq!((routes, tails, commits, saves), (1, 0, 1, 1));
@@ -1538,6 +1599,12 @@ fn prefix_body_with_tail(
                 expected.drafts as usize
             );
             assert!(slot.native_execution.as_ref().unwrap().saved().is_none());
+            let consumed = slot.consumed(batch[0]).unwrap();
+            assert_eq!(consumed.len(), (start + expected.keep) as usize);
+            assert_eq!(
+                &consumed[consumed.len() - 2..],
+                if expected.known { &[8, 9] } else { &[7, 8] }
+            );
         } else if let Some(expected) = tail_case {
             assert_eq!((routes, tails, commits), (0, 0, 1));
             assert_eq!(
@@ -1644,8 +1711,30 @@ fn prefix_body_with_tail(
             }
         }
         assert!(slot.is_idle());
+        if owned && cancel_at.is_none() {
+            let version = slot.version(batch[0]).unwrap();
+            let serial = serial + 1000;
+            assert_eq!(
+                slot.prepare_template(&batch, serial, &mut nodes).unwrap(),
+                1
+            );
+            assert_eq!(slot.version(batch[0]).unwrap(), version);
+            let mut held = Step::<1>::new(serial, &nodes[..1], &batch).unwrap();
+            assert_eq!(
+                held.post_ready(&mut [slot.device.as_mut().unwrap(), slot.cpu.as_mut().unwrap()]),
+                Ok(1)
+            );
+            assert!(held_worker.run_one(&mut Source(&filler)));
+            held.complete(1, slot.cpu.as_mut().unwrap().poll().unwrap().unwrap())
+                .unwrap();
+            assert_eq!(held.status(), Status::Complete);
+            let mut answer = [0xdeadbeef];
+            slot.retire(&held, &mut answer, true).unwrap();
+            assert_eq!(answer, output);
+            assert_eq!(slot.version(batch[0]).unwrap(), version);
+        }
         if other_bank {
-            let expected = if tail_case.is_some() || prepublished {
+            let expected = if owned || tail_case.is_some() || prepublished {
                 0
             } else if scan_join && cancel_at.is_some() {
                 1
@@ -1668,7 +1757,7 @@ fn prefix_body_with_tail(
         token: 7 + rows,
         ..batch[0]
     }];
-    if !other_bank && native_rows.is_none() {
+    if !other_bank && native_rows.is_none() && !owned {
         // The next engine Work is the deferred input itself. Its head/sampling
         // belongs to the original exact one-row window; the prefix supplies no
         // generated token or arithmetic stand-in for that cell.
@@ -1880,6 +1969,18 @@ fn native_owned_prompt_initializes_only_after_reset_and_keeps_known_inputs() {
                 }),
                 true,
             );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_owned_prefix_publishes_lineage_only_after_e9_and_preserves_held_answers() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_with_tail(false, false, false, false, 0, None, None, true);
         })
         .unwrap()
         .join()

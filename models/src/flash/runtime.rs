@@ -1746,7 +1746,6 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        self.native_untracked()?;
         if batch.is_empty() || batch.len() > MAX_SLOTS {
             return Err(Error::Invalid);
         }
@@ -1840,6 +1839,7 @@ impl<'a> FlashSlot<'a> {
             };
             return Ok(1);
         }
+        self.native_untracked()?;
         // One live Request runs single-sequence windows on state slot 0;
         // several live Requests run the slot window, each in its own state
         // slot. Taking slot 0 for one Request while others are live resets or
@@ -2743,6 +2743,21 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn prompt(&self, work: Work) -> Result<&[u32]> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        Ok(&request.prompt[..request.count])
+    }
+    fn consumed(&self, work: Work) -> Result<&[u32]> {
+        let request = self.requests[self.slot(work)?]
+            .as_ref()
+            .ok_or(Error::State)?;
+        if let (Some(frame), Some(bank)) = (self.native_execution.as_ref(), request.bank) {
+            if let Some(version) = frame.version(bank as u32) {
+                let end = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
+                if end > request.frontier as usize {
+                    return Err(Error::State);
+                }
+                return request.prompt.get(..end).ok_or(Error::State);
+            }
+        }
         Ok(&request.prompt[..request.count])
     }
     fn release(&mut self, work: Work) -> Result<()> {
