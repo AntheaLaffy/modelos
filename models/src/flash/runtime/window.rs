@@ -11,6 +11,8 @@ pub(super) struct NativeTail<'a> {
     pub(super) caught: u32,
     pub(super) generated: u32,
     pub(super) known: bool,
+    pub(super) lookup: Option<usize>,
+    pub(super) started: u64,
 }
 impl<'a> FlashSlot<'a> {
     /// Record a native window body into the caller's existing open Step.
@@ -195,8 +197,10 @@ impl<'a> FlashSlot<'a> {
             caught: 0,
             generated: 0,
             known,
+            lookup: None,
+            started: now_ns(),
         });
-        self.filler.ok_or(Error::State)?.open_round(true, true);
+        self.filler.ok_or(Error::State)?.open_round(true, !known);
         Ok(n)
     }
     pub(super) fn native_after_head(

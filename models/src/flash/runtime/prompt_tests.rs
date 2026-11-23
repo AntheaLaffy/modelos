@@ -581,6 +581,12 @@ fn prefix_body_with_tail(
         // Only this test descriptor changes; the installed Image is untouched.
         model.prompt = model.prompt.test_with_chunk(1);
     }
+    let tail_case = tail_case.map(|mut tail| {
+        if owned && !tail.known {
+            tail.drafts = model.live().draft.max_drafts;
+        }
+        tail
+    });
     let g = model.prompt().weights().geometry().unwrap();
     let mut owner = Owner::new();
     let flash_registry::Modules {
@@ -1158,6 +1164,51 @@ fn prefix_body_with_tail(
                 start as usize
             };
         }
+        if owned && tail_case.is_some_and(|t| !t.known) {
+            if mode == 0 {
+                // The actual source proposal budget is Image data. Stale MTP
+                // or lookup proposals must not become this Step's inputs.
+                let budget = model.live().draft.max_drafts as usize;
+                let plan = slot.native_window_plan(&batch).unwrap().unwrap();
+                assert_eq!(
+                    (plan.rows, plan.drafts, plan.lookup),
+                    (1, budget as u32, None)
+                );
+                let request = slot.requests[0].as_mut().unwrap();
+                for i in 0..budget {
+                    request.drafts[i] = 31 + i as u32;
+                }
+                request.draft_count = budget;
+                request.drafts_at = start;
+                let plan = slot.native_window_plan(&batch).unwrap().unwrap();
+                assert_eq!(plan.rows, 1 + budget);
+                assert_eq!(
+                    &plan.tokens[1..plan.rows],
+                    &slot.requests[0].as_ref().unwrap().drafts[..budget]
+                );
+                slot.requests[0].as_mut().unwrap().drafts_at = start + 1;
+                assert_eq!(slot.native_window_plan(&batch).unwrap().unwrap().rows, 1);
+                slot.requests[0].as_mut().unwrap().draft_count = 0;
+            }
+            let mut tokens = [0; MAX_WINDOW];
+            tokens[..rows as usize - 1]
+                .copy_from_slice(&prompt[start as usize + 1..(start + rows) as usize]);
+            slot.lookup = Some(super::Lookup {
+                request: 0,
+                at: start + 1,
+                tokens,
+                count: rows as usize - 1,
+                matched: 4,
+            });
+            assert_eq!(slot.native_window_plan(&batch).unwrap().unwrap().rows, 1);
+            slot.lookup.as_mut().unwrap().at = start;
+            let plan = slot.native_window_plan(&batch).unwrap().unwrap();
+            assert_eq!((plan.rows, plan.lookup), (rows as usize, Some(4)));
+            assert_eq!(
+                &plan.tokens[..plan.rows],
+                &prompt[start as usize..(start + rows) as usize]
+            );
+        }
         let serial = 91 + mode as u64;
         let before = JOIN_WRITES.with(|n| n.get());
         let window = native_layout.map(|l| {
@@ -1179,15 +1230,14 @@ fn prefix_body_with_tail(
             .unwrap()
         });
         let prepared = if owned && tail_case.is_some() {
-            unsafe {
-                slot.prepare_owned_native_window(
-                    &prompt[start as usize..(start + rows) as usize],
-                    tail_case.unwrap().drafts,
-                    &batch,
-                    serial,
-                    &mut nodes,
-                )
-            }
+            // Exercise normal serving selection, not the explicit frame API.
+            Runtime::prepare(
+                &mut slot,
+                modelos_core::Phase::Decode,
+                &batch,
+                serial,
+                &mut nodes,
+            )
         } else if let (Some(window), Some(tail)) = (window, tail_case) {
             let mtp = mtp_layout.filter(|_| tail.mtp).map(|l| {
                 unsafe {
@@ -1219,6 +1269,12 @@ fn prefix_body_with_tail(
         prepared.unwrap_or_else(|error| {
             panic!("prepare prefix: prior={other_bank}, resident={resident_join}, scan={scan_join}, mode={mode}: {error:?}")
         });
+        if owned && tail_case.is_some() {
+            assert!(slot.native.as_ref().unwrap().owned);
+            assert!(slot.round.is_none());
+            assert_eq!(slot.native.as_ref().unwrap().rows, rows);
+            assert!(slot.lookup.is_none());
+        }
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         let mut step = Step::<8192>::open(serial, &batch).unwrap();
         step.append(nodes[0]).unwrap();
@@ -1605,6 +1661,20 @@ fn prefix_body_with_tail(
                 &consumed[consumed.len() - 2..],
                 if expected.known { &[8, 9] } else { &[7, 8] }
             );
+            assert_eq!(slot.alone_windows, u64::from(!expected.known));
+            if !expected.known {
+                let outcome =
+                    modelos_core::engine::policy::DraftTable::take_outcome(&mut slot).unwrap();
+                assert!(outcome.lookup);
+                assert_eq!(
+                    (outcome.rows, outcome.accepted, outcome.matched),
+                    (rows as usize, expected.keep as usize - 1, 4)
+                );
+            } else {
+                assert!(
+                    modelos_core::engine::policy::DraftTable::take_outcome(&mut slot).is_none()
+                );
+            }
         } else if let Some(expected) = tail_case {
             assert_eq!((routes, tails, commits), (0, 0, 1));
             assert_eq!(
@@ -1713,9 +1783,17 @@ fn prefix_body_with_tail(
         assert!(slot.is_idle());
         if owned && cancel_at.is_none() {
             let version = slot.version(batch[0]).unwrap();
+            let alone = slot.alone_windows;
             let serial = serial + 1000;
             assert_eq!(
-                slot.prepare_template(&batch, serial, &mut nodes).unwrap(),
+                Runtime::prepare(
+                    &mut slot,
+                    modelos_core::Phase::Decode,
+                    &batch,
+                    serial,
+                    &mut nodes
+                )
+                .unwrap(),
                 1
             );
             assert_eq!(slot.version(batch[0]).unwrap(), version);
@@ -1732,6 +1810,7 @@ fn prefix_body_with_tail(
             slot.retire(&held, &mut answer, true).unwrap();
             assert_eq!(answer, output);
             assert_eq!(slot.version(batch[0]).unwrap(), version);
+            assert_eq!(slot.alone_windows, alone);
         }
         if other_bank {
             let expected = if owned || tail_case.is_some() || prepublished {

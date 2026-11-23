@@ -3,7 +3,128 @@
 use super::*;
 use modelos_core::memory::state::{self, transfer::Direction, Commit};
 
+/// Inputs selected by the existing between-Step tables; no borrowed scratch.
+pub(in crate::flash::runtime) struct NativeWindowPlan {
+    pub(super) tokens: [u32; MAX_WINDOW],
+    pub(super) rows: usize,
+    pub(super) drafts: u32,
+    pub(super) lookup: Option<usize>,
+}
+
 impl<'a> FlashSlot<'a> {
+    pub(in crate::flash::runtime) fn native_window_plan(
+        &self,
+        batch: &[Work],
+    ) -> Result<Option<NativeWindowPlan>> {
+        if batch.len() != 1
+            || self.requests.iter().flatten().count() != 1
+            || self.planned == modelos_core::engine::policy::StepRound::Slots
+            || self.composition.is_none()
+            || self.resident.is_none()
+            || self.cpu.is_none()
+            || self.filler.is_none()
+        {
+            return Ok(None);
+        }
+        let Some(frame) = self.native_execution.as_ref() else {
+            return Ok(None);
+        };
+        let work = batch[0];
+        let index = self.slot(work)?;
+        let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        // A window may already have supplied this Work's answer. Let the
+        // existing held CPU Op return it without changing any state/version.
+        if work.position != request.frontier || request.packet_cursor != 0 || work.count == 0 {
+            return Ok(None);
+        }
+        let bank = request.bank.unwrap_or(0);
+        if self.state_bank(bank).is_none() {
+            return Ok(None);
+        }
+        if request.bank.is_some() {
+            let version = frame
+                .saved()
+                .filter(|s| s.bank as usize == bank)
+                .map(|s| s.version)
+                .or_else(|| frame.version(bank as u32));
+            if version.is_none_or(|v| v.position != u64::from(work.position)) {
+                return Ok(None);
+            }
+        } else if work.position != 0 {
+            return Ok(None);
+        }
+        let capacity = frame.layout().window.capacity.min(MAX_WINDOW as u32) as usize;
+        let mut plan = NativeWindowPlan {
+            tokens: [0; MAX_WINDOW],
+            rows: 1,
+            drafts: 0,
+            lookup: None,
+        };
+        let start = work.position as usize;
+        if start < request.count {
+            let rows = work.count as usize;
+            let end = start.checked_add(rows).ok_or(Error::Capacity)?;
+            if rows > capacity || end > request.count {
+                return Ok(None);
+            }
+            plan.tokens[..rows].copy_from_slice(&request.prompt[start..end]);
+            plan.rows = rows;
+        } else {
+            plan.tokens[0] = *request.prompt.get(start).ok_or(Error::Capacity)?;
+            let context = self.model().image().description().context;
+            if u64::from(work.position) + 2 * MAX_WINDOW as u64 <= context {
+                let drafts = self.model().live().draft.max_drafts as usize;
+                if drafts >= capacity || drafts > frame.layout().mtp.outputs as usize {
+                    return Err(Error::Invalid);
+                }
+                plan.drafts = drafts as u32;
+                if request.draft_count == drafts && request.drafts_at == work.position {
+                    plan.tokens[1..=drafts].copy_from_slice(&request.drafts[..drafts]);
+                    plan.rows += drafts;
+                }
+                if let Some(lookup) = self
+                    .lookup
+                    .filter(|l| l.request == index && l.at == work.position && l.count < capacity)
+                {
+                    plan.tokens[1..=lookup.count].copy_from_slice(&lookup.tokens[..lookup.count]);
+                    plan.rows = 1 + lookup.count;
+                    plan.lookup = Some(lookup.matched);
+                }
+            }
+        }
+        Ok(Some(plan))
+    }
+    pub(in crate::flash::runtime) fn prepare_native_plan(
+        &mut self,
+        plan: NativeWindowPlan,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        // Activation owns these mapped frames through the Step and any abort
+        // recovery; this entry runs only between their drained consumers.
+        let started = now_ns();
+        let count = unsafe {
+            self.prepare_owned_native_window(
+                &plan.tokens[..plan.rows],
+                plan.drafts,
+                batch,
+                serial,
+                nodes,
+            )
+        }?;
+        let tail = self
+            .native
+            .as_mut()
+            .ok_or(Error::State)?
+            .native_tail
+            .as_mut()
+            .ok_or(Error::State)?;
+        tail.lookup = plan.lookup;
+        tail.started = started;
+        self.lookup = None;
+        Ok(count)
+    }
     /// Prepare from the activation's own native storage. State save/restore,
     /// target Commit, drafter and Version publication use this same Step.
     /// The caller's between-Step plan still supplies tokens and draft count.

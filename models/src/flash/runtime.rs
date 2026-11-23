@@ -3014,11 +3014,15 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        // A slot bound at activation runs the captured template; one with
-        // no device (the host tests') still plans the stage list.
+        // Both producers use the same owner and Program/Step machinery.
+        // Activation-bound native storage carries single-sequence windows;
+        // older bindings keep their supported captured templates.
         if self.registry.is_some() {
             if self.composed_prefix(batch)? {
                 return self.prepare_prompt(batch, serial, nodes);
+            }
+            if let Some(plan) = self.native_window_plan(batch)? {
+                return self.prepare_native_plan(plan, batch, serial, nodes);
             }
             return self.prepare_template(batch, serial, nodes);
         }

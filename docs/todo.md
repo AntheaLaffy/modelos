@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `ab607288` owns native windows; composed prefixes now share reset/save/restore, retain abort recovery through E-9, and publish consumed-input Version only after their whole Step. `Runtime::consumed` exposes that span; cached-answer Steps preserve lineage and reused Request identity is rejected before publication. Required hosts pass (models153, freestanding0warnings). Next automatic native selection and configuration-independent initializers, then9b; final/decode serving still captured.
+- `dcae746e` tracks composed-prefix lineage. Normal runtime dispatch now selects owned native final-prompt/decode windows from existing MTP/lookup tables, retains abort recovery and held answers, and reports acceptance/placement data to existing policies. Logical prompt chunks stay unchanged; owned3/binding3/program9/freestanding0warnings pass. Next native-only Image capability and configuration-independent initializers, then9b; no new GPU check yet.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -147,8 +147,8 @@ fn cpu_assignment(
     Ok(())
 }
 impl<'a> FlashSlot<'a> {
-    /// Compose initial or resumed slot-0 prompt prefixes with known next
-    /// tokens. The captured one-row boundary still supplies final sampling.
+    /// Compose initial or resumed prompt prefixes with known next tokens.
+    /// A window supplies the final input's sampling.
     pub(super) fn composed_prefix(&self, batch: &[Work]) -> Result<bool> {
         self.composed_for(batch, self.planned)
     }
@@ -1248,6 +1248,16 @@ impl<'a> FlashSlot<'a> {
                 self.model.ok_or(Error::State)?.image().description().vocab,
                 out,
             )?;
+            if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
+                self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
+                    lookup: tail.lookup.is_some(),
+                    rows: r.rows as usize,
+                    accepted: tail.keep as usize - 1,
+                    matched: tail.lookup.unwrap_or(0),
+                    ms: now_ns().saturating_sub(tail.started) as f64 / 1e6,
+                });
+                self.alone_windows += 1;
+            }
         } else if publish {
             let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
             let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)?;
@@ -1260,6 +1270,7 @@ impl<'a> FlashSlot<'a> {
             request.drafts_at = end;
             out[0] = request.prompt[end as usize];
         }
+        let decode = r.native_tail.as_ref().is_some_and(|t| !t.known);
         self.native = None;
         note(
             b"ROLE_GRAPH_COMPOSED retired serial=",
@@ -1267,7 +1278,7 @@ impl<'a> FlashSlot<'a> {
         );
         if let Some(filler) = self.filler {
             unsafe { filler.grow() };
-            filler.land_swaps(false);
+            filler.land_swaps(decode);
         }
         Ok(())
     }
