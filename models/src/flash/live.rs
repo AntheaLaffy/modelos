@@ -3,6 +3,9 @@
 use super::record;
 use core::mem::size_of;
 use modelos_core::{Error, Result};
+
+mod allocation;
+pub use allocation::WindowPortsLayout;
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Role {
@@ -321,6 +324,19 @@ pub fn parse(data: &[u8]) -> Result<Live> {
 }
 
 impl Live {
+    /// Charge the verifier's coherent ports from its declared capacities.
+    /// Their actual addresses come only from the activation's mapped Object.
+    pub fn window_ports_layout(
+        &self,
+        geometry: super::WeightGeometry,
+    ) -> Result<WindowPortsLayout> {
+        WindowPortsLayout::new(
+            geometry,
+            self.max_tokens,
+            self.plan.staging_cap,
+            (self.roles.commit_b.bytes != 0).then_some(self.slots.count),
+        )
+    }
     /// Parse immutable live roles, captured Rin_ and declared MTP append sites.
     pub fn parse(data: &[u8]) -> Result<Self> {
         parse(data)

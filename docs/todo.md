@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Inventory: decode/MTP templates, chunk, context, slots and Live/initializer configuration dependencies: `cont.md`.
+- Lane `q27`: source-sized main-verifier ports/plan/residency and a stable Live record now have caller-charged storage views (`flash/live.rs`); actual Object/MMU fixture and required155models/binding3/OS/program/Python/freestanding0warnings pass, with final affected fixture after record/callback additions. Activation binding next; codex's state/activation WIP is untouched.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
@@ -121,7 +121,7 @@ commits.
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
 - Lane `q27`: serving now uses six RAM running-state checkpoints plus a pending slot, replacing `CHECKPOINT_BANK`; live consumed keys survive Request-buffer reuse. Original root/turn cuts and completed-chunk16K saves run on the existing Step/CopyPlan; restore prefixes precede ordinary dispatch on that same Step.
-- Publication follows actual fences/common Commit; cancelled saves retain the old root, and cancelled restores pin their key/mask the bank through retry. Mapped host coverage checks SAVE/RESTORE, retained E-9 views, live reuse, cancellation and retry. Full153/binding3/OS/program9/Python2+6 and freestanding0warnings pass, with final affected mapped test after untracked-write cleanup. F9 row review remains; GPU text is checked once with4c.
+- Publication follows actual fences/common Commit; cancelled saves retain the old root, and cancelled restores pin their key/mask the bank through retry. Mapped host coverage checks SAVE/RESTORE, retained E-9 views, live reuse, cancellation and retry. `77128413` passes full153/binding3 after final untracked-write cleanup, OS/program9/Python2+6 and freestanding0warnings. F9 row review remains; GPU text is checked once with4c.
 
 ### 11. F3: the profile's residency rank.
 
