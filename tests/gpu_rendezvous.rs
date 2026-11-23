@@ -245,7 +245,12 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
                 assert!(seq.publish(&alias).is_err());
             }
         }
-        assert!(seq.finish().is_err());
+        // 7b857101 changed this guard from `list.count == 0` to `kernels == 0`:
+        // a staged kernel run that publish()/wait_external() terminated, or that
+        // copy_publish() closed, is a complete Program. Only a run left with no
+        // kernel, packet or copy, and a state a hook already failed, is unterminated.
+        let terminated = matches!(case, 0 | 1 | 3);
+        assert_eq!(seq.finish().is_err(), !terminated, "case {case}");
     }
     for (bytes, value, initial) in [
         (8, 7, 0),

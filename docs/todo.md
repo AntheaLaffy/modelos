@@ -170,6 +170,21 @@ against their floors) are in the lane log as input for this step.
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives).
 
+- Host suites, `flash` lane, 11-23: `./modelos test unit` is green (98
+  Python tests, 116 s) once `os/build.rs` links the `cpu-expert-check`
+  example against `offload/cpu-production/production.o` (`-no-pie`,
+  `-lstdc++`); before that the example's undefined `strata::kernels::cpu::*`
+  and `mos_cpu_*` symbols failed the whole run. `tests/gpu_rendezvous.rs`
+  follows `7b857101`'s `finish` guard (`kernels == 0`): a kernel run that
+  `publish`, `wait_external` or a final `copy_publish` terminated does
+  finish, so cases 0, 1 and 3 now assert `Ok` and 2 and 4 still error.
+  Still red, all data rather than code: `os --features kernel` 1
+  (`the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets`
+  pins 636,209,824 while `/local-nvme/model-disks/flash-parts.raw` was
+  rebuilt on 11-23 04:54 to 941,002,752 B) and `models --lib` 4
+  (`several_requests_share_one_slot_round` and three others read that same
+  shipped Image). Codex's to re-pin, since the image is codex's.
+
 ## Coordinator
 
 - Every hour: read both lanes' commits and notes, check each claim against
