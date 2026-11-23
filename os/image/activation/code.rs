@@ -102,8 +102,18 @@ impl<'c> Code<'c> {
         payload: ProgramPayload<'_>,
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<bool> {
-        let requests = programs.iter().map(|source| {
+        // prepare retains metadata, relocation source and command RAM Objects
+        // before allocating code. All tiers share the original record table.
+        let mut records = 3usize;
+        let requests = programs.iter().enumerate().map(|(index, source)| {
             let source = source.map_err(|_| memory::Error::Invalid)?;
+            if crate::image::modules::upload::owner(&programs, index)
+                .map_err(|_| memory::Error::Invalid)?
+                != index
+            {
+                return Ok((0, 2 << 20));
+            }
+            records = records.checked_add(1).ok_or(memory::Error::Capacity)?;
             let cubin =
                 gpu::Cubin::parse(payload.module(source).map_err(|_| memory::Error::Invalid)?)
                     .map_err(|_| memory::Error::Invalid)?;
@@ -111,9 +121,10 @@ impl<'c> Code<'c> {
                 .map_err(|_| memory::Error::Capacity)?;
             Ok((bytes, 2 << 20))
         });
-        memory
+        let device_room = memory
             .needs_room_for(Tier::Vram, requests)
-            .map_err(|_| Error::Capacity)
+            .map_err(|_| Error::Capacity)?;
+        Ok(device_room || memory.occupancy().1 < records)
     }
     /// Exact future allocations, not captured source-bank sizes. The same
     /// owner(module) identity and Cubin image extent drive prepare below.

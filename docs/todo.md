@@ -151,7 +151,7 @@ commits.
 - Q3: `7b69753c` raises the logical Step budget to8192, as both baselines ran; original2048 target/prime waves share one Step/writer/final Commit. Sole Image descriptor published in place; recorded-agent cohort completes all four with coherent text (`q27-prompt-budget-agent-functional-20261123`). Coordinator update Q3.
 - Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Coordinator update Q4.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
-- 0.6B paired run: Flash completes, Qwen wake exhausts682 Object records before HTTP headers despite free VRAM. Memory preflight now counts shared records as well as bytes, so existing pressure reclamation precedes allocation. Cross-tier regression/required hosts pass, freestanding0warnings; corrected agent function next (no math/policy/budget change).
+- 0.6B r2 still exhausts682 records before HTTP headers: Code preflight omitted metadata/source/command RAM buffers. It now counts those three plus unique original module owners (alias entries share one allocation); required hosts/regression pass, freestanding0warnings. Corrected paired agent function next; no math/policy/budget change.
 
 ## Step 3: one verification run, then the ten numbers
 

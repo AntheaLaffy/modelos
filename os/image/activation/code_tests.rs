@@ -60,7 +60,7 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
             Tier::Vram,
             memory::Range {
                 address: 2 << 20,
-                bytes: 2 * module,
+                bytes: module,
             },
         )
         .unwrap();
@@ -88,14 +88,48 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
         &memory
     )
     .unwrap());
+
+    memory
+        .add_range(
+            Tier::Ram,
+            memory::Range {
+                address: 4096,
+                bytes: 1 << 20,
+            },
+        )
+        .unwrap();
+    let mut retained = std::vec::Vec::new();
+    for _ in 0..13 {
+        retained.push(
+            memory
+                .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                .unwrap(),
+        );
+    }
+    assert_eq!(memory.occupancy(), (13, 3));
+    let programs = crate::image::Programs::Bound {
+        list: &programs,
+        key: 9,
+    };
+    let before = memory.stats(Tier::Vram);
+    assert!(
+        Code::needs_room_in(programs, payload, &memory).unwrap(),
+        "the unique module also needs metadata/source/command RAM records"
+    );
+    assert_eq!(memory.occupancy(), (13, 3));
+    assert_eq!(memory.stats(Tier::Vram), before);
+    memory.free(retained.pop().unwrap()).unwrap();
+    assert!(
+        !Code::needs_room_in(programs, payload, &memory).unwrap(),
+        "two entries share one module: three RAM records plus one code record"
+    );
     let a = memory
         .allocate(Kind::Program, Tier::Vram, module, 2 << 20)
         .unwrap();
-    let b = memory
-        .allocate(Kind::Program, Tier::Vram, module, 2 << 20)
-        .unwrap();
     memory.free(a).unwrap();
-    memory.free(b).unwrap();
+    for object in retained {
+        memory.free(object).unwrap();
+    }
 }
 struct FactoryNeverCalled;
 impl Factory for FactoryNeverCalled {
