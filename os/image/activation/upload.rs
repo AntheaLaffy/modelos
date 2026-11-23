@@ -243,9 +243,12 @@ impl<'c> Upload<'c> {
         memory: &memory::ObjectMemory<O, R>,
         bytes: [u64; 2],
     ) -> Result<bool> {
-        memory
+        // The two device parts are preceded by metadata and commands in RAM.
+        let records = 2 + bytes.iter().filter(|&&bytes| bytes != 0).count();
+        let device_room = memory
             .needs_room_for(Tier::Vram, bytes.map(|n| Ok((n, 2 << 20))))
-            .map_err(|_| Error::Capacity)
+            .map_err(|_| Error::Capacity)?;
+        Ok(device_room || memory.occupancy().1 < records)
     }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
@@ -1211,6 +1214,39 @@ mod pressure_tests {
             memory.free(id).unwrap();
         }
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 10 << 20);
+    }
+
+    #[test]
+    fn upload_preflight_counts_ram_metadata_and_commands_before_taking_a_channel() {
+        let mut memory = memory::ObjectMemory::<8, 16>::new(100);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: 2 << 20,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let mut retained = alloc::vec::Vec::new();
+        for _ in 0..5 {
+            retained.push(
+                memory
+                    .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                    .unwrap(),
+            );
+        }
+        let before = memory.stats(Tier::Vram);
+        assert!(Upload::target_demand(&memory, [2 << 20, 2 << 20]).unwrap());
+        assert_eq!(memory.occupancy(), (5, 3));
+        assert_eq!(memory.stats(Tier::Vram), before);
+        memory.free(retained.pop().unwrap()).unwrap();
+        assert!(!Upload::target_demand(&memory, [2 << 20, 2 << 20]).unwrap());
+        for id in retained {
+            memory.free(id).unwrap();
+        }
     }
 
     #[test]

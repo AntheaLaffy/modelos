@@ -106,12 +106,14 @@ impl Acceptance {
         execution: ExecutionLayout,
         memory: &crate::memory::ObjectMemory<O, R>,
     ) -> Result<bool> {
-        memory
+        let device_room = memory
             .needs_room_for(
                 Tier::Vram,
                 Self::device_bytes(execution)?.into_iter().map(Ok),
             )
-            .map_err(|_| Error::Capacity)
+            .map_err(|_| Error::Capacity)?;
+        // prepare also retains metadata, descriptor source and push/signal RAM.
+        Ok(device_room || memory.occupancy().1 < 5)
     }
     pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
         let execution = resources

@@ -77,6 +77,48 @@ fn fragmented_acceptance_workspace_waits_for_idle_reclamation_before_any_owner_i
     assert_eq!(memory.stats(Tier::Vram).free_bytes, 2 << 30);
 }
 
+#[test]
+fn acceptance_preflight_includes_ram_commands_even_without_a_model_argument_frame() {
+    let execution = ExecutionLayout {
+        staging: StagingLayout {
+            descriptors: 4096,
+            push_words: 64,
+            kernels: 0,
+        },
+        frame: core::alloc::Layout::new::<()>(),
+        workspace_bytes: 2 << 20,
+    };
+    let mut memory = crate::memory::ObjectMemory::<8, 16>::new(99);
+    for tier in [Tier::Ram, Tier::Vram] {
+        memory
+            .add_range(
+                tier,
+                crate::memory::Range {
+                    address: 2 << 20,
+                    bytes: 64 << 20,
+                },
+            )
+            .unwrap();
+    }
+    let mut retained = vec![];
+    for _ in 0..4 {
+        retained.push(
+            memory
+                .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                .unwrap(),
+        );
+    }
+    let before = memory.stats(Tier::Vram);
+    assert!(Acceptance::needs_room_in(execution, &memory).unwrap());
+    assert_eq!(memory.occupancy(), (4, 4));
+    assert_eq!(memory.stats(Tier::Vram), before);
+    memory.free(retained.pop().unwrap()).unwrap();
+    assert!(!Acceptance::needs_room_in(execution, &memory).unwrap());
+    for id in retained {
+        memory.free(id).unwrap();
+    }
+}
+
 struct Fenced(u64);
 impl ActivationStep for Fenced {
     fn activation_id(&self) -> u64 {

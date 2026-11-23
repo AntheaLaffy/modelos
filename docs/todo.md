@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Native QSA graph connects four-format projections, BF16 index products and `a318b293` attention across all12 layers/widths1..8; host encoder fixture passes, canonical catalogue refresh queued behind guest. Next MoE/head/MTP and9b; serving still captured.
+- `eb509743` native QSA graph/cold471-entry catalogue; native router now projects BF16 role27 and top10 across all48 layers/widths1..8, sharing the projection adapter. Next shared/grouped Experts, head/MTP and9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -148,10 +148,10 @@ commits.
 - Q3 is the 27B's prompt chunk, Q4 the scheduling of several Requests, F11
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
-- Q3: `7b69753c` raises the logical Step budget to8192, as both baselines ran; original2048 target/prime waves share one Step/writer/final Commit. Sole Image descriptor published in place; recorded-agent cohort completes all four with coherent text (`q27-prompt-budget-agent-functional-20261123`). Coordinator update Q3.
-- Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Coordinator update Q4.
+- Q3: `7b69753c` raises the logical Step budget to8192, as both baselines ran; original2048 target/prime waves share one Step/writer/final Commit. Sole Image descriptor published in place; recorded-agent cohort completes all four with coherent text (`q27-prompt-budget-agent-functional-20261123`). Q3 same (`b52f84ab`).
+- Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Q4 same (`b52f84ab`).
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
-- 0.6B r2 still exhausts682 records before HTTP headers: Code preflight omitted metadata/source/command RAM buffers. It now counts those three plus unique original module owners (alias entries share one allocation); required hosts/regression pass, freestanding0warnings. Corrected paired agent function next; no math/policy/budget change.
+- 0.6B r3 passes Code (`89ea02af`), then Resources fails Capacity before HTTP. Upload/Resources/Acceptance now preflight their actual RAM + device records together; absent arenas/reserved KV stay excluded, warm restore reuses RAM. Three stage regressions/required hosts pass, freestanding0warnings; paired agent r4 next, no math/policy/budget change.
 
 ## Step 3: one verification run, then the ten numbers
 

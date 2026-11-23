@@ -47,6 +47,54 @@ const ZERO_BYTES: u64 = 2 << 20;
 mod pressure_tests {
     use super::*;
     #[test]
+    fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
+        for (input, metadata, reserved, records) in [
+            (0, 0, false, 7),
+            (4096, 4096, false, 10),
+            (4096, 4096, true, 9),
+        ] {
+            let state = crate::model::StateLayout {
+                kv_tokens: 256,
+                kv_stride: 1,
+                kv_bytes: ZERO_BYTES,
+                input_bytes: input,
+                metadata_bytes: metadata,
+                page_tokens: 1,
+            };
+            let mut memory = memory::ObjectMemory::<16, 32>::new(98);
+            for tier in [Tier::Ram, Tier::Vram] {
+                memory
+                    .add_range(
+                        tier,
+                        memory::Range {
+                            address: ZERO_BYTES,
+                            bytes: 64 << 20,
+                        },
+                    )
+                    .unwrap();
+            }
+            let mut retained = alloc::vec::Vec::new();
+            for _ in 0..16 - records + 1 {
+                retained.push(
+                    memory
+                        .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                        .unwrap(),
+                );
+            }
+            let before = memory.stats(Tier::Vram);
+            assert_eq!(memory.occupancy().1, records - 1);
+            assert!(Resources::needs_room_in(state, ZERO_BYTES, reserved, &memory).unwrap());
+            assert_eq!(memory.stats(Tier::Vram), before);
+            assert_eq!(memory.occupancy().1, records - 1);
+            memory.free(retained.pop().unwrap()).unwrap();
+            assert!(!Resources::needs_room_in(state, ZERO_BYTES, reserved, &memory).unwrap());
+            for id in retained {
+                memory.free(id).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn kv_first_can_fragment_shader_local_even_when_total_and_largest_initially_fit() {
         let state = crate::model::StateLayout {
             kv_tokens: 8192,
@@ -369,13 +417,29 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
     ) -> Result<bool> {
         let (state, _, local) = Self::device_layout(code, tokens, reserved)?;
-        let requests = Self::device_bytes(state, local, reserved.is_some())?;
         unsafe {
             objects::with_memory(|memory| {
-                memory.needs_room_for(Tier::Vram, requests.into_iter().map(Ok))
+                Self::needs_room_in(state, local, reserved.is_some(), memory)
             })
-            .map_err(|_| Error::Capacity)
         }
+    }
+    fn needs_room_in<const O: usize, const R: usize>(
+        state: crate::model::StateLayout,
+        local: u64,
+        reserved: bool,
+        memory: &memory::ObjectMemory<O, R>,
+    ) -> Result<bool> {
+        let requests = Self::device_bytes(state, local, reserved)?;
+        // metadata, templates, zero, commands and readback, plus only the
+        // input/native arenas the model declares. Reserved KV already owns a record.
+        let records = 5
+            + usize::from(state.input_bytes != 0)
+            + usize::from(state.metadata_bytes != 0)
+            + requests.iter().filter(|(bytes, _)| *bytes != 0).count();
+        let device_room = memory
+            .needs_room_for(Tier::Vram, requests.into_iter().map(Ok))
+            .map_err(|_| Error::Capacity)?;
+        Ok(device_room || memory.occupancy().1 < records)
     }
     /// Borrow the exact Uploaded capability and consume its original drained
     /// channel once. No CUBIN loader, allocator or device transport is duplicated.
