@@ -270,6 +270,12 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     ScanGroup(Group<'plan, 'a, 'image>),
     Streamed(StreamGroup<'plan, 'a, 'image>),
     Mixed(MixedGroup<'plan, 'a, 'image>),
+    /// Original fused GU/Q81 + down over the owner's already-published tables.
+    Native {
+        groups: &'plan super::native_moe::PublishedGroups<'plan, 'a, 'image>,
+        work: super::native_moe::GroupWork<'a>,
+        target: modelos_core::model::join::Target,
+    },
     Hidden(Hidden<'a>),
 }
 
@@ -1322,10 +1328,35 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                     }
                                 }
                             }
+                            ExpertOp::Native {
+                                groups,
+                                target: expected,
+                                ..
+                            } => {
+                                if *expected == Target::Cpu {
+                                    return Err(gpu::Error::Invalid);
+                                }
+                                for b in groups.blobs() {
+                                    target(b.expert(), *expected)?;
+                                }
+                            }
                             _ => {}
                         }
                     }
                     match op {
+                        ExpertOp::Native { groups, work, .. }
+                            if groups.layer() == layer && groups.rows() == rows =>
+                        {
+                            self.model.native_grouped_calls(
+                                groups,
+                                work,
+                                private,
+                                self.operands,
+                                &mut |call| {
+                                    self.model.record_call(self.registry, &mut sequence, call)
+                                },
+                            )?
+                        }
                         ExpertOp::ScanStage(p) if p.layer == layer => {
                             self.model.scan_stage_sequence(
                                 p,

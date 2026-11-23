@@ -30,6 +30,15 @@ pub struct PublishedGroups<'plan, 'a, 'image> {
     tables: GroupTables<'a>,
 }
 impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
+    pub fn layer(&self) -> u32 {
+        self.layer
+    }
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+    pub fn blobs(&self) -> &[ExpertBlob<'a, 'image>] {
+        self.blobs
+    }
     /// # Safety
     /// The owner's existing publication orders all table writers before these
     /// readers. The count is in 0..=capacity; starts are monotone within
