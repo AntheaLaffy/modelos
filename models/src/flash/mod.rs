@@ -21,6 +21,8 @@ pub mod native_mmvq;
 pub mod native_moe;
 /// Original resident MTP S2 Expert argument data and scaled Q8_0 planes.
 pub mod native_mtp_experts;
+/// Drafter HC views over the original fused kernels and shared bindings.
+pub mod native_mtp_hc;
 /// Original native decode QSA argument layouts.
 pub mod native_qsa;
 

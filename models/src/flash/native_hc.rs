@@ -6,6 +6,7 @@ use super::{
     hc::Half,
     mmq,
     program::{self, ArgumentBytes, Call},
+    weights::Weight,
     Model,
 };
 use modelos_core::gpu::{Error, Result};
@@ -112,6 +113,28 @@ pub(in crate::flash) struct Read<'a> {
     pub scratch: MappedRange<'a>,
     pub previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
 }
+/// Original HC operands, independent of the main layer/drafter tensor
+/// namespace. A pending output/injection pair folds its residual write into
+/// this read. With no pair, the residual remains read-only.
+#[derive(Clone, Copy)]
+pub struct ReadBuffers<'a> {
+    pub rows: u32,
+    pub residual: MappedRange<'a>,
+    pub low: MappedRange<'a>,
+    pub scales: MappedRange<'a>,
+    /// Required when the tensor set has an injection projection. Otherwise
+    /// the original kernel permits an unused output pointer.
+    pub injection: Option<MappedRange<'a>>,
+    pub mixed: MappedRange<'a>,
+    pub scratch: MappedRange<'a>,
+    pub previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
+}
+pub(in crate::flash) struct Tensors {
+    pub norm: Weight,
+    pub down: Weight,
+    pub up: Weight,
+    pub inject: Option<Weight>,
+}
 /// Ordinary v4 entry, bitwise the same arithmetic as the source's PDL
 /// instantiation; its dispatch needs no programmatic stream attribute.
 pub fn down_key(rows: u32) -> Result<&'static str> {
@@ -158,10 +181,54 @@ impl Model<'_> {
             Half::Attention => 0,
             Half::Ffn => 4,
         };
-        let tensor = |role: u32, ne0: u32, ne1: u32, kind: u32| {
-            let w = weights
+        let tensor = |role| {
+            weights
                 .tensor(p.layer, base + role)
-                .map_err(|_| Error::Invalid)?;
+                .map_err(|_| Error::Invalid)
+        };
+        self.native_hc_bound_calls(
+            &ReadBuffers {
+                rows: p.rows,
+                residual: p.residual,
+                low: p.low,
+                scales: p.scales,
+                injection: Some(p.injection),
+                mixed: p.mixed,
+                scratch: p.scratch,
+                previous: p.previous,
+            },
+            Tensors {
+                norm: tensor(0)?,
+                down: tensor(1)?,
+                up: tensor(2)?,
+                inject: Some(tensor(3)?),
+            },
+            roles,
+            private,
+            operands,
+            sink,
+        )
+    }
+
+    pub(in crate::flash) fn native_hc_bound_calls(
+        &self,
+        p: &ReadBuffers<'_>,
+        tensors: Tensors,
+        roles: [u32; 2],
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        down_key(p.rows)?;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        if (g.n, g.hc, g.lr) != (2560, 4, 320) {
+            return Err(Error::Unsupported);
+        }
+        let tensor = |w: Weight, ne0: u32, ne1: u32, kind: u32| {
             if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
                 return Err(Error::Invalid);
             }
@@ -173,29 +240,47 @@ impl Model<'_> {
         };
         let wide = g.n * g.hc;
         let rows = u64::from(p.rows);
-        let norm = tensor(0, wide, 1, 0)?;
-        let down = tensor(1, wide, g.lr, 30)?;
-        let up = tensor(2, g.lr, wide, 30)?;
-        let inject = tensor(3, wide, g.hc, 30)?;
+        let norm = tensor(tensors.norm, wide, 1, 0)?;
+        let down = tensor(tensors.down, wide, g.lr, 30)?;
+        let up = tensor(tensors.up, g.lr, wide, 30)?;
         let view = super::mtp::view;
         let residual = view(p.residual, rows * u64::from(wide) * 4)?;
         let low = view(p.low, rows * u64::from(g.lr) * 4)?;
         let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
-        let injection = view(p.injection, rows * u64::from(g.hc) * 4)?;
+        let (inject, injection) = match (tensors.inject, p.injection) {
+            (Some(w), Some(out)) => (
+                Some(tensor(w, wide, g.hc, 30)?),
+                Some(view(out, rows * u64::from(g.hc) * 4)?),
+            ),
+            (None, Some(unused)) => (None, Some(unused)),
+            (None, None) => (None, None),
+            _ => return Err(Error::Invalid),
+        };
         let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
         let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
         let scratch = view(p.scratch, partial_bytes + rows * u64::from(g.hc) * 4)?;
-        let mut reads = [norm, down, up, inject, residual, residual];
-        let writes = [low, scales, injection, mixed, scratch, residual];
-        let (nr, nw) = if let Some((output, previous)) = p.previous {
-            reads[4] = view(output, rows * u64::from(g.n) * 4)?;
-            reads[5] = view(previous, rows * u64::from(g.hc) * 4)?;
-            (6, 6)
+        let mut reads =
+            heapless::Vec::<_, 6>::from_slice(&[norm, down, up]).map_err(|_| Error::Bounds)?;
+        let mut writes = heapless::Vec::<_, 6>::from_slice(&[low, scales, mixed, scratch])
+            .map_err(|_| Error::Bounds)?;
+        if let Some(inject) = inject {
+            reads.push(inject).map_err(|_| Error::Bounds)?;
+        }
+        if let Some(injection) = injection.filter(|_| inject.is_some()) {
+            writes.push(injection).map_err(|_| Error::Bounds)?;
+        }
+        if let Some((output, previous)) = p.previous {
+            reads
+                .push(view(output, rows * u64::from(g.n) * 4)?)
+                .map_err(|_| Error::Bounds)?;
+            reads
+                .push(view(previous, rows * u64::from(g.hc) * 4)?)
+                .map_err(|_| Error::Bounds)?;
+            writes.push(residual).map_err(|_| Error::Bounds)?;
         } else {
-            reads[4] = residual;
-            (5, 5)
-        };
-        mmq::aliases(&reads[..nr], &writes[..nw], private, operands)?;
+            reads.push(residual).map_err(|_| Error::Bounds)?;
+        }
+        mmq::aliases(&reads, &writes, private, operands)?;
         let mut args = [Row::default(); MAX_ROWS];
         for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
             let row = i as u64;
@@ -212,11 +297,11 @@ impl Model<'_> {
                 norm: norm.address(),
                 down: down.address(),
                 up: up.address(),
-                inject: inject.address(),
+                inject: inject.map_or(0, |r| r.address()),
                 eps: g.eps.to_bits(),
                 low: low.address() + row * u64::from(g.lr) * 4,
                 scales: scales.address() + row * u64::from(g.hc) * 4,
-                injection_out: injection.address() + row * u64::from(g.hc) * 4,
+                injection_out: injection.map_or(0, |r| r.address() + row * u64::from(g.hc) * 4),
                 mixed: mixed.address() + row * u64::from(g.n) * 4,
                 ..Row::default()
             };
