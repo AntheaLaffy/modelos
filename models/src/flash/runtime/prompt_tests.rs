@@ -541,6 +541,7 @@ fn prefix_body(
         draft_rows,
         native_rows,
         None,
+        false,
     )
 }
 #[derive(Clone, Copy)]
@@ -558,6 +559,7 @@ fn prefix_body_with_tail(
     draft_rows: u32,
     native_rows: Option<u32>,
     tail_case: Option<TailCase>,
+    owned: bool,
 ) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
@@ -636,8 +638,11 @@ fn prefix_body_with_tail(
         .max()
         .unwrap();
     let layout = CompositionLayout::new(&model, &graph, 170, bank_bytes).unwrap();
+    let execution_layout = owned.then(|| NativeExecutionLayout::new(&model, layout).unwrap());
+    let argument_layout = execution_layout.map_or(layout.frame, |l| l.frame);
+    let arena_bytes = execution_layout.map_or(layout.arena_bytes, |l| l.workspace.size() as u64);
     let allocation =
-        Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20).unwrap();
+        Layout::from_size_align(argument_layout.size().next_multiple_of(4096), 2 << 20).unwrap();
     let cpu = unsafe { alloc_zeroed(allocation) };
     assert!(!cpu.is_null());
     let physical = Range {
@@ -650,22 +655,40 @@ fn prefix_body_with_tail(
         .import(Kind::Program, Tier::Ram, physical)
         .unwrap();
     let host = owner.map_object(object, 0xa400000000);
-    let arena = owner.map(0xa800000000, layout.arena_bytes);
-    let mut frame = unsafe {
-        CompositionFrame::initialize(
-            layout,
-            core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
-        )
-    }
-    .unwrap();
-    unsafe { frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap()) }
+    let arena = owner.map(0xa800000000, arena_bytes);
+    let (composition, native_execution) = if let Some(l) = execution_layout {
+        let mut frame = unsafe {
+            NativeExecutionArguments::initialize(
+                l,
+                core::slice::from_raw_parts_mut(cpu, l.frame.size()),
+            )
+        }
         .unwrap();
-    let composition = frame
-        .finish(
-            graph,
-            MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
-        )
+        unsafe { frame.bind_mapping(MappedRange::new(&host, 0, l.frame.size() as u64).unwrap()) }
+            .unwrap();
+        let (composition, native) = frame
+            .finish(graph, MappedRange::new(&arena, 0, arena_bytes).unwrap())
+            .unwrap();
+        (composition, Some(native))
+    } else {
+        let mut frame = unsafe {
+            CompositionFrame::initialize(
+                layout,
+                core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+            )
+        }
         .unwrap();
+        unsafe {
+            frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
+        }
+        .unwrap();
+        (
+            frame
+                .finish(graph, MappedRange::new(&arena, 0, arena_bytes).unwrap())
+                .unwrap(),
+            None,
+        )
+    };
 
     // Preserve the separate initial source and VRAM destination Objects.
     // Selected banks share a VRAM class Object at their actual bank offsets,
@@ -814,7 +837,9 @@ fn prefix_body_with_tail(
         pool.bind_gpu(map.virtual_address());
         map
     });
-    let native_layout = native_rows.map(|_| NativeWindowLayout::new(&model, 8).unwrap());
+    let native_layout = native_rows
+        .filter(|_| !owned)
+        .map(|_| NativeWindowLayout::new(&model, 8).unwrap());
     let native_allocation = native_layout
         .map(|l| Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap());
     let native_cpu = native_allocation.map(|l| unsafe { alloc_zeroed(l) });
@@ -829,7 +854,7 @@ fn prefix_body_with_tail(
     });
     let native_device = native_layout.map(|l| owner.map(0xa700000000, l.device.size() as u64));
     let mtp_layout = tail_case
-        .filter(|t| t.mtp)
+        .filter(|t| t.mtp && !owned)
         .map(|_| NativeMtpLayout::new(&model, 170, 64, 3).unwrap());
     let mtp_allocation = mtp_layout
         .map(|l| Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap());
@@ -979,7 +1004,11 @@ fn prefix_body_with_tail(
         request: 17,
         position: start,
         token: 7,
-        count: rows,
+        count: if owned && !tail_case.unwrap().known {
+            1
+        } else {
+            rows
+        },
     }];
     let prompt: Vec<_> = (0..start + rows + 1).map(|i| 7 + i - start).collect();
     slot.reserve(batch[0], &prompt, 3).unwrap();
@@ -990,6 +1019,31 @@ fn prefix_body_with_tail(
         request.bank = prior_bank;
         request.frontier = start;
         slot.uploaded.set(true);
+    }
+    if let Some(frame) = native_execution {
+        // Host control fixture only: the prior one-input state/fence is
+        // emulated just as above; Version uses the real common mechanism.
+        if other_bank {
+            let record = unsafe { frame.version_record(selected as u32) }.unwrap();
+            assert_eq!(
+                unsafe { modelos_core::memory::state::initialize(record) },
+                0
+            );
+            let tokens = [prompt[0] as i32];
+            let item = modelos_core::memory::state::Commit {
+                version: record,
+                tokens: tokens.as_ptr(),
+                rows: 1,
+                keep: 1,
+                position: 0,
+            };
+            assert_eq!(
+                unsafe { modelos_core::memory::state::commit_batch(&item, 1) },
+                0
+            );
+            frame.published(selected as u32);
+        }
+        slot.bind_native_execution(frame);
     }
     let mut nodes = [Node {
         device: 0,
@@ -1044,8 +1098,21 @@ fn prefix_body_with_tail(
         }
         cancellations.push(None);
     }
+    if owned {
+        cancellations = std::vec![
+            Some(super::Phase::Prelude),
+            Some(super::Phase::NativeSave),
+            Some(super::Phase::NativeCommit),
+            Some(super::Phase::NativeRestore),
+            Some(super::Phase::NativeFront)
+        ];
+        if tail_case.unwrap().drafts != 0 {
+            cancellations.push(Some(super::Phase::NativeDraft));
+        }
+        cancellations.push(None);
+    }
     let mut scenarios: Vec<_> = cancellations.into_iter().map(|p| (tail_case, p)).collect();
-    if tail_case.is_some() {
+    if tail_case.is_some() && !owned {
         // Reuse the same actual bindings/storage for a known prompt catch-up
         // and a no-MTP round after the cancelled/speculative rounds drained.
         scenarios.push((
@@ -1069,7 +1136,6 @@ fn prefix_body_with_tail(
     }
     for (mode, (tail_case, cancel_at)) in scenarios.into_iter().enumerate() {
         if let Some(tail) = tail_case {
-            assert!(other_bank);
             slot.requests[0].as_mut().unwrap().count = if tail.known {
                 (start + rows) as usize
             } else {
@@ -1096,7 +1162,17 @@ fn prefix_body_with_tail(
             }
             .unwrap()
         });
-        let prepared = if let (Some(window), Some(tail)) = (window, tail_case) {
+        let prepared = if owned {
+            unsafe {
+                slot.prepare_owned_native_window(
+                    &prompt[start as usize..(start + rows) as usize],
+                    tail_case.unwrap().drafts,
+                    &batch,
+                    serial,
+                    &mut nodes,
+                )
+            }
+        } else if let (Some(window), Some(tail)) = (window, tail_case) {
             let mtp = mtp_layout.filter(|_| tail.mtp).map(|l| {
                 unsafe {
                     NativeMtpFrame::initialize(
@@ -1137,6 +1213,7 @@ fn prefix_body_with_tail(
         let (mut scan_stages, mut overlaps) = (0, 0);
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
+        let (mut saves, mut restores) = (0, 0);
         let mut output = [0xdeadbeef];
         loop {
             assert_eq!(
@@ -1277,22 +1354,22 @@ fn prefix_body_with_tail(
                             if let Some(tail) = tail_case {
                                 // Frozen token-ID metadata only. No head arithmetic
                                 // or reference text is provided by this fixture.
-                                let window = window.unwrap();
+                                let window = slot.native.as_ref().unwrap().window.unwrap();
                                 let (address, n) = window
                                     .head_places(slot.composition.as_ref().unwrap())
                                     .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
                                     .unwrap();
                                 assert_eq!(n, u64::from(rows) * 4);
-                                let cells = unsafe {
-                                    native_cpu
-                                        .unwrap()
-                                        .add(
-                                            (address
-                                                - native_host.as_ref().unwrap().virtual_address())
-                                                as usize,
-                                        )
-                                        .cast::<i32>()
+                                let (base, va) = if owned {
+                                    (cpu, host.virtual_address())
+                                } else {
+                                    (
+                                        native_cpu.unwrap(),
+                                        native_host.as_ref().unwrap().virtual_address(),
+                                    )
                                 };
+                                let cells =
+                                    unsafe { base.add((address - va) as usize).cast::<i32>() };
                                 for row in 0..rows {
                                     unsafe {
                                         cells.add(row as usize).write(
@@ -1306,6 +1383,17 @@ fn prefix_body_with_tail(
                                 }
                                 core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
                             }
+                        }
+                    }
+                    super::Phase::NativeSave | super::Phase::NativeRestore => {
+                        let recording = slot.program.as_ref().unwrap().recording();
+                        assert_eq!(recording.kernels, 0);
+                        if phase == super::Phase::NativeSave {
+                            saves += 1;
+                            assert_eq!(recording.copies, 38);
+                        } else {
+                            restores += 1;
+                            assert_eq!(recording.copies, 50);
                         }
                     }
                     super::Phase::NativeCommit => {
@@ -1362,9 +1450,16 @@ fn prefix_body_with_tail(
                 assert!(step.is_drained());
                 break;
             }
-            if tail_case.is_some() && phase == super::Phase::Prelude {
+            if tail_case.is_some() && !owned && phase == super::Phase::Prelude {
                 // Existing full-body tests cover all48 layers. This scenario
                 // enters the suffix at their fenced final-tail boundary.
+                let r = slot.native.as_mut().unwrap();
+                r.phase = super::Phase::Tail;
+                r.layer = g.layers - 1;
+            }
+            if owned && phase == super::Phase::Route {
+                // All-layer body coverage stays in the existing body tests;
+                // this test enters the suffix after its saved-state boundary.
                 let r = slot.native.as_mut().unwrap();
                 r.phase = super::Phase::Tail;
                 r.layer = g.layers - 1;
@@ -1399,6 +1494,50 @@ fn prefix_body_with_tail(
             assert_eq!(output, [0xdeadbeef]);
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
+            if owned {
+                let f = slot.native_execution.as_ref().unwrap();
+                let v = unsafe { f.version_record(selected as u32).unwrap().read() };
+                assert_eq!(v.position, u64::from(start));
+                if v.valid != 0 {
+                    assert_eq!(
+                        v.history,
+                        [-1, if start == 0 { -1 } else { prompt[0] as i32 }]
+                    );
+                }
+                if f.saved().is_some() {
+                    assert!(f.version(selected as u32).is_none());
+                    assert_eq!(slot.native_untracked(), Err(Error::State));
+                }
+            }
+        } else if owned {
+            let expected = tail_case.unwrap();
+            assert_eq!((routes, tails, commits, saves), (1, 0, 1, 1));
+            assert_eq!(
+                (catchups, drafts),
+                (
+                    if expected.drafts == 0 {
+                        expected.keep
+                    } else {
+                        expected.keep - 1
+                    },
+                    expected.drafts
+                )
+            );
+            assert!(restores <= 1);
+            slot.retire(&step, &mut output, true).unwrap();
+            let v = slot.version(batch[0]).unwrap();
+            assert_eq!(v.position, u64::from(start + expected.keep));
+            assert_eq!(v.history, if expected.known { [8, 9] } else { [7, 8] });
+            assert_eq!(output, [if expected.known { 999 } else { 8 }]);
+            assert_eq!(
+                slot.requests[0].as_ref().unwrap().frontier,
+                start + expected.keep
+            );
+            assert_eq!(
+                slot.requests[0].as_ref().unwrap().draft_count,
+                expected.drafts as usize
+            );
+            assert!(slot.native_execution.as_ref().unwrap().saved().is_none());
         } else if let Some(expected) = tail_case {
             assert_eq!((routes, tails, commits), (0, 0, 1));
             assert_eq!(
@@ -1687,6 +1826,59 @@ fn native_window_suffix_uses_one_step_for_commit_catchup_and_draft_chain() {
                     keep: 2,
                     mtp: true,
                 }),
+                false,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_owned_state_restores_after_abort_and_publishes_consumed_inputs() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_with_tail(
+                true,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: false,
+                    drafts: 2,
+                    keep: 2,
+                    mtp: true,
+                }),
+                true,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_owned_prompt_initializes_only_after_reset_and_keeps_known_inputs() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_with_tail(
+                false,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: true,
+                    drafts: 0,
+                    keep: 3,
+                    mtp: true,
+                }),
+                true,
             );
         })
         .unwrap()

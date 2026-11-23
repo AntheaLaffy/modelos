@@ -100,14 +100,12 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let rows = self.validate_work(batch)?;
+        self.validate_work(batch)?;
+        let rows = p.rows;
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
         let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
-        if p.rows != rows
-            || g.n % 256 != 0
-            || w.ne0 != g.n
-            || w.ne1 != self.image().description().vocab
+        if rows == 0 || g.n % 256 != 0 || w.ne0 != g.n || w.ne1 != self.image().description().vocab
         {
             return Err(gpu::Error::Invalid);
         }
@@ -146,13 +144,14 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let rows = self.validate_work(batch)?;
+        self.validate_work(batch)?;
+        let rows = p.rows;
         let g = self
             .prompt()
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        if p.rows != rows {
+        if rows == 0 {
             return Err(gpu::Error::Invalid);
         }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;

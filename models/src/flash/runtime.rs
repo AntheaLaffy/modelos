@@ -1746,6 +1746,7 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        self.native_untracked()?;
         if batch.is_empty() || batch.len() > MAX_SLOTS {
             return Err(Error::Invalid);
         }
@@ -3440,6 +3441,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn version(&self, work: Work) -> Result<Version> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        if let (Some(frame), Some(bank)) = (self.native_execution.as_ref(), request.bank) {
+            if let Some(version) = frame.version(bank as u32) {
+                return Ok(version);
+            }
+        }
         Ok(Version {
             position: u64::from(request.work.position),
             ..Version::default()

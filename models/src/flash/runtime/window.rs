@@ -10,7 +10,7 @@ pub(super) struct NativeTail<'a> {
     pub(super) keep: u32,
     pub(super) caught: u32,
     pub(super) generated: u32,
-    known: bool,
+    pub(super) known: bool,
 }
 impl<'a> FlashSlot<'a> {
     /// Record a native window body into the caller's existing open Step.
@@ -31,6 +31,16 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        self.prepare_native_body_inner(frame, batch, serial, nodes, false)
+    }
+    pub(super) unsafe fn prepare_native_body_inner(
+        &mut self,
+        frame: NativeWindowFrame<'a>,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+        owned: bool,
+    ) -> Result<usize> {
         if nodes.is_empty()
             || self.program.is_some()
             || self.native.is_some()
@@ -38,11 +48,14 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::State);
         }
+        if !owned {
+            self.native_untracked()?;
+        }
         let work = *batch
             .first()
             .filter(|_| batch.len() == 1)
             .ok_or(Error::Invalid)?;
-        if frame.inputs().rows() != work.count
+        if (!owned && frame.inputs().rows() != work.count)
             || frame.inputs().position() != work.position
             || frame.inputs().tokens().first().copied() != Some(work.token)
         {
@@ -72,7 +85,7 @@ impl<'a> FlashSlot<'a> {
         });
         let inputs = frame.inputs().prepare_ple(self.model(), previous)?;
         let mut copies = [(0, 0, 0); MAX_COPIES];
-        let copied = if reset {
+        let copied = if reset && !owned {
             self.round_copies(None, None, &[0], &mut copies)?
         } else {
             0
@@ -86,11 +99,12 @@ impl<'a> FlashSlot<'a> {
             operands,
             request,
             bank,
-            rows: work.count,
+            rows: frame.inputs().rows(),
             position: work.position,
             inputs: None,
             window: Some(frame),
             native_tail: None,
+            owned,
             reset,
             copies,
             copied,
@@ -142,6 +156,19 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, false)
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) unsafe fn prepare_native_window_inner(
+        &mut self,
+        window: NativeWindowFrame<'a>,
+        mtp: Option<NativeMtpFrame<'a>>,
+        drafts: u32,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+        owned: bool,
+    ) -> Result<usize> {
         let work = *batch
             .first()
             .filter(|_| batch.len() == 1)
@@ -159,7 +186,7 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::Invalid);
         }
-        let n = self.prepare_native_body(window, batch, serial, nodes)?;
+        let n = self.prepare_native_body_inner(window, batch, serial, nodes, owned)?;
         self.native.as_mut().ok_or(Error::State)?.native_tail = Some(NativeTail {
             frame: mtp,
             input: None,

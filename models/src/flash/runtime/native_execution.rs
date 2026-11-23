@@ -8,7 +8,11 @@ use super::{
     NativeWindowFrame, NativeWindowLayout, MAX_REQUESTS, MAX_WINDOW,
 };
 use crate::flash::{state, Model};
-use core::{alloc::Layout, cell::UnsafeCell, mem::size_of};
+use core::{
+    alloc::Layout,
+    cell::{Cell, UnsafeCell},
+    mem::size_of,
+};
 use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::{BankBinding, Part},
@@ -172,6 +176,8 @@ impl<'a> NativeExecutionArguments<'a> {
                 cpu: self.cpu,
                 host,
                 workspace,
+                saved: Cell::new(None),
+                published: Cell::new([false; MAX_REQUESTS]),
             },
         ))
     }
@@ -183,10 +189,55 @@ pub struct NativeExecutionFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
+    saved: Cell<Option<SavedBank>>,
+    published: Cell<[bool; MAX_REQUESTS]>,
+}
+#[derive(Clone, Copy)]
+pub(super) struct SavedBank {
+    pub bank: u32,
+    pub version: Version,
 }
 impl<'a> NativeExecutionFrame<'a> {
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout
+    }
+    pub(super) fn saved(&self) -> Option<SavedBank> {
+        self.saved.get()
+    }
+    pub(super) fn remember(&self, bank: u32, version: Version) {
+        self.saved.set(Some(SavedBank { bank, version }));
+    }
+    pub(super) fn release_saved(&self) {
+        self.saved.set(None);
+    }
+    pub(super) fn published(&self, bank: u32) {
+        let mut banks = self.published.get();
+        banks[bank as usize] = true;
+        self.published.set(banks);
+    }
+    pub(super) fn resetting(&self, bank: u32) {
+        let mut banks = self.published.get();
+        banks[bank as usize] = false;
+        self.published.set(banks);
+    }
+    pub(super) fn untracked(&self) -> Result<()> {
+        if self.saved.get().is_some() {
+            return Err(Error::State);
+        }
+        self.published.set([false; MAX_REQUESTS]);
+        Ok(())
+    }
+    /// Only a completed native publication can expose this bank's lineage.
+    /// A retained recovery frame masks its bank until actual restoration.
+    pub fn version(&self, bank: u32) -> Option<Version> {
+        if bank >= self.layout.banks
+            || !self.published.get()[bank as usize]
+            || self.saved.get().is_some_and(|s| s.bank == bank)
+        {
+            return None;
+        }
+        let version = unsafe { self.version_record(bank).ok()?.read() };
+        version.checkpoint().ok()
     }
     unsafe fn cpu(&self, span: Span) -> &'a mut [u8] {
         core::slice::from_raw_parts_mut(
@@ -282,6 +333,49 @@ impl<'a> NativeExecutionFrame<'a> {
         )
         .map_err(|_| gpu::Error::Bounds)?;
         model.conversation_copy(position, bank, regions, mappings, payload, direction)
+    }
+    /// Translate Memory's checked descriptors to the existing Program copy
+    /// prefix. Metadata is borrowed only while recording; no fence is implied.
+    /// # Safety
+    /// As for recovery_plan; all prior descriptor and payload consumers drained.
+    pub(super) unsafe fn recovery_copies(
+        &self,
+        model: &Model<'_>,
+        bank: &BankBinding<'_>,
+        position: u64,
+        mappings: &[&Mapping],
+        direction: Direction,
+        out: &mut [(u64, u64, u64)],
+    ) -> Result<usize> {
+        let plan = self
+            .recovery_plan(model, bank, position, mappings, direction)
+            .map_err(|_| Error::Invalid)?;
+        if out.len() < plan.copy_count() {
+            return Err(Error::Capacity);
+        }
+        let layout = self.layout.recovery;
+        let cpu = self.cpu(Span {
+            offset: self.layout.recovery_host.offset + layout.copies,
+            bytes: u64::from(layout.copy_capacity) * size_of::<gpu::dma::DmaCopy>() as u64,
+        });
+        let copies = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr().cast::<gpu::dma::DmaCopy>(),
+            layout.copy_capacity as usize,
+        );
+        let release = range(
+            self.recovery_range()?,
+            Span {
+                offset: layout.release,
+                bytes: 4,
+            },
+        )?;
+        let n = plan
+            .descriptors(copies, release, 1)
+            .map_err(|_| Error::Invalid)?;
+        for (out, copy) in out.iter_mut().zip(&copies[..n]) {
+            *out = (copy.source, copy.destination, u64::from(copy.bytes));
+        }
+        Ok(n)
     }
 }
 

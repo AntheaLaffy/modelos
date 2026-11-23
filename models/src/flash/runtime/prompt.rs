@@ -27,6 +27,8 @@ enum Phase {
     NativeFront,
     NativeDraft,
     NativeComplete,
+    NativeRestore,
+    NativeSave,
     Route,
     JoinRows,
     ScanSource,
@@ -50,6 +52,7 @@ pub(super) struct PromptRound<'a> {
     inputs: Option<PromptInputs<'a>>,
     window: Option<NativeWindowFrame<'a>>,
     native_tail: Option<window::NativeTail<'a>>,
+    owned: bool,
     reset: bool,
     copies: [(u64, u64, u64); MAX_COPIES],
     copied: usize,
@@ -227,6 +230,7 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::State);
         }
+        self.native_untracked()?;
         let work = *batch.first().ok_or(Error::Invalid)?;
         let request = self.slot(work)?;
         let r = self.requests[request].as_ref().ok_or(Error::State)?;
@@ -285,6 +289,7 @@ impl<'a> FlashSlot<'a> {
             inputs: Some(inputs),
             window: None,
             native_tail: None,
+            owned: false,
             reset,
             copies,
             copied,
@@ -432,7 +437,9 @@ impl<'a> FlashSlot<'a> {
                         key,
                         round.batch,
                         round.operands,
-                        if segments & (1 << S::PRELUDE) != 0 {
+                        if segments & (1 << S::PRELUDE) != 0
+                            || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore)
+                        {
                             &round.copies[..round.copied]
                         } else {
                             &[]
@@ -441,6 +448,12 @@ impl<'a> FlashSlot<'a> {
                     )
                 };
             match round.phase {
+                Phase::NativeSave | Phase::NativeRestore => compile(
+                    window.inputs().graph(),
+                    0..1,
+                    window.inputs().arena().address(),
+                    &window.inputs().places(c),
+                ),
                 Phase::Prelude => compile(
                     window.inputs().graph(),
                     0..1,
@@ -929,6 +942,9 @@ impl<'a> FlashSlot<'a> {
                 Phase::Inputs => {
                     unsafe { filler.finish_prompt_inputs(r.source.ok_or(Error::State)?) }?;
                     r.source = None;
+                    if r.owned {
+                        return self.native_begin_state(&mut r, nodes);
+                    }
                     if r.window.is_some() {
                         r.phase = Phase::Prelude;
                         return self.prompt_program(&mut r, 1 << S::PRELUDE, &[], nodes);
@@ -945,6 +961,9 @@ impl<'a> FlashSlot<'a> {
                         nodes,
                     )
                 }
+                Phase::NativeRestore => self.native_restored(&mut r, nodes),
+                Phase::NativeSave => self.native_saved(&mut r, nodes),
+                Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
                 Phase::Prelude | Phase::Ple => {
                     self.uploaded.set(true);
                     r.phase = Phase::Route;
@@ -1200,10 +1219,23 @@ impl<'a> FlashSlot<'a> {
             unsafe { filler.end_prompt(fill) }?;
             r.fill = None;
         }
-        if out.len() != r.batch.len() || publish && r.phase != Phase::Done {
+        if out.len() != r.batch.len()
+            || publish && r.phase != Phase::Done && !(r.owned && r.phase == Phase::NativeComplete)
+        {
             return Err(Error::State);
         }
-        if publish {
+        if publish && r.owned {
+            if step.status() != modelos_core::resources::Status::Complete {
+                return Err(Error::State);
+            }
+            native_state::publish(
+                r,
+                self.requests[r.request].as_mut().ok_or(Error::State)?,
+                self.native_execution.as_ref().ok_or(Error::State)?,
+                self.model.ok_or(Error::State)?.image().description().vocab,
+                out,
+            )?;
+        } else if publish {
             let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
             let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)?;
             if end as usize >= request.count {
@@ -1237,3 +1269,6 @@ mod scan;
 
 #[path = "window.rs"]
 mod window;
+
+#[path = "native_state.rs"]
+mod native_state;
