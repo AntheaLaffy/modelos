@@ -746,6 +746,8 @@ fn composition_binding(
         H::JoinTable,
         H::JoinSeed,
         H::JoinPolicyVersion,
+        H::StateCounts,
+        H::Tokens,
     ] {
         let span = layout.host(id);
         let range = composition.host(id).unwrap();
@@ -790,6 +792,13 @@ fn composition_binding(
             }
             let inputs =
                 unsafe { composition.prompt_inputs(model, &sequence, position, rows) }.unwrap();
+            assert_eq!(
+                inputs.tokens,
+                &sequence[position as usize..(position + rows) as usize]
+            );
+            assert_eq!(inputs.tokens.as_ptr(), unsafe {
+                composition.host_pointer(H::Tokens).cast::<u32>()
+            });
             assert_eq!(inputs.ple_rows.len(), rows as usize * flash::ple::HEADS);
             let source =
                 unsafe { filler.prepare_prompt_inputs(model, inputs.ple_rows, inputs.ple_output) }
@@ -5333,29 +5342,25 @@ fn every_template_lists_the_same_launches_in_order() {
     for index in 0..graphs.count() {
         let t = graphs.get(index).unwrap();
         let n = t.qmds();
-        // The original scan: for each rank, every QMD, in index order.
-        let mut before = Vec::new();
-        for rank in 0..n {
-            for q in 0..n {
-                if t.rank(q).unwrap() != rank {
-                    continue;
-                }
-                let w = t.qmd(q).unwrap().words;
-                if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
-                    before.push(q);
-                }
-            }
-        }
+        // Rank first, QMD index second: exactly the old nested scan's
+        // ordering, using the library sort for the auto chunk's 218K QMDs.
+        let mut ordered: Vec<_> = (0..n).map(|q| (t.rank(q).unwrap(), q)).collect();
+        ordered.sort_unstable();
+        let launches = |q| {
+            let w = t.qmd(q).unwrap().words;
+            w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0
+        };
+        let before: Vec<_> = ordered
+            .into_iter()
+            .map(|(_, q)| q)
+            .filter(|&q| launches(q))
+            .collect();
         // The scan now: each rank from its own position, wrapping once.
         let mut after = Vec::new();
         for rank in 0..n {
             let at = rank.min(n);
-            for q in (at..n).chain(0..at) {
-                if t.rank(q).unwrap() != rank {
-                    continue;
-                }
-                let w = t.qmd(q).unwrap().words;
-                if w[39] != 0 && w[40] & 0xffff != 0 && w[41] & 0xffff != 0 {
+            if let Some(q) = (at..n).chain(0..at).find(|&q| t.rank(q).unwrap() == rank) {
+                if launches(q) {
                     after.push(q);
                 }
             }

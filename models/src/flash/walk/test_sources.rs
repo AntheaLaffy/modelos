@@ -12,6 +12,47 @@ use std::{
     sync::{Mutex, MutexGuard},
 };
 static SERIAL: Mutex<()> = Mutex::new(());
+
+#[test]
+fn automatic_prefill_borrows_rows_until_the_source_drains() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let filler = Filler::new();
+            let rows: std::vec::Vec<u32> = (0..32768 * super::super::ple::HEADS as u32).collect();
+            let mut output = [0f32; super::super::ple::HEAD_DIM];
+            // The copied legacy storage cannot hold the actual auto chunk.
+            assert_eq!(
+                filler.begin_ple(&rows, output.as_mut_ptr()),
+                Err(Error::Capacity)
+            );
+            filler.ple_base.set(4096);
+            unsafe { filler.start_ple(rows.as_ptr(), rows.len(), output.as_mut_ptr()) }.unwrap();
+            assert_eq!(filler.ple_count.get() as usize, rows.len());
+            assert_eq!(filler.ple_selected.get(), rows.as_ptr());
+            assert_eq!(
+                unsafe { filler.ple_selected.get().add(rows.len() - 1).read() },
+                rows[rows.len() - 1]
+            );
+            let source = filler
+                .fills
+                .source
+                .stage_ple(filler.fills.ple_round.load(Ordering::Acquire), 32768)
+                .unwrap();
+            assert!(unsafe { filler.finish_prompt_inputs(source) }.is_err());
+            // Cancelling a staged source releases the borrow without starting I/O.
+            unsafe { filler.abandon_prompt_source(source) }.unwrap();
+            assert!(filler.ple_selected.get().is_null());
+            assert_eq!(filler.ple_count.get(), 0);
+            let small = [7, 11, 13];
+            filler.begin_ple(&small, output.as_mut_ptr()).unwrap();
+            assert!(filler.ple_selected.get().is_null());
+            assert_eq!(unsafe { &(&*filler.ple_rows.get())[..small.len()] }, small);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
 type Memory = ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>;
 pub(crate) struct Pool<'a> {
     filler: &'a Filler,

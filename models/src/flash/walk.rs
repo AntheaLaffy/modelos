@@ -354,9 +354,12 @@ pub struct Filler {
     /// The PLE table's logical offset on the weight source disk (0: none),
     /// the round's rows, how many are decoded, and where they go.
     ple_base: Cell<u64>,
-    /// A round's PLE rows. A prefill stages up to the widest template's
-    /// rows, so the array is that wide, not the window's cap.
+    /// Retained copies for legacy windows/captured prefill. Composed prompts
+    /// borrow their activation's row-sized metadata instead.
     ple_rows: UnsafeCell<[u32; super::runtime::MAX_PREFILL * super::ple::HEADS]>,
+    /// Composed prompts borrow the activation's charged row metadata until
+    /// their source Op drains. Legacy window callers use ple_rows above.
+    ple_selected: Cell<*const u32>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,
     ple_out: Cell<*mut f32>,
@@ -449,6 +452,7 @@ impl Filler {
             landed: Cell::new(0),
             ple_base: Cell::new(0),
             ple_rows: UnsafeCell::new([0; super::runtime::MAX_PREFILL * super::ple::HEADS]),
+            ple_selected: Cell::new(core::ptr::null()),
             ple_count: Cell::new(0),
             ple_cursor: Cell::new(0),
             ple_out: Cell::new(core::ptr::null_mut()),
@@ -468,14 +472,22 @@ impl Filler {
             return Err(Error::Capacity);
         }
         staged[..rows.len()].copy_from_slice(rows);
+        // Null selects the owned array without storing a pointer into self.
+        unsafe { self.start_ple(core::ptr::null(), rows.len(), out) }
+    }
+    /// Keep the selected metadata and destination pinned through the source
+    /// Op's drainage, including failure and cancellation.
+    unsafe fn start_ple(&self, rows: *const u32, count: usize, out: *mut f32) -> Result<()> {
+        if self.inflight.get() == 1 {
+            return Err(Error::State);
+        }
+        let count = u32::try_from(count).map_err(|_| Error::Capacity)?;
+        self.ple_selected.set(rows);
         self.ple_out.set(out);
         self.ple_cursor.set(0);
         // No table: nothing to read, and the round is ready as staged.
-        self.ple_count.set(if self.ple_base.get() == 0 {
-            0
-        } else {
-            rows.len() as u32
-        });
+        self.ple_count
+            .set(if self.ple_base.get() == 0 { 0 } else { count });
         let round = self
             .fills
             .ple_round
@@ -611,8 +623,8 @@ impl Filler {
     /// for its quiet PLE generation before completing.
     /// # Safety
     /// Exclusive owner after prior readers drain. `out` holds rows.len() *
-    /// HEAD_DIM floats, pinned/exclusive until this same Step drains, including
-    /// cancel/error. Retain the descriptor and this Filler through completion.
+    /// HEAD_DIM floats. Keep rows and out pinned/exclusive until this same
+    /// Step drains, including cancel/error. Retain this Filler too.
     pub unsafe fn prepare_prompt_inputs(
         &self,
         model: &super::Model<'_>,
@@ -637,7 +649,7 @@ impl Filler {
         {
             return Err(Error::State);
         }
-        self.begin_ple(rows, out)?;
+        self.start_ple(rows.as_ptr(), rows.len(), out)?;
         self.fills.source.stage_ple(
             self.fills.ple_round.load(Ordering::Acquire),
             (rows.len() / super::ple::HEADS) as u32,
@@ -656,6 +668,7 @@ impl Filler {
             return Err(Error::State);
         }
         self.ple_count.set(0);
+        self.ple_selected.set(core::ptr::null());
         self.fills.source.clear(source)
     }
     /// Stage the descriptor only; its accepted CPU Op starts the fill.
@@ -708,6 +721,7 @@ impl Filler {
             }
             self.ple_count.set(0);
             self.ple_cursor.set(0);
+            self.ple_selected.set(core::ptr::null());
         }
         self.fills.source.clear(source)
     }
@@ -1196,7 +1210,15 @@ impl Filler {
             }
             if self.ple_cursor.get() < self.ple_count.get() {
                 if self.inflight.get() == 0 {
-                    let row = unsafe { (*self.ple_rows.get())[self.ple_cursor.get() as usize] };
+                    let row = unsafe {
+                        let selected = self.ple_selected.get();
+                        let rows = if selected.is_null() {
+                            (*self.ple_rows.get()).as_ptr()
+                        } else {
+                            selected
+                        };
+                        rows.add(self.ple_cursor.get() as usize).read()
+                    };
                     let offset = table + u64::from(row) * ple::ROW_BYTES;
                     if unsafe {
                         reader.read(

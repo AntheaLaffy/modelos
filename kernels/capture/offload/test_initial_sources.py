@@ -8,11 +8,19 @@ import unittest
 from types import SimpleNamespace
 from kernels.capture.offload.program_family import prepare as family
 from kernels.capture.image.catalog import compile_catalog
-from kernels.capture.image.initializers import prepare as image_data
+from kernels.capture.image.initializers import prepare as image_data, prompt_chunk
 from kernels.capture.image.metadata import source_arguments
 from kernels.capture.offload.initial_sources import prepare,EVENT,FILE,MISSING
 
 class InitialSources(unittest.TestCase):
+    def test_auto_prompt_chunk_comes_from_the_same_captures_prefill_rows(self):
+        graphs=dict(templates=[dict(kind=0,rows=8),dict(kind=4,rows=1515),dict(kind=4,rows=32768)])
+        self.assertEqual(prompt_chunk(['--prefill','auto'],graphs),32768)
+        self.assertEqual(prompt_chunk(['--prefill','512'],graphs),512)
+        self.assertEqual(prompt_chunk(['--prefill','auto'],dict(templates=list(reversed(graphs['templates'])))),32768)
+        with self.assertRaises(ValueError):
+            prompt_chunk(['--prefill','auto'],dict(templates=[dict(kind=0,rows=8)]))
+
     def fixture(self,d):
         (d/'capture-config.json').write_text(json.dumps(dict(args=['--max-context','262144'])))
         files={"/pack/dense.bin":dict(bytes=4096,extents=[

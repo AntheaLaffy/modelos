@@ -39,7 +39,6 @@ pub(super) struct PromptRound<'a> {
     bank: usize,
     rows: u32,
     position: u32,
-    tokens: [u32; MAX_PREFILL],
     inputs: PromptInputs<'a>,
     reset: bool,
     copies: [(u64, u64, u64); MAX_COPIES],
@@ -230,7 +229,7 @@ impl<'a> FlashSlot<'a> {
             .position
             .checked_add(work.count)
             .ok_or(Error::Capacity)? as usize;
-        if work.position != r.frontier || end >= r.count || work.count as usize > MAX_PREFILL {
+        if work.position != r.frontier || end >= r.count {
             return Err(Error::Invalid);
         }
         let c = self.composition.as_ref().ok_or(Error::State)?;
@@ -259,8 +258,6 @@ impl<'a> FlashSlot<'a> {
         let source = unsafe {
             filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)
         }?;
-        let mut tokens = [0; MAX_PREFILL];
-        tokens[..work.count as usize].copy_from_slice(&r.prompt[work.position as usize..end]);
         self.native = Some(PromptRound {
             batch,
             operands,
@@ -268,7 +265,6 @@ impl<'a> FlashSlot<'a> {
             bank,
             rows: work.count,
             position: work.position,
-            tokens,
             inputs,
             reset,
             copies,
@@ -340,7 +336,7 @@ impl<'a> FlashSlot<'a> {
             c.arena.address(),
             c,
             plans,
-            &round.tokens[..round.rows as usize],
+            round.inputs.tokens,
             bank,
             Some(round.inputs.positions),
             registry,

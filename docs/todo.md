@@ -87,16 +87,11 @@ commits.
 ### 9. F7/F8: Flash's prefill round. Lane `codex`.
 
 - Was: the G2 prefill template never fenced, so prompts read 8 rows a round.
-- Done so far: the composed 127-row prefill runs on the GPU through all 48
-  layers and MTP, publishes its prefix and returns 64 readable tokens
-  (`item9-flash-prefill-offset-20261122`); its token ids differ from the
-  retained Strata reference. Strata's own `--prefill auto` chooses a
-  32,768-token chunk; a real-agent capture (34,291 tokens in, 64 out)
-  completes with coherent text, and all 15 frame and link transactions pass.
-- Next: same-capture banks, initializers and all 15 Program families now
-  build. Solo Images retain the source's absent batch-commit port; host
-  checks pass. Finish checkpoint inputs and charged automatic-width storage,
-  then run the ModelOS prompt at that chunk.
+- Progress: the composed 127-row GPU prefix and MTP publish and emit 64
+  readable tokens, differing from Strata's. The coherent source capture is
+  34,291/64; all 15 families, banks, checkpoints and cold inputs now build.
+  Auto width is 32,768, with charged token/PLE metadata; host checks pass.
+- Next: publish the sole parts, rebuild the carrier and run that same prompt.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 

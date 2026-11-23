@@ -9,6 +9,13 @@ from models.flash.weights import prepare as prefill_weights
 from models.flash.state import prepare as prefill_state
 
 
+def prompt_chunk(arguments, graphs):
+    """Keep an explicit chunk, or the source auto choice actually captured."""
+    selected = arguments[arguments.index('--prefill')+1]
+    if selected != 'auto':
+        return int(selected)
+    return max(t['rows'] for t in graphs['templates'] if t['kind'] == 4)
+
 
 
 
@@ -176,7 +183,7 @@ def prepare(config, header, *, programs=None, graphs=None):
             m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'])
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
-            chunk=int(arguments[arguments.index('--prefill')+1]),weights=weight_data)
+            chunk=prompt_chunk(arguments,graphs),weights=weight_data)
         prefill_report['weights']=weight_report
         prefill_report['state'] = state_report
         prefill_lines += state_lines
@@ -244,7 +251,9 @@ def prepare(config, header, *, programs=None, graphs=None):
         live_report['residency']=residency
         live_report['draft']=graphs.get('draft')
         args=source_arguments(m['source_run'])
-        count=int(args[args.index('--batch')+1])
+        # Strata's default solo path has no --batch option and never calls
+        # init_slots (or allocates the batch-commit port).
+        count=int(args[args.index('--batch')+1]) if '--batch' in args else 1
         ports=control_report['slot_ports']
         slot_views=dict(count=count,ranges=slot_map(m,config,count),
                         port_va=live_report['roles']['commit']['va']+ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)

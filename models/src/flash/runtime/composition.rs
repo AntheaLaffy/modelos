@@ -56,6 +56,7 @@ pub enum HostBuffer {
     JoinSeed,
     JoinPolicyVersion,
     StateCounts,
+    Tokens,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -68,7 +69,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 13],
-    host: [Span; 21],
+    host: [Span; 22],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -150,7 +151,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 21];
+        let mut host = [Span::default(); 22];
         let state_rows = match model
             .image()
             .part(modelos_core::image::Part::State)
@@ -197,6 +198,7 @@ impl CompositionLayout {
                 u64::from(model.live().slots.count),
                 core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
             ])?,
+            row * 4,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -354,6 +356,7 @@ fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<Mappe
 /// before PRELUDE; preparing these records starts no I/O.
 #[derive(Clone, Copy)]
 pub struct PromptInputs<'a> {
+    pub tokens: &'a [u32],
     pub positions: super::super::qsa::PositionRows<'a>,
     pub ple_rows: &'a [u32],
     pub ple_output: *mut f32,
@@ -718,6 +721,7 @@ impl<'a> Composition<'a> {
             .checked_mul(ple::HEADS)
             .ok_or(Error::Capacity)?;
         for (id, bytes) in [
+            (HostBuffer::Tokens, rows as u64 * 4),
             (HostBuffer::Positions, rows as u64 * 16),
             (HostBuffer::MtpRecords, records as u64 * 4),
             (HostBuffer::PleRows, hashes as u64 * 4),
@@ -730,6 +734,11 @@ impl<'a> Composition<'a> {
                 return Err(Error::Capacity);
             }
         }
+        let tokens = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::Tokens).cast::<u32>(),
+            rows as usize,
+        );
+        tokens.copy_from_slice(&sequence[position as usize..end]);
         let positions = core::slice::from_raw_parts_mut(
             self.host_pointer(HostBuffer::Positions).cast::<i32>(),
             rows as usize * 4,
@@ -756,6 +765,7 @@ impl<'a> Composition<'a> {
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         Ok(PromptInputs {
+            tokens,
             positions: PositionRows::after_upload(positions, self.host(HostBuffer::Positions)?)
                 .map_err(|_| Error::Invalid)?,
             ple_rows,

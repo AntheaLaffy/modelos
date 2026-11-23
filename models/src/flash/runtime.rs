@@ -2866,6 +2866,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // engine hands the prompt's length as the Work's count every round.
         // The `batch` hook planned this Step's round (`plan_round`); the
         // bound is that round's widest template.
+        let mut row_capacity = PREFILL_ROWS;
         let window = match self.planned {
             modelos_core::engine::policy::StepRound::Prefill => {
                 let graph = if batch.len() == 1 {
@@ -2879,6 +2880,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 } else {
                     0
                 };
+                if graph != 0 {
+                    row_capacity = graph;
+                }
                 self.largest_window()?.max(graph)
             }
             modelos_core::engine::policy::StepRound::Window
@@ -2906,7 +2910,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                     .min(window)
                     .min(left)
                     .min(limit.saturating_sub(request.frontier))
-                    .min(PREFILL_ROWS)
+                    .min(row_capacity)
             } else {
                 1
             })
