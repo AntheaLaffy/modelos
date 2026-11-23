@@ -1208,10 +1208,27 @@ update from these commits; no design thesis or claim changes here.
   round, and `reads()` is one per **part** (`weights.rs:274`; the filler
   issues `need_count * 3` of them, `walk.rs:1263`, which
   `ROLE_GRAPH_FILL_TIMING` confirms as `parts = 3 x blobs`), so it is 48
-  distinct Expert blobs of 2.66 MB a round, about 32 GB/s at 22.8 ms. The
-  RAM tier holds 671 slots of 2.66 MB (`ROLE_GRAPH_RAM_TIER slots=0x1600`
-  is the wanted 5,632; the 1.787 GB free fits 671), so a round's 48 misses
-  are fetched rather than served from the pool.
+  distinct Expert blobs a round (a pool slot is the largest blob any layer
+  has, `ROLE_GRAPH_RAM_TIER stride=0x28a000` = 2.66 MB, so 22.8 ms is at
+  most 5.6 GB/s and a fill of one such blob 475 us). The RAM tier holds 671
+  slots of that size (`slots=0x1600` is the wanted 5,632; the 1.787 GB free
+  fits 671), so a round's 48 misses are fetched rather than served from the
+  pool.
+  18 progress (2026-11-23, host): against part 11's own floors the decode
+  round is 11.5x off (80.88 ms against the 2.45 + 8 x 0.57 = 7.01 ms a
+  window the row allows), and the stage furthest past its own floor is the
+  fill. Part 11 prices a 2 MB miss at 38 us on a CPU worker, 105 us read by
+  the GPU over PCIe (19 GB/s) and 215 us from the disk. The measured fill
+  is 475 us a blob, 3.4x the PCIe figure scaled to the 2.66 MB slot and
+  4.5x the 2 MB one, so the round's fill costs more than even a cold-disk
+  miss of the same size. It is 22.8 of the 47.7 ms of CPU work that makes
+  the round CPU-bound; `compute_us` (24.5 ms) and the `gpu_us` wait
+  (24.4 ms) make up the rest of the 80.9. Two causes are visible in the
+  same log and neither is settled on the host: the tier's 671 slots of
+  5,632 wanted, which is what makes a round miss 48 Experts at all, and
+  part 11 (d)'s fact that no pool chunk is GPU-mapped, so every share
+  reads 0 and every miss is a read. Both are codex's files and the choice
+  between them is a GPU measurement.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
