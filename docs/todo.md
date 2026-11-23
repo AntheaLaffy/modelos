@@ -132,9 +132,9 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- Live target/prime/two-draft/verify/Commit passes are wired; held picks use the existing Request slot.
-- Original-module host cases pass: full acceptance, both rejections, mixed held/GPU Requests and partial prime groups.
-- Next: publish MTP into the sole 27B Image, then exclusive GPU fixed-prompt text/acceptance verification.
+- `da62b967`: live target/prime/two-draft/verify/Commit; four original-module owner cases pass.
+- In-place MTP publisher retains the sole Image inode; header-last and failure-path byte fixtures pass.
+- q27 next takes the shared build/submission locks for a fixed-prompt baseline boot, then MTP publication/text verification.
 - Coordinator: `os/engine/step.rs` still rejects filled=0; all-held output needs an empty completed Step.
 - Required host suites pass; freestanding rc0/warnings0. Q1 stays different until GPU text verification.
 

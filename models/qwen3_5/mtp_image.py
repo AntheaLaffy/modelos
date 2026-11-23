@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: MIT
-"""Prepare original MTP inputs for the sole hybrid Image, without writing it.
+"""Prepare or publish original MTP inputs in the sole hybrid Image.
 
 Receipts contain only metadata and original module paths. The actual Image is
 updated only together with its consuming native head/state/runtime path.
 """
-import argparse,copy,json,struct
+import argparse,copy,json,os,struct
 from pathlib import Path
+from tools.paths import paths,build_locks
 from models.qwen3_5 import image,upgrade,specializations
 from kernels.capture.image import native_image,native_descriptor
 from kernels.capture.recording.inventory import elf_sections,parameter_layout
@@ -150,12 +151,59 @@ def prepare(directory,source):
     return new,page,directory_bytes,bytes(updated),report
 
 
+def publish(directory, prepared):
+    """Replace the sole Image in place, retaining its inode and primary bank.
+
+    Raw tensor/module inputs stay in their recorded jobs. The rotary/code tail
+    moves before any new MTP payload replaces its old location. The common
+    header becomes valid only after all body writes and their fsync complete.
+    The caller holds the canonical build's existing exclusive leases.
+    """
+    directory=Path(directory)
+    manifest,page,descriptor,schema,report=prepared
+    old=json.loads((directory/'image.json').read_text())
+    before=old['layout'];after=manifest['layout']
+    with (directory/'image.bin').open('r+b') as stream:
+        native_descriptor.read_published(old,stream)
+        stream.seek(0);stream.write(bytes(8));stream.flush();os.fsync(stream.fileno())
+        report['tail_copy']=upgrade.move_forward(stream,before['rope_offset'],after['rope_offset'],
+            before['programs_offset']+before['programs_bytes']-before['rope_offset'])
+        for extent in report['payload_extents']:
+            stream.seek(extent['offset'])
+            native_image.copy_input(Path(extent['file']),stream,offset=extent['source'],count=extent['bytes'])
+        stream.seek(manifest['hybrid_metadata']['offset']);stream.write(schema)
+        for module in report['modules']:
+            stream.seek(after['programs_offset']+module['offset'])
+            native_image.copy_input(Path(module['file']),stream,count=module['bytes'])
+        stream.seek(manifest['runtime_descriptor']['offset']);stream.write(descriptor)
+        stream.truncate(report['image_bytes'])
+        native_image.verify_program_payload(stream,after['programs'],report['image_bytes'])
+        stream.flush();os.fsync(stream.fileno())
+        stream.seek(0);stream.write(page);stream.flush();os.fsync(stream.fileno())
+        native_descriptor.read_published(manifest,stream)
+    (directory/'image.json').write_text(json.dumps(manifest,indent=2)+'\n')
+
+
 def main():
-    p=argparse.ArgumentParser(description=__doc__);p.add_argument('directory',type=Path);p.add_argument('--source',type=Path,required=True);p.add_argument('--receipt',type=Path,required=True);a=p.parse_args()
-    manifest,page,directory,schema,report=prepare(a.directory,a.source);a.receipt.mkdir(exist_ok=False)
-    for name,raw in [('header.bin',page),('directory.bin',directory),('schema.bin',schema)]:(a.receipt/name).write_bytes(raw)
-    (a.receipt/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n');(a.receipt/'plan.json').write_text(json.dumps(report,indent=2)+'\n')
-    (a.receipt/'programs.tsv').write_text(''.join(f"{m['offset']}\t{m['bytes']}\t{m['file']}\n"for m in report['modules']))
-    print(json.dumps({k:v for k,v in report.items()if k not in('modules','payload_extents')}))
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument('directory',type=Path);p.add_argument('--source',type=Path,required=True)
+    p.add_argument('--receipt',type=Path,required=True)
+    p.add_argument('--publish',action='store_true',help='Replace the sole canonical Image in place after preparing its receipt')
+    a=p.parse_args()
+    with build_locks(paths['build'],exclusive=a.publish):
+        prepared=prepare(a.directory,a.source)
+        manifest,page,directory,schema,report=prepared
+        a.receipt.mkdir(exist_ok=False)
+        for name,raw in [('header.bin',page),('directory.bin',directory),('schema.bin',schema)]:(a.receipt/name).write_bytes(raw)
+        (a.receipt/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n')
+        (a.receipt/'plan.json').write_text(json.dumps(report,indent=2)+'\n')
+        (a.receipt/'programs.tsv').write_text(''.join(f"{m['offset']}\t{m['bytes']}\t{m['file']}\n"for m in report['modules']))
+        if a.publish:
+            inode=(a.directory/'image.bin').stat().st_ino
+            publish(a.directory,prepared)
+            report.update(published=True,source_inode=inode,published_inode=(a.directory/'image.bin').stat().st_ino,
+                boundary='Sole canonical Image updated in place from retained original tensors/modules; no GPU or performance qualification')
+            (a.receipt/'publication.json').write_text(json.dumps(report,indent=2)+'\n')
+        print(json.dumps({k:v for k,v in report.items()if k not in('modules','payload_extents')}))
 
 if __name__=='__main__':main()
