@@ -119,12 +119,18 @@ impl<'a> Rounds<'a> {
         // Prompt retains the original direct EXTEND recipe. Generated Decode
         // uses the original graph planner's split-KV and merge, including its
         // single-chunk case; direct full-context reduction rounds differently.
-        let chunk = if verification.is_some() || (decode_rows as usize) < work.len() {
+        let chunk = if (decode_rows as usize) < work.len() {
             None
         } else {
-            let tile = self.model.compiled()?.attention(false)?.1;
-            let rows =
-                workspace::padded_rows(u32::try_from(work.len()).map_err(|_| Error::Bounds)?)?;
+            let tile = self.model.compiled()?.attention(verification.is_some())?.1;
+            let requests = u32::try_from(work.len()).map_err(|_| Error::Bounds)?;
+            let rows = if verification.is_some() {
+                // Multi-query verification has one query table per live
+                // Request; its padded matrix rows have no sink Request.
+                requests
+            } else {
+                workspace::padded_rows(requests)?
+            };
             // Metadata stages the same reserved sink page for each padded
             // row. Include those one-token requests in the original CTA sum.
             let lengths = work
@@ -140,7 +146,7 @@ impl<'a> Rounds<'a> {
             )?)
         };
         let prepared = match verification {
-            Some(v) => self.metadata.prepare_verification(common, v)?,
+            Some(v) => self.metadata.prepare_verification(common, v, chunk)?,
             None => self.metadata.prepare(common, chunk)?,
         };
         let b = prepared.bound;

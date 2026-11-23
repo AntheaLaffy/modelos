@@ -248,7 +248,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             query_tile: if verify { 64 } else { 16 },
             page_size: 1,
             cache_pages: 65,
-            kv_chunk: if verify { None } else { Some(2) },
+            kv_chunk: Some(2),
         }
         .stage(
             &sequences,
@@ -446,6 +446,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             assert_eq!(counts.get("Convolution"), Some(&(gdn as usize * 3)));
             assert_eq!(counts.get("Recurrence"), Some(&(gdn as usize)));
             assert_eq!(counts.get("PrefillAttention"), Some(&(attention as usize)));
+            assert_eq!(counts.get("AttentionMerge"), Some(&(attention as usize)));
             assert!(!counts.contains_key("GatedNorm"));
             assert!(!counts.contains_key("PagedAttention"));
             let draft = modelos_models::qwen3_5::mtp::Draft {

@@ -290,7 +290,6 @@ impl Round<'_> {
         if let Some(v) = &verification {
             if !l.state.has_mtp()
                 || b.decode_rows != 0
-                || self.chunk.is_some()
                 || v.tokens.len() != logical as usize
                 || v.previous.len() != live
                 || v.tokens.iter().any(|&token| token >= l.vocab)
@@ -734,8 +733,9 @@ impl<'a> Port<'a> {
         &self,
         common: common::Metadata<'_>,
         verification: Verification<'_>,
+        chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, None, Some(verification), None)
+        self.prepare_inner(common, chunk, Some(verification), None)
     }
     /// # Safety
     /// The same parent Step owns these reservations and its preceding pass

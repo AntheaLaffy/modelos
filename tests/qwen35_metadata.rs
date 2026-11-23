@@ -871,7 +871,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
     let mut out = vec![0xa5; layout.bytes() as usize];
-    let round = Round {
+    let mut round = Round {
         common: Metadata {
             work: &work,
             decode_rows: 0,
@@ -963,6 +963,34 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     }
     assert_eq!(reservations[0].version().position, 4);
     assert!(reservations[0].writer().is_none());
+    drop(bound);
+    round.chunk = Some(2);
+    let split = round
+        .write_verification(
+            &layout,
+            &mut out,
+            Verification {
+                tokens: &candidates,
+                previous: &[Some(2), None],
+            },
+        )
+        .unwrap();
+    round.chunk = None;
+    assert!(split.summary.partition);
+    assert!(split.summary.partial_rows > split.summary.rows);
+    let bound = unsafe { split.bind(&layout, &out, dest) }.unwrap();
+    let read = |v: MappedRange<'_>, n: usize| {
+        let at = (v.address() - dest.address()) as usize + n * 4;
+        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+    };
+    assert!(bound.inputs.causal);
+    assert_eq!(read(bound.inputs.tables.chunk_size, 0), 2);
+    assert_eq!(read(bound.inputs.tables.query_indptr, 2), 5);
+    assert_eq!(
+        read(bound.inputs.tables.merge_indptr, 5),
+        split.summary.partial_rows
+    );
+    assert_eq!(read(bound.inputs.verification.unwrap().accepted, 0), 2);
     drop(bound);
     let before = out.clone();
     for previous in [[Some(0), None], [Some(geometry.mtp_columns() + 1), None]] {

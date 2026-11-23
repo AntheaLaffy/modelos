@@ -129,11 +129,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967` live MTP round; `47832910` cached empty Steps; four original-module owner cases pass.
-- `e110286c` publisher and `f84f885c` cold capacity are in; sole Image currently runs target-only bindings for baseline recovery.
-- ID15 cause: the diagnostic sent stale corpus128 IDs, while the good receipts served unchanged text (checkpoint125 IDs); no production forward defect established.
-- Fix: use retained `qwen35-text-input-binding-r1/reference.json`; checkpoint tokenizer reproduces all125 IDs, output oracle/budget unchanged. GPU baseline confirmation runs.
-- Head snapshot has finite logits whose argmax is15, with one correctly sized cast/sampler; resume MTP only after the same-text baseline. Q1 stays different.
+- `da62b967` live MTP round; `47832910` cached empty Steps; `e110286c` sole Image publisher; `f84f885c` cold capacity.
+- Baseline same-text125 inputs/128 outputs matches the entire oracle (`q27-target-sametext-20261123`); stale corpus128 IDs caused the earlier false failure.
+- Same-text MTP accepts drafts (Commit1/2/3, cached empty Steps) but diverges at output7;120 positional mismatches. Q1 stays different.
+- Verification forced direct attention while ordinary Decode uses split-KV/merge; now it uses the existing decode planner with the causal entry and actual queries.
+- Next: confirm split causal metadata/original-module host cases, commit, then rerun the same one-Request functional comparison; no performance number.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
