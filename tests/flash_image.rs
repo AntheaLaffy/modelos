@@ -77,6 +77,17 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
     let mode = args.next().ok_or("mode")?;
     let path = args.next().ok_or("Image")?;
+    if mode == "--policy" {
+        let bytes = std::fs::read(path)?;
+        let object = modelos_core::engine::policy::loaded::Policy::new(&bytes)
+            .map_err(|_| "invalid policy object")?;
+        println!(
+            "{{\"version\":{},\"mapped_bytes\":{}}}",
+            object.version(),
+            object.bytes()
+        );
+        return Ok(());
+    }
     if mode == "--prompt" {
         let bytes = std::fs::read(path)?;
         let p = flash::Prompt::parse(&bytes).map_err(|_| "invalid prompt")?;

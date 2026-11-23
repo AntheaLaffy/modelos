@@ -170,7 +170,7 @@ FAILURES['graph-image-decode'] = FAILURES['graph-image']
 FAILURES['graph-image-concurrent'] = FAILURES['graph-image']
 FAILURES['graph-image-strata-offload'] = FAILURES['graph-image']
 
-def inputs(mode='control', case_id=None, reference=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None):
+def inputs(mode='control', case_id=None, reference=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None, policy_object=None):
     if observe_owner and mode not in ('native-request','native-placement'):
         raise ValueError('Owner observation requires a native request or placement')
     if request_file is not None and mode not in ('native-request','native-placement'):
@@ -179,6 +179,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
         raise ValueError('--reference requires a native request or graph-prefill boot mode')
     if case_id is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--case requires the native-request or native-placement boot mode')
+    if policy_object is not None and mode!='graph-prefill':
+        raise ValueError('--policy-object requires the graph-prefill functional mode')
     mode=dict(MODES[mode],name=mode)
     build=json.loads((paths['build']/'build-done.json').read_text())
     if not build.get('pass_')or build.get('boot_format')!='uefi-gpt':
@@ -213,6 +215,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
             selected=json.loads(original.read_text())
             result['flash_request'].update(prompt=selected['input_ids'],reference=selected['output_ids'],
                 budget=len(selected['output_ids']),reference_path=str(original))
+    if policy_object is not None:
+        result['flash_policy_object']=policy_input(policy_object)
     if mode.get('flash_placement'):result['flash_placement']=True
     # The guest's CPU profile, when the mode names one (eval/guest.py PROFILES).
     if mode.get('profile'):result['profile']=mode['profile']
@@ -225,6 +229,32 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
             result['reactivated_probe']=request_inputs(reactivated_case,reference,build.get('native_text_catalog',()),1)
     result['observe_owner'] = observe_owner
     return result
+
+
+def policy_input(path):
+    """Retain the exact posted object body in this job's input evidence."""
+    import base64
+    path=Path(path).resolve()
+    data=path.read_bytes()
+    return dict(source=str(path),bytes=len(data),body_base64=base64.b64encode(data).decode('ascii'))
+
+
+def attach_policy(vm,deadline,instance,object_):
+    """Use the existing live policy-object control route before the request."""
+    import base64,http.client
+    record=dict(instance=instance,source=object_['source'],bytes=object_['bytes'])
+    connection=http.client.HTTPConnection(vm.host,8000,timeout=max(1.0,deadline-time.monotonic()))
+    try:
+        connection.request('POST','/modelos/control/policy-object/%d'%instance,
+            body=base64.b64decode(object_['body_base64']),
+            headers={'Content-Type':'application/octet-stream','Connection':'close'})
+        response=connection.getresponse()
+        record.update(status=response.status,body=response.read().decode('utf-8',errors='replace'))
+    except Exception as error:
+        record['error']=repr(error)
+    finally:
+        connection.close()
+    return record
 
 
 def flash_placement(vm, deadline, spec, before):
@@ -405,6 +435,8 @@ def run(job, config, result, vm):
         bound = re.search(r'ROLE_GRAPH_ACCEPTANCE bound instance=([0-9a-f]+)', log)
         if bound:
             spec['instance'] = int(bound.group(1), 16)
+        if config.get('flash_policy_object'):
+            result['flash_policy_object']=attach_policy(vm,deadline,spec['instance'],config['flash_policy_object'])
         if spec.get('clients', 1) > 1:
             # Every client's own connection, sent together.
             import threading

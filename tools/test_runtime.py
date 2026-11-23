@@ -79,7 +79,11 @@ def main(argv):
                         help="Original reference: native request/placement selects its model; graph-prefill uses its exact input_ids/output_ids")
     parser.add_argument('--observe-owner', action='store_true',
                         help='For native request/placement: read-only BSP/stack samples until first SSE; diagnostic only')
+    parser.add_argument('--policy-object', type=Path,
+                        help='For graph-prefill: attach an existing policy object to Flash before its functional request')
     args = parser.parse_args(argv)
+    if args.policy_object is not None and (args.suite!='boot' or args.mode!='graph-prefill'):
+        parser.error('--policy-object selects the policy for a graph-prefill functional request')
     if args.observe_owner and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
         parser.error('--observe-owner requires test boot --mode native-request or native-placement')
     if args.request_file is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
@@ -96,10 +100,10 @@ def main(argv):
         if args.dry_run:
             from eval.boot import inputs as boot_inputs
             import json
-            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case),indent=2));return 0
+            print(json.dumps(boot_inputs(args.mode, case_id=args.case_id, reference=args.reference, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case, policy_object=args.policy_object),indent=2));return 0
         from eval.job import submit
         return submit(args.output or Path("auto"), "boot", args.wait,
-                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case)
+                      build_dir=args.build, mode=args.mode, case_id=args.case_id, reference=args.reference, observe_owner=args.observe_owner, requests=args.requests, request_file=args.request_file, reactivated_case=args.reactivated_case, policy_object=args.policy_object)
 
     if args.mode!="control":parser.error("--mode selects a functional boot diagnostic; other suites have their own")
     if args.dry_run:parser.error("--dry-run here describes the focused boot diagnostic; bench run has its own dry-run")

@@ -10,6 +10,7 @@ half = { version = "=2.7.1", default-features = false }
 kernel = ["modelos-core/kernel"]
 [dev-dependencies]
 serde_json = "=1.0.154"
+modelos-policy-abi = { path = "../os/policy-abi" }
 [profile.release]
 opt-level = 2
 panic = "abort"
@@ -34,6 +35,11 @@ path = "../tests/kv_reservations.rs"
 [[example]]
 name = "flash-image-decoder"
 path = "../tests/flash_image.rs"
+
+[[example]]
+name = "flash-window-policy"
+path = "../tests/support/flash_window_policy.rs"
+crate-type = ["cdylib"]
 
 [[example]]
 name = "native-image-decoder"

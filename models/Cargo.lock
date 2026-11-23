@@ -194,6 +194,7 @@ version = "0.1.0"
 dependencies = [
  "half",
  "modelos-core",
+ "modelos-policy-abi",
  "serde_json",
 ]
 

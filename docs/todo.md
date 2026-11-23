@@ -92,8 +92,8 @@ commits.
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
 - `65eb62d6` E-9/source ABI, `85b58985` solo checkpoint; GPU r5 completed 64 tokens, 63 differ from Strata (text still open).
-- `49e00dfa` fused-HC ABI; initial decode HC graph now emits two original ordinary-v4 calls at exact/generic widths1..8.
-- Next: isolate text with the policy-selected captured round; repack native HC entries, then full decode composition and 9b.
+- `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; exact/generic widths1..8 use two original ordinary-v4 calls.
+- Functional policy-object input now selects the captured round for text isolation; next compare that run, then full decode composition/9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -102,7 +102,7 @@ commits.
 - Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
 - `65eb62d6` composed both prompt chunks (2,949 + 7); `85b58985` fixed the absent solo checkpoint bank after the first decode.
 - GPU r5 (`item9-flash-e9-solo-8k-r5-20261123`): HTTP200, 64 tokens, all rounds fenced; 63 position mismatches, first0; repeated chat delimiters.
-- Next: compare the same Image through its captured round, then localize prompt/state/head correctness; no performance claim.
+- Next: same Image/prompt/reference through captured windows via the existing policy ABI; isolate prompt/state/head correctness, no performance claim.
 - Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
