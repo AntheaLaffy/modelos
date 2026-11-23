@@ -14,6 +14,18 @@ fn main() {
         root.join("paths.toml").display()
     );
     let target = PathBuf::from(env::var_os("OUT_DIR").unwrap()).join("cpu_abi.rs");
+    // The `cpu-expert-check` example calls the production CPU kernels through
+    // their C++ symbols, so an example link needs the one production math
+    // object and the C++ runtime. Examples only: adding it to every target
+    // breaks other crates' build scripts.
+    let math = root.join("../core/mtp-build/offload/cpu-production/production.o");
+    if math.is_file() {
+        println!("cargo:rustc-link-arg-examples={}", math.display());
+        // The production object is built -fno-pic, so an example links it
+        // only as a non-PIE image (tests/flash_cpu_layer.py passes the same).
+        println!("cargo:rustc-link-arg-examples=-no-pie");
+        println!("cargo:rustc-link-arg-examples=-lstdc++");
+    }
     assert!(
         Command::new("python3")
             .arg(script)
