@@ -1257,6 +1257,35 @@ update from these commits; no design thesis or claim changes here.
   not because the pool is too small or unmapped. What the row still needs
   from a GPU is only whether a larger share, a bigger pool or a pipelined
   step moves it, and each is a codex file and a real run.
+  18 progress (2026-11-23, host, the other four rows of part 11): the 27B's
+  two rows are close to their floor and the B1 cell is 1.18x it, not 1.6x.
+  Part 11's floor is 21 GB a Step at the measured 1704.9 GB/s, which is
+  12.32 ms (the row says 12.3). The receipts: B1 at 128 tokens is 14.59
+  (`native-r4`, 68.52 tok/s), 15.45 (`fixed-r1`), 14.95 (`prefix-large-r1`)
+  and 14.70 ms the token (11-22, `1795310631820095057`), so 1.19-1.25x the
+  floor against the row's 14.56 ms / 66.8 tok/s, which matches no receipt
+  (`prefix-large-r1`'s 66.91 tok/s is the nearest, and it is 14.95 ms).
+  B16 verifies as written: first token 577.61-579.37 ms (median 578.12)
+  and 610.07-612.53 tok/s over five repeats in `prefix-large-r1`, i.e.
+  21.78-21.86 ms a Step for 16 rows, 1.77x the floor, which is what
+  "21.84 ms a token, 611 tok/s" means: 21.84 x 16 = 349 ms a Step, and
+  611 tok/s is the aggregate of the 16 rows. What keeps B1 off the floor is
+  not bandwidth: vLLM's MTP at 7.44 ms reads the same 21 GB for more than
+  one token a Step, which is under the one-row floor by construction, so
+  the gap is item 12's verify wave. And item 12 is not in place in any
+  recorded 27B run: every `ROLE_NATIVE_ROUND prepared` in the 27B receipts
+  carries `logical_rows` 1 for its decode rounds (`prefix-large-r1` 239 of
+  269 rounds are one row; `1795310631820095057` 244 of 277), no receipt
+  logs a draft, proposal or verify line, and the only wider rounds are the
+  prompt's. So part 11's B1 row is 1.18x a floor the model reaches only
+  through the draft round Q1, which is step 2's work and codex's.
+  Activation's two rows are read the same way: the 0.6B RAM row's "about
+  19 ms of PCIe" against the recorded 63.10/67.77 ms park and 45.62/45.54
+  ms wake (`bench-headline-qwen4-parkwake-1794615686394645174`) is 2.4-3.6x,
+  and the 8B disk row's 1.1-1.8 s against the recorded 3.4 s (1.86 s of it
+  disk read) is 1.9-3.1x, with the disk itself at 96% of the host's
+  measured bandwidth, so the gap is the stage sequence and Code's 114 MB of
+  CPU relocation, as part 11 already says.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
