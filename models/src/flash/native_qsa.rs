@@ -9,6 +9,7 @@ pub const SCORES_KEY: &str = "25block_scores_multi_kernelEPKfS3_S3_PKiilPfbNS0_1
 pub const TOPK_KEY: &str = "25block_topk_cluster_kernelEPKfPKillPi";
 pub const MERGE_KEY: &str = "20attn_merge_v2_kernelILi16EEEvPKfS4_S4_iPKiPfx";
 pub const GATE_KEY: &str = "4gateEPKfS3_Pfii";
+pub const SNAPSHOT_KEY: &str = "23copy_from_mapped_kernelEP6float4PVKS1_l";
 pub fn norm_rope_key(table: bool) -> &'static str {
     if table {
         "16norm_rope_kernelILb1EEEvPKfiS4_PfiifffffffPKiS7_NS0_7RopeTabE"
@@ -44,6 +45,23 @@ pub struct Parameters(Arguments);
 impl Parameters {
     pub fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
+    }
+}
+/// Original float4 copy, used before the first speculative index append.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Snapshot {
+    pub output: u64,
+    pub input: u64,
+    pub vectors: u64,
+}
+impl Snapshot {
+    pub fn parameters(&self) -> Parameters {
+        let mut p = Arguments::new();
+        p.wide(self.output);
+        p.wide(self.input);
+        p.wide(self.vectors);
+        Parameters(p)
     }
 }
 /// Original RopeTab, separate from the mRoPE position-table operand.
@@ -412,3 +430,211 @@ impl Fwht {
 #[cfg(test)]
 #[path = "native_qsa_tests.rs"]
 mod tests;
+
+/// Retained index products for one sequence. Raw keys and the pre-append tail
+/// snapshot stay owned until Commit restores/re-appends the accepted prefix.
+/// Query normalization is in place, as in the original verifier.
+pub(in crate::flash) struct IndexInput<'a, 'b> {
+    pub layer: u32,
+    pub rows: u32,
+    pub bank: &'b modelos_core::image::BankBinding<'a>,
+    pub key: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub query: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub steps: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub positions: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub snapshot: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub scores: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub ids: modelos_core::memory::state::transfer::MappedRange<'a>,
+}
+fn view<'a>(
+    r: modelos_core::memory::state::transfer::MappedRange<'a>,
+    bytes: u64,
+) -> Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
+    if bytes > r.bytes() {
+        return Err(Error::Bounds);
+    }
+    modelos_core::memory::state::transfer::MappedRange::new(
+        r.mapping(),
+        r.address() - r.mapping().virtual_address(),
+        bytes,
+    )
+}
+impl super::Model<'_> {
+    pub(in crate::flash) fn native_qsa_index_calls(
+        &self,
+        p: &IndexInput<'_, '_>,
+        roles: [u32; 5],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        use modelos_core::image::Part;
+        let weights = self.prompt().weights();
+        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        if !(1..=8).contains(&p.rows)
+            || p.layer >= g.layers
+            || g.attention_interval < 2
+            || p.layer % g.attention_interval != g.attention_interval - 1
+        {
+            return Err(Error::Invalid);
+        }
+        // These are the dimensions compiled into the original native indexer.
+        if (g.idx_dim, g.idx_heads, g.rope_dims) != (128, 4, 64) {
+            return Err(Error::Unsupported);
+        }
+        let raw = self
+            .image()
+            .part(Part::State)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
+            .map_err(|_| Error::Invalid)?;
+        if (state.index_width, state.index_block) != (g.idx_dim, 4) {
+            return Err(Error::Unsupported);
+        }
+        let r = state.running;
+        let rows = u64::from(p.rows);
+        let width = u64::from(g.idx_dim);
+        let blocks = u64::from(r.pooled_rows);
+        let capacity = u64::from(g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?);
+        let tail_bytes = u64::from(state.index_block - 1) * width * 4;
+        let tail = self.bank_operand(p.bank, r.tail, tail_bytes)?;
+        let dead = self.bank_operand(p.bank, r.dead, width * 4)?;
+        let pooled = self.bank_operand(p.bank, r.pooled, blocks * width * 4)?;
+        let block_positions = self.bank_operand(p.bank, r.block_position, 4)?;
+        let key = view(p.key, rows * width * 4)?;
+        let query = view(p.query, rows * u64::from(g.idx_heads) * width * 4)?;
+        let steps = view(p.steps, rows * 4 * 4)?;
+        let positions = view(p.positions, rows * u64::from(g.idx_heads) * 4)?;
+        let snapshot = view(p.snapshot, tail_bytes)?;
+        let scores = view(p.scores, rows * blocks * 4)?;
+        let ids = view(p.ids, rows * capacity * 4)?;
+        if (tail.address() | snapshot.address() | tail_bytes) & 15 != 0 {
+            return Err(Error::Invalid);
+        }
+        let gamma = |role| {
+            let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;
+            if (w.kind, w.ne0, w.ne1.max(1)) != (0, g.idx_dim, 1) {
+                return Err(Error::Invalid);
+            }
+            super::program::locate(operands, w.data, width * 4)
+        };
+        let key_gamma = gamma(25)?;
+        let query_gamma = gamma(26)?;
+        let rot = weights.state().map_err(|_| Error::Invalid)?.rotary;
+        // This slice is the text verifier. mRoPE's separate position table is
+        // not interchangeable with the cos/sin lookup tables.
+        if rot.mrope != 0 || rot.cos == 0 || rot.sin == 0 || rot.max_pos == 0 {
+            return Err(Error::Unsupported);
+        }
+        let table_bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
+        let cos = super::program::locate(operands, rot.cos, table_bytes)?;
+        let sin = super::program::locate(operands, rot.sin, table_bytes)?;
+        // In-place state and query are listed once as writes. Every operand
+        // must still belong to a retained Mapping and exclude recorder storage.
+        super::mmq::aliases(
+            &[key, steps, positions, key_gamma, query_gamma, cos, sin],
+            &[
+                query,
+                tail,
+                dead,
+                pooled,
+                block_positions,
+                snapshot,
+                scores,
+                ids,
+            ],
+            private,
+            operands,
+        )?;
+        let scaling = Scaling {
+            theta: rot.theta_scale,
+            frequency: rot.freq_scale,
+            corr_low: rot.corr_low,
+            corr_high: rot.corr_high,
+            extrapolation: rot.ext_factor,
+            magnitude: rot.attn_factor,
+        };
+        let table = RopeTable {
+            cos: cos.address(),
+            sin: sin.address(),
+            max_pos: rot.max_pos,
+        };
+        let copy = Snapshot {
+            output: snapshot.address(),
+            input: tail.address(),
+            vectors: tail_bytes / 16,
+        }
+        .parameters();
+        sink(copy.0.call_with(
+            roles[0],
+            [(tail_bytes / 16).div_ceil(256).min(64) as u32, 1, 1],
+            [256, 1, 1],
+            0,
+        ))?;
+        let append = IndexAppend {
+            input: key.address(),
+            positions: steps.address(),
+            position_stride: 4,
+            steps: p.rows,
+            first: 0,
+            gamma: key_gamma.address(),
+            epsilon: g.eps.to_bits(),
+            tail: tail.address(),
+            dead: dead.address(),
+            pooled: pooled.address(),
+            block_positions: block_positions.address(),
+            max_cells: r.max_cells,
+            scaling,
+            mrope: 0,
+            table,
+        }
+        .parameters();
+        sink(append.0.call_with(roles[1], [1, 1, 1], [256, 1, 1], 0))?;
+        let norm = NormRope {
+            input: query.address(),
+            input_stride: g.idx_dim,
+            gamma: query_gamma.address(),
+            output: query.address(),
+            columns: g.idx_dim,
+            rotated: g.rope_dims,
+            epsilon: g.eps.to_bits(),
+            scaling,
+            positions: positions.address(),
+            mrope: 0,
+            table,
+        }
+        .parameters();
+        sink(
+            norm.0
+                .call_with(roles[2], [p.rows * g.idx_heads, 1, 1], [256, 1, 1], 0),
+        )?;
+        let score = Scores {
+            pooled: pooled.address(),
+            dead: dead.address(),
+            query: query.address(),
+            steps: steps.address(),
+            rows: p.rows,
+            max_blocks: blocks,
+            output: scores.address(),
+            early_exit: true,
+            slots: ScoreRows::default(),
+        }
+        .parameters();
+        sink(score.0.call_with(roles[3], [256, 1, 1], [256, 1, 1], 0))?;
+        let top = TopK {
+            scores: scores.address(),
+            steps: steps.address(),
+            max_blocks: blocks,
+            capacity,
+            output: ids.address(),
+        }
+        .parameters();
+        let mut call = top.0.call_with(roles[4], [8, p.rows, 1], [1024, 1, 1], 0);
+        call.shared = u32::try_from(blocks.div_ceil(8) * 4).map_err(|_| Error::Bounds)?;
+        call.cluster = Some(modelos_core::gpu::launch::Cluster {
+            dimensions: [8, 1, 1],
+        });
+        sink(call)
+    }
+}

@@ -179,6 +179,7 @@ NATIVE_QSA_KERNELS = [
     ('native_block_scores', '6strata7kernels', 'block_scores_multi_kernel', '', 'qsa_select_cu'),
     ('native_block_topk', '6strata7kernels', 'block_topk_cluster_kernel', '', 'qsa_select_cu'),
     ('native_qsa_gate', '6strata7kernels', 'gate', '', 'native_qsa_cu'),
+    ('native_qsa_snapshot', '6strata7kernels', 'copy_from_mapped_kernel', '', ''),
 ]
 
 

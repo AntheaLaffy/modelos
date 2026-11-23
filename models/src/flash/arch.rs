@@ -308,6 +308,61 @@ fn decode_prelude_graph(
     w.finish(out)
 }
 
+/// Native QSA index phase. The owner retains the raw index keys and this
+/// layer's frame through Commit; query normalization updates its Live product.
+pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval != g.attention_interval - 1
+    {
+        return Err(Error::Invalid);
+    }
+    let raw = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
+    let s = super::state::qsa_layer(raw, layer / g.attention_interval)?;
+    let tail = s
+        .index_block
+        .checked_sub(1)
+        .and_then(|n| n.checked_mul(s.index_width))
+        .ok_or(Error::Capacity)?;
+    let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([
+        tail,
+        s.running.pooled_rows,
+        capacity,
+    ]);
+    let one = Term::constant(1);
+    w.buffer(0, "index_tail_snapshot", 4, [one, Term::fact(0), one])?;
+    w.buffer(1, "index_scores", 4, [Term::rows(), Term::fact(1), one])?;
+    w.buffer(2, "index_ids", 4, [Term::rows(), Term::fact(2), one])?;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    w.stage(
+        "native_qsa_index",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_INDEX_KEY),
+            live(super::vocabulary::QSA_INDEX_QUERY),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_INDEX_POSITIONS),
+            b(0),
+            b(1),
+            b(2),
+        ],
+    )?;
+    w.finish(out)
+}
+
 /// Native verifier GDN suffix, with projection inputs supplied as retained
 /// Live views. The complete decode graph will connect its native projections
 /// to these operands; no capture template participates in this slice.

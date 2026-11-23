@@ -4,6 +4,9 @@ extern crate std;
 use super::*;
 use std::vec::Vec;
 
+#[path = "../../../tests/support/gpu_program.rs"]
+mod support;
+
 fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
@@ -26,11 +29,20 @@ for role,space,ident,targs,*source in NATIVE_QSA_KERNELS:
 kinds={'native_rope_cu':'norm','native_qsa_indexer_cu':'index','block_scores_multi_kernel':'scores',
        'block_topk_cluster_kernel':'topk','fwht256_kernel':'fwht','kv_append_q8_kernel':'kv',
        'attn_chunk_kernel_pre75':'chunks','attn_merge_v2_kernel':'merge','native_qsa_cu':'gate'}
-out=[];clusters=[]
+out=[];clusters=[];index_calls=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
  seen=set()
- for c in a.invocations(p['name'],tolerate_missing=True,ordinals=set(range(1024))):
+ invocations=list(a.invocations(p['name'],tolerate_missing=True,ordinals=set(range(1024))))
+ score=next(c for c in invocations if 'block_scores_multi_kernel' in c['name'])
+ for c in invocations:
+  if ('native_rope_cu' in c['name'] and c['values'][3]==score['values'][2]) or any(k in c['name'] for k in ('native_qsa_indexer_cu','block_scores_multi_kernel','block_topk_cluster_kernel')):
+   kind='index_norm' if 'native_rope_cu' in c['name'] else next(kind for key,kind in kinds.items() if key in c['name'])
+   if not any(v['rows']==rows and v['kind']==kind for v in index_calls):
+    pub=next(v for v in p['publications'] if v['seq']==c['publication'])
+    size=max(off+n for _,off,n in c['layout'])
+    raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
+    if raw is not None:index_calls.append(dict(rows=rows,kind=kind,parameters=list(raw),grid=c['grid'],block=c['block'],layout=c['layout']))
   kind=next((kind for key,kind in kinds.items() if key in c['name']),None)
   if kind is None or kind in seen:continue
   pub=next((v for v in p['publications'] if v['seq']==c['publication']),None)
@@ -47,7 +59,7 @@ name=next(n for n in registered if 'block_topk_cluster_kernel' in n)
 m,= [m for m in modules(recipe['prefill_executable']) if name in functions(m)]
 raw=Path(recipe['prefill_executable']).read_bytes()
 offset=raw.index(m)
-print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,
+print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,
  module=dict(path=recipe['prefill_executable'],offset=offset,bytes=len(m),name=name))))
 "#).output().unwrap();
     assert!(
@@ -79,7 +91,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect();
-    assert_eq!(registered.len(), 14);
+    assert_eq!(registered.len(), 15);
     for tab in [false, true] {
         for key in [
             norm_rope_key(tab),
@@ -103,7 +115,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         );
     }
     assert!(chunks_key(4).is_err());
-    for key in [MERGE_KEY, SCORES_KEY, TOPK_KEY, GATE_KEY] {
+    for key in [MERGE_KEY, SCORES_KEY, TOPK_KEY, GATE_KEY, SNAPSHOT_KEY] {
         assert_eq!(
             registered.iter().filter(|n| n.ends_with(key)).count(),
             1,
@@ -389,4 +401,387 @@ fn generated_qsa_cluster_uses_original_geometry_builtins_and_one_recorder() {
         let next = u32::from_le_bytes(bytes[q0 + 48..q0 + 52].try_into().unwrap());
         assert_eq!(next, ((base + q1 as u64) >> 8) as u32);
     }
+}
+
+#[test]
+fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            use core::cell::RefCell;
+            use modelos_core::{
+                gpu::page_tables::Mapping,
+                model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
+            };
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = crate::flash::Model::parse(&data).unwrap();
+            let mut owner = support::Owner::new();
+            let schema = model.slot_schema(0).unwrap();
+            let raw = model
+                .image()
+                .part(modelos_core::image::Part::State)
+                .unwrap()
+                .unwrap();
+            let state_maps: Vec<_> = if schema.ranges() != 0 {
+                (0..schema.ranges())
+                    .map(|i| {
+                        let r = schema.range(i).unwrap();
+                        owner.map(r.selected, r.bytes)
+                    })
+                    .collect()
+            } else {
+                let mut regions = Vec::new();
+                crate::flash::state::visit_access_regions(raw, |_, r| {
+                    regions.push(r);
+                    Ok(())
+                })
+                .unwrap();
+                let t = &model.image().tensors;
+                (0..t.maps())
+                    .filter_map(|i| {
+                        let a = t.alias(i).unwrap();
+                        let b = t.bank(a.bank).unwrap();
+                        regions
+                            .iter()
+                            .any(|r| a.va <= r.address && r.address < a.va + b.bytes)
+                            .then(|| owner.map(a.va, b.bytes))
+                    })
+                    .collect()
+            };
+            let state_refs: Vec<_> = state_maps.iter().collect();
+            let bank =
+                unsafe { modelos_core::image::BankBinding::after_activation(schema, &state_refs) }
+                    .unwrap();
+            let g = model.prompt().weights().geometry().unwrap();
+            let layers: Vec<_> = (0..g.layers)
+                .filter(|l| l % g.attention_interval == g.attention_interval - 1)
+                .collect();
+            let mut spans = Vec::new();
+            for &layer in &layers {
+                for role in [25, 26] {
+                    let w = model.prompt().weights().tensor(layer, role).unwrap();
+                    spans.push((
+                        w.data & !4095,
+                        (w.data + u64::from(w.ne0) * 4).next_multiple_of(4096),
+                    ));
+                }
+            }
+            let rotary = model.prompt().weights().state().unwrap().rotary;
+            let table_bytes = u64::from(rotary.max_pos) * u64::from(g.rope_dims / 2) * 4;
+            for address in [rotary.cos, rotary.sin] {
+                spans.push((
+                    address & !4095,
+                    (address + table_bytes).next_multiple_of(4096),
+                ));
+            }
+            spans.sort();
+            let mut merged: Vec<(u64, u64)> = Vec::new();
+            for (a, b) in spans {
+                if let Some(last) = merged.last_mut().filter(|last| a <= last.1) {
+                    last.1 = last.1.max(b);
+                } else {
+                    merged.push((a, b));
+                }
+            }
+            let weights: Vec<_> = merged
+                .into_iter()
+                .filter(|&(a, b)| {
+                    !state_maps
+                        .iter()
+                        .any(|m| m.virtual_address() <= a && b <= m.virtual_address() + m.bytes())
+                })
+                .map(|(a, b)| owner.map(a, b - a))
+                .collect();
+            let inputs = owner.map(0xb800000000, 1 << 20);
+            struct Ports<'a>(&'a Mapping);
+            impl Places for Ports<'_> {
+                fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+                    unreachable!()
+                }
+                fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+                    unreachable!()
+                }
+                fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+                    use crate::flash::vocabulary::*;
+                    let (at, n) = match role {
+                        QSA_INDEX_KEY => (0, 8 * 128 * 4),
+                        QSA_INDEX_QUERY => (65536, 8 * 512 * 4),
+                        QSA_INDEX_STEPS => (131072, 8 * 4 * 4),
+                        QSA_INDEX_POSITIONS => (196608, 8 * 4 * 4),
+                        _ => unreachable!(),
+                    };
+                    Ok((self.0.virtual_address() + at, n))
+                }
+            }
+            struct Recorded {
+                parameters: Vec<u8>,
+                grid: [u32; 3],
+                block: [u32; 3],
+                shared: u32,
+                cluster: Option<modelos_core::gpu::launch::Cluster>,
+            }
+            struct Slice<'m, 'a, 'image> {
+                model: &'m crate::flash::Model<'image>,
+                bank: &'m modelos_core::image::BankBinding<'a>,
+                maps: &'m [&'a Mapping],
+                calls: RefCell<Vec<Recorded>>,
+            }
+            impl graph::Vocabulary for Slice<'_, '_, '_> {
+                fn emit(
+                    &self,
+                    op: &str,
+                    layer: u32,
+                    rows: u32,
+                    o: &[Resolved],
+                ) -> modelos_core::Result<()> {
+                    assert_eq!(op, "native_qsa_index");
+                    let range = |i: usize| {
+                        crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
+                    };
+                    self.model
+                        .native_qsa_index_calls(
+                            &IndexInput {
+                                layer,
+                                rows,
+                                bank: self.bank,
+                                key: range(0),
+                                query: range(1),
+                                steps: range(2),
+                                positions: range(3),
+                                snapshot: range(4),
+                                scores: range(5),
+                                ids: range(6),
+                            },
+                            [0, 1, 2, 3, 4],
+                            &[],
+                            self.maps,
+                            &mut |c| {
+                                self.calls.borrow_mut().push(Recorded {
+                                    parameters: c.parameters.to_vec(),
+                                    grid: c.grid,
+                                    block: c.block,
+                                    shared: c.shared,
+                                    cluster: c.cluster,
+                                });
+                                Ok(())
+                            },
+                        )
+                        .map_err(|_| modelos_core::Error::Invalid)
+                }
+            }
+            let original = source();
+            assert_eq!(original["index_calls"].as_array().unwrap().len(), 20);
+            for layer in layers {
+                for rows in 1..=8 {
+                    let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
+                    let n =
+                        crate::flash::arch::decode_qsa_index(&model, layer, &mut bytes).unwrap();
+                    let graph = Graph::parse(&bytes[..n]).unwrap();
+                    let mut offsets = [0; MAX_BUFFERS];
+                    let n = graph.layout(rows, &mut offsets).unwrap();
+                    let arena = owner.map(0xa000000000, n);
+                    let mut maps = state_refs.clone();
+                    maps.extend(weights.iter());
+                    maps.extend([&inputs, &arena]);
+                    let slice = Slice {
+                        model: &model,
+                        bank: &bank,
+                        maps: &maps,
+                        calls: RefCell::new(Vec::new()),
+                    };
+                    assert_eq!(
+                        graph::compose(
+                            &graph,
+                            &slice,
+                            &Ports(&inputs),
+                            layer..layer + 1,
+                            1 << crate::flash::arch::segment::ATTENTION,
+                            rows,
+                            arena.virtual_address()
+                        )
+                        .unwrap(),
+                        1
+                    );
+                    let calls = slice.calls.borrow();
+                    assert_eq!(calls.len(), 5);
+                    let snapshot =
+                        crate::flash::record::<Snapshot>(&calls[0].parameters, 0).unwrap();
+                    let append =
+                        crate::flash::record::<IndexAppend>(&calls[1].parameters, 0).unwrap();
+                    let norm = crate::flash::record::<NormRope>(&calls[2].parameters, 0).unwrap();
+                    let score = crate::flash::record::<Scores>(&calls[3].parameters, 0).unwrap();
+                    let top = crate::flash::record::<TopK>(&calls[4].parameters, 0).unwrap();
+                    let state =
+                        crate::flash::state::qsa_layer(raw, layer / g.attention_interval).unwrap();
+                    assert_eq!(
+                        snapshot.input,
+                        schema.address(state.running.tail, 1536).unwrap()
+                    );
+                    assert_eq!(
+                        (snapshot.output, snapshot.vectors),
+                        (arena.virtual_address() + offsets[0], 96)
+                    );
+                    assert_eq!(
+                        (append.tail, append.input),
+                        (snapshot.input, inputs.virtual_address())
+                    );
+                    assert_eq!(
+                        append.block_positions,
+                        schema.address(state.running.block_position, 4).unwrap()
+                    );
+                    assert_eq!(
+                        append.pooled,
+                        schema
+                            .address(
+                                state.running.pooled,
+                                u64::from(state.running.pooled_rows) * 512
+                            )
+                            .unwrap()
+                    );
+                    assert_eq!((append.steps, append.position_stride), (rows, 4));
+                    assert_eq!(
+                        (norm.input, norm.output),
+                        (
+                            inputs.virtual_address() + 65536,
+                            inputs.virtual_address() + 65536
+                        )
+                    );
+                    assert_eq!(score.query, norm.output);
+                    assert_eq!(score.pooled, append.pooled);
+                    assert_eq!(score.dead, append.dead);
+                    assert_eq!(
+                        (score.rows, score.max_blocks, top.max_blocks),
+                        (rows, u64::from(state.running.pooled_rows), score.max_blocks)
+                    );
+                    assert_eq!(score.steps, append.positions);
+                    assert_eq!(top.steps, score.steps);
+                    assert_eq!(top.scores, score.output);
+                    assert_eq!(top.capacity, u64::from(g.idx_top_k + 3));
+                    assert_eq!(top.output, arena.virtual_address() + offsets[2]);
+                    assert_eq!(calls[4].cluster.unwrap().dimensions, [8, 1, 1]);
+                    assert_eq!(calls[4].shared, score.max_blocks.div_ceil(8) as u32 * 4);
+                    // Rebind only pointer fields. All scalar arguments, structure
+                    // members and launch geometry retain the original verifier ABI.
+                    if layer == g.attention_interval - 1 && [1, 2, 4, 5, 6].contains(&rows) {
+                        let mut bindings = std::collections::BTreeMap::new();
+                        for (i, kind, pointers) in [
+                            (1, "index", &[0, 8, 32, 48, 56, 64, 72, 112, 120, 128][..]),
+                            (2, "index_norm", &[0, 16, 24, 72, 80, 88, 96][..]),
+                            (3, "scores", &[0, 8, 16, 24, 48][..]),
+                            (4, "topk", &[0, 8, 32][..]),
+                        ] {
+                            let c = original["index_calls"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .find(|v| v["rows"] == rows && v["kind"] == kind)
+                                .unwrap();
+                            let mut raw: Vec<u8> = c["parameters"]
+                                .as_array()
+                                .unwrap()
+                                .iter()
+                                .map(|v| v.as_u64().unwrap() as u8)
+                                .collect();
+                            for &at in pointers {
+                                let old = u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
+                                let new = u64::from_le_bytes(
+                                    calls[i].parameters[at..at + 8].try_into().unwrap(),
+                                );
+                                if old == 0 {
+                                    assert_eq!(new, 0);
+                                } else {
+                                    if let Some(previous) = bindings.insert(old, new) {
+                                        assert_eq!(previous, new);
+                                    }
+                                    raw[at..at + 8].copy_from_slice(&new.to_le_bytes());
+                                }
+                            }
+                            let padding = match kind {
+                                "index" => 140,
+                                "index_norm" => 108,
+                                "scores" => 196,
+                                _ => raw.len(),
+                            };
+                            assert_eq!(
+                                &raw[..padding],
+                                &calls[i].parameters[..padding],
+                                "{kind}, rows{rows}"
+                            );
+                            // OriginalPrograms exposes QMD cluster counts;
+                            // Call carries CTA counts for CUDA's builtin grid.
+                            let mut grid: [u32; 3] =
+                                serde_json::from_value(c["grid"].clone()).unwrap();
+                            if kind == "topk" {
+                                grid[0] *= 8;
+                            }
+                            assert_eq!(calls[i].grid, grid);
+                            assert_eq!(serde_json::json!(calls[i].block), c["block"]);
+                        }
+                    }
+                    // Aliased commit inputs must fail before any launch is emitted.
+                    let key = crate::flash::program::locate(
+                        &maps,
+                        inputs.virtual_address(),
+                        u64::from(rows) * 128 * 4,
+                    )
+                    .unwrap();
+                    let query =
+                        crate::flash::program::locate(&maps, norm.input, u64::from(rows) * 512 * 4)
+                            .unwrap();
+                    let steps =
+                        crate::flash::program::locate(&maps, score.steps, u64::from(rows) * 16)
+                            .unwrap();
+                    let positions =
+                        crate::flash::program::locate(&maps, norm.positions, u64::from(rows) * 16)
+                            .unwrap();
+                    let mut count = 0;
+                    assert!(model
+                        .native_qsa_index_calls(
+                            &IndexInput {
+                                layer,
+                                rows,
+                                bank: &bank,
+                                key,
+                                query,
+                                steps,
+                                positions,
+                                snapshot: crate::flash::program::locate(&maps, key.address(), 1536)
+                                    .unwrap(),
+                                scores: crate::flash::program::locate(
+                                    &maps,
+                                    score.output,
+                                    u64::from(rows) * score.max_blocks * 4
+                                )
+                                .unwrap(),
+                                ids: crate::flash::program::locate(
+                                    &maps,
+                                    top.output,
+                                    u64::from(rows) * top.capacity * 4
+                                )
+                                .unwrap(),
+                            },
+                            [0, 1, 2, 3, 4],
+                            &[],
+                            &maps,
+                            &mut |_| {
+                                count += 1;
+                                Ok(())
+                            }
+                        )
+                        .is_err());
+                    assert_eq!(count, 0);
+                    owner.retire(arena);
+                }
+            }
+            owner.retire(inputs);
+            for m in weights {
+                owner.retire(m);
+            }
+            for m in state_maps {
+                owner.retire(m);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
 }
