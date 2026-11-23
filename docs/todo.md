@@ -142,15 +142,15 @@ commits.
 - Qwen exposes its retained token bank through `Runtime::consumed`; save validates committed history against that sequence, restore against the next prompt.
 - The final decode publishes with the original Flight/ticket/fence before its terminal answer can release state; fixed-prefix/other-model defaults retained.
 - MTP windows stop before the final unconsumed sample; host tests cover a three-output budget, checkpoint history, and final-answer release ordering.
-- `061b6707` required/focused host checks pass, freestanding0 warnings0. First agent build hit a Flash lifetime error (owner corrected); recorded-agent retry runs, no reuse figure before step3.
+- `061b6707` required/focused host checks pass, freestanding0 warnings0; reuse figure stays in step3. Agent preflights never reached GPU (Flash compile error, then missing build marker); the corrected recorded-agent cohort is next.
 
 ### 14. Q3, Q4 and F11
 
 - Q3 is the 27B's prompt chunk, Q4 the scheduling of several Requests, F11
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
-- Q3 compared: Image:2048 rows/Step, B16; prompt quantum=min(requested, per-request bound, floor((rows-decodes)/prompts)), remaining-tail cap and64-token recurrent checkpoint boundaries; vLLM schedule() and SGLang chunked_prefill_size likewise budget tokens per Step. Coordinator: Q3 same (budgeted chunking).
-- Q4 compared: admission/retirement is continuous, but hybrid mixed()=false and MTP requires one phase; engine alternates prefill/decode batches. vLLM runs existing Requests first then admits prefills into the remaining token budget; SGLang mixed-chunk is configurable. Coordinator: Q4 different on decode/prefill mixing; backend mixed MTP/extend support remains.
+- Q3 compared: shared token-budget chunking and64-token recurrent boundaries, but Image2048 rows/Step against both baselines8192. Partial (`c9d052a4`); take8192 after Q4, preserving the source evidence.
+- Q4 mixed path implemented: hybrid exposes mixed Steps; existing EXTEND consumes one pending decode input beside prompt rows (SGLang mix_with_running), pure decode retains1+2 MTP. Required hosts + prior MTP5 cases + new original-module mixed case pass; coordinator update Q4. Recorded-agent functional cohort next.
 - Next (`q27`, after Q4's mixing): the 27B's prompt budget at 8192 rows a Step, as both baselines ran; the metadata layout accepts 128 and 2048 rows today.
 - Next (`q27`, after the 8192 budget): the 0.6B's garbled text when it shares the GPU with another model (number 7, since 11-20); a function bug, checked by coherent text only.
 

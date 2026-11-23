@@ -155,6 +155,8 @@ impl<'a> Native<'a> {
             previous_hidden: None,
             promote: false,
         };
+        let mut decode_rows = 0;
+        let mut extend = false;
         for (i, &work) in batch.iter().enumerate() {
             if let Some(token) = self.compiler.inputs.cached(work)? {
                 round.answers[i] = token;
@@ -162,8 +164,13 @@ impl<'a> Native<'a> {
             }
             self.compiler.inputs.validate_work(work)?;
             let prompt = self.compiler.inputs.prompt(work)?;
-            if (phase == Phase::Prefill) != ((work.position as usize) < prompt.len()) {
-                return Err(Error::Invalid);
+            if (work.position as usize) < prompt.len() {
+                extend = true;
+            } else {
+                if extend {
+                    return Err(Error::Invalid);
+                }
+                decode_rows += 1;
             }
             round.engine[round.active] = i;
             round.work[round.active] = work;
@@ -175,6 +182,9 @@ impl<'a> Native<'a> {
             self.mtp = Some(round);
             return Ok(0);
         }
+        if (phase == Phase::Prefill) != extend {
+            return Err(Error::Invalid);
+        }
         if nodes.is_empty() {
             return Err(Error::Capacity);
         }
@@ -183,6 +193,9 @@ impl<'a> Native<'a> {
         let mut tokens = [0u32; 16];
         let mut previous = [None; 16];
         let mut row = 0;
+        // Mixed EXTEND consumes one pending decode input per running Request,
+        // as SGLang's mix_with_running does. Its canonical GDN state is already
+        // committed; the following pure-decode round can verify proposals.
         if phase == Phase::Decode {
             for i in 0..round.active {
                 let work = original[i];
@@ -221,11 +234,7 @@ impl<'a> Native<'a> {
                 &round.work[..round.active],
                 self.compiler.inputs.words(),
                 assignments,
-                if phase == Phase::Decode {
-                    round.active as u32
-                } else {
-                    0
-                },
+                decode_rows,
                 self.compiler.readback.range,
                 if round.verify {
                     Some(qwen3_5::metadata::Verification {
@@ -353,7 +362,7 @@ impl<'a> Native<'a> {
                 round.answers[round.engine[i]] = samples[at];
                 round.next_input[i] =
                     samples[at + if round.verify { keep as usize - 1 } else { 0 }];
-                if round.phase == Phase::Decode {
+                if w.position as usize >= prompt.len() {
                     state.kept_at = w.position;
                     state.keep = keep;
                     state.kept[..keep as usize].copy_from_slice(&samples[at..at + keep as usize]);

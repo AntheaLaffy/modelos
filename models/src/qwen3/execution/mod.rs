@@ -579,7 +579,7 @@ impl<'a> Native<'a> {
         Ok(())
     }
     pub(crate) fn mixed(&self) -> bool {
-        self.compiler.model.facts().family == 0
+        self.compiler.model.facts().family == 0 || self.compiler.model.hybrid()
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         if self.compiler.model.hybrid() {

@@ -49,6 +49,7 @@ fn drive_mtp_case(
 ) {
     let mixed = mtp_keep == Some(4);
     let short = mtp_keep == Some(5);
+    let mixed_prefill = mtp_keep == Some(6);
     let accepted = if short {
         2
     } else {
@@ -362,14 +363,18 @@ fn drive_mtp_case(
             },
             request: i + 1,
             position: 0,
-            count: prompt_len,
+            count: if mixed_prefill && i == 0 {
+                quantum
+            } else {
+                prompt_len
+            },
             token: 999,
         })
         .collect();
     for w in &work {
         gpu.reserve(
             *w,
-            &input_tokens,
+            &input_tokens[..w.count as usize],
             if short {
                 3
             } else if mtp {
@@ -385,14 +390,23 @@ fn drive_mtp_case(
         // prefix gets its own emulated release; Version stays frozen until
         // the full Step (target + prime + two proposals) finishes.
         let mut next_input = 17;
-        let positions = [0, prompt_len, prompt_len + accepted]
-            .into_iter()
-            .chain(if mixed {
-                Some(prompt_len + accepted + 1)
-            } else {
-                None
-            })
-            .take(if short { 2 } else { usize::MAX });
+        let positions = if mixed_prefill {
+            assert!(
+                gpu.mixed_steps(),
+                "hybrid dispatch admits prompt and decode together"
+            );
+            vec![0, quantum]
+        } else {
+            [0, prompt_len, prompt_len + accepted]
+                .into_iter()
+                .chain(if mixed {
+                    Some(prompt_len + accepted + 1)
+                } else {
+                    None
+                })
+                .take(if short { 2 } else { usize::MAX })
+                .collect()
+        };
         for position in positions {
             let cached = mixed && position == prompt_len + accepted + 1;
             for (index, w) in work.iter_mut().enumerate() {
@@ -448,16 +462,26 @@ fn drive_mtp_case(
             }
             assert_eq!(
                 passes,
-                1 + (if cached { 1 } else { rows })
-                    * ((if position == 0 {
-                        prompt_len.div_ceil(16)
+                if mixed_prefill {
+                    if position == 0 {
+                        4
                     } else {
-                        1
-                    }) + u32::from(!(short && position >= prompt_len))),
+                        5
+                    }
+                } else {
+                    1 + (if cached { 1 } else { rows })
+                        * ((if position == 0 {
+                            prompt_len.div_ceil(16)
+                        } else {
+                            1
+                        }) + u32::from(!(short && position >= prompt_len)))
+                },
                 "one target, shifted prime groups, and following drafts"
             );
-            assert!(out.iter().all(|&token| token
-                == if position >= prompt_len && accepted == 1 {
+            assert!(out.iter().enumerate().all(|(index, &token)| token
+                == if mixed_prefill && position == 0 && index == 1 {
+                    0 // This Request still has an unfinished prompt.
+                } else if position >= prompt_len && accepted == 1 {
                     19
                 } else {
                     17
@@ -470,7 +494,16 @@ fn drive_mtp_case(
             for (index, w) in work.iter().enumerate() {
                 assert_eq!(
                     gpu.request_version(*w).unwrap().position,
-                    if cached && index == 0 {
+                    if mixed_prefill {
+                        u64::from(
+                            w.position
+                                + if position != 0 && index == 0 {
+                                    1
+                                } else {
+                                    quantum
+                                },
+                        )
+                    } else if cached && index == 0 {
                         frozen[index]
                     } else {
                         u64::from(w.position + if position == 0 { prompt_len } else { accepted })
@@ -1006,6 +1039,17 @@ fn mtp_finished_state_contains_only_the_returned_output_prefix() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| drive_mtp_case(1, false, false, Some((3, 3)), Some(5)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; original mixed extend/decode, EMULATED fences"]
+fn mtp_decode_and_prompt_tail_share_one_step() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(2, false, false, Some((6, 3)), Some(6)))
         .unwrap()
         .join()
         .unwrap();
