@@ -11,7 +11,7 @@ use modelos_core::{
         entry::DriverWindows, execution::Key, launch::LocalStorage, page_tables::Mapping,
         program::Storage,
     },
-    image::{BankBinding, FileRange, ProgramPayload},
+    image::BankBinding,
     memory::{state::transfer::MappedRange, Tier},
     model::graph::{self, Places, Resolved, MAX_BUFFERS},
     Handle, Work,
@@ -368,9 +368,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
         .stack_size(16 << 20)
         .spawn(|| {
             let data = flash::runtime::tests::physical_parts().unwrap();
-            let cold = catalogue::load();
-            let mut model = Model::parse(&data).unwrap();
-            model.prompt = flash::Prompt::parse(cold).unwrap();
+            // The installed Image supplies weights, original modules and
+            // entry bindings together; no in-memory catalogue substitution.
+            let model = Model::parse(&data).unwrap();
             let mut owner = Owner::new();
             let states = state_maps(&model, &mut owner);
             let state_refs: Vec<_> = states.iter().collect();
@@ -457,15 +457,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 shared: 0x5000000000,
                 local: 0x5800000000,
             };
-            let payload = ProgramPayload::new(
-                FileRange {
-                    offset: model.image().prompt_offset(),
-                    bytes: cold.len() as u64,
-                },
-                cold,
-            )
-            .unwrap();
-            let (entries, functions) = flash_registry::register_payload(
+            let (entries, functions) = flash_registry::register(
                 &model,
                 &indices,
                 &modules,
@@ -473,7 +465,6 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 &mut templates,
                 frame.virtual_address(),
                 &windows,
-                payload,
             );
             let (_, n) = LocalStorage::requirements(max_local, 512).unwrap();
             let local_map = owner.map(0x6000000000, n);

@@ -153,7 +153,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: charged MTP frame (`c1bfbf38`) now binds selected native target raw-R/head-ID rows and compiles front-only accepted-row catch-up through the common composer. Focused bridge/compiler and OS/GPU-interface/Flash-program/Python/freestanding checks pass0warnings; full137-model suite pending its native-body controller case. Codex keeps Step/Commit/Version/activation; serving captured.
+- 4c support: target-row MTP bridge/front-only catch-up (`d1772f0c`) passes all137models/binding2/OS601+558/GPU-interface1+3/program9/Python2+5/freestanding0warnings. Whole-MTP compiler/retention now also passes from the refreshed installed parts and its real payload, without catalogue substitution; freestanding0warnings. Codex keeps Step/Commit/Version/activation; serving captured.
 
 ## Step 3: one verification run, then the ten numbers
 
