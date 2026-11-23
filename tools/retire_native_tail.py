@@ -39,9 +39,14 @@ def retire(directory, evidence):
     # file's length. Every retained byte past the header is untouched by
     # construction, so the check is of what this tool actually writes — no
     # digest of the file, which quote 140 forbids.
+    # Both reads below compare the same span: the retained bytes after the
+    # header, up to end. Reading a fixed 1 MiB before truncation and the same
+    # size afterwards compared 1 MiB of a longer file with what survives of a
+    # shorter one, so any input whose retained span is under 1 MiB failed.
+    retained_bytes = min(1 << 20, end - HEADER.size)
     with payload.open('rb') as stream:
         stream.seek(HEADER.size)
-        retained_head = stream.read(1 << 20)
+        retained_head = stream.read(retained_bytes)
     evidence.mkdir(parents=True, exist_ok=False)
     (evidence / 'before-image.json').write_bytes(original)
     with payload.open('rb') as stream:
@@ -66,7 +71,7 @@ def retire(directory, evidence):
         if stream.seek(0, 2) != end:
             raise ValueError('Retired file is not the retained length')
         stream.seek(HEADER.size)
-        if stream.read(1 << 20) != retained_head:
+        if stream.read(retained_bytes) != retained_head:
             raise ValueError('Retained native bytes changed')
     layout.update(bytes=end, programs_bytes=header[9], programs=kept)
     manifest['payload']['bytes'] = end

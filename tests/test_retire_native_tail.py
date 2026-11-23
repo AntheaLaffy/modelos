@@ -4,7 +4,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from kernels.capture.image.native_image import HEADER, PAGE, emit_header
+from kernels.capture.image.native_image import HEADER, PAGE
+from kernels.capture.image.native_admission import reject_retired_programs
 from tools.retire_native_tail import ROLES, retire
 
 
@@ -29,8 +30,12 @@ class RetireNativeTail(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             before, original = self.fixture(root)
+            # a0241823 retired the compiled model headers, so `emit_header` is
+            # gone; its refusal of a manifest that still carries a retired
+            # program is now reject_retired_programs', which a native build and
+            # a run both call (tools/bench_identity.py).
             with self.assertRaisesRegex(ValueError, 'retired'):
-                emit_header(original, root/'not-written.h')
+                reject_retired_programs(original)
             evidence = root/'evidence'
             result = retire(root, evidence)
             after = (root/'image.bin').read_bytes()
