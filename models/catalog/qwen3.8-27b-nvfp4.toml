@@ -7,7 +7,7 @@ source = "RadixArk/Qwen3.8-27B-NVFP4"
 batch = 16
 context = 8192
 kv_tokens = 131072
-prefill_rows = 2048
+prefill_rows = 8192
 
 [execution]
 max_kv_splits = 64

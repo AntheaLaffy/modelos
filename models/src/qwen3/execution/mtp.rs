@@ -41,6 +41,11 @@ pub(super) struct MtpRound<'a> {
     serial: u64,
     phase: Phase,
     work: [Work; 16],
+    whole_work: [Work; 16],
+    whole_engine: [usize; 16],
+    whole_keep: [u32; 16],
+    whole_active: usize,
+    first: usize,
     engine: [usize; 16],
     active: usize,
     verify: bool,
@@ -97,9 +102,40 @@ impl MtpRound<'_> {
                 first: 0,
                 count: 0,
             }
+        } else if self.phase == Phase::Prefill
+            && self.whole_work[..self.whole_active]
+                .iter()
+                .zip(self.whole_keep)
+                .any(|(work, keep)| work.count > keep)
+        {
+            Pass::Target
         } else {
             Pass::Done
         };
+    }
+    // A Step's budget is logical rows. Each fenced target pass uses only
+    // original matrix shapes and primes its true hidden before scratch reuse.
+    fn target(&mut self, rows: u32) {
+        self.first = self.whole_work[..self.whole_active]
+            .iter()
+            .zip(self.whole_keep)
+            .position(|(work, keep)| work.count > keep)
+            .expect("a target pass has unconsumed inputs");
+        self.active = 0;
+        let mut left = rows;
+        for i in self.first..self.whole_active {
+            if left == 0 {
+                break;
+            }
+            let mut work = self.whole_work[i];
+            work.position += self.whole_keep[i];
+            work.count = (work.count - self.whole_keep[i]).min(left);
+            self.work[self.active] = work;
+            self.engine[self.active] = self.whole_engine[i];
+            left -= work.count;
+            self.active += 1;
+        }
+        self.keep.fill(0);
     }
     fn row(&self, request: usize) -> u32 {
         self.work[..request].iter().map(|w| w.count).sum()
@@ -145,6 +181,11 @@ impl<'a> Native<'a> {
             serial,
             phase,
             work: [EMPTY; 16],
+            whole_work: [EMPTY; 16],
+            whole_engine: [0; 16],
+            whole_keep: [0; 16],
+            whole_active: 0,
+            first: 0,
             engine: [0; 16],
             active: 0,
             verify: false,
@@ -158,7 +199,6 @@ impl<'a> Native<'a> {
             previous_hidden: None,
             promote: false,
         };
-        let mut decode_rows = 0;
         let mut extend = false;
         for (i, &work) in batch.iter().enumerate() {
             if let Some(token) = self.compiler.inputs.cached(work)? {
@@ -173,7 +213,6 @@ impl<'a> Native<'a> {
                 if extend {
                     return Err(Error::Invalid);
                 }
-                decode_rows += 1;
             }
             round.engine[round.active] = i;
             round.work[round.active] = work;
@@ -193,9 +232,6 @@ impl<'a> Native<'a> {
         }
         let original = round.work;
         let mut spare = 16usize - round.active;
-        let mut tokens = [0u32; 16];
-        let mut previous = [None; 16];
-        let mut row = 0;
         // Mixed EXTEND consumes one pending decode input per running Request,
         // as SGLang's mix_with_running does. Its canonical GDN state is already
         // committed; the following pure-decode round can verify proposals.
@@ -216,14 +252,6 @@ impl<'a> Native<'a> {
                 self.compiler.inputs.stage_candidates(work, count as u32)?;
                 round.work[i].count = count as u32;
                 spare -= count - 1;
-                tokens[row] = work.token;
-                tokens[row + 1..row + count].copy_from_slice(&proposals[..count - 1]);
-                previous[i] = if state.previous == 0 {
-                    None
-                } else {
-                    Some(state.previous)
-                };
-                row += count;
                 round.verify |= count > 1;
             }
         }
@@ -232,6 +260,78 @@ impl<'a> Native<'a> {
                 .inputs
                 .prepare_assignments(&original[..round.active], rounds.pool())
         }?;
+        round.whole_work = round.work;
+        round.whole_engine = round.engine;
+        round.whole_active = round.active;
+        let compiled = self.compile_mtp_target(&mut round, None)?;
+        let submission = unsafe { compiled.owner_submission(self.compiler.mappings) }?;
+        for (w, a) in round.whole_work[..round.whole_active]
+            .iter()
+            .zip(assignments)
+        {
+            a.reservation()
+                .check_begin(serial, w.position, w.count)
+                .map_err(kv_error)?;
+        }
+        for (w, a) in round.whole_work[..round.whole_active]
+            .iter()
+            .zip(assignments)
+        {
+            a.reservation()
+                .begin_write(serial, w.position, w.count)
+                .expect("validated target writer");
+        }
+        let key = round.key(rounds.model.facts().key);
+        self.current = Some(compiled);
+        self.mtp = Some(round);
+        if let Err(error) = self.device.prepare(submission) {
+            for a in assignments {
+                unsafe { a.reservation().abort_after_fence(serial) }.expect("not posted");
+            }
+            self.compiler.idle = Some(unsafe { self.current.take().unwrap().into_idle() });
+            self.mtp = None;
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(error);
+        }
+        nodes[0] = node(key);
+        Ok(1)
+    }
+    fn compile_mtp_target(
+        &mut self,
+        round: &mut MtpRound<'a>,
+        step: Option<u64>,
+    ) -> Result<super::Compiled<'a, 'a>> {
+        let rounds = self.compiler.hybrid.ok_or(Error::State)?;
+        round.target(
+            rounds
+                .model
+                .facts()
+                .rows
+                .min(qwen3_5::workspace::PROMPT_WAVE_ROWS),
+        );
+        round.sampled = false;
+        let mut decode_rows = 0;
+        let mut tokens = [0; 16];
+        let mut previous = [None; 16];
+        let mut row = 0;
+        for (i, &work) in round.work[..round.active].iter().enumerate() {
+            round.sampled |= self.compiler.inputs.needs_sample(work)?;
+            if work.position as usize >= self.compiler.inputs.prompt(work)?.len() {
+                decode_rows += 1;
+            }
+            if round.verify {
+                let state = self.compiler.inputs.speculation(work)?;
+                previous[i] = (state.previous != 0).then_some(state.previous);
+                let base = work.handle.slot as usize * self.compiler.inputs.sequence()
+                    + work.position as usize;
+                tokens[row..row + work.count as usize].copy_from_slice(
+                    &self.compiler.inputs.words()[base..base + work.count as usize],
+                );
+                row += work.count as usize;
+            }
+        }
+        let assignments =
+            &self.compiler.inputs.assignments()[round.first..round.first + round.active];
         let prepared = unsafe {
             rounds.prepare_target(
                 &round.work[..round.active],
@@ -247,6 +347,7 @@ impl<'a> Native<'a> {
                 } else {
                     None
                 },
+                step,
             )
         }
         .map_err(|_| Error::Invalid)?;
@@ -269,7 +370,8 @@ impl<'a> Native<'a> {
                 c.registry,
                 idle,
                 key,
-                batch,
+                round.batch,
+                &round.work[..round.active],
                 c.mappings,
                 round.sampled,
                 prepared.upload,
@@ -279,37 +381,15 @@ impl<'a> Native<'a> {
                 c.registry,
                 idle,
                 key,
-                batch,
+                round.batch,
+                &round.work[..round.active],
                 c.mappings,
                 round.sampled,
                 prepared.upload,
             ),
         }
         .map_err(|_| Error::Invalid)?;
-        let submission = unsafe { compiled.owner_submission(c.mappings) }?;
-        for (w, a) in round.work[..round.active].iter().zip(assignments) {
-            a.reservation()
-                .check_begin(serial, w.position, w.count)
-                .map_err(kv_error)?;
-        }
-        for (w, a) in round.work[..round.active].iter().zip(assignments) {
-            a.reservation()
-                .begin_write(serial, w.position, w.count)
-                .expect("validated target writer");
-        }
-        self.current = Some(compiled);
-        self.mtp = Some(round);
-        if let Err(error) = self.device.prepare(submission) {
-            for a in assignments {
-                unsafe { a.reservation().abort_after_fence(serial) }.expect("not posted");
-            }
-            self.compiler.idle = Some(unsafe { self.current.take().unwrap().into_idle() });
-            self.mtp = None;
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(error);
-        }
-        nodes[0] = node(key);
-        Ok(1)
+        Ok(compiled)
     }
     pub(super) fn mtp_open(&self) -> bool {
         self.mtp.as_ref().is_some_and(|r| r.pass != Pass::Done)
@@ -356,6 +436,7 @@ impl<'a> Native<'a> {
                 w.count
             };
             round.keep[i] = keep;
+            round.whole_keep[round.first + i] += keep;
             let end = w.position + keep;
             let mut state = self.compiler.inputs.speculation(w)?;
             state.draft_count = 0;
@@ -466,6 +547,18 @@ impl<'a> Native<'a> {
             let mut idle = unsafe { self.current.take().ok_or(Error::State)?.into_idle() };
             idle.storage.initialize_context = self.device.channel().views() > 1;
             let rounds = self.compiler.hybrid.ok_or(Error::State)?;
+            if round.pass == Pass::Target {
+                self.compiler.idle = Some(idle);
+                let compiled = self.compile_mtp_target(&mut round, Some(serial))?;
+                let submission = unsafe { compiled.owner_submission(self.compiler.mappings) }?;
+                self.current = Some(compiled);
+                self.device.prepare(submission)?;
+                nodes[0] = node(round.key(rounds.model.facts().key));
+                return Ok(RoundStage {
+                    nodes: 1,
+                    sealed: false,
+                });
+            }
             let mut ids = [0; 16];
             let hb = rounds.geometry().hidden_row_bytes();
             let (request, work, source) = match round.pass {
@@ -520,7 +613,8 @@ impl<'a> Native<'a> {
                 }
                 _ => return Err(Error::State),
             };
-            let assignments = self.compiler.inputs.assignments();
+            let assignments =
+                &self.compiler.inputs.assignments()[round.first..round.first + round.active];
             let (draft, upload) = unsafe {
                 rounds.prepare_draft(
                     work,
@@ -601,8 +695,8 @@ impl<'a> Native<'a> {
         if let Err(error) = unsafe {
             self.compiler.inputs.commit_work(
                 step,
-                &round.work[..round.active],
-                &round.keep[..round.active],
+                &round.whole_work[..round.whole_active],
+                &round.whole_keep[..round.whole_active],
             )
         } {
             self.in_place_failed = true;
@@ -628,13 +722,13 @@ impl<'a> Native<'a> {
             at = put_hex(
                 &mut line,
                 at,
-                round.keep[..round.active]
+                round.whole_keep[..round.whole_active]
                     .iter()
                     .map(|&n| u64::from(n))
                     .sum(),
             );
             at = put(&mut line, at, b" requests=");
-            at = put_hex(&mut line, at, round.active as u64);
+            at = put_hex(&mut line, at, round.whole_active as u64);
             at = put(&mut line, at, b"\n");
             ring::record(&line[..at]);
         }

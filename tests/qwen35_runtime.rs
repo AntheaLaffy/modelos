@@ -50,6 +50,7 @@ fn drive_mtp_case(
     let mixed = mtp_keep == Some(4);
     let short = mtp_keep == Some(5);
     let mixed_prefill = mtp_keep == Some(6);
+    let tiled_prefill = mtp_keep == Some(8);
     let accepted = if short {
         2
     } else {
@@ -167,7 +168,13 @@ fn drive_mtp_case(
     model.validate_registry(registry).unwrap();
     let execution = model.execution_layout(registry).unwrap();
     let state = model
-        .state_layout_for_tokens(if parallel.is_some() { 8192 } else { 256 })
+        .state_layout_for_tokens(if tiled_prefill {
+            16384
+        } else if parallel.is_some() {
+            8192
+        } else {
+            256
+        })
         .unwrap();
     let ceiling = model.state_layout_for_tokens(u32::MAX).unwrap();
     assert_eq!(ceiling.kv_tokens, facts.kv_slots - 1);
@@ -404,7 +411,13 @@ fn drive_mtp_case(
                 } else {
                     None
                 })
-                .take(if short { 2 } else { usize::MAX })
+                .take(if tiled_prefill {
+                    1
+                } else if short {
+                    2
+                } else {
+                    usize::MAX
+                })
                 .collect()
         };
         for position in positions {
@@ -455,14 +468,38 @@ fn drive_mtp_case(
                     break;
                 }
                 assert!(
-                    passes <= 1 + rows * (prompt_len.div_ceil(16) + 1),
+                    passes
+                        <= (rows * prompt_len).div_ceil(2048)
+                            + rows * (prompt_len.div_ceil(16) + 2),
                     "a bounded target/prime/draft round must finish"
                 );
                 assert!(out.iter().all(|&token| token == u32::MAX));
             }
             assert_eq!(
                 passes,
-                if mixed_prefill {
+                if tiled_prefill {
+                    // A tile may divide a Request; every fragment primes its
+                    // own hidden rows before the next original target pass.
+                    let mut targets = 0;
+                    let mut primes = 0;
+                    let mut capacity = 2048;
+                    for _ in 0..rows {
+                        let mut remaining = prompt_len;
+                        while remaining != 0 {
+                            if capacity == 2048 {
+                                targets += 1;
+                            }
+                            let count = remaining.min(capacity);
+                            primes += count.div_ceil(16);
+                            remaining -= count;
+                            capacity -= count;
+                            if capacity == 0 {
+                                capacity = 2048;
+                            }
+                        }
+                    }
+                    targets + primes + rows
+                } else if mixed_prefill {
                     if position == 0 {
                         4
                     } else {
@@ -1103,6 +1140,24 @@ fn mtp_finished_request_releases_while_other_requests_run() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| drive_mtp_case(4, false, false, Some((3, 3)), Some(7)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "8192-row Image descriptor; original target tiles, EMULATED data/fences"]
+fn mtp_prompt_budget_spans_original_waves_and_commits_once() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            // Four original target waves plus 512 prime groups exceed the
+            // Step's resident descriptor capacity and exercise fenced reuse.
+            drive_mtp_case(2, false, false, Some((4096, 4096)), Some(8));
+            // A tile boundary runs through one Request and the next one's
+            // start. Assignments, output rows and initialization stay local.
+            drive_mtp_case(2, false, false, Some((3001, 3001)), Some(8));
+        })
         .unwrap()
         .join()
         .unwrap();

@@ -88,7 +88,15 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_target(work, prompt_words, assignments, decode_rows, output, None)
+        self.prepare_target(
+            work,
+            prompt_words,
+            assignments,
+            decode_rows,
+            output,
+            None,
+            None,
+        )
     }
     /// Same retained owner as prepare; verification IDs are already known
     /// proposals for these exact reservations, not another Work/Step owner.
@@ -100,6 +108,7 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
         verification: Option<super::metadata::Verification<'_>>,
+        step: Option<u64>,
     ) -> Result<Prepared<'a>> {
         let f = self.model.facts();
         let common = Metadata {
@@ -147,7 +156,10 @@ impl<'a> Rounds<'a> {
         };
         let prepared = match verification {
             Some(v) => self.metadata.prepare_verification(common, v, chunk)?,
-            None => self.metadata.prepare(common, chunk)?,
+            None => match step {
+                Some(step) => self.metadata.prepare_for_step(common, step)?,
+                None => self.metadata.prepare(common, chunk)?,
+            },
         };
         let b = prepared.bound;
         let scratch = match b.prompt.as_ref() {

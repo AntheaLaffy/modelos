@@ -141,7 +141,7 @@ commits.
 - Qwen exposes its retained token bank through `Runtime::consumed`; save validates committed history against that sequence, restore against the next prompt.
 - The final decode publishes with the original Flight/ticket/fence before its terminal answer can release state; fixed-prefix/other-model defaults retained.
 - MTP windows stop before the final unconsumed sample; host tests cover a three-output budget, checkpoint history, and final-answer release ordering.
-- `061b6707` required/focused host checks pass, freestanding0 warnings0; reuse figure stays in step3. Agent preflights never reached GPU (Flash compile error, then missing build marker); the corrected recorded-agent cohort is next.
+- `061b6707` required/focused host checks pass, freestanding0 warnings0; corrected recorded-agent cohort completes all four with coherent text (`q27-hybrid-agent-functional-r3-20261123`), after release fix `bd07ac22`. Reuse figure stays in step3.
 
 ### 14. Q3, Q4 and F11
 
@@ -149,8 +149,8 @@ commits.
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
 - Q3 compared: shared token-budget chunking and64-token recurrent boundaries, but Image2048 rows/Step against both baselines8192. Partial (`c9d052a4`); take8192 after Q4, preserving the source evidence.
-- Q4 mixed Steps (`77aa8fe3`) pass host tests; recorded-agent cohort text coherent for all four, but three stalled after one finished. Cause: release rejected any active MTP round after owner posted survivors; scope retention to the finished Request’s actual batch. New four-to-three host regression plus required checks pass; corrected functional cohort next.
-- Next (`q27`, after Q4's mixing): the 27B's prompt budget at 8192 rows a Step, as both baselines ran; the metadata layout accepts 128 and 2048 rows today.
+- Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Coordinator update Q4.
+- 8192 logical prompt rows implemented through original2048 target/prime passes on the same Step/writer/final Commit; physical metadata/scratch remain2048. Required hosts/freestanding pass0warnings; full tile regressions running. Next publish the sole Image descriptor and check recorded-agent function.
 - Next (`q27`, after the 8192 budget): the 0.6B's garbled text when it shares the GPU with another model (number 7, since 11-20); a function bug, checked by coherent text only.
 
 ## Step 3: one verification run, then the ten numbers

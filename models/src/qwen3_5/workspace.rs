@@ -181,6 +181,9 @@ pub fn padded_rows(live: u32) -> Result<u32> {
         _ => Err(Error::Bounds),
     }
 }
+/// Largest original prompt matrix specialization. Logical Step rows may
+/// span several fenced waves through the same charged scratch arena.
+pub const PROMPT_WAVE_ROWS: u32 = 2048;
 pub fn prompt_rows(tokens: u32) -> Result<u32> {
     match tokens {
         1..=128 => Ok(128),
@@ -218,9 +221,10 @@ impl Layout {
         let chunk = schema.compiled()?.prefill(schema)?.1.chunk;
         Self::for_prompt(
             schema,
-            f.rows,
+            f.rows.min(PROMPT_WAVE_ROWS),
             f.batch,
             f.rows
+                .min(PROMPT_WAVE_ROWS)
                 .div_ceil(chunk)
                 .checked_add(f.batch - 1)
                 .ok_or(Error::Bounds)?,
@@ -336,7 +340,11 @@ impl Layout {
             // A drafter follows the target after its fence. Its 1/16-row
             // scratch reuses this arena, so preserve all true target rows at
             // one fixed offset across decode/prompt/draft shape changes.
-            take(Buffer::MtpTarget, mul(f.rows as u64, h)?, 2)?;
+            take(
+                Buffer::MtpTarget,
+                mul(f.rows.min(PROMPT_WAVE_ROWS) as u64, h)?,
+                2,
+            )?;
         }
         for (b, columns, width) in [
             (Buffer::Residual, h, 2),

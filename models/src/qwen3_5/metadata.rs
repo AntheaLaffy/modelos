@@ -67,6 +67,7 @@ pub struct Layout {
 impl Layout {
     pub fn for_model(schema: &Schema<'_>, tokens: u32) -> Result<Self> {
         let f = schema.facts();
+        let rows = f.rows.min(workspace::PROMPT_WAVE_ROWS);
         let state = state::Layout::for_tokens(schema, tokens)?;
         let prefill = schema.compiled()?.prefill(schema)?.1;
         let attention_tiles = [
@@ -88,19 +89,18 @@ impl Layout {
                 n.checked_mul((f.query_heads / f.kv_heads).div_ceil(attention_tiles[0]) as u64)
             })
             .ok_or(Error::Bounds)?;
-        let prompt_blocks = (f.rows as u64)
+        let prompt_blocks = (rows as u64)
             .checked_mul((f.query_heads / f.kv_heads) as u64)
             .ok_or(Error::Bounds)?
             .div_ceil(u64::from(attention_tiles[1]))
             .checked_add(f.batch as u64 - 1)
             .ok_or(Error::Bounds)?;
         let blocks = decode_blocks.max(prompt_blocks);
-        let chunks = f
-            .rows
+        let chunks = rows
             .div_ceil(prefill.chunk)
             .checked_add(f.batch - 1)
             .ok_or(Error::Bounds)?;
-        if ![128, 2048].contains(&f.rows) || tokens >= i32::MAX as u32 || blocks > i32::MAX as u64 {
+        if ![128, 2048].contains(&rows) || tokens >= i32::MAX as u32 || blocks > i32::MAX as u64 {
             return Err(Error::Bounds);
         }
         let mut result = Self {
@@ -108,7 +108,7 @@ impl Layout {
             base: 0,
             spans: [Span::default(); FIELDS],
             rows: f.batch,
-            prompt_rows: f.rows,
+            prompt_rows: rows,
             gdn_chunk: prefill.chunk,
             state_slots: prefill.state_slots,
             slot_bias: u32::from(state.has_mtp()),
@@ -123,10 +123,10 @@ impl Layout {
             state,
         };
         for (field, count, width) in [
-            (Field::Ids, f.rows as u64, 8),
-            (Field::DraftIds, f.rows as u64, 4),
-            (Field::Store, f.rows as u64, 8),
-            (Field::Positions, f.rows as u64 * 3, 8),
+            (Field::Ids, rows as u64, 8),
+            (Field::DraftIds, rows as u64, 4),
+            (Field::Store, rows as u64, 8),
+            (Field::Positions, rows as u64 * 3, 8),
             (Field::Gdn, f.batch as u64, 4),
             (Field::Initial, f.batch as u64, 4),
             (Field::Expert, 1, 4),
@@ -138,7 +138,7 @@ impl Layout {
             (Field::QueryTiles, blocks, 4),
             (Field::KvTiles, blocks, 4),
             (Field::OutputIndptr, f.batch as u64 + 1, 4),
-            (Field::MergeIndptr, f.rows as u64 + 1, 4),
+            (Field::MergeIndptr, rows as u64 + 1, 4),
             (Field::Valid, blocks, 1),
             (Field::Chunk, 1, 4),
             (Field::Total, 1, 4),
@@ -167,7 +167,7 @@ impl Layout {
         result.base = result.bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
         result.bytes = result
             .base
-            .checked_add(common::Layout::capacity(f.rows, f.batch, tokens)?)
+            .checked_add(common::Layout::capacity(rows, f.batch, tokens)?)
             .ok_or(Error::Bounds)?;
         Ok(result)
     }
@@ -227,7 +227,7 @@ impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
     pub fn write(&self, l: &Layout, out: &mut [u8]) -> Result<Written> {
-        self.write_inner(l, out, None, None)
+        self.write_inner(l, out, None, None, None)
     }
     pub fn write_verification(
         &self,
@@ -235,10 +235,14 @@ impl Round<'_> {
         out: &mut [u8],
         verification: Verification<'_>,
     ) -> Result<Written> {
-        self.write_inner(l, out, Some(verification), None)
+        self.write_inner(l, out, Some(verification), None, None)
     }
     pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: Draft<'_>) -> Result<Written> {
-        self.write_inner(l, out, None, Some(draft))
+        self.write_inner(l, out, None, Some(draft), None)
+    }
+    /// Original prompt operands, with the parent Step's retained KV writer.
+    pub fn write_for_step(&self, l: &Layout, out: &mut [u8], step: u64) -> Result<Written> {
+        self.write_inner(l, out, None, None, Some(step))
     }
     fn write_inner(
         &self,
@@ -246,6 +250,7 @@ impl Round<'_> {
         out: &mut [u8],
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
+        step: Option<u64>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
@@ -413,7 +418,10 @@ impl Round<'_> {
             (_, Some(d)) => {
                 b.write_tokens_for_step(&mut out[l.base as usize..], d.tokens, d.step)?
             }
-            _ => b.write(&mut out[l.base as usize..])?,
+            _ => match step {
+                Some(step) => b.write_for_step(&mut out[l.base as usize..], step)?,
+                None => b.write(&mut out[l.base as usize..])?,
+            },
         };
         // All architecture-specific spans have canonical disjoint offsets.
         out[..l.base as usize].fill(0);
@@ -724,7 +732,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, chunk, None, None)
+        self.prepare_inner(common, chunk, None, None, None)
     }
     /// # Safety
     /// Same drained-owner and retained reservation contract as `prepare`.
@@ -735,7 +743,7 @@ impl<'a> Port<'a> {
         verification: Verification<'_>,
         chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, chunk, Some(verification), None)
+        self.prepare_inner(common, chunk, Some(verification), None, None)
     }
     /// # Safety
     /// The same parent Step owns these reservations and its preceding pass
@@ -745,7 +753,16 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         draft: Draft<'_>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, None, None, Some(draft))
+        self.prepare_inner(common, None, None, Some(draft), None)
+    }
+    /// # Safety
+    /// The preceding pass fenced; the same parent Step retains every writer.
+    pub unsafe fn prepare_for_step(
+        &self,
+        common: common::Metadata<'_>,
+        step: u64,
+    ) -> Result<Prepared<'a>> {
+        self.prepare_inner(common, None, None, None, Some(step))
     }
     unsafe fn prepare_inner(
         &self,
@@ -753,6 +770,7 @@ impl<'a> Port<'a> {
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
+        step: Option<u64>,
     ) -> Result<Prepared<'a>> {
         let out =
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
@@ -764,7 +782,10 @@ impl<'a> Port<'a> {
         let written = match (verification, draft) {
             (Some(v), _) => round.write_verification(&self.layout, out, v)?,
             (_, Some(d)) => round.write_draft(&self.layout, out, d)?,
-            _ => round.write(&self.layout, out)?,
+            _ => match step {
+                Some(step) => round.write_for_step(&self.layout, out, step)?,
+                None => round.write(&self.layout, out)?,
+            },
         };
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

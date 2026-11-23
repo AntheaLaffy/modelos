@@ -105,7 +105,7 @@ impl Model<'_> {
             .ok_or(Error::Bounds)?;
         let [_, vh, _, vd, _] = self.schema().linear_geometry()?;
         let chunk = self.compiled()?.prefill(self.schema())?.1.chunk;
-        let matrix = u64::from(f.rows)
+        let matrix = u64::from(f.rows.min(super::workspace::PROMPT_WAVE_ROWS))
             .checked_mul(u64::from(vh))
             .and_then(|n| n.checked_mul(u64::from(chunk)))
             .and_then(|n| n.checked_mul(2))
@@ -114,9 +114,10 @@ impl Model<'_> {
             .checked_mul(counts[0] as usize)
             .ok_or(Error::Bounds)?;
         let columns = (f.query_heads as u64 * f.head_dim as u64).max(vh as u64 * vd as u64);
-        let tails = copies_for(f.rows as u64 * columns * 2)?
-            .checked_mul(f.layers as usize)
-            .ok_or(Error::Bounds)?;
+        let tails =
+            copies_for(f.rows.min(super::workspace::PROMPT_WAVE_ROWS) as u64 * columns * 2)?
+                .checked_mul(f.layers as usize)
+                .ok_or(Error::Bounds)?;
         let copies = clears
             .checked_add(resets)
             .and_then(|n| n.checked_add((counts[0] as usize + counts[1] as usize).checked_mul(2)?))
@@ -160,6 +161,7 @@ impl<'image> Model<'image> {
             storage,
             key,
             batch,
+            batch,
             operands,
             sample,
             None,
@@ -183,6 +185,7 @@ impl<'image> Model<'image> {
             registry,
             storage,
             key,
+            batch,
             batch,
             operands,
             true,
@@ -211,6 +214,7 @@ impl<'image> Model<'image> {
             idle.into_storage(),
             key,
             batch,
+            batch,
             operands,
             true,
             upload,
@@ -224,6 +228,7 @@ impl<'image> Model<'image> {
         idle: Idle<'a, 'image>,
         key: Key,
         batch: &'a [Work],
+        work: &[Work],
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
@@ -234,6 +239,7 @@ impl<'image> Model<'image> {
             idle.into_storage(),
             key,
             batch,
+            work,
             operands,
             sample,
             upload,
@@ -259,6 +265,7 @@ impl<'image> Model<'image> {
             storage,
             key,
             batch,
+            batch,
             operands,
             sample,
             None,
@@ -272,6 +279,7 @@ impl<'image> Model<'image> {
         idle: Idle<'a, 'image>,
         key: Key,
         batch: &'a [Work],
+        work: &[Work],
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
@@ -282,6 +290,7 @@ impl<'image> Model<'image> {
             idle.into_storage(),
             key,
             batch,
+            work,
             operands,
             sample,
             upload,
@@ -295,6 +304,7 @@ impl<'image> Model<'image> {
         storage: Storage<'a>,
         key: Key,
         batch: &'a [Work],
+        work: &[Work],
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
@@ -307,10 +317,10 @@ impl<'image> Model<'image> {
             _ => (&[][..], None),
         };
         if let Some(p) = prompt {
-            if p.plan.shape().sequences as usize != batch.len() {
+            if p.plan.shape().sequences as usize != work.len() {
                 return Err(Error::Invalid);
             }
-            for (i, w) in batch.iter().enumerate() {
+            for (i, w) in work.iter().enumerate() {
                 let row = p.plan.request(i as u32)?;
                 if row.slot != wave.state_layout.canonical_slot(w.handle.slot)?
                     || row.tokens != w.count
@@ -324,14 +334,21 @@ impl<'image> Model<'image> {
             // outputs; only current query rows occupy the GPU matrix.
             let logical = wave.inputs.summary.rows;
             if super::workspace::padded_rows(logical)? != wave.scratch.rows()
-                || (draft.is_none() && batch.iter().any(|w| w.count != 1))
+                || (draft.is_none()
+                    && wave.inputs.verification.is_none()
+                    && work.iter().any(|w| w.count != 1))
             {
                 return Err(Error::Invalid);
             }
         }
         if !core::ptr::eq(self, wave.model)
             || key.program != self.facts().key
-            || batch.iter().any(|w| {
+            || work.iter().any(|w| {
+                !batch
+                    .iter()
+                    .any(|parent| parent.handle == w.handle && parent.request == w.request)
+            })
+            || work.iter().any(|w| {
                 w.count == 0
                     || w.handle.generation == 0
                     || w.request == 0
@@ -340,9 +357,8 @@ impl<'image> Model<'image> {
                         .is_none_or(|end| end > self.facts().sequence)
             })
             || (draft.is_none()
-                && (wave.initialize_slots.len()
-                    != batch.iter().filter(|w| w.position == 0).count()
-                    || batch
+                && (wave.initialize_slots.len() != work.iter().filter(|w| w.position == 0).count()
+                    || work
                         .iter()
                         .filter(|w| w.position == 0)
                         .any(|w| !wave.initialize_slots.contains(&w.handle.slot))))

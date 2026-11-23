@@ -277,6 +277,11 @@ impl Metadata<'_> {
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
         self.write_inner(out, None, None)
     }
+    /// Prompt continuation after a fenced pass of the same producing Step.
+    /// IDs still come from the original retained prompt bank.
+    pub fn write_for_step(&self, out: &mut [u8], step: u64) -> Result<Layout> {
+        self.write_inner(out, None, Some(step))
+    }
     /// Packed known candidate inputs for a speculative window. The existing
     /// reservation, Version and cross-Request alias validation still applies.
     /// Multi-query windows use the extend layout (decode_rows = 0).
