@@ -481,7 +481,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn stats(&self, tier: Tier) -> Stats {
         self.pools[tier as usize].stats()
     }
-    /// Read-only ordered byte-footprint query over the original range ledger.
+    /// Read-only ordered allocation query over the original range ledger and
+    /// Object records shared by all tiers.
     /// A non-owning numerical snapshot uses the SAME take implementation:
     /// first-fit KV can fragment the extent a later local allocation needs.
     /// This issues no ObjectIds, physical grants, mappings or reservations.
@@ -499,14 +500,19 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             live: pool.live,
             live_count: pool.live_count,
         };
+        let (_, mut records) = self.occupancy();
         for request in requests {
             let (bytes, alignment) = request?;
             if bytes == 0 {
                 continue;
             }
+            if records == 0 {
+                return Ok(true);
+            }
+            records -= 1;
             match snapshot.take(bytes, alignment) {
                 Ok(_) => {}
-                Err(Error::NoSpace) => return Ok(true),
+                Err(Error::NoSpace | Error::Capacity) => return Ok(true),
                 Err(error) => return Err(error),
             }
         }
@@ -1356,6 +1362,60 @@ mod tests {
         m.free(b).unwrap();
         assert_eq!(m.stats(Tier::Ram).free_bytes, 97);
     }
+    #[test]
+    fn allocation_preflight_accounts_for_records_shared_by_all_tiers() {
+        let mut memory = ObjectMemory::<3, 8>::new(9);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 4096,
+                        bytes: 1 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let ram = memory
+            .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+            .unwrap();
+        let before = memory.stats(Tier::Vram).free_bytes;
+        assert_eq!(
+            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096)); 3]),
+            Ok(true)
+        );
+        assert_eq!(
+            memory.needs_room_for(
+                Tier::Vram,
+                [Ok((0, 4096)), Ok((4096, 4096)), Ok((4096, 4096))]
+            ),
+            Ok(false)
+        );
+        assert_eq!(memory.occupancy(), (1, 2));
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, before);
+        let vram = memory
+            .allocate(Kind::Tensor, Tier::Vram, 4096, 4096)
+            .unwrap();
+        let other = memory
+            .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+            .unwrap();
+        assert_eq!(
+            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096))]),
+            Ok(true)
+        );
+        assert_eq!(
+            memory.needs_room_for(Tier::Vram, [Ok((0, 4096))]),
+            Ok(false)
+        );
+        memory.free(ram).unwrap();
+        assert_eq!(
+            memory.needs_room_for(Tier::Vram, [Ok((4096, 4096))]),
+            Ok(false)
+        );
+        assert_eq!(memory.get(vram).unwrap().location.tier, Tier::Vram);
+        assert_eq!(memory.get(other).unwrap().location.tier, Tier::Ram);
+    }
+
     #[test]
     fn aligned_capacity_matches_actual_placement() {
         let mut memory = ObjectMemory::<8, 8>::new(9);
