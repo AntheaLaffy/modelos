@@ -152,6 +152,7 @@ commits.
 - Q3 compared: Image:2048 rows/Step, B16; prompt quantum=min(requested, per-request bound, floor((rows-decodes)/prompts)), remaining-tail cap and64-token recurrent checkpoint boundaries; vLLM schedule() and SGLang chunked_prefill_size likewise budget tokens per Step. Coordinator: Q3 same (budgeted chunking).
 - Q4 compared: admission/retirement is continuous, but hybrid mixed()=false and MTP requires one phase; engine alternates prefill/decode batches. vLLM runs existing Requests first then admits prefills into the remaining token budget; SGLang mixed-chunk is configurable. Coordinator: Q4 different on decode/prefill mixing; backend mixed MTP/extend support remains.
 - Next (`q27`, after Q4's mixing): the 27B's prompt budget at 8192 rows a Step, as both baselines ran; the metadata layout accepts 128 and 2048 rows today.
+- Next (`q27`, after the 8192 budget): the 0.6B's garbled text when it shares the GPU with another model (number 7, since 11-20); a function bug, checked by coherent text only.
 
 ## Step 3: one verification run, then the ten numbers
 
