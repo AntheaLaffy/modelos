@@ -444,6 +444,42 @@ fn drive_mtp_case(
                 );
             }
             assert!(gpu.current_program().is_none());
+            if position >= prompt_len && !mixed {
+                let frontier: Vec<_> = work
+                    .iter()
+                    .map(|w| gpu.request_version(*w).unwrap())
+                    .collect();
+                for offset in 1..accepted {
+                    for w in &mut work {
+                        w.position = position + offset;
+                        w.token = 17;
+                    }
+                    for cell in &token_cells {
+                        unsafe { core::ptr::write_volatile(cell.get(), -1) };
+                    }
+                    let tail = userd[35];
+                    let mut held = vec![u32::MAX; rows as usize];
+                    gpu.plan_step(rows, &work).unwrap();
+                    assert_eq!(gpu.submit_batch(Phase::Decode, &work, &mut held), Ok(false));
+                    assert!(
+                        gpu.current_program().is_none(),
+                        "held output creates no GPU Program"
+                    );
+                    assert_eq!(
+                        gpu.release(work[0]),
+                        Err(Error::State),
+                        "empty Step still retains its Request"
+                    );
+                    assert_eq!(gpu.poll_batch(&mut held), Ok(true));
+                    assert!(held
+                        .iter()
+                        .all(|&token| token == if accepted == 2 { 19 } else { 17 }));
+                    assert_eq!(userd[35], tail, "held output rings no GPU doorbell");
+                    for (index, w) in work.iter().enumerate() {
+                        assert_eq!(gpu.request_version(*w).unwrap(), frontier[index]);
+                    }
+                }
+            }
         }
     } else {
         assert_eq!(gpu.preferred_prefix_tokens(0, 124), Ok(Some(64)));

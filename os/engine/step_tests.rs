@@ -620,6 +620,7 @@ mod continuation {
 
     #[derive(Default)]
     struct Counts {
+        held: Cell<bool>,
         ready: Cell<bool>,
         pending: Cell<bool>,
         fail_route: Cell<bool>,
@@ -741,6 +742,9 @@ mod continuation {
         ) -> Result<usize> {
             self.serial = serial;
             self.idle = false;
+            if self.cpu.counts.held.get() {
+                return Ok(0);
+            }
             nodes[0] = node(&[]);
             Ok(1)
         }
@@ -779,7 +783,12 @@ mod continuation {
                 sealed: c.rounds.get() == 0 || completed + 1 == c.rounds.get(),
             })
         }
-        fn retire(&mut self, step: &dyn DrainedStep, _: &mut [u32], publish: bool) -> Result<()> {
+        fn retire(
+            &mut self,
+            step: &dyn DrainedStep,
+            output: &mut [u32],
+            publish: bool,
+        ) -> Result<()> {
             assert!(step.is_drained());
             assert_eq!(step.step_id(), self.serial);
             assert!(
@@ -788,6 +797,9 @@ mod continuation {
             );
             self.idle = true;
             let c = self.cpu.counts;
+            if c.held.get() && publish {
+                output.fill(42);
+            }
             c.retired.set(c.retired.get() + 1);
             c.published.set(publish);
             c.status.set(Some(step.status()));
@@ -908,6 +920,26 @@ mod continuation {
         (gpu, counts)
     }
 
+    #[test]
+    fn already_computed_output_retires_an_empty_step_without_any_device_post() {
+        let (mut gpu, c) = fixture(false);
+        c.held.set(true);
+        let batch = [work()];
+        let mut output = [u32::MAX];
+        assert_eq!(gpu.post_gpu(Phase::Decode, &batch), Ok(false));
+        assert!(gpu.task.as_ref().unwrap().is_drained());
+        assert_eq!(gpu.task.as_ref().unwrap().batch(), &batch);
+        assert_eq!(c.retired.get(), 0);
+        assert_eq!(gpu.poll_gpu(&mut output), Ok(true));
+        assert_eq!(output, [42]);
+        assert_eq!(
+            (c.posts.get(), c.advances.get(), c.retired.get()),
+            (0, 0, 1)
+        );
+        assert!(c.published.get());
+        assert_eq!(c.status.get(), Some(Status::Complete));
+        assert!(gpu.task.is_none());
+    }
     #[test]
     fn a_short_prompt_tail_keeps_the_other_requests_quantum() {
         let (mut gpu, counts) = fixture(false);

@@ -132,11 +132,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967`: live target/prime/two-draft/verify/Commit; four original-module owner cases pass.
-- In-place MTP publisher retains the sole Image inode; header-last and failure-path byte fixtures pass.
-- q27 next takes the shared build/submission locks for a fixed-prompt baseline boot, then MTP publication/text verification.
-- Coordinator: `os/engine/step.rs` still rejects filled=0; all-held output needs an empty completed Step.
-- Required host suites pass; freestanding rc0/warnings0. Q1 stays different until GPU text verification.
+- `da62b967`: live target/prime/two-draft/verify/Commit; original-module owner cases pass.
+- `e110286c`: in-place MTP publisher retains the sole Image; header-last and failure fixtures pass.
+- q27 implements cached output through an empty completed Step; engine no-post and MTP-owner regressions cover it.
+- Baseline guest completed but returned 128 ID15 tokens, diverging at token0; evidence `q27-mtp-baseline-20261123`.
+- Required host suites pass, freestanding rc0/warnings0; next publish MTP and check the same Request, tracing baseline correctness. Q1 stays different.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 

@@ -240,6 +240,8 @@ pub trait Runtime<'a> {
     /// filled. A native round is one node; a graph round is every Op its
     /// stages emit. The buffer is sized from the model's own `staging`.
     /// Unless `round_open` says otherwise, these nodes are the whole Step.
+    /// Zero nodes represent an already computed result: the closed empty
+    /// Step retires normally without posting work to a device.
     fn prepare(
         &mut self,
         phase: Phase,

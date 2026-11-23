@@ -760,7 +760,9 @@ impl<'a> Gpu<'a> {
             };
             native.prepare(phase, batch, self.serial, nodes)?
         };
-        if filled == 0 || filled > ROUND_NODES {
+        // A model can answer already verified output without device work.
+        // The ordinary empty Step still owns this batch through retirement.
+        if filled > ROUND_NODES {
             return Err(Error::Invalid);
         }
         let nodes: &[Node<'static>] =
