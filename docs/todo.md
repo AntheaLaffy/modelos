@@ -1103,8 +1103,10 @@ update from these commits; no design thesis or claim changes here.
   (`eval/bench/experiments/headline/flash-parkwake.json`): one Flash
   Instance, two park/wake cycles, each wake proved by completing one recorded
   SWE-smith turn (`bench/corpora/agent-swesmith-flash-wake.jsonl`), rendered
-  as the second row of `many-model-parkwake` once the run exists. Dry run
-  passes. The run is a GPU job, so it goes with 15/18/19 to codex.
+  as the second row of `many-model-parkwake` once the run exists. It unloads
+  the carrier's 0.6B first, as `activation-modelos-flash` does, so Flash is
+  alone for the cycle and the two scenes' numbers are the same host state.
+  Dry run passes. The run is a GPU job, so it goes with 15/18/19 to codex.
 
 - 16 progress (2026-11-23, host prep): number 2's 27B cell had no scene
   either — the 0.6B's 7 s cold start is 1.2 GB of weights, and the 27B is

@@ -3,6 +3,9 @@
  "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
  "scene": {
   "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
   "policy": "round-robin",
   "park_samples": 2,
   "park_corpus": "bench/corpora/agent-swesmith-flash-wake.jsonl",
