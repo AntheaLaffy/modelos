@@ -7,6 +7,8 @@ pub mod state;
 pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule, PromptNativeMmvq};
 /// The layer kinds a prompt pass places, and one layer's identity.
 pub mod forward;
+/// Original accepted-prefix state Commit argument data.
+pub mod native_commit;
 /// Original verifier GDN argument data.
 pub mod native_gdn;
 /// Original fused decode hyper-connection argument data.

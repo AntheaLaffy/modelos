@@ -140,6 +140,18 @@ NATIVE_GDN_KERNELS = [
     for all_out in (0,1) for q8 in (0,1)
 ]
 
+# Original accepted-prefix state Commit entries, with the source's batched
+# layer operand ABI. Declarations only; the owner supplies views and verdicts.
+NATIVE_COMMIT_KERNELS = [
+    ('native_commit_conv', '6strata7kernels', 'gdn_conv_commit_layers_kernel', '', 'verify_kernels_cu'),
+    ('native_commit_state', '6strata7kernels', 'gdn_step_commit_layers_kernel', '', 'verify_kernels_cu'),
+    ('native_commit_ple', '6strata7kernels', 'copy_indexed_kernel', '', 'verify_kernels_cu'),
+] + [
+    (f'native_commit_index_{table}', '6strata7kernels', 'append_layers',
+     f'ILb{table}EE', 'native_qsa_indexer_cu')
+    for table in (0,1)
+]
+
 # The original unpacked GDN projection vocabulary, including plain
 # fallback and interleaved entries. Wider IL calls instantiate R=1/2 only.
 NATIVE_MMVQ_KERNELS = [
@@ -327,7 +339,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if native_mmvq:
         kernels += NATIVE_MMVQ_KERNELS
     if kernel_modules:
-        kernels += NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS
+        kernels += NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_COMMIT_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -377,7 +389,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if native_mmvq:
         stable += [row[0] for row in NATIVE_MMVQ_KERNELS]
     if kernel_modules:
-        stable += [row[0] for row in NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS]
+        stable += [row[0] for row in NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_COMMIT_KERNELS]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}
