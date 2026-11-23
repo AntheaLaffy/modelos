@@ -736,6 +736,10 @@ fn prefix_body_with_tail(
             context.model.prompt = crate::flash::Prompt::parse(catalogue::load())
                 .unwrap()
                 .test_with_chunk(model.prompt().chunk());
+            assert!(
+                context.initial_content(&[]).is_ok(),
+                "fresh residency waits for argument binding"
+            );
             let generic = context.execution_layout(registry).unwrap();
             let actual = context.execution_layout_for_device(registry, 170).unwrap();
             let native = execution_layout.unwrap();
@@ -996,6 +1000,85 @@ fn prefix_body_with_tail(
     mappings.extend(fresh_source.iter());
     mappings.extend(fresh_destination.iter());
     mappings.extend(fresh_kv.iter());
+    let cache_entries: Vec<_> = (0..g.layers)
+        .flat_map(|layer| (0..members).map(move |expert| layer * g.experts + expert))
+        .collect();
+    let original_live_tokens = model.live().roles.tok.va;
+    if let Some(native) = native_execution.as_ref() {
+        let old = *model.live();
+        unsafe {
+            native.bind_window_ports(
+                &model,
+                &composition,
+                modelos_core::model::Cache {
+                    va: cache_base,
+                    blob: old.plan.cache_blob,
+                    slots,
+                },
+                slots,
+                &cache_entries,
+            )
+        }
+        .unwrap();
+        assert!(model.has_native_live());
+        let live = model.live();
+        let end = host.virtual_address() + argument_layout.size() as u64;
+        for role in live.roles.iter().filter(|r| r.bytes != 0) {
+            assert!(host.virtual_address() <= role.va && role.va + role.bytes <= end);
+        }
+        assert_ne!(live.roles.tok.va, old.roles.tok.va);
+        assert!(native.port_host(old.roles.tok).is_err());
+        assert_eq!(live.plan.cache_base, cache_base);
+        assert_eq!(
+            live.plan.staging,
+            composition
+                .device(DeviceBuffer::StreamRing)
+                .unwrap()
+                .address()
+        );
+        let table_cpu = native
+            .port_host(crate::flash::Role {
+                va: live.residency.va,
+                bytes: live.residency.bytes,
+            })
+            .unwrap()
+            .unwrap()
+            .cast::<i32>();
+        assert!(
+            table_cpu as usize >= cpu as usize
+                && (table_cpu as usize) + live.residency.bytes as usize
+                    <= cpu as usize + argument_layout.size()
+        );
+        for layer in 0..g.layers {
+            for expert in 0..g.experts {
+                let expected = if expert < members {
+                    (layer * members + expert) as i32
+                } else {
+                    -1
+                };
+                assert_eq!(
+                    unsafe { table_cpu.add((layer * g.experts + expert) as usize).read() },
+                    expected
+                );
+            }
+        }
+        assert_eq!(
+            unsafe {
+                native.bind_window_ports(
+                    &model,
+                    &composition,
+                    modelos_core::model::Cache {
+                        va: cache_base,
+                        blob: old.plan.cache_blob,
+                        slots,
+                    },
+                    slots,
+                    &cache_entries,
+                )
+            },
+            Err(Error::State)
+        );
+    }
     let selected = if other_bank {
         model.live().slots.count as usize - 1
     } else {
@@ -2025,10 +2108,65 @@ fn prefix_body_with_tail(
         assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + rows);
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
     }
+    let composition = slot.composition.take().unwrap();
+    let native = slot.native_execution.take();
     drop(slot);
+    if let Some(native) = native {
+        // Emulate landed residency metadata after the actual Step drained.
+        // Cache tensor contents are not executed/asserted by this host fixture.
+        let role = model.live().residency;
+        let table = native
+            .port_host(crate::flash::Role {
+                va: role.va,
+                bytes: role.bytes,
+            })
+            .unwrap()
+            .unwrap()
+            .cast::<i32>();
+        unsafe {
+            table.write(-1);
+            table.add(g.experts as usize - 1).write(0);
+        }
+        let mut kept = cache_entries.clone();
+        unsafe { native.retain_cache_entries(&model, &mut kept) }.unwrap();
+        assert_eq!(kept[0], g.experts - 1);
+        assert_eq!(&kept[1..], &cache_entries[1..]);
+        unsafe {
+            model.release_native_live();
+            native
+                .bind_window_ports(
+                    &model,
+                    &composition,
+                    modelos_core::model::Cache {
+                        va: cache_base,
+                        blob: model.live().plan.cache_blob,
+                        slots,
+                    },
+                    slots,
+                    &kept,
+                )
+                .unwrap();
+        }
+        let role = model.live().residency;
+        let rebound = native
+            .port_host(crate::flash::Role {
+                va: role.va,
+                bytes: role.bytes,
+            })
+            .unwrap()
+            .unwrap()
+            .cast::<i32>();
+        assert_eq!(unsafe { rebound.read() }, -1);
+        assert_eq!(unsafe { rebound.add(g.experts as usize - 1).read() }, 0);
+    }
     drop(bank);
     drop(mappings);
-    unsafe { model.release_native_state() };
+    unsafe {
+        model.release_native_live();
+        model.release_native_state();
+    }
+    assert!(!model.has_native_live());
+    assert_eq!(model.live().roles.tok.va, original_live_tokens);
     for map in fresh_kv
         .into_iter()
         .chain(fresh_destination)

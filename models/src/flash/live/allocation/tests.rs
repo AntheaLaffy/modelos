@@ -136,9 +136,12 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             assert_eq!(table, initial);
             let plan = frame
                 .plan(
-                    MappedRange::new(&cache, 0, cache.bytes()).unwrap(),
+                    modelos_core::model::Cache {
+                        va: cache.virtual_address(),
+                        blob: 4096,
+                        slots: 2,
+                    },
                     MappedRange::new(&staging, 0, staging.bytes()).unwrap(),
-                    4096,
                     2,
                     128,
                 )
@@ -168,9 +171,12 @@ fn source_window_ports_use_one_charged_coherent_object_and_original_plan_offsets
             assert!(at + core::mem::size_of::<Live>() <= 512 + layout.storage.size());
             assert!(frame
                 .plan(
-                    MappedRange::new(&cache, 0, cache.bytes()).unwrap(),
+                    modelos_core::model::Cache {
+                        va: cache.virtual_address(),
+                        blob: 4096,
+                        slots: 2
+                    },
                     MappedRange::new(&staging, 0, 4096).unwrap(),
-                    4096,
                     2,
                     128
                 )

@@ -32,6 +32,7 @@ pub struct NativeExecutionLayout {
     pub mtp: NativeMtpLayout,
     pub recovery: FrameLayout,
     pub conversation: ConversationLayout,
+    pub ports: Option<crate::flash::live::WindowPortsLayout>,
     pub frame: Layout,
     pub workspace: Layout,
     pub banks: u32,
@@ -42,6 +43,7 @@ pub struct NativeExecutionLayout {
     recovery_host: Span,
     versions: Span,
     conversation_host: Span,
+    ports_host: Span,
 }
 impl NativeExecutionLayout {
     pub fn new(model: &Model<'_>, composition: CompositionLayout) -> Result<Self> {
@@ -82,12 +84,27 @@ impl NativeExecutionLayout {
         )?;
         let conversation = model.conversation_layout()?;
         let conversation_host = append(&mut frame, conversation.storage)?;
+        let ports = if model.image().graphs.count() == 0 {
+            Some(
+                model
+                    .live()
+                    .window_ports_layout(model.prompt().weights().geometry()?)?,
+            )
+        } else {
+            None
+        };
+        let ports_host = if let Some(ports) = ports {
+            append(&mut frame, ports.storage)?
+        } else {
+            Span::default()
+        };
         Ok(Self {
             composition,
             window,
             mtp,
             recovery,
             conversation,
+            ports,
             frame: frame.pad_to_align(),
             workspace: workspace.pad_to_align(),
             banks,
@@ -98,6 +115,7 @@ impl NativeExecutionLayout {
             recovery_host,
             versions,
             conversation_host,
+            ports_host,
         })
     }
 }
@@ -222,6 +240,103 @@ pub(super) struct SavedBank {
     pub version: Version,
 }
 impl<'a> NativeExecutionFrame<'a> {
+    /// Bind fresh coherent ports only after the argument Mapping and Expert
+    /// transfers fenced. Cache chunks keep their existing per-Expert leases.
+    /// # Safety
+    /// Exclusive activation, before readers of this frame or Model's ports.
+    /// This unmodified frame/layout was charged for this exact Model.
+    /// All actual arguments/workspace/cache mappings stay through retirement.
+    pub(crate) unsafe fn bind_window_ports(
+        &self,
+        model: &Model<'_>,
+        composition: &Composition<'a>,
+        cache: modelos_core::model::Cache,
+        filled: u32,
+        entries: &[u32],
+    ) -> Result<()> {
+        let Some(layout) = self.layout.ports else {
+            return Ok(());
+        };
+        if model.has_native_live() || filled as usize > entries.len() {
+            return Err(Error::State);
+        }
+        let ports = layout.initialize_with(
+            self.cpu(self.layout.ports_host),
+            range(self.host, self.layout.ports_host)?,
+            |_, _| Ok(-1),
+        )?;
+        let residency = ports.residency();
+        let table = core::slice::from_raw_parts_mut(
+            ports
+                .host(crate::flash::Role {
+                    va: residency.va,
+                    bytes: residency.bytes,
+                })?
+                .cast::<i32>(),
+            residency.bytes as usize / 4,
+        );
+        for (slot, &entry) in entries.iter().take(filled as usize).enumerate() {
+            *table.get_mut(entry as usize).ok_or(Error::Invalid)? = slot as i32;
+        }
+        let original = model.live();
+        let plan = ports.plan(
+            cache,
+            composition.device(super::composition::DeviceBuffer::StreamRing)?,
+            original.plan.pcie_mode,
+            original.plan.pcie_num,
+        )?;
+        model.bind_native_live(ports.bind_live(original, plan)?)
+    }
+    /// Keep completed adaptive assignments in the context's EXISTING cache
+    /// index before this argument Object retires. Fast park retains cache
+    /// chunks; cold reconstruction also reads their parts through that index.
+    /// # Safety
+    /// All table writers/Steps drained; entries is the exclusive same context's
+    /// slot index. No Frame port reader changes residency during this copy.
+    pub(crate) unsafe fn retain_cache_entries(
+        &self,
+        model: &Model<'_>,
+        entries: &mut [u32],
+    ) -> Result<()> {
+        let role = model.live().residency;
+        let Some(pointer) = self.port_host(crate::flash::Role {
+            va: role.va,
+            bytes: role.bytes,
+        })?
+        else {
+            return Ok(());
+        };
+        let table = core::slice::from_raw_parts(pointer.cast::<i32>(), role.bytes as usize / 4);
+        for (entry, &slot) in table.iter().enumerate() {
+            if let Some(cell) = entries.get_mut(slot as usize) {
+                *cell = entry as u32;
+            }
+        }
+        Ok(())
+    }
+    /// The exact retained coherent alias for a bound native port. Captured
+    /// ports use their Image-backed view instead. No global RAM lookup occurs.
+    pub(crate) fn port_host(&self, role: crate::flash::Role) -> Result<Option<*mut u8>> {
+        if self.layout.ports.is_none() {
+            return Ok(None);
+        }
+        let span = self.layout.ports_host;
+        let mapped = range(self.host, span)?;
+        let offset = role
+            .va
+            .checked_sub(mapped.address())
+            .ok_or(Error::Invalid)?;
+        if offset > span.bytes || role.bytes > span.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        let at = usize::try_from(span.offset - self.layout.window_host.offset + offset)
+            .map_err(|_| Error::Capacity)?;
+        let end = at
+            .checked_add(usize::try_from(role.bytes).map_err(|_| Error::Capacity)?)
+            .ok_or(Error::Capacity)?;
+        let bytes = self.cpu.get(at..end).ok_or(Error::Invalid)?;
+        Ok(Some(bytes.as_ptr().cast::<u8>().cast_mut()))
+    }
     pub fn layout(&self) -> NativeExecutionLayout {
         self.layout
     }

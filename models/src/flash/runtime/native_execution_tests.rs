@@ -97,6 +97,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                 )
                 .is_err());
             let (composition, native) = args.finish(graph, full(&device)).unwrap();
+            assert!(native.port_host(model.live().roles.tok).unwrap().is_none());
             assert_eq!(composition.layout().rows, model.prompt().chunk());
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
             assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);

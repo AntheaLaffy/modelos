@@ -72,6 +72,8 @@ pub struct Model<'a> {
     // Erasing its pointer keeps the immutable Image borrow covariant; the
     // unsafe activation bind/retire contract retains the actual record.
     native_state: core::cell::Cell<*const ()>,
+    // The effective ports record lives in the activation's argument Object.
+    native_live: core::cell::Cell<*const Live>,
 }
 impl<'a> Model<'a> {
     /// Physical storage shared by the logical prompt chunk and the original
@@ -241,6 +243,7 @@ impl<'a> Model<'a> {
             experts,
             slot_data,
             native_state: core::cell::Cell::new(core::ptr::null()),
+            native_live: core::cell::Cell::new(core::ptr::null()),
         })
     }
     /// The Image header this model's own bytes and Live port declare.
@@ -352,7 +355,30 @@ impl<'a> Model<'a> {
         &self.prompt
     }
     pub fn live(&self) -> &Live {
-        &self.live
+        unsafe { self.native_live.get().as_ref() }.unwrap_or(&self.live)
+    }
+    pub(crate) fn has_native_live(&self) -> bool {
+        !self.native_live.get().is_null()
+    }
+    /// # Safety
+    /// Exclusive activation before any port reader. `live` is the stable
+    /// charged argument record; retain its Object/mapping through retirement.
+    pub(crate) unsafe fn bind_native_live(&self, live: &Live) -> Result<()> {
+        if self.has_native_live()
+            || self.image.graphs.count() != 0
+            || live.max_tokens != self.live.max_tokens
+            || live.top_k != self.live.top_k
+            || live.slots.count != self.live.slots.count
+        {
+            return Err(Error::State);
+        }
+        self.native_live.set(live);
+        Ok(())
+    }
+    /// # Safety
+    /// All consumers, including the walk and cancelled Steps, drained.
+    pub(crate) unsafe fn release_native_live(&self) {
+        self.native_live.set(core::ptr::null());
     }
     pub fn draft_input(&self) -> Result<Option<Role>> {
         self.live.draft_input(self.slot_data)

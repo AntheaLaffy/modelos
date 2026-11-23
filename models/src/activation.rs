@@ -476,6 +476,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.cache_filled.set(filled.min(self.cache_named.get()));
     }
     fn initial_content(&self, mappings: &[&modelos_core::gpu::page_tables::Mapping]) -> Result<()> {
+        // Fresh ports are charged with arguments, bound after these transfers.
+        // Their table is built from the actual filled prefix at execution bind.
+        if self.model.image().graphs.count() == 0 {
+            return Ok(());
+        }
         flash::walk::mark_misses(&self.model, mappings, self.cache_filled.get())
     }
     /// Keep the weight source disk: the walk's missed Experts are read
@@ -896,6 +901,15 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 }
             }
         }
+        if let Some(native) = (&*self.slot.get())
+            .as_ref()
+            .and_then(|s| s.native_execution())
+        {
+            let _ = native.retain_cache_entries(
+                &self.model,
+                &mut (&mut *self.cache_index.get())[..self.cache_named.get() as usize],
+            );
+        }
         *self.slot.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
         *self.assignment.get() = None;
@@ -907,6 +921,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             *self.helper_walks[h].get() = None;
             *self.helper_queues[h].get() = modelos_core::engine::CpuQueue::new();
         }
+        self.model.release_native_live();
         *self.composition_frame.get() = None;
         self.pool_mappings.set(&[]);
         *self.output.get() = None;
@@ -972,8 +987,26 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 &self.architecture[..self.architecture_bytes],
             )?;
             let (composition, native) = frame.finish(graph, workspace)?;
+            let original = &self.model.live().plan;
+            native.bind_window_ports(
+                &self.model,
+                &composition,
+                modelos_core::model::Cache {
+                    va: original.cache_base,
+                    blob: original.cache_blob,
+                    slots: self.cache_named.get(),
+                },
+                self.cache_filled.get(),
+                &(&*self.cache_index.get())[..self.cache_named.get() as usize],
+            )?;
             let role = self.model.live().residency;
-            let pointer = flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?;
+            let pointer = match native.port_host(flash::Role {
+                va: role.va,
+                bytes: role.bytes,
+            })? {
+                Some(pointer) => pointer,
+                None => flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?,
+            };
             let table = core::slice::from_raw_parts(
                 pointer.cast::<UnsafeCell<i32>>(),
                 usize::try_from(role.bytes / 4).map_err(|_| Error::Capacity)?,
@@ -1019,14 +1052,19 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         };
         // The per-layer walks run on the last AP, on a ring this context
         // owns, published and woken before the round can post to it.
-        let join = match flash::runtime::host_view(
-            &self.model,
-            mappings,
-            self.model.live().roles.ids.va,
-            u64::from(self.model.live().plan.cap) * 4,
-        )
-        .and_then(|keys| composition.window_join(&self.model, mappings, keys.cast()))
-        {
+        let join = match (|| {
+            let role = self.model.live().roles.ids;
+            let keys = match native.port_host(role)? {
+                Some(pointer) => pointer,
+                None => flash::runtime::host_view(
+                    &self.model,
+                    mappings,
+                    role.va,
+                    u64::from(self.model.live().plan.cap) * 4,
+                )?,
+            };
+            composition.window_join(&self.model, mappings, keys.cast())
+        })() {
             Ok(join) => join,
             Err(error) => {
                 *(&mut *self.output.get()) = Some(output);

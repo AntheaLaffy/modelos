@@ -283,20 +283,19 @@ impl<'a> WindowPorts<'a> {
             experts: self.layout.experts,
         }
     }
-    /// Bind only actual retained GPU cache/staging ranges. Placement and
-    /// cache-slot contents remain the activation/Expert owner's responsibility.
+    /// The packed cache remains the common activation's descriptor: individual
+    /// Expert views retain/check its actual chunks, not one arena-wide lease.
+    /// Staging is the exact retained range, shared only after prior users drain.
     pub fn plan(
         &self,
-        cache: MappedRange<'a>,
+        cache: modelos_core::model::Cache,
         staging: MappedRange<'a>,
-        blob: u64,
         pcie_mode: u32,
         pcie_num: u32,
     ) -> Result<Plan> {
-        if blob == 0
-            || cache.bytes() < blob
+        if cache.blob == 0
             || u64::from(self.layout.staging_slots)
-                .checked_mul(blob)
+                .checked_mul(cache.blob)
                 .is_none_or(|n| n > staging.bytes())
             || !matches!(pcie_mode, 1 | 2)
         {
@@ -307,8 +306,8 @@ impl<'a> WindowPorts<'a> {
             arrays: self.layout.plan.map(|s| base + s.at as u64),
             sizes: self.layout.plan.map(|s| s.bytes as u64),
             staging: staging.address(),
-            cache_base: cache.address(),
-            cache_blob: blob,
+            cache_base: cache.va,
+            cache_blob: cache.blob,
             staging_cap: self.layout.staging_slots,
             cap: self.layout.pairs,
             pcie_mode,
