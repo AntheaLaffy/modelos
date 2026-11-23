@@ -25,7 +25,9 @@ class PrefixFunction(unittest.TestCase):
                 return 0
             def observe(job,mode,cases,*rest):
                 self.assertEqual(len(cases),16);self.assertEqual(len(calls),1)
-                self.assertEqual(rest[-1]['']['url'],'http://guest:8000/generate')
+                # Since 8670bce3 every replay route names its Instance, so the probe follows
+                # the same URL the replay used rather than the registry head's bare /generate.
+                self.assertEqual(rest[-1]['']['url'],'http://guest:8000/generate/7')
                 self.assertEqual(json.loads((job/'requests.json').read_text())['complete'],16)
                 raise RuntimeError('post replay probe reached')
             cfg=dict(scene=dict(model='Qwen3-0.6B'),prefix_function=dict(cache_bytes=4096),
