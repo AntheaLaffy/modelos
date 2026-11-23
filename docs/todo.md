@@ -91,8 +91,8 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `c4074f64` E-9 graph/recipes; charged owner preparation now slices exact sub-batches.
-- Next: Q8_0/kernel registration, typed MTP bindings and existing raw post-boundary commands, all owned here.
+- `c4074f64` graph/recipes, `b251054f` charged owner; existing post-prefill commands now extracted.
+- Next: Q8_0/kernel registration, typed MTP bindings and named post-prefill ABI comparison, all owned here.
 - Role not ready: wire those Image bindings into the prompt phase, then full E-9 comparison and item 9 GPU check.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)

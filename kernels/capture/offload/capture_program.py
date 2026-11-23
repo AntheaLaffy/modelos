@@ -55,7 +55,7 @@ def owned_spans(image):
     return merged
 
 
-def prepare(state, output):
+def prepare(state, output, *, post_prefill=False):
     image = json.loads(Path(state).read_text())
     root = Path(__file__).resolve().parents[3]
     records = module('program_pages', root / 'kernels/capture/recording/image-state.py').records
@@ -96,6 +96,16 @@ def prepare(state, output):
                 begin_seq=checkpoints[before['checkpoint']]['seq'],
                 end_seq=checkpoints[after['checkpoint']]['seq'], launches=[]))
     transactions.sort(key=lambda row: row['begin_seq'])
+    if post_prefill:
+        # Prefill::run marks its after-boundary before on_chunk calls E-9.
+        # Recover that retained interval separately; it can also contain
+        # callback/checkpoint work, so do not label every command draft K/V.
+        transactions = [dict(name='post-prefill-%d-%d' % (left['rows'], left['end_seq']),
+            kind='post-prefill', rows=left['rows'], protocol=left['protocol'],
+            before=left['after'], after=right['before'], begin_seq=left['end_seq'],
+            end_seq=right['begin_seq'], launches=[])
+            for left, right in zip(transactions, transactions[1:])
+            if left['kind'] == 'prefill' and left['end_seq'] < right['begin_seq']]
     pages, calls, channels, tokens, puts, bindings, mappings = {}, {}, {}, {}, {}, {}, {}
     pending, maintenance = [], []
     auxiliary = False
@@ -282,8 +292,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--state', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--post-prefill', action='store_true',
+                        help='read on_chunk intervals after prefill, before the next model transaction')
     args = parser.parse_args()
-    result = prepare(args.state, args.output)
+    result = prepare(args.state, args.output, post_prefill=args.post_prefill)
     print(json.dumps(dict(transactions=[dict(name=t['name'], publications=len(t['launches']),
         entries=sum(len(v['entries']) for v in t['launches']), setups=len(t['setups']))
         for t in result['transactions']], boundary=result['boundary'])))

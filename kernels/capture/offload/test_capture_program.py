@@ -152,6 +152,26 @@ class CaptureProgram(unittest.TestCase):
             # submission is the chunk's first.
             self.assertEqual([(l['seq'], l['previous'], l['put']) for l in prefill['launches']], [(60, 3, 4)])
 
+    def test_post_prefill_recovers_callback_submissions_without_relabeling_the_chunk(self):
+        with tempfile.TemporaryDirectory() as t:
+            d = Path(t)
+            path = self.fixture(d)
+            state = json.loads(path.read_text())
+            state['prefill_transactions'] = state['windows'][:2]
+            state['windows'] = [
+                dict(seq=70, phase=0, info=[1, 1, 0], checkpoint='c'),
+                dict(seq=80, phase=1, info=[1, 1, 0], checkpoint='d')]
+            state['checkpoints'].append(dict(state['checkpoints'][-1], label='d', seq=80))
+            path.write_text(json.dumps(state))
+            post, = capture_program.prepare(path, d / 'post.json', post_prefill=True)['transactions']
+            self.assertEqual((post['kind'], post['rows'], post['before'], post['after']),
+                             ('post-prefill', 2, 'b', 'c'))
+            self.assertEqual((post['begin_seq'], post['end_seq']), (40, 70))
+            self.assertEqual([l['seq'] for l in post['launches']], [60])
+            chunk, window = capture_program.prepare(path, d / 'named.json')['transactions']
+            self.assertEqual((chunk['kind'], [l['seq'] for l in chunk['launches']]), ('prefill', [20]))
+            self.assertEqual(window['kind'], 'window')
+
 
 if __name__ == '__main__':
     unittest.main()
