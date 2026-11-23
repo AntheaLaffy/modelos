@@ -64,6 +64,7 @@ How work is done:
   half, then step 3, whose first result is number 1 (quote 308).
 - Stop: captures (the 8K one is the last); step 3 and 4 preparation; the 0.6B;
   multi-GB writes while g485's root is above 90% (it evicted us at 10:38 UTC).
+- Quotes 410 to 412 (11:48 UTC): no token-by-token comparison with Strata, ordinary decode or any reference; a GPU check reads only whether the text is coherent, once an item's function is complete, on a recorded agent session. No more tests on the 125-token MTP case. Items 9 and 12 are done on coherent text.
 
 ## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8). Done.
 
