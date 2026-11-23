@@ -42,7 +42,7 @@ print(json.dumps(dict(calls=out,names=names,entries=len(NATIVE_MMVQ_KERNELS))))
         std::string::String::from_utf8_lossy(&output.stderr)
     );
     let source: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(source["entries"], 118);
+    assert_eq!(source["entries"], 136);
     let names: Vec<_> = source["names"]
         .as_array()
         .unwrap()
@@ -253,6 +253,141 @@ fn quantize_and_interleave_admit_actual_mappings_and_refuse_aliases() {
                         .is_err());
                 }
                 assert!(!submitted);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[path = "../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
+#[test]
+fn shared_down_binds_original_iq4_nl_and_q8_0_at_compiled_depth() {
+    let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+import json
+from pathlib import Path
+from kernels.capture.offload.prefill_state import OriginalPrograms
+from models.flash.prompt import HEADER
+from models.flash.weights import BINDING_HEADER,BINDING_WEIGHT
+from tools.paths import paths,build_locks
+with build_locks(paths['build']):
+ with (paths['build']/'capture/flash-8k/flash-prompt-modules.bin').open('rb') as f:
+  h=HEADER.unpack(f.read(HEADER.size));f.seek(h[-2]);weights=f.read(h[-1])
+wh=BINDING_HEADER.unpack_from(weights)
+targets={}
+for layer in (0,47):
+ w=BINDING_WEIGHT.unpack_from(weights,wh[11]+(layer*wh[5]+31)*BINDING_WEIGHT.size)
+ targets[w[1]]=w[4]
+r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
+c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
+out=[]
+for rows in (1,2,4,5,6):
+ p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
+ seen=set()
+ for call in a.invocations(p['name'],tolerate_missing=True):
+  if 'native_mmvq_cu' not in call['name'] or not call['values'] or call['values'][0] not in targets:continue
+  kind=targets[call['values'][0]]
+  if kind in seen:continue
+  pub=next(pub for pub in p['publications'] if pub['seq']==call['publication'])
+  size=max(off+n for _,off,n in call['layout']);raw=a.parameter_bytes(pub,call['constant0']+0x380,size)
+  if raw is None:continue
+  seen.add(kind);out.append(dict(rows=rows,kind=kind,name=call['name'],parameters=list(raw),grid=call['grid'],block=call['block']))
+  if len(seen)==2:break
+print(json.dumps(out))
+"#).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        std::string::String::from_utf8_lossy(&output.stderr)
+    );
+    let source: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(source.as_array().unwrap().len(), 10);
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(move || {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let mut model = crate::flash::Model::parse(&data).unwrap();
+            model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            let mut owner = support::Owner::new();
+            for (layer, kind) in [(0, 20), (47, 8)] {
+                let weight = model.prompt().weights().tensor(layer, 31).unwrap();
+                assert_eq!((weight.kind, weight.ne0, weight.ne1), (kind, 640, 2560));
+                let base = weight.native & !4095;
+                let block = (0..model.prompt().weights().blocks())
+                    .map(|i| model.prompt().weights().block(i).unwrap())
+                    .find(|b| b.kind == kind)
+                    .unwrap();
+                let weight_bytes = u64::from(weight.ne0 / block.elements)
+                    * u64::from(weight.ne1)
+                    * u64::from(block.bytes);
+                let weight_map = owner.map(
+                    base,
+                    (weight.native + weight_bytes).next_multiple_of(4096) - base,
+                );
+                let input = owner.map(0xb800000000, 8 * 20 * 36);
+                let out = owner.map(0xa000000000, 8 * 2560 * 4);
+                let maps = [&weight_map, &input, &out];
+                for rows in 1..=8 {
+                    fn range(m: &Mapping, bytes: u64) -> MappedRange<'_> {
+                        MappedRange::new(m, 0, bytes).unwrap()
+                    }
+                    let mut calls = Vec::new();
+                    model
+                        .native_mmvq_calls(
+                            &Projection {
+                                weight: WeightId::Layer { layer, role: 31 },
+                                rows,
+                                input: range(&input, q8_bytes(640, rows).unwrap()),
+                                interleaved: None,
+                                output: range(&out, u64::from(rows) * 2560 * 4),
+                            },
+                            &[],
+                            &maps,
+                            &mut |c| {
+                                let declared = model.prompt().kernel(c.index).unwrap().unwrap();
+                                let module = model.prompt().module(declared.module).unwrap();
+                                let cubin = modelos_core::gpu::cubin::Cubin::parse(module).unwrap();
+                                assert_eq!(
+                                    cubin.kernel(declared.name).unwrap().parameter_bytes as usize,
+                                    c.parameters.len()
+                                );
+                                calls.push((
+                                    std::string::String::from(declared.name),
+                                    c.parameters.to_vec(),
+                                    c.grid,
+                                    c.block,
+                                ));
+                                Ok(())
+                            },
+                        )
+                        .unwrap();
+                    assert_eq!(calls.len(), 1);
+                    if let Some(original) = source
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|c| c["kind"] == kind && c["rows"] == rows)
+                    {
+                        assert_eq!(calls[0].0, original["name"].as_str().unwrap());
+                        let mut raw: Vec<u8> = original["parameters"]
+                            .as_array()
+                            .unwrap()
+                            .iter()
+                            .map(|v| v.as_u64().unwrap() as u8)
+                            .collect();
+                        for at in [0, 8, 16] {
+                            raw[at..at + 8].copy_from_slice(&calls[0].1[at..at + 8]);
+                        }
+                        assert_eq!(raw, calls[0].1);
+                        assert_eq!(original["grid"], serde_json::json!(calls[0].2));
+                        assert_eq!(original["block"], serde_json::json!(calls[0].3));
+                    }
+                }
+                owner.retire(out);
+                owner.retire(input);
+                owner.retire(weight_map);
             }
         })
         .unwrap()

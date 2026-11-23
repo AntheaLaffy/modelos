@@ -193,6 +193,18 @@ NATIVE_MOE_KERNELS = [
     ('native_router_multi', '6strata7kernels', 'route_multi', '', 'native_router_cu'),
 ]
 
+# Original small-block forms for the shared Expert's compiled 640-wide down
+# input. These do not use the K-quant interleaved entry family.
+NATIVE_MMVQ_KERNELS += [
+    (f'native_small_{block}_{small}', '6strata7kernels', 'native_small_mmvq_kernel',
+     f'INS1_{len(block)}{block}ELi{qi}ELb{small}EE', 'native_mmvq_cu')
+    for block,qi in (('Q80Block',8),('IQ4NLBlock',4)) for small in (0,1)
+] + [
+    (f'native_small_{block}_multi_{columns}', '6strata7kernels', 'native_mmvq_multi_kernel',
+     f'INS1_11SmallTraitsINS1_{len(block)}{block}ELi{qi}EEELi{columns}ELi4ELi2ELb0ELb0EE', 'native_mmvq_cu')
+    for block,qi in (('Q80Block',8),('IQ4NLBlock',4)) for columns in range(2,9)
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:

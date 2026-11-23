@@ -140,7 +140,50 @@ impl Selection {
     /// selector is the original library value already carried by the Image.
     pub fn new(binding: PromptNativeMmvq, inputs: u32) -> Result<Self> {
         shape(inputs, binding.columns)?;
-        if inputs % 256 != 0 || binding.outputs == 0 || binding.outputs > i32::MAX as u32 {
+        if binding.outputs == 0 || binding.outputs > i32::MAX as u32 {
+            return Err(Error::Invalid);
+        }
+        if matches!(binding.kind, 8 | 20) {
+            // The native shared down projection has compiled FF640. At this
+            // depth the original SmallTraits wrapper always uses two rows in
+            // its multi-column entry (20 blocks < either type's BPI).
+            if inputs != 640 {
+                return Err(Error::Unsupported);
+            }
+            let (block_name, qi) = if binding.kind == 8 {
+                ("Q80Block", 8)
+            } else {
+                ("IQ4NLBlock", 4)
+            };
+            let mut symbol = String::new();
+            let (layout, blocks) = if binding.columns == 1 {
+                let small = inputs / 32 < 2 * 4 * 32 / qi;
+                write!(
+                    symbol,
+                    "24native_small_mmvq_kernelINS1_{}{block_name}ELi{qi}ELb{}EEE",
+                    block_name.len(),
+                    u8::from(small)
+                )
+                .map_err(|_| Error::Bounds)?;
+                (
+                    Layout::Plain,
+                    binding.outputs.div_ceil(if small { 4 } else { 1 }),
+                )
+            } else {
+                write!(symbol,"24native_mmvq_multi_kernelINS1_11SmallTraitsINS1_{}{block_name}ELi{qi}EEELi{}ELi4ELi2ELb0ELb0EEE",block_name.len(),binding.columns)
+                    .map_err(|_|Error::Bounds)?;
+                (Layout::Multiple, binding.outputs.div_ceil(2))
+            };
+            return Ok(Self {
+                symbol,
+                layout,
+                grid: [blocks, 1, 1],
+                block: [32, 4, 1],
+                binding,
+                inputs,
+            });
+        }
+        if inputs % 256 != 0 {
             return Err(Error::Invalid);
         }
         let (kind, il, small_blocks) = match binding.kind {

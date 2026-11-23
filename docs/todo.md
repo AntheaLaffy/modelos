@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `eb509743` native QSA graph/cold471-entry catalogue; native router now projects BF16 role27 and top10 across all48 layers/widths1..8, sharing the projection adapter. Next shared/grouped Experts, head/MTP and9b; serving still captured.
+- `eb509743` native QSA, `015a495c` router; native shared-down IQ4_NL/Q8_0 forms at640 now pass widths1..8 host checks. Next shared/grouped Experts (q27 reads head/MTP ABIs), then9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
