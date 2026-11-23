@@ -1176,6 +1176,36 @@ update from these commits; no design thesis or claim changes here.
   Flash the extra 21.8 ms a token is on Flash's decode path, and the 27B
   scene is the control that rules out the machine, the PCIe link and the
   harness.
+  18 progress (2026-11-23, host): the two receipts' decode paths differ in
+  structure, and the difference is in the logs, not only in a GPU counter.
+  The 11-14 receipt emits `ROLE_FLASH_DECODE` summaries (247 windows, 2.59
+  tokens a window, 19.51 ms a window) whose stages **overlap**: `device_ns`
+  alone is 10.15 ms and all stages sum to 181% of the window, so the GPU half
+  runs under the router and CPU halves. The 11-22 receipt runs the round
+  contract instead (212 decode rounds, 80.88 ms a round, 2.71 tokens a
+  round) and its stages **serialize**: `gpu_us` 24.4 + `fill_us` 22.8 +
+  `compute_us` 24.5 ms is 89% of the round's own fence interval, because
+  `walk::fill` (`walk.rs:1746`) calls `wait_quiet`, which spins until the
+  read completes (`walk.rs:265`). So the 4.1x per window is 2.1x fewer
+  tokens a round (2.71 against 2.59 is level; the round is what grew) and,
+  chiefly, a serialized round where the old path pipelined. The 27B is the
+  control for the machine and the harness only: it logs `ROLE_NATIVE_ROUND`
+  and zero `ROLE_GRAPH_ROUND` lines, so it never exercises this path.
+  Correcting the row above: the 291-335 ms receipts are not the same code
+  state as 29.8 ms. The like-for-like series falls monotonically
+  295.66 (11-20 21:24, `64c01d4b`), 333.20 (11-21 08:19), 153.96 (08:32),
+  104.02 (08:49), 78.41 (11-22 00:32), 31.41 (04:19, the first on the
+  shipped Image), 29.44 (04:50), 29.82 ms (04:54) as that day's commits
+  land, which is a path being finished, not one regression at one commit.
+  The 22.8 ms `fill_us` is real transfer: the `reads` delta is 144 a decode
+  round, and `reads()` is one per **part** (`weights.rs:274`; the filler
+  issues `need_count * 3` of them, `walk.rs:1263`, which
+  `ROLE_GRAPH_FILL_TIMING` confirms as `parts = 3 x blobs`), so it is 48
+  distinct Expert blobs of 2.66 MB a round, about 32 GB/s at 22.8 ms. The
+  RAM tier holds 671 slots of 2.66 MB (`ROLE_GRAPH_RAM_TIER slots=0x1600`
+  is the wanted 5,632; the 1.787 GB free fits 671), so a round's 48 misses
+  are fetched rather than served from the pool.
+
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
   `docs/numbers.md`'s rows 4, 5 and 8 for the three agent receipts matches its
