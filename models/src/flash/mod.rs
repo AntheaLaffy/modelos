@@ -4,7 +4,7 @@ use modelos_core::{Error, Result};
 mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
-pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule};
+pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule, PromptNativeMmvq};
 /// The layer kinds a prompt pass places, and one layer's identity.
 pub mod forward;
 /// Original verifier GDN argument data.

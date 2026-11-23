@@ -185,7 +185,9 @@ def prepare(config, header, *, programs=None, graphs=None):
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,
-            kernel_modules=config.get('prefill_kernel_modules',()))
+            kernel_modules=config.get('prefill_kernel_modules',()),
+            native_mmvq_device_class=config.get('native_mmvq_device_class'),
+            native_mmvq_shapes=weight_report['native_mmvq_shapes'])
         prefill_report['weights']=weight_report
         prefill_report['state'] = state_report
         prefill_lines += state_lines

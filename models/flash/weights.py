@@ -235,7 +235,11 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
         draft_flags=draft_flags)
     present=sum(w is not None for row in table for w in row)
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
-                        from_disk=unplaced,geometry=geometry,binding_bytes=len(binding))
+                        from_disk=unplaced,geometry=geometry,binding_bytes=len(binding),
+                        native_mmvq_shapes=sorted({(w[4],columns,w[3])
+                            for row in [*table,globals_] for w in row
+                            if w is not None and w[1] and w[3] and w[4] not in (0,1,30)
+                            for columns in range(1,9)}))
 
 BINDING_HEADER = struct.Struct('<8sIIQ12I')
 BINDING_WEIGHT = struct.Struct('<QQIIII')

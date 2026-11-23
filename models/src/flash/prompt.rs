@@ -57,16 +57,34 @@ pub struct PromptMmq {
     pub kernel: u32,
     pub fixup: u32,
 }
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+struct NativeHeader {
+    count: u32,
+    offset: u32,
+    device_class: u32,
+    reserved: u32,
+}
+/// Original native_mmvq_il_rows_for result. Zero selects the plain kernel;
+/// it is distinct from a missing Image binding.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PromptNativeMmvq {
+    pub kind: u32,
+    pub columns: u32,
+    pub outputs: u32,
+    pub warp_rows: u32,
+}
 pub struct Prompt<'a> {
     data: &'a [u8],
     header: Header,
     weights: super::weights::Weights<'a>,
+    native: NativeHeader,
 }
 fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSPRM01"
-        || h.version != 5
-        || h.header as usize != size_of::<Header>()
+        || !matches!((h.version, h.header), (5, 96) | (6, 112))
         || h.bytes != data.len() as u64
         || h.modules < 2
         || h.kernels == 0
@@ -80,19 +98,36 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     {
         return Err(Error::Invalid);
     }
+    let native: NativeHeader = if h.version == 6 {
+        let extension: NativeHeader = read(data, size_of::<Header>() as u64)?;
+        if extension.device_class == 0 || extension.reserved != 0 {
+            return Err(Error::Invalid);
+        }
+        extension
+    } else {
+        NativeHeader::default()
+    };
     let tables = [
         (h.module_at, h.modules, 16u64),
         (h.entry_at, h.kernels, 8),
         (h.mmq_at, h.mmq, 40),
         (h.quantize_at, h.quantize, 8),
     ];
-    let mut cursor = size_of::<Header>() as u64;
+    let mut cursor = u64::from(h.header);
     for (at, count, stride) in tables {
         if u64::from(at) != cursor {
             return Err(Error::Invalid);
         }
         cursor = cursor
             .checked_add(u64::from(count) * stride)
+            .ok_or(Error::Invalid)?;
+    }
+    if h.version == 6 {
+        if u64::from(native.offset) != cursor {
+            return Err(Error::Invalid);
+        }
+        cursor = cursor
+            .checked_add(u64::from(native.count) * size_of::<PromptNativeMmvq>() as u64)
             .ok_or(Error::Invalid)?;
     }
     if cursor != u64::from(h.names)
@@ -159,6 +194,15 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
             }
         }
     }
+    for n in 0..native.count {
+        let row: PromptNativeMmvq = read(data, u64::from(native.offset) + u64::from(n) * 16)?;
+        if !(1..=8).contains(&row.columns)
+            || row.outputs == 0
+            || !matches!(row.warp_rows, 0 | 1 | 2 | 4)
+        {
+            return Err(Error::Invalid);
+        }
+    }
     cursor = u64::from(h.payload);
     for n in 0..h.modules {
         let m: PromptModule = read(data, u64::from(h.module_at) + u64::from(n) * 16)?;
@@ -178,6 +222,7 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
         data,
         header: h,
         weights,
+        native,
     })
 }
 impl<'a> Prompt<'a> {
@@ -195,6 +240,33 @@ impl<'a> Prompt<'a> {
     }
     pub fn quantize_rows(&self) -> u32 {
         self.header.quantize
+    }
+    pub fn native_mmvq_device_class(&self) -> Option<u32> {
+        (self.header.version == 6).then_some(self.native.device_class)
+    }
+    pub fn native_mmvq_rows(&self) -> u32 {
+        self.native.count
+    }
+    pub fn native_mmvq(&self, index: u32) -> Result<PromptNativeMmvq> {
+        if index >= self.native.count {
+            return Err(Error::Invalid);
+        }
+        read(
+            self.data,
+            u64::from(self.native.offset) + u64::from(index) * 16,
+        )
+    }
+    pub fn native_mmvq_for(&self, kind: u32, columns: u32, outputs: u32) -> Result<Option<u32>> {
+        let mut found = None;
+        for index in 0..self.native.count {
+            let row = self.native_mmvq(index)?;
+            if (row.kind, row.columns, row.outputs) == (kind, columns, outputs)
+                && found.replace(row.warp_rows).is_some()
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(found)
     }
     pub fn chunk(&self) -> u32 {
         self.header.chunk

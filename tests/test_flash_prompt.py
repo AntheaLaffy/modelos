@@ -1,7 +1,7 @@
 """Flash encoder -> the direct Rust catalogue reader, CPU only."""
 from pathlib import Path
 import json,struct,subprocess,tempfile,unittest
-from models.flash.prompt import encode,HEADER
+from models.flash.prompt import encode,HEADER,NATIVE_HEADER
 from models.flash.weights import encode as encode_weights,draft_weights,DRAFT,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
 def rotary_data(width):
     return dict(theta_scale=0x3f1a1b1c,freq_scale=0x3f800000,corr_low=0,corr_high=0,
@@ -28,12 +28,13 @@ class Prompt(unittest.TestCase):
         cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
     @classmethod
     def tearDownClass(cls):cls.temp.cleanup()
-    def data(self,chunk=128,extra=False):
+    def data(self,chunk=128,extra=False,native_mmvq=None):
         modules=[b'original-module-one',b'original-module-two']
         entries=[(0,'base'),(0xffffffff,None),(1,'mmq'),(1,'fixup'),(0,'quantize')]
         if extra:modules.append(b'original-module-three');entries.append((2,'other'))
         return encode(modules,entries,[(42,0,64,128,256,1,16384,0,2,3)],[(4,4)],
-            nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32))
+            nv_module=0,nv_asm=1,chunk=chunk,parallel=False,weights=weight_data(3 if extra else 2,64 if extra else 32),
+            native_mmvq=native_mmvq)
     def decode(self,data,expected=0):
         path=self.root/'prompt.bin';path.write_bytes(data)
         p=subprocess.run([str(self.decoder),'--prompt',str(path)],capture_output=True,text=True)
@@ -49,9 +50,26 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out['source'],bytes(range(16)).hex())
             self.assertEqual(out['state'],state_data(width))
             self.assertIsNone(out['draft'])
+            self.assertIsNone(out['native_mmvq'])
             modules=[b'original-module-one',b'original-module-two']+([b'original-module-three'] if extra else [])
             self.assertEqual(out['module_bytes'],list(map(len,modules)))
             self.assertEqual(out['module_prefix'],[m[:8].hex() for m in modules])
+    def test_native_mmvq_binding_preserves_plain_zero_and_library_row_values(self):
+        # Typed metadata only; these are not numerical GPU references.
+        native=dict(device_class=1201,rows=[(14,1,10240,0),(14,2,10240,1),
+            (12,2,6144,2),(14,5,10240,4)])
+        data=self.data(native_mmvq=native)
+        out=self.decode(data)
+        self.assertEqual(out['native_mmvq'],dict(device_class=1201,rows=[list(r) for r in native['rows']]))
+        self.assertEqual(out['names'],self.decode(self.data())['names'])
+        count,offset,device,reserved=NATIVE_HEADER.unpack_from(data,HEADER.size)
+        for at,value in ((12,HEADER.size),(HEADER.size,count+1),(HEADER.size+4,offset+4),
+                         (HEADER.size+8,0),(HEADER.size+12,1),(offset+4,9),
+                         (offset+8,0),(offset+12,3)):
+            with self.subTest(at=at):
+                broken=bytearray(data);struct.pack_into('<I',broken,at,value);self.decode(broken,2)
+        ambiguous=dict(device_class=1201,rows=[(14,1,10240,0),(14,1,10240,2)])
+        self.decode(self.data(native_mmvq=ambiguous),2)
     def test_mtp_original_dense_index_and_options_reach_typed_reader(self):
         # Metadata only: no invented tensor bytes or arithmetic reference.
         n,hc,lr,kv,hd=32,2,8,32,32

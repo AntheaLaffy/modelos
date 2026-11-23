@@ -180,7 +180,8 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weights, kernel_modules=()):
+def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weights, kernel_modules=(),
+            native_mmvq_device_class=None, native_mmvq_shapes=()):
     """Write one runtime catalogue of the original prompt modules.
 
     gemm_modules are cuBLASLt's own device modules (the CUPTI capture of Strata's
@@ -249,10 +250,17 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
                  index.get(f'quantize_{layout}_1',len(roles)))
                 for layout in range(max(row[8] for row in table)+1)]
     from models.flash.prompt import encode
+    native = None
+    if native_mmvq_device_class is not None:
+        from kernels.capture.mmq import native_rows
+        native = dict(device_class=native_mmvq_device_class,
+                      rows=native_rows(directory,native_mmvq_device_class,native_mmvq_shapes))
     data = encode([found[m] for m in chosen],bindings,mmq,quantize,
-                  nv_module=len(chosen)-2,nv_asm=len(chosen)-1,chunk=chunk,parallel=parallel,weights=weights)
+                  nv_module=len(chosen)-2,nv_asm=len(chosen)-1,chunk=chunk,parallel=parallel,weights=weights,
+                  native_mmvq=native)
     payload = Path(directory)/'flash-prompt-modules.bin'
     if not (payload.is_file() and payload.read_bytes()==data):
         payload.write_bytes(data)
     return payload, [], dict(executable=str(executable),modules=len(chosen),kernels=len(roles),
-                             bytes=len(data),mmq_rows=len(table),parallel_gemm=parallel)
+                             bytes=len(data),mmq_rows=len(table),parallel_gemm=parallel,
+                             native_mmvq=native)

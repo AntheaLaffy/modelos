@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
-- `7f0e4137` retained-bank GDN suffix; original MMVQ row-selector now runs through the existing offline library bridge. Next native projections and full decode/9b; serving still captured.
+- `7f0e4137` retained-bank GDN suffix; `3d33ae6b` original MMVQ selector bridge, now carried by typed v6 catalogue metadata (v5 retained). Next native projections/full decode/9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
