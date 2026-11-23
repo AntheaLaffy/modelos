@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 50] = [
+pub const OPERATIONS: [&str; 53] = [
     "native_hc",
     "native_hc_write",
     "native_head_mix",
@@ -49,6 +49,9 @@ pub const OPERATIONS: [&str; 50] = [
     "native_mmvf",
     "native_router",
     "native_mtp_experts",
+    "native_mtp_hc",
+    "native_mtp_attention",
+    "native_mtp_head_tail",
     "native_shared_swiglu",
     "native_shared_scale",
     "native_combine",
@@ -168,6 +171,16 @@ pub const NATIVE_INJECTION: u32 = 51;
 pub const NATIVE_WINDOW_TOKENS: u32 = 52;
 pub const NATIVE_WINDOW_STEPS: u32 = 53;
 pub const NATIVE_WINDOW_POSITIONS: u32 = 54;
+/// Native drafter ID row and selected row, independent of captured Live.
+pub const NATIVE_MTP_IDS: u32 = 55;
+pub const NATIVE_MTP_ROW: u32 = 56;
+/// Chain destinations and mapped host publications, held by its owner.
+pub const NATIVE_MTP_NEXT_RESIDUAL: u32 = 57;
+pub const NATIVE_MTP_NEXT_TOKEN: u32 = 58;
+pub const NATIVE_MTP_OUTPUT: u32 = 59;
+pub const NATIVE_MTP_PROBABILITY: u32 = 60;
+/// The front pass's plain Q8_1 mixed row, after K/V projection consumers.
+pub const NATIVE_MTP_QUANTIZED: u32 = 61;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -440,6 +453,82 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_mtp_hc" => {
+                use super::native_mtp_hc::Phase;
+                let phase = match scalar(0)? {
+                    0 => Phase::Attention,
+                    1 => Phase::Ffn,
+                    2 => Phase::Output,
+                    _ => return Err(gpu::Error::Invalid),
+                };
+                self.model.native_mtp_hc_calls(
+                    &super::native_mtp_hc::Buffers {
+                        phase,
+                        read: super::native_hc::ReadBuffers {
+                            rows,
+                            residual: range(2)?,
+                            low: range(3)?,
+                            scales: range(4)?,
+                            injection: if phase == Phase::Output {
+                                None
+                            } else {
+                                Some(range(5)?)
+                            },
+                            mixed: range(6)?,
+                            scratch: range(7)?,
+                            previous: if scalar(1)? != 0 {
+                                Some((range(8)?, range(9)?))
+                            } else {
+                                None
+                            },
+                        },
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_mtp_attention" => {
+                if rows != 1 {
+                    return Err(gpu::Error::Invalid);
+                }
+                self.model.native_mtp_attention_calls(
+                    &super::native_mtp_qsa::Buffers {
+                        capacity: scalar(0)?,
+                        bank: self.bank,
+                        query_gate: range(1)?,
+                        positions: range(2)?,
+                        query: range(3)?,
+                        steps: range(4)?,
+                        ids: range(5)?,
+                        scratch: range(6)?,
+                        attention: range(7)?,
+                        output: range(8)?,
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_mtp_head_tail" => self.model.native_mtp_head_tail_calls(
+                &super::native_mtp_head::Tail {
+                    rows,
+                    draft: scalar(0)?,
+                    logits: range(1)?,
+                    ids: range(2)?,
+                    probabilities: range(3)?,
+                    scratch: range(4)?,
+                    residual: range(5)?,
+                    row: range(6)?,
+                    next_residual: range(7)?,
+                    next_token: range(8)?,
+                    output: range(9)?,
+                    output_probability: range(10)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_expert_input" => {
                 if let Some(cpu) = &exchange {
                     self.model.exchange_input_download(

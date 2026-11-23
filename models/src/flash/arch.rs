@@ -26,6 +26,10 @@ pub use native_ffn::{decode_ffn, decode_ffn_buffer};
 mod native_mtp_ffn;
 pub use native_mtp_ffn::{draft_ffn, draft_ffn_buffer};
 
+#[path = "native_mtp_graph.rs"]
+mod native_mtp_graph;
+pub use native_mtp_graph::{draft_rest, draft_rest_buffer, DraftRestBuffers};
+
 #[path = "native_layer.rs"]
 mod native_layer;
 pub use native_layer::{decode_layer, NativeLayerBuffers};
@@ -1262,6 +1266,31 @@ pub fn draft_kv(
     options: super::mtp::Options,
     out: &mut [u8],
 ) -> Result<usize> {
+    draft_prefix_graph(model, capacity, units, options, true, out)
+}
+
+/// The same E-9 input branches through add_streams, before HC or KV writes.
+/// The full drafter supplies its own injection-producing native HC after
+/// this prefix. Buffer/fact roles stay identical to draft_kv; unused suffix
+/// buffers may be bound away when the common Writer appends this fragment.
+pub fn draft_inputs(
+    model: &Model<'_>,
+    capacity: u32,
+    units: u32,
+    options: super::mtp::Options,
+    out: &mut [u8],
+) -> Result<usize> {
+    draft_prefix_graph(model, capacity, units, options, false, out)
+}
+
+fn draft_prefix_graph(
+    model: &Model<'_>,
+    capacity: u32,
+    units: u32,
+    options: super::mtp::Options,
+    include_cache: bool,
+    out: &mut [u8],
+) -> Result<usize> {
     use super::{mtp::tensor as W, vocabulary as V};
     use draft_buffer as B;
     let g = model
@@ -1429,6 +1458,9 @@ pub fn draft_kv(
         segment::MTP,
         &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
     )?;
+    if !include_cache {
+        return w.finish(out);
+    }
     w.stage(
         "mtp_hc",
         0,
