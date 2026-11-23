@@ -342,6 +342,20 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                     )
                 }
                 .unwrap();
+                let cpu_rows = unsafe { frame.cpu_rows() };
+                assert_eq!(cpu_rows.rows, 3);
+                assert!(cpu_rows.slots.is_null());
+                assert_eq!(
+                    cpu_rows.ids,
+                    unsafe { frame.host_pointer(NativeHost::RouteIds).cast::<i32>() }.cast_const()
+                );
+                assert_eq!(
+                    cpu_rows.input,
+                    unsafe { frame.host_pointer(NativeHost::Input).cast::<f32>() }.cast_const()
+                );
+                assert_eq!(cpu_rows.output, unsafe {
+                    frame.host_pointer(NativeHost::Routed).cast::<f32>()
+                });
                 let ids = unsafe {
                     core::slice::from_raw_parts_mut(
                         frame.host_pointer(NativeHost::RouteIds).cast::<i32>(),

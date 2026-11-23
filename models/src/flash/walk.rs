@@ -778,7 +778,8 @@ impl Filler {
     /// # Safety
     /// Owner after route/input download fences. The tables and input/output
     /// backing in `rows` remain pinned and unchanged until the same Step's
-    /// actual CPU completion; inverse slots are distinct, and no other writer
+    /// actual CPU completion; supplied inverse slots (or original token/rank
+    /// destinations when absent) are distinct, and no other writer
     /// touches this Expert's output rows. Retain the claimed Fill throughout.
     pub unsafe fn prepare_prompt_compute(
         &self,

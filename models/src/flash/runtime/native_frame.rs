@@ -241,6 +241,21 @@ impl<'a> NativeLayerFrame<'a> {
             .add(self.layout.host(id).offset as usize)
             .cast_mut()
     }
+    /// Views for the existing CPU Expert Op, in original token/rank order.
+    ///
+    /// # Safety
+    /// Routing/input download and prior output readers fenced. The existing
+    /// source owner retains its Fill through CPU completion. Keep these views
+    /// pinned and exclude conflicting accesses through that Step's drainage.
+    pub unsafe fn cpu_rows(&self) -> crate::flash::walk::PromptRows {
+        crate::flash::walk::PromptRows {
+            ids: self.host_pointer(NativeHost::RouteIds).cast(),
+            slots: core::ptr::null(),
+            input: self.host_pointer(NativeHost::Input).cast(),
+            output: self.host_pointer(NativeHost::Routed).cast(),
+            rows: self.rows,
+        }
+    }
     pub fn group_tables(&self) -> Result<GroupTables<'a>> {
         Ok(GroupTables {
             pointers: self.host(NativeHost::Pointers)?,

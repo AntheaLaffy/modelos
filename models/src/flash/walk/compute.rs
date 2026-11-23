@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! A composed prompt's CPU Expert on the existing walk ring. Its RAM source
+//! A composed round's CPU Expert on the existing walk ring. Its RAM source
 //! stays held by Filler until the owner consumes the real CPU completion.
 use super::PROMPT_COMPUTE;
 use core::{
@@ -17,10 +17,12 @@ const RUNNING: u32 = 2;
 const DONE: u32 = 3;
 
 /// Frozen CPU views of one layer. The owner keeps their backing and the
-/// inverse slots unchanged until the accepted CPU Op drains.
+/// row mapping unchanged until the accepted CPU Op drains.
 #[derive(Clone, Copy)]
 pub struct PromptRows {
     pub ids: *const i32,
+    /// Null selects the existing kernel's original token/rank destinations;
+    /// otherwise this is the prompt's inverse slot map.
     pub slots: *const i32,
     pub input: *const f32,
     pub output: *mut f32,
@@ -96,7 +98,7 @@ impl Task {
         {
             return Err(Error::Invalid);
         }
-        if d.rows == 0 || d.top_k == 0 || [d.ids, d.slots, d.input, d.output, d.blob].contains(&0) {
+        if d.rows == 0 || d.top_k == 0 || [d.ids, d.input, d.output, d.blob].contains(&0) {
             return Err(Error::Invalid);
         }
         let epoch = self.epoch.load(Ordering::Relaxed).wrapping_add(1).max(1);
@@ -142,7 +144,7 @@ impl Task {
             unsafe {
                 let window = crate::flash::cpu_layer::Window {
                     ids: d.ids as *const i32,
-                    slots: Some(d.slots as *const i32),
+                    slots: (d.slots != 0).then_some(d.slots as *const i32),
                     top_k: d.top_k as usize,
                     pairs: d.rows as usize * d.top_k as usize,
                     tokens: d.rows as usize,
@@ -201,6 +203,7 @@ mod tests {
         task: PromptCompute,
         failed: bool,
         calls: usize,
+        slots: usize,
     }
     impl CpuKernels for Control<'_> {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
@@ -212,7 +215,7 @@ mod tests {
                 assert_eq!((d.expert, d.rows, d.top_k), (7, 512, 8));
                 assert_eq!(
                     (d.blob, d.ids, d.slots, d.input, d.output),
-                    (0x1000, 0x2000, 0x3000, 0x4000, 0x5000)
+                    (0x1000, 0x2000, self.slots, 0x4000, 0x5000)
                 );
                 assert_eq!(
                     unsafe { self.filler.retire_prompt_compute(self.task) },
@@ -233,7 +236,16 @@ mod tests {
     }
     #[test]
     fn accepted_compute_retains_sources_through_real_step_completion() {
-        for (cancelled, failed) in [(false, false), (true, false), (false, true), (true, true)] {
+        for (cancelled, failed, slots) in [
+            (false, false, 0x3000),
+            (true, false, 0x3000),
+            (false, true, 0x3000),
+            (true, true, 0x3000),
+            (false, false, 0),
+            (true, false, 0),
+            (false, true, 0),
+            (true, true, 0),
+        ] {
             let filler = Filler::new();
             let fill = PromptFill {
                 generation: 1,
@@ -242,7 +254,13 @@ mod tests {
             };
             filler.prompt.set(Some(fill));
             filler.fills.filled.store(1, Ordering::Release);
-            let task = unsafe { filler.fills.compute.stage(descriptor()) }.unwrap();
+            let task = unsafe {
+                filler.fills.compute.stage(Descriptor {
+                    slots,
+                    ..descriptor()
+                })
+            }
+            .unwrap();
             assert_eq!(unsafe { filler.end_prompt(fill) }, Err(Error::State));
             let nodes = [Node {
                 device: 0,
@@ -262,6 +280,7 @@ mod tests {
                 task,
                 failed,
                 calls: 0,
+                slots,
             };
             assert!(worker.run_one(&mut control));
             assert_eq!(control.calls, 1);
