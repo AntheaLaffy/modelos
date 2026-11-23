@@ -3570,6 +3570,9 @@ fn actual() {
                         (total, 1, 23),
                         "the graph composes the same launches as the GDN half"
                     );
+                    if slot == 0 && m == 2949 {
+                        compare_original_prompt_attention(&model, &composed, &frame, &entries);
+                    }
                     println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
                     // The feed-forward read and the router: the segment whose
                     // result the host reads before the Experts' segment.
@@ -6071,4 +6074,152 @@ print(json.dumps(result))
         for m in [local_map,frame,ports,arena] {owner.retire(m);}
         for m in code {owner.retire(m);}
     }).unwrap().join().unwrap();
+}
+
+/// Retained Strata prefill roots, independently of our launch builders.
+/// Pointer changes bind graph scratch; numerical/variant differences remain
+/// observations, as required by the reference-comparison contract.
+fn compare_original_prompt_attention(
+    model: &flash::Model<'_>,
+    compiled: &flash::program::Program<'_, '_>,
+    frame: &Mapping,
+    entries: &[Entry<'_>],
+) {
+    let source = std::process::Command::new("python3")
+        .current_dir("/workspaces/repository").arg("-c").arg(r#"import json,struct
+from pathlib import Path
+from kernels.capture.offload.prefill_state import OriginalPrograms
+from kernels.capture.recording.decode import find_qmd
+r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
+recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+a=OriginalPrograms(recipe['prefill_executable'],r/'prompt-prefix-witness/linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules']+recipe['prefill_gemm_modules'])
+p=a.programs['programs'][0]
+indices={struct.unpack_from('<Q',a.qmds,p['qmd_offset']+i*392)[0]:i for i in range(p['qmds'])}
+roots=[]
+for pub in p['publications']:
+ for span in pub['push']:
+  for _,_,address in find_qmd(a.qmds[span['source_offset']:span['source_offset']+span['bytes']],any_geometry=True):
+   if address in indices: roots.append(indices[address])
+calls=a.invocations(p['name'],ordinals=set(roots[:28]))
+named={c['qmd']:c for c in calls}
+out=[]
+for order,i in enumerate(roots[:28]):
+ c=named.get(i)
+ if not c:continue
+ size=max((off+n for _,off,n in c['layout']),default=0)
+ pub=next((v for v in p['publications'] if v['seq']==c['publication']),None)
+ raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
+ out.append(dict(order=order,name=c['name'],grid=c['grid'],block=c['block'],parameters=list(raw)))
+print(json.dumps(out))
+"#)
+        .output().unwrap();
+    assert!(
+        source.status.success(),
+        "{}",
+        String::from_utf8_lossy(&source.stderr)
+    );
+    let reference: Vec<serde_json::Value> = serde_json::from_slice(&source.stdout).unwrap();
+    let actual = active_arguments(model, compiled, frame, entries);
+    let qmds = active_qmds(compiled, frame);
+    let mut at = 0;
+    let mut compared = 0;
+    let mut different = 0;
+    let mut bindings = std::collections::BTreeMap::new();
+    for (i, (index, args)) in actual.iter().enumerate() {
+        let entry = model.prompt().kernel(*index).unwrap().unwrap();
+        let name = entry.name;
+        let pointers: &[usize] = if name.contains("gr_norm_rs_kernel") {
+            &[0, 24, 32, 40]
+        } else if name.contains("gr_silu_kernel") {
+            &[0, 8, 16]
+        } else if name.contains("gr_upmix_cuda_kernel") {
+            &[0, 16, 24, 40, 48, 56, 64]
+        } else if name.contains("gdn_gates_kernel") {
+            &[0, 24, 32]
+        } else if name.contains("gdn_conv_tiled_kernel") {
+            &[8, 24]
+        } else if name.contains("gdn_conv_hist_kernel") {
+            &[8]
+        } else if name.contains("gdn_l2_kernel") {
+            &[0]
+        } else if name.contains("gdn_chunk_prep_kernel") {
+            &[0, 8, 16, 24, 32, 40]
+        } else if name.contains("gdn_chunk_scan_kernel") {
+            &[8, 16, 24, 32, 40, 48]
+        } else if name.contains("gdn_out_norm_kernel") {
+            &[0, 24, 32]
+        } else if name.contains("gr_write_norm_rs_kernel") {
+            &[0, 8, 16, 48, 56, 64]
+        } else {
+            continue;
+        };
+        let matched = (at..reference.len()).find(|&j| reference[j]["name"].as_str() == Some(name));
+        let Some(j) = matched else { continue };
+        at = j + 1;
+        let r = &reference[j];
+        let mut expected: Vec<u8> = r["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect();
+        assert_eq!(
+            expected.len(),
+            args.len(),
+            "same original entry's argument extent"
+        );
+        for &offset in pointers {
+            let old = u64::from_le_bytes(expected[offset..offset + 8].try_into().unwrap());
+            let new = u64::from_le_bytes(args[offset..offset + 8].try_into().unwrap());
+            if old == 0 {
+                continue;
+            }
+            if let Some(prior) = bindings.insert(old, new) {
+                assert_eq!(prior, new, "consistent source scratch binding");
+            }
+            expected[offset..offset + 8].copy_from_slice(&new.to_le_bytes());
+        }
+        let cubin = gpu::Cubin::parse(model.prompt().module(entry.module).unwrap()).unwrap();
+        let kernel = cubin.kernel(name).unwrap();
+        let mut fields = vec![false; args.len()];
+        for f in kernel.parameters() {
+            let f = f.unwrap();
+            fields[f.offset as usize..(f.offset + f.bytes) as usize].fill(true);
+        }
+        for (offset, field) in fields.iter().enumerate() {
+            if !field {
+                expected[offset] = args[offset];
+            }
+        }
+        let q = &qmds[i];
+        let grid = [q[39], q[40] & 65535, q[41] & 65535];
+        let block = [q[34] & 65535, q[34] >> 16, q[35] & 255];
+        let rgrid: Vec<_> = r["grid"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let rblock: Vec<_> = r["block"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        let mismatch = expected != *args || grid.as_slice() != rgrid || block.as_slice() != rblock;
+        if mismatch {
+            let words: Vec<_> = expected
+                .chunks(4)
+                .zip(args.chunks(4))
+                .enumerate()
+                .filter(|(_, (a, b))| a != b)
+                .map(|(i, (a, b))| (i * 4, a.to_vec(), b.to_vec()))
+                .collect();
+            println!("prompt attention source difference {name}: words{words:?} grid{grid:?}/{rgrid:?} block{block:?}/{rblock:?}");
+        }
+        compared += 1;
+        different += usize::from(mismatch);
+    }
+    assert!(compared > 0, "actual source launches were decoded");
+    println!("prompt attention retained source: {compared} shared launches, {different} differences; dense library variants remain separate");
 }
