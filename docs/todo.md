@@ -1226,9 +1226,23 @@ update from these commits; no design thesis or claim changes here.
   (24.4 ms) make up the rest of the 80.9. Two causes are visible in the
   same log and neither is settled on the host: the tier's 671 slots of
   5,632 wanted, which is what makes a round miss 48 Experts at all, and
-  part 11 (d)'s fact that no pool chunk is GPU-mapped, so every share
-  reads 0 and every miss is a read. Both are codex's files and the choice
-  between them is a GPU measurement.
+  18 progress (2026-11-23, host): part 11 (d) is **stale**, and this is
+  the fact to correct it with. It says "nothing maps the RAM tier's pool for
+  the GPU ... so `Placement::pcie_share` reads nothing". The code does map
+  it: `map_pool` (`os/engine/image_activation/lifecycle.rs:429`) polls the
+  pool's residency and calls `publish_ram_tier_mappings`, which reaches
+  `Fills::set_gpu_chunk` through `models/src/activation.rs:499`; this
+  receipt's log shows the map landing (`ROLE_GRAPH_RAM_TIER_MAP
+  chunks=0x16` = 22 chunks = the 5,632 slots the tier wanted, not the 671 a
+  first reading of `free=0x6a7dfc00` suggested) and the share being used
+  (`gpu_share` is nonzero in 211 of 212 decode rounds, median 50, max 361).
+  `gpu_share` counts per-layer `fetch_add(fetches)`, so 50 across a round's
+  40 layers is a share in the low single digits per layer, not 50 of the
+  round's 48 blobs read; the two counters measure different things and must
+  not be subtracted. What remains against the ceiling is therefore neither
+  a missing map nor a zero share: the fill's 475 us a blob, the tier's size,
+  and the round's serial structure are the three candidates, and picking
+  among them needs the GPU. Facts recorded for codex, whose files these are.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
