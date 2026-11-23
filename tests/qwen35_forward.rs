@@ -403,6 +403,13 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                             wave.scratch.get(B::Tokens).unwrap().address()
                         );
                     }
+                    if verify && k.op == Op::GateMatrix {
+                        assert_eq!(
+                            u32::from_le_bytes(k.parameters[32..36].try_into().unwrap()),
+                            1,
+                            "verification retains FP32 gate accumulation until the final BF16 store"
+                        );
+                    }
                     last_copy = false;
                 }
             }
@@ -449,6 +456,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             assert_eq!(counts.get("AttentionMerge"), Some(&(attention as usize)));
             assert!(!counts.contains_key("GatedNorm"));
             assert!(!counts.contains_key("PagedAttention"));
+            assert!(!counts.contains_key("GateReduction"));
             let draft = modelos_models::qwen3_5::mtp::Draft {
                 wave: Wave {
                     model: &model,

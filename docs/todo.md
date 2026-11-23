@@ -128,11 +128,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967` live MTP; `47832910` cached empty Steps; `e110286c` publisher; `f84f885c` cold capacity; `e2f42a80` causal split/merge.
-- Correctly tokenized125-input baseline matches all128 oracle outputs; earlier ID15 run sent stale128 corpus IDs, not the same text.
-- MTP accepts Commit1/2/3 and cached Steps; split verification still diverges at output7 (119 positional mismatches). Q1 remains open.
-- Corrected the remaining two cfg-only attention copies to query0; their old final-candidate rows invalidated the apparent attention-output discrepancy.
-- Next: compare position131 mandatory-query operands against their own retained FP8 KV with library softmax; production math unchanged, no performance number.
+- `da62b967` live MTP; `47832910` cached Steps; `e110286c` publisher; `f84f885c` capacity; `e2f42a80` causal split/merge; `7a97c779` observations.
+- Correct125-input baseline matches128/128 oracle outputs; MTP accepts Commit1/2/3 but still diverges at output7 (119 mismatches before this change).
+- Position131 prompt KV matches exactly; both original attention outputs agree closely with their own library softmax; no mask/index fault established.
+- Verifier BA differs24/96 from ordinary, exactly reproduced by16 BF16 split partials; use original WMMA with one split, retaining FP32 accumulation until final BF16.
+- Next: host confirmation and same125/128 one-Request GPU check of this precision correction; Q1 remains open, no performance number or extra Image.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 

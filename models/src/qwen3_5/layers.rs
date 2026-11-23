@@ -335,7 +335,7 @@ pub fn gated_delta(
     indices: MappedRange<'_>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    gated_delta_projections(model, s, w, sink)?;
+    gated_delta_projections(model, s, w, false, sink)?;
     let table = model.compiled()?;
     let (programs, spec) = table.gdn(model.schema())?;
     spec.decode(
@@ -383,6 +383,7 @@ fn gated_delta_projections(
     model: &Model<'_>,
     s: &Scratch<'_>,
     w: &GatedDelta<'_>,
+    verification: bool,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
     let table = model.compiled()?;
@@ -411,6 +412,22 @@ fn gated_delta_projections(
         )?;
     } else {
         let spec = table.gate_matrix(s.rows(), projection.columns, projection.inner)?;
+        if verification && spec.op == Op::GateMatrix {
+            // A verifier changes the row shape of the same target computation.
+            // Keep the BF16 gate projection's accumulation in FP32 until its
+            // final store, as the one-row GEMV does. The captured split-K
+            // entry otherwise rounds each partial to BF16 before reduction.
+            let variant = match spec.constants()[5] {
+                0 => crate::qwen3::native::gemm::WmmaVariant::Tile16K128TwoStage,
+                1 => crate::qwen3::native::gemm::WmmaVariant::Tile32K128TwoStage,
+                _ => return Err(Error::Unsupported),
+            };
+            return emit(
+                spec.program,
+                &projection.direct(s.rows(), variant, b)?,
+                sink,
+            );
+        }
         projection.emit(
             s.rows(),
             spec,
@@ -438,7 +455,7 @@ pub(super) fn gated_delta_verification<'a>(
     recurrent_slots: u32,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    gated_delta_projections(model, s, w, sink)?;
+    gated_delta_projections(model, s, w, true, sink)?;
     let (programs, convolution) = model.compiled()?.gdn(model.schema())?;
     let (program, recurrence) = model
         .schema()
