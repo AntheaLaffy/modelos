@@ -981,6 +981,12 @@ update from these commits; no design thesis or claim changes here.
   path in its receipt. The next diagnostic uses an untruncated real
   SWE-smith turn longer than the selected auto chunk, with the original
   tokenizer and trace producer; no serving corpus or settings change.
+  That real-agent capture reaches prefill boundary publication, then the
+  observer exits at its historical 8 GiB byte cap while writing a checkpoint.
+  This is a truncated recording, not a GPU-fence failure or F7 qualification.
+  The observer patch removes that artificial byte threshold, retaining the
+  existing writer's actual I/O error handling and all partial raw data. The
+  retry keeps the same 34,291-token request and original engine choices.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
@@ -1050,6 +1056,26 @@ update from these commits; no design thesis or claim changes here.
 
 - 18. Each key scene to its hardware ceiling (`docs/design-status.md` part 11):
   Flash's first token, the 27B at B1 and B16, activation.
+- 18 progress (2026-11-23, host, from receipts only; no setting changed): part
+  11's activation row says "Activation, 0.6B from RAM ... 0.593 s", but 0.593 s
+  is a **disk** activation: `bench-activation-modelos-qwen-1795089229817740298`
+  records `storage: disk` and each sample's inactive state is `unloaded`, not
+  `retained`. No job has ever run `activation_storage: ram` (every
+  `activation-cost.json` in the jobs tree says `disk`). The same model's RAM
+  path is measured elsewhere: `bench-headline-qwen4-parkwake-1794615686394645174`
+  parks to `retained` in 63.10/67.77 ms and wakes `retained`->`ready` in
+  45.62/45.54 ms, 4/4 Requests per wake, against the row's "about 19 ms of
+  PCIe". Read on that receipt the RAM row is about 2.4x its floor, not 31x.
+  The disk figure that row should carry, at the strongest recorded sample on
+  today's activation path, is the 0.625 s median of
+  `bench-activation-modelos-qwen-head-r1` (the receipt the 0.593 s predates,
+  `docs/history/todo-to-2026-11-22.md`: F2).
+  Also re-derived number 8's Flash figures from raw
+  `requests-observed.jsonl` rather than the table: 61 requests in 8
+  `prefix_group`s, 53 resumed, 291,027 prompt tokens with 234,650 reused =
+  80.6%, which is what `docs/numbers.md` prints. Part 11 is Claude-only, so
+  this is the record; the row is not edited here.
+
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
   ("Flash and the 27B on one GPU"), which existed in no manifest entry. It
