@@ -239,6 +239,16 @@ NATIVE_EXPERT_INPUT_KERNELS = [
     ('native_expert_quantize', '6strata7kernels', 'quantize_q8_1_kernel', '', 'iq_kernels_cu'),
 ]
 
+# MTP's resident CPU-planar Experts use their original scaled-Q8_0/S2
+# contract. Keep these after all earlier entries; main GGUF Experts differ.
+NATIVE_MTP_EXPERT_KERNELS = [
+    ('mtp_resident', '6strata7kernels', 'group_resident_kernel', '', 's2_expert_grouped_cu'),
+    ('mtp_quantize_scaled', '6strata7kernels', 'quantize_q8_0_scaled_kernel', '', 'quantize_act_cu'),
+    ('mtp_gu', '6strata7kernels', 'gu_grouped_t_kernel', '', 's2_expert_grouped_cu'),
+    ('mtp_swiglu_scaled', '6strata7kernels', 'swiglu_quantize_q8_0_scaled_kernel', '', 's2_expert_grouped_cu'),
+    ('mtp_down', '6strata7kernels', 'down_grouped_t_kernel', '', 's2_expert_grouped_cu'),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -320,7 +330,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if parallel:
         kernels += PARALLEL_KERNELS
     if kernel_modules:
-        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS
+        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

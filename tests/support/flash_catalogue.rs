@@ -12,7 +12,7 @@ pub fn load() -> &'static [u8] {
 import re,sys
 from pathlib import Path
 from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
-from models.flash.programs import NATIVE_MMVQ_KERNELS,NATIVE_QSA_KERNELS,NATIVE_MOE_KERNELS,NATIVE_HEAD_KERNELS,NATIVE_POST_KERNELS,NATIVE_EXPERT_INPUT_KERNELS,functions,modules as source_modules
+from models.flash.programs import NATIVE_MMVQ_KERNELS,NATIVE_QSA_KERNELS,NATIVE_MOE_KERNELS,NATIVE_HEAD_KERNELS,NATIVE_POST_KERNELS,NATIVE_EXPERT_INPUT_KERNELS,NATIVE_MTP_EXPERT_KERNELS,functions,modules as source_modules
 from tools.paths import paths,build_locks
 with build_locks(paths['build']):
  raw=Path('/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin').read_bytes()
@@ -24,7 +24,7 @@ for i in range(h[5]):
  entries.append((m,None if m==0xffffffff else raw[n:raw.index(b'\0',n)].decode('ascii')))
 names={n for _,n in entries}
 found=None
-for _,space,ident,targs,source in NATIVE_MMVQ_KERNELS+NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS:
+for _,space,ident,targs,source in NATIVE_MMVQ_KERNELS+NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS+NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS+NATIVE_MTP_EXPERT_KERNELS:
  pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
  if any(n and pattern.search(n) and source in n for n in names):continue
  if found is None:found=[functions(m) for m in modules]

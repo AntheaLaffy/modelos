@@ -19,6 +19,8 @@ pub mod native_mmvf;
 pub mod native_mmvq;
 /// Original native MoE routing and Expert launch data.
 pub mod native_moe;
+/// Original resident MTP S2 Expert argument data and scaled Q8_0 planes.
+pub mod native_mtp_experts;
 /// Original native decode QSA argument layouts.
 pub mod native_qsa;
 
