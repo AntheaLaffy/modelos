@@ -1179,7 +1179,14 @@ update from these commits; no design thesis or claim changes here.
   `ROLE_MEMORY before_models` reads `vram_total=7dc000000 vram_free=7dc000000
   ram_total=7fe158000 ram_free=74bcaaf28`, which is 31.44 GiB of 31.44 free
   and 29.18 of 31.97 GiB of RAM, the numbers `docs/numbers.md` prints, and
-  the same line the 27B's boot prints.
+  the same line the 27B's boot prints. Number 2's QEMU cold start likewise:
+  `bench-cold-start-modelos-1794492219203349097`'s five samples read 6.97,
+  6.98, 7.00, 7.02 and 7.06 s from QEMU start to first exact token (median
+  7.00), which is the cell's "6.97-7.06 s (median 7.00, n=5)". With these,
+  every host-readable cell of `docs/numbers.md` has now been read against
+  the receipt it names, and none diverged; what remains unverified is what
+  no receipt exists for (numbers 1, 3, 7 and 9's scenes, which are the GPU
+  runs).
 
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
