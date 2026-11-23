@@ -148,6 +148,71 @@ pub mod segment {
     pub const WINDOW_JOIN: u32 = 11;
 }
 
+/// Input buffers of the decode graph. Positions retain the Verifier's full
+/// window capacity even when a round uses fewer rows: the query, key and
+/// index positions are three planes whose origins use that capacity.
+pub mod window_input {
+    pub const TOKENS: u32 = 0;
+    pub const STEPS: u32 = 1;
+    pub const POSITIONS: u32 = 2;
+}
+
+/// The input segment of a decode window, composed without a window template.
+/// `max_rows` is the deployment's window capacity, independently of this
+/// round's rows and of the shapes present in a reference capture.
+pub fn decode_inputs(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    let heads = g
+        .heads
+        .checked_add(g.kv_heads)
+        .and_then(|n| n.checked_add(g.idx_heads))
+        .ok_or(Error::Invalid)?;
+    if max_rows == 0 || heads == 0 {
+        return Err(Error::Invalid);
+    }
+    let mut w = modelos_core::model::graph::Writer::<2, 3, 3, 128>::new([max_rows, heads]);
+    let one = Term::constant(1);
+    w.buffer(window_input::TOKENS, "tokens", 4, [Term::rows(), one, one])?;
+    w.buffer(
+        window_input::STEPS,
+        "steps",
+        4,
+        [Term::rows(), Term::constant(4), one],
+    )?;
+    w.buffer(
+        window_input::POSITIONS,
+        "positions",
+        4,
+        [Term::fact(0), Term::fact(1), one],
+    )?;
+    for (destination, source) in [
+        (window_input::TOKENS, super::vocabulary::WINDOW_TOKENS),
+        (window_input::STEPS, super::vocabulary::WINDOW_STEPS),
+        (window_input::POSITIONS, super::vocabulary::WINDOW_POSITIONS),
+    ] {
+        w.stage(
+            "mapped_i32",
+            0,
+            0,
+            0,
+            0,
+            segment::PRELUDE,
+            &[
+                Operand {
+                    kind: Operand::LIVE,
+                    index: source,
+                },
+                b(destination),
+            ],
+        )?;
+    }
+    w.finish(out)
+}
+
 /// Flash's prompt pass so far, for the Image's geometry and state schema,
 /// into `out`; returns the graph's bytes.
 pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {

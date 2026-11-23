@@ -101,7 +101,8 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
             let graph = Graph::parse(&graph_bytes[..n]).unwrap();
             let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
             let allocation =
-                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
             let cpu = unsafe { alloc_zeroed(allocation) };
             assert!(!cpu.is_null());
             let mut owner = test_owner::Owner::new();
@@ -516,7 +517,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         .unwrap();
     let layout = CompositionLayout::new(&model, &graph, 170, bank_bytes).unwrap();
     let allocation =
-        Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 4096).unwrap();
+        Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20).unwrap();
     let cpu = unsafe { alloc_zeroed(allocation) };
     assert!(!cpu.is_null());
     let physical = Range {

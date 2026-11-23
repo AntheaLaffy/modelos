@@ -33,7 +33,8 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 15] = [
+pub const OPERATIONS: [&str; 16] = [
+    "mapped_i32",
     "embedding",
     "ple",
     "hc_read",
@@ -89,6 +90,10 @@ pub const JOIN_BOUNDS: u32 = 19;
 pub const JOIN_ORDER: u32 = 20;
 /// Original captured router's Live ids, independent of prompt readback.
 pub const WINDOW_KEYS: u32 = 21;
+/// CPU-written decode input ports, resolved independently of captured QMDs.
+pub const WINDOW_TOKENS: u32 = 22;
+pub const WINDOW_STEPS: u32 = 23;
+pub const WINDOW_POSITIONS: u32 = 24;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -238,6 +243,15 @@ impl Places for PlanPlaces<'_, '_, '_> {
         self.places.state(group)
     }
     fn live(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        let input = match role {
+            WINDOW_TOKENS => Some(self.model.live().roles.tok),
+            WINDOW_STEPS => Some(self.model.live().roles.step),
+            WINDOW_POSITIONS => Some(self.model.live().roles.pos),
+            _ => None,
+        };
+        if let Some(port) = input {
+            return Ok((port.va, port.bytes));
+        }
         if role == MTP_INPUT {
             if let Some(input) = self.model.draft_input()? {
                 return Ok((input.va, input.bytes));
@@ -337,6 +351,34 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "mapped_i32" => {
+                let destination = range(1)?;
+                let bytes = destination.bytes();
+                let source = range(0)?;
+                if bytes == 0
+                    || bytes & 3 != 0
+                    || bytes / 4 > i32::MAX as u64
+                    || source.bytes() < bytes
+                {
+                    return Err(gpu::Error::Bounds);
+                }
+                let source = MappedRange::new(
+                    source.mapping(),
+                    source.address() - source.mapping().virtual_address(),
+                    bytes,
+                )?;
+                mmq::aliases(&[source], &[destination], private, self.operands)?;
+                let (roles, _) = self
+                    .model
+                    .prompt()
+                    .routing_roles()
+                    .map_err(|_| gpu::Error::Invalid)?;
+                let mut args = Args::new();
+                args.wide(destination.address());
+                args.wide(source.address());
+                args.word((bytes / 4) as u32);
+                sink(args.call_with(roles[6], [1, 1, 1], [128, 1, 1], 0))
+            }
             "embedding" => {
                 let p = Embedding {
                     tokens: self.tokens,

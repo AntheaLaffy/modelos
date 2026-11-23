@@ -91,9 +91,9 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   depend on rows, slots and state addresses; prompt chunk is the source choice.
-- Context sizes caches/checkpoints; slots replicate state/Live; initializers
-  mix fixed weights/tables with sized state. Next: compose; details: `cont.md`.
-- Coordinator: current parts declare context 262144, while item 9 names 8192.
+- `da192b7d`: context/slots size state, Live and initializers; details: `cont.md`.
+- Composed inputs match captured widths; next: embedding and fused decode.
+- Coordinator: register decode/MTP kernels in parts; details in lane `cont.md`.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -3002,14 +3002,11 @@ mod tests {
     /// it is the same origin for every module. That is the whole promise the
     /// registry bind rests on.
     ///
-    /// The shipped Image's 24 module offsets are listed here as the prompt
-    /// reports them; the check is that each one's body parses as a CUBIN at
-    /// that origin plus its offset and that consecutive bodies are exactly
-    /// one module apart - so a wrong origin, or a body out of order, fails.
-    /// `MODULE_BASE` is kept as the number the origin was measured on, and
-    /// the last assertion is the identity between the two.
+    /// Read each module's offset and length from the prompt table. Every
+    /// body parses at that origin plus its offset, consecutive bodies follow
+    /// each other, and the final body ends the payload.
     #[test]
-    fn the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets() {
+    fn the_shipped_modules_are_elf_bodies_at_the_prompt_origin() {
         extern crate std;
         // The Flash parts disk: `MODELOS_FLASH_PARTS` when set, else where
         // this Workspace's build writes it. A host without the disk cannot
@@ -3030,8 +3027,7 @@ mod tests {
         let Ok(directory) = crate::image::Directory::parse(image) else {
             return;
         };
-        // Where this Image's prompt part begins: the constant was measured on
-        // one Image and only holds for that one.
+        // Where this Image's prompt part begins, independently of capture size.
         let base = directory.prompt_offset();
         // No ELF anywhere in the programs part: the container is not code,
         // so `bank index -> module` is not a division.
@@ -3044,36 +3040,30 @@ mod tests {
             0,
             "the programs container holds no ELF, so a bank is not a module"
         );
-        // The prompt's own module offsets, in order.
-        const OFFSETS: [u64; 24] = [
-            89_032, 954_952, 1_968_520, 2_034_344, 2_087_416, 2_176_840, 2_853_832, 3_209_448,
-            14_879_664, 26_545_784, 26_662_120, 28_666_032, 28_752_312, 29_532_576, 29_661_488,
-            31_742_864, 33_810_648, 35_938_872, 38_333_208, 40_402_784, 42_397_968, 43_117_736,
-            50_764_240, 51_758_072,
-        ];
-        for (index, offset) in OFFSETS.iter().enumerate() {
+        let prompt = directory.part(crate::image::Part::Prompt).unwrap().unwrap();
+        let header: Header = crate::image::record(prompt, 0).unwrap();
+        let mut end = 0;
+        for index in 0..header.modules {
+            let [offset, bytes]: [u64; 2] =
+                crate::image::record(prompt, header.module_at as usize + index as usize * 16)
+                    .unwrap();
+            if index != 0 {
+                assert_eq!(offset, end, "module {index} follows the preceding body");
+            }
             let body = base + offset;
-            let Some(rest) = image.get(body as usize..) else {
-                panic!("module {index} is inside the Image")
-            };
+            let rest = image
+                .get(body as usize..(body + bytes) as usize)
+                .expect("the module's complete body is inside the Image");
             assert!(
                 crate::gpu::Cubin::parse(rest).is_ok(),
-                "module {index} parses as a CUBIN at the prompt part's own origin"
+                "module {index} parses at the prompt part's own origin"
             );
-            if index + 1 < OFFSETS.len() {
-                // Where the next module's own offset says its body begins.
-                assert_eq!(
-                    body + (OFFSETS[index + 1] - offset),
-                    base + OFFSETS[index + 1],
-                    "module {index}'s body length is the next module's distance"
-                );
-            }
+            end = (offset + bytes).next_multiple_of(8);
         }
-        // And the container's own last byte is exactly the last body's.
         assert_eq!(
-            base + OFFSETS[23],
-            662_632_168 + 51_758_072,
-            "the Image that constant was measured on: the last body sits where it says"
+            end,
+            prompt.len() as u64,
+            "the last module ends the prompt payload"
         );
     }
 

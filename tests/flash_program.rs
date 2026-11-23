@@ -438,8 +438,10 @@ fn composition_binding(
     assert_eq!(execution.workspace_bytes, layout.arena_bytes);
     assert!(execution.staging.descriptors >= layout.staging.descriptors);
     assert!(execution.staging.push_words >= layout.staging.push_words);
+    // Let the shared MMU fixture map the full automatic chunk with large
+    // pages, as activation does, rather than exhaust its small PTE tables.
     let allocation_layout =
-        Layout::from_size_align((layout.frame.size() + 4095) & !4095, 4096).unwrap();
+        Layout::from_size_align((layout.frame.size() + 4095) & !4095, 2 << 20).unwrap();
     let cpu = unsafe { alloc_zeroed(allocation_layout) };
     assert!(!cpu.is_null());
     let physical = Range {
@@ -1769,6 +1771,10 @@ fn actual() {
                 for bank in 0..model.live().slots.count {
                     // Only declared complete ranges establish the projection.
                     let schema = model.slot_schema(bank).unwrap();
+                    if schema.ranges() == 0 {
+                        assert_eq!(schema.address(pointer, bytes).unwrap(), pointer);
+                        continue;
+                    }
                     let (range, offset) = schema.locate(pointer, bytes).unwrap();
                     assert_eq!(
                         schema.address(pointer, bytes).unwrap(),
@@ -2142,14 +2148,17 @@ fn actual() {
             count: 5,
         },
     ];
-    // The residency table names 12,317 cache slots, each one (layer, Expert)
-    // once, read from the Image's own initializer bytes.
+    // Each resident (layer, Expert) appears once, read from this Image's
+    // initializer rather than a count pinned to a previous parts build.
     let mut slots = vec![u32::MAX; 16384];
     let named = model.cache_slots(&mut slots).unwrap();
-    assert_eq!(named, 12317);
+    assert!(named > 0);
     let mut seen = std::collections::BTreeSet::new();
     for &entry in &slots[..named as usize] {
-        assert!(entry < 48 * 512 && seen.insert(entry), "slot entry {entry}");
+        assert!(
+            entry < g.layers * g.experts && seen.insert(entry),
+            "slot entry {entry}"
+        );
     }
     let mut stage = vec![0; 1 << 20];
     let mut push = [0u32; 1024];
@@ -5689,4 +5698,123 @@ fn program_overlap_uses_physical_offsets_of_submapping_aliases() {
     owner.unmap(right);
     owner.unmap(left);
     owner.retire(whole);
+}
+
+#[test]
+fn composed_decode_inputs_match_the_captured_launches() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+        use flash::arch::{self, window_input as B};
+        use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
+        struct NoPlaces;
+        impl Places for NoPlaces {
+            fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input graph reads no weights") }
+            fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input graph reads no state") }
+            fn live(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> { panic!("input ports belong to the model") }
+        }
+        let data = current();
+        let model = flash::Model::parse(&data).unwrap();
+        let mut owner = Owner::new();
+        let flash_registry::Modules { modules, code, indices, mut templates, max_local } =
+            flash_registry::modules(&model, &mut owner);
+        let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+        let windows = DriverWindows { shared: 0x5000000000, local: 0x5800000000 };
+        let (entries, functions) = flash_registry::register(&model, &indices, &modules,
+            &code, &mut templates, frame.virtual_address(), &windows);
+        let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+        let local_map = owner.map(0x6000000000, local_bytes);
+        let local = LocalStorage { address: local_map.virtual_address(), bytes: local_map.bytes(),
+            bytes_per_thread: max_local, tpc_slots: 512 };
+        let ports = &model.live().roles;
+        let lo = [ports.tok.va, ports.step.va, ports.pos.va].into_iter().min().unwrap() & !4095;
+        let hi = [ports.tok, ports.step, ports.pos].into_iter().map(|p| p.va + p.bytes).max().unwrap();
+        let input = owner.map_in(Tier::Ram, lo, hi - lo);
+        let arena = owner.map(0x9000000000, 1 << 20);
+        let schema = modelos_core::memory::Bank::new(&[], 1, 0).unwrap();
+        let bank = unsafe { modelos_core::image::BankBinding::after_activation(schema, &[]) }.unwrap();
+        let mut operands: Vec<_> = code.iter().collect();
+        operands.extend([&input, &arena, &local_map]);
+        let copy_role = model.prompt().routing_roles().unwrap().0[6];
+        let kernel = model.prompt().kernel(copy_role).unwrap().unwrap();
+        let module = model.prompt().module(kernel.module).unwrap();
+        let pc_offset = gpu::Cubin::parse(module).unwrap().kernel(kernel.name).unwrap().program_file_offset().unwrap();
+        let controls = model.image().controls();
+        // Read the captured constant through its existing typed initializer
+        // metadata. No capture or private copy of model state is produced.
+        let captured_parameters = |address: u64| -> &[u8] {
+            for i in 0..controls.maps() {
+                let alias = controls.alias(i).unwrap();
+                let b = controls.bank(alias.bank).unwrap();
+                if address < alias.va || address + 20 > alias.va + b.bytes { continue; }
+                let offset = address - alias.va;
+                for j in b.first..b.first + b.count {
+                    let span = controls.span(j).unwrap();
+                    if span.offset <= offset && offset + 20 <= span.offset + span.bytes {
+                        assert_eq!(span.kind, 1);
+                        let at = (span.source + offset - span.offset) as usize;
+                        return &data[at..at + 20];
+                    }
+                }
+            }
+            panic!("captured input parameters are initialized")
+        };
+        let mut source = File::open(parts_path()).unwrap();
+        let mut container = [0; 512]; source.read_exact(&mut container).unwrap();
+        let program_origin = u64::from_le_bytes(container[32..40].try_into().unwrap());
+        for index in 0..model.image().graphs.count() {
+            let reference = model.image().graphs.get(index).unwrap();
+            if reference.kind() != modelos_core::image::TEMPLATE_WINDOW { continue; }
+            let rows = reference.rows();
+            let mut bytes = vec![0; arch::GRAPH_BYTES];
+            let n = arch::decode_inputs(&model, model.live().max_tokens, &mut bytes).unwrap();
+            let graph = Graph::parse(&bytes[..n]).unwrap();
+            let mut offsets = [0; MAX_BUFFERS];
+            assert!(graph.layout(rows, &mut offsets).unwrap() <= arena.bytes());
+            let work = [Work { handle: Handle { slot: 0, generation: 1 }, request: 1,
+                position: 0, token: 1, count: rows }];
+            let mut descriptors = vec![0; 1 << 20]; let mut push = vec![0; 1024];
+            let signal = UnsafeCell::new(0);
+            let program = model.compile_graph(&graph, 0..1, 1 << arch::segment::PRELUDE,
+                rows, arena.virtual_address(), &NoPlaces, &[], &[], &bank, None,
+                Registry { entries: &entries, functions: &functions },
+                staging(&frame, &mut descriptors, &mut push, &signal, local),
+                Key { program: 700, segment: 0, bindings: 0 }, &work, &operands).unwrap();
+            let actual = active_arguments(&model, &program, &frame, &entries);
+            let actual_qmds = active_qmds(&program, &frame);
+            assert_eq!(actual.len(), 3);
+            let mut launches: Vec<_> = (0..reference.qmds()).filter_map(|i| {
+                let w = reference.qmd(i).unwrap().words;
+                (w[39] != 0 && w[40] & 65535 != 0 && w[41] & 65535 != 0)
+                    .then(|| (reference.rank(i).unwrap(), w))
+            }).collect();
+            launches.sort_by_key(|(rank, _)| *rank);
+            for (i, buffer) in [B::TOKENS, B::STEPS, B::POSITIONS].into_iter().enumerate() {
+                let w = &launches[i].1;
+                let pc = (u64::from(w[32]) << 4) | (u64::from(w[33] & 0x1fffff) << 36);
+                let alias = (0..model.image().program_aliases()).map(|j| model.image().alias(j).unwrap())
+                    .find(|a| pc >= a.va && pc + 96 <= a.va + model.image().bank(a.bank).unwrap().bytes).unwrap();
+                source.seek(SeekFrom::Start(program_origin + model.image().bank(alias.bank).unwrap().source + pc - alias.va)).unwrap();
+                let mut head = [0; 96]; source.read_exact(&mut head).unwrap();
+                assert_eq!(&head, &module[pc_offset..pc_offset + 96], "same original kernel");
+                let cb0 = (u64::from(w[42]) << 6) | (u64::from(w[43] & 0x7ffff) << 38);
+                let mut expected = captured_parameters(cb0 + 0x380).to_vec();
+                expected[..8].copy_from_slice(&(arena.virtual_address() + offsets[buffer as usize]).to_le_bytes());
+                assert_eq!(actual[i], (copy_role, expected.as_slice()), "window rows {rows}, input {i}");
+                for field in [18, 39, 40, 41] {
+                    assert_eq!(actual_qmds[i][field], w[field], "launch shape field {field}");
+                }
+            }
+            // The same architecture can lay out a capacity absent from this
+            // capture; full position planes depend on capacity, not active T.
+            let n = arch::decode_inputs(&model, 13, &mut bytes).unwrap();
+            let independent = Graph::parse(&bytes[..n]).unwrap();
+            assert_eq!(independent.buffer_bytes(B::TOKENS, 9).unwrap(), 9 * 4);
+            assert_eq!(independent.buffer_bytes(B::STEPS, 9).unwrap(), 9 * 16);
+            let g = model.prompt().weights().geometry().unwrap();
+            assert_eq!(independent.buffer_bytes(B::POSITIONS, 9).unwrap(),
+                u64::from(13 * (g.heads + g.kv_heads + g.idx_heads)) * 4);
+            println!("composed decode input rows{rows}: three original kernels, arguments and grids match after destination binding; GPU execution emulated");
+        }
+        drop(operands); drop(entries); drop(functions);
+        for mapping in code.into_iter().chain([frame, input, arena, local_map]) { owner.retire(mapping); }
+    }).unwrap().join().unwrap();
 }
