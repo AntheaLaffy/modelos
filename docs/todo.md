@@ -18,24 +18,14 @@ numbers and receipts in `docs/numbers.md`. Older notes, unchanged:
 `docs/history/todo-to-2026-11-22.md`, and the lanes' full progress text of
 11-22 and 11-23 in `docs/history/todo-lane-log-2026-11-23.md`.
 
-## Who works on what (quote 404)
+## Who works (quote 406)
 
-Two lanes in this Workspace carry the list, so work goes on while the
-coordinator's computer is off. The cluster keeper `modelos-lane-keeper`
-restarts a lane whose loop is gone (every 10 minutes); a STOP file in the lane
-directory keeps it off.
+The coordinator develops, in the Workspace's one tree. The two lanes ran from
+11-22 11:42 to 11-23 04:55 UTC (quote 404) and are off since quote 406
+("开发由你接手, 不要 lane 了"); their STOP files stay. The GPU takes one guest
+at a time.
 
-| Lane | Agent | Items | Files it owns |
-|---|---|---|---|
-| `codex` | Codex, gpt-6.1-sol | 9, 10, 11 and F11 of 14 (Flash) | `models/src/flash/`, `os/model/graph*`, `os/memory/tier*`, `os/image/activation/`, `kernels/capture/`, `tests/flash_program.rs` |
-| `flash` | omp, fleet/local-large | 12, 13, and Q3 and Q4 of 14 (the 27B) | `models/src/qwen3*`, `os/engine/policy*`, `os/policy-*`, `os/server/`, `os/gpu/cubin.rs`, crate manifests |
-
-A lane that needs a change in the other lane's files writes it into the other
-lane's `resume-msg.md` and goes on with its own work. The GPU takes one guest
-at a time: before starting one, a lane checks that no other guest runs, and
-the two lanes settle the order through each other's `resume-msg.md`.
-
-How a lane works:
+How work is done:
 
 - One tree, `/workspaces/repository` on `main`: no branch, worktree, clone or
   stash; no revert or history rewrite (restoring old code from Git as a new
@@ -84,31 +74,37 @@ commits.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
-### 9. F7/F8: Flash's prefill round. Lane `codex`.
+### 9. F7/F8: Flash's prefill round.
 
 - Was: the G2 prefill template never fenced, so prompts read 8 rows a round.
 - Progress: the composed 127-row GPU prefix and MTP publish and emit 64
   readable tokens, differing from Strata's. The coherent source capture is
   34,291/64; all 15 families, banks, checkpoints and cold inputs now build.
   Auto width is 32,768, with charged token/PLE metadata; host checks pass.
-- Next: publish the sole parts, rebuild the carrier and run that same prompt.
+- The canonical Flash parts are now that capture's (`e1808086`): one slot and
+  Strata's 32,768-row chunk, the configuration of Strata's own baseline
+  (`--prefill auto`, `STRATA_QSA_SLOTS=1`). `graph-prefill --reference` runs
+  the captured 34,291-token request (`768251cd`).
+- Next: the host suites on these parts (the composition at 32,768 rows exceeds
+  its staging capacity, tests that assumed a four-slot Image, the activation
+  body's measured constant), then the GPU run against Strata's 64 tokens.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 
-### 10. F9: conversation checkpoints. Lane `codex`.
+### 10. F9: conversation checkpoints.
 
 - Change: Strata's prompt cache (six checkpoints and a root of at least 2048
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
 
-### 11. F3: the profile's residency rank. Lane `codex`.
+### 11. F3: the profile's residency rank.
 
 - Change: the profile's rank goes into the catalogue's `Initial.preferred`, and
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
 
-### 12. Q1: the 27B's MTP verify round. Lane `flash`.
+### 12. Q1: the 27B's MTP verify round.
 
 - Now: MTP weights and programs are bound and the draft recipe is in, but no
   round drafts, verifies and commits.
@@ -117,7 +113,7 @@ commits.
 - Done when: the Q1 row reads "same", and a GPU check shows accepted drafts
   with correct text.
 
-### 13. Q2: the 27B's prefix granularity. Lane `flash`.
+### 13. Q2: the 27B's prefix granularity.
 
 - Now: a save keeps only the exact current GDN state, and gives up when the
   save point is the prompt's last token but one: 57 `no_prefix_layout` skips,
@@ -126,7 +122,7 @@ commits.
 - Change: SGLang's rule for hybrid models.
 - Done when: the Q2 row reads "same".
 
-### 14. Q3, Q4 and F11. Lanes `flash` (Q3, Q4) and `codex` (F11).
+### 14. Q3, Q4 and F11
 
 - Q3 is the 27B's prompt chunk, Q4 the scheduling of several Requests, F11
   Flash's row of the same name.
