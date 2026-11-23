@@ -86,7 +86,7 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
         )
         .ok_or(Error::Invalid)?;
     if h.magic != *b"MOSEXPR1"
-        || h.version != 1
+        || !matches!(h.version, 1 | 2)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || count == 0
@@ -124,7 +124,15 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
                 data,
                 initial + (l * u64::from(h.experts) + e) * size_of::<Initial>() as u64,
             )?;
-            if i.flags == 0
+            if (h.version == 1 && i.flags == 0)
+                || (h.version == 2
+                    && (i.flags != 0
+                        || i.ram_allocation != 0
+                        || i.gpu_allocation != 0
+                        || i.ram_offset != 0
+                        || i.gpu_offset != 0
+                        || i.gpu_va != 0
+                        || i.ram_gpu_va != 0))
                 || i.flags & !3 != 0
                 || (i.flags & 2 != 0) != (i.slot >= 0)
                 || (i.flags & 2 != 0 && i.gpu_va == 0)
@@ -149,6 +157,10 @@ fn parse(data: &[u8]) -> Result<Experts<'_>> {
 impl<'a> Experts<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         parse(data)
+    }
+    /// Cold native Images declare no cache placement or completed fill.
+    pub fn disk_initialization(&self) -> bool {
+        self.header.version == 2
     }
     pub fn layers(&self) -> u32 {
         self.header.layers
@@ -213,6 +225,9 @@ impl super::Model<'_> {
     /// one past the largest slot. The table is initialized from a payload
     /// span of its tensor bank, which this Model's own input holds.
     pub fn cache_slots(&self, out: &mut [u32]) -> Result<u32> {
+        if self.experts().disk_initialization() {
+            return Ok(0);
+        }
         let residency = self.live().residency;
         let entries = u64::from(residency.layers) * u64::from(residency.experts);
         let tensors = &self.image().tensors;

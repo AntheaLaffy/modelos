@@ -29,7 +29,9 @@ def profile_ranks(arguments, experts):
     return {pair: rank for rank, pair in enumerate(ranked, 1)}
 
 
-def encode(manifest,geometry,objects, *, arguments=()):
+def encode(manifest,geometry,objects, *, arguments=(), native=False):
+    if native:
+        return native_catalogue(geometry,objects,arguments=arguments)
     state=json.loads(Path(manifest['source_state']).read_text())
     initial=Initial(state)
     if (initial.cp['label'],initial.cp['seq'])!=(manifest['initial'],manifest['initial_seq']):
@@ -87,3 +89,44 @@ def encode(manifest,geometry,objects, *, arguments=()):
                        key('tensor/per_layer_token_embd.weight',objects))
     result+=formats+pcie+bytes(initial_at-pcie_at-len(pcie))+entries+keys
     return result
+
+
+def native_catalogue(geometry,objects, *, arguments=()):
+    """Original GGUF expert formats, initially disk-backed and unfilled.
+
+    No capture, RAM/VRAM pointer, cache residency or completed transfer is
+    represented. The normal source catalogue and activation own every fill.
+    """
+    from kernels.capture.expert_format import formats as original_formats
+    from kernels.capture.image.catalog import tensor_bytes
+    layers,experts=geometry['layers'],geometry['experts']
+    n,ff=geometry['n'],geometry['ff']
+    declarations=[];keys=bytearray()
+    for layer in range(layers):
+        roles=[]
+        for name,shape in [('gate',[n,ff,experts]),('up',[n,ff,experts]),('down',[ff,n,experts])]:
+            name=f'tensor/blk.{layer}.ffn_{name}_exps.weight'
+            obj=objects[name]
+            if obj['shape']!=shape or obj['bytes']!=tensor_bytes(obj['dtype'],shape):
+                raise ValueError('Expert source differs from its declared tensor geometry')
+            roles.append(obj['dtype']);keys+=key(name,objects)
+        if roles[0]!=roles[1]:
+            raise ValueError('Original Expert format requires one gate/up type')
+        declarations.append((roles[0],roles[2],n,ff))
+    unique=list(dict.fromkeys(declarations))
+    layouts=dict(zip(unique,original_formats(unique),strict=True))
+    ranks=profile_ranks(arguments,experts)
+    formats=bytearray();entries=bytearray()
+    for layer,shape in enumerate(declarations):
+        layout=layouts[shape]
+        formats+=FORMAT.pack(*layout)
+        for expert in range(experts):
+            entries+=INITIAL.pack(0,0,0,-1,0,0,0,0,0,layout[9],0,0,0,0,
+                                  ranks.get((layer,expert),0),0)
+    pcie=bytes(layers*4) # Policy supplies the split; no captured calibration.
+    formats_at=HEADER.size;pcie_at=formats_at+len(formats)
+    initial_at=(pcie_at+len(pcie)+7)&~7;keys_at=initial_at+len(entries)
+    total=keys_at+len(keys)
+    return (HEADER.pack(b'MOSEXPR1',2,HEADER.size,total,layers,experts,formats_at,pcie_at,initial_at,keys_at,
+                        key('tensor/per_layer_token_embd.weight',objects))+
+            formats+pcie+bytes(initial_at-pcie_at-len(pcie))+entries+keys)

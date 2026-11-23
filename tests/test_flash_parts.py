@@ -42,6 +42,9 @@ class FlashParts(unittest.TestCase):
                    roles['residency'],roles['draft'],roles['slots'])
         captured=live(*arguments)
         self.assertEqual(live(*arguments,templates=source_graph['templates']),captured)
+        from models.flash.tier import encode as expert_catalogue
+        catalogue=json.loads(Path(data['source_catalog']).with_name('catalog.json').read_text())['objects']
+        cold_experts=expert_catalogue({},data['prefill']['weights']['geometry'],catalogue,native=True)
         native=live(*arguments,templates=graph['templates'])
         self.assertEqual(struct.unpack_from('<I',native,8)[0],5)
         self.assertTrue(roles['draft']['appends'],'source metadata remains unchanged')
@@ -61,11 +64,11 @@ class FlashParts(unittest.TestCase):
                 for part in (prompt,data['checkpoint'],data['catalog']):
                     original.seek(part['offset']);fixture.seek(part['offset'])
                     fixture.write(original.read(part['bytes']))
-                def decode(live_bytes,state=None):
+                def decode(live_bytes,state=None,expert_bytes=experts):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
                         data=data['source'],controls=data['controls']['source'],graphs=graph,
                         state=state,text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
-                        prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=experts)
+                        prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=expert_bytes)
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
                     return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
                         pass_fds=(fixture.fileno(),),capture_output=True,text=True)
@@ -85,6 +88,12 @@ class FlashParts(unittest.TestCase):
                 self.assertEqual(out['state_bytes'],0)
                 self.assertGreater(out['state_device_bytes'],0)
                 self.assertGreater(out['state_metadata_bytes'],0)
+                # Native catalogue admission resolves source parts, without the old residency Tensor.
+                cold=decode(native,expert_bytes=cold_experts)
+                self.assertEqual(cold.returncode,0,cold.stderr)
+                cold=json.loads(cold.stdout)
+                self.assertEqual(cold['cache_slots'],0)
+                self.assertEqual(cold['expert_source_parts'],data['prefill']['weights']['geometry']['layers']*6)
                 # The same producer still admits a retained schema. Native
                 # allocation is independent of its presence in the Image.
                 retained=decode(native,data['checkpoint'])

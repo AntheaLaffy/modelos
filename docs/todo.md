@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Configured state (`ee2fc067`) now includes Image-owned rotary tables from the original Strata host library, with activation-mapped operands and fenced reset uploads; native weights need no captured execution/rotary addresses and omit the retained State part. Actual48-layer producer/reader, mapped ownership, Commit2/MTP19/Python33 and freestanding0warnings checks pass. Next finish native Live/Expert/initializer deployment, then one recorded-agent check and9b; no new GPU check yet.
+- Configured state (`ee2fc067`) and rotary (`904393cf`) now accompany native cold Expert catalogues from the original CPU format library, without captured tier maps/backing pointers; all24576 profile ranks survive. Real Image/Factory admission and288 typed source slices pass; hosts/models156/Python36/freestanding0warnings pass. Next native Live/drafter declarations and configured cache/immutable Tensor initialization, then one recorded-agent check and9b; no new GPU check yet.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

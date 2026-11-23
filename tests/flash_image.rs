@@ -109,6 +109,44 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         );
         return Ok(());
     }
+    if mode == "--experts" {
+        let bytes = std::fs::read(path)?;
+        let experts = flash::Experts::parse(&bytes).map_err(|_| "invalid experts")?;
+        let mut formats = Vec::new();
+        let mut preferred = Vec::new();
+        let mut empty = 0usize;
+        for layer in 0..experts.layers() {
+            let f = experts.format(layer).map_err(|_| "invalid Expert format")?;
+            formats.push(format!(
+                "[{},{},{},{},{},{},{},{},{},{},{},{},{},0]",
+                f.n,
+                f.ff,
+                f.gu_type,
+                f.down_type,
+                f.gu_row,
+                f.down_row,
+                f.up,
+                f.down,
+                f.tail,
+                f.bytes,
+                f.act,
+                f.hidden,
+                f.hadamard
+            ));
+            for expert in 0..experts.experts() {
+                let row = experts
+                    .initial(layer, expert)
+                    .map_err(|_| "invalid Expert initializer")?;
+                if row.flags == 0 {
+                    empty += 1;
+                }
+                preferred.push(row.preferred.to_string());
+            }
+        }
+        println!("{{\"layers\":{},\"experts\":{},\"disk_initialization\":{},\"empty\":{},\"formats\":[{}],\"preferred\":[{}]}}",
+            experts.layers(),experts.experts(),experts.disk_initialization(),empty,formats.join(","),preferred.join(","));
+        return Ok(());
+    }
     if mode == "--prompt" {
         let bytes = std::fs::read(path)?;
         let p = flash::Prompt::parse(&bytes).map_err(|_| "invalid prompt")?;
@@ -214,6 +252,17 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         }
         assert!(group.initialization(group.spans()).is_err());
     }
+    let mut expert_source_parts = 0usize;
+    if model.experts().disk_initialization() {
+        for layer in 0..model.experts().layers() {
+            for expert in [0, model.experts().experts() - 1] {
+                expert_source_parts += model
+                    .expert_parts(layer, expert)
+                    .map_err(|_| "native Expert source parts")?
+                    .len();
+            }
+        }
+    }
     let factory = &modelos_models::activation::FACTORY;
     let context_layout = factory.graph_layout(image).map_err(|_| "factory layout")?;
     assert_eq!(
@@ -233,14 +282,15 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     };
     let facts = bound.facts();
     let state_layout = bound.state_layout().map_err(|_| "state layout")?;
+    let cache_slots = bound.cache().map_or(0, |cache| cache.slots);
     assert_eq!(
         (facts.layers, facts.batch),
         (g.layers, model.live().slots.count)
     );
     drop(unsafe { context.assume_init() });
-    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"draft_appends\":{},\"prompt\":{}}}",
+    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),
-        image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),
+        image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,
         model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
