@@ -1141,6 +1141,13 @@ update from these commits; no design thesis or claim changes here.
   activation path (`5c2e4fee`, `d56ee0e3`, `9dd030df`, `284f63ec`). Which of
   those costs the time is a GPU question; the fact for part 11 and the paper
   is that the Flash decode row's "last record" is 29.8 ms a token, not 8.05.
+  The 27B's decode is unchanged across the same window, so the regression is
+  Flash's: `bench-qwen38-27b-nvfp4-modelos-native-r4` (11-19), `-fixed-r1`
+  (11-20), `-prefix-large-r1` (11-20) and `1795310631820095057` (11-22) all
+  read 14.27 ms a token except `prefix-large-r1`'s 14.45. So whatever costs
+  Flash the extra 21.8 ms a token is on Flash's decode path, and the 27B
+  scene is the control that rules out the machine, the PCIe link and the
+  harness.
 
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
