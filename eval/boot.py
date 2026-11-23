@@ -175,8 +175,8 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
         raise ValueError('Owner observation requires a native request or placement')
     if request_file is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--request-file requires a native request boot mode')
-    if reference is not None and mode not in ('native-request','native-placement'):
-        raise ValueError('--reference requires the native-request boot mode')
+    if reference is not None and mode not in ('native-request','native-placement','graph-prefill'):
+        raise ValueError('--reference requires a native request or graph-prefill boot mode')
     if case_id is not None and mode not in ('native-request','native-placement'):
         raise ValueError('--case requires the native-request or native-placement boot mode')
     mode=dict(MODES[mode],name=mode)
@@ -206,7 +206,13 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
         request=dict(method='GET',path='/modelos_stats'),
         source_identity=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip())
     if mode.get('native_placement'):result['native_placement']=True
-    if mode.get('flash_request'):result['flash_request']=dict(mode['flash_request'])
+    if mode.get('flash_request'):
+        result['flash_request']=dict(mode['flash_request'])
+        if mode['name']=='graph-prefill' and reference is not None:
+            original=Path(reference).resolve()
+            selected=json.loads(original.read_text())
+            result['flash_request'].update(prompt=selected['input_ids'],reference=selected['output_ids'],
+                budget=len(selected['output_ids']),reference_path=str(original))
     if mode.get('flash_placement'):result['flash_placement']=True
     # The guest's CPU profile, when the mode names one (eval/guest.py PROFILES).
     if mode.get('profile'):result['profile']=mode['profile']

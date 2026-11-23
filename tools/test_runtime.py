@@ -76,7 +76,7 @@ def main(argv):
     parser.add_argument('--reactivated-case',
                         help='For native-placement: after the pressure cohort and real park/reactivate, flush cached lookup and run this unchanged original case once at B1')
     parser.add_argument("--reference",type=Path,
-                        help="For native request/placement: unchanged original reference file; its model selects the admitted Image")
+                        help="Original reference: native request/placement selects its model; graph-prefill uses its exact input_ids/output_ids")
     parser.add_argument('--observe-owner', action='store_true',
                         help='For native request/placement: read-only BSP/stack samples until first SSE; diagnostic only')
     args = parser.parse_args(argv)
@@ -84,8 +84,8 @@ def main(argv):
         parser.error('--observe-owner requires test boot --mode native-request or native-placement')
     if args.request_file is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
         parser.error('--request-file selects functional native requests in the boot suite')
-    if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement")):
-        parser.error("--reference requires test boot --mode native-request or native-placement")
+    if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement","graph-prefill")):
+        parser.error("--reference requires test boot --mode native-request, native-placement or graph-prefill")
     if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement")):
         parser.error("--case requires test boot --mode native-request or native-placement")
     if args.suite=="boot":
