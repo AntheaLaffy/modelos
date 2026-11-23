@@ -240,7 +240,6 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             || initializer.source_device != source_device
             || programs.sector == 0
             || initializer.sector == 0
-            || programs.bytes == 0
             || programs.bytes & 511 != 0
             || initializer.bytes & 511 != 0
             || programs.bytes != directory.program_bytes()
@@ -249,7 +248,7 @@ impl<'a, 'image> ImageLoads<'a, 'image> {
             || sources.logical_bytes() != directory.tensors.pack_bytes()
             || pe > metadata_capacity
             || ie > metadata_capacity
-            || programs.sector * 512 < ie && initializer.sector * 512 < pe
+            || programs.bytes != 0 && programs.sector * 512 < ie && initializer.sector * 512 < pe
         {
             return Err(ImageError::Invalid);
         }

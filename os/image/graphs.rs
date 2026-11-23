@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Image-owned Program templates and patch points, independent of model shape.
-//! Opaque original QMD/PB bytes are borrowed, never synthesized here.
+//! Opaque original QMD/PB bytes are borrowed, never synthesized here. An Image
+//! using registered kernels alone retains Context but has no template rows.
 use super::record;
 use super::{Error, Result};
 use core::mem::size_of;
@@ -133,7 +134,6 @@ impl<'a> Graphs<'a> {
     pub fn parse(data: &'a [u8], at: u32) -> Result<Self> {
         let h: Header = record(data, at as usize)?;
         if at & 7 != 0
-            || h.count == 0
             || h.reserved != 0
             || u64::from(h.context) != u64::from(at) + size_of::<Header>() as u64
             || u64::from(h.templates) != u64::from(h.context) + size_of::<Context>() as u64

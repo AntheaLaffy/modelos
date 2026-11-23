@@ -1,11 +1,12 @@
 """Actual encoder and attach path retain one physical Flash weight pack."""
 from pathlib import Path
-import json,struct,tempfile,unittest,zlib
+import json,struct,subprocess,tempfile,unittest,zlib
 from unittest.mock import patch
 from kernels.capture.image.flash_parts import prepare,HEADER
 from tests.support.flash_image import encode,source_catalog,programs,tensors
 from kernels.capture.image.disk import prepare as boot_disk
 from kernels.capture.image.model_disk import source_input,attach_all
+from kernels.capture.image.flash_descriptor import CONTEXT_FIELDS
 
 def inputs(root,physical=512):
     pack=root/'pack.raw'
@@ -17,6 +18,41 @@ def inputs(root,physical=512):
     return pack,code,init
 
 class FlashParts(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
+        cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
+
+    def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);pack,code,init=inputs(root)
+            context=dict.fromkeys(CONTEXT_FIELDS,0)
+            context.update(local_window=0x200000000,shared_window=0x300000000,local_bytes=4096,valid_bytes=4096,pool_bytes=4096)
+            prefix=b'original'+source_catalog(1<<20,0)
+            # No capture payload path or recorded launches exist in this input.
+            init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Flash',context=8192,vocab=100,
+                programs=None,graphs=dict(context=context,templates=[]),data=tensors(0x100000),
+                controls=tensors(0x200000),catalog=dict(offset=8,bytes=len(prefix)-8)))
+            parts=prepare(pack,None,init,root/'parts')
+            raw=Path(parts['path']).read_bytes();h=HEADER.unpack_from(raw)
+            self.assertEqual((h[5],h[6],h[7],h[8]),(512,0,512,init.stat().st_size))
+            self.assertEqual((h[9],raw[512:]),(0,init.read_bytes()))
+            out=subprocess.check_output([str(self.decoder),'--loads',parts['path']],text=True)
+            self.assertEqual(json.loads(out),dict(templates=0,program_banks=0,program_bytes=0,loads=[0,1,1],local_window=context['local_window']))
+            # Zero bytes has no intersection even with a marker inside init.
+            changed=bytearray(raw);struct.pack_into('<Q',changed,32,1024)
+            struct.pack_into('<I',changed,72,0);struct.pack_into('<I',changed,72,zlib.crc32(changed[:512]))
+            Path(parts['path']).write_bytes(changed)
+            self.assertEqual(subprocess.check_output([str(self.decoder),'--loads',parts['path']],text=True),out)
+            # The same common decoder continues to admit the captured producer.
+            pack,code,captured=inputs(root)
+            old=prepare(pack,code,captured,root/'captured-parts')
+            out=json.loads(subprocess.check_output([str(self.decoder),'--loads',old['path']],text=True))
+            self.assertEqual((out['templates'],out['program_banks'],out['loads']),(1,1,[1,1,1]))
+            with self.assertRaisesRegex(ValueError,'banks and templates'):
+                encode(payload_bytes=len(prefix),name='Flash',context=8192,vocab=100,
+                    programs=None,data=tensors(0x100000),controls=tensors(0x200000))
+
     def test_parts_keep_original_bytes_and_never_open_or_copy_the_weight_pack(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);pack,code,init=inputs(root,0)

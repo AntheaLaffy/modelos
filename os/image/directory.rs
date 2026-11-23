@@ -140,9 +140,8 @@ impl<'a> Directory<'a> {
             || r.key == 0
             || !(2..=u32::MAX as u64).contains(&r.context)
             || r.vocab == 0
-            || r.program_bytes == 0
-            || r.bank_count == 0
-            || r.map_count == 0
+            || (r.program_bytes == 0) != (r.bank_count == 0)
+            || (r.bank_count == 0) != (r.map_count == 0)
             || r.banks != ROOT_BYTES as u32
             || u64::from(r.maps) != maps
             || u64::from(r.data) != data
@@ -159,6 +158,9 @@ impl<'a> Directory<'a> {
         }
         tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
+        if graphs.count() != 0 && r.bank_count == 0 {
+            return Err(Error::Invalid);
+        }
         let mut metadata_end = graphs.end();
         // Image owns the opaque immutable extent; Memory owns its state ABI.
         let state = if r.state == 0 {

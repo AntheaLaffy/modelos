@@ -7,6 +7,7 @@ from kernels.capture.image.model_disk import device_name,device_index
 from tools.build import graph_images
 from tools.paths import paths
 from tests.support.flash_image import encode,source_catalog,programs,tensors
+from kernels.capture.image.flash_descriptor import CONTEXT_FIELDS
 ROOT=Path(__file__).resolve().parents[1]
 
 class BootCatalogue(unittest.TestCase):
@@ -46,6 +47,26 @@ class BootCatalogue(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder);graphs=self.models(root,2);self.assertEqual([g['model']['key'] for g in graphs],[2,3]);self.assertEqual([g['model']['name'] for g in graphs],['Graph0','Graph1'])
             with self.assertRaises(ValueError):graph_images(dict(graph_models=[dict(parts_manifest=str(root/'0/parts/flash-parts.json'))]*2),[])
+
+    def test_registered_only_graph_reaches_the_same_boot_decoder(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);pack=root/'pack';pack.write_bytes(bytes(1024));init=root/'init'
+            context=dict.fromkeys(CONTEXT_FIELDS,0)
+            context.update(local_window=0x200000000,shared_window=0x300000000,local_bytes=4096,valid_bytes=4096,pool_bytes=4096)
+            catalogue=source_catalog(1024,512);prefix=b'original'+catalogue
+            init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Registered',context=8192,vocab=100,
+                programs=None,graphs=dict(context=context,templates=[]),data=tensors(0x100000),
+                controls=tensors(0x200000),catalog=dict(offset=8,bytes=len(catalogue))))
+            parts(pack,None,init,root/'parts')
+            graphs=graph_images(dict(graph_models=[dict(parts_manifest=str(root/'parts/flash-parts.json'))]),[])
+            self.assertEqual(graphs[0]['parts_disk']['parts']['7']['bytes'],0)
+            # Its marker need not consume a byte of the initializer interval.
+            graphs[0]['parts_disk']['parts']['7']['offset']=1024
+            segments=[(kind,0,Path(graphs[0]['parts_disk']['path'])) for kind in (7,8)]
+            out=root/'out';out.mkdir()
+            image=prepare(out,root/'images',segments,[],external_graphs=graphs)
+            result=self.decode(image);self.assertEqual(result.returncode,0,result.stderr)
+            self.assertEqual(json.loads(result.stdout),dict(models=[[8,2,1]],arenas=0,segments=2))
 
     def test_native_and_graph_models_can_share_one_readonly_weight_source(self):
         from kernels.capture.image.flash_parts import source_identity

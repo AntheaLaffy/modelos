@@ -43,14 +43,15 @@ def copy_part(source,output):
     return copied,crc
 
 def prepare(pack,programs,initializer,directory):
-    pack,programs,initializer,directory=map(Path,(pack,programs,initializer,directory))
-    original=source_identity(pack);code=programs.stat().st_size;data=initializer.stat().st_size
-    if not original['bytes'] or original['bytes']%512 or not code or code%512 or not data or data%512:
+    pack,initializer,directory=map(Path,(pack,initializer,directory))
+    programs=Path(programs) if programs is not None else None
+    original=source_identity(pack);code=programs.stat().st_size if programs is not None else 0;data=initializer.stat().st_size
+    if not original['bytes'] or original['bytes']%512 or code%512 or not data or data%512:
         raise ValueError('Flash model disk parts must be complete sector extents')
     source_catalog(initializer,original['bytes'])
     directory.mkdir(parents=True,exist_ok=True)
     disk=directory/'flash-parts.raw'
-    if disk.resolve() in {p.resolve() for p in (pack,programs,initializer)}:
+    if disk.resolve() in {p.resolve() for p in (pack,programs,initializer) if p is not None}:
         raise ValueError('Model parts must not overwrite their original inputs')
     # Retire only our previous derived weight copy, before publishing its small
     # replacement. The canonical builder owns EX and excludes all Image readers.
@@ -66,7 +67,7 @@ def prepare(pack,programs,initializer,directory):
     with disk.open('wb') as stream:
         stream.write(bytes(512))
         for kind,source,size in ((7,programs,code),(8,initializer,data)):
-            copied,crc=copy_part(source,stream)
+            copied,crc=copy_part(source,stream) if size else (0,0)
             if copied!=size:raise ValueError('Cold part changed during publication')
             rows[str(kind)]=dict(offset=offset,bytes=copied,crc32=crc);offset+=copied
         if original!=source_identity(pack):raise ValueError('Original pack changed during parts publication')

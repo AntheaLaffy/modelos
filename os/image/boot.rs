@@ -83,7 +83,7 @@ impl<'a> BootCatalogue<'a> {
         };
         for i in 0..segments {
             let s = view.segment(i)?;
-            if s.bytes == 0
+            if s.bytes == 0 && s.kind != 7
                 || s.sector
                     .checked_mul(512)
                     .and_then(|v| v.checked_add(s.bytes))
@@ -138,8 +138,9 @@ impl<'a> BootCatalogue<'a> {
                 }
             }
         }
-        // Each Graph has exactly one original Program part on its same
-        // metadata disk. Several models may share a separately retained source.
+        // Each Graph has one Program-part descriptor on its same metadata
+        // disk; a registered-only Image's part has zero bytes. Several models
+        // may share a separately retained source.
         for i in 0..segments {
             let s = view.segment(i)?;
             if matches!(s.kind, 7 | 8) {
@@ -148,7 +149,9 @@ impl<'a> BootCatalogue<'a> {
                 for j in 0..segments {
                     let p = view.segment(j)?;
                     if p.kind == other && p.device == s.device {
-                        if s.sector * 512 < p.sector * 512 + p.bytes
+                        if s.bytes != 0
+                            && p.bytes != 0
+                            && s.sector * 512 < p.sector * 512 + p.bytes
                             && p.sector * 512 < s.sector * 512 + s.bytes
                         {
                             return Err(Error::Invalid);

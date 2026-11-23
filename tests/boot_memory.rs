@@ -75,6 +75,48 @@ fn add<const O: usize, const R: usize>(m: &mut ObjectMemory<O, R>, c: &BootCatal
     }
 }
 #[test]
+fn registered_graph_keeps_an_empty_program_descriptor_without_a_ram_owner() {
+    use modelos_core::image::ModelSource;
+    let (mut raw, capacity) = catalogue(0);
+    p32(&mut raw, 16, 5);
+    for (i, kind, bytes, source) in [(3, 7, 0, 0), (4, 8, 4096, 2)] {
+        let at = 32 + i * 40;
+        p32(&mut raw, at, kind);
+        p32(&mut raw, at + 4, 3);
+        p64(&mut raw, at + 16, bytes);
+        p64(&mut raw, at + 24, if kind == 7 { 2 } else { 1 });
+        p32(&mut raw, at + 36, source);
+    }
+    sign(&mut raw);
+    let c = BootCatalogue::parse(&raw, capacity).unwrap();
+    assert_eq!(c.model_count(), 2);
+    assert_eq!(c.ram_count().unwrap(), 2);
+    let ModelSource::Graph {
+        programs,
+        initializer,
+        source_device,
+    } = c.model(1).unwrap()
+    else {
+        panic!("registered graph descriptor");
+    };
+    // An empty interval also has no overlap when its marker lies inside the
+    // initializer. No Program read or reservation is created at that marker.
+    assert_eq!((programs.bytes, programs.sector), (0, 2));
+    assert_eq!(
+        (initializer.bytes, initializer.sector, source_device),
+        (4096, 1, 2)
+    );
+    // Only the optional external Program payload is empty; an empty model
+    // initializer or internal bootstrap remains invalid.
+    for at in [32 + 4 * 40 + 16, 32 + 16] {
+        let mut bad = raw.clone();
+        p64(&mut bad, at, 0);
+        sign(&mut bad);
+        assert!(BootCatalogue::parse(&bad, capacity).is_err());
+    }
+}
+
+#[test]
 fn dynamic_original_extents_exceed_old_header_and_request_counts() {
     let (b, capacity) = catalogue(513);
     let c = BootCatalogue::parse(&b, capacity).unwrap();

@@ -93,9 +93,9 @@ def prepare(output, directory, segments, arenas, reuse_only=False, *, external_n
                 rows=[row for row in layout if row['kind']==kind and row['path']==str(Path(part['path']).resolve())]
                 if len(rows)!=1:raise ValueError('Each graph part must have its own descriptor')
                 row=rows[0];span=part['parts'][str(kind)];offset=span['offset'];size=span['bytes']
-                if row['physical'] or offset<512 or offset%512 or size<=0 or offset+size>part['bytes']:
+                if row['physical'] or offset<512 or offset%512 or size<0 or (size==0 and kind!=7) or offset+size>part['bytes']:
                     raise ValueError('Graph part exceeds its actual metadata disk')
-                if any(offset<end and start<offset+size for start,end in intervals):raise ValueError('Graph parts overlap')
+                if size and any(start<end and offset<end and start<offset+size for start,end in intervals):raise ValueError('Graph parts overlap')
                 intervals.append((offset,offset+size))
                 row.update(device=device,bytes=size,source_device=origin if kind==8 else 0,
                            component_sector=offset//512,component_crc=span['crc32'])

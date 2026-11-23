@@ -64,19 +64,19 @@ def _waits(waits, controls, initialization, payload_bytes):
 
 
 def _graphs(source, at, controls, initialization, payload_bytes):
-    """Copy original opaque templates; encode only their host patch metadata."""
+    """Retain declared Context and any optional original opaque templates."""
     from pathlib import Path
     templates = source['templates']
-    if not templates:
-        raise ValueError('Flash Image requires Program templates')
-    payload = Path(source['payload'])
-    if payload.is_symlink() or payload.stat().st_size != source['payload_bytes']:
-        raise ValueError('Changed Program template payload')
     context_at = at + GRAPH_HEADER.size
     templates_at = context_at + GRAPH_CONTEXT.size
     blob = bytearray(GRAPH_HEADER.pack(len(templates),templates_at,context_at,0))
     blob += GRAPH_CONTEXT.pack(*(source['context'][key] for key in CONTEXT_FIELDS))
     blob += bytes(len(templates)*GRAPH.size)
+    if not templates:
+        return blob
+    payload = Path(source['payload'])
+    if payload.is_symlink() or payload.stat().st_size != source['payload_bytes']:
+        raise ValueError('Changed Program template payload')
 
     def append(data):
         offset = at + len(blob)
@@ -138,8 +138,13 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
             type(vocab) is not int or not 0 < vocab <= 0xffffffff or
             not isinstance(name, str) or not name or '\0' in name):
         raise ValueError('Invalid Flash Image identity')
-    if not isinstance(programs, dict) or not programs['banks'] or not programs['aliases']:
-        raise ValueError('Flash Image requires original Program banks and aliases')
+    if programs is None:
+        programs = dict(bytes=0,banks=[],aliases=[])
+    if (not isinstance(programs, dict) or
+            bool(programs['banks']) != bool(programs['aliases']) or
+            bool(programs['banks']) != bool(programs['bytes']) or
+            graphs['templates'] and not programs['banks']):
+        raise ValueError('Flash Program banks and templates differ')
     banks, aliases = programs['banks'], programs['aliases']
     bank_at = ROOT.size
     alias_at = bank_at + len(banks)*BANK.size

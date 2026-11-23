@@ -115,7 +115,7 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", prompt(&p).map_err(|_| "invalid table")?);
         return Ok(());
     }
-    if mode != "--parts" {
+    if mode != "--parts" && mode != "--loads" {
         return Err("mode".into());
     }
     let mut file = File::open(path)?;
@@ -136,6 +136,51 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
     let mut input = vec![0; usize::try_from(bytes)?];
     file.seek(SeekFrom::Start(at))?;
     file.read_exact(&mut input)?;
+    if mode == "--loads" {
+        use image::{BootSegment, ImageLoads, LoadBank, ModelSource};
+        let directory = image::Directory::parse(&input).map_err(|_| "invalid directory")?;
+        // Fixture device identities, as in flash_program's common loader test.
+        // This only plans retained extents: no disk/device work is submitted.
+        let programs = BootSegment {
+            kind: 7,
+            device: 17,
+            physical: 0,
+            bytes: u64at(40),
+            sector: u64at(32) / 512,
+            crc: u32::from_le_bytes(header[64..68].try_into().unwrap()),
+            source_device: 0,
+        };
+        let initializer = BootSegment {
+            kind: 8,
+            device: 17,
+            physical: 0,
+            bytes,
+            sector: at / 512,
+            crc: u32::from_le_bytes(header[68..72].try_into().unwrap()),
+            source_device: 11,
+        };
+        let source = ModelSource::Graph {
+            programs,
+            initializer,
+            source_device: 11,
+        };
+        let loads = ImageLoads::new(source, &directory, capacity, u64at(24))
+            .map_err(|_| "invalid load plan")?;
+        let mut counts = [0u32; 3];
+        for index in 0..loads.load_count() {
+            let load = loads.load(index).map_err(|_| "invalid load")?;
+            counts[match load.bank {
+                LoadBank::Program(_) => 0,
+                LoadBank::Tensor(_) => 1,
+                LoadBank::Control(_) => 2,
+            }] += 1;
+        }
+        let context = directory.graphs.context().map_err(|_| "invalid context")?;
+        println!("{{\"templates\":{},\"program_banks\":{},\"program_bytes\":{},\"loads\":[{},{},{}],\"local_window\":{}}}",
+            directory.graphs.count(), directory.program_banks(), directory.program_bytes(),
+            counts[0],counts[1],counts[2],context.local_window);
+        return Ok(());
+    }
     let model = flash::Model::parse(&input).map_err(|_| "invalid Flash Image")?;
     let image = model.image();
     let g = model.prompt().weights().geometry().map_err(|_| "weights")?;
