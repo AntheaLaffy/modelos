@@ -29,12 +29,30 @@ for role,space,ident,targs,*source in NATIVE_QSA_KERNELS:
 kinds={'native_rope_cu':'norm','native_qsa_indexer_cu':'index','block_scores_multi_kernel':'scores',
        'block_topk_cluster_kernel':'topk','fwht256_kernel':'fwht','kv_append_q8_kernel':'kv',
        'attn_chunk_kernel_pre75':'chunks','attn_merge_v2_kernel':'merge','native_qsa_cu':'gate'}
-out=[];clusters=[];index_calls=[]
+out=[];clusters=[];index_calls=[];prepare_calls=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
  seen=set()
  invocations=list(a.invocations(p['name'],tolerate_missing=True,ordinals=set(range(1024))))
  score=next(c for c in invocations if 'block_scores_multi_kernel' in c['name'])
+ kv=next(c for c in invocations if 'kv_append_q8_kernel' in c['name'])
+ query=next(c['values'][0] for c in invocations if 'attn_chunk_kernel_pre75' in c['name'])
+ for c in invocations:
+  kind=None;v=c['values'];name=c['name']
+  if v is None:continue
+  if 'native_rope_cu' in name:
+   if v[3]==kv['values'][6]:kind='key_norm'
+   if v[3]==query:kind='query_norm'
+  if 'fwht256_kernel' in name:
+   if v[0]==kv['values'][6]:kind='key_fwht'
+   if v[0]==kv['values'][7]:kind='value_fwht'
+   if v[0]==query:kind='query_fwht'
+  if c is kv:kind='kv'
+  if kind is not None and not any(v['rows']==rows and v['kind']==kind for v in prepare_calls):
+   pub=next(v for v in p['publications'] if v['seq']==c['publication'])
+   size=max(off+n for _,off,n in c['layout'])
+   raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
+   if raw is not None:prepare_calls.append(dict(rows=rows,kind=kind,parameters=list(raw),grid=c['grid'],block=c['block']))
  for c in invocations:
   if ('native_rope_cu' in c['name'] and c['values'][3]==score['values'][2]) or any(k in c['name'] for k in ('native_qsa_indexer_cu','block_scores_multi_kernel','block_topk_cluster_kernel')):
    kind='index_norm' if 'native_rope_cu' in c['name'] else next(kind for key,kind in kinds.items() if key in c['name'])
@@ -59,7 +77,7 @@ name=next(n for n in registered if 'block_topk_cluster_kernel' in n)
 m,= [m for m in modules(recipe['prefill_executable']) if name in functions(m)]
 raw=Path(recipe['prefill_executable']).read_bytes()
 offset=raw.index(m)
-print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,
+print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,prepare_calls=prepare_calls,
  module=dict(path=recipe['prefill_executable'],offset=offset,bytes=len(m),name=name))))
 "#).output().unwrap();
     assert!(
@@ -405,9 +423,16 @@ fn generated_qsa_cluster_uses_original_geometry_builtins_and_one_recorder() {
 
 #[test]
 fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
+    qsa_graph(false);
+}
+#[test]
+fn native_prepare_graph_binds_q8_pools_and_preserves_query_gate_rows() {
+    qsa_graph(true);
+}
+fn qsa_graph(prepare: bool) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
-        .spawn(|| {
+        .spawn(move || {
             use core::cell::RefCell;
             use modelos_core::{
                 gpu::page_tables::Mapping,
@@ -458,7 +483,7 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                 .collect();
             let mut spans = Vec::new();
             for &layer in &layers {
-                for role in [25, 26] {
+                for role in [21, 22, 25, 26] {
                     let w = model.prompt().weights().tensor(layer, role).unwrap();
                     spans.push((
                         w.data & !4095,
@@ -493,7 +518,7 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                 .map(|(a, b)| owner.map(a, b - a))
                 .collect();
             let inputs = owner.map(0xb800000000, 1 << 20);
-            struct Ports<'a>(&'a Mapping);
+            struct Ports<'a>(&'a Mapping, u32);
             impl Places for Ports<'_> {
                 fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
                     unreachable!()
@@ -508,6 +533,11 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                         QSA_INDEX_QUERY => (65536, 8 * 512 * 4),
                         QSA_INDEX_STEPS => (131072, 8 * 4 * 4),
                         QSA_INDEX_POSITIONS => (196608, 8 * 4 * 4),
+                        QSA_KEY => (262144, 8 * 512 * 4),
+                        QSA_VALUE => (327680, 8 * 512 * 4),
+                        QSA_QUERY_GATE => (393216, 8 * 12288 * 4),
+                        QSA_KEY_POSITIONS => (if self.1 == 1 { 917504 } else { 851968 }, 8 * 2 * 4),
+                        QSA_QUERY_POSITIONS => (917504, 8 * 24 * 4),
                         _ => unreachable!(),
                     };
                     Ok((self.0.virtual_address() + at, n))
@@ -534,12 +564,49 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                     rows: u32,
                     o: &[Resolved],
                 ) -> modelos_core::Result<()> {
-                    assert_eq!(op, "native_qsa_index");
                     let range = |i: usize| {
                         crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
                     };
-                    self.model
-                        .native_qsa_index_calls(
+                    let mut sink = |c: crate::flash::program::Call<'_>| {
+                        self.calls.borrow_mut().push(Recorded {
+                            parameters: c.parameters.to_vec(),
+                            grid: c.grid,
+                            block: c.block,
+                            shared: c.shared,
+                            cluster: c.cluster,
+                        });
+                        Ok(())
+                    };
+                    let result = match op {
+                        "native_qsa_kv" => self.model.native_qsa_kv_calls(
+                            &KvInput {
+                                layer,
+                                rows,
+                                bank: self.bank,
+                                key: range(0),
+                                value: range(1),
+                                steps: range(2),
+                                positions: range(3),
+                            },
+                            [0, 1, 2],
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_qsa_query" => self.model.native_qsa_query_calls(
+                            &QueryInput {
+                                layer,
+                                rows,
+                                query_gate: range(0),
+                                positions: range(1),
+                                output: range(2),
+                            },
+                            [0, 1],
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_qsa_index" => self.model.native_qsa_index_calls(
                             &IndexInput {
                                 layer,
                                 rows,
@@ -555,18 +622,11 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                             [0, 1, 2, 3, 4],
                             &[],
                             self.maps,
-                            &mut |c| {
-                                self.calls.borrow_mut().push(Recorded {
-                                    parameters: c.parameters.to_vec(),
-                                    grid: c.grid,
-                                    block: c.block,
-                                    shared: c.shared,
-                                    cluster: c.cluster,
-                                });
-                                Ok(())
-                            },
-                        )
-                        .map_err(|_| modelos_core::Error::Invalid)
+                            &mut sink,
+                        ),
+                        _ => unreachable!(),
+                    };
+                    result.map_err(|_| modelos_core::Error::Invalid)
                 }
             }
             let original = source();
@@ -574,8 +634,12 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
             for layer in layers {
                 for rows in 1..=8 {
                     let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
-                    let n =
-                        crate::flash::arch::decode_qsa_index(&model, layer, &mut bytes).unwrap();
+                    let n = if prepare {
+                        crate::flash::arch::decode_qsa_prepare(&model, layer, &mut bytes)
+                    } else {
+                        crate::flash::arch::decode_qsa_index(&model, layer, &mut bytes)
+                    }
+                    .unwrap();
                     let graph = Graph::parse(&bytes[..n]).unwrap();
                     let mut offsets = [0; MAX_BUFFERS];
                     let n = graph.layout(rows, &mut offsets).unwrap();
@@ -593,16 +657,33 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
                         graph::compose(
                             &graph,
                             &slice,
-                            &Ports(&inputs),
+                            &Ports(&inputs, rows),
                             layer..layer + 1,
                             1 << crate::flash::arch::segment::ATTENTION,
                             rows,
                             arena.virtual_address()
                         )
                         .unwrap(),
-                        1
+                        if prepare { 2 } else { 1 }
                     );
                     let calls = slice.calls.borrow();
+                    if prepare {
+                        check_prepare(
+                            &model,
+                            layer,
+                            rows,
+                            &calls
+                                .iter()
+                                .map(|c| (c.parameters.as_slice(), c.grid, c.block))
+                                .collect::<Vec<_>>(),
+                            inputs.virtual_address(),
+                            arena.virtual_address(),
+                            raw,
+                        );
+                        drop(calls);
+                        owner.retire(arena);
+                        continue;
+                    }
                     assert_eq!(calls.len(), 5);
                     let snapshot =
                         crate::flash::record::<Snapshot>(&calls[0].parameters, 0).unwrap();
@@ -784,4 +865,118 @@ fn native_index_graph_binds_bank_state_and_retains_commit_inputs() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+fn check_prepare(
+    model: &crate::flash::Model<'_>,
+    layer: u32,
+    rows: u32,
+    calls: &[(&[u8], [u32; 3], [u32; 3])],
+    inputs: u64,
+    query: u64,
+    state_raw: &[u8],
+) {
+    assert_eq!(calls.len(), 6);
+    let decode_norm = |i: usize| crate::flash::record::<NormRope>(calls[i].0, 0).unwrap();
+    let kn = decode_norm(0);
+    let qn = decode_norm(4);
+    let kv = crate::flash::record::<KvAppend>(calls[3].0, 0).unwrap();
+    let g = model.prompt().weights().geometry().unwrap();
+    let state = crate::flash::state::qsa_layer(state_raw, layer / g.attention_interval).unwrap();
+    let schema = model.slot_schema(0).unwrap();
+    assert_eq!(
+        (kn.input, kn.output, kv.current_key),
+        (inputs + 262144, inputs + 262144, inputs + 262144)
+    );
+    assert_eq!(kv.current_value, inputs + 327680);
+    assert_eq!(kv.steps, inputs + 131072);
+    assert_eq!(
+        kn.positions,
+        inputs + if rows == 1 { 917504 } else { 851968 }
+    );
+    assert_eq!(qn.positions, inputs + 917504);
+    assert_eq!((qn.input, qn.output), (inputs + 393216, query));
+    for (actual, address, bytes) in [
+        (kv.key, state.pool.key, 1),
+        (kv.value, state.pool.value, 1),
+        (kv.key_scale, state.pool.key_scale, 2),
+        (kv.value_scale, state.pool.value_scale, 2),
+        (kv.page_table, state.pool.page_table_va, 4),
+    ] {
+        assert_eq!(actual, schema.address(address, bytes).unwrap());
+    }
+    assert_eq!(
+        kn.gamma,
+        model.prompt().weights().tensor(layer, 22).unwrap().data
+    );
+    assert_eq!(
+        qn.gamma,
+        model.prompt().weights().tensor(layer, 21).unwrap().data
+    );
+    for (i, address, vectors) in [
+        (1, kn.output, rows * 2),
+        (2, kv.current_value, rows * 2),
+        (5, query, rows * 24),
+    ] {
+        let mut raw = calls[i].0.to_vec();
+        raw.resize(32, 0);
+        let fwht = crate::flash::record::<Fwht>(&raw, 0).unwrap();
+        assert_eq!(
+            (fwht.input, fwht.output, fwht.rows, fwht.scale),
+            (address, address, u64::from(vectors), 0x3d800000)
+        );
+    }
+    let original = source();
+    assert_eq!(original["prepare_calls"].as_array().unwrap().len(), 30);
+    if layer != g.attention_interval - 1 || ![1, 2, 4, 5, 6].contains(&rows) {
+        return;
+    }
+    let mut bindings = std::collections::BTreeMap::new();
+    for (i, kind, pointers) in [
+        (0, "key_norm", &[0, 16, 24, 72, 80, 88, 96][..]),
+        (1, "key_fwht", &[0, 8][..]),
+        (2, "value_fwht", &[0, 8][..]),
+        (
+            3,
+            "kv",
+            &[
+                0, 8, 16, 24, 32, 40, 48, 56, 80, 88, 96, 104, 112, 120, 128, 136,
+            ][..],
+        ),
+        (4, "query_norm", &[0, 16, 24, 72, 80, 88, 96][..]),
+        (5, "query_fwht", &[0, 8][..]),
+    ] {
+        let c = original["prepare_calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["rows"] == rows && v["kind"] == kind)
+            .unwrap();
+        let mut raw: Vec<u8> = c["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect();
+        for &at in pointers {
+            let old = u64::from_le_bytes(raw[at..at + 8].try_into().unwrap());
+            let new = u64::from_le_bytes(calls[i].0[at..at + 8].try_into().unwrap());
+            if old == 0 {
+                assert_eq!(new, 0);
+            } else {
+                if let Some(previous) = bindings.insert(old, new) {
+                    assert_eq!(previous, new);
+                }
+                raw[at..at + 8].copy_from_slice(&new.to_le_bytes());
+            }
+        }
+        let size = if kind.ends_with("norm") {
+            108
+        } else {
+            raw.len()
+        };
+        assert_eq!(&raw[..size], &calls[i].0[..size], "{kind}, rows{rows}");
+        assert_eq!(serde_json::json!(calls[i].1), c["grid"]);
+        assert_eq!(serde_json::json!(calls[i].2), c["block"]);
+    }
 }

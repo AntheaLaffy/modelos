@@ -34,11 +34,13 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 34] = [
+pub const OPERATIONS: [&str; 36] = [
     "native_hc",
     "native_gdn",
     "native_gdn_phase",
     "native_qsa_index",
+    "native_qsa_kv",
+    "native_qsa_query",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -130,6 +132,11 @@ pub const QSA_INDEX_KEY: u32 = 33;
 pub const QSA_INDEX_QUERY: u32 = 34;
 pub const QSA_INDEX_STEPS: u32 = 35;
 pub const QSA_INDEX_POSITIONS: u32 = 36;
+pub const QSA_KEY: u32 = 37;
+pub const QSA_VALUE: u32 = 38;
+pub const QSA_QUERY_GATE: u32 = 39;
+pub const QSA_KEY_POSITIONS: u32 = 40;
+pub const QSA_QUERY_POSITIONS: u32 = 41;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -536,6 +543,44 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     } else {
                         None
                     },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_qsa_kv" => {
+                use super::native_qsa as qsa;
+                self.model.native_qsa_kv_calls(
+                    &qsa::KvInput {
+                        layer,
+                        rows,
+                        bank: self.bank,
+                        key: range(0)?,
+                        value: range(1)?,
+                        steps: range(2)?,
+                        positions: range(3)?,
+                    },
+                    [
+                        role(qsa::norm_rope_key(true))?,
+                        role(qsa::FWHT_KEY)?,
+                        role(qsa::kv_append_key(true))?,
+                    ],
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_qsa_query" => {
+                use super::native_qsa as qsa;
+                self.model.native_qsa_query_calls(
+                    &qsa::QueryInput {
+                        layer,
+                        rows,
+                        query_gate: range(0)?,
+                        positions: range(1)?,
+                        output: range(2)?,
+                    },
+                    [role(qsa::norm_rope_key(true))?, role(qsa::FWHT_KEY)?],
                     private,
                     self.operands,
                     &mut sink,

@@ -308,6 +308,56 @@ fn decode_prelude_graph(
     w.finish(out)
 }
 
+/// Native Q8 cache append and query preparation, after their projections.
+/// Position planes and the four-word Steps are owner-published Live operands.
+pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval != g.attention_interval - 1
+    {
+        return Err(Error::Invalid);
+    }
+    let mut w = modelos_core::model::graph::Writer::<2, 1, 2, 128>::new([g.heads, g.head_dim]);
+    w.buffer(0, "query", 4, [Term::rows(), Term::fact(0), Term::fact(1)])?;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    w.stage(
+        "native_qsa_kv",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_KEY),
+            live(super::vocabulary::QSA_VALUE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_KEY_POSITIONS),
+        ],
+    )?;
+    w.stage(
+        "native_qsa_query",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_QUERY_GATE),
+            live(super::vocabulary::QSA_QUERY_POSITIONS),
+            b(0),
+        ],
+    )?;
+    w.finish(out)
+}
+
 /// Native QSA index phase. The owner retains the raw index keys and this
 /// layer's frame through Commit; query normalization updates its Live product.
 pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {

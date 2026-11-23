@@ -638,3 +638,236 @@ impl super::Model<'_> {
         sink(call)
     }
 }
+
+pub(in crate::flash) struct KvInput<'a, 'b> {
+    pub layer: u32,
+    pub rows: u32,
+    pub bank: &'b modelos_core::image::BankBinding<'a>,
+    pub key: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub value: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub steps: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub positions: modelos_core::memory::state::transfer::MappedRange<'a>,
+}
+pub(in crate::flash) struct QueryInput<'a> {
+    pub layer: u32,
+    pub rows: u32,
+    pub query_gate: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub positions: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
+}
+impl super::Model<'_> {
+    /// Retained typed gamma and rotary inputs for the original text RoPE ABI.
+    fn native_qsa_norm<'a>(
+        &self,
+        layer: u32,
+        rows: u32,
+        role: u32,
+        operands: &[&'a modelos_core::gpu::page_tables::Mapping],
+    ) -> Result<(
+        modelos_core::memory::state::transfer::MappedRange<'a>,
+        [modelos_core::memory::state::transfer::MappedRange<'a>; 2],
+        Scaling,
+        RopeTable,
+    )> {
+        let w = self.prompt().weights();
+        let g = w.geometry().map_err(|_| Error::Invalid)?;
+        if !(1..=8).contains(&rows)
+            || layer >= g.layers
+            || g.attention_interval < 2
+            || layer % g.attention_interval != g.attention_interval - 1
+        {
+            return Err(Error::Invalid);
+        }
+        if (g.head_dim, g.rope_dims) != (256, 64) {
+            return Err(Error::Unsupported);
+        }
+        let gamma = w.tensor(layer, role).map_err(|_| Error::Invalid)?;
+        if (gamma.kind, gamma.ne0, gamma.ne1.max(1)) != (0, g.head_dim, 1) {
+            return Err(Error::Invalid);
+        }
+        let gamma = super::program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
+        let r = w.state().map_err(|_| Error::Invalid)?.rotary;
+        if r.mrope != 0 || r.cos == 0 || r.sin == 0 || r.max_pos == 0 {
+            return Err(Error::Unsupported);
+        }
+        let bytes = u64::from(r.max_pos) * u64::from(g.rope_dims / 2) * 4;
+        let tables = [
+            super::program::locate(operands, r.cos, bytes)?,
+            super::program::locate(operands, r.sin, bytes)?,
+        ];
+        Ok((
+            gamma,
+            tables,
+            Scaling {
+                theta: r.theta_scale,
+                frequency: r.freq_scale,
+                corr_low: r.corr_low,
+                corr_high: r.corr_high,
+                extrapolation: r.ext_factor,
+                magnitude: r.attn_factor,
+            },
+            RopeTable {
+                cos: r.cos,
+                sin: r.sin,
+                max_pos: r.max_pos,
+            },
+        ))
+    }
+    pub(in crate::flash) fn native_qsa_kv_calls(
+        &self,
+        p: &KvInput<'_, '_>,
+        roles: [u32; 3],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let (gamma, tables, scaling, table) =
+            self.native_qsa_norm(p.layer, p.rows, 22, operands)?;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let raw = self
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let state = super::state::qsa_layer(raw, p.layer / g.attention_interval)
+            .map_err(|_| Error::Invalid)?;
+        let pool = state.pool;
+        if (pool.head_dim, pool.kv_heads) != (g.head_dim, g.kv_heads) {
+            return Err(Error::Invalid);
+        }
+        let width = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Bounds)?;
+        let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * u64::from(width);
+        let key_pool = self.bank_operand(p.bank, pool.key, bytes)?;
+        let value_pool = self.bank_operand(p.bank, pool.value, bytes)?;
+        let key_scale = self.bank_operand(p.bank, pool.key_scale, bytes / 32)?;
+        let value_scale = self.bank_operand(p.bank, pool.value_scale, bytes / 32)?;
+        let pages = self.bank_operand(
+            p.bank,
+            pool.page_table_va,
+            u64::from(pool.logical_pages) * 4,
+        )?;
+        let key = view(p.key, u64::from(p.rows) * u64::from(width) * 4)?;
+        let value = view(p.value, key.bytes())?;
+        let positions = view(p.positions, u64::from(p.rows) * u64::from(g.kv_heads) * 4)?;
+        let steps = view(p.steps, u64::from(p.rows) * 16)?;
+        super::mmq::aliases(
+            &[gamma, tables[0], tables[1], pages, positions, steps],
+            &[key, value, key_pool, value_pool, key_scale, value_scale],
+            private,
+            operands,
+        )?;
+        let norm = NormRope {
+            input: key.address(),
+            input_stride: g.head_dim,
+            gamma: gamma.address(),
+            output: key.address(),
+            columns: g.head_dim,
+            rotated: g.rope_dims,
+            epsilon: g.eps.to_bits(),
+            scaling,
+            positions: positions.address(),
+            mrope: 0,
+            table,
+        }
+        .parameters();
+        sink(
+            norm.0
+                .call_with(roles[0], [p.rows * g.kv_heads, 1, 1], [256, 1, 1], 0),
+        )?;
+        for r in [key, value] {
+            let fwht = Fwht {
+                input: r.address(),
+                output: r.address(),
+                rows: u64::from(p.rows) * u64::from(g.kv_heads),
+                scale: 0x3d800000,
+            }
+            .parameters();
+            sink(fwht.0.call_with(
+                roles[1],
+                [(p.rows * g.kv_heads).div_ceil(4), 1, 1],
+                [32, 4, 1],
+                0,
+            ))?;
+        }
+        let append = KvAppend {
+            key: key_pool.address(),
+            value: value_pool.address(),
+            key_scale: key_scale.address(),
+            value_scale: value_scale.address(),
+            page_table: pages.address(),
+            steps: steps.address(),
+            current_key: key.address(),
+            current_value: value.address(),
+            heads: g.kv_heads,
+            dimension: g.head_dim,
+            page_size: pool.page_size,
+            host: HostPools::default(),
+            step_stride: 4,
+            current_stride: width,
+        }
+        .parameters();
+        sink(append.0.call_with(
+            roles[2],
+            [g.kv_heads, g.head_dim / 64, 2 * p.rows],
+            [64, 1, 1],
+            0,
+        ))
+    }
+    pub(in crate::flash) fn native_qsa_query_calls(
+        &self,
+        p: &QueryInput<'_>,
+        roles: [u32; 2],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let (gamma, tables, scaling, table) =
+            self.native_qsa_norm(p.layer, p.rows, 21, operands)?;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
+        let n = u64::from(vectors) * u64::from(g.head_dim) * 4;
+        let qg = view(p.query_gate, n * 2)?;
+        let positions = view(p.positions, u64::from(vectors) * 4)?;
+        let query = view(p.output, n)?;
+        super::mmq::aliases(
+            &[qg, positions, gamma, tables[0], tables[1]],
+            &[query],
+            private,
+            operands,
+        )?;
+        let norm = NormRope {
+            input: qg.address(),
+            input_stride: 2 * g.head_dim,
+            gamma: gamma.address(),
+            output: query.address(),
+            columns: g.head_dim,
+            rotated: g.rope_dims,
+            epsilon: g.eps.to_bits(),
+            scaling,
+            positions: positions.address(),
+            mrope: 0,
+            table,
+        }
+        .parameters();
+        sink(norm.0.call_with(roles[0], [vectors, 1, 1], [256, 1, 1], 0))?;
+        let fwht = Fwht {
+            input: query.address(),
+            output: query.address(),
+            rows: u64::from(vectors),
+            scale: 0x3d800000,
+        }
+        .parameters();
+        sink(
+            fwht.0
+                .call_with(roles[1], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+        )
+    }
+}
