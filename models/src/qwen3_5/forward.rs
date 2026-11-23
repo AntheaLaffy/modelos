@@ -89,6 +89,17 @@ fn double(words: &[u32]) -> f64 {
     f64::from_bits(words[0] as u64 | ((words[1] as u64) << 32))
 }
 impl Wave<'_, '_> {
+    #[cfg(modelos_observe_stages)]
+    fn observed_row(&self) -> u32 {
+        // Candidate suffixes may be rejected. Compare the mandatory first
+        // query with ordinary decode at the same consumed position.
+        if self.inputs.verification.is_some() {
+            0
+        } else {
+            self.inputs.summary.rows - 1
+        }
+    }
+
     fn attention(
         &self,
         layer: u32,
@@ -115,7 +126,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 1,
                 B::Packed,
-                _summary.rows - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -168,7 +179,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 2,
                 B::Query,
-                _summary.rows - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -597,7 +608,7 @@ impl Wave<'_, '_> {
             &mut *sink,
         )?;
         #[cfg(modelos_observe_stages)]
-        super::observation::copy(s, m.schema(), 0, B::Residual, _logical - 1, sink)?;
+        super::observation::copy(s, m.schema(), 0, B::Residual, self.observed_row(), sink)?;
         Ok(())
     }
     pub(super) fn input_norm(
@@ -633,7 +644,7 @@ impl Wave<'_, '_> {
         emit(program, &n.build(rows, kind, views)?, &mut *sink)?;
         #[cfg(modelos_observe_stages)]
         if i == 0 {
-            super::observation::copy(s, m.schema(), 1, B::Hidden, _logical - 1, sink)?;
+            super::observation::copy(s, m.schema(), 1, B::Hidden, self.observed_row(), sink)?;
         }
         #[cfg(modelos_observe_stages)]
         if i == 3 {
@@ -642,7 +653,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start(),
                 B::Hidden,
-                _logical - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -717,7 +728,7 @@ impl Wave<'_, '_> {
         }
         #[cfg(modelos_observe_stages)]
         if i == 0 {
-            super::observation::copy(s, m.schema(), 2, B::Hidden, _logical - 1, sink)?;
+            super::observation::copy(s, m.schema(), 2, B::Hidden, self.observed_row(), sink)?;
         }
         #[cfg(modelos_observe_stages)]
         if i == 3 {
@@ -726,7 +737,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 5,
                 B::Hidden,
-                _logical - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -770,7 +781,7 @@ impl Wave<'_, '_> {
         )?;
         #[cfg(modelos_observe_stages)]
         if i == 0 {
-            super::observation::copy(s, m.schema(), 3, B::Hidden, _logical - 1, sink)?;
+            super::observation::copy(s, m.schema(), 3, B::Hidden, self.observed_row(), sink)?;
         }
         #[cfg(modelos_observe_stages)]
         if i == 3 {
@@ -779,7 +790,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 6,
                 B::Hidden,
-                _logical - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -802,18 +813,32 @@ impl Wave<'_, '_> {
                     (7, B::Normalized),
                     (8, B::GateUp),
                 ] {
-                    super::observation::copy(s, m.schema(), index, buffer, _logical - 1, sink)?;
+                    super::observation::copy(
+                        s,
+                        m.schema(),
+                        index,
+                        buffer,
+                        self.observed_row(),
+                        sink,
+                    )?;
                 }
             }
             if i == 3 {
                 let first = super::observation::Geometry::of(m.schema())?.attention_start();
-                super::observation::copy(s, m.schema(), first + 7, B::GateUp, _logical - 1, sink)?;
+                super::observation::copy(
+                    s,
+                    m.schema(),
+                    first + 7,
+                    B::GateUp,
+                    self.observed_row(),
+                    sink,
+                )?;
                 super::observation::copy(
                     s,
                     m.schema(),
                     first + 8,
                     B::Activation,
-                    _logical - 1,
+                    self.observed_row(),
                     sink,
                 )?;
             }
@@ -823,7 +848,7 @@ impl Wave<'_, '_> {
                     m.schema(),
                     super::observation::FIRST + i as usize * 2 + n,
                     buffer,
-                    _logical - 1,
+                    self.observed_row(),
                     sink,
                 )?;
             }

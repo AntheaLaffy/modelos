@@ -129,11 +129,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967` live MTP round; `47832910` cached empty Steps; `e110286c` sole Image publisher; `f84f885c` cold capacity.
-- Baseline same-text125 inputs/128 outputs matches the entire oracle (`q27-target-sametext-20261123`); stale corpus128 IDs caused the earlier false failure.
-- Same-text MTP accepts drafts (Commit1/2/3, cached empty Steps) but diverges at output7;120 positional mismatches. Q1 stays different.
-- Verification forced direct attention while ordinary Decode uses split-KV/merge; now it uses the existing decode planner with the causal entry and actual queries.
-- Next: confirm split causal metadata/original-module host cases, commit, then rerun the same one-Request functional comparison; no performance number.
+- `da62b967` live MTP round; `47832910` cached empty Steps; `e110286c` publisher; `f84f885c` cold capacity; `e2f42a80` causal split/merge.
+- Correctly tokenized125-input baseline matches all128 oracle outputs; earlier ID15 run sent stale128 corpus IDs, not the same text.
+- MTP accepts Commit1/2/3 and cached Steps; split verification still diverges at output7 (119 positional mismatches). Q1 remains open.
+- Existing stage observations now select the mandatory first verifier query; candidate suffixes may be rejected and cannot be compared with ordinary decode.
+- Next: snapshot ordinary/verification target at position131, compare retained original-kernel operands and state, then fix the observed cause; no performance number.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
