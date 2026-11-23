@@ -291,3 +291,163 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
         .join()
         .unwrap();
 }
+
+#[test]
+fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage() {
+    use super::super::{NativeWindowFrame, NativeWindowLayout};
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let mut model = Model::parse(&data).unwrap();
+            model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            for (capacity, rows) in [(1, 1), (8, 3), (8, 8)] {
+                let target_layout = NativeWindowLayout::new(&model, capacity).unwrap();
+                let mtp_layout = NativeMtpLayout::new(&model, 80, 8192, 4).unwrap();
+                let (host_layout, host_offset) =
+                    target_layout.host.extend(mtp_layout.host).unwrap();
+                let (device_layout, device_offset) =
+                    target_layout.device.extend(mtp_layout.device).unwrap();
+                let allocation =
+                    Layout::from_size_align(host_layout.size().next_multiple_of(4096), 2 << 20)
+                        .unwrap();
+                let cpu = unsafe { alloc(allocation) };
+                assert!(!cpu.is_null());
+                let mut owner = support::Owner::new();
+                let physical = Range {
+                    address: cpu as u64,
+                    bytes: allocation.size() as u64,
+                };
+                owner.memory.add_range(Tier::Ram, physical).unwrap();
+                let id = owner
+                    .memory
+                    .import(Kind::Program, Tier::Ram, physical)
+                    .unwrap();
+                let host = owner.map_object(id, 0xd300000000);
+                let device = owner.map(0xd400000000, device_layout.size() as u64);
+                let target_host =
+                    MappedRange::new(&host, 0, target_layout.host.size() as u64).unwrap();
+                let target_device =
+                    MappedRange::new(&device, 0, target_layout.device.size() as u64).unwrap();
+                let mtp_host =
+                    MappedRange::new(&host, host_offset as u64, mtp_layout.host.size() as u64)
+                        .unwrap();
+                let mtp_device = MappedRange::new(
+                    &device,
+                    device_offset as u64,
+                    mtp_layout.device.size() as u64,
+                )
+                .unwrap();
+                let tokens: Vec<_> = (0..rows).map(|i| 17 + i).collect();
+                let position = 7;
+                let target = unsafe {
+                    NativeWindowFrame::initialize(
+                        target_layout,
+                        &model,
+                        &tokens,
+                        position,
+                        false,
+                        false,
+                        core::slice::from_raw_parts_mut(cpu, target_layout.host.size()),
+                        target_host,
+                        target_device,
+                    )
+                }
+                .unwrap();
+                let w = model.prompt().weights();
+                let g = w.geometry().unwrap();
+                let wide = u64::from(g.n) * u64::from(g.hc) * 4;
+                let first = w
+                    .draft_tensor(crate::flash::mtp::tensor::EMBEDDING)
+                    .unwrap()
+                    .native;
+                let end = w
+                    .draft_tensor(crate::flash::mtp::tensor::HIDDEN_NORM)
+                    .unwrap()
+                    .data
+                    + wide;
+                let weights = owner.map(first, end - first);
+                let maps = [&weights, &host, &device];
+                let raw = target.inputs().residual().unwrap();
+                let ids = target.head_buffer(arch::decode_head_buffer::IDS).unwrap();
+                let mixed = target.head_buffer(arch::decode_head_buffer::MIXED).unwrap();
+                for row in 0..rows {
+                    let (cell, input) = NativeMtpInput::from_target(&target, row).unwrap();
+                    assert_eq!(cell, position + row);
+                    assert_eq!(
+                        input.residual.address(),
+                        raw.address() + u64::from(row) * wide
+                    );
+                    assert_eq!(input.residual.bytes(), wide);
+                    assert_eq!(input.token.address(), ids.address() + u64::from(row) * 4);
+                    assert_eq!(input.token.bytes(), 4);
+                    assert_ne!(input.residual.address(), mixed.address());
+                    assert!(core::ptr::eq(input.residual.mapping(), &device));
+                    assert!(core::ptr::eq(input.token.mapping(), &device));
+                    let work = Work {
+                        handle: modelos_core::Handle {
+                            slot: 0,
+                            generation: 1,
+                        },
+                        request: 1,
+                        position: cell,
+                        token: tokens[row as usize],
+                        count: 1,
+                    };
+                    let mtp = unsafe {
+                        NativeMtpFrame::initialize(
+                            mtp_layout,
+                            &model,
+                            work,
+                            0,
+                            core::slice::from_raw_parts_mut(
+                                cpu.add(host_offset),
+                                mtp_layout.host.size(),
+                            ),
+                            mtp_host,
+                            mtp_device,
+                        )
+                    }
+                    .unwrap();
+                    let places = mtp.places(&model, &maps, input).unwrap();
+                    assert_eq!(
+                        places.live(0, V::MTP_RESIDUAL).unwrap(),
+                        (input.residual.address(), wide)
+                    );
+                    assert_eq!(
+                        places.live(0, V::MTP_NEXT_TOKENS).unwrap(),
+                        (input.token.address(), 4)
+                    );
+                    let trace = Trace::default();
+                    graph::compose(
+                        mtp.graph(),
+                        &trace,
+                        &places,
+                        0..1,
+                        (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP),
+                        1,
+                        mtp.arena().unwrap().address(),
+                    )
+                    .unwrap();
+                    let calls = trace.0.borrow();
+                    assert_eq!(calls.len(), 16);
+                    assert_eq!(calls.last().unwrap().0, "mtp_cache");
+                    let copied = &calls.iter().find(|c| c.0 == "mtp_hidden").unwrap().1;
+                    assert_eq!(copied[0].value, input.residual.address());
+                    let tokens = &calls.iter().find(|c| c.0 == "mtp_inputs").unwrap().1;
+                    assert_eq!(tokens[0].value, input.token.address());
+                    assert!(!calls.iter().any(|c| c.0 == "native_mtp_head_tail"));
+                }
+                assert!(NativeMtpInput::from_target(&target, rows).is_err());
+                assert!(NativeMtpInput::from_target(&target, u32::MAX).is_err());
+                drop(target);
+                owner.retire(weights);
+                owner.retire(device);
+                owner.retire(host);
+                unsafe { dealloc(cpu, allocation) };
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

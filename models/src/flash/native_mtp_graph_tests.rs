@@ -736,7 +736,34 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert!(unsafe { p.submission(&maps) }.is_ok());
             assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
             assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
-            drop(p);
+            let suffix = if w.draft_options().unwrap().rotate_cache {
+                35
+            } else {
+                33
+            };
+            let front = mtp
+                .compile_front(
+                    &model,
+                    input,
+                    &bank,
+                    Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    },
+                    p.into_storage(),
+                    Key {
+                        program: 1,
+                        segment: 1,
+                        bindings: 1,
+                    },
+                    &maps,
+                )
+                .unwrap();
+            assert_eq!(front.recording().kernels, full_kernels + 1 - suffix);
+            assert_eq!(front.recording().copies, 3); // inputs only; no head counter reader
+            assert!(unsafe { front.submission(&maps) }.is_ok());
+            assert!(unsafe { front.submission(&maps[..maps.len() - 1]) }.is_err());
+            drop(front);
             drop(mtp);
             drop(maps);
             owner.retire(mtp_device);

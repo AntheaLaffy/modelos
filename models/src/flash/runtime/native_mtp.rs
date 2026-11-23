@@ -3,6 +3,7 @@
 use super::{
     composition::Span,
     native_frame::{append, array, range},
+    NativeWindowFrame,
 };
 use crate::flash::{
     arch,
@@ -113,10 +114,46 @@ impl NativeMtpLayout {
 
 /// Either the target's selected raw residual/token or a fenced prior draft's
 /// chain outputs. No captured Rin_/token address is inferred.
+/// The token can remain on device. Work.token initializes seed_input only;
+/// an explicit input token is authoritative for the GPU input branch.
 #[derive(Clone, Copy)]
 pub struct NativeMtpInput<'a> {
     pub residual: MappedRange<'a>,
     pub token: MappedRange<'a>,
+}
+impl<'a> NativeMtpInput<'a> {
+    /// The selected target row's raw HC residual and head ID, with its cell
+    /// position. These are views only: the caller orders the target producer
+    /// before its MTP consumer on the same Step and retains both frames.
+    /// Earlier accepted rows can use the same adapter for front-only catch-up.
+    pub fn from_target(window: &NativeWindowFrame<'a>, row: u32) -> Result<(u32, Self)> {
+        let rows = window.inputs().rows();
+        if row >= rows {
+            return Err(Error::Invalid);
+        }
+        let position = window
+            .inputs()
+            .position()
+            .checked_add(row)
+            .ok_or(Error::Capacity)?;
+        let residual = window.inputs().residual()?;
+        let stride = residual.bytes() / u64::from(rows);
+        let residual = range(
+            residual,
+            Span {
+                offset: u64::from(row) * stride,
+                bytes: stride,
+            },
+        )?;
+        let token = range(
+            window.head_buffer(arch::decode_head_buffer::IDS)?,
+            Span {
+                offset: u64::from(row) * 4,
+                bytes: 4,
+            },
+        )?;
+        Ok((position, Self { residual, token }))
+    }
 }
 pub struct NativeMtpFrame<'a> {
     layout: NativeMtpLayout,
@@ -183,10 +220,10 @@ impl<'a> NativeMtpFrame<'a> {
     /// For a fresh chain use initialize, which clears all CPU storage.
     ///
     /// # Safety
-    /// The preceding producer Step and all source/Commit users have drained;
-    /// its Program, Graph and Work views have been discarded. CPU/host/device
+    /// The preceding producer Program and all readers of this frame have
+    /// drained; its Program, Graph and Work views have been discarded. CPU/host/device
     /// remain the same charged aliases for this Model. Retain them through
-    /// the next Step, including error/cancellation/quarantine.
+    /// the next Program on the same open Step, including cancellation/recovery.
     pub unsafe fn advance(mut self, model: &Model<'_>, work: Work, draft: u32) -> Result<Self> {
         let (graph, top_scratch) = Self::arguments(self.layout, model, work, draft, self.cpu)?;
         self.graph = graph;
@@ -372,6 +409,35 @@ impl<'a> NativeMtpFrame<'a> {
         key: Key,
         operands: &'a [&'a Mapping],
     ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_scope(model, input, bank, registry, storage, key, operands, true)
+    }
+    /// Catch up one accepted target row's own K/V before drafting at the
+    /// selected last row. No head, proposal publication or state Commit runs.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_front<'image>(
+        &self,
+        model: &'a Model<'image>,
+        input: NativeMtpInput<'a>,
+        bank: &'a BankBinding<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        operands: &'a [&'a Mapping],
+    ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_scope(model, input, bank, registry, storage, key, operands, false)
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_scope<'image>(
+        &self,
+        model: &'a Model<'image>,
+        input: NativeMtpInput<'a>,
+        bank: &'a BankBinding<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        operands: &'a [&'a Mapping],
+        complete: bool,
+    ) -> gpu::Result<Program<'a, 'image>> {
         let places = self
             .places(model, operands, input)
             .map_err(|_| gpu::Error::Invalid)?;
@@ -379,7 +445,11 @@ impl<'a> NativeMtpFrame<'a> {
         model.compile_graph_with_copies(
             &self.graph,
             0..1,
-            u32::MAX,
+            if complete {
+                u32::MAX
+            } else {
+                (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP)
+            },
             1,
             self.arena().map_err(|_| gpu::Error::Invalid)?.address(),
             &places,
@@ -392,7 +462,7 @@ impl<'a> NativeMtpFrame<'a> {
             key,
             self.work(),
             operands,
-            &copies,
+            if complete { &copies } else { &[] },
             V::MtpRows::all(1),
         )
     }
