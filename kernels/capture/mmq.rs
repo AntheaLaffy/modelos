@@ -12,6 +12,7 @@ extern "C" fn ggml_abort(file: *const core::ffi::c_char, line: i32,
     std::process::abort()
 }
 
+#[cfg(not(modelos_native_mmvq))]
 fn main() {
     let mut arguments = std::env::args().skip(1);
     let cc: i32 = arguments.next().expect("compute capability").parse().unwrap();
@@ -30,5 +31,19 @@ fn main() {
                     u8::from(config.stream_k),shared,layout);
             }
         }
+    }
+}
+
+
+#[cfg(modelos_native_mmvq)]
+fn main() {
+    let mut arguments = std::env::args().skip(1);
+    let cc: i32 = arguments.next().expect("device class").parse().unwrap();
+    while let Some(kind) = arguments.next() {
+        let kind: i32 = kind.parse().unwrap();
+        let columns: i32 = arguments.next().expect("columns").parse().unwrap();
+        let rows: i32 = arguments.next().expect("matrix rows").parse().unwrap();
+        let selected = unsafe { get_native_rows(cc, kind, columns, rows) };
+        println!("{} {} {} {}", kind, columns, rows, selected);
     }
 }

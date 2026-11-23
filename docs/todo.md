@@ -93,18 +93,17 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
-- `a79dc8f4` GDN ABI/12 entries; retained-bank GDN graph suffix now lowers original AB/conv/step at widths1..8. Next native projections, full decode/9b; serving still captured.
+- `7f0e4137` retained-bank GDN suffix; original MMVQ row-selector now runs through the existing offline library bridge. Next native projections and full decode/9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
-### 9. F7/F8: Flash's prefill round. Lane `codex`. Function checked.
+### 9. F7/F8: Flash's prefill round. Lane `codex`. Done (410,411).
 
-- Canonical baseline:8K context/one slot,2,957 input tokens; existing `item9-flash-agent-8k-20261123` capture.
-- `65eb62d6` composes2,949+7 prompt chunks/E-9; `85b58985` fixes solo checkpoint; `521dd8f4` restores PLE before layer1.
-- GPU r7 fences both chunks and64 outputs with coherent prose; empty tool command is retained in the receipt, with no claim of reference identity.
-- Shared launch ABI checks:13 GDN +55 QSA +6 FFN; scalar-gate/dense/Expert variants remain documented differences.
-- Quotes410/411 forbid further token-identity pursuit; continue4c/9b. No benchmark, new capture or multi-GB file.
-- Done (quotes 410, 411): r7 answers coherent prose through prompt Steps at Strata's chunk; the token comparison with Strata is dropped.
+- Canonical baseline: 8K context, one slot, 2,957 input tokens; no new capture.
+- `65eb62d6` composes 2,949+7 prompt chunks/E-9; `85b58985` fixes solo checkpoint; `521dd8f4` restores PLE before layer1.
+- Receipt: `/workspaces/modelos/jobs/item9-flash-ple-order-8k-r7-20261123/done.json`; both chunks and 64 outputs fence, with coherent prose.
+- The empty tool command remains in that receipt for step3's recorded-agent-session verification; no localization run.
+- Quotes410–412 end token-identity work. Continue 4c, then 9b, 10 and 11; no benchmark before step3.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
 
