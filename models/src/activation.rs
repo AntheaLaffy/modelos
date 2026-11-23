@@ -289,8 +289,8 @@ pub struct FlashContext<'a> {
     pub model: flash::Model<'a>,
     architecture: [u8; flash::arch::GRAPH_BYTES],
     architecture_bytes: usize,
-    composition_layout: core::cell::Cell<Option<flash::runtime::CompositionLayout>>,
-    composition_frame: UnsafeCell<Option<flash::runtime::CompositionFrame<'a>>>,
+    composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
+    composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     state_banks:
         UnsafeCell<[Option<modelos_core::image::BankBinding<'a>>; flash::runtime::MAX_REQUESTS]>,
     pool_mappings: core::cell::Cell<&'a [&'a Mapping]>,
@@ -768,8 +768,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .max()
             .ok_or(Error::Invalid)?;
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
-        execution.frame = composition.frame;
-        execution.workspace_bytes = composition.arena_bytes;
+        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
+        execution.frame = native.frame;
+        execution.workspace_bytes = native.workspace.size() as u64;
         execution.staging.descriptors = execution
             .staging
             .descriptors
@@ -779,7 +780,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .push_words
             .max(composition.staging.push_words);
         execution.staging.kernels = execution.staging.kernels.max(composition.staging.kernels);
-        self.composition_layout.set(Some(composition));
+        self.composition_layout.set(Some(native));
         Ok(execution)
     }
     unsafe fn initialize_inputs(
@@ -821,8 +822,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         _: u64,
     ) -> Result<()> {
         let layout = self.composition_layout.get().ok_or(Error::State)?;
-        *self.composition_frame.get() =
-            Some(flash::runtime::CompositionFrame::initialize(layout, frame)?);
+        *self.composition_frame.get() = Some(flash::runtime::NativeExecutionArguments::initialize(
+            layout, frame,
+        )?);
         Ok(())
     }
     unsafe fn bind_argument_mapping(&self, range: MappedRange<'a>) -> Result<()> {
@@ -915,13 +917,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 }
             }
             let frame = (*self.composition_frame.get()).ok_or(Error::State)?;
-            if frame.layout.units != units {
+            if self
+                .composition_layout
+                .get()
+                .ok_or(Error::State)?
+                .composition
+                .units
+                != units
+            {
                 return Err(Error::Invalid);
             }
             let graph = modelos_core::model::graph::Graph::parse(
                 &self.architecture[..self.architecture_bytes],
             )?;
-            let composition = frame.finish(graph, workspace)?;
+            let (composition, native) = frame.finish(graph, workspace)?;
             let role = self.model.live().residency;
             let pointer = flash::runtime::host_view(&self.model, mappings, role.va, role.bytes)?;
             let table = core::slice::from_raw_parts(
@@ -935,9 +944,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 self.cache_filled.get(),
                 mappings,
             )?;
-            Ok((composition, resident))
+            Ok((composition, resident, native))
         })();
-        let (composition, resident) = match admitted {
+        let (composition, resident, native) = match admitted {
             Ok(views) => views,
             Err(error) => return Err(BindFailure::Channel(error, channel)),
         };
@@ -1020,6 +1029,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             bound.bind_pool_mappings(&self.pool_mappings);
             bound.bind_state_banks(core::array::from_fn(|i| banks[i].as_ref()));
             bound.bind_composition(composition);
+            bound.bind_native_execution(native);
             bound.bind_resident_sources(resident);
             bound.bind_join_writer(modelos_core::engine::policy::join_split);
             for device in (*self.helper_devices.get()).iter_mut() {

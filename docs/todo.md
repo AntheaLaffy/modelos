@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Native body/target readback/Commit continue through accepted-row MTP catch-up and chained drafts on one Step; cancellation drains and publication stays guarded pending Version/restore ownership. Known prompt catch-up uses its next token. Required hosts pass (145-model suite plus current checkpoint subset, freestanding0warnings); parts788095488B/Role build pass. Next state owner/activation and configuration-independent initializers, then9b; serving captured.
+- `e9d6a20a` native Commit/MTP share one Step. Activation now charges and binds window/MTP/recovery views and invalid Version cells in its existing Objects; running-state transfers use Memory FrameLayout/CopyPlan. Hosts149models/binding3/program9 and freestanding0warnings pass. Next actual Version/abort publication, native selection and configuration-independent initializers, then9b; serving captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

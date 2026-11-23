@@ -27,6 +27,7 @@ use modelos_core::{
 
 mod checkpoints;
 mod composition;
+mod native_execution;
 mod native_frame;
 mod native_inputs;
 mod native_mtp;
@@ -38,6 +39,7 @@ pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
     GroupBuffers, HostBuffer, PromptInputs,
 };
+pub use native_execution::{NativeExecutionArguments, NativeExecutionFrame, NativeExecutionLayout};
 pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs};
 pub use native_mtp::{NativeMtpFrame, NativeMtpInput, NativeMtpLayout, NativeMtpPlaces};
@@ -224,6 +226,7 @@ pub type JoinWriter = fn(
 pub struct FlashSlot<'a> {
     activation_id: u64,
     composition: Option<Composition<'a>>,
+    native_execution: Option<NativeExecutionFrame<'a>>,
     join_writer: Option<JoinWriter>,
     state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     resident: Option<ResidentSources<'a, 'a>>,
@@ -627,6 +630,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            native_execution: None,
             join_writer: None,
             state_banks: [None; MAX_REQUESTS],
             resident: None,
@@ -669,6 +673,14 @@ impl<'a> FlashSlot<'a> {
     /// Bind activation-owned composition views before the first round.
     pub fn bind_composition(&mut self, composition: Composition<'a>) {
         self.composition = Some(composition);
+    }
+    /// Retain the activation's charged native views before preparing a Step.
+    /// Binding storage does not select native serving or initialize state.
+    pub fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
+        self.native_execution = Some(frame);
+    }
+    pub fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
+        self.native_execution.as_ref()
     }
     pub fn bind_join_writer(&mut self, write: JoinWriter) {
         self.join_writer = Some(write);
@@ -2401,6 +2413,7 @@ impl<'a> FlashSlot<'a> {
         Self {
             activation_id,
             composition: None,
+            native_execution: None,
             join_writer: None,
             state_banks: [None; MAX_REQUESTS],
             resident: None,

@@ -427,7 +427,10 @@ fn composition_binding(
     local: LocalStorage,
     local_map: &Mapping,
 ) -> impl Drop {
-    use flash::runtime::{CompositionFrame, CompositionLayout, DeviceBuffer as D, HostBuffer as H};
+    use flash::runtime::{
+        CompositionLayout, DeviceBuffer as D, HostBuffer as H, NativeExecutionArguments,
+        NativeExecutionLayout,
+    };
     use modelos_core::{
         image::Directory,
         memory::{Kind, Range},
@@ -472,14 +475,18 @@ fn composition_binding(
         .max()
         .unwrap();
     let layout = CompositionLayout::new(model, &graph, 170, bank).unwrap();
-    assert_eq!(execution.frame, layout.frame);
-    assert_eq!(execution.workspace_bytes, layout.arena_bytes);
+    let native_layout = NativeExecutionLayout::new(model, layout).unwrap();
+    assert_eq!(execution.frame, native_layout.frame);
+    assert_eq!(
+        execution.workspace_bytes,
+        native_layout.workspace.size() as u64
+    );
     assert!(execution.staging.descriptors >= layout.staging.descriptors);
     assert!(execution.staging.push_words >= layout.staging.push_words);
     // Let the shared MMU fixture map the full automatic chunk with large
     // pages, as activation does, rather than exhaust its small PTE tables.
     let allocation_layout =
-        Layout::from_size_align((layout.frame.size() + 4095) & !4095, 2 << 20).unwrap();
+        Layout::from_size_align((native_layout.frame.size() + 4095) & !4095, 2 << 20).unwrap();
     let cpu = unsafe { alloc_zeroed(allocation_layout) };
     assert!(!cpu.is_null());
     let physical = Range {
@@ -492,13 +499,13 @@ fn composition_binding(
         .import(Kind::Program, Tier::Ram, physical)
         .unwrap();
     let host = owner.map_object(object, 0xa400000000);
-    let arena = owner.map(0xa800000000, layout.arena_bytes);
-    let frame_range = MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap();
-    let arena_range = MappedRange::new(&arena, 0, layout.arena_bytes).unwrap();
+    let arena = owner.map(0xa800000000, native_layout.workspace.size() as u64);
+    let frame_range = MappedRange::new(&host, 0, native_layout.frame.size() as u64).unwrap();
+    let arena_range = MappedRange::new(&arena, 0, native_layout.workspace.size() as u64).unwrap();
     unsafe {
         port.initialize_arguments(
             registry,
-            std::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+            std::slice::from_raw_parts_mut(cpu, native_layout.frame.size()),
             arena_range,
             1,
         )
@@ -509,14 +516,16 @@ fn composition_binding(
         port.retire();
     }
     let mut frame = unsafe {
-        CompositionFrame::initialize(
-            layout,
-            std::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+        NativeExecutionArguments::initialize(
+            native_layout,
+            std::slice::from_raw_parts_mut(cpu, native_layout.frame.size()),
         )
     }
     .unwrap();
     unsafe { frame.bind_mapping(frame_range) }.unwrap();
-    let mut composition = frame.finish(graph, arena_range).unwrap();
+    let (mut composition, native) = frame.finish(graph, arena_range).unwrap();
+    assert_eq!(native.layout().window.capacity, 8);
+    assert_eq!(unsafe { native.version_record(0).unwrap().read().valid }, 0);
     let filler = flash::walk::Filler::new();
     let before = filler.state().requested;
     let source = unsafe { filler.prepare_prompt_source(model, 0, &[], 512) }.unwrap();
@@ -1681,6 +1690,7 @@ fn composition_binding(
     }
     assert_eq!(composition.mappings()[0].object(), arena.object());
     assert_eq!(composition.mappings()[1].object(), host.object());
+    drop(native);
     drop(composition);
     owner.retire(host);
     owner.retire(arena);

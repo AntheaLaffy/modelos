@@ -62,6 +62,7 @@ fn slot<'a>() -> FlashSlot<'a> {
     FlashSlot {
         activation_id: 6,
         composition: None,
+        native_execution: None,
         join_writer: None,
         state_banks: [None; MAX_REQUESTS],
         resident: None,
