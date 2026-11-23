@@ -47,7 +47,7 @@ output tokens by its arrival window, which includes the closed-loop think time."
 "Number" = "Cold start to first token"
 "Flash: ModelOS" = "no receipt"
 "Flash: Strata" = "no receipt"
-"27B: ModelOS" = "no receipt"
+"27B: ModelOS" = "no receipt; the scene is `cold-start-27b-modelos` (five fresh guests, 128/1)"
 "27B: vLLM, SGLang" = "no receipt"
 "Receipts" = "-"
 

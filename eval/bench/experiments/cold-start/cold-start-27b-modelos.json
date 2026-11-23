@@ -1,0 +1,60 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+ "long_corpus": "bench/corpora/qwen35-nvfp4/long.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "cold_start": {
+  "samples": 5
+ },
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "inputs": "models/qwen3_5/boot.json",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "oracle_provenance": {
+  "engine": "ModelOS",
+  "diagnostic": true,
+  "boundary": "Cold start over five fresh guests, Qwen3.8-27B-NVFP4 128/1: QEMU start to the first exact HTTP token, preallocated memfd guest RAM, local NVMe timing disk, shared host (plan line 64). The 0.6B's cold start is bench-cold-start-modelos (6.97-7.06 s, n=5); this scene measures the 27B on the same boundary, so number 2's 27B cell no longer reads 'no receipt'."
+ },
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/short.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/long.jsonl",
+   "immutable": true
+  }
+ ]
+}

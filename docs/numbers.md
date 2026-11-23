@@ -27,7 +27,7 @@ of `docs/todo.md`, after the design gaps and the algorithms.
 | # | Number | Flash: ModelOS | Flash: Strata | 27B: ModelOS | 27B: vLLM, SGLang |
 |---|---|---|---|---|---|
 | 1 | Models a GPU holds at the SLO | no receipt; the scene is written (`agent-27b-flash-modelos`: the 27B and a Flash Instance, one guest) | Strata holds one model a process | (same scene) | vLLM sleep mode, one model awake at a time: no receipt |
-| 2 | Cold start to first token | no receipt | no receipt | no receipt | no receipt |
+| 2 | Cold start to first token | no receipt | no receipt | no receipt; the scene is `cold-start-27b-modelos` (five fresh guests, 128/1) | no receipt |
 | 3 | Wake to ready | no receipt; the scene is `flash-parkwake` (Flash parked and woken twice) | Strata has no park | no receipt | vLLM sleep level 1 wake: no receipt |
 | 4 | Throughput under many clients | one client only (Strata serves one at a time) | one client only | 61 of 61 turns on four clients; 6,710 output tokens over the 631 s arrival window = 10.63 tok/s (the 2 s think time is inside the window) [3] | no receipt: SGLang refused to start at 0.85 static, rescheduled at 0.92 and 8 requests (`2647de49`); vLLM not run |
 | 5 | First token and time a token | first token p50 9.00 s, p99 107.6 s; 25.4 ms a token p50, 31.0 p99 [1] | first token p50 585 ms, p99 9.77 s; 4.64 ms a token p50 [2] | first token p50 399 ms, p99 1.19 s; 21.3 ms a token p50, 36.3 p99 [3] | no receipt |

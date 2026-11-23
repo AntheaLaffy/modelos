@@ -449,6 +449,16 @@ baseline = "unchanged qwen3-8b-vllm server and standard shapes; instrumented tim
 
 # --- Paper experiments added per the 12:30 order: every table one command ---
 
+[experiment.cold-start-27b-modelos]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-27b-modelos"
+runtime = "~25 min (five fresh 27B guests)"
+tolerance = "QEMU start to first token within 10%"
+backs = "docs/numbers.md number 2, the 27B column"
+baseline = "cold-start-modelos (the same boundary on the 0.6B: 6.97-7.06 s, n=5)"
+note = "The 0.6B cannot stand for the 27B: its weights are 21 GB against 1.2 GB, so its 7 s cold start says nothing about this one. Scene: eval/bench/experiments/cold-start/cold-start-27b-modelos.json"
+
 [experiment.cold-start-modelos]
 claim = "Cold start"
 kind = "perf"

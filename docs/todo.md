@@ -1065,6 +1065,17 @@ update from these commits; no design thesis or claim changes here.
   as the second row of `many-model-parkwake` once the run exists. Dry run
   passes. The run is a GPU job, so it goes with 15/18/19 to codex.
 
+- 16 progress (2026-11-23, host prep): number 2's 27B cell had no scene
+  either — the 0.6B's 7 s cold start is 1.2 GB of weights, and the 27B is
+  21 GB, so it cannot stand for the column. `cold-start-27b-modelos`
+  (`eval/bench/experiments/cold-start/cold-start-27b-modelos.json`) is the
+  same five-fresh-guest boundary on the 27B: the canonical 27B carrier
+  (`models/qwen3_5/boot.json`, vda), `cold.py`'s existing 128/1 first
+  request, and `bench/corpora/qwen35-nvfp4/short.jsonl` (17 rows of exactly
+  128 tokens, the same corpus the 27B floor scene uses). Rendering is the
+  second row of `bench report cold-start`. Dry run passes; the run is GPU
+  work.
+
 ## Coordinator
 
 - Every hour: read both lanes' commits and notes, check each claim against
