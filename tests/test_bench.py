@@ -331,6 +331,21 @@ class BenchSubmission(unittest.TestCase):
             self.assertIn('| p | b | 97 | 0.97 |', text)
             self.assertIn('**1 of 2 models held at the interactive SLO**', text)
 
+    def test_every_registered_experiment_has_its_scene_and_every_scene_is_registered(self):
+        # A scene file with no manifest entry cannot be run (`bench run` says
+        # "unknown experiment"), and a manifest entry with no scene file fails
+        # only at run time. Both are silent until someone tries to measure.
+        import tomllib
+        root = Path(bench.__file__).resolve().parent.parent.parent
+        experiments = tomllib.loads((root / 'eval/bench/manifest.toml').read_text())['experiment']
+        scenes = {path.stem: path for path in (root / 'eval/bench/experiments').glob('*/*.json')}
+        self.assertEqual(sorted(set(experiments) - set(scenes)), [],
+                         'manifest entries with no scene file')
+        self.assertEqual(sorted(set(scenes) - set(experiments)), [],
+                         'scene files no manifest entry can run')
+        for name, scene in scenes.items():
+            self.assertIsInstance(json.loads(scene.read_text()), dict, name)
+
     def test_a_fields_table_prints_its_note(self):
         # A boundary that lives only in the TOML is invisible to whoever reads the table.
         import tempfile
