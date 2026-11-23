@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `f2e56109` native FFN; OS writer now connects HC + GDN/QSA + FFN into one layer graph with retained Commit inputs. All48 layers/widths1..8 and required hosts pass; `3fafaa22` boundary post. Next native round frames/continuation and configuration initializers, head/MTP with q27, then9b; serving still captured.
+- `3e09b88c` one native layer graph; charged native layer frames now retain Commit inputs, recompute active-row offsets and expose actual CPU/device views without granting source readiness. All48 layouts/widths1..8 and required hosts pass. Next native input frames/round continuation and configuration initializers; MTP with q27, then9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

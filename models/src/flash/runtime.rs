@@ -26,12 +26,14 @@ use modelos_core::{
 };
 
 mod composition;
+mod native_frame;
 mod prompt;
 mod resident;
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
     GroupBuffers, HostBuffer, PromptInputs,
 };
+pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub use resident::ResidentSources;
 
 /// What a Flash request needs across a round: its prompt and output budget.

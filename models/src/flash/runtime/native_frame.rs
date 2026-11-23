@@ -1,0 +1,317 @@
+// SPDX-License-Identifier: MIT
+//! Charged native layer views. Allocation, source publication and drainage
+//! remain with the activation, Walk and common Step.
+use super::composition::Span;
+use crate::flash::{
+    arch::{self, NativeLayerBuffers},
+    native_moe::{GroupTables, GroupWork},
+    Model,
+};
+use core::{alloc::Layout, cell::UnsafeCell};
+use modelos_core::{
+    memory::state::transfer::MappedRange,
+    model::graph::{Graph, Places, MAX_BUFFERS},
+    Error, Result,
+};
+
+#[derive(Clone, Copy)]
+#[repr(usize)]
+pub enum NativeHost {
+    RouteIds,
+    Input,
+    Routed,
+    Pointers,
+    Starts,
+    Count,
+    Tokens,
+    Destinations,
+    HitDestinations,
+    HitCount,
+    Keep,
+}
+#[derive(Clone, Copy)]
+pub struct NativeLayerLayout {
+    pub layer: u32,
+    pub capacity: u32,
+    pub device: Layout,
+    pub host: Layout,
+    pub ports: NativeLayerBuffers,
+    arena: Span,
+    hidden: Span,
+    hits: Span,
+    graph: Span,
+    fields: [Span; 11],
+}
+fn append(layout: &mut Layout, part: Layout) -> Result<Span> {
+    let part = part.align_to(256).map_err(|_| Error::Capacity)?;
+    let (next, offset) = layout.extend(part).map_err(|_| Error::Capacity)?;
+    *layout = next;
+    Ok(Span {
+        offset: offset as u64,
+        bytes: part.size() as u64,
+    })
+}
+fn array<T>(n: u64) -> Result<Layout> {
+    Layout::array::<T>(usize::try_from(n).map_err(|_| Error::Capacity)?)
+        .map_err(|_| Error::Capacity)
+}
+fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange<'a>> {
+    if span.offset > base.bytes() || span.bytes > base.bytes() - span.offset {
+        return Err(Error::Capacity);
+    }
+    MappedRange::new(
+        base.mapping(),
+        base.address() - base.mapping().virtual_address() + span.offset,
+        span.bytes,
+    )
+    .map_err(|_| Error::Invalid)
+}
+impl NativeLayerLayout {
+    pub fn new(model: &Model<'_>, layer: u32, capacity: u32) -> Result<Self> {
+        crate::flash::native_hc::down_key(capacity).map_err(|_| Error::Invalid)?;
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let mut raw = [0; arch::GRAPH_BYTES];
+        let (n, ports) = arch::decode_layer(model, layer, false, false, &mut raw)?;
+        let graph = Graph::parse(&raw[..n])?;
+        let mut offsets = [0; MAX_BUFFERS];
+        let arena_bytes = graph.layout(capacity, &mut offsets)?;
+        let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
+        let mut device = empty;
+        let arena = append(&mut device, array::<u8>(arena_bytes)?)?;
+        let hidden = append(
+            &mut device,
+            array::<u8>(
+                crate::flash::native_mmvq::q8_bytes(g.ff, capacity).map_err(|_| Error::Invalid)?
+                    * u64::from(g.top_k),
+            )?,
+        )?;
+        let entries = u64::from(capacity) * u64::from(g.top_k);
+        let rows = u64::from(capacity) * u64::from(g.n);
+        let hits = append(&mut device, array::<f32>(entries * u64::from(g.n))?)?;
+        let mut host = empty;
+        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let mut fields = [Span::default(); 11];
+        for (slot, part) in fields.iter_mut().zip([
+            array::<i32>(entries)?,
+            array::<f32>(rows)?,
+            array::<f32>(entries * u64::from(g.n))?,
+            array::<u64>(entries)?,
+            array::<i32>(entries + 1)?,
+            array::<i32>(1)?,
+            array::<i32>(entries)?,
+            array::<i32>(entries)?,
+            array::<i32>(entries)?,
+            array::<i32>(1)?,
+            array::<i32>(1)?,
+        ]) {
+            *slot = append(&mut host, part)?;
+        }
+        Ok(Self {
+            layer,
+            capacity,
+            device: device.pad_to_align(),
+            host: host.pad_to_align(),
+            ports,
+            arena,
+            hidden,
+            hits,
+            graph,
+            fields,
+        })
+    }
+    pub fn host(&self, id: NativeHost) -> Span {
+        self.fields[id as usize]
+    }
+}
+
+/// Only these supplied Mappings/CPU bytes are borrowed. A zero group count
+/// is initialized metadata; it grants no Expert lease or transfer receipt.
+pub struct NativeLayerFrame<'a> {
+    layout: NativeLayerLayout,
+    rows: u32,
+    hits: bool,
+    graph: Graph<'a>,
+    cpu: &'a [UnsafeCell<u8>],
+    host: MappedRange<'a>,
+    device: MappedRange<'a>,
+}
+impl<'a> NativeLayerFrame<'a> {
+    /// # Safety
+    /// Host is the MMU-fenced alias of exactly these charged CPU bytes; device
+    /// is the layer's exclusive charged frame. The layout belongs to this
+    /// immutable Model. All earlier readers/writers/Commit uses have drained.
+    /// Hold both Objects, mappings and CPU bytes through every accepted reader,
+    /// including cancellation/error/quarantine. This initializes no device data.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn initialize(
+        layout: NativeLayerLayout,
+        model: &Model<'_>,
+        rows: u32,
+        self_commit: bool,
+        hits: bool,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        if rows == 0
+            || rows > layout.capacity
+            || self_commit && rows != 1
+            || cpu.len() != layout.host.size()
+            || cpu.as_ptr() as usize % layout.host.align() != 0
+        {
+            return Err(Error::Invalid);
+        }
+        let host = range(
+            host,
+            Span {
+                offset: 0,
+                bytes: layout.host.size() as u64,
+            },
+        )?;
+        let device = range(
+            device,
+            Span {
+                offset: 0,
+                bytes: layout.device.size() as u64,
+            },
+        )?;
+        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        cpu.as_mut_ptr()
+            .add(layout.host(NativeHost::Keep).offset as usize)
+            .cast::<u32>()
+            .write(1);
+        let output = core::slice::from_raw_parts_mut(
+            cpu.as_mut_ptr().add(layout.graph.offset as usize),
+            layout.graph.bytes as usize,
+        );
+        let (n, _) = arch::decode_layer(model, layout.layer, self_commit, hits, output)?;
+        let graph = Graph::parse(core::slice::from_raw_parts(output.as_ptr(), n))?;
+        let mut offsets = [0; MAX_BUFFERS];
+        if graph.layout(rows, &mut offsets)? > layout.arena.bytes {
+            return Err(Error::Capacity);
+        }
+        Ok(Self {
+            layout,
+            rows,
+            hits,
+            graph,
+            cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
+            host,
+            device,
+        })
+    }
+    pub fn layout(&self) -> NativeLayerLayout {
+        self.layout
+    }
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+    pub fn graph(&self) -> &Graph<'a> {
+        &self.graph
+    }
+    pub fn arena(&self) -> Result<MappedRange<'a>> {
+        range(self.device, self.layout.arena)
+    }
+    pub fn buffer(&self, index: u32) -> Result<MappedRange<'a>> {
+        let mut offsets = [0; MAX_BUFFERS];
+        self.graph.layout(self.rows, &mut offsets)?;
+        let bytes = self.graph.buffer_bytes(index, self.rows)?;
+        range(
+            self.arena()?,
+            Span {
+                offset: offsets[index as usize],
+                bytes,
+            },
+        )
+    }
+    pub fn host(&self, id: NativeHost) -> Result<MappedRange<'a>> {
+        range(self.host, self.layout.host(id))
+    }
+    /// # Safety
+    /// The owner excludes concurrent accesses unless the existing Step gives
+    /// disjoint rows to CPU workers, and orders publication/drainage as usual.
+    pub unsafe fn host_pointer(&self, id: NativeHost) -> *mut u8 {
+        self.cpu
+            .as_ptr()
+            .cast::<u8>()
+            .add(self.layout.host(id).offset as usize)
+            .cast_mut()
+    }
+    pub fn group_tables(&self) -> Result<GroupTables<'a>> {
+        Ok(GroupTables {
+            pointers: self.host(NativeHost::Pointers)?,
+            starts: self.host(NativeHost::Starts)?,
+            counts: self.host(NativeHost::Count)?,
+            tokens: self.host(NativeHost::Tokens)?,
+            destinations: self.host(NativeHost::Destinations)?,
+        })
+    }
+    pub fn group_work(&self, grid_y: u32, staged: bool, sub16: bool) -> Result<GroupWork<'a>> {
+        Ok(GroupWork {
+            mixed: self.buffer(self.layout.ports.expert_q81)?,
+            hidden: range(self.device, self.layout.hidden)?,
+            output: if self.hits {
+                range(self.device, self.layout.hits)?
+            } else {
+                self.host(NativeHost::Routed)?
+            },
+            grid_y,
+            staged,
+            sub16,
+        })
+    }
+    pub fn places<'p>(
+        &'p self,
+        base: &'p dyn Places,
+        residual: MappedRange<'a>,
+        previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
+    ) -> NativeLayerPlaces<'p, 'a> {
+        NativeLayerPlaces {
+            frame: self,
+            base,
+            residual,
+            previous,
+        }
+    }
+}
+pub struct NativeLayerPlaces<'p, 'a> {
+    frame: &'p NativeLayerFrame<'a>,
+    base: &'p dyn Places,
+    residual: MappedRange<'a>,
+    previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
+}
+impl Places for NativeLayerPlaces<'_, '_> {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.base.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        self.base.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        use crate::flash::vocabulary as V;
+        if layer != self.frame.layout.layer {
+            return Err(Error::Invalid);
+        }
+        let r = match role {
+            V::NATIVE_RESIDUAL => self.residual,
+            V::NATIVE_BLOCK_OUTPUT => self.previous.ok_or(Error::Invalid)?.0,
+            V::NATIVE_INJECTION => self.previous.ok_or(Error::Invalid)?.1,
+            V::GDN_KEEP => self.frame.host(NativeHost::Keep)?,
+            V::ROUTE_READBACK => self.frame.host(NativeHost::RouteIds)?,
+            V::EXPERT_INPUT => self.frame.host(NativeHost::Input)?,
+            V::ROUTED_OUTPUT => self.frame.host(NativeHost::Routed)?,
+            V::NATIVE_HITS => range(self.frame.device, self.frame.layout.hits)?,
+            V::NATIVE_HIT_DESTINATIONS => self.frame.host(NativeHost::HitDestinations)?,
+            V::NATIVE_HIT_COUNT => self.frame.host(NativeHost::HitCount)?,
+            _ => return self.base.live(layer, role),
+        };
+        Ok((r.address(), r.bytes()))
+    }
+}
+#[cfg(test)]
+#[path = "native_frame_tests.rs"]
+mod tests;
