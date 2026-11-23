@@ -153,7 +153,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: MTP primitives (`40f7224b`, `9582600b`) now compose a22-stage/36-buffer rest graph through query/own attention/FFN/own mixer/subset head/selection. Common compiler passes all35 kernels and segment views, with state/mapped-host retention. E9 input-only prefix preserves its9 original stages. Required hosts/freestanding pass0warnings. Next q27 front/cache/counter initialization; codex keeps round, serving captured.
+- 4c support: native front+rest now compose49 buffers/37 stages, own HC/KV/cache before query, separate injection outputs, shared HC workspace. Focused common compiler/state/host-retention and counter-copy tests pass64/8192. OS/GPU-interface/Flash-program/Python checks pass; freestanding0warnings. Full model suite remains in codex native-body controller scenarios. Next q27 charged MTP frame; codex keeps round, serving captured.
 
 ## Step 3: one verification run, then the ten numbers
 

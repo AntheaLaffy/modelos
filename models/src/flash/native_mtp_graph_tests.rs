@@ -264,6 +264,11 @@ fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mappi
     let last = w.draft_tensor(W::HIDDEN_NORM).unwrap().data + u64::from(g.n) * u64::from(g.hc) * 4;
     let head = w.head_tensor(Tensor::Draft).unwrap();
     let map = w.head_tensor(Tensor::Vocabulary).unwrap();
+    let embedding = w.global(0).unwrap();
+    let embedding_block = (0..w.blocks())
+        .map(|i| w.block(i).unwrap())
+        .find(|b| b.kind == embedding.kind)
+        .unwrap();
     let pool = w.draft_experts().unwrap();
     let block = (0..w.blocks())
         .map(|i| w.block(i).unwrap())
@@ -271,6 +276,12 @@ fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mappi
         .unwrap();
     let mut spans: Vec<_> = [
         (first, last - first),
+        (
+            embedding.native,
+            u64::from(embedding.ne0 / embedding_block.elements)
+                * u64::from(embedding.ne1)
+                * u64::from(embedding_block.bytes),
+        ),
         (
             head.native,
             u64::from(head.ne0 / block.elements) * u64::from(head.ne1) * u64::from(block.bytes),
@@ -302,14 +313,29 @@ fn assets(model: &Model<'_>, owner: &mut Owner, states: &[Mapping]) -> Vec<Mappi
         .map(|(lo, hi)| owner.map(lo, hi - lo))
         .collect()
 }
-struct Ports<'a> {
+struct Ports<'a, 'image> {
+    model: &'a Model<'image>,
     device: &'a Mapping,
     host: &'a Mapping,
     capacity: u32,
 }
-impl Places for Ports<'_> {
-    fn weight(&self, _: u32, _: u32) -> Result<(u64, u64)> {
-        Err(Error::Invalid)
+impl Places for Ports<'_, '_> {
+    fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {
+        let w = self.model.prompt().weights();
+        let t = w.draft_tensor(role)?;
+        let count = u64::from(t.ne0) * u64::from(t.ne1.max(1));
+        match t.kind {
+            0 => Ok((t.data, count * 4)),
+            30 => Ok((t.data, count * 2)),
+            8 => {
+                let b = (0..w.blocks())
+                    .map(|i| w.block(i))
+                    .find_map(|b| b.ok().filter(|b| b.kind == 8))
+                    .ok_or(Error::Invalid)?;
+                Ok((t.native, count / u64::from(b.elements) * u64::from(b.bytes)))
+            }
+            _ => Err(Error::Invalid),
+        }
     }
     fn state(&self, _: u32) -> Result<(u64, u64)> {
         Err(Error::Invalid)
@@ -318,6 +344,10 @@ impl Places for Ports<'_> {
         let (at, n) = match role {
             V::NATIVE_MTP_OUTPUT => return Ok((self.host.virtual_address(), 64)),
             V::NATIVE_MTP_PROBABILITY => return Ok((self.host.virtual_address() + 4096, 64)),
+            V::MTP_NEXT_TOKENS => (200 << 10, 4),
+            V::MTP_RESIDUAL => (204 << 10, 10240 * 4),
+            V::MTP_BOUNDS => (248 << 10, 16),
+            V::MTP_MMQ_FIXUP => (256 << 10, 16 << 20),
             V::NATIVE_MTP_QUANTIZED => (0, 2560 / 32 * 36),
             V::NATIVE_RESIDUAL => (4096, 10240 * 4),
             V::NATIVE_INJECTION => (48 << 10, 16),
@@ -333,7 +363,7 @@ impl Places for Ports<'_> {
     }
 }
 #[test]
-fn mtp_rest_compiles_in_the_common_vocabulary_and_holds_state_and_host_publications() {
+fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publications() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -349,7 +379,7 @@ fn mtp_rest_compiles_in_the_common_vocabulary_and_holds_state_and_host_publicati
             }
             .unwrap();
             let weights = assets(&model, &mut owner, &states);
-            let inputs = owner.map(0xb800000000, 256 << 10);
+            let inputs = owner.map(0xb800000000, (16 << 20) + (256 << 10));
             let outputs = owner.map_in(Tier::Ram, 0xb900000000, 8192);
             let keys = [
                 native_mmvq::QUANTIZE_KEY,
@@ -382,6 +412,8 @@ fn mtp_rest_compiles_in_the_common_vocabulary_and_holds_state_and_host_publicati
                 .map(|k| model.prompt().kernel_role(k).unwrap().unwrap())
                 .collect();
             for weight in [
+                W::KEY,
+                W::VALUE,
                 W::QUERY,
                 W::OUTPUT,
                 W::SHARED_GATE,
@@ -420,7 +452,7 @@ fn mtp_rest_compiles_in_the_common_vocabulary_and_holds_state_and_host_publicati
                 mut templates,
                 max_local,
             } = flash_registry::modules_with(&model, &mut owner, &extra);
-            let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+            let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 32768);
             let windows = DriverWindows {
                 shared: 0x5000000000,
                 local: 0x5800000000,
@@ -452,93 +484,157 @@ fn mtp_rest_compiles_in_the_common_vocabulary_and_holds_state_and_host_publicati
                 tpc_slots: 512,
             };
             for capacity in [64, 8192] {
-                let mut raw = std::vec![0;GRAPH_BYTES];
-                let (n, _) = draft_rest(&model, capacity, 3, &mut raw).unwrap();
-                let graph = Graph::parse(&raw[..n]).unwrap();
-                let size = graph.layout(1, &mut [0; MAX_BUFFERS]).unwrap();
-                let arena = owner.map(0xba00000000 + u64::from(capacity) * (16 << 20), size);
-                let ports = Ports {
-                    device: &inputs,
-                    host: &outputs,
-                    capacity,
-                };
-                let mut maps = state_refs.clone();
-                maps.extend(weights.iter());
-                maps.extend(code.iter());
-                maps.extend([&frame, &local_map, &inputs, &arena, &outputs]);
-                let batch = [Work {
-                    handle: Handle {
-                        slot: 0,
-                        generation: 1,
-                    },
-                    request: 1,
-                    position: 7,
-                    token: 7,
-                    count: 1,
-                }];
-                let attention = if w.draft_options().unwrap().rotate_cache {
-                    11
-                } else {
-                    9
-                };
-                for (mask, count) in [
-                    (1 << segment::ATTENTION, attention),
-                    (1 << segment::ROUTE, 2),
-                    (1 << segment::SHARED, 7),
-                    (1 << segment::GROUPS, 5),
-                    (1 << segment::EXPERTS, 2),
-                    (1 << segment::HEAD, 8),
-                    (u32::MAX, attention + 24),
-                ] {
-                    let mut descriptor_bytes = std::vec![0;1<<20];
-                    let mut push_words = std::vec![0;1024];
-                    let signal = UnsafeCell::new(0);
-                    let p = model
-                        .compile_graph(
-                            &graph,
-                            0..1,
-                            mask,
-                            1,
-                            arena.virtual_address(),
-                            &ports,
-                            &[],
-                            &[],
-                            &bank,
-                            None,
-                            Registry {
-                                entries: &entries,
-                                functions: &functions,
-                            },
-                            Storage {
-                                descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
-                                descriptor_source: None,
-                                descriptor_bytes: &mut descriptor_bytes,
-                                push: MappedRange::new(&frame, 1 << 20, 4096).unwrap(),
-                                push_words: &mut push_words,
-                                signal: MappedRange::new(&frame, (1 << 20) + 4096, 4).unwrap(),
-                                signal_cpu: &signal,
-                                value: 91,
-                                windows: DriverWindows {
-                                    shared: windows.shared,
-                                    local: windows.local,
+                let mut prefix_kernels = 0;
+                for mode in 0..4u32 {
+                    let mut raw = std::vec![0;GRAPH_BYTES];
+                    let mut top = None;
+                    let n = match mode {
+                        0 => draft_rest(&model, capacity, 3, &mut raw).unwrap().0,
+                        1 => draft_inputs(&model, 1, 80, w.draft_options().unwrap(), &mut raw)
+                            .unwrap(),
+                        2 => draft_front(&model, 80, &mut raw).unwrap().0,
+                        _ => {
+                            let (n, p) = draft_forward(&model, 80, capacity, 3, &mut raw).unwrap();
+                            top = Some(p.top_scratch);
+                            n
+                        }
+                    };
+                    let graph = Graph::parse(&raw[..n]).unwrap();
+                    let size = graph.layout(1, &mut [0; MAX_BUFFERS]).unwrap();
+                    let arena = owner.map(
+                        0xba00000000
+                            + u64::from(capacity) * (16 << 20)
+                            + u64::from(mode) * (1 << 40),
+                        size,
+                    );
+                    let ports = Ports {
+                        model: &model,
+                        device: &inputs,
+                        host: &outputs,
+                        capacity,
+                    };
+                    let mut maps = state_refs.clone();
+                    maps.extend(weights.iter());
+                    maps.extend(code.iter());
+                    maps.extend([&frame, &local_map, &inputs, &arena, &outputs]);
+                    let batch = [Work {
+                        handle: Handle {
+                            slot: 0,
+                            generation: 1,
+                        },
+                        request: 1,
+                        position: 7,
+                        token: 7,
+                        count: 1,
+                    }];
+                    let attention = if w.draft_options().unwrap().rotate_cache {
+                        11
+                    } else {
+                        9
+                    };
+                    let mut cases = std::vec![
+                        (1 << segment::ATTENTION, attention),
+                        (1 << segment::ROUTE, 2),
+                        (1 << segment::SHARED, 7),
+                        (1 << segment::GROUPS, 5),
+                        (1 << segment::EXPERTS, 2),
+                        (1 << segment::HEAD, 8),
+                        (u32::MAX, attention + 24),
+                    ];
+                    let front_add = if w.draft_options().unwrap().rotate_cache {
+                        10
+                    } else {
+                        8
+                    };
+                    if mode != 0 {
+                        cases = std::vec![(
+                            u32::MAX,
+                            match mode {
+                                1 => 0,
+                                2 => prefix_kernels + front_add,
+                                _ => prefix_kernels + front_add + attention + 24,
+                            }
+                        )];
+                    }
+                    let mut offsets = [0; MAX_BUFFERS];
+                    graph.layout(1, &mut offsets).unwrap();
+                    let copies: Vec<_> = top
+                        .into_iter()
+                        .map(|id| {
+                            (
+                                outputs.virtual_address() + 8188,
+                                arena.virtual_address() + offsets[id as usize],
+                                4,
+                            )
+                        })
+                        .collect();
+                    for (mask, count) in cases {
+                        let mut descriptor_bytes = std::vec![0;1<<20];
+                        let mut push_words = std::vec![0;4096];
+                        let signal = UnsafeCell::new(0);
+                        let p = model
+                            .compile_graph_with_copies(
+                                &graph,
+                                0..1,
+                                mask,
+                                1,
+                                arena.virtual_address(),
+                                &ports,
+                                &[],
+                                &[],
+                                &bank,
+                                None,
+                                Registry {
+                                    entries: &entries,
+                                    functions: &functions,
                                 },
-                                local,
-                                timing: None,
-                                initialize_context: true,
-                            },
-                            Key {
-                                program: 1,
-                                segment: mask,
-                                bindings: 1,
-                            },
-                            &batch,
-                            &maps,
-                        )
-                        .unwrap_or_else(|e| panic!("capacity={capacity} mask={mask}: {e:?}"));
-                    assert_eq!(p.recording().kernels, count);
-                    assert!(unsafe { p.submission(&maps) }.is_ok());
-                    assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
-                    assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
+                                Storage {
+                                    descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                                    descriptor_source: None,
+                                    descriptor_bytes: &mut descriptor_bytes,
+                                    push: MappedRange::new(&frame, 1 << 20, 16384).unwrap(),
+                                    push_words: &mut push_words,
+                                    signal: MappedRange::new(&frame, (1 << 20) + 16384, 4).unwrap(),
+                                    signal_cpu: &signal,
+                                    value: 91,
+                                    windows: DriverWindows {
+                                        shared: windows.shared,
+                                        local: windows.local,
+                                    },
+                                    local,
+                                    timing: None,
+                                    initialize_context: true,
+                                },
+                                Key {
+                                    program: 1,
+                                    segment: mask,
+                                    bindings: 1,
+                                },
+                                &batch,
+                                &maps,
+                                &copies,
+                                V::MtpRows::all(1),
+                            )
+                            .unwrap_or_else(|e| {
+                                panic!("mode={mode} capacity={capacity} mask={mask}: {e:?}")
+                            });
+                        if mode == 1 {
+                            prefix_kernels = p.recording().kernels;
+                        } else {
+                            assert_eq!(p.recording().kernels, count, "mode={mode}");
+                        }
+                        assert_eq!(
+                            p.recording().copies,
+                            match mode {
+                                0 => 0,
+                                1 | 2 => 3,
+                                _ => 4,
+                            }
+                        );
+                        assert!(unsafe { p.submission(&maps) }.is_ok());
+                        assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
+                        assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
+                    }
                 }
             }
         })

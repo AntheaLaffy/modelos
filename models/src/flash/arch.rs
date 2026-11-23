@@ -30,6 +30,10 @@ pub use native_mtp_ffn::{draft_ffn, draft_ffn_buffer};
 mod native_mtp_graph;
 pub use native_mtp_graph::{draft_rest, draft_rest_buffer, DraftRestBuffers};
 
+#[path = "native_mtp_front.rs"]
+mod native_mtp_front;
+pub use native_mtp_front::{draft_forward, draft_front, DraftForwardBuffers, DraftFrontBuffers};
+
 #[path = "native_layer.rs"]
 mod native_layer;
 pub use native_layer::{decode_layer, NativeLayerBuffers};
