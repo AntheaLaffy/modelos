@@ -745,6 +745,48 @@ fn drive_mtp_case(
             println!("rows={rows} position_before={position} consumed_per_request={consumed} sampled={sampled} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
         }
     }
+    if mtp_keep == Some(7) {
+        // The owner polls/acknowledges a terminal publication and posts the
+        // surviving Requests before serving releases the finished Request.
+        let finished = work.pop().unwrap();
+        for w in &mut work {
+            w.position = gpu
+                .request_version(*w)
+                .unwrap()
+                .position
+                .try_into()
+                .unwrap();
+            w.token = 17;
+        }
+        let count = work.len() as u32;
+        let mut out = vec![u32::MAX; work.len()];
+        gpu.plan_step(count, &work).unwrap();
+        assert_eq!(gpu.submit_batch(Phase::Decode, &work, &mut out), Ok(false));
+        assert!(gpu.current_program().is_some());
+        assert_eq!(gpu.release(work[0]), Err(Error::State));
+        assert_eq!(
+            gpu.release(finished),
+            Ok(()),
+            "another Request's MTP Step must not retain this completed lease"
+        );
+        let mut passes = 0;
+        loop {
+            assert_eq!(gpu.poll_batch(&mut out), Ok(false));
+            for cell in &token_cells {
+                unsafe { core::ptr::write_volatile(cell.get(), 17) };
+            }
+            unsafe { core::ptr::write_volatile(signal.get(), 91) };
+            passes += 1;
+            if gpu.poll_batch(&mut out).unwrap() {
+                break;
+            }
+            assert!(passes <= 1 + count * 2);
+        }
+        assert!(out.iter().all(|&token| token == 17));
+        for w in &work {
+            assert!(gpu.request_version(*w).unwrap().position > u64::from(w.position));
+        }
+    }
     for w in &work {
         gpu.release(*w).unwrap();
     }
@@ -1050,6 +1092,17 @@ fn mtp_decode_and_prompt_tail_share_one_step() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| drive_mtp_case(2, false, false, Some((6, 3)), Some(6)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; original concurrent release, EMULATED fences"]
+fn mtp_finished_request_releases_while_other_requests_run() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(4, false, false, Some((3, 3)), Some(7)))
         .unwrap()
         .join()
         .unwrap();

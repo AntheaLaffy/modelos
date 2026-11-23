@@ -525,7 +525,10 @@ impl<'a> Native<'a> {
         self.compiler.inputs.prompt(w)
     }
     pub(crate) fn release(&mut self, w: Work) -> Result<()> {
-        if self.mtp.is_some()
+        if self
+            .mtp
+            .as_ref()
+            .is_some_and(|round| round.retains(w.handle))
             || self
                 .current
                 .as_ref()

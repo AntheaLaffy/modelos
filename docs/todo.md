@@ -149,7 +149,7 @@ commits.
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
 - Q3 compared: shared token-budget chunking and64-token recurrent boundaries, but Image2048 rows/Step against both baselines8192. Partial (`c9d052a4`); take8192 after Q4, preserving the source evidence.
-- Q4 mixed path implemented: hybrid exposes mixed Steps; existing EXTEND consumes one pending decode input beside prompt rows (SGLang mix_with_running), pure decode retains1+2 MTP. Required hosts + prior MTP5 cases + new original-module mixed case pass; coordinator update Q4. Recorded-agent functional cohort next.
+- Q4 mixed Steps (`77aa8fe3`) pass host tests; recorded-agent cohort text coherent for all four, but three stalled after one finished. Cause: release rejected any active MTP round after owner posted survivors; scope retention to the finished Request’s actual batch. New four-to-three host regression plus required checks pass; corrected functional cohort next.
 - Next (`q27`, after Q4's mixing): the 27B's prompt budget at 8192 rows a Step, as both baselines ran; the metadata layout accepts 128 and 2048 rows today.
 - Next (`q27`, after the 8192 budget): the 0.6B's garbled text when it shares the GPU with another model (number 7, since 11-20); a function bug, checked by coherent text only.
 

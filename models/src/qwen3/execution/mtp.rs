@@ -80,6 +80,9 @@ fn node(key: Key) -> Node<'static> {
     }
 }
 impl MtpRound<'_> {
+    pub(super) fn retains(&self, handle: modelos_core::Handle) -> bool {
+        self.batch.iter().any(|work| work.handle == handle)
+    }
     fn key(&self, program: u64) -> Key {
         Key {
             program,
