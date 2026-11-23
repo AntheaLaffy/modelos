@@ -206,6 +206,14 @@ NATIVE_MMVQ_KERNELS += [
 ]
 
 
+
+# The verifier and drafter share this original greedy picker. Cluster launch
+# geometry is retained by the Rust recorder; no sampling math is generated.
+NATIVE_HEAD_KERNELS = [
+    ('native_greedy', '6strata7kernels', 'sampler_greedy_cluster_kernel', '', 'sampler_cu'),
+]
+
+
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
         raise ValueError('Fatbin entry is not a 64-bit ELF module')
@@ -285,6 +293,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     parallel = any(PARALLEL_REDUCER in fs for fs in names)
     if parallel:
         kernels += PARALLEL_KERNELS
+    if kernel_modules:
+        kernels += NATIVE_HEAD_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

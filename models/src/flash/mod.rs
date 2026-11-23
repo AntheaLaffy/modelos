@@ -11,6 +11,8 @@ pub mod forward;
 pub mod native_gdn;
 /// Original fused decode hyper-connection argument data.
 pub mod native_hc;
+/// Original verifier/draft head sampling launch data.
+pub mod native_head;
 /// Original BF16-weight projection argument data.
 pub mod native_mmvf;
 /// Original native Q8_1 quantizer and quantized projection launch data.
