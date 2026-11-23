@@ -128,11 +128,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967` live MTP; `47832910` cached Steps; `e110286c` publisher; `f84f885c` capacity; `e2f42a80` causal split/merge; `7a97c779` observations.
-- Correct125-input baseline matches128/128 oracle outputs; MTP accepts Commit1/2/3 but still diverges at output7 (119 mismatches before this change).
-- Position131 prompt KV matches exactly; both original attention outputs agree closely with their own library softmax; no mask/index fault established.
-- Verifier BA differs24/96 from ordinary, exactly reproduced by16 BF16 split partials; use original WMMA with one split, retaining FP32 accumulation until final BF16.
-- Next: host confirmation and same125/128 one-Request GPU check of this precision correction; Q1 remains open, no performance number or extra Image.
+- Live draft2/verify1+2/Commit and cached Steps: `da62b967`, `47832910`; Image/capacity `e110286c`, `f84f885c`; causal split `e2f42a80`, gate precision `7ea1d2aa`.
+- Correct125-input ordinary baseline matches128/128; MTP completes and accepts Commit1/2/3, but text still differs at7 (120 mismatches after gate correction).
+- First verifier at125: convolution history30720/30720 and normalized GDN output6144/6144 match torch; FP32 state rms2.43e-8, proving its original recurrence convention.
+- Ordinary SG rounds beta to BF16; original vLLM MTP keeps FP32. Attention matches its own operands; numeric differences are retained, exact text equality remains unresolved.
+- Round implemented/function-checked; per no-reference-gate rule proceed to13's finished-request save. Coordinator: update Q1 from these receipts; no new kernel, benchmark or performance claim.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
