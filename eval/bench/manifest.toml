@@ -513,6 +513,16 @@ tolerance = "activate-to-ready within 15%"
 backs = "docs/osdi/plan.md result 5 (activation) and the headline simulation's 282.6 ms row"
 baseline = "activation-vllm-sleep1, activation-strata-fresh"
 
+[experiment.activation-modelos-8b]
+claim = "Activation and idle cost"
+kind = "perf"
+case = "bench-activation-modelos-8b"
+runtime = "~15 min"
+tolerance = "activate-to-ready within 15%"
+backs = "docs/design-status.md part 11's 8B activation row (3.4 s ready, 1.86 s disk read), which no receipt in the jobs tree yet carries: every activation cost file there is the 0.6B's"
+baseline = "none: this is the 8B's own first measurement"
+note = "Five unload-then-load samples from disk of Qwen3-8B, each followed by one 128/1 request; needs the canonical carrier rebuilt from kernels/capture/image/inputs-qwen3-8b.json, which names the existing qwen3-8b-native-image-runtime-v3-r1 (16.4 GB, catalog key 3, 36 layers), so no new Image has to be produced, only the carrier's disk replaced"
+
 [experiment.activation-vllm-sleep1]
 claim = "Activation and idle cost"
 kind = "gpu"

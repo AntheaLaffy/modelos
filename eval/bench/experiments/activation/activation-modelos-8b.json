@@ -1,0 +1,64 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "inputs": "kernels/capture/image/inputs-qwen3-8b.json",
+ "port": 8000,
+ "corpus": "bench/corpora/park-wake-128-1.jsonl",
+ "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3-8B",
+   "key": 3,
+   "architecture": "qwen3",
+   "source": "Qwen/Qwen3-8B"
+  },
+  "configuration": {
+   "hidden_size": 4096,
+   "num_hidden_layers": 36,
+   "num_attention_heads": 32,
+   "num_key_value_heads": 8
+  }
+ },
+ "oracle_provenance": {
+  "engine": "ModelOS",
+  "diagnostic": true,
+  "boundary": "Activation from disk (unload, then load) of Qwen3-8B, five samples, one 128/1 request after each, no other Model serving. This scene exists because `docs/design-status.md` part 11's 8B activation row (3.4 s ready, 1.86 s of it disk read) has no receipt in the jobs tree: every activation cost file there is the 0.6B's. Neither the figures nor a ceiling can be checked until this scene runs. `corpus` is the 0.6B's park-wake corpus because the two models share one tokenizer (151,643 entries, same order), so its 128 input ids are valid here; the scene is activation timing, so the corpus's 0.6B `references` are not consumed (an activation scene returns early from reference validation)."
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/park-wake-128-1.jsonl",
+   "immutable": true
+  }
+ ],
+ "scene": {
+  "model": "Qwen3-8B",
+  "activation_samples": 5,
+  "activation_storage": "disk",
+  "activation_corpus": "bench/corpora/park-wake-128-1.jsonl"
+ },
+ "profile": "offload",
+ "ready_timeout_s": 600,
+ "request_timeout_ms": 120000
+}

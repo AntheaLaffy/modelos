@@ -1296,6 +1296,27 @@ update from these commits; no design thesis or claim changes here.
   bandwidth" are the only record of it, and nothing on this host can
   re-derive them. That row needs its own activation run before it can be
   compared with its floor.
+  18 progress (2026-11-23, host): that run now has a scene.
+  `eval/bench/experiments/activation/activation-modelos-8b.json` (registered
+  in `eval/bench/manifest.toml`) freezes and dry-runs ok, and
+  `kernels/capture/image/inputs-qwen3-8b.json` names the existing
+  qwen3-8b-native-image-runtime-v3-r1 (16.57 GB, catalog key 3, 36 layers,
+  hidden 4096) and `models/catalog/qwen3-8b.toml`, so no new Image is
+  produced, only the carrier's disk replaced. Its corpus is the 0.6B's
+  park-wake 128/1 because the two checkpoints share one tokenizer (151,643
+  entries, same order, verified), and an activation scene returns early from
+  closed-reference validation, so the 0.6B `references` are not consumed.
+  `expected_model` names catalog key 3 and hidden 4096, so a run against the
+  0.6B carrier fails loudly rather than measuring the wrong model, which is
+  what it does today: `/workspaces/core/mtp-build/build-done.json` is
+  `mode=source-capture-linux`, `pass_=true`, no `model_disks`, so
+  `validate_expected_model` raises "carrier has None; rebuild the canonical
+  Image". The one command that closes that is
+  `./modelos build --inputs kernels/capture/image/inputs-qwen3-8b.json`,
+  whose dry-run resolves exactly the 16.57 GB disk above; then
+  `./modelos bench run activation-modelos-8b`. Both are codex's, since the
+  carrier is one build and one Image at a time and swapping it changes what
+  every other scene measures.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
