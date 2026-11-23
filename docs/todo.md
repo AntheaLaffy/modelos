@@ -51,6 +51,16 @@ How work is done:
 - A choice is made by `docs/design.md` and the operator's words, written as one
   line in the lane's `cont.md`, and the work goes on.
 
+## Quotes 349 and 350: where the effort goes (review 2026-11-23 06:40 UTC)
+
+- Effort: Flash and the 27B (quote 332). Flash first: its prompt round at
+  Strata's chunk (item 9) and its decode round (item 9b); then the 27B's MTP
+  round and prefix rule (items 12, 13). Then step 3, whose first result is
+  many models on one GPU (number 1, quote 308).
+- Stop: Strata captures at any configuration but the baseline's
+  (`--max-context 8192`, one slot); step 3 and 4 preparation while step 2 is
+  open; work on the 0.6B.
+
 ## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8). Done.
 
 Closed on host evidence on 11-22; the GPU checks of each piece are part of
@@ -90,6 +100,15 @@ commits.
   body's measured constant), then the GPU run against Strata's 64 tokens.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
+
+### 9b. Flash's decode round overlaps fill and compute.
+
+- Now: 29.8 ms a token on 11-22 against 8.05 on 11-14 and Strata's 4.64. The
+  round serializes: `walk_round` raises a step's flag before starting the
+  next step's fill, so the GPU idles 70% of an 80.9 ms round (`71ecd030`,
+  `89f639a2`). On 11-14 the stages overlapped, as Strata's streamed walk does.
+- Done when: step k+1's fill overlaps step k's device work, as in Strata, and
+  a GPU check shows the overlap with coherent text (no timing before step 3).
 
 ### 10. F9: conversation checkpoints.
 
