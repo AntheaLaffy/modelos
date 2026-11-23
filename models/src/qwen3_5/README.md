@@ -127,7 +127,10 @@ under implementation; Image publication alone establishes none of those.
 `state::Layout` derives the FP8 K/V planes and fixed convolution/recurrent
 prefix from the same Image schema. All layers and compiled state slots are
 charged through the existing Memory pool. KV growth preserves GDN relative
-addresses. Its checkpoint projector borrows the common `KvAssignment`, reads
+addresses. With MTP, activation charges the fixed candidate state for all
+Request leases and starts positional KV at one context, as dense Qwen does;
+the common owner grows that pool from pending demand up to the Image ceiling.
+Its checkpoint projector borrows the common `KvAssignment`, reads
 only the committed Version prefix and emits the shared opaque `Region` ABI.
 The caller retains the existing row lease and excludes writers until the
 common copy completion. The projector allocates nothing and grants no read

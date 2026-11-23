@@ -168,7 +168,25 @@ fn drive_mtp_case(
     if !mtp {
         assert_eq!(ceiling.kv_bytes, 7219937280);
     }
-    assert_eq!(model.state_layout().unwrap().kv_tokens, ceiling.kv_tokens);
+    let initial = model.state_layout().unwrap();
+    assert_eq!(
+        initial.kv_tokens,
+        if mtp {
+            facts.sequence
+        } else {
+            ceiling.kv_tokens
+        }
+    );
+    if mtp {
+        assert!(initial.kv_bytes < ceiling.kv_bytes);
+        assert_eq!(
+            initial.kv_bytes,
+            model
+                .state_layout_for_tokens(facts.sequence)
+                .unwrap()
+                .kv_bytes
+        );
+    }
     assert!(model.state_layout_for_tokens(0).is_err());
     let mut pool = KvPool::<32>::allocate(
         &mut owner.memory,
@@ -829,7 +847,25 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
             expected.rows
         )
     );
-    assert_eq!(model.state_layout().unwrap().kv_bytes, 7219937280);
+    let schema = modelos_models::qwen3_5::image::Schema::parse(
+        directory
+            .tensor_inline_named(b"modelos.qwen3_5")
+            .unwrap()
+            .unwrap(),
+        directory,
+    )
+    .unwrap();
+    let tokens = if schema.mtp().unwrap().is_some() {
+        f.sequence
+    } else {
+        f.kv_slots - 1
+    };
+    let expected_state =
+        modelos_models::qwen3_5::state::Layout::for_tokens(&schema, tokens).unwrap();
+    assert_eq!(
+        model.state_layout().unwrap().kv_bytes,
+        expected_state.bytes()
+    );
     unsafe { model.retire() };
     owner.retire(weights);
     owner.retire(rotary);

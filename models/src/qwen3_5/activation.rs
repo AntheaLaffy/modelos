@@ -176,10 +176,17 @@ impl<'a> port::Model<'a> for Context<'a> {
             .map_err(|_| modelos_core::gpu::Error::Invalid)?
             .validate_registry(r)
     }
-    // This Image declares KV for every admitted B16 context. Request it once
-    // through the one owner; no cache-policy cap on the number of live rows.
     fn state_layout(&self) -> Result<port::StateLayout> {
-        self.state_layout_for_tokens(self.facts.kv_slots.saturating_sub(1))
+        // Speculative recurrent columns are fixed for every Request lease.
+        // Start their positional KV at one context, as the dense Qwen port
+        // does; the existing owner grows the pool from actual Request demand.
+        // The Image ceiling and all B16 state leases remain available.
+        let tokens = if self.live()?.schema().mtp().map_err(invalid)?.is_some() {
+            self.facts.sequence
+        } else {
+            self.facts.kv_slots.saturating_sub(1)
+        };
+        self.state_layout_for_tokens(tokens)
     }
     fn state_layout_for_tokens(&self, tokens: u32) -> Result<port::StateLayout> {
         let m = self.live()?;

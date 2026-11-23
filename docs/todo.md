@@ -132,11 +132,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `da62b967`: live target/prime/two-draft/verify/Commit; original-module owner cases pass.
-- `e110286c`: in-place MTP publisher retains the sole Image; header-last and failure fixtures pass.
-- q27 implements cached output through an empty completed Step; engine no-post and MTP-owner regressions cover it.
-- Baseline guest completed but returned 128 ID15 tokens, diverging at token0; evidence `q27-mtp-baseline-20261123`.
-- Required host suites pass, freestanding rc0/warnings0; next publish MTP and check the same Request, tracing baseline correctness. Q1 stays different.
+- `da62b967` live MTP round; `47832910` empty cached Steps; four original-module owner cases pass.
+- `e110286c` publisher has placed MTP in the sole Image; canonical carrier built, no capture.
+- MTP boot stalled before readiness: initial full-B16 positional KV plus fixed candidate state exceeded available room; start at one context via common growth.
+- Baseline completed with 128 wrong ID15 tokens (`q27-mtp-baseline-20261123`); MTP text/acceptance remain unverified.
+- Next: host-confirm initial capacity and rerun the same Request under shared harness locks; Q1 stays different.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
 
