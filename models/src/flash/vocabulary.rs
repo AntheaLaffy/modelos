@@ -34,8 +34,9 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 42] = [
+pub const OPERATIONS: [&str; 43] = [
     "native_hc",
+    "native_head_mix",
     "native_gdn",
     "native_gdn_phase",
     "native_qsa_index",
@@ -455,6 +456,19 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         Some(range(1)?)
                     },
                     output: range(2)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "native_head_mix" => self.model.native_head_mix_calls(
+                &super::native_head::Mix {
+                    rows,
+                    residual: range(0)?,
+                    low: range(1)?,
+                    scales: range(2)?,
+                    mixed: range(3)?,
+                    scratch: range(4)?,
                 },
                 private,
                 self.operands,

@@ -1796,3 +1796,48 @@ pub fn decode_shared(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<us
     stage("native_shared_scale", &[b(5), b(4)])?;
     w.finish(out)
 }
+
+/// Native final HC mixer from raw final residuals. The head's mixed rows
+/// are separate from those residuals, which the MTP layer consumes unchanged.
+pub fn decode_head_mix(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    let scratch =
+        g.lr.checked_add(g.hc)
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(1))
+            .and_then(|n| n.checked_mul(g.hc))
+            .ok_or(Error::Capacity)?;
+    let mut w = modelos_core::model::graph::Writer::<4, 4, 1, 64>::new([g.lr, g.hc, g.n, scratch]);
+    let one = Term::constant(1);
+    for (index, name, fact) in [
+        (0, "head_low", 0),
+        (1, "head_scales", 1),
+        (2, "head_mixed", 2),
+        (3, "head_partials", 3),
+    ] {
+        w.buffer(index, name, 4, [Term::rows(), Term::fact(fact), one])?;
+    }
+    w.stage(
+        "native_head_mix",
+        0,
+        0,
+        0,
+        0,
+        segment::HEAD,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::MTP_RESIDUAL,
+            },
+            b(0),
+            b(1),
+            b(2),
+            b(3),
+        ],
+    )?;
+    w.finish(out)
+}
