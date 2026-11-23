@@ -35,9 +35,9 @@ This file is the gate quote 387 sets. Each row names an algorithm, what the best
 | Q3 | Prompt chunking | vLLM and SGLang: chunked prefill (budget of tokens a step) | **unchecked** | **unchecked** | Read the 27B prompt path and record its chunk |
 | Q4 | Scheduling of several Requests | Continuous batching; vLLM decode-first with chunked prefill mixing | `os/engine/policy.rs` `plan`, `fill`, `batch_work` | **unchecked** | Compare admission and the mix of prompt and decode rows on the agent trace |
 
-## Correctness on every boot (386: "不需要整天 debug 正确性")
+## Correctness on every boot (quotes 386, 410)
 
-Each model checks its first answer against a recorded reference before any number is taken: Flash against Strata's own first tokens on the same prompt at the same flags, the 27B against SGLang's oracle (`bench-qwen38-27b-nvfp4-modelos-1795310631820095057`: the median first 27 tokens identical). A boot that fails it stops with the first differing position; no measurement runs on it.
+Each model's first answer on a boot is read for coherent text before any number is taken, on a recorded agent session at the baseline's flags. Token identity with Strata, with ordinary decode or with any reference is outside the check (quote 410: "不要追求参考逐 token 一致. 禁止继续追求"): two programs add floats in different orders, so a near tie picks another token and the continuation differs from there. A boot whose text is garbled stops; no measurement runs on it.
 
 ## Order of work
 
