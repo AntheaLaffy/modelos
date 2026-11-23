@@ -65,7 +65,7 @@ impl<'image> Model<'image> {
         if p.capacity == 0 || p.capacity > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
-        let r = w.state().map_err(|_| Error::Invalid)?.rotary;
+        let r = self.rotary().map_err(|_| Error::Invalid)?;
         if r.mrope != 0 || r.cos == 0 || r.sin == 0 || r.max_pos == 0 {
             return Err(Error::Unsupported);
         }

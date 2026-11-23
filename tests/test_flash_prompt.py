@@ -152,9 +152,10 @@ class Prompt(unittest.TestCase):
                             4*n*2*4 if conv and kind==3 else size,i*4096,size,
                             4 if conv else n,n*2 if conv else 1,bits if conv else 0,0,1,0,0,0,0,0,0,0])))
                     return ('  # retained index\n'+'\n'.join(rows)).encode()
-            def prepare():
+            def prepare(native=False):
                 with patch.object(weights,'Ext4',Pack),patch.object(weights,'metadata',return_value=meta):
-                    return weights.prepare('metadata-pack',catalogue,manifest,execution=execution)
+                    return weights.prepare('metadata-pack',catalogue,manifest,execution={} if native else execution,
+                        arguments=['--max-context','19'],native_rotary=native)
             for kind,conv_file in ((0,0),(3,1),(5,2)):
                 binding,bound=prepare()
                 prompt=encode([b'original-module-one',b'original-module-two'],[(0,'metadata'),(0,'fixup'),(0,'quantize')],
@@ -164,10 +165,59 @@ class Prompt(unittest.TestCase):
                 self.assertEqual(actual,dict(rotary=rotary_data(n),gdn_conv_offset=offset,ple_conv=0x100000+5*4096))
                 self.assertEqual(bound['execution'],actual)
                 self.assertEqual(execution,dict(rotary=rotary_data(n)),'caller metadata stays unchanged')
+            # Native producer takes no captured execution/rotary addresses.
+            binding,bound=prepare(native=True)
+            prompt=encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
+                [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
+                chunk=128,parallel=False,weights=binding)
+            out=self.decode(prompt)
+            self.assertEqual(out['rotary_table_bytes'],19*(geometry['rope_dims']//2)*4*2)
+            self.assertEqual(out['state'],bound['execution'])
+            self.assertEqual(tuple(out['state']['rotary'][k] for k in ('max_pos','mrope','cos','sin')),(19,0,0,0))
+            self.assertEqual(execution,dict(rotary=rotary_data(n)))
             for kind,bits,conv_bytes in ((4,0,conv_bytes),(2,0,conv_bytes*2),(0,1,conv_bytes),(5,0,conv_bytes-2)):
                 with self.subTest(kind=kind,bits=bits,bytes=conv_bytes):
                     with self.assertRaisesRegex(ValueError,'original F16 dense pool'):
                         prepare()
+    def test_native_rotary_tables_and_mtp_flags_reach_the_typed_reader(self):
+        from kernels.capture.rotary import tables,configuration
+        metadata={'general.architecture':'flash','flash.rope.freq_base':1e6,
+            'flash.rope.scaling.type':'yarn','flash.rope.scaling.factor':4}
+        self.assertEqual(configuration(['--max-context','19','--rope-scaling','none'],metadata),
+            (19,0,[1e6,1,0,262144,0,1,32,1]))
+        for arguments in (['--max-context','19','--rope-scaling','none'],
+                ['--max-context','23','--rope-scaling','linear','--rope-scale','2'],
+                ['--max-context','31']):
+            rotary,payload=tables(arguments,metadata,16)
+            geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
+            geometry.update(layers=1,n=32,hc=2,lr=8,head_dim=32,rope_dims=16)
+            for flags in (None,0,3):
+                globals_=[(0x1000,0,32,512,0)]*len(GLOBALS)
+                if flags is not None:
+                    shapes=[(32,1,0),(32,32,8),(64,1,0),(32,32,8),(64,1,0),
+                        (64,8,30),(8,64,30),(32,32,8),(32,32,8),(32,1,0)]
+                    globals_ += [(0x10000+i*4096,0x10000+i*4096 if k==8 else 0,n,m,k) for i,(n,m,k) in enumerate(shapes)]
+                binding=encode_weights([[(0x2000,0,32,1,0)]+[None]*(len(ROLES)-1)],
+                    globals_,[],geometry,eps=1e-6,rope_base=1e6,ple_scale=0x3d000000,attn_scale=0x3d3504f3,
+                    blocks=[(8,32,34)],execution=dict(rotary=rotary,gdn_conv_offset=1024,ple_conv=0x600000),
+                    draft_flags=flags,rotary_table=payload)
+                def prompt(w):
+                    return encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
+                        [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
+                        chunk=128,parallel=False,weights=w)
+                out=self.decode(prompt(binding))
+                self.assertEqual(out['rotary_table_bytes'],len(payload))
+                self.assertEqual(out['state']['rotary'],rotary)
+                self.assertEqual(out['draft'] is None,flags is None)
+                if flags is not None:
+                    self.assertEqual((out['draft']['hidden_per_stream'],out['draft']['rotate_cache']),
+                        (bool(flags&1),bool(flags&2)))
+                # Typed payload must have its full extent and no nominal VAs.
+                h=BINDING_HEADER.unpack_from(binding)
+                for offset,value in ((16,len(binding)-4),(h[-1]+40,0x8000),(h[-1]+24,rotary['max_pos']+1)):
+                    wrong=bytearray(binding);struct.pack_into('<I',wrong,offset,value)
+                    self.decode(prompt(wrong),2)
+
     def test_bad_extents_roles_and_rows_are_refused(self):
         data=self.data();header=HEADER.unpack_from(data)
         for at,value in ((8,1),(12,79),(24,0xffffffff),(28,0xffffffff),(40,0),

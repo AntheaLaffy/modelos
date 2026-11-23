@@ -180,25 +180,35 @@ def prepare(config, header, *, programs=None, graphs=None):
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
         arguments=source_arguments(m['source_run'])
         if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
-        state_lines,state_report=prefill_state(config['prefill_state'])
+        native_rotary = graphs is not None and graphs.get('templates') == []
+        if native_rotary:
+            state_lines,state_report=[],dict(execution={})
+        else:
+            state_lines,state_report=prefill_state(config['prefill_state'])
+        draft_profile = config.get('draft_qsa')
+        if draft_profile is None and config.get('prefill_state'):
+            draft_profile = json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa')
         weight_data,weight_report=prefill_weights(
             m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'],
-            arguments=arguments,draft_profile=json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa'))
+            arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary)
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,
             kernel_modules=config.get('prefill_kernel_modules',()),
             native_mmvq_device_class=config.get('native_mmvq_device_class'),
             native_mmvq_shapes=weight_report['native_mmvq_shapes'])
+        if native_rotary:
+            state_report['execution']=weight_report['execution']
         prefill_report['weights']=weight_report
         prefill_report['state'] = state_report
         prefill_lines += state_lines
         if config.get('checkpoint_state'):
             prefill_report['state']['checkpoint_layout']=str(Path(config['checkpoint_state']).resolve())
         from kernels.capture.image.checkpoint import initial as initial_checkpoint
-        checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
-            prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]),
-            layout=config.get('checkpoint_state'),source=m)
+        if not native_rotary:
+            checkpoint_bytes=initial_checkpoint(json.loads(Path(config['prefill_state']).read_text()),
+                prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]),
+                layout=config.get('checkpoint_state'),source=m)
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
     payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size

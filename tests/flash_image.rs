@@ -89,9 +89,9 @@ fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
     } else {
         "null".into()
     };
-    Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"draft\":{},\"native_mmvq\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
+    Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"draft\":{},\"native_mmvq\":{},\"rotary_table_bytes\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
         p.chunk(),p.modules(),p.kernels(),g.layers,g.n,names.join(","),sizes.join(","),prefix.join(","),quote(&source),
-        w.tensor(0,0)?.data,w.global(0)?.ne1,draft,native,state.gdn_conv_offset,state.ple_conv,
+        w.tensor(0,0)?.data,w.global(0)?.ne1,draft,native,w.rotary_table().map_or(0,|t|t.len()),state.gdn_conv_offset,state.ple_conv,
         r.theta_scale,r.freq_scale,r.corr_low,r.corr_high,r.ext_factor,r.attn_factor,r.max_pos,r.mrope,r.cos,r.sin))
 }
 fn decode() -> Result<(), Box<dyn std::error::Error>> {

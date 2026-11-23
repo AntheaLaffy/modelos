@@ -98,6 +98,8 @@ pub struct StateLayout {
     tables: Span,
     zero: Span,
     record: Span,
+    rotary: Span,
+    rotary_config: Option<crate::flash::weights::Rotary>,
     qsa_at: usize,
     positional_at: usize,
     maps_at: usize,
@@ -133,13 +135,28 @@ impl StateLayout {
             .ok_or(Error::Capacity)
     }
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
-        Self::new(
+        let mut layout = Self::new(
             model.prompt().weights().geometry()?,
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?,
             model.live().slots.count,
             u32::try_from(model.live().shape[6]).map_err(|_| Error::Capacity)?,
             u32::try_from(model.live().shape[8]).map_err(|_| Error::Capacity)?,
-        )
+        )?;
+        if let Some(tables) = model.prompt().weights().rotary_table() {
+            let config = model.prompt().weights().state()?.rotary;
+            if u64::from(config.max_pos) != model.image().description().context {
+                return Err(Error::Invalid);
+            }
+            layout.rotary = append(
+                &mut layout.metadata,
+                array::<u8>(tables.len() as u64)?
+                    .align_to(256)
+                    .map_err(|_| Error::Capacity)?,
+            )?;
+            layout.rotary_config = Some(config);
+            layout.metadata = layout.metadata.pad_to_align();
+        }
+        Ok(layout)
     }
     /// Original fully resident INT8 pools. Geometry is an Image declaration,
     /// not a captured extent or a guess from two pointers.
@@ -254,6 +271,8 @@ impl StateLayout {
             tables,
             zero,
             record,
+            rotary: Span::default(),
+            rotary_config: None,
             qsa_at,
             positional_at,
             maps_at,
@@ -272,7 +291,21 @@ impl StateLayout {
         destination: MappedRange<'a>,
         kv: MappedRange<'a>,
     ) -> Result<StateFrame<'a>> {
-        if cpu.len() != self.metadata.size()
+        self.bind_with_rotary(source, cpu, destination, kv, &[])
+    }
+    /// # Safety
+    /// Same exclusive Mapping/CPU ownership and fence requirements as bind.
+    /// `rotary` is the exact immutable Image table used to charge this layout.
+    pub unsafe fn bind_with_rotary<'a>(
+        self,
+        source: MappedRange<'a>,
+        cpu: &'a [UnsafeCell<u8>],
+        destination: MappedRange<'a>,
+        kv: MappedRange<'a>,
+        rotary: &[u8],
+    ) -> Result<StateFrame<'a>> {
+        if rotary.len() != self.rotary.bytes
+            || cpu.len() != self.metadata.size()
             || source.bytes() != cpu.len() as u64
             || destination.bytes() < cpu.len() as u64
             || kv.bytes() < self.device.size() as u64
@@ -285,6 +318,7 @@ impl StateLayout {
         }
         let p = cpu.as_ptr().cast::<u8>().cast_mut();
         core::ptr::write_bytes(p, 0, cpu.len());
+        core::ptr::copy_nonoverlapping(rotary.as_ptr(), p.add(self.rotary.at), rotary.len());
         let schema = p.add(self.schema.at);
         schema.cast::<Schema>().write(Schema {
             magic: *b"MOSCKPT1",
@@ -427,6 +461,13 @@ impl<'a> StateFrame<'a> {
                 .cast()
         }
     }
+    pub fn rotary(&self) -> Option<crate::flash::weights::Rotary> {
+        self.layout.rotary_config.map(|mut config| {
+            config.cos = self.destination.address() + self.layout.rotary.at as u64;
+            config.sin = config.cos + (self.layout.rotary.bytes / 2) as u64;
+            config
+        })
+    }
     pub fn layout(&self) -> StateLayout {
         self.layout
     }
@@ -453,7 +494,8 @@ impl<'a> StateFrame<'a> {
             return Err(Error::Invalid);
         }
         let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
-        if out.len() < n + 1 {
+        let table = usize::from(self.layout.rotary.bytes != 0);
+        if out.len() < n + 1 + table {
             return Err(Error::Capacity);
         }
         for (index, copy) in out[..n].iter_mut().enumerate() {
@@ -470,7 +512,25 @@ impl<'a> StateFrame<'a> {
                 + (self.layout.tables.at + bank as usize * self.layout.table_stride) as u64,
             self.layout.map_bytes as u64,
         );
-        Ok(n + 1)
+        if table != 0 {
+            out[n + 1] = (
+                self.source.address() + self.layout.rotary.at as u64,
+                self.destination.address() + self.layout.rotary.at as u64,
+                self.layout.rotary.bytes as u64,
+            );
+        }
+        Ok(n + 1 + table)
+    }
+}
+impl Model<'_> {
+    pub(crate) fn rotary(&self) -> Result<crate::flash::weights::Rotary> {
+        if let Some(config) = self.native_state().and_then(|s| s.rotary()) {
+            return Ok(config);
+        }
+        if self.prompt().weights().rotary_table().is_some() {
+            return Err(Error::State);
+        }
+        Ok(self.prompt().weights().state()?.rotary)
     }
 }
 

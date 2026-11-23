@@ -307,7 +307,7 @@ impl<'image> Model<'image> {
             self.bank_operand(p.bank, index.block_position, 4)?,
         ];
         let pages = self.bank_operand(p.bank, kv.page_table_va, u64::from(kv.logical_pages) * 4)?;
-        let rotary = weights.state().map_err(|_| gpu::Error::Invalid)?.rotary;
+        let rotary = self.rotary().map_err(|_| gpu::Error::Invalid)?;
         // The multimodal table is mutable request input. Its owner binding is not
         // supplied by this text path; never guess its extent or captured contents.
         if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {

@@ -832,8 +832,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
         let kv =
             MappedRange::new(pool, 0, layout.device.size() as u64).map_err(|_| Error::Invalid)?;
-        self.model
-            .bind_native_state(layout.bind(source, cpu, destination, kv)?)
+        self.model.bind_native_state(layout.bind_with_rotary(
+            source,
+            cpu,
+            destination,
+            kv,
+            self.model.prompt().weights().rotary_table().unwrap_or(&[]),
+        )?)
     }
     /// The graph's `out` role writes one sampled token per row; the OS
     /// retains the coherent Object at `range`, and these are its cells.

@@ -258,7 +258,7 @@ def draft_experts(objects, place, arguments):
     return place.logical(source['logical'], source['bytes']), 0, source['bytes'], 1, 24
 
 
-def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None):
+def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None, native_rotary=False):
     pack = Ext4(pack_disk)
     rows = {}
     for line in pack.lookup('pack/index.txt').decode().splitlines():
@@ -335,6 +335,11 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
         or (conv['kind']==0 and conv['code_bits']!=0)
         or conv['elements']<=0 or conv['dst_bytes']!=conv['elements']*2):
         raise ValueError('PLE convolution requires its original F16 dense pool view')
+    rotary_table=None
+    if native_rotary:
+        from kernels.capture.rotary import tables
+        rotary,rotary_table=tables(arguments,meta,geometry['rope_dims'])
+        execution=dict(execution,rotary=rotary)
     execution=dict(execution,ple_conv=pool+conv['dst'],
                    gdn_conv_offset=gdn_layout(geometry)['conv_offset'])
     f32=lambda value:struct.unpack('<f',struct.pack('<f',value))[0]
@@ -344,7 +349,7 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
-        draft_flags=draft_flags, heads=heads, draft_rest=rest)
+        draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table)
     present=sum(w is not None for row in table for w in row)
     all_globals = globals_ + (heads or []) + (rest or [])
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
@@ -364,7 +369,7 @@ BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
 def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
-           draft_flags=None, heads=None, draft_rest=None):
+           draft_flags=None, heads=None, draft_rest=None, rotary_table=None):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
         or not blocks or (draft_flags is not None and draft_flags & ~3)):
@@ -399,6 +404,13 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
                              *(rotary[k] for k in ('mrope','cos','sin')))
     blob+=struct.pack('<QQ',execution['gdn_conv_offset'],execution['ple_conv'])
-    return BINDING_HEADER.pack(b'MOSWGT01',4 if draft_flags is not None else 3,
+    if rotary_table is not None:
+        expected=rotary['max_pos']*(geometry['rope_dims']//2)*4*2
+        if len(rotary_table)!=expected or any(rotary[k] for k in ('cos','sin','mrope')):
+            raise ValueError('Native rotary table differs from its declared text geometry')
+        blob+=rotary_table
+    version=5 if rotary_table is not None else (4 if draft_flags is not None else 3)
+    flags=(draft_flags or 0) | (4 if version==5 and draft_flags is not None else 0)
+    return BINDING_HEADER.pack(b'MOSWGT01',version,
         BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
-        len(table),len(ROLES),len(globals_),len(sources),len(blocks),draft_flags or 0,ga,ta,wa,sa,ba,ra)+blob
+        len(table),len(ROLES),len(globals_),len(sources),len(blocks),flags,ga,ta,wa,sa,ba,ra)+blob

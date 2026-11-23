@@ -525,7 +525,7 @@ impl super::Model<'_> {
         };
         let key_gamma = gamma(25)?;
         let query_gamma = gamma(26)?;
-        let rot = weights.state().map_err(|_| Error::Invalid)?.rotary;
+        let rot = self.rotary().map_err(|_| Error::Invalid)?;
         // This slice is the text verifier. mRoPE's separate position table is
         // not interchangeable with the cos/sin lookup tables.
         if rot.mrope != 0 || rot.cos == 0 || rot.sin == 0 || rot.max_pos == 0 {
@@ -690,7 +690,7 @@ impl super::Model<'_> {
             return Err(Error::Invalid);
         }
         let gamma = super::program::locate(operands, gamma.data, u64::from(g.head_dim) * 4)?;
-        let r = w.state().map_err(|_| Error::Invalid)?.rotary;
+        let r = self.rotary().map_err(|_| Error::Invalid)?;
         if r.mrope != 0 || r.cos == 0 || r.sin == 0 || r.max_pos == 0 {
             return Err(Error::Unsupported);
         }

@@ -384,12 +384,7 @@ impl Model<'_> {
         let key = view(key, bytes)?;
         let value = view(value, bytes)?;
         let [k, v, ks, vs, pages] = self.mtp_bank_ranges(bank)?;
-        let rotary = self
-            .prompt()
-            .weights()
-            .state()
-            .map_err(|_| gpu::Error::Invalid)?
-            .rotary;
+        let rotary = self.rotary().map_err(|_| gpu::Error::Invalid)?;
         // Norm already produced K. Rotary changes K in place; rotation
         // changes K and V. Pools may not alias those inputs or the page map.
         if rotary.mrope != 0 || rotary.cos == 0 || rotary.sin == 0 {

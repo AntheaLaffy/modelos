@@ -167,7 +167,7 @@ impl Model<'_> {
             return Err(Error::Invalid);
         }
         let gamma = program::locate(operands, t.data, width * 4)?;
-        let rot = w.state().map_err(|_| Error::Invalid)?.rotary;
+        let rot = self.rotary().map_err(|_| Error::Invalid)?;
         if rot.mrope != 0 || rot.cos == 0 || rot.sin == 0 || rot.max_pos == 0 {
             return Err(Error::Unsupported);
         }

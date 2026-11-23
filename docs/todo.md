@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Native Images now charge configured GDN/PLE/Q8 state and declared initial page maps in the existing KV/metadata Objects; all graph/recovery/checkpoint consumers use that effective schema. Actual no-State Image/Factory admission and fresh-state reset/recovery/E-9 controller checks pass; required Python32/models155/binding3/program9/OS and freestanding0warnings pass. Next Live ports/residency binding and rotary initialization, then one recorded-agent check and9b; no new GPU check yet.
+- Configured state (`ee2fc067`) now includes Image-owned rotary tables from the original Strata host library, with activation-mapped operands and fenced reset uploads; native weights need no captured execution/rotary addresses and omit the retained State part. Actual48-layer producer/reader, mapped ownership, Commit2/MTP19/Python33 and freestanding0warnings checks pass. Next finish native Live/Expert/initializer deployment, then one recorded-agent check and9b; no new GPU check yet.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -15,7 +15,7 @@ struct Header {
     globals: u32,
     sources: u32,
     blocks: u32,
-    reserved: u32,
+    flags: u32,
     geometry: u32,
     tensor_at: u32,
     global_at: u32,
@@ -104,15 +104,19 @@ pub struct Weights<'a> {
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSWGT01"
-        || !matches!(h.version, 3 | 4)
+        || !matches!(h.version, 3 | 4 | 5)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.layers == 0
         || h.roles == 0
         || h.globals == 0
         || h.blocks == 0
-        || (h.version == 3 && h.reserved != 0)
-        || (h.version == 4 && (h.reserved & !3 != 0 || h.globals < 14))
+        || (h.version == 3 && h.flags != 0)
+        || (h.version == 4 && (h.flags & !3 != 0 || h.globals < 14))
+        || (h.version == 5
+            && (h.flags & !7 != 0
+                || (h.flags & 4 != 0 && h.globals < 14)
+                || (h.flags & 4 == 0 && h.flags != 0)))
     {
         return Err(Error::Invalid);
     }
@@ -151,7 +155,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || state_at
             .checked_add(size_of::<StateOperands>() as u64)
             .ok_or(Error::Invalid)?
-            != h.bytes
+            > h.bytes
         || data[cursor as usize..state_at as usize]
             .iter()
             .any(|&b| b != 0)
@@ -169,6 +173,24 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         return Err(Error::Invalid);
     }
     let g: Geometry = read(data, u64::from(h.geometry))?;
+    let tables = if h.version == 5 {
+        if state.rotary.cos != 0 || state.rotary.sin != 0 || state.rotary.mrope != 0 {
+            return Err(Error::Invalid);
+        }
+        u64::from(state.rotary.max_pos)
+            .checked_mul(u64::from(g.rope_dims / 2))
+            .and_then(|n| n.checked_mul(8))
+            .ok_or(Error::Capacity)?
+    } else {
+        0
+    };
+    if state_at
+        .checked_add(size_of::<StateOperands>() as u64)
+        .and_then(|n| n.checked_add(tables))
+        != Some(h.bytes)
+    {
+        return Err(Error::Invalid);
+    }
     if g.layers != h.layers
         || g.layers == 0
         || g.n == 0
@@ -190,6 +212,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || g.idx_top_k == 0
         || g.attention_interval == 0
         || g.rope_dims == 0
+        || (h.version == 5 && g.rope_dims % 2 != 0)
         || g.top_k > g.experts
         || g.rope_dims > g.head_dim
         || g.attention_interval > g.layers
@@ -310,10 +333,11 @@ impl Weights<'_> {
 
     /// Deployment facts recorded in the Image. Older Images have no E-9 table.
     pub fn draft_options(&self) -> Option<super::mtp::Options> {
-        (self.header.version == 4).then_some(super::mtp::Options {
-            hidden_per_stream: self.header.reserved & 1 != 0,
-            rotate_cache: self.header.reserved & 2 != 0,
-        })
+        (self.header.version == 4 || (self.header.version == 5 && self.header.flags & 4 != 0))
+            .then_some(super::mtp::Options {
+                hidden_per_stream: self.header.flags & 1 != 0,
+                rotate_cache: self.header.flags & 2 != 0,
+            })
     }
     /// Keep E-9 globals 4..14 and heads 14..17 fixed. The remaining
     /// drafter tensors follow them; older Images need no optional suffix.
@@ -434,6 +458,11 @@ impl Weights<'_> {
             self.data,
             u64::from(self.header.block_at) + u64::from(index) * size_of::<Block>() as u64,
         )
+    }
+    /// Native Image-owned cos then sin F32 tables; no nominal device addresses.
+    pub fn rotary_table(&self) -> Option<&[u8]> {
+        (self.header.version == 5)
+            .then(|| &self.data[self.header.state as usize + size_of::<StateOperands>()..])
     }
     pub fn state(&self) -> Result<StateOperands> {
         read(self.data, u64::from(self.header.state))

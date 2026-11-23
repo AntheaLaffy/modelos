@@ -251,3 +251,85 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn configured_rotary_uses_image_bytes_and_actual_reset_transfer() {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        let input = crate::flash::runtime::tests::physical_parts().unwrap();
+        let mut model = Model::parse(&input).unwrap();
+        // Original host builder, no device context or tensor arithmetic here.
+        let output = std::process::Command::new("python3").arg("-c").arg(
+            "from kernels.capture.rotary import tables; import struct,sys; r,b=tables(['--max-context','8192'],{'general.architecture':'flash','flash.rope.freq_base':1e7},64); sys.stdout.buffer.write(struct.pack('<6I',*(r[k] for k in ('theta_scale','freq_scale','corr_low','corr_high','ext_factor','attn_factor')))+b)"
+        ).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
+        assert!(output.status.success(), "{}", std::string::String::from_utf8_lossy(&output.stderr));
+        let tables = &output.stdout[24..];
+        let raw = model.image().part(Part::Prompt).unwrap().unwrap();
+        let at = u64::from_le_bytes(raw[80..88].try_into().unwrap()) as usize;
+        let old_bytes = u64::from_le_bytes(raw[88..96].try_into().unwrap()) as usize;
+        let mut weights = raw[at..at+old_bytes].to_vec();
+        let version = u32::from_le_bytes(weights[8..12].try_into().unwrap());
+        let flags = u32::from_le_bytes(weights[44..48].try_into().unwrap()) | if version == 4 { 4 } else { 0 };
+        weights[8..12].copy_from_slice(&5u32.to_le_bytes());
+        weights[44..48].copy_from_slice(&flags.to_le_bytes());
+        let state = u32::from_le_bytes(weights[68..72].try_into().unwrap()) as usize;
+        weights[state..state+24].copy_from_slice(&output.stdout[..24]);
+        weights[state+24..state+28].copy_from_slice(&8192u32.to_le_bytes());
+        weights[state+32..state+56].fill(0);
+        weights.extend_from_slice(tables);
+        let bytes = weights.len() as u64;
+        weights[16..24].copy_from_slice(&bytes.to_le_bytes());
+        let mut prompt = raw[..at].to_vec();
+        prompt.extend_from_slice(&weights);
+        let payload = prompt.len() as u32;
+        prompt.extend_from_slice(&raw[at+old_bytes..]);
+        let module_count = u32::from_le_bytes(raw[24..28].try_into().unwrap()) as usize;
+        let module_at = u32::from_le_bytes(raw[40..44].try_into().unwrap()) as usize;
+        let delta = (weights.len()-old_bytes) as u64;
+        for index in 0..module_count { let m = module_at+index*16; let original = u64::from_le_bytes(raw[m..m+8].try_into().unwrap()); prompt[m..m+8].copy_from_slice(&(original+delta).to_le_bytes()); }
+        prompt[60..64].copy_from_slice(&payload.to_le_bytes());
+        let bytes = prompt.len() as u64;
+        prompt[16..24].copy_from_slice(&bytes.to_le_bytes());
+        prompt[88..96].copy_from_slice(&(weights.len() as u64).to_le_bytes());
+        model.prompt = crate::flash::Prompt::parse(&prompt).unwrap();
+        assert_eq!(model.prompt().weights().rotary_table().unwrap(), tables);
+        // Real immutable Context, no captured templates; no nominal rotary VA.
+        let mut graphs = vec![0u8; 16 + size_of::<ProgramContext>()];
+        let end = graphs.len() as u32;
+        graphs[4..8].copy_from_slice(&end.to_le_bytes());
+        graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
+        let context = model.image().graphs.context().unwrap();
+        unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(&context).cast(), graphs.as_mut_ptr().add(16), size_of::<ProgramContext>()) };
+        model.image.graphs = Graphs::parse(&graphs,0).unwrap();
+        assert!(model.rotary().is_err(), "unbound native tables have no device view");
+        let layout = StateLayout::for_model(&model).unwrap();
+        let pointer = unsafe { alloc(layout.metadata) };
+        assert!(!pointer.is_null());
+        let mut owner = support::Owner::new();
+        let physical = Range { address:pointer as u64, bytes:layout.metadata.size() as u64 };
+        owner.memory.add_range(Tier::Ram,physical).unwrap();
+        let id = owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
+        let source = owner.map_object(id,0xe100000000);
+        let destination = owner.map(0xe200000000,layout.metadata.size() as u64);
+        let kv = owner.map(0xe300000000,layout.device.size() as u64);
+        let cpu = unsafe { core::slice::from_raw_parts(pointer.cast(),layout.metadata.size()) };
+        assert!(unsafe { layout.bind(full(&source),cpu,full(&destination),full(&kv)) }.is_err());
+        let frame = unsafe { layout.bind_with_rotary(full(&source),cpu,full(&destination),full(&kv),tables) }.unwrap();
+        assert_eq!(unsafe { core::slice::from_raw_parts(pointer.add(layout.rotary.at),layout.rotary.bytes) }, tables);
+        unsafe { model.bind_native_state(frame) }.unwrap();
+        let config = model.rotary().unwrap();
+        assert_eq!(config.cos,destination.virtual_address()+layout.rotary.at as u64);
+        assert_eq!(config.sin,config.cos+tables.len() as u64/2);
+        assert_eq!(config.mrope,0);
+        let r = crate::flash::program::locate(&[&destination],config.cos,tables.len() as u64).unwrap();
+        assert_eq!(r.mapping().object(),destination.object());
+        let mut copies = [(0,0,0);512];
+        let n = frame.reset_copies(0,&mut copies).unwrap();
+        assert_eq!(copies[n-1],(source.virtual_address()+layout.rotary.at as u64,config.cos,tables.len() as u64));
+        assert!(frame.reset_copies(0,&mut copies[..n-1]).is_err());
+        unsafe { model.release_native_state() };
+        assert!(model.rotary().is_err());
+        drop(model);
+        owner.retire(kv); owner.retire(destination); owner.retire(source);
+        unsafe { dealloc(pointer,layout.metadata) };
+    }).unwrap().join().unwrap();
+}
