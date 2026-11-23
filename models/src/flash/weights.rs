@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Flash weight roles and GGUF facts admitted from the selected Image.
 use super::record as read;
-use core::mem::size_of;
+use core::{cell::Cell, mem::size_of};
 use modelos_core::{Error, Result};
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -61,6 +61,14 @@ pub struct Weight {
     pub kind: u32,
     reserved: u32,
 }
+impl Weight {
+    pub fn has_data(&self) -> bool {
+        self.data != 0 || self.reserved & 0xffff != 0
+    }
+    pub fn has_native(&self) -> bool {
+        self.native != 0 || self.reserved >> 16 != 0
+    }
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct WeightSource {
@@ -100,11 +108,15 @@ pub struct StateOperands {
 pub struct Weights<'a> {
     data: &'a [u8],
     header: Header,
+    // Slice of the residency owner's retained Mapping references. Erasure
+    // preserves the Image borrow's covariance; bind/retire orders all users.
+    mappings: Cell<*const ()>,
+    mapping_count: Cell<usize>,
 }
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSWGT01"
-        || !matches!(h.version, 3 | 4 | 5)
+        || !matches!(h.version, 3 | 4 | 5 | 6)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.layers == 0
@@ -113,6 +125,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || h.blocks == 0
         || (h.version == 3 && h.flags != 0)
         || (h.version == 4 && (h.flags & !3 != 0 || h.globals < 14))
+        || (h.version == 6 && (h.flags & !15 != 0 || (h.flags & 4 == 0 && h.flags & 3 != 0)))
         || (h.version == 5
             && (h.flags & !7 != 0
                 || (h.flags & 4 != 0 && h.globals < 14)
@@ -167,13 +180,30 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || state.rotary.max_pos == 0
         || state.gdn_conv_offset == 0
         || state.gdn_conv_offset & 3 != 0
-        || state.ple_conv == 0
+        || (h.version != 6 && state.ple_conv == 0)
         || state.ple_conv & 3 != 0
     {
         return Err(Error::Invalid);
     }
+    if h.version == 6 {
+        let tags: [u16; 4] = read(data, data.len() as u64 - 8)?;
+        if tags[3] == 0
+            || tags
+                .into_iter()
+                .zip([
+                    state.rotary.mrope,
+                    state.rotary.cos,
+                    state.rotary.sin,
+                    state.ple_conv,
+                ])
+                .any(|(tag, offset)| tag == 0 && offset != 0)
+        {
+            return Err(Error::Invalid);
+        }
+    }
     let g: Geometry = read(data, u64::from(h.geometry))?;
-    let tables = if h.version == 5 {
+    let has_tables = h.version == 5 || (h.version == 6 && h.flags & 8 != 0);
+    let tables = if has_tables {
         if state.rotary.cos != 0 || state.rotary.sin != 0 || state.rotary.mrope != 0 {
             return Err(Error::Invalid);
         }
@@ -187,6 +217,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     if state_at
         .checked_add(size_of::<StateOperands>() as u64)
         .and_then(|n| n.checked_add(tables))
+        .and_then(|n| n.checked_add(if h.version == 6 { 8 } else { 0 }))
         != Some(h.bytes)
     {
         return Err(Error::Invalid);
@@ -212,7 +243,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
         || g.idx_top_k == 0
         || g.attention_interval == 0
         || g.rope_dims == 0
-        || (h.version == 5 && g.rope_dims % 2 != 0)
+        || (has_tables && g.rope_dims % 2 != 0)
         || g.top_k > g.experts
         || g.rope_dims > g.head_dim
         || g.attention_interval > g.layers
@@ -236,8 +267,16 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     ] {
         for n in 0..count {
             let w: Weight = read(data, u64::from(at) + n * size_of::<Weight>() as u64)?;
-            if w.reserved != 0
-                || (w.ne0 == 0 && (w.data != 0 || w.native != 0 || w.ne1 != 0 || w.kind != 0))
+            if (h.version != 6 && w.reserved != 0)
+                || (h.version == 6
+                    && ((w.reserved & 0xffff == 0 && w.data != 0)
+                        || (w.reserved >> 16 == 0 && w.native != 0)))
+                || (w.ne0 == 0
+                    && (w.data != 0
+                        || w.native != 0
+                        || w.ne1 != 0
+                        || w.kind != 0
+                        || w.reserved != 0))
             {
                 return Err(Error::Invalid);
             }
@@ -277,7 +316,12 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
             }
         }
     }
-    let weights = Weights { data, header: h };
+    let weights = Weights {
+        data,
+        header: h,
+        mappings: Cell::new(core::ptr::null()),
+        mapping_count: Cell::new(0),
+    };
     if weights.draft_options().is_some() {
         for role in 0..super::mtp::tensor::FRONT_COUNT {
             weights.draft_tensor(role)?;
@@ -307,7 +351,7 @@ impl Weights<'_> {
         let w = self.global(self.head_global(tensor)?)?;
         match tensor {
             Tensor::Full | Tensor::Draft => {
-                if w.ne0 != self.geometry()?.n || w.ne1 == 0 || w.native == 0 {
+                if w.ne0 != self.geometry()?.n || w.ne1 == 0 || !w.has_native() {
                     return Err(Error::Invalid);
                 }
                 if tensor == Tensor::Full && w.ne1 != self.global(0)?.ne1 {
@@ -320,7 +364,7 @@ impl Weights<'_> {
             Tensor::Vocabulary => {
                 // Original ggml.h: GGML_TYPE_I32 = 26.
                 if w.kind != 26
-                    || w.data == 0
+                    || !w.has_data()
                     || w.ne1.max(1) != 1
                     || w.ne0 != self.head_tensor(Tensor::Draft)?.ne1
                 {
@@ -333,7 +377,7 @@ impl Weights<'_> {
 
     /// Deployment facts recorded in the Image. Older Images have no E-9 table.
     pub fn draft_options(&self) -> Option<super::mtp::Options> {
-        (self.header.version == 4 || (self.header.version == 5 && self.header.flags & 4 != 0))
+        (self.header.version == 4 || (self.header.version >= 5 && self.header.flags & 4 != 0))
             .then_some(super::mtp::Options {
                 hidden_per_stream: self.header.flags & 1 != 0,
                 rotate_cache: self.header.flags & 2 != 0,
@@ -387,7 +431,11 @@ impl Weights<'_> {
         };
         let w = self.global(self.draft_global(role)?)?;
         if (w.ne0, w.ne1, w.kind) != (ne0, ne1, kind)
-            || (if kind == 8 { w.native } else { w.data }) == 0
+            || !(if kind == 8 {
+                w.has_native()
+            } else {
+                w.has_data()
+            })
         {
             return Err(Error::Invalid);
         }
@@ -401,7 +449,7 @@ impl Weights<'_> {
             return Err(Error::Invalid);
         }
         let w = self.global(4 + 3 + super::mtp::tensor::COUNT)?;
-        if w.data == 0 || w.ne0 == 0 || w.ne1 != 1 || w.kind != 24 || w.native != 0 {
+        if !w.has_data() || w.ne0 == 0 || w.ne1 != 1 || w.kind != 24 || w.has_native() {
             return Err(Error::Invalid);
         }
         Ok(w)
@@ -413,8 +461,7 @@ impl Weights<'_> {
         if layer >= self.header.layers || role >= self.header.roles {
             return Err(Error::Invalid);
         }
-        read(
-            self.data,
+        self.weight(
             u64::from(self.header.tensor_at)
                 + (u64::from(layer) * u64::from(self.header.roles) + u64::from(role))
                     * size_of::<Weight>() as u64,
@@ -424,10 +471,7 @@ impl Weights<'_> {
         if role >= self.header.globals {
             return Err(Error::Invalid);
         }
-        read(
-            self.data,
-            u64::from(self.header.global_at) + u64::from(role) * size_of::<Weight>() as u64,
-        )
+        self.weight(u64::from(self.header.global_at) + u64::from(role) * size_of::<Weight>() as u64)
     }
     pub fn roles(&self) -> u32 {
         self.header.roles
@@ -461,10 +505,100 @@ impl Weights<'_> {
     }
     /// Native Image-owned cos then sin F32 tables; no nominal device addresses.
     pub fn rotary_table(&self) -> Option<&[u8]> {
-        (self.header.version == 5)
-            .then(|| &self.data[self.header.state as usize + size_of::<StateOperands>()..])
+        (self.header.version == 5 || (self.header.version == 6 && self.header.flags & 8 != 0)).then(
+            || {
+                &self.data[self.header.state as usize + size_of::<StateOperands>()
+                    ..self.data.len() - if self.header.version == 6 { 8 } else { 0 }]
+            },
+        )
     }
     pub fn state(&self) -> Result<StateOperands> {
-        read(self.data, u64::from(self.header.state))
+        let mut s: StateOperands = read(self.data, u64::from(self.header.state))?;
+        if self.is_relative() {
+            let tags: [u16; 4] = read(self.data, self.data.len() as u64 - 8)?;
+            s.rotary.mrope = self.address(tags[0], s.rotary.mrope)?;
+            s.rotary.cos = self.address(tags[1], s.rotary.cos)?;
+            s.rotary.sin = self.address(tags[2], s.rotary.sin)?;
+            s.ple_conv = self.address(tags[3], s.ple_conv)?;
+        }
+        Ok(s)
+    }
+    pub fn is_relative(&self) -> bool {
+        self.header.version == 6
+    }
+    fn weight(&self, at: u64) -> Result<Weight> {
+        let mut w: Weight = read(self.data, at)?;
+        if self.is_relative() {
+            w.data = self.address(w.reserved as u16, w.data)?;
+            w.native = self.address((w.reserved >> 16) as u16, w.native)?;
+        }
+        Ok(w)
+    }
+    fn address(&self, tag: u16, offset: u64) -> Result<u64> {
+        if tag == 0 || self.mappings.get().is_null() {
+            return Ok(0);
+        }
+        let maps = unsafe {
+            core::slice::from_raw_parts(
+                self.mappings
+                    .get()
+                    .cast::<&modelos_core::gpu::page_tables::Mapping>(),
+                self.mapping_count.get(),
+            )
+        };
+        let map = maps.get(tag as usize - 1).ok_or(Error::Invalid)?;
+        let view = modelos_core::memory::state::transfer::MappedRange::new(map, offset, 1)
+            .map_err(|_| Error::Invalid)?;
+        Ok(view.address())
+    }
+    /// Bind declaration references to the original class's actual mappings.
+    /// # Safety
+    /// Retain the reference slice and mappings through every accepted reader;
+    /// serialize binding, and release only after Steps drain before unmapping.
+    pub unsafe fn bind(&self, binding: modelos_core::image::TensorBinding<'_>) -> Result<()> {
+        if !self.is_relative() {
+            return Ok(());
+        }
+        if !self.mappings.get().is_null() {
+            return Err(Error::State);
+        }
+        for (at, count) in [
+            (
+                self.header.tensor_at,
+                self.header.layers as u64 * self.header.roles as u64,
+            ),
+            (self.header.global_at, self.header.globals as u64),
+        ] {
+            for i in 0..count {
+                let w: Weight = read(self.data, u64::from(at) + i * size_of::<Weight>() as u64)?;
+                for (tag, offset) in [
+                    (w.reserved as u16, w.data),
+                    ((w.reserved >> 16) as u16, w.native),
+                ] {
+                    if tag != 0 {
+                        binding.range(tag as u32 - 1, offset, 1)?;
+                    }
+                }
+            }
+        }
+        let s: StateOperands = read(self.data, u64::from(self.header.state))?;
+        let tags: [u16; 4] = read(self.data, self.data.len() as u64 - 8)?;
+        for (tag, offset) in
+            tags.into_iter()
+                .zip([s.rotary.mrope, s.rotary.cos, s.rotary.sin, s.ple_conv])
+        {
+            if tag != 0 {
+                binding.range(tag as u32 - 1, offset, 1)?;
+            }
+        }
+        self.mapping_count.set(binding.mappings().len());
+        self.mappings.set(binding.mappings().as_ptr().cast());
+        Ok(())
+    }
+    /// # Safety
+    /// All users drained; clear before the source Mapping owners retire.
+    pub unsafe fn release(&self) {
+        self.mappings.set(core::ptr::null());
+        self.mapping_count.set(0);
     }
 }

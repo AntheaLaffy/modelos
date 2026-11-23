@@ -258,7 +258,7 @@ def draft_experts(objects, place, arguments):
     return place.logical(source['logical'], source['bytes']), 0, source['bytes'], 1, 24
 
 
-def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None, native_rotary=False):
+def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False):
     pack = Ext4(pack_disk)
     rows = {}
     for line in pack.lookup('pack/index.txt').decode().splitlines():
@@ -350,6 +350,8 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
         draft_flags=draft_flags, heads=heads, draft_rest=rest,rotary_table=rotary_table)
+    if native_bindings:
+        binding=declaration(binding,[(a['va'],b['backing_bytes']) for b in manifest['banks'] for a in b['aliases']])
     present=sum(w is not None for row in table for w in row)
     all_globals = globals_ + (heads or []) + (rest or [])
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
@@ -414,3 +416,37 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     return BINDING_HEADER.pack(b'MOSWGT01',version,
         BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
         len(table),len(ROLES),len(globals_),len(sources),len(blocks),flags,ga,ta,wa,sa,ba,ra)+blob
+
+
+def declaration(binding, aliases):
+    """Encode typed alias indices/byte offsets instead of retained source VAs.
+
+    The existing producer may hand in old immutable views; actual GPU addresses
+    belong only to the later residency binding, never to these offset fields.
+    """
+    h=list(BINDING_HEADER.unpack_from(binding))
+    if h[1] not in (3,4,5):raise ValueError('Expected original weight declaration')
+    def reference(address):
+        if address==0:return 0,0
+        matches=[(i+1,address-base) for i,(base,size) in enumerate(aliases) if base<=address<base+size]
+        if len(matches)!=1:raise ValueError('Immutable weight has no unique Tensor view')
+        tag,offset=matches[0]
+        if tag>0xffff:raise ValueError('Tensor alias index exceeds reference field')
+        return tag,offset
+    result=bytearray(binding)
+    for at,count in ((h[11],h[4]*h[5]),(h[12],h[6])):
+        for i in range(count):
+            row=list(BINDING_WEIGHT.unpack_from(binding,at+i*BINDING_WEIGHT.size))
+            data,row[0]=reference(row[0]);native,row[1]=reference(row[1])
+            row[5]=data|(native<<16)
+            BINDING_WEIGHT.pack_into(result,at+i*BINDING_WEIGHT.size,*row)
+    tags=[]
+    for offset in (32,40,48,64):
+        address,=struct.unpack_from('<Q',binding,h[15]+offset)
+        tag,value=reference(address);tags.append(tag)
+        struct.pack_into('<Q',result,h[15]+offset,value)
+    result+=struct.pack('<4H',*tags)
+    h[9]=(h[9]|4 if h[1]==4 else h[9])|(8 if h[1]==5 else 0)
+    h[1]=6;h[3]=len(result)
+    BINDING_HEADER.pack_into(result,0,*h)
+    return bytes(result)

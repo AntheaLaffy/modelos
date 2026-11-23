@@ -194,7 +194,7 @@ def prepare(config, header, *, programs=None, graphs=None):
             draft_profile = json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa')
         weight_data,weight_report=prefill_weights(
             m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'],
-            arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary)
+            arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,native_bindings=native_rotary)
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,
@@ -253,6 +253,8 @@ def prepare(config, header, *, programs=None, graphs=None):
             temporary.unlink(missing_ok=True)
         payload = combined
     tensor_source = data_source(banks,spans,aliases,m['source_logical_bytes'],initialized,payload.stat().st_size)
+    if native_rotary:
+        for alias in tensor_source['aliases']:alias['va']=0
     description = None
     live_binding = live_report = expert_binding = None
     if prefill_source is not None:

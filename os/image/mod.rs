@@ -733,7 +733,7 @@ mod payload;
 pub use payload::{NativePart, ProgramPayload};
 
 mod binding;
-pub use binding::{BoundTensor, MappedPart, NativeBinding};
+pub use binding::{BoundTensor, MappedPart, NativeBinding, TensorBinding};
 
 mod bank_binding;
 pub use bank_binding::{BankBinding, BankObject, BoundRange};

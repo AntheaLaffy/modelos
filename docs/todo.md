@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `fdd34036` native Live/state/rotary now works without captured controls: template-free v11 Images import no control payload or loads; registered Entries build fresh constant banks. Real producer/Model/Factory admission and mapped prefix/E-9/known/spec/Commit pass with zero control mappings. Required159models/OS602+558/binding3/program9/Python37/freestanding0warnings pass. Next immutable Tensor source initialization; configured cache is `895a6a0f`, q27 handles optional MTP, then one joint recorded-agent check and9b.
+- Native Tensor banks/Weight v6 now declare alias views and offsets; common residency binds actual subranges before dispatch and clears borrows on retirement. All4 mapped prefix/E-9/known/spec/no-MTP paths pass after relocating every immutable view; the actual48-layer producer/typed reader also passes. Required161models/OS/Python37/freestanding0warnings pass. Next replace legacy raw/manifest discovery with original pack/catalogue source initialization, then one joint recorded-agent check and9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

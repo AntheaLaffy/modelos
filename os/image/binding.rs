@@ -101,3 +101,54 @@ impl<'a> NativeBinding<'a> {
         })
     }
 }
+
+/// Exact Tensor aliases in Image order, borrowed from the residency owner.
+/// A zero Image address is a declaration; the Mapping supplies its real VA.
+#[derive(Clone, Copy)]
+pub struct TensorBinding<'a> {
+    tensors: super::Tensors<'a>,
+    mappings: &'a [&'a Mapping],
+}
+impl<'a> TensorBinding<'a> {
+    /// # Safety
+    /// These are this exact class's assigned aliases in directory order,
+    /// after their MMU fences. Retain mappings, reference slice and Objects
+    /// through all readers; payload readiness belongs to the activation Step.
+    pub unsafe fn after_residency(
+        tensors: super::Tensors<'a>,
+        mappings: &'a [&'a Mapping],
+    ) -> Result<Self> {
+        if mappings.len() != tensors.maps() as usize {
+            return Err(Error::Invalid);
+        }
+        for (i, m) in mappings.iter().enumerate() {
+            let a = tensors.alias(i as u32)?;
+            let b = tensors.bank(a.bank)?;
+            if m.bytes() != b.bytes || (a.va != 0 && a.va != m.virtual_address()) {
+                return Err(Error::Stale);
+            }
+        }
+        Ok(Self { tensors, mappings })
+    }
+    pub fn mappings(&self) -> &'a [&'a Mapping] {
+        self.mappings
+    }
+    pub fn range(
+        &self,
+        alias: u32,
+        offset: u64,
+        bytes: u64,
+    ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
+        let a = self.tensors.alias(alias)?;
+        let bank = self.tensors.bank(a.bank)?;
+        if offset > bank.bytes || bytes > bank.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        crate::memory::state::transfer::MappedRange::new(
+            self.mappings.get(alias as usize).ok_or(Error::Missing)?,
+            offset,
+            bytes,
+        )
+        .map_err(|_| Error::Invalid)
+    }
+}

@@ -589,6 +589,7 @@ fn prefix_body_with_tail(
         tail
     });
     let g = model.prompt().weights().geometry().unwrap();
+    let captured_embedding = model.prompt().weights().global(0).unwrap().native;
     use std::string::ToString;
     let declares_mtp = tail_case.is_none_or(|t| t.mtp);
     let declaration = if owned {
@@ -599,9 +600,21 @@ fn prefix_body_with_tail(
             .map(|l| model.experts().format(l).unwrap().bytes)
             .max()
             .unwrap();
-        let output = std::process::Command::new("python3").arg("-c").arg(
-            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2]),mtp=sys.argv[3]=='1'))"
-        ).arg(geometry.to_string()).arg(blob.to_string()).arg(if declares_mtp {"1"} else {"0"}).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
+        let mut child = std::process::Command::new("python3").arg("-c").arg(
+            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2]),mtp=sys.argv[3]=='1',prompt=sys.stdin.buffer.read()))"
+        ).arg(geometry.to_string()).arg(blob.to_string()).arg(if declares_mtp {"1"} else {"0"})
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
+        .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
+        {
+            use std::io::Write;
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(catalogue::relative())
+                .unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -619,9 +632,15 @@ fn prefix_body_with_tail(
         data.truncate(payload);
         data.extend_from_slice(&suffix[8..]);
         model = Model::parse(&data).unwrap();
-        model.prompt = crate::flash::Prompt::parse(catalogue::load())
-            .unwrap()
-            .test_with_chunk(chunk);
+        model.prompt = crate::flash::Prompt::parse(
+            model
+                .image()
+                .part(modelos_core::image::Part::Prompt)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap()
+        .test_with_chunk(chunk);
         assert_eq!(model.image().graphs.count(), 0);
         assert_eq!(model.image().program_banks(), 0);
         assert_eq!(model.image().controls().banks(), 0);
@@ -707,7 +726,13 @@ fn prefix_body_with_tail(
         shared: 0x5000000000,
         local: 0x5800000000,
     };
-    let payload_bytes = if native_rows.is_some() {
+    let payload_bytes = if owned {
+        model
+            .image()
+            .part(modelos_core::image::Part::Prompt)
+            .unwrap()
+            .unwrap()
+    } else if native_rows.is_some() {
         catalogue::load()
     } else {
         model
@@ -859,34 +884,71 @@ fn prefix_body_with_tail(
         for b in 0..class.banks() {
             let bank = class.bank(b).unwrap();
             let offset = modelos_core::image::bank_base(class, b).unwrap();
+            let alias_va = |index| {
+                let declared = class.alias(index).unwrap().va;
+                if declared == 0 {
+                    0x200000000000 + u64::from(index) * 0x1000000000
+                } else {
+                    declared
+                }
+            };
             if bank.tier == 1 {
-                let primary = owner.part(
-                    &vram,
-                    offset,
-                    bank.bytes,
-                    class.alias(bank.alias).unwrap().va,
-                );
+                let primary = owner.part(&vram, offset, bank.bytes, alias_va(bank.alias));
                 for a in 1..bank.aliases {
-                    aliases.push(owner.part(
-                        &vram,
-                        offset,
-                        bank.bytes,
-                        class.alias(bank.alias + a).unwrap().va,
-                    ));
+                    aliases.push(owner.part(&vram, offset, bank.bytes, alias_va(bank.alias + a)));
                 }
                 aliases.push(primary);
             } else {
                 for a in 0..bank.aliases {
-                    aliases.push(owner.part(
-                        &whole,
-                        offset,
-                        bank.bytes,
-                        class.alias(bank.alias + a).unwrap().va,
-                    ));
+                    aliases.push(owner.part(&whole, offset, bank.bytes, alias_va(bank.alias + a)));
                 }
             }
         }
         originals.extend([whole, vram]);
+    }
+    let tensor_views: Vec<_> = (0..model.image().tensors.maps())
+        .map(|i| {
+            let declared = model.image().tensors.alias(i).unwrap().va;
+            let address = if declared == 0 {
+                0x200000000000 + u64::from(i) * 0x1000000000
+            } else {
+                declared
+            };
+            aliases
+                .iter()
+                .find(|m| m.virtual_address() == address)
+                .unwrap()
+        })
+        .collect();
+    if owned {
+        let weights = model.prompt().weights();
+        assert!(weights.is_relative());
+        assert!(weights
+            .head_tensor(crate::flash::native_head::Tensor::Full)
+            .unwrap()
+            .has_native());
+        assert_eq!(
+            weights.global(0).unwrap().native,
+            0,
+            "no address before binding"
+        );
+        let binding = unsafe {
+            modelos_core::image::TensorBinding::after_residency(
+                model.image().tensors,
+                &tensor_views,
+            )
+        }
+        .unwrap();
+        let first = model
+            .image()
+            .tensors
+            .bank(model.image().tensors.alias(0).unwrap().bank)
+            .unwrap();
+        assert!(binding.range(0, first.bytes, 1).is_err());
+        unsafe { weights.bind(binding) }.unwrap();
+        assert_eq!(unsafe { weights.bind(binding) }, Err(Error::State));
+        assert_ne!(weights.global(0).unwrap().native, 0);
+        assert_ne!(weights.global(0).unwrap().native, captured_embedding);
     }
     for i in 0..model.image().program_aliases() {
         let alias = model.image().alias(i).unwrap();
@@ -2211,6 +2273,7 @@ fn prefix_body_with_tail(
     unsafe {
         model.release_native_live();
         model.release_native_state();
+        model.prompt().weights().release();
     }
     assert!(!model.has_native_live());
     assert_eq!(model.live().roles.tok.va, original_live_tokens);
@@ -2231,6 +2294,10 @@ fn prefix_body_with_tail(
     owner.retire(command);
     owner.retire(local_map);
     owner.retire(cache);
+    drop(tensor_views);
+    if owned {
+        assert_eq!(model.prompt().weights().global(0).unwrap().native, 0);
+    }
     for alias in aliases {
         owner.unmap(alias);
     }

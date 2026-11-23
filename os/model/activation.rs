@@ -134,6 +134,13 @@ pub trait Factory {
 pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
+    /// Bind this Image's immutable Tensor aliases after their MMU fences.
+    /// # Safety
+    /// Same activation assignment; retain the exact mapping reference slice
+    /// and backing through all Steps, then retire the model before unmapping.
+    unsafe fn bind_tensors(&self, _binding: crate::image::TensorBinding<'a>) -> Result<()> {
+        Ok(())
+    }
     /// Match the original uploaded modules to the model's selected entries.
     fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
     /// State extent requests, without allocating or reserving a Request.

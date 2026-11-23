@@ -630,11 +630,40 @@ impl<'a> Space<'a> {
     /// existing PTE topology. Logical driver windows still use `reserve`.
     /// No mapping/fence is granted and no retained directory is overwritten.
     pub fn reserve_object(&mut self, id: ObjectId, alignment: u64) -> memory::Result<Reservation> {
+        self.reserve_object_view(id, alignment, None)
+    }
+    /// Reserve an actual subrange, with the same physical/PTE topology logic.
+    pub fn reserve_part(
+        &mut self,
+        id: ObjectId,
+        offset: u64,
+        bytes: u64,
+        alignment: u64,
+    ) -> memory::Result<Reservation> {
+        self.reserve_object_view(id, alignment, Some((offset, bytes)))
+    }
+    fn reserve_object_view(
+        &mut self,
+        id: ObjectId,
+        alignment: u64,
+        view: Option<(u64, u64)>,
+    ) -> memory::Result<Reservation> {
         self.live()?;
         let s = unsafe { &mut *self.state };
         let lease = unsafe {
             objects::with_memory(|memory| {
-                let object = memory.get(id)?;
+                let mut object = memory.get(id)?;
+                if let Some((offset, bytes)) = view {
+                    if bytes == 0 || offset > object.bytes || bytes > object.bytes - offset {
+                        return Err(memory::Error::Invalid);
+                    }
+                    object.location.address = object
+                        .location
+                        .address
+                        .checked_add(offset)
+                        .ok_or(memory::Error::Invalid)?;
+                    object.bytes = bytes;
+                }
                 reserve_mapping(
                     s.addresses.as_mut().unwrap(),
                     s.tables.as_mut().unwrap(),

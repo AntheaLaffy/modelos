@@ -133,7 +133,6 @@ impl<'a> Tensors<'a> {
                 let a = t.alias(j)?;
                 if a.bank != n
                     || a.reserved != 0
-                    || a.va == 0
                     || a.va & 4095 != 0
                     || a.va >= (1u64 << 47)
                     || b.bytes > (1u64 << 47) - a.va
@@ -143,7 +142,11 @@ impl<'a> Tensors<'a> {
                 for k in 0..j {
                     let other = t.alias(k)?;
                     let other_bank = t.bank(other.bank)?;
-                    if a.va < other.va + other_bank.bytes && other.va < a.va + b.bytes {
+                    if a.va != 0
+                        && other.va != 0
+                        && a.va < other.va + other_bank.bytes
+                        && other.va < a.va + b.bytes
+                    {
                         return Err(Error::Invalid);
                     }
                 }
@@ -199,12 +202,16 @@ impl<'a> Tensors<'a> {
             for j in 0..other.maps() {
                 let x = other.alias(j)?;
                 let y = other.bank(x.bank)?;
-                if a.va < x.va + y.bytes && x.va < a.va + b.bytes {
+                if a.va != 0 && x.va != 0 && a.va < x.va + y.bytes && x.va < a.va + b.bytes {
                     return Err(Error::Invalid);
                 }
             }
         }
         Ok(())
+    }
+    /// An unplaced alias names a view; its address comes from the MMU owner.
+    pub fn unplaced(&self) -> bool {
+        (0..self.maps()).any(|i| self.alias(i).is_ok_and(|a| a.va == 0))
     }
     pub fn banks(&self) -> u32 {
         self.wire.count

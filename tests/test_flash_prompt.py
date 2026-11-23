@@ -175,6 +175,16 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out['state'],bound['execution'])
             self.assertEqual(tuple(out['state']['rotary'][k] for k in ('max_pos','mrope','cos','sin')),(19,0,0,0))
             self.assertEqual(execution,dict(rotary=rotary_data(n)))
+            # Offsets, including offset zero, retain availability but expose
+            # no device address before the actual Tensor mapping bind.
+            declared=weights.declaration(binding,[(0x100000,65536)])
+            self.assertEqual(weights.BINDING_HEADER.unpack_from(declared)[1],6)
+            relative_prompt=encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
+                [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
+                chunk=128,parallel=False,weights=declared)
+            relative=self.decode(relative_prompt)
+            self.assertEqual(relative['state']['ple_conv'],0)
+            self.assertEqual(relative['rotary_table_bytes'],out['rotary_table_bytes'])
             for kind,bits,conv_bytes in ((4,0,conv_bytes),(2,0,conv_bytes*2),(0,1,conv_bytes),(5,0,conv_bytes-2)):
                 with self.subTest(kind=kind,bits=bits,bytes=conv_bytes):
                     with self.assertRaisesRegex(ValueError,'original F16 dense pool'):

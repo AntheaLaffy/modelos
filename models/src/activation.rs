@@ -423,6 +423,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
     }
+    unsafe fn bind_tensors(&self, binding: modelos_core::image::TensorBinding<'a>) -> Result<()> {
+        self.model.prompt().weights().bind(binding)
+    }
     /// The windows the graph was captured with: every captured constant bank
     /// 0 holds them (0x2f0 shared, 0x2f8 local; checked on the shipped Image,
     /// local 0x7eff41000000, shared 0x7f0000000000), and its kernels form
@@ -955,6 +958,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             *self.helper_queues[h].get() = modelos_core::engine::CpuQueue::new();
         }
         self.model.release_native_live();
+        self.model.prompt().weights().release();
         *self.composition_frame.get() = None;
         self.pool_mappings.set(&[]);
         *self.output.get() = None;

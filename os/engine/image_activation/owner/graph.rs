@@ -423,9 +423,18 @@ impl Owner {
             }
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
-                    if let Err(code) =
-                        residency.bind(|mappings| body.bind_cache(&self.graph_cache_vram, mappings))
-                    {
+                    if let Err(code) = residency.bind(|mappings| {
+                        body.bind_cache(&self.graph_cache_vram, mappings)?;
+                        let directory = body.directory();
+                        let first = directory.program_aliases() as usize
+                            + usize::from(self.graph_program_vram.is_some());
+                        let end = first + directory.tensors.maps() as usize;
+                        body.model()
+                            .bind_tensors(image::TensorBinding::after_residency(
+                                directory.tensors,
+                                mappings.get(first..end).ok_or(crate::Error::Invalid)?,
+                            )?)
+                    }) {
                         self.graph_residency_done = true;
                         self.boot.fail(envelope::role_now_ns());
                         puts(c"ROLE_GRAPH_RESIDENCY_ERROR cache_binding; owners_retained\n");

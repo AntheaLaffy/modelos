@@ -164,7 +164,7 @@ impl<'a> Model<'a> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
         let live = Live::parse(slot_data)?;
-        if live.is_declaration() && image.graphs.count() != 0 {
+        if (live.is_declaration() || prompt.weights().is_relative()) && image.graphs.count() != 0 {
             return Err(Error::Invalid);
         }
         for site in live.draft_appends(slot_data)? {

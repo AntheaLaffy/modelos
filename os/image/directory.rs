@@ -158,7 +158,12 @@ impl<'a> Directory<'a> {
         }
         tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
-        if graphs.count() != 0 && (r.bank_count == 0 || controls.banks() == 0) {
+        if graphs.count() != 0
+            && (r.bank_count == 0
+                || controls.banks() == 0
+                || tensors.unplaced()
+                || controls.unplaced())
+        {
             return Err(Error::Invalid);
         }
         let mut metadata_end = graphs.end();
@@ -337,7 +342,8 @@ impl<'a> Directory<'a> {
                 for i in 0..r.map_count {
                     let program = image.alias(i)?;
                     let program_bank = image.bank(program.bank)?;
-                    if alias.va < program.va + program_bank.bytes
+                    if alias.va != 0
+                        && alias.va < program.va + program_bank.bytes
                         && program.va < alias.va + bank.bytes
                     {
                         return Err(Error::Invalid);

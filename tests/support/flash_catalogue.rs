@@ -7,8 +7,15 @@ use std::vec::Vec;
 /// queues behind a running guest; it writes no second catalogue/build file.
 pub fn load() -> &'static [u8] {
     static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
-    CATALOGUE.get_or_init(|| {
-        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+    CATALOGUE.get_or_init(|| build(false))
+}
+/// Same modules and weight facts, expressed as typed source-view references.
+pub fn relative() -> &'static [u8] {
+    static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    CATALOGUE.get_or_init(|| build(true))
+}
+fn build(relative: bool) -> Vec<u8> {
+    let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
 import json,re,sys
 from pathlib import Path
 from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
@@ -16,7 +23,7 @@ from models.flash.programs import NATIVE_COMMIT_KERNELS,NATIVE_MMVQ_KERNELS,NATI
 from tools.paths import paths,build_locks
 from kernels.capture.image.metadata import source_arguments
 from models.flash.state import prepare as prepare_state
-from models.flash.weights import prepare as prepare_weights
+from models.flash.weights import prepare as prepare_weights, declaration
 with build_locks(paths['build']):
  raw=Path('/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin').read_bytes()
 h=HEADER.unpack_from(raw)
@@ -28,6 +35,7 @@ profile=json.loads(Path(recipe['prefill_state']).read_text())
 _,state=prepare_state(recipe['prefill_state'])
 weights,_=prepare_weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,
  execution=state['execution'],arguments=source_arguments(manifest['source_run']),draft_profile=profile.get('draft_qsa'))
+if sys.argv[1]=='1':weights=declaration(weights,[(a['va'],b['backing_bytes']) for b in manifest['banks'] for a in b['aliases']])
 modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
 entries=[]
 for i in range(h[5]):
@@ -60,8 +68,11 @@ else:
  native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
  sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
      weights=weights,native_mmvq=native))
-"#).output().unwrap();
-        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
-        output.stdout
-    })
+"#).arg(if relative {"1"} else {"0"}).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        std::string::String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
 }

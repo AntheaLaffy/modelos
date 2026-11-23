@@ -152,7 +152,7 @@ impl Residency {
                 4096
             };
             let reserved = if part.va == 0 {
-                space.reserve_object(part.object, align)
+                space.reserve_part(part.object, part.offset, part.bytes, align)
             } else {
                 space.reserve_at(
                     memory::Range {
@@ -203,10 +203,13 @@ impl Residency {
     }
     pub(crate) fn conflicts(&self, directory: &crate::image::Directory<'_>) -> bool {
         let overlaps = |va: u64, bytes: u64| {
-            (0..self.count).any(|i| {
-                let p = unsafe { &*self.parts.add(i) };
-                p.va != 0 && va < p.va.saturating_add(p.bytes) && p.va < va.saturating_add(bytes)
-            })
+            va != 0
+                && (0..self.count).any(|i| {
+                    let p = unsafe { &*self.parts.add(i) };
+                    p.va != 0
+                        && va < p.va.saturating_add(p.bytes)
+                        && p.va < va.saturating_add(bytes)
+                })
         };
         for index in 0..directory.program_aliases() {
             if let Ok(alias) = directory.alias(index) {
