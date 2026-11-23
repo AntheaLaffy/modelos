@@ -26,7 +26,9 @@ class WitnessProtocol(unittest.TestCase):
         # failures; the plain `reference` above keeps the strict comparison.
         tokenless = dict(reference, output_text=None)
         class Reference:
-            def __init__(self, path, library):
+            # `Oracle(path, library=None)`: the library argument went with
+            # b2134a65 and tests/owner.py passes only the path now.
+            def __init__(self, path, library=None):
                 self.cases = json.loads(Path(path).read_text())['cases']
         for tokens, terminal, exact, prefix, agreement, case in [
             ([11, 12, 13], True, True, '3/3', '3/3', reference),
@@ -197,10 +199,11 @@ class WitnessProtocol(unittest.TestCase):
     def test_witness_selects_only_the_serving_guest_without_training_flags(self):
         source=(Path(__file__).resolve().parents[1]/'eval/job.py').read_text()
         tree=ast.parse(source)
-        run=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='run')
-        assignment=next(n for n in ast.walk(run) if isinstance(n,ast.Assign) and
+        # `run` delegates to `_run` (b7adc096), so find the assignment in whichever
+        # top-level function holds it rather than assuming it is `run`'s own body.
+        assignment=next(n for n in ast.walk(tree) if isinstance(n,ast.Assign) and
                         any(isinstance(t,ast.Name) and t.id=='sides' for t in n.targets))
-        parent=next(n for n in ast.walk(run) if isinstance(getattr(n,'body',None),list) and assignment in n.body)
+        parent=next(n for n in ast.walk(tree) if isinstance(getattr(n,'body',None),list) and assignment in n.body)
         start=parent.body.index(assignment)
         end=next(i for i in range(start,len(parent.body)) if isinstance(parent.body[i],ast.For))
         code=compile(ast.Module(body=parent.body[start:end],type_ignores=[]),'actual-guest-selection','exec')
