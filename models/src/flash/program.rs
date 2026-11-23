@@ -445,6 +445,7 @@ pub(super) struct Call<'a> {
     pub grid: [u32; 3],
     pub block: [u32; 3],
     pub shared: u32,
+    pub cluster: Option<gpu::launch::Cluster>,
 }
 /// Small scalar/pointer argument lists for original entry ABIs. All stages
 /// use the same natural CUDA argument alignment before sole Entry validation.
@@ -489,6 +490,7 @@ impl<const N: usize> ArgumentBytes<N> {
             grid,
             block,
             shared,
+            cluster: None,
             parameters: &self.bytes[..self.used],
         }
     }
@@ -708,6 +710,7 @@ impl<'image> Model<'image> {
                 grid: [op.grid, 1, 1],
                 block: [op.block, 1, 1],
                 shared: op.shared,
+                cluster: None,
             })
             .map_err(|e| {
                 failure = Some(e);
@@ -783,14 +786,26 @@ impl<'image> Model<'image> {
         {
             return Err(gpu::Error::Arguments);
         }
-        sequence.kernel(
-            &e.resources(),
-            e.template(),
-            call.parameters,
-            call.grid,
-            call.block,
-            call.shared,
-        )
+        if let Some(cluster) = call.cluster {
+            sequence.kernel_cluster(
+                &e.resources(),
+                e.template(),
+                call.parameters,
+                call.grid,
+                call.block,
+                call.shared,
+                cluster,
+            )
+        } else {
+            sequence.kernel(
+                &e.resources(),
+                e.template(),
+                call.parameters,
+                call.grid,
+                call.block,
+                call.shared,
+            )
+        }
     }
     /// Template `index` of the Image's graph part as one Program: its captured
     /// QMDs in rank order (ties by index) through the one recorder

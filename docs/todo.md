@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Native QSA: typed ABIs and14 original entries,45 recorded argument sets checked. Next retained-bank QSA graph, thenMoE/head/MTP and9b; serving still captured.
+- `f07a0b33` native QSA ABI (14 entries/45 sets); generated cluster launch metadata now records the original eight-CTA CGA. Next retained-bank QSA graph, thenMoE/head/MTP and9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

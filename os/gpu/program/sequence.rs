@@ -40,6 +40,7 @@ struct Invocation {
     grid: [u32; 3],
     block: [u32; 3],
     dynamic_shared: u32,
+    cluster: Option<launch::Cluster>,
     windows: DriverWindows,
     local: launch::LocalStorage,
     release_address: u64,
@@ -141,8 +142,21 @@ fn encode_kernel(
         release_address: op.release_address,
         release_value: op.release_value,
     };
-    let mut words = launch::qmd_with_local(&config, &op.local)?;
-    launch::constant_geometry(&mut stage[bank..qmd], &config)?;
+    let mut words = if let Some(cluster) = op.cluster {
+        launch::qmd_cluster_with_local(&config, &op.local, cluster)?
+    } else {
+        launch::qmd_with_local(&config, &op.local)?
+    };
+    if let Some(cluster) = op.cluster {
+        launch::constant_geometry_cluster(
+            &mut stage[bank..qmd],
+            &config,
+            cluster,
+            op.dynamic_shared,
+        )?;
+    } else {
+        launch::constant_geometry(&mut stage[bank..qmd], &config)?;
+    }
     stage[bank + 0x37c..bank + 0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
     if let Some(offset) = previous {
@@ -542,10 +556,43 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
     ) -> Result<()> {
+        self.kernel_configured(entry, template, parameters, grid, block, shared, None)
+    }
+    /// Append an original kernel with CUDA's explicit GPC cluster geometry.
+    pub fn kernel_cluster(
+        &mut self,
+        entry: &Prepared,
+        template: &[u8],
+        parameters: &[u8],
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+        cluster: launch::Cluster,
+    ) -> Result<()> {
+        self.kernel_configured(
+            entry,
+            template,
+            parameters,
+            grid,
+            block,
+            shared,
+            Some(cluster),
+        )
+    }
+    fn kernel_configured(
+        &mut self,
+        entry: &Prepared,
+        template: &[u8],
+        parameters: &[u8],
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+        cluster: Option<launch::Cluster>,
+    ) -> Result<()> {
         if self.failed {
             return Err(Error::Invalid);
         }
-        let result = self.kernel_inner(entry, template, parameters, grid, block, shared);
+        let result = self.kernel_inner(entry, template, parameters, grid, block, shared, cluster);
         if result.is_err() {
             self.failed = true;
         }
@@ -559,6 +606,7 @@ impl<'a> Sequence<'a> {
         grid: [u32; 3],
         block: [u32; 3],
         shared: u32,
+        cluster: Option<launch::Cluster>,
     ) -> Result<()> {
         self.start_timing()?;
         if self.run_value == 0 {
@@ -578,6 +626,7 @@ impl<'a> Sequence<'a> {
                 grid,
                 block,
                 dynamic_shared: shared,
+                cluster,
                 windows: DriverWindows {
                     local: self.windows.local,
                     shared: self.windows.shared,
@@ -1089,6 +1138,7 @@ mod encoding_tests {
             grid: [120, 2, 1],
             block: [256, 1, 1],
             dynamic_shared: 0,
+            cluster: None,
             windows: DriverWindows {
                 shared: 0x5000000000,
                 local: 0x6000000000,

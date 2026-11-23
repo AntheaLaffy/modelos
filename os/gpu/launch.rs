@@ -23,6 +23,25 @@ pub struct Launch {
     pub release_address: u64,
     pub release_value: u32,
 }
+/// A CUDA thread-block cluster scheduled within one GPC. Launch.grid names
+/// CTAs; the QMD grid names clusters. Dimensions use QMD v5's six-bit fields.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Cluster {
+    pub dimensions: [u32; 3],
+}
+impl Cluster {
+    fn grid(self, ctas: [u32; 3]) -> Result<[u32; 3]> {
+        let mut grid = [0; 3];
+        for axis in 0..3 {
+            let n = self.dimensions[axis];
+            if n == 0 || n > 63 || ctas[axis] == 0 || ctas[axis] % n != 0 {
+                return Err(Error::Invalid);
+            }
+            grid[axis] = ctas[axis] / n;
+        }
+        Ok(grid)
+    }
+}
 fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) -> Result<()> {
     if hi - lo < 63 && value >> (hi - lo + 1) != 0 {
         return Err(Error::Bounds);
@@ -44,15 +63,24 @@ fn set(q: &mut [u32; 96], hi: usize, lo: usize, value: u64) -> Result<()> {
     Ok(())
 }
 pub fn qmd(launch: &Launch) -> Result<[u32; 96]> {
-    qmd_bound(launch, 0)
+    qmd_bound(launch, 0, None)
 }
 /// The channel owner must retain the explicit local backing and its mapping
 /// through the final release, and publish local_pushbuffer before this QMD.
 pub fn qmd_with_local(launch: &Launch, local: &LocalStorage) -> Result<[u32; 96]> {
     local.layout()?;
-    qmd_bound(launch, local.bytes_per_thread)
+    qmd_bound(launch, local.bytes_per_thread, None)
 }
-fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
+/// The same generated descriptor with explicit original cluster geometry.
+pub fn qmd_cluster_with_local(
+    launch: &Launch,
+    local: &LocalStorage,
+    cluster: Cluster,
+) -> Result<[u32; 96]> {
+    local.layout()?;
+    qmd_bound(launch, local.bytes_per_thread, Some(cluster))
+}
+fn qmd_bound(launch: &Launch, local_capacity: u32, cluster: Option<Cluster>) -> Result<[u32; 96]> {
     let l = launch;
     if l.program & 127 != 0
         || l.program >= 1 << 57
@@ -102,10 +130,14 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
     // The stock CUDA descriptors use full capacity for these large shared
     // kernels. Keep the existing32KiB setting for small allocations.
     let config = if shared > 8 * 1024 { 26 } else { 9 };
+    let grid = match cluster {
+        Some(c) => c.grid(l.grid)?,
+        None => l.grid,
+    };
     let mut q = [0; 96];
     for (hi, lo, value) in [
         (149, 144, 63),
-        (153, 151, 2),
+        (153, 151, if cluster.is_some() { 3 } else { 2 }),
         (455, 448, 0xa4),
         (456, 456, 1),
         (457, 457, 1),
@@ -124,9 +156,9 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
         (1076, 1056, l.program >> 36),
         (1919, 1888, (l.program >> 8) as u32 as u64),
         (1936, 1920, l.program >> 40),
-        (1279, 1248, l.grid[0] as u64),
-        (1295, 1280, l.grid[1] as u64),
-        (1327, 1312, l.grid[2] as u64),
+        (1279, 1248, grid[0] as u64),
+        (1295, 1280, grid[1] as u64),
+        (1327, 1312, grid[2] as u64),
         (1103, 1088, l.block[0] as u64),
         (1119, 1104, l.block[1] as u64),
         (1127, 1120, l.block[2] as u64),
@@ -138,6 +170,18 @@ fn qmd_bound(launch: &Launch, local_capacity: u32) -> Result<[u32; 96]> {
         (575, 544, l.release_value as u64),
     ] {
         set(&mut q, hi, lo, value)?;
+    }
+    if let Some(c) = cluster {
+        // NVIDIA clcec0qmd.h GPC_CGA_{WIDTH,HEIGHT,DEPTH} and multicast
+        // distribution, as in the original CUDA cluster launch descriptors.
+        for (hi, lo, value) in [
+            (2053, 2048, c.dimensions[0]),
+            (2061, 2056, c.dimensions[1]),
+            (2069, 2064, c.dimensions[2]),
+            (2111, 2111, 1),
+        ] {
+            set(&mut q, hi, lo, u64::from(value))?;
+        }
     }
     for (i, bank) in l.constants.iter().enumerate() {
         if bank.bytes == 0 {
@@ -184,8 +228,22 @@ pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result
     set(&mut words, 1394, 1376, bank0 >> 38)?;
     set(&mut words, 575, 544, release as u64)?;
     let block = [q[34] & 65535, q[34] >> 16, q[35] & 255];
-    let grid = [q[39], q[40] & 65535, q[41] & 65535];
+    let mut grid = [q[39], q[40] & 65535, q[41] & 65535];
+    if q[4] >> 23 & 7 == 3 {
+        let dimensions = [q[64] & 63, (q[64] >> 8) & 63, (q[64] >> 16) & 63];
+        for axis in 0..3 {
+            if dimensions[axis] == 0 {
+                return Err(Error::Invalid);
+            }
+            grid[axis] = grid[axis]
+                .checked_mul(dimensions[axis])
+                .ok_or(Error::Bounds)?;
+        }
+    }
     write_geometry(bank, block, grid)?;
+    if q[4] >> 23 & 7 == 3 {
+        bank[0x36c..0x370].copy_from_slice(&1u32.to_le_bytes());
+    }
     Ok(words)
 }
 /// A captured QMD (an Image's own) as one launch of this Program. Its program,
@@ -458,6 +516,33 @@ pub fn constant_geometry(bank: &mut [u8], config: &Launch) -> Result<()> {
     }
     write_geometry(bank, config.block, config.grid)
 }
+/// CUDA's per-invocation cluster builtins. Its original primary slot carries
+/// the requested dimensions, and its fallback carries unit dimensions.
+/// The semantic argument area and adjacent opaque fields stay untouched.
+pub fn constant_geometry_cluster(
+    bank: &mut [u8],
+    config: &Launch,
+    cluster: Cluster,
+    dynamic_shared: u32,
+) -> Result<()> {
+    cluster.grid(config.grid)?;
+    if bank.len() < 0x380 || dynamic_shared > config.shared_bytes {
+        return Err(Error::Bounds);
+    }
+    write_geometry(bank, config.block, config.grid)?;
+    for (at, dimensions) in [(0x200, [1, 1, 1]), (0x2a0, cluster.dimensions)] {
+        for (axis, n) in dimensions.into_iter().enumerate() {
+            bank[at + axis * 4..at + axis * 4 + 4].copy_from_slice(&n.to_le_bytes());
+            bank[at + 16 + axis * 4..at + 20 + axis * 4]
+                .copy_from_slice(&(n as f32).recip().to_bits().to_le_bytes());
+        }
+        bank[at + 12..at + 16].copy_from_slice(&dynamic_shared.to_le_bytes());
+        bank[at + 28..at + 32].copy_from_slice(&config.shared_bytes.to_le_bytes());
+    }
+    // Original CUDA cluster CB0s carry one beside blockDim/gridDim.
+    bank[0x36c..0x370].copy_from_slice(&1u32.to_le_bytes());
+    Ok(())
+}
 fn write_geometry(bank: &mut [u8], block: [u32; 3], grid: [u32; 3]) -> Result<()> {
     for (base, dims) in [(0x360, block), (0x370, grid)] {
         for (i, value) in dims.into_iter().enumerate() {
@@ -561,8 +646,7 @@ mod field_tests {
 #[cfg(test)]
 mod template_tests {
     use super::*;
-    #[test]
-    fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
+    fn example() -> Launch {
         let mut l = Launch {
             program: 0x12345678000,
             code_bytes: 640,
@@ -584,6 +668,11 @@ mod template_tests {
             address: 0x643210000,
             bytes: 128,
         };
+        l
+    }
+    #[test]
+    fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
+        let mut l = example();
         let template = qmd(&l).unwrap();
         assert_eq!((template[35] >> 17) & 31, 8);
         for address in [0x543211000, 0x1abcde001000, (1u64 << 57) - 4096] {
@@ -616,5 +705,54 @@ mod template_tests {
             assert_eq!(bank, [0xa5; 1024]);
         }
         assert!(reuse(&template, 0x543210000, 1, &mut [0; 64]).is_err());
+    }
+    #[test]
+    fn gpc_cluster_geometry_and_reuse_preserve_cta_builtins() {
+        let mut l = example();
+        l.grid = [6, 10, 14];
+        let c = Cluster {
+            dimensions: [2, 2, 2],
+        };
+        let local = LocalStorage {
+            address: 0x700000000,
+            bytes: LocalStorage::requirements(256, 512).unwrap().1,
+            bytes_per_thread: 256,
+            tpc_slots: 512,
+        };
+        let template = qmd_cluster_with_local(&l, &local, c).unwrap();
+        assert_eq!((template[4] >> 23) & 7, 3);
+        assert_eq!(template[64], 0x20202);
+        assert_eq!(template[65], 1 << 31);
+        assert_eq!([template[39], template[40], template[41]], [3, 5, 7]);
+        let mut bank = [0xa5; 1024];
+        constant_geometry_cluster(&mut bank, &l, c, 1028).unwrap();
+        for (at, dim) in [(0x200, 1u32), (0x2a0, 2)] {
+            assert_eq!(&bank[at..at + 4], &dim.to_le_bytes());
+            assert_eq!(&bank[at + 12..at + 16], &1028u32.to_le_bytes());
+            assert_eq!(&bank[at + 28..at + 32], &l.shared_bytes.to_le_bytes());
+        }
+        for (axis, n) in l.grid.into_iter().enumerate() {
+            assert_eq!(&bank[0x370 + axis * 4..0x374 + axis * 4], &n.to_le_bytes());
+        }
+        l.constants[0].address += 4096;
+        l.release_value += 1;
+        let reused = reuse(
+            &template,
+            l.constants[0].address,
+            l.release_value,
+            &mut bank,
+        )
+        .unwrap();
+        assert_eq!(reused, qmd_cluster_with_local(&l, &local, c).unwrap());
+        assert_eq!(&bank[0x36c..0x370], &1u32.to_le_bytes());
+        assert_eq!(&bank[0x370..0x374], &6u32.to_le_bytes());
+        for dimensions in [[0, 1, 1], [64, 1, 1], [4, 2, 2]] {
+            let c = Cluster { dimensions };
+            let original = bank;
+            assert!(qmd_cluster_with_local(&l, &local, c).is_err());
+            assert!(constant_geometry_cluster(&mut bank, &l, c, 1028).is_err());
+            assert_eq!(bank, original);
+        }
+        assert_eq!((qmd(&l).unwrap()[4] >> 23) & 7, 2);
     }
 }

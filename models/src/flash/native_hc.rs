@@ -237,6 +237,7 @@ impl Model<'_> {
                 grid,
                 block: [256, 1, 1],
                 shared,
+                cluster: None,
             })?;
         }
         Ok(())
