@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: MIT
+extern crate std;
+use std::vec::Vec;
+
+/// Exercise the production encoder and retained original modules in memory.
+/// This fixture can add newly declared entries while the canonical producer
+/// queues behind a running guest; it writes no second catalogue/build file.
+pub fn load() -> &'static [u8] {
+    static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    CATALOGUE.get_or_init(|| {
+        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+import re,sys
+from pathlib import Path
+from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
+from models.flash.programs import NATIVE_QSA_KERNELS,NATIVE_MOE_KERNELS,functions,modules as source_modules
+from tools.paths import paths,build_locks
+with build_locks(paths['build']):
+ raw=Path('/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin').read_bytes()
+h=HEADER.unpack_from(raw)
+modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
+entries=[]
+for i in range(h[5]):
+ m,n=ENTRY.unpack_from(raw,h[9]+i*ENTRY.size)
+ entries.append((m,None if m==0xffffffff else raw[n:raw.index(b'\0',n)].decode('ascii')))
+names={n for _,n in entries}
+found=None
+for _,space,ident,targs,source in NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS:
+ pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
+ if any(n and pattern.search(n) and source in n for n in names):continue
+ if found is None:found=[functions(m) for m in modules]
+ matches=[(m,n) for m,fs in enumerate(found) for n in fs if pattern.search(n) and source in n]
+ if not matches:
+  import json
+  recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+  originals=source_modules(recipe['prefill_executable'])
+  for original in originals:
+   names_in_module=functions(original)
+   hits=[n for n in names_in_module if pattern.search(n) and source in n]
+   if hits:
+    assert len(hits)==1
+    modules.append(original);found.append(names_in_module);matches=[(len(modules)-1,hits[0])];break
+ assert len(matches)==1,(ident,targs,matches)
+ entries.append(matches[0]);names.add(matches[0][1])
+if len(entries)==h[5]:sys.stdout.buffer.write(raw)
+else:
+ mmq=[MMQ.unpack_from(raw,h[10]+i*MMQ.size) for i in range(h[6])]
+ quantize=[QUANTIZE.unpack_from(raw,h[11]+i*QUANTIZE.size) for i in range(h[7])]
+ count,at,device,_=NATIVE_HEADER.unpack_from(raw,HEADER.size)
+ native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
+ sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
+     weights=raw[h[18]:h[18]+h[19]],native_mmvq=native))
+"#).output().unwrap();
+        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
+        output.stdout
+    })
+}

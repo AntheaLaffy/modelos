@@ -1697,3 +1697,48 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
     )?;
     w.finish(out)
 }
+
+/// Native MoE router from actual FFN mixed rows to device top-10 ids/weights.
+/// The common Join consumes these buffers; routing selects no transfer policy.
+pub fn decode_router(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers {
+        return Err(Error::Invalid);
+    }
+    let mut w = modelos_core::model::graph::Writer::<2, 3, 2, 128>::new([g.experts, g.top_k]);
+    let one = Term::constant(1);
+    w.buffer(0, "logits", 4, [Term::rows(), Term::fact(0), one])?;
+    w.buffer(1, "route_ids", 4, [Term::rows(), Term::fact(1), one])?;
+    w.buffer(2, "route_weights", 4, [Term::rows(), Term::fact(1), one])?;
+    w.stage(
+        "native_mmvf",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ROUTE,
+        &[
+            Operand {
+                kind: Operand::LIVE,
+                index: super::vocabulary::GDN_MIXED,
+            },
+            b(0),
+            c(27),
+            c(0),
+        ],
+    )?;
+    w.stage(
+        "native_router",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ROUTE,
+        &[b(0), b(1), b(2)],
+    )?;
+    w.finish(out)
+}

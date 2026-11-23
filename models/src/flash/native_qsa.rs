@@ -1048,56 +1048,7 @@ impl super::Model<'_> {
     }
 }
 
-/// The original N2560 index products use the 256-thread MMVF entry. The
-/// single-row ABI differs; 2..6 are exact columns, 7/8 use the generic entry.
-pub fn index_projection_key(rows: u32) -> Result<&'static str> {
-    Ok(match rows {
-        1 => "20bf16_f32_mmvf_kernelILi256EEEvPKfPKtPfi",
-        2 => "26bf16_f32_mmvf_multi_kernelILi256ELi2ELb1EEEvPKflPKtPflii",
-        3 => "26bf16_f32_mmvf_multi_kernelILi256ELi3ELb1EEEvPKflPKtPflii",
-        4 => "26bf16_f32_mmvf_multi_kernelILi256ELi4ELb1EEEvPKflPKtPflii",
-        5 => "26bf16_f32_mmvf_multi_kernelILi256ELi5ELb1EEEvPKflPKtPflii",
-        6 => "26bf16_f32_mmvf_multi_kernelILi256ELi6ELb1EEEvPKflPKtPflii",
-        7 | 8 => "26bf16_f32_mmvf_multi_kernelILi256ELi8ELb0EEEvPKflPKtPflii",
-        _ => return Err(Error::Invalid),
-    })
-}
-#[repr(C)]
-#[derive(Clone, Copy, Default)]
-pub struct IndexProjection {
-    pub input: u64,
-    pub input_stride: u64,
-    pub weight: u64,
-    pub output: u64,
-    pub output_stride: u64,
-    pub inputs: u32,
-    pub rows: u32,
-}
-impl IndexProjection {
-    pub fn parameters(&self) -> Result<Parameters> {
-        index_projection_key(self.rows)?;
-        let mut p = Arguments::new();
-        if self.rows == 1 {
-            p.wide(self.input);
-            p.wide(self.weight);
-            p.wide(self.output);
-            p.word(self.inputs);
-        } else {
-            for v in [
-                self.input,
-                self.input_stride,
-                self.weight,
-                self.output,
-                self.output_stride,
-            ] {
-                p.wide(v);
-            }
-            p.word(self.inputs);
-            p.word(self.rows);
-        }
-        Ok(Parameters(p))
-    }
-}
+pub use super::native_mmvf::{key as index_projection_key, Projection as IndexProjection};
 pub(in crate::flash) struct IndexProjectionInput<'a> {
     pub layer: u32,
     pub role: u32,
@@ -1113,7 +1064,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        let key = index_projection_key(p.rows)?;
         let w = self.prompt().weights();
         let g = w.geometry().map_err(|_| Error::Invalid)?;
         if g.n != 2560 {
@@ -1134,32 +1084,19 @@ impl super::Model<'_> {
         if (weight.kind, weight.ne0, weight.ne1) != (30, g.n, columns) {
             return Err(Error::Invalid);
         }
-        let weight = super::program::locate(
+        self.native_mmvf_calls(
+            &super::native_mmvf::Read {
+                weight: super::linear::WeightId::Layer {
+                    layer: p.layer,
+                    role: p.role,
+                },
+                rows: p.rows,
+                input: p.input,
+                output: p.output,
+            },
+            private,
             operands,
-            weight.data,
-            u64::from(g.n) * u64::from(columns) * 2,
-        )?;
-        let input = view(p.input, u64::from(p.rows) * u64::from(g.n) * 4)?;
-        let output = view(p.output, u64::from(p.rows) * u64::from(columns) * 4)?;
-        if input.address() & 7 != 0 || weight.address() & 1 != 0 || output.address() & 3 != 0 {
-            return Err(Error::Invalid);
-        }
-        super::mmq::aliases(&[input, weight], &[output], private, operands)?;
-        let role = self
-            .prompt()
-            .kernel_role(key)
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Missing)?;
-        let args = IndexProjection {
-            input: input.address(),
-            input_stride: u64::from(g.n),
-            weight: weight.address(),
-            output: output.address(),
-            output_stride: u64::from(columns),
-            inputs: g.n,
-            rows: p.rows,
-        }
-        .parameters()?;
-        sink(args.0.call_with(role, [columns, 1, 1], [256, 1, 1], 0))
+            sink,
+        )
     }
 }

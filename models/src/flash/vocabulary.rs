@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 38] = [
+pub const OPERATIONS: [&str; 40] = [
     "native_hc",
     "native_gdn",
     "native_gdn_phase",
@@ -43,6 +43,8 @@ pub const OPERATIONS: [&str; 38] = [
     "native_qsa_query",
     "native_qsa_attention",
     "native_qsa_index_projection",
+    "native_mmvf",
+    "native_router",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -552,6 +554,38 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "native_mmvf" => {
+                let weight = match scalar(3)? {
+                    0 => WeightId::Layer {
+                        layer,
+                        role: scalar(2)?,
+                    },
+                    1 => WeightId::Global { role: scalar(2)? },
+                    _ => return Err(gpu::Error::Invalid),
+                };
+                self.model.native_mmvf_calls(
+                    &super::native_mmvf::Read {
+                        weight,
+                        rows,
+                        input: range(0)?,
+                        output: range(1)?,
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_router" => self.model.native_router_calls(
+                &super::native_moe::RouterInput {
+                    rows,
+                    logits: range(0)?,
+                    ids: range(1)?,
+                    weights: range(2)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_qsa_index_projection" => self.model.native_qsa_index_projection_calls(
                 &super::native_qsa::IndexProjectionInput {
                     layer,

@@ -188,6 +188,12 @@ NATIVE_QSA_KERNELS = [
 ]
 
 
+NATIVE_MOE_KERNELS = [
+    ('native_router', '6strata7kernels', 'route', '', 'native_router_cu'),
+    ('native_router_multi', '6strata7kernels', 'route_multi', '', 'native_router_cu'),
+]
+
+
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
         raise ValueError('Fatbin entry is not a 64-bit ELF module')
@@ -247,7 +253,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if native_mmvq:
         kernels += NATIVE_MMVQ_KERNELS
     if kernel_modules:
-        kernels += NATIVE_QSA_KERNELS
+        kernels += NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -295,7 +301,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if native_mmvq:
         stable += [row[0] for row in NATIVE_MMVQ_KERNELS]
     if kernel_modules:
-        stable += [row[0] for row in NATIVE_QSA_KERNELS]
+        stable += [row[0] for row in NATIVE_QSA_KERNELS+NATIVE_MOE_KERNELS]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}
