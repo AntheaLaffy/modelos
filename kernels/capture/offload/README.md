@@ -55,3 +55,15 @@ only request bytes are copied as evidence. It boots the canonical build
 Those must be the Linux capture kernel and matching modules/initrd from the
 one source/build; the serving role is rebuilt afterward in that same output.
 No capture or automatic-chunk qualification follows from this host preparation.
+
+The capture root is the existing `stock_root`, exported read-only, and the
+workspace export supplies the original Strata installation directly. The
+retired packaged runtime is not required. `kernel/capture-init` is the initrd
+entry point for the canonical baseline Linux config, whose 9p, virtio, ext4
+and DRM drivers are built in. Install Linux and the matching original NVIDIA
+modules with Kbuild's `modules_install` into the build's `init-root`, using
+the existing stock root's `usr/sbin/depmod`. The original BusyBox applets and
+NVIDIA firmware are initrd inputs; the exported root needs an empty `out`
+mount point. Install that entry point as `init` and archive the staging root
+with the existing `cpio --null -o -H newc | gzip -n -1` packaging into the
+canonical `init.cpio.gz`. No source tree or userspace root is copied.

@@ -1,0 +1,33 @@
+#!/bin/sh
+export PATH=/bin
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+mount -t devtmpfs devtmpfs /dev
+# The canonical baseline config builds 9p, virtio, ext4 and DRM into Linux.
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro perfroot /sysroot || poweroff -f
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose,ro workspace /sysroot/workspaces || poweroff -f
+mkdir -p /dev/shm
+mount -t tmpfs -o size=4G tmpfs /dev/shm
+mount --rbind /dev /sysroot/dev
+mount --bind /proc /sysroot/proc
+mount --bind /sys /sysroot/sys
+mount -t tmpfs tmpfs /sysroot/tmp
+mount -t tmpfs tmpfs /sysroot/run
+mount -t ext4 -o ro,noload /dev/vda /sysroot/model || { echo PERF_DISK_MOUNT_FAIL; poweroff -f; }
+ip link set lo up
+if [ -e /sys/class/net/eth0 ]; then
+ ip link set eth0 up
+ ip addr add 10.0.2.15/24 dev eth0
+ ip route add default via 10.0.2.2
+fi
+modprobe nvidia NVreg_DynamicPowerManagement=0x00 NVreg_RestrictProfilingToAdminUsers=0 || poweroff -f
+modprobe nvidia-uvm || poweroff -f
+mknod /dev/nvidiactl c 195 255
+mknod /dev/nvidia0 c 195 0
+major=$(awk '$2=="nvidia-uvm" {print $1}' /proc/devices)
+mknod /dev/nvidia-uvm c "$major" 0
+echo PERF_DRIVER_READY
+mount -t 9p -o trans=virtio,version=9p2000.L,msize=512000,cache=loose offloadout /sysroot/out || poweroff -f
+chroot /sysroot /bin/bash /out/guest.sh
+echo STRATA_JOB_EXIT=$?
+poweroff -f

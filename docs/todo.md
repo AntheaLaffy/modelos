@@ -953,6 +953,15 @@ update from these commits; no design thesis or claim changes here.
   the canonical output directory. Fresh required host checks pass, with
   freestanding rc=0, warnings=0 (`/tmp/freestanding-M2pfp6.log`). No old
   kernel or private source copy is used.
+  The canonical Linux and matching original NVIDIA modules now build.
+  Old generated NVIDIA probe headers in its source directory had overridden
+  the new output's correct probes; removed those obsolete build products and
+  selected the output include directory through Kbuild. Kbuild installs the
+  matching modules into the sole initrd staging root; the capture init uses
+  the baseline's built-in storage/network drivers and original BusyBox and
+  firmware. The adapter reads the existing root and Strata installation
+  directly because the retired runtime bundle no longer exists. Actual
+  `auto` capture remains the next functional check.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

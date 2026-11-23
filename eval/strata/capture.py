@@ -3,7 +3,7 @@ import fcntl,json,shlex,time
 from pathlib import Path
 from eval.artifacts import snapshot_file
 from eval.guest import launch
-from eval.strata.oracle import PYTHON,ENGINE
+from eval.strata.oracle import ENGINE
 from tools.paths import build_locks,paths
 
 def freeze(config,storage):
@@ -16,22 +16,26 @@ def freeze(config,storage):
     out.update(slots=config.get('slots',1),prefill=config.get('prefill','auto'))
     for name in ('engine','recorder'):
         out[name]=str(Path(config[name]).resolve())
+    out['root']=str(paths['stock_root'])
+    out['state']=str(paths['offload_legacy_state'])
+    out['model_config']=str(paths['offload_model_config'])
     out['prompt_ids']=snapshot_file(config['prompt_ids'],storage/'capture-prompt-ids')
     out['worker']=str(Path(__file__).resolve().parents[2]/'kernels/capture/offload/context_capture.py')
     out['adapter']=str(Path(__file__).resolve())
     return out
 
 def execute(job,config):
-    c=config['capture'];bundle=Path(config['bundle']);root=job/'offload-capture';root.mkdir()
+    c=config['capture'];state=Path(c['state']);root=job/'offload-capture';root.mkdir()
     (root/'prompt_ids').write_bytes(Path(c['prompt_ids']).read_bytes())
+    (root/'model-config.json').write_bytes(Path(c['model_config']).read_bytes())
     shares={'capture-source':Path(c['worker']).parents[3],
         'capture-engine':Path(c['engine']).parent,'capture-observer':Path(c['recorder']).parent}
-    cmd=[str(paths['workspace']/PYTHON),'/tmp/capture-source/kernels/capture/offload/context_capture.py',
-         '--source',str(paths['guest_offload_source']),
-         '--component',str(paths['guest_state']/'image/opt/strata/components/engine'/ENGINE),
+    cmd=[str(state/'image/opt/strata/terminal/python/bin/python3'),'/tmp/capture-source/kernels/capture/offload/context_capture.py',
+         '--source',str(state/'source'),
+         '--component',str(state/'image/opt/strata/components/engine'/ENGINE),
          '--engine','/tmp/capture-engine/'+Path(c['engine']).name,
          '--recorder','/tmp/capture-observer/'+Path(c['recorder']).name,
-         '--model-config',str(paths['guest_model_config']),
+         '--model-config','/out/model-config.json',
          '--prompt-ids','/out/prompt_ids','--out','/out','--context',str(c['context']),
          '--slot-context',str(c['slot_context']),'--slots',str(c['slots']),
          '--prefill',str(c['prefill'])]
@@ -43,8 +47,8 @@ def execute(job,config):
     payload=['qemu-system-x86_64','-kernel',str(paths['build']/'arch/x86/boot/bzImage'),
         '-initrd',str(paths['build']/'init.cpio.gz'),
         '-append','console=ttyS0 panic=-1 efi=noruntime','-virtfs',
-        f'local,path={bundle / "root"},mount_tag=perfroot,security_model=none,readonly=on',
-        '-virtfs',f'local,path={bundle},mount_tag=workspace,security_model=none,readonly=on',
+        f'local,path={c["root"]},mount_tag=perfroot,security_model=none,readonly=on',
+        '-virtfs',f'local,path={paths["workspace"]},mount_tag=workspace,security_model=none,readonly=on',
         '-virtfs',f'local,path={root},mount_tag=offloadout,security_model=none']
     for tag,path in shares.items():
         payload+=['-virtfs',f'local,path={path},mount_tag={tag},security_model=none,readonly=on']
