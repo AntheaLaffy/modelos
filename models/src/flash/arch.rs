@@ -26,6 +26,10 @@ pub use native_ffn::{decode_ffn, decode_ffn_buffer};
 mod native_layer;
 pub use native_layer::{decode_layer, NativeLayerBuffers};
 
+#[path = "native_ple_graph.rs"]
+mod native_ple;
+pub use native_ple::{decode_ple, decode_ple_buffer};
+
 /// The graph's facts, in order.
 pub mod fact {
     pub const LAYERS: u32 = 0;

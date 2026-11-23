@@ -4,7 +4,7 @@ use super::*;
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
 mod catalogue;
-fn decode<T: Copy>(raw: &[u8]) -> T {
+fn decode<T: core::marker::Copy>(raw: &[u8]) -> T {
     let mut padded = raw.to_vec();
     padded.resize(core::mem::size_of::<T>(), 0);
     crate::flash::record(&padded, 0).unwrap()
@@ -50,7 +50,9 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
                 .iter()
                 .map(|v| v.as_u64().unwrap() as u8)
                 .collect();
-            let (index, parameters, layout, grid, block) = if name.ends_with(NORM_KEY) {
+            let (index, parameters, layout, grid, block) = if name.ends_with(NORM_KEY)
+                || name.ends_with("17weighted_rms_normILi256EEEvPKfS4_Pfif")
+            {
                 let p: Norm = decode(&raw);
                 assert_eq!(p.columns, 2560);
                 (
@@ -117,6 +119,21 @@ fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundar
     }
     assert_eq!(counts, [54, 18, 18, 18, 18]);
     let prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+    let aliases: Vec<_> = (0..prompt.kernels())
+        .filter_map(|i| {
+            let e = prompt.kernel(i).unwrap()?;
+            e.name.ends_with(GATE_KEY).then_some((i, e.module, e.name))
+        })
+        .collect();
+    assert!(aliases.len() >= 2);
+    assert!(aliases
+        .iter()
+        .all(|e| (e.1, e.2) == (aliases[0].1, aliases[0].2)));
+    assert_eq!(prompt.kernel_role(GATE_KEY).unwrap(), Some(aliases[0].0));
+    assert_eq!(
+        prompt.kernel_role("kernel"),
+        Err(modelos_core::Error::Invalid)
+    );
     for (key, bytes) in [
         (NORM_KEY, 32),
         (GATE_KEY, 28),

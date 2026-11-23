@@ -253,7 +253,7 @@ NATIVE_MTP_EXPERT_KERNELS = [
 # Original per-row PLE history chain. Append after existing roles so no
 # retained catalogue binding changes its identity.
 NATIVE_PLE_KERNELS = [
-    ('native_ple_norm', '6strata7kernels', 'weighted_rms_norm', 'ILi256EE', 'native_gr_norm_cu'),
+    ('native_ple_norm', '6strata7kernels', 'weighted_rms_norm', 'ILi1024EE', 'native_gr_norm_cu'),
     ('native_ple_gate', '6strata7kernels', 'gate_kernel', '', 'native_ple_postops_cu'),
     ('native_ple_broadcast', '6strata7kernels', 'broadcast_kernel', '', 'native_ple_postops_cu'),
     ('native_ple_conv', '6strata7kernels', 'conv_residual_kernel', '', 'native_ple_postops_cu'),

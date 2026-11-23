@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 48] = [
+pub const OPERATIONS: [&str; 49] = [
     "native_hc",
     "native_hc_write",
     "native_head_mix",
@@ -70,6 +70,7 @@ pub const OPERATIONS: [&str; 48] = [
     "broadcast_streams",
     "embedding",
     "ple",
+    "native_ple",
     "hc_read",
     "gdn",
     "qsa",
@@ -1051,6 +1052,30 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 };
                 self.model
                     .embedding_calls(&p, private, self.batch, self.operands, &mut sink)
+            }
+            "native_ple" => {
+                if layer != 1 {
+                    return Err(gpu::Error::Invalid);
+                }
+                self.model.native_ple_calls(
+                    &super::native_ple::Buffers {
+                        rows,
+                        bank: self.bank,
+                        input: range(0)?,
+                        residual: range(1)?,
+                        key: range(2)?,
+                        value: range(3)?,
+                        key_norm: range(4)?,
+                        normalized: range(5)?,
+                        gate: range(6)?,
+                        gated: range(7)?,
+                        conv: range(8)?,
+                        snapshots: range(9)?,
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
             }
             "ple" => {
                 let p = Ple {

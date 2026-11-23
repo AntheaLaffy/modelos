@@ -3,7 +3,7 @@
 //! per-row history snapshots and state Commit remain with the round owner.
 use super::program::Arguments;
 
-pub const NORM_KEY: &str = "17weighted_rms_normILi256EEEvPKfS4_Pfif";
+pub const NORM_KEY: &str = "17weighted_rms_normILi1024EEEvPKfS4_Pfif";
 pub const GATE_KEY: &str = "11gate_kernelEPKfS3_Pff";
 pub const BROADCAST_KEY: &str = "16broadcast_kernelEPKfS3_Pf";
 pub const CONV_KEY: &str = "20conv_residual_kernelEPKfS3_PKtS3_S3_PfS6_";
@@ -110,6 +110,9 @@ impl Advance {
         Parameters(p)
     }
 }
+#[path = "native_ple_calls.rs"]
+mod mapped;
+pub use mapped::Buffers;
 #[cfg(test)]
 #[path = "native_ple_tests.rs"]
 mod tests;

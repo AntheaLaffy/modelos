@@ -327,12 +327,19 @@ impl<'a> Prompt<'a> {
     pub fn kernel_role(&self, symbol: &str) -> Result<Option<u32>> {
         let mut found = None;
         for index in 0..self.kernels() {
-            if self
+            if let Some(entry) = self
                 .kernel(index)?
-                .is_some_and(|entry| entry.name.contains(symbol))
+                .filter(|entry| entry.name.contains(symbol))
             {
-                if found.replace(index).is_some() {
-                    return Err(Error::Invalid);
+                if let Some(old) = found {
+                    let prior = self.kernel(old)?.ok_or(Error::Invalid)?;
+                    // Two vocabulary roles may name the very same original
+                    // module/symbol. They are aliases, not different kernels.
+                    if prior.module != entry.module || prior.name != entry.name {
+                        return Err(Error::Invalid);
+                    }
+                } else {
+                    found = Some(index);
                 }
             }
         }

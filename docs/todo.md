@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `3e09b88c` layer graph, `c363fa8c` charged window, `c4232e15` common CPU Experts, `3965f990` native PLE5 entries/ABI (126 source calls). GDN Commit views now retain QKV/convolved/gate/beta/Z/value; required hosts pass. Next mapped PLE/history snapshots, common Step continuation/configuration initializers; MTP with q27, then9b; serving captured.
+- `c363fa8c` charged window, `c4232e15` common CPU Experts, `85bacf2d` complete GDN Commit views; native PLE now composes original projections/postops and per-row history snapshots through the common recorder. Correct1024 norm/vector-copy bindings and identical catalogue aliases checked; required hosts pass. Next charged PLE inputs/snapshots, common Step continuation/configuration initializers; MTP with q27, then9b; serving captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
