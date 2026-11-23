@@ -148,10 +148,10 @@ commits.
 - Q3 is the 27B's prompt chunk, Q4 the scheduling of several Requests, F11
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
-- Q3 compared: shared token-budget chunking and64-token recurrent boundaries, but Image2048 rows/Step against both baselines8192. Partial (`c9d052a4`); take8192 after Q4, preserving the source evidence.
+- Q3: `7b69753c` raises the logical Step budget to8192, as both baselines ran; original2048 target/prime waves share one Step/writer/final Commit. Sole Image descriptor published in place; recorded-agent cohort completes all four with coherent text (`q27-prompt-budget-agent-functional-20261123`). Coordinator update Q3.
 - Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Coordinator update Q4.
-- 8192 logical prompt rows implemented through original2048 target/prime passes on the same Step/writer/final Commit; physical metadata/scratch remain2048. Required hosts/freestanding pass0warnings; full tile regressions running. Next publish the sole Image descriptor and check recorded-agent function.
-- Next (`q27`, after the 8192 budget): the 0.6B's garbled text when it shares the GPU with another model (number 7, since 11-20); a function bug, checked by coherent text only.
+- 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
+- Next (`q27`): 0.6B shared-GPU text. The old receipt repeats one truncated prompt in every Qwen Request; no code fault isolated. Original dense Image/runtime host check passes. Next one recorded-agent Request per model, 0.6B and Flash together, through existing HTTP/boot clients; coherence only.
 
 ## Step 3: one verification run, then the ten numbers
 
