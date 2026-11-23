@@ -104,6 +104,7 @@ commits.
 - GPU r7 fences both chunks and64 outputs with coherent prose; empty tool command is retained in the receipt, with no claim of reference identity.
 - Shared launch ABI checks:13 GDN +55 QSA +6 FFN; scalar-gate/dense/Expert variants remain documented differences.
 - Quotes410/411 forbid further token-identity pursuit; continue4c/9b. No benchmark, new capture or multi-GB file.
+- Done (quotes 410, 411): r7 answers coherent prose through prompt Steps at Strata's chunk; the token comparison with Strata is dropped.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
 
@@ -134,6 +135,7 @@ commits.
 - First verifier at125: convolution history30720/30720 and normalized GDN output6144/6144 match torch; FP32 state rms2.43e-8, proving its original recurrence convention.
 - Ordinary SG rounds beta to BF16; original vLLM MTP keeps FP32. Attention matches its own operands; numeric differences are retained, exact text equality remains unresolved.
 - Round implemented/function-checked; per no-reference-gate rule proceed to13's finished-request save. Coordinator: update Q1 from these receipts; no new kernel, benchmark or performance claim.
+- Done (quotes 410, 411): drafts accepted with coherent text; the difference from ordinary decode is numerics, as vLLM documents for its MTP.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27`.
 
