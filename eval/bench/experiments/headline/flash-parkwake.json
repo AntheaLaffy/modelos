@@ -1,0 +1,31 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "policy": "round-robin",
+  "park_samples": 2,
+  "park_corpus": "bench/corpora/agent-swesmith-flash-wake.jsonl",
+  "replay_time_scale": 0.01
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agent-swesmith-flash-wake.jsonl",
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 1800000,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agent-swesmith-flash-wake.jsonl"
+  }
+ ],
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "boundary": "One Flash Instance (Qwen3.8-Flash-Next, the 27B-class graph model) parked to `retained` and woken twice, each wake proved by completing the same recorded SWE-smith turn (bench/corpora/agent-swesmith-flash-wake.jsonl) rather than by a state field. Records park->retained and retained->ready wall intervals, the object-tier deltas per sample, and the guest-clock phase intervals (parking.json). This is number 3's Flash receipt: what it costs to park and wake the model the two-model scene holds beside the 27B."
+}

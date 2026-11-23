@@ -1055,6 +1055,16 @@ update from these commits; no design thesis or claim changes here.
   carries both Images replaces the canonical one, so both are codex's to take:
   its rebuild was mid-flight when this was written.
 
+- 16 progress (2026-11-23, host prep, no new setting): number 3's Flash cell
+  had no scene at all — the only park/wake receipt is the 0.6B's, whose
+  weights are two orders smaller, and the Flash figures on disk are cold
+  activation (26.86 s), not a wake. `flash-parkwake` now exists
+  (`eval/bench/experiments/headline/flash-parkwake.json`): one Flash
+  Instance, two park/wake cycles, each wake proved by completing one recorded
+  SWE-smith turn (`bench/corpora/agent-swesmith-flash-wake.jsonl`), rendered
+  as the second row of `many-model-parkwake` once the run exists. Dry run
+  passes. The run is a GPU job, so it goes with 15/18/19 to codex.
+
 ## Coordinator
 
 - Every hour: read both lanes' commits and notes, check each claim against

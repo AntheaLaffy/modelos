@@ -282,6 +282,16 @@ tolerance = "every request completes; timings diagnostic until independently qua
 backs = "g175 starvation and adaptive-placement identity regressions"
 baseline = "same scene and Image, before each serving change"
 
+[experiment.flash-parkwake]
+claim = "Number 3 for Flash: park and wake the model the two-model scene holds beside the 27B"
+kind = "perf"
+case = "flash-parkwake"
+runtime = "~20 min (one Flash Instance, two park/wake cycles)"
+tolerance = "wake within 15%; the wake's completed count is exact (one recorded turn)"
+backs = "docs/numbers.md number 3"
+baseline = "headline-qwen4-parkwake (the 0.6B's park/wake) and activation-modelos-flash (Flash's cold activation from disk)"
+note = "Flash's first park/wake receipt: the 0.6B's cycles cannot stand for it, and its only Flash figures are cold activation from disk (26.86 s). Scene: eval/bench/experiments/headline/flash-parkwake.json"
+
 [experiment.headline-qwen4-parkwake]
 claim = "Faster lifecycle"
 kind = "perf"
