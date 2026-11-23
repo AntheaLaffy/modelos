@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `6f6c7302` admits an Image without opaque templates/program banks; native-only execution now sizes actual composed storage, takes window capacity from its mapped frame, and admits E-9 through typed draft views. Existing owned prefix/known/speculative fixtures use zero templates through normal dispatch; required hosts/models153 and freestanding0warnings pass. Next configuration-derived Tensor/State/Live/residency initialization; no new GPU check yet, then9b.
+- `40a472ca` sizes native-only execution and typed E-9. The existing Live producer now omits captured append sites when templates are absent, retaining the same typed input via v5; prompt chunk is independent metadata. Actual no-template/no-Program Model and Factory binding pass; required hosts/models153 and freestanding0warnings pass. Next configuration-derived state/ports/residency initialization, then9b; no new GPU check yet.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -9,7 +9,7 @@ PLAN = struct.Struct('<19Q4I')
 ROLE = struct.Struct('<QQ')
 
 
-def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
+def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None, *, templates=None):
     """Keep addresses as model data; live values are never included."""
     cap, staging_cap = plan[10], plan[9]
     sizes = (16, (cap+1)*4, cap*4, cap*4, cap*8, cap*8, (cap+1)*4, staging_cap*8)
@@ -41,7 +41,10 @@ def encode(roles, shape, max_tokens, plan, residency, draft=None, slots=None):
     if draft is not None and 'input' in draft:
         version = 5
         body += ROLE.pack(draft['input'], draft['max_rows']*draft['hc']*draft['embedding']*4)
-        if 'appends' in draft:
+        # Append patch sites belong to opaque templates. A composed-only
+        # Image keeps the same typed drafter input through the existing v5
+        # extension, without references to Programs it does not carry.
+        if 'appends' in draft and (templates is None or templates):
             version = 6
             appends = draft['appends']
             body += struct.pack('<II',len(appends),0)

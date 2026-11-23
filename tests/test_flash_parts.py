@@ -1,6 +1,6 @@
 """Actual encoder and attach path retain one physical Flash weight pack."""
 from pathlib import Path
-import json,struct,subprocess,tempfile,unittest,zlib
+import json,os,struct,subprocess,tempfile,unittest,zlib
 from unittest.mock import patch
 from kernels.capture.image.flash_parts import prepare,HEADER
 from tests.support.flash_image import encode,source_catalog,programs,tensors
@@ -22,6 +22,66 @@ class FlashParts(unittest.TestCase):
     def setUpClass(cls):
         subprocess.run(['cargo','build','--manifest-path','models/Cargo.toml','--example','flash-image-decoder'],check=True)
         cls.decoder=Path('/workspaces/core/mtp-build/cargo/debug/examples/flash-image-decoder')
+
+    def test_registered_model_factory_admits_typed_live_without_captured_append_sites(self):
+        from tools.paths import paths
+        from kernels.capture.image.flash_descriptor import ROOT,LOCATOR,encode as directory
+        from kernels.capture.image.initializers import prompt_chunk
+        from models.flash.live import encode as live
+        report=paths['build']/'capture/flash-8k/rebuild.json'
+        if not report.is_file():
+            self.skipTest('Workspace Flash initialization metadata unavailable')
+        build=json.loads(report.read_text());data=build['data'];roles=data['live_roles']
+        source_graph=build['graph']['source']
+        source=json.loads(Path(data['manifest']).read_text())
+        chunk=prompt_chunk(source['source_args'],source_graph)
+        graph=dict(context=source_graph['context'],templates=[],chunk=chunk)
+        self.assertEqual(prompt_chunk(source['source_args'],graph),chunk)
+        self.assertEqual(prompt_chunk(['--prefill','128'],graph),128)
+        arguments=(roles['roles'],roles['shape'],roles['max_t'],roles['plan'],
+                   roles['residency'],roles['draft'],roles['slots'])
+        captured=live(*arguments)
+        self.assertEqual(live(*arguments,templates=source_graph['templates']),captured)
+        native=live(*arguments,templates=graph['templates'])
+        self.assertEqual(struct.unpack_from('<I',native,8)[0],5)
+        self.assertTrue(roles['draft']['appends'],'source metadata remains unchanged')
+        with Path(build['initializer']).open('rb') as original:
+            original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
+            original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
+            payload_bytes=root[3]
+            original.seek(locator[1]+root[20]);self.assertEqual(original.read(root[21]-root[20]),captured)
+            original.seek(locator[1]+root[21]);experts=original.read(root[7]-root[21])
+            prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
+            prompt=dict(offset=prompt_at,bytes=data['prefill']['bytes'])
+            # Anonymous sparse host input, never an Image/parts publication.
+            # Only immutable Prompt/State/Catalogue/Live/Expert metadata is
+            # read; no captured Program or model tensor payload is copied.
+            # Zero holes emulate unused bytes, with no GPU/math claim.
+            with os.fdopen(os.memfd_create('flash-model-admission',os.MFD_CLOEXEC),'w+b') as fixture:
+                for part in (prompt,data['checkpoint'],data['catalog']):
+                    original.seek(part['offset']);fixture.seek(part['offset'])
+                    fixture.write(original.read(part['bytes']))
+                def decode(live_bytes):
+                    footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
+                        data=data['source'],controls=data['controls']['source'],graphs=graph,
+                        state=data['checkpoint'],text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
+                        prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=experts)
+                    fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
+                    return subprocess.run([str(self.decoder),'--initializer',f'/proc/self/fd/{fixture.fileno()}'],
+                        pass_fds=(fixture.fileno(),),capture_output=True,text=True)
+                # Existing Model validation still catches stale captured sites.
+                rejected=decode(captured)
+                self.assertEqual(rejected.returncode,2,rejected.stderr)
+                self.assertIn('invalid Flash Image',rejected.stderr)
+                admitted=decode(native)
+                self.assertEqual(admitted.returncode,0,admitted.stderr)
+                out=json.loads(admitted.stdout)
+                self.assertEqual((out['templates'],out['program_banks'],out['draft_appends']),(0,0,0))
+                self.assertEqual((out['layers'],out['experts'],out['slots']),
+                                 (roles['residency']['layers'],roles['residency']['experts'],roles['slots']['count']))
+                self.assertEqual(out['prompt']['chunk'],chunk)
+                self.assertIsNotNone(out['prompt']['draft'])
+                self.assertGreater(out['factory_context_bytes'],0)
 
     def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
         with tempfile.TemporaryDirectory() as directory:

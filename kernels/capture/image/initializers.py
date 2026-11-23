@@ -10,10 +10,12 @@ from models.flash.state import prepare as prefill_state
 
 
 def prompt_chunk(arguments, graphs):
-    """Keep an explicit chunk, or the source auto choice actually captured."""
+    """Keep the configured budget, independently of optional opaque templates."""
     selected = arguments[arguments.index('--prefill')+1]
     if selected != 'auto':
         return int(selected)
+    if 'chunk' in graphs:
+        return int(graphs['chunk'])
     return max(t['rows'] for t in graphs['templates'] if t['kind'] == 4)
 
 
@@ -267,7 +269,8 @@ def prepare(config, header, *, programs=None, graphs=None):
             if len(views)!=1:
                 raise ValueError('Slot commit port lacks its own admitted Tensor view')
         live_report['slots']=slot_views
-        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views)
+        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views,
+                                 templates=graphs['templates'])
     if text_meta is not None:
         from kernels.capture.image.flash_descriptor import encode as flash_descriptor
         arguments=source_arguments(m['source_run'])

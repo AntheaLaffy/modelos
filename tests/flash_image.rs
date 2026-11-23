@@ -115,6 +115,9 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", prompt(&p).map_err(|_| "invalid table")?);
         return Ok(());
     }
+    if mode == "--initializer" {
+        return model(&std::fs::read(path)?);
+    }
     if mode != "--parts" && mode != "--loads" {
         return Err("mode".into());
     }
@@ -181,7 +184,11 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
             counts[0],counts[1],counts[2],context.local_window);
         return Ok(());
     }
-    let model = flash::Model::parse(&input).map_err(|_| "invalid Flash Image")?;
+    model(&input)
+}
+fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
+    use modelos_core::model::Factory as _;
+    let model = flash::Model::parse(input).map_err(|_| "invalid Flash Image")?;
     let image = model.image();
     let g = model.prompt().weights().geometry().map_err(|_| "weights")?;
     for i in 0..image.graphs.count() {
@@ -207,9 +214,33 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
         }
         assert!(group.initialization(group.spans()).is_err());
     }
-    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"prompt\":{}}}",
+    let factory = &modelos_models::activation::FACTORY;
+    let context_layout = factory.graph_layout(image).map_err(|_| "factory layout")?;
+    assert_eq!(
+        context_layout,
+        std::alloc::Layout::new::<modelos_models::activation::FlashContext<'_>>()
+    );
+    let mut context = Box::<modelos_models::activation::FlashContext<'_>>::new_uninit();
+    let facts = unsafe {
+        // The factory initializes this exact exclusive type. No device,
+        // assignment or binding reader has used it before returning facts.
+        factory
+            .bind_graph(
+                image,
+                std::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), context_layout.size()),
+            )
+            .map_err(|_| "factory binding")?
+            .facts()
+    };
+    assert_eq!(
+        (facts.layers, facts.batch),
+        (g.layers, model.live().slots.count)
+    );
+    drop(unsafe { context.assume_init() });
+    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"state_bytes\":{},\"factory_context_bytes\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),
-        image.part(image::Part::State).map_err(|_|"state")?.ok_or("missing state")?.len(),prompt(model.prompt()).map_err(|_|"prompt")?);
+        image.part(image::Part::State).map_err(|_|"state")?.ok_or("missing state")?.len(),context_layout.size(),
+        model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
 fn main() {

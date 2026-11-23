@@ -177,6 +177,7 @@ def prepare(config, header, programs=None, state=None):
         temporary.unlink(missing_ok=True)
     return dict(directory=str(directory), producer_commit=m['producer_commit'], templates=rows,
                 source=dict(payload=str(payload), payload_bytes=m['payload_bytes'], context=m['context'], templates=graph_sources,
+                            **(dict(chunk=max(t['rows'] for t in graph_sources if t['kind']==4)) if any(t['kind']==4 for t in graph_sources) else {}),
                             residency=live['residency'] if live is not None else None,draft=head),
                 live_bindings=dict(manifest=str(config['live_bindings']), residency=live['residency']) if live is not None else None,
                 source_run=m['source_run'], source_pack=m['source_pack'], context=m['context'], draft_head=m.get('draft_head'),
