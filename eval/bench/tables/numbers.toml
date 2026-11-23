@@ -55,10 +55,10 @@ output tokens by its arrival window, which includes the closed-loop think time."
 [rows.cells]
 "#" = "3"
 "Number" = "Wake to ready"
-"Flash: ModelOS" = "no receipt"
+"Flash: ModelOS" = "no receipt; the scene is `flash-parkwake` (Flash parked and woken twice)"
 "Flash: Strata" = "Strata has no park"
 "27B: ModelOS" = "no receipt"
-"27B: vLLM, SGLang" = "no receipt"
+"27B: vLLM, SGLang" = "vLLM sleep level 1 wake: no receipt"
 "Receipts" = "-"
 
 [[rows]]
@@ -67,7 +67,7 @@ output tokens by its arrival window, which includes the closed-loop think time."
 "Number" = "Throughput under many clients"
 "Flash: ModelOS" = "one client only (Strata serves one at a time)"
 "Flash: Strata" = "one client only"
-"27B: vLLM, SGLang" = "no receipt: SGLang refused 0.85 static, rescheduled at 0.92 and 8 requests"
+"27B: vLLM, SGLang" = "no receipt: SGLang refused to start at 0.85 static, rescheduled at 0.92 and 8 requests (`2647de49`); vLLM not run"
 "Receipts" = "[3]"
 
 [rows.cells."27B: ModelOS"]
@@ -174,8 +174,8 @@ parts = [
 [rows.cells]
 "#" = "10"
 "Number" = "Free VRAM before a model loads"
-"Flash: ModelOS" = "31.44 GiB of 31.44 (`ROLE_MEMORY before_models`; RAM 29.18 of 31.97 GiB free)"
+"Flash: ModelOS" = "31.44 GiB of 31.44 (`ROLE_MEMORY before_models`; RAM 29.18 of 31.97 GiB free) [4]"
 "Flash: Strata" = "-"
 "27B: ModelOS" = "the 27B boot prints the same line: 31.44 GiB of 31.44, RAM 29.18 of 31.97 GiB free"
-"27B: vLLM, SGLang" = "vLLM at 0.85 leaves at most 28.85 GiB for weights and KV"
+"27B: vLLM, SGLang" = "vLLM at 0.85 leaves at most 28.85 GiB for weights and KV (`bench-qwen3-8b-vllm-1794505586996242640`)"
 "Receipts" = "[4]"
