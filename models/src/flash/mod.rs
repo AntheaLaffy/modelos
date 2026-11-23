@@ -11,6 +11,8 @@ pub mod forward;
 pub mod native_gdn;
 /// Original fused decode hyper-connection argument data.
 pub mod native_hc;
+/// Original native Q8_1 quantizer and Q4_K/Q6_K projection launch data.
+pub mod native_mmvq;
 
 pub mod prompt_step;
 pub mod runtime;

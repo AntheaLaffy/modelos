@@ -34,9 +34,12 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 29] = [
+pub const OPERATIONS: [&str; 32] = [
     "native_hc",
     "native_gdn",
+    "native_quantize",
+    "native_interleave",
+    "native_mmvq",
     "mtp_identity",
     "mtp_inputs",
     "mtp_hidden",
@@ -386,6 +389,53 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_quantize" => self.model.native_quantize_calls(
+                &super::native_mmvq::QuantizeInput {
+                    inputs: scalar(2)?,
+                    rows,
+                    input: range(0)?,
+                    output: range(1)?,
+                },
+                role(super::native_mmvq::QUANTIZE_KEY)?,
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "native_interleave" => self.model.native_interleave_calls(
+                &super::native_mmvq::InterleaveInput {
+                    inputs: scalar(2)?,
+                    rows,
+                    input: range(0)?,
+                    output: range(1)?,
+                },
+                role(super::native_mmvq::INTERLEAVE_KEY)?,
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "native_mmvq" => self.model.native_mmvq_calls(
+                &super::native_mmvq::Projection {
+                    weight: match scalar(4)? {
+                        0 => WeightId::Layer {
+                            layer,
+                            role: scalar(3)?,
+                        },
+                        1 => WeightId::Global { role: scalar(3)? },
+                        _ => return Err(gpu::Error::Invalid),
+                    },
+                    rows,
+                    input: range(0)?,
+                    interleaved: if o.get(1).ok_or(gpu::Error::Invalid)?.bytes == 0 {
+                        None
+                    } else {
+                        Some(range(1)?)
+                    },
+                    output: range(2)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_hc" => {
                 let previous = match scalar(1)? {
                     0 => None,

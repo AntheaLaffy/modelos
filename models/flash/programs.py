@@ -140,6 +140,26 @@ NATIVE_GDN_KERNELS = [
     for all_out in (0,1) for q8 in (0,1)
 ]
 
+# The original unpacked Q4_K/Q6_K projection vocabulary, including plain
+# fallback and interleaved entries. Wider IL calls instantiate R=1/2 only.
+NATIVE_MMVQ_KERNELS = [
+    ('native_quantize_q8_1', '6strata7kernels', 'native_quantize_q8_1_kernel', '', 'native_mmvq_cu'),
+    ('native_q8_1_interleave', '6strata7kernels', 'native_q8_1_interleave_kernel', '', 'native_mmvq_cu'),
+] + [
+    (f'native_{kind}_{small}', '6strata7kernels', f'native_{kind}_mmvq_kernel',
+     f'ILb{small}EE', 'native_mmvq_cu')
+    for kind in ('q4_k','q6_k') for small in (0,1)
+] + [
+    (f'native_{kind}_multi_{columns}', '6strata7kernels', 'native_mmvq_multi_kernel',
+     f'INS1_9{kind}TraitsELi{columns}ELi4ELi2ELb0ELb0EE', 'native_mmvq_cu')
+    for kind in ('Q4K','Q6K') for columns in range(2,9)
+] + [
+    (f'native_{kind}_il_{columns}_{rows}', '6strata7kernels', 'native_mmvq_il_kernel',
+     f'INS1_5Il{kind}ELi{columns}ELi{rows}EE', 'native_mmvq_cu')
+    for kind in ('Q4K','Q6K') for columns in range(1,9)
+    for rows in ((1,2,4) if columns<=4 else (1,2))
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -189,12 +209,16 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     found = modules(executable)
     found.extend(Path(m).read_bytes() for m in gemm_modules)
     found.extend(Path(m).read_bytes() for m in kernel_modules)
+    native_mmvq = any('27native_quantize_q8_1_kernelE' in name
+                      for module in found for name in functions(module))
     # The device: Strata's modules carry its SM version in the ELF flags.
     device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
     table = mmq_table(directory, device, sorted(set(expert_types) | ({8} if kernel_modules else set())))
     kernels = list(KERNELS)
     if kernel_modules:
         kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS
+    if native_mmvq:
+        kernels += NATIVE_MMVQ_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -239,6 +263,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     # roles keep their slot when this Image has no parallel GEMM modules.
     by_role = {role:(module,name) for role,module,name in entries}
     stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS if kernel_modules else [])]
+    if native_mmvq:
+        stable += [row[0] for row in NATIVE_MMVQ_KERNELS]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}

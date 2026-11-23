@@ -6,6 +6,7 @@ license = "MIT"
 [dependencies]
 modelos-core = { path = "../os" }
 half = { version = "=2.7.1", default-features = false }
+heapless = { version = "=0.8.0", default-features = false }
 [features]
 kernel = ["modelos-core/kernel"]
 [dev-dependencies]

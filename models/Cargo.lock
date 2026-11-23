@@ -193,6 +193,7 @@ name = "modelos-models"
 version = "0.1.0"
 dependencies = [
  "half",
+ "heapless",
  "modelos-core",
  "modelos-policy-abi",
  "serde_json",
