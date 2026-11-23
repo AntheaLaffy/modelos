@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `895a6a0f` binds profile-ordered GPU cache through common residency/VRAM budget; native execution now omits an undeclared drafter and ordinary prompt admission needs no draft pool. Required160models/binding3 and final OS602/558/layout2/no-MTP serving1/program9/Python18/freestanding0warnings pass, including cancellation/restore/Commit/consumed keys. Native immutable Tensor work and one joint GPU check remain.
+- Lane `q27`: `895a6a0f` cache and `71e64efd` optional drafter host-tested; native no-MTP now omits draft KV/maps and accepts bulk prefixes without draft records, retaining F9/abort/restore/held answers and the final sampling row. Required161models/OS/binding3/program9 pass; final configured3/layout2/owned5/snapshot5/binding3/program9/Python21/freestanding0warnings cover the last changes. Real native profile admits16384 bounded cache candidates; sole parts integration and one joint GPU check remain.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

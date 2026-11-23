@@ -191,7 +191,7 @@ impl<'a> FlashSlot<'a> {
         let Some(filler) = self.filler else {
             return Ok(false);
         };
-        if !self.model().composed_draft_declared()? {
+        if self.model().image().graphs.count() != 0 && !self.model().composed_draft_declared()? {
             return Ok(false);
         }
         // Captured fallbacks keep their original group-sized pool. A native
@@ -1155,6 +1155,12 @@ impl<'a> FlashSlot<'a> {
                         if r.window.is_some() {
                             r.phase = Phase::Head;
                             return self.prompt_program(&mut r, 1 << S::HEAD, &[], nodes);
+                        }
+                        if self.model().image().graphs.count() == 0
+                            && !self.model().composed_draft_declared()?
+                        {
+                            r.phase = Phase::Done;
+                            return Ok(RoundStage::COMPLETE);
                         }
                         // Strata's MtpDrafter::prefill: cells at or before
                         // prompt_len - window - 64 never enter the drafter's

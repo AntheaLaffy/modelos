@@ -564,6 +564,29 @@ fn prefix_body_with_tail(
     tail_case: Option<TailCase>,
     owned: bool,
 ) {
+    prefix_body_configured(
+        other_bank,
+        resident_join,
+        scan_join,
+        prepublished,
+        draft_rows,
+        native_rows,
+        tail_case,
+        owned,
+        true,
+    );
+}
+fn prefix_body_configured(
+    other_bank: bool,
+    resident_join: bool,
+    scan_join: bool,
+    prepublished: bool,
+    draft_rows: u32,
+    native_rows: Option<u32>,
+    tail_case: Option<TailCase>,
+    owned: bool,
+    enable_draft: bool,
+) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -591,7 +614,7 @@ fn prefix_body_with_tail(
     let g = model.prompt().weights().geometry().unwrap();
     let captured_embedding = model.prompt().weights().global(0).unwrap().native;
     use std::string::ToString;
-    let declares_mtp = tail_case.is_none_or(|t| t.mtp);
+    let declares_mtp = enable_draft && tail_case.is_none_or(|t| t.mtp);
     let declaration = if owned {
         let geometry = serde_json::json!({"heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,
             "rope_dims":g.rope_dims,"idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k,
@@ -1436,6 +1459,9 @@ fn prefix_body_with_tail(
                 super::Phase::Mtp
             })
         ];
+        if !declares_mtp && tail_case.is_none() {
+            cancellations.retain(|p| *p != Some(super::Phase::Mtp));
+        }
         if tail_case.is_some_and(|t| t.drafts != 0) {
             cancellations.push(Some(super::Phase::NativeDraft));
         }
@@ -1916,7 +1942,10 @@ fn prefix_body_with_tail(
                 }
             }
         } else if owned && tail_case.is_none() {
-            assert_eq!((routes, tails, mtp, saves), (1, 0, 1, 1));
+            assert_eq!(
+                (routes, tails, mtp, saves),
+                (1, 0, u32::from(declares_mtp), 1)
+            );
             assert!(restores <= 1);
             assert_eq!(slot.version(batch[0]).unwrap().valid, 0);
             slot.retire(&step, &mut output, true).unwrap();
@@ -2146,6 +2175,14 @@ fn prefix_body_with_tail(
         token: 7 + rows,
         ..batch[0]
     }];
+    if owned && !declares_mtp && tail_case.is_none() {
+        slot.plan_round(modelos_core::engine::policy::StepRound::Window);
+        slot.normalize(&mut boundary, 8).unwrap();
+        assert_eq!(boundary[0].count, 1, "the final input still owns sampling");
+        assert!(!slot.composed_prefix(&boundary).unwrap());
+        let plan = slot.native_window_plan(&boundary).unwrap().unwrap();
+        assert_eq!((plan.rows, plan.drafts), (1, 0));
+    }
     if !other_bank && native_rows.is_none() && !owned {
         // The next engine Work is the deferred input itself. Its head/sampling
         // belongs to the original exact one-row window; the prefix supplies no
@@ -2455,6 +2492,18 @@ fn native_owned_without_mtp_commits_known_rows_and_recovers_after_abort() {
                 }),
                 true,
             );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_owned_prefix_without_mtp_keeps_running_versions_and_final_sampling_row() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_configured(false, false, false, false, 0, None, None, true, false);
         })
         .unwrap()
         .join()

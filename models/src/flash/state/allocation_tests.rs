@@ -14,12 +14,29 @@ use modelos_core::{
 use std::{
     alloc::{alloc, dealloc},
     boxed::Box,
+    string::ToString,
     vec,
 };
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 fn full(mapping: &Mapping) -> MappedRange<'_> {
     MappedRange::new(mapping, 0, mapping.bytes()).unwrap()
+}
+
+fn no_mtp_declaration(g: WeightGeometry, cache_blob: u64) -> std::vec::Vec<u8> {
+    let declared = serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,
+        "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
+        "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
+    let declaration=std::process::Command::new("python3")
+        .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
+        .arg("-c").arg("import json,sys; from models.flash.live import native; sys.stdout.buffer.write(native(json.loads(sys.argv[1]),['--max-context','8192'],cache_blob=int(sys.argv[2])))")
+        .arg(declared.to_string()).arg(cache_blob.to_string()).output().unwrap();
+    assert!(
+        declaration.status.success(),
+        "{}",
+        std::string::String::from_utf8_lossy(&declaration.stderr)
+    );
+    declaration.stdout
 }
 
 #[test]
@@ -32,8 +49,30 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
             let geometry = original.prompt().weights().geometry().unwrap();
             let block = original.live().shape[6] as u32;
             let page = original.live().shape[8] as u32;
-            for (context, banks) in [(19, 2), (8192, 1)] {
-                let layout = StateLayout::new(geometry, context, banks, block, page).unwrap();
+            let declaration = no_mtp_declaration(geometry, original.live().plan.cache_blob);
+            for (context, banks, draft) in [
+                (19, 2, true),
+                (19, 2, false),
+                (8192, 1, true),
+                (8192, 1, false),
+            ] {
+                let enabled = StateLayout::new(geometry, context, banks, block, page).unwrap();
+                let layout =
+                    StateLayout::new_with_draft(geometry, context, banks, block, page, draft)
+                        .unwrap();
+                assert_eq!(
+                    layout.running_space().unwrap(),
+                    enabled.running_space().unwrap()
+                );
+                assert_eq!(layout.main_pool.layout, enabled.main_pool.layout);
+                if !draft {
+                    assert!(layout.device.size() < enabled.device.size());
+                    assert!(layout.metadata.size() <= enabled.metadata.size());
+                    assert_eq!(
+                        layout.access_count().unwrap() + 5,
+                        enabled.access_count().unwrap()
+                    );
+                }
                 let pointer = unsafe { alloc(layout.metadata) };
                 assert!(!pointer.is_null());
                 unsafe { pointer.write(0xa7) };
@@ -83,12 +122,16 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         context.div_ceil(page)
                     )
                 );
-                let draft = super::super::draft_pool(state.schema()).unwrap();
-                assert_eq!(draft.logical_pages, main.pool.logical_pages);
-                assert_eq!(draft.pooled, 0);
-                for layer in 0..=layout.qsa {
+                let draft_pool = super::super::draft_pool(state.schema());
+                assert_eq!(draft_pool.is_ok(), draft);
+                if let Ok(pool) = draft_pool {
+                    assert_eq!(pool.logical_pages, main.pool.logical_pages);
+                    assert_eq!(pool.pooled, 0);
+                }
+                let positional_count = layout.qsa + u32::from(draft);
+                for layer in 0..positional_count {
                     let q = if layer == layout.qsa {
-                        draft
+                        super::super::draft_pool(state.schema()).unwrap()
                     } else {
                         super::super::qsa_layer(state.schema(), layer).unwrap().pool
                     };
@@ -107,6 +150,77 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 );
                 let maps = [&kv, &destination, &source];
                 let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
+                // The same canonical schema decoder sizes positional saves
+                // and table readback, without a phantom pool when MTP is off.
+                let tokens = u64::from(context.min(13));
+                let full_space = super::super::schema_workspace(state.schema(), 0, tokens).unwrap();
+                assert_eq!(full_space.map_capacity, positional_count);
+                let mut scratch = vec![
+                    unsafe { core::mem::zeroed::<super::super::Q8>() };
+                    positional_count as usize
+                ];
+                let mut bound = core::mem::MaybeUninit::<super::super::Layout>::uninit();
+                unsafe {
+                    super::super::schema_bind(
+                        state.schema().as_ptr(),
+                        state.schema().len() as u64,
+                        scratch.as_mut_ptr(),
+                        positional_count,
+                        bound.as_mut_ptr(),
+                    )
+                }
+                .unwrap();
+                let bound = unsafe { bound.assume_init() };
+                // The old running-only form still cannot claim a nonzero
+                // positional checkpoint; optional MTP does not change it.
+                let mut running_only = bound;
+                running_only.running.qsa_layers = 0;
+                running_only.positional = core::ptr::null();
+                running_only.positional_count = 0;
+                let (mut invalid_count, mut invalid_bytes) = (0, 0);
+                assert!(unsafe {
+                    super::super::state_plan(
+                        &running_only,
+                        1,
+                        core::ptr::null_mut(),
+                        0,
+                        &mut invalid_count,
+                        &mut invalid_bytes,
+                    )
+                }
+                .is_err());
+                let mut map_regions =
+                    vec![super::super::Region::default(); positional_count as usize];
+                let (mut count, mut bytes) = (0, 0);
+                unsafe {
+                    super::super::map_plan(
+                        &bound,
+                        map_regions.as_mut_ptr(),
+                        positional_count,
+                        &mut count,
+                        &mut bytes,
+                    )
+                }
+                .unwrap();
+                assert_eq!((count, bytes), (positional_count, layout.map_bytes as u64));
+                assert!(map_regions.iter().all(|r| r.layer < positional_count));
+                let mut full_regions =
+                    vec![super::super::Region::default(); full_space.region_capacity as usize];
+                unsafe {
+                    super::super::state_plan(
+                        &bound,
+                        tokens,
+                        full_regions.as_mut_ptr(),
+                        full_regions.len() as u32,
+                        &mut count,
+                        &mut bytes,
+                    )
+                }
+                .unwrap();
+                full_regions.truncate(count as usize);
+                assert_eq!(bytes, full_space.payload_bytes);
+                assert_eq!(full_regions.iter().any(|r| r.layer == layout.qsa), draft);
+                let full_snapshot = owner.map_in(Tier::Ram, 0xe600000000, bytes);
                 for selected in 0..banks {
                     let schema = state.bank(selected).unwrap();
                     let bank = unsafe { BankBinding::after_activation(schema, &maps) }.unwrap();
@@ -149,6 +263,14 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     assert_eq!(plan.copy_count(), space.0 as usize);
                     assert!(regions.iter().all(|region| region.address
                         >= kv.virtual_address() + u64::from(selected) * layout.bank_bytes as u64));
+                    let mut positional = full_regions.clone();
+                    bank.project(&mut positional).unwrap();
+                    for direction in [Direction::Save, Direction::Restore] {
+                        let plan =
+                            CopyPlan::new(&positional, &maps, full(&full_snapshot), direction)
+                                .unwrap();
+                        assert!(plan.copy_count() >= positional.len());
+                    }
                 }
                 // Exercise the actual activation metadata hook at the Image's
                 // declared context. Its old captured state has no Mapping here.
@@ -182,6 +304,11 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         );
                     }
                     context.model.image.graphs = Graphs::parse(&graphs, 0).unwrap();
+                    if !draft {
+                        context.model.live = crate::flash::Live::parse(&declaration).unwrap();
+                        context.model.slot_data = &declaration;
+                    }
+                    assert_eq!(context.model.composed_draft_declared().unwrap(), draft);
                     let requested = context.state_layout().unwrap();
                     assert_eq!(requested.kv_bytes, layout.device.size() as u64);
                     assert_eq!(requested.metadata_bytes, layout.metadata.size() as u64);
@@ -194,6 +321,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     }
                     .is_err());
                     let raw = context.model.state().unwrap();
+                    assert_eq!(super::super::draft_pool(raw).is_ok(), draft);
                     assert_ne!(
                         raw.as_ptr(),
                         original
@@ -240,6 +368,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     drop(context);
                     owner.retire(signal);
                 }
+                owner.retire(full_snapshot);
                 owner.retire(snapshot);
                 owner.retire(kv);
                 owner.retire(destination);
@@ -254,7 +383,14 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
 
 #[test]
 fn configured_rotary_uses_image_bytes_and_actual_reset_transfer() {
-    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+    configured_rotary(true);
+}
+#[test]
+fn configured_rotary_without_mtp_keeps_its_actual_binding_and_reset_transfer() {
+    configured_rotary(false);
+}
+fn configured_rotary(draft: bool) {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(move || {
         let input = crate::flash::runtime::tests::physical_parts().unwrap();
         let mut model = Model::parse(&input).unwrap();
         // Original host builder, no device context or tensor arithmetic here.
@@ -300,8 +436,14 @@ fn configured_rotary_uses_image_bytes_and_actual_reset_transfer() {
         let context = model.image().graphs.context().unwrap();
         unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(&context).cast(), graphs.as_mut_ptr().add(16), size_of::<ProgramContext>()) };
         model.image.graphs = Graphs::parse(&graphs,0).unwrap();
+        let declaration=no_mtp_declaration(model.prompt().weights().geometry().unwrap(),model.live().plan.cache_blob);
+        if !draft {
+            model.live=crate::flash::Live::parse(&declaration).unwrap();
+            model.slot_data=&declaration;
+        }
         assert!(model.rotary().is_err(), "unbound native tables have no device view");
         let layout = StateLayout::for_model(&model).unwrap();
+        assert_eq!(layout.draft_pool.is_some(),draft);
         let pointer = unsafe { alloc(layout.metadata) };
         assert!(!pointer.is_null());
         let mut owner = support::Owner::new();

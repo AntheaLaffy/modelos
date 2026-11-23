@@ -92,7 +92,7 @@ pub struct StateLayout {
     main: Span,
     draft: Span,
     main_pool: Pool,
-    draft_pool: Pool,
+    draft_pool: Option<Pool>,
     schema: Span,
     rows: Span,
     tables: Span,
@@ -131,16 +131,17 @@ impl StateLayout {
         (self.qsa as usize)
             .checked_mul(9)
             .and_then(|n| n.checked_add(self.gdn_layers as usize))
-            .and_then(|n| n.checked_add(6))
+            .and_then(|n| n.checked_add(1 + 5 * usize::from(self.draft_pool.is_some())))
             .ok_or(Error::Capacity)
     }
     pub fn for_model(model: &Model<'_>) -> Result<Self> {
-        let mut layout = Self::new(
+        let mut layout = Self::new_with_draft(
             model.prompt().weights().geometry()?,
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?,
             model.live().slots.count,
             u32::try_from(model.live().shape[6]).map_err(|_| Error::Capacity)?,
             u32::try_from(model.live().shape[8]).map_err(|_| Error::Capacity)?,
+            model.composed_draft_declared()?,
         )?;
         if let Some(tables) = model.prompt().weights().rotary_table() {
             let config = model.prompt().weights().state()?.rotary;
@@ -166,6 +167,18 @@ impl StateLayout {
         banks: u32,
         block: u32,
         page_size: u32,
+    ) -> Result<Self> {
+        Self::new_with_draft(g, context, banks, block, page_size, true)
+    }
+    /// The drafter's dense KV belongs only to a configured MTP path. Main
+    /// QSA/running state and the original enabled layout remain identical.
+    pub fn new_with_draft(
+        g: WeightGeometry,
+        context: u32,
+        banks: u32,
+        block: u32,
+        page_size: u32,
+        draft: bool,
     ) -> Result<Self> {
         if context == 0
             || banks == 0
@@ -200,7 +213,8 @@ impl StateLayout {
         let floats = recurrent.checked_add(history).ok_or(Error::Capacity)?;
         let gdn_layer_bytes = array::<f32>(floats)?.size() as u64;
         let main_pool = Pool::new(g, cells, pooled, block)?;
-        let draft_pool = Pool::new(g, cells, 0, block)?;
+        let draft_pool = draft.then(|| Pool::new(g, cells, 0, block)).transpose()?;
+        let positional_count = u64::from(qsa) + u64::from(draft);
         let mut bank = Layout::from_size_align(0, 4096).map_err(|_| Error::Capacity)?;
         let gdn = append(
             &mut bank,
@@ -219,14 +233,18 @@ impl StateLayout {
                 256,
             )?,
         )?;
-        let draft = append(&mut bank, draft_pool.layout)?;
+        let draft = if let Some(pool) = draft_pool {
+            append(&mut bank, pool.layout)?
+        } else {
+            Span::default()
+        };
         let bank_bytes = bank.pad_to_align().size();
         let device = aligned(product(&[bank_bytes as u64, u64::from(banks)])?, 4096)?;
-        let map_bytes = array::<i32>(product(&[u64::from(pages), u64::from(qsa) + 1])?)?.size();
+        let map_bytes = array::<i32>(product(&[u64::from(pages), positional_count])?)?.size();
         let table_stride = aligned(map_bytes as u64, 4096)?.size();
         let mut schema_layout = Layout::new::<Schema>();
         let qsa_at = append(&mut schema_layout, array::<Qsa>(u64::from(qsa))?)?.at;
-        let positional_at = append(&mut schema_layout, array::<WireQ8>(u64::from(qsa) + 1)?)?.at;
+        let positional_at = append(&mut schema_layout, array::<WireQ8>(positional_count)?)?.at;
         let maps_at = append(&mut schema_layout, array::<i32>((map_bytes / 4) as u64)?)?.at;
         let mut metadata = Layout::from_size_align(0, 4096).map_err(|_| Error::Capacity)?;
         let schema = append(&mut metadata, schema_layout.pad_to_align())?;
@@ -334,16 +352,16 @@ impl StateLayout {
             index_width: self.geometry.idx_dim,
             index_block: self.index_block,
             qsa_offset: self.qsa_at as u32,
-            positional_count: self.qsa + 1,
+            positional_count: self.qsa + u32::from(self.draft_pool.is_some()),
             positional_offset: self.positional_at as u32,
             page_map_bytes: self.map_bytes as u32,
             page_map_offset: self.maps_at as u32,
             bytes: self.schema.bytes as u32,
         });
         let maps = schema.add(self.maps_at).cast::<i32>();
-        for layer in 0..=self.qsa {
+        for layer in 0..self.qsa + u32::from(self.draft_pool.is_some()) {
             let (pool, at) = if layer == self.qsa {
-                (self.draft_pool, self.draft.at)
+                (self.draft_pool.ok_or(Error::State)?, self.draft.at)
             } else {
                 (
                     self.main_pool,
@@ -436,7 +454,9 @@ impl StateLayout {
             kv,
         };
         super::qsa_layer(frame.schema(), 0)?;
-        super::draft_pool(frame.schema())?;
+        if self.draft_pool.is_some() {
+            super::draft_pool(frame.schema())?;
+        }
         frame.bank(0)?;
         p.add(self.record.at).cast::<StateFrame<'a>>().write(frame);
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

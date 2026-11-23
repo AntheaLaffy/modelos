@@ -742,9 +742,13 @@ impl<'a> Composition<'a> {
             .map_err(|_| Error::Invalid)?;
         let block = u32::try_from(model.live().shape[6]).map_err(|_| Error::Invalid)?;
         let heads = model.live().draft.heads;
-        let records = (rows as usize)
-            .checked_mul(heads as usize + 5)
-            .ok_or(Error::Capacity)?;
+        let records = if model.image().graphs.count() != 0 || model.composed_draft_declared()? {
+            (rows as usize)
+                .checked_mul(heads as usize + 5)
+                .ok_or(Error::Capacity)?
+        } else {
+            0
+        };
         let hashes = (rows as usize)
             .checked_mul(ple::HEADS)
             .ok_or(Error::Capacity)?;
@@ -773,12 +777,14 @@ impl<'a> Composition<'a> {
         );
         PositionRows::write(positions, position, rows, g.idx_top_k, block)
             .map_err(|_| Error::Invalid)?;
-        let mtp = core::slice::from_raw_parts_mut(
-            self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
-            records,
-        );
-        write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads)
-            .map_err(|_| Error::Invalid)?;
+        if records != 0 {
+            let mtp = core::slice::from_raw_parts_mut(
+                self.host_pointer(HostBuffer::MtpRecords).cast::<i32>(),
+                records,
+            );
+            write_mtp_records(mtp, &sequence[position as usize + 1..=end], position, heads)
+                .map_err(|_| Error::Invalid)?;
+        }
         let ple_rows = core::slice::from_raw_parts_mut(
             self.host_pointer(HostBuffer::PleRows).cast::<u32>(),
             hashes,

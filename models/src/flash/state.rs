@@ -451,8 +451,8 @@ unsafe fn positional_span(q: &Q8, tokens: u64, part: usize) -> (u64, u64) {
     }
 }
 /// # Safety
-/// Same owner contract. Nonzero versions include every main pool and the draft
-/// pool. Descriptors/maps remain unchanged between validation and emission.
+/// Same owner contract. Nonzero versions include every declared positional
+/// pool, including the drafter when present. Descriptors/maps remain stable.
 pub unsafe fn state_plan(
     descriptor: *const Layout,
     tokens: u64,
@@ -466,7 +466,10 @@ pub unsafe fn state_plan(
     let s = &l.running;
     let (running_count, mut total) = running_meta(s, tokens)?;
     if (tokens == 0 && l.positional_count != 0)
-        || (tokens != 0 && Some(l.positional_count) != s.qsa_layers.checked_add(1))
+        || (tokens != 0
+            && (l.positional_count == 0
+                || (l.positional_count != s.qsa_layers
+                    && Some(l.positional_count) != s.qsa_layers.checked_add(1))))
     {
         return Err(Error::Invalid);
     }
@@ -630,7 +633,10 @@ unsafe fn schema(raw: *const u8, bytes: u64) -> Result<(Schema, Shape)> {
             return Err(Error::Invalid);
         }
     } else {
-        if Some(h.positional_count) != h.qsa_count.checked_add(1) || h.page_map_bytes % 4 != 0 {
+        if (h.positional_count != h.qsa_count
+            && Some(h.positional_count) != h.qsa_count.checked_add(1))
+            || h.page_map_bytes % 4 != 0
+        {
             return Err(Error::Invalid);
         }
         section(h.positional_offset, pbytes, 8)?;
@@ -1043,7 +1049,10 @@ pub unsafe fn map_plan(
 ) -> Result<()> {
     storage(descriptor, 1)?;
     let l = ptr::read(descriptor);
-    if l.positional_count != 0 && Some(l.positional_count) != l.running.qsa_layers.checked_add(1) {
+    if l.positional_count != 0
+        && l.positional_count != l.running.qsa_layers
+        && Some(l.positional_count) != l.running.qsa_layers.checked_add(1)
+    {
         return Err(Error::Invalid);
     }
     storage(l.positional, l.positional_count as u64)?;
