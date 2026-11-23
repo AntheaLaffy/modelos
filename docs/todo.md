@@ -1012,6 +1012,15 @@ update from these commits; no design thesis or claim changes here.
   pipeline tests and required host suites; freestanding rc=0, warnings=0
   (`/tmp/freestanding-oaiLCM.log`). The next reference is 34,291 input tokens
   and 64 output tokens; the runtime bound is still unchanged.
+  The 64-output run also reaches the observer's lifetime store limit. The
+  journal now reuses flushed slots, with separate completion sequences that
+  preserve its existing record format and in-flight capacity. A host check
+  over the actual fault/trap path fails with exit 121 before the change;
+  afterward, two writers produce and retire 1,048,610 records across multiple
+  wraps, with zero mismatches reported by the existing decoder. Required host
+  suites and all 27 capture tests pass; freestanding rc=0, warnings=0
+  (`/tmp/freestanding-RvuBwb.log`). The same real-agent reference is retried;
+  F7 still needs its complete geometry and ModelOS functional check.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

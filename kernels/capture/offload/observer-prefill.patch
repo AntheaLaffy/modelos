@@ -1,8 +1,17 @@
 --- a/recorder.c
 +++ b/recorder.c
-@@ -119 +118,0 @@
+@@ -63 +63,5 @@
+-static unsigned store_count, stores_flushed;
++enum { STORE_SLOTS = sizeof(stores)/sizeof(stores[0]) };
++/* Keep the serialized completed flag unchanged. A separate generation
++ * prevents a reused slot's old flag from publishing the next store early. */
++static uint64_t store_ready[STORE_SLOTS];
++static uint64_t store_count, stores_flushed;
+@@ -70,0 +75 @@
++static __thread uint64_t stepping_ticket;
+@@ -119 +123,0 @@
 -static uint64_t mos_capture_bytes;
-@@ -122,8 +120,0 @@
+@@ -122,8 +125,0 @@
 -    const uint64_t limit=8ULL<<30;
 -    uint64_t previous=__atomic_fetch_add(&mos_capture_bytes,n,__ATOMIC_RELAXED);
 -    if(n>limit || previous>limit-n){
@@ -11,7 +20,37 @@
 -        mos_capture_stats();
 -        _exit(209);
 -    }
-@@ -1412 +1403,7 @@
+@@ -346,3 +342,4 @@
+-            unsigned slot=__atomic_fetch_add(&store_count,1,__ATOMIC_RELAXED);
+-            if(slot>=524288) _exit(121);
+-            struct store *s=&stores[slot];
++            uint64_t slot=__atomic_fetch_add(&store_count,1,__ATOMIC_RELAXED);
++            if(slot-__atomic_load_n(&stores_flushed,__ATOMIC_ACQUIRE)>=STORE_SLOTS)_exit(121);
++            struct store *s=&stores[slot%STORE_SLOTS];
++            s->completed=0;
+@@ -353 +350 @@
+-            stepping=s;
++            stepping=s;stepping_ticket=slot+1;
+@@ -372 +369,3 @@
+-        __atomic_store_n(&stepping->completed,1,__ATOMIC_RELEASE);stepping=NULL;return;
++        __atomic_store_n(&stepping->completed,1,__ATOMIC_RELAXED);
++        __atomic_store_n(&store_ready[(stepping_ticket-1)%STORE_SLOTS],stepping_ticket,__ATOMIC_RELEASE);
++        stepping=NULL;return;
+@@ -394,4 +393,6 @@
+-    unsigned count=__atomic_load_n(&store_count,__ATOMIC_RELAXED);
+-    while(stores_flushed<count && stores_flushed<524288) {
+-        struct store *s=&stores[stores_flushed];
+-        if(!__atomic_load_n(&s->completed,__ATOMIC_ACQUIRE))break;
++    uint64_t count=__atomic_load_n(&store_count,__ATOMIC_RELAXED);
++    uint64_t retired=__atomic_load_n(&stores_flushed,__ATOMIC_RELAXED);
++    while(retired<count) {
++        unsigned slot=retired%STORE_SLOTS;
++        if(__atomic_load_n(&store_ready[slot],__ATOMIC_ACQUIRE)!=retired+1)break;
++        struct store *s=&stores[slot];
+@@ -399 +400 @@
+-        stores_flushed++;
++        __atomic_store_n(&stores_flushed,++retired,__ATOMIC_RELEASE);
+@@ -1412 +1413,7 @@
 -    if (full && s->known[page] && s->cpu_hash[page]!=cpu_hash && !s->dirty[page] && !s->gpu_output[page] && s->owned[page]) {
 +    /* A CPU write to a FILE-BACKED page that nobody annotated leaves its kind-47 reference (file offset + hash)
 +     * stale, and the replay would take the file's bytes for the page's: that is the abort.  A page with no file
@@ -20,7 +59,7 @@
 +     * pool, holds small integers, and matches no mos_roles[] range (file=0). */
 +    if (full && s->known[page] && s->cpu_hash[page]!=cpu_hash && !s->dirty[page] && !s->gpu_output[page] &&
 +        s->owned[page] && s->file[page]) {
-@@ -2410,0 +2408,29 @@
+@@ -2410,0 +2418,29 @@
 +static uintptr_t mos_prefill_owner;
 +static int64_t mos_prefill_chunk;
 +static unsigned mos_prefill_active;

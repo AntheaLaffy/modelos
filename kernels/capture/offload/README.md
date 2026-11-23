@@ -98,3 +98,11 @@ the queued adapter passes it to the original generator unchanged. A completed
 bootstrap is written before the main request starts, so a later failure
 retains that result. A 64-token capture matches the existing ModelOS
 functional check's output length while keeping the whole real-agent prompt.
+
+The observer's fixed instruction-store journal reuses retired slots. Its
+original record layout and in-flight capacity stay the same; separate
+completion sequences distinguish successive uses of a slot. This removes
+the historical lifetime limit that exited after 524,288 stores even when
+the writer had already flushed them. The host fault/trap regression writes
+two pages concurrently across multiple wraps and reads the resulting store
+records with the existing decoder; it uses no CUDA or GPU.
