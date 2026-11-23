@@ -88,10 +88,27 @@ impl<'a> Rounds<'a> {
         decode_rows: u32,
         output: MappedRange<'a>,
     ) -> Result<Prepared<'a>> {
+        self.prepare_target(work, prompt_words, assignments, decode_rows, output, None)
+    }
+    /// Same retained owner as prepare; verification IDs are already known
+    /// proposals for these exact reservations, not another Work/Step owner.
+    pub(crate) unsafe fn prepare_target(
+        &self,
+        work: &[Work],
+        prompt_words: &[u32],
+        assignments: &[KvAssignment<'a>],
+        decode_rows: u32,
+        output: MappedRange<'a>,
+        verification: Option<super::metadata::Verification<'_>>,
+    ) -> Result<Prepared<'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work,
-            decode_rows,
+            decode_rows: if verification.is_some() {
+                0
+            } else {
+                decode_rows
+            },
             vocabulary: f.vocab,
             context: f.sequence,
             kv_slots: self.layout.kv_tokens() as u64 + 1,
@@ -102,7 +119,7 @@ impl<'a> Rounds<'a> {
         // Prompt retains the original direct EXTEND recipe. Generated Decode
         // uses the original graph planner's split-KV and merge, including its
         // single-chunk case; direct full-context reduction rounds differently.
-        let chunk = if (decode_rows as usize) < work.len() {
+        let chunk = if verification.is_some() || (decode_rows as usize) < work.len() {
             None
         } else {
             let tile = self.model.compiled()?.attention(false)?.1;
@@ -122,7 +139,10 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             )?)
         };
-        let prepared = self.metadata.prepare(common, chunk)?;
+        let prepared = match verification {
+            Some(v) => self.metadata.prepare_verification(common, v)?,
+            None => self.metadata.prepare(common, chunk)?,
+        };
         let b = prepared.bound;
         let scratch = match b.prompt.as_ref() {
             Some(p) => Scratch::bind_prompt(
@@ -159,6 +179,61 @@ impl<'a> Rounds<'a> {
             None => Recipe::Decode(wave),
         };
         Ok(Prepared { wave, upload })
+    }
+    /// Shifted MTP inputs between successful fences of the existing Step.
+    pub(crate) unsafe fn prepare_draft(
+        &self,
+        work: Work,
+        assignment: &[KvAssignment<'a>],
+        tokens: &[u32],
+        serial: u64,
+        output: MappedRange<'a>,
+    ) -> Result<(super::mtp::Draft<'a, 'a>, Option<InputUpload<'a>>)> {
+        let f = self.model.facts();
+        let common = Metadata {
+            work: core::slice::from_ref(&work),
+            decode_rows: 0,
+            vocabulary: f.vocab,
+            context: f.sequence,
+            kv_slots: self.layout.kv_tokens() as u64 + 1,
+            prompt_words: &[],
+            prompt_stride: f.sequence,
+            assignments: assignment,
+        };
+        let prepared = self.metadata.prepare_draft(
+            common,
+            super::metadata::Draft {
+                tokens,
+                step: serial,
+            },
+        )?;
+        let b = prepared.bound;
+        let scratch = Scratch::bind(self.model, b.physical_rows, self.workspace)?
+            .with_auxiliary(b.zeros, output)?;
+        let hidden = scratch.get(workspace::Buffer::Hidden)?;
+        let wave = Wave {
+            model: self.model,
+            layers: self.layers,
+            scratch,
+            state_layout: self.layout,
+            state: self.state,
+            inputs: b.inputs,
+            device: self.device,
+            initialize_slots: &[],
+        };
+        let upload = prepared.publication.map(|_| InputUpload {
+            source: self.metadata.source(),
+            destination: self.metadata.destination(),
+            bytes: prepared.bytes as u32,
+        });
+        Ok((
+            super::mtp::Draft {
+                wave,
+                ids: b.draft_ids,
+                hidden,
+            },
+            upload,
+        ))
     }
 }
 

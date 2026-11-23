@@ -1,0 +1,628 @@
+// SPDX-License-Identifier: MIT
+//! MTP passes on the existing native Step and GPU device. No post/poll loop.
+//! The engine Work stays fixed; candidate rows are metadata over its leases.
+use super::{kv_error, Native};
+use crate::{
+    qwen3::program::Product,
+    qwen3_5::{self, rounds::Recipe, workspace::Buffer},
+};
+use modelos_core::{
+    gpu::execution::Key,
+    memory::state::transfer::MappedRange,
+    model::RoundStage,
+    step::{Node, Op},
+    Error, Phase, Result, Work,
+};
+const EMPTY: Work = Work {
+    handle: modelos_core::Handle {
+        slot: 0,
+        generation: 0,
+    },
+    request: 0,
+    position: 0,
+    count: 0,
+    token: 0,
+};
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Pass {
+    Target,
+    Prime {
+        request: usize,
+        first: u32,
+        count: u32,
+    },
+    Second {
+        request: usize,
+    },
+    Done,
+}
+pub(super) struct MtpRound<'a> {
+    batch: &'a [Work],
+    serial: u64,
+    phase: Phase,
+    work: [Work; 16],
+    engine: [usize; 16],
+    active: usize,
+    verify: bool,
+    sampled: bool,
+    keep: [u32; 16],
+    answers: [u32; 16],
+    next_input: [u32; 16],
+    first_draft: u32,
+    pass: Pass,
+    target: Option<MappedRange<'a>>,
+    previous_hidden: Option<MappedRange<'a>>,
+    promote: bool,
+}
+fn view<'a>(range: MappedRange<'a>, first: u64, bytes: u64) -> Result<MappedRange<'a>> {
+    if first
+        .checked_add(bytes)
+        .is_none_or(|end| end > range.bytes())
+    {
+        return Err(Error::Capacity);
+    }
+    MappedRange::new(
+        range.mapping(),
+        range.address() - range.mapping().virtual_address() + first,
+        bytes,
+    )
+    .map_err(|_| Error::Invalid)
+}
+fn node(key: Key) -> Node<'static> {
+    Node {
+        device: 0,
+        op: Op::Gpu {
+            program: key.program,
+            segment: key.segment,
+            bindings: key.bindings,
+        },
+        after: &[],
+    }
+}
+impl MtpRound<'_> {
+    fn key(&self, program: u64) -> Key {
+        Key {
+            program,
+            segment: self.phase as u32,
+            bindings: self.serial,
+        }
+    }
+    fn advance(&mut self, request: usize) {
+        self.pass = if request + 1 < self.active {
+            Pass::Prime {
+                request: request + 1,
+                first: 0,
+                count: 0,
+            }
+        } else {
+            Pass::Done
+        };
+    }
+    fn row(&self, request: usize) -> u32 {
+        self.work[..request].iter().map(|w| w.count).sum()
+    }
+}
+impl<'a> Native<'a> {
+    pub(super) fn uses_mtp(&self) -> bool {
+        self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
+    }
+    pub(super) fn prepare_mtp(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        let result = self.prepare_mtp_inner(phase, batch, serial, nodes);
+        if result.is_err()
+            && self.current.is_none()
+            && self.device.in_flight() == 0
+            && !self.device.channel().in_flight()
+        {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            if self.compiler.idle.is_none() {
+                self.in_place_failed = true;
+            }
+        }
+        result
+    }
+    fn prepare_mtp_inner(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        if !self.is_idle() || batch.is_empty() || batch.len() > 16 {
+            return Err(Error::State);
+        }
+        let rounds = self.compiler.hybrid.ok_or(Error::State)?;
+        let mut round = MtpRound {
+            batch,
+            serial,
+            phase,
+            work: [EMPTY; 16],
+            engine: [0; 16],
+            active: 0,
+            verify: false,
+            sampled: false,
+            keep: [0; 16],
+            answers: [0; 16],
+            next_input: [0; 16],
+            first_draft: 0,
+            pass: Pass::Target,
+            target: None,
+            previous_hidden: None,
+            promote: false,
+        };
+        for (i, &work) in batch.iter().enumerate() {
+            if let Some(token) = self.compiler.inputs.cached(work)? {
+                round.answers[i] = token;
+                continue;
+            }
+            self.compiler.inputs.validate_work(work)?;
+            let prompt = self.compiler.inputs.prompt(work)?;
+            if (phase == Phase::Prefill) != ((work.position as usize) < prompt.len()) {
+                return Err(Error::Invalid);
+            }
+            round.engine[round.active] = i;
+            round.work[round.active] = work;
+            round.active += 1;
+            round.sampled |= self.compiler.inputs.needs_sample(work)?;
+        }
+        if round.active == 0 {
+            round.pass = Pass::Done;
+            self.mtp = Some(round);
+            return Ok(0);
+        }
+        if nodes.is_empty() {
+            return Err(Error::Capacity);
+        }
+        let original = round.work;
+        let mut spare = 16usize - round.active;
+        let mut tokens = [0u32; 16];
+        let mut previous = [None; 16];
+        let mut row = 0;
+        if phase == Phase::Decode {
+            for i in 0..round.active {
+                let work = original[i];
+                let state = self.compiler.inputs.speculation(work)?;
+                let capacity = self.compiler.inputs.reservation(work)?.capacity() - work.position;
+                let proposals = state.proposals(work.position, work.token);
+                let count = 1 + proposals
+                    .len()
+                    .min(spare)
+                    .min(capacity.saturating_sub(1) as usize);
+                self.compiler.inputs.stage_candidates(work, count as u32)?;
+                round.work[i].count = count as u32;
+                spare -= count - 1;
+                tokens[row] = work.token;
+                tokens[row + 1..row + count].copy_from_slice(&proposals[..count - 1]);
+                previous[i] = if state.previous == 0 {
+                    None
+                } else {
+                    Some(state.previous)
+                };
+                row += count;
+                round.verify |= count > 1;
+            }
+        }
+        let assignments = unsafe {
+            self.compiler
+                .inputs
+                .prepare_assignments(&original[..round.active], rounds.pool())
+        }?;
+        let prepared = unsafe {
+            rounds.prepare_target(
+                &round.work[..round.active],
+                self.compiler.inputs.words(),
+                assignments,
+                if phase == Phase::Decode {
+                    round.active as u32
+                } else {
+                    0
+                },
+                self.compiler.readback.range,
+                if round.verify {
+                    Some(qwen3_5::metadata::Verification {
+                        tokens: &tokens[..row],
+                        previous: &previous[..round.active],
+                    })
+                } else {
+                    None
+                },
+            )
+        }
+        .map_err(|_| Error::Invalid)?;
+        round.target = Some(
+            match &prepared.wave {
+                Recipe::Decode(w) => w.scratch.get(Buffer::MtpTarget),
+                Recipe::Prompt(w) => w.wave.scratch.get(Buffer::MtpTarget),
+            }
+            .map_err(|_| Error::Invalid)?,
+        );
+        let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
+        if self.device.channel().views() > 1 {
+            idle.storage.initialize_context = true;
+        }
+        let key = round.key(rounds.model.facts().key);
+        let c = &self.compiler;
+        let compiled = match &prepared.wave {
+            Recipe::Decode(w) => rounds.model.prepare_wave(
+                w,
+                c.registry,
+                idle,
+                key,
+                batch,
+                c.mappings,
+                round.sampled,
+                prepared.upload,
+            ),
+            Recipe::Prompt(w) => rounds.model.prepare_prompt(
+                w,
+                c.registry,
+                idle,
+                key,
+                batch,
+                c.mappings,
+                round.sampled,
+                prepared.upload,
+            ),
+        }
+        .map_err(|_| Error::Invalid)?;
+        let submission = unsafe { compiled.owner_submission(c.mappings) }?;
+        for (w, a) in round.work[..round.active].iter().zip(assignments) {
+            a.reservation()
+                .check_begin(serial, w.position, w.count)
+                .map_err(kv_error)?;
+        }
+        for (w, a) in round.work[..round.active].iter().zip(assignments) {
+            a.reservation()
+                .begin_write(serial, w.position, w.count)
+                .expect("validated target writer");
+        }
+        self.current = Some(compiled);
+        self.mtp = Some(round);
+        if let Err(error) = self.device.prepare(submission) {
+            for a in assignments {
+                unsafe { a.reservation().abort_after_fence(serial) }.expect("not posted");
+            }
+            self.compiler.idle = Some(unsafe { self.current.take().unwrap().into_idle() });
+            self.mtp = None;
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(error);
+        }
+        nodes[0] = node(key);
+        Ok(1)
+    }
+    pub(super) fn mtp_open(&self) -> bool {
+        self.mtp.as_ref().is_some_and(|r| r.pass != Pass::Done)
+    }
+    fn read_mtp_pass(&self, count: usize, out: &mut [u32; 16]) -> Result<()> {
+        let Product::Tokens(address) = self.current.as_ref().ok_or(Error::State)?.product() else {
+            return Err(Error::State);
+        };
+        self.compiler
+            .readback
+            .validate(address, count, self.compiler.model.facts().vocab)?;
+        self.compiler
+            .readback
+            .read_validated(address, &mut out[..count]);
+        Ok(())
+    }
+    fn finish_target(&self, round: &mut MtpRound<'a>) -> Result<()> {
+        let mut samples = [0; 16];
+        if round.sampled {
+            self.read_mtp_pass(
+                if round.verify {
+                    round.work[..round.active]
+                        .iter()
+                        .map(|w| w.count as usize)
+                        .sum()
+                } else {
+                    round.active
+                },
+                &mut samples,
+            )?;
+        }
+        let mut row = 0;
+        for i in 0..round.active {
+            let w = round.work[i];
+            let prompt = self.compiler.inputs.prompt(w)?;
+            let keep = if round.verify {
+                let state = self.compiler.inputs.speculation(w)?;
+                qwen3_5::rounds::accepted_prefix(
+                    &state.proposals(w.position, w.token)[..w.count as usize - 1],
+                    &samples[row..row + w.count as usize],
+                )
+                .map_err(|_| Error::Invalid)?
+            } else {
+                w.count
+            };
+            round.keep[i] = keep;
+            let end = w.position + keep;
+            let mut state = self.compiler.inputs.speculation(w)?;
+            state.draft_count = 0;
+            state.keep = 0;
+            if end as usize >= prompt.len() {
+                let at = if round.verify { row } else { i };
+                round.answers[round.engine[i]] = samples[at];
+                round.next_input[i] =
+                    samples[at + if round.verify { keep as usize - 1 } else { 0 }];
+                if round.phase == Phase::Decode {
+                    state.kept_at = w.position;
+                    state.keep = keep;
+                    state.kept[..keep as usize].copy_from_slice(&samples[at..at + keep as usize]);
+                }
+            } else {
+                round.next_input[i] = prompt[end as usize];
+            }
+            state.previous = if round.verify { keep } else { 0 };
+            self.compiler.inputs.set_speculation(w, state)?;
+            row += w.count as usize;
+        }
+        round.promote = round.verify;
+        round.pass = Pass::Prime {
+            request: 0,
+            first: 0,
+            count: 0,
+        };
+        Ok(())
+    }
+    fn finish_prime(
+        &self,
+        round: &mut MtpRound<'a>,
+        request: usize,
+        first: u32,
+        count: u32,
+    ) -> Result<()> {
+        let mut samples = [0; 16];
+        self.read_mtp_pass(count as usize, &mut samples)?;
+        if first + count < round.keep[request] {
+            round.pass = Pass::Prime {
+                request,
+                first: first + count,
+                count: 0,
+            };
+            return Ok(());
+        }
+        let w = round.work[request];
+        let end = w.position + round.keep[request];
+        let prompt = self.compiler.inputs.prompt(w)?;
+        let remaining = self.compiler.inputs.reservation(w)?.capacity() - end;
+        if end as usize >= prompt.len() && remaining >= 2 {
+            round.first_draft = samples[count as usize - 1];
+            if remaining >= 3 {
+                round.pass = Pass::Second { request };
+                return Ok(());
+            }
+            self.keep_drafts(round, request, &[round.first_draft])?;
+        }
+        round.advance(request);
+        Ok(())
+    }
+    fn keep_drafts(&self, round: &MtpRound<'a>, request: usize, drafts: &[u32]) -> Result<()> {
+        let w = round.work[request];
+        let mut state = self.compiler.inputs.speculation(w)?;
+        state.drafts_at = w.position + round.keep[request];
+        state.draft_input = round.next_input[request];
+        state.draft_count = drafts.len() as u32;
+        state.drafts[..drafts.len()].copy_from_slice(drafts);
+        self.compiler.inputs.set_speculation(w, state)
+    }
+    pub(super) fn continue_mtp(
+        &mut self,
+        serial: u64,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let Some(mut round) = self.mtp.take() else {
+            return Ok(RoundStage::COMPLETE);
+        };
+        let result = (|| {
+            if serial != round.serial
+                || self.device.in_flight() != 0
+                || self.device.channel().in_flight()
+            {
+                return Err(Error::State);
+            }
+            match round.pass {
+                Pass::Target => self.finish_target(&mut round)?,
+                Pass::Prime {
+                    request,
+                    first,
+                    count,
+                } => self.finish_prime(&mut round, request, first, count)?,
+                Pass::Second { request } => {
+                    let mut samples = [0; 16];
+                    self.read_mtp_pass(1, &mut samples)?;
+                    self.keep_drafts(&round, request, &[round.first_draft, samples[0]])?;
+                    round.advance(request);
+                }
+                Pass::Done => return Ok(RoundStage::COMPLETE),
+            }
+            if round.pass == Pass::Done {
+                return Ok(RoundStage::COMPLETE);
+            }
+            if nodes.is_empty() {
+                return Err(Error::Capacity);
+            }
+            self.device.clear_prepared()?;
+            let mut idle = unsafe { self.current.take().ok_or(Error::State)?.into_idle() };
+            idle.storage.initialize_context = self.device.channel().views() > 1;
+            let rounds = self.compiler.hybrid.ok_or(Error::State)?;
+            let mut ids = [0; 16];
+            let hb = rounds.geometry().hidden_row_bytes();
+            let (request, work, source) = match round.pass {
+                Pass::Prime { request, first, .. } => {
+                    let w = round.work[request];
+                    let count = (round.keep[request] - first).min(16);
+                    let bank = self.compiler.inputs.words();
+                    let base = w.handle.slot as usize * self.compiler.inputs.sequence()
+                        + w.position as usize;
+                    for t in 0..count {
+                        let index = first + t + 1;
+                        ids[t as usize] = if index < round.keep[request] {
+                            bank[base + index as usize]
+                        } else {
+                            round.next_input[request]
+                        };
+                    }
+                    round.pass = Pass::Prime {
+                        request,
+                        first,
+                        count,
+                    };
+                    let source = view(
+                        round.target.ok_or(Error::State)?,
+                        u64::from(round.row(request) + first) * hb,
+                        u64::from(count) * hb,
+                    )?;
+                    (
+                        request,
+                        Work {
+                            position: w.position + first,
+                            count,
+                            token: ids[0],
+                            ..w
+                        },
+                        source,
+                    )
+                }
+                Pass::Second { request } => {
+                    let w = round.work[request];
+                    ids[0] = round.first_draft;
+                    (
+                        request,
+                        Work {
+                            position: w.position + round.keep[request],
+                            count: 1,
+                            token: ids[0],
+                            ..w
+                        },
+                        round.previous_hidden.ok_or(Error::State)?,
+                    )
+                }
+                _ => return Err(Error::State),
+            };
+            let assignments = self.compiler.inputs.assignments();
+            let (draft, upload) = unsafe {
+                rounds.prepare_draft(
+                    work,
+                    &assignments[request..request + 1],
+                    &ids[..work.count as usize],
+                    serial,
+                    self.compiler.readback.range,
+                )
+            }
+            .map_err(|_| Error::Invalid)?;
+            round.previous_hidden = Some(view(
+                draft
+                    .wave
+                    .scratch
+                    .get(Buffer::Hidden)
+                    .map_err(|_| Error::Invalid)?,
+                u64::from(work.count - 1) * hb,
+                hb,
+            )?);
+            let mut keeps = [(0, 0); 16];
+            let promote = if round.promote {
+                for (i, item) in keeps[..round.active].iter_mut().enumerate() {
+                    *item = (round.work[i].handle.slot, round.keep[i]);
+                }
+                round.promote = false;
+                &keeps[..round.active]
+            } else {
+                &[]
+            };
+            let key = round.key(rounds.model.facts().key);
+            let c = &self.compiler;
+            let compiled = rounds
+                .model
+                .prepare_draft(
+                    &draft,
+                    c.registry,
+                    idle,
+                    key,
+                    round.batch,
+                    c.mappings,
+                    upload,
+                    promote,
+                    source,
+                )
+                .map_err(|_| Error::Invalid)?;
+            let submission = unsafe { compiled.owner_submission(c.mappings) }?;
+            self.current = Some(compiled);
+            self.device.prepare(submission)?;
+            nodes[0] = node(key);
+            Ok(RoundStage {
+                nodes: 1,
+                sealed: false,
+            })
+        })();
+        self.mtp = Some(round);
+        if result.is_err() {
+            self.in_place_failed = true;
+        }
+        result
+    }
+    pub(super) fn retire_mtp(
+        &mut self,
+        step: &dyn modelos_core::model::DrainedStep,
+        out: &mut [u32],
+        publish: bool,
+    ) -> Result<()> {
+        let round = self.mtp.as_ref().ok_or(Error::State)?;
+        if round.batch != step.batch()
+            || round.serial != step.step_id()
+            || out.len() != round.batch.len()
+        {
+            return Err(Error::Stale);
+        }
+        if !publish || round.pass != Pass::Done {
+            self.in_place_failed = true;
+            return Err(Error::Quarantined);
+        }
+        if let Err(error) = unsafe {
+            self.compiler.inputs.commit_work(
+                step,
+                &round.work[..round.active],
+                &round.keep[..round.active],
+            )
+        } {
+            self.in_place_failed = true;
+            return Err(error);
+        }
+        out.copy_from_slice(&round.answers[..out.len()]);
+        self.device.clear_prepared()?;
+        if let Some(current) = self.current.take() {
+            let mut idle = unsafe { current.into_idle() };
+            idle.storage.initialize_context = false;
+            self.compiler.idle = Some(idle);
+        }
+        unsafe { self.compiler.inputs.clear_assignments() };
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        {
+            use modelos_core::log::{put, put_hex, ring};
+            let mut line = [0u8; 192];
+            let mut at = put(&mut line, 0, b"ROLE_NATIVE_MTP serial=");
+            at = put_hex(&mut line, at, round.serial);
+            at = put(&mut line, at, b" verify=");
+            at = put_hex(&mut line, at, u64::from(round.verify));
+            at = put(&mut line, at, b" accepted_inputs=");
+            at = put_hex(
+                &mut line,
+                at,
+                round.keep[..round.active]
+                    .iter()
+                    .map(|&n| u64::from(n))
+                    .sum(),
+            );
+            at = put(&mut line, at, b" requests=");
+            at = put_hex(&mut line, at, round.active as u64);
+            at = put(&mut line, at, b"\n");
+            ring::record(&line[..at]);
+        }
+        self.mtp = None;
+        Ok(())
+    }
+}

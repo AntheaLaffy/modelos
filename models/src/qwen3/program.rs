@@ -194,8 +194,9 @@ impl<'a, 'image> Compiled<'a, 'image> {
         }
     }
     /// # Safety
-    /// Every accepted reader is fenced, the owning Step drained and the
-    /// Device's prepared Submission cleared. Only then may staging be reused.
+    /// Every accepted reader of this Program is fenced and the Device's
+    /// prepared Submission cleared. The Step is drained, or its existing
+    /// continue_round callback confirms this prefix completed successfully. Only then may staging be reused.
     pub(crate) unsafe fn into_idle(self) -> Idle<'a, 'image> {
         Idle {
             storage: self.storage,

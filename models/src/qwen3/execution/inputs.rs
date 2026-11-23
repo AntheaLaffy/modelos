@@ -2,7 +2,9 @@
 //! One charged arena owns known prompts, private Memory pins, current model
 //! argument views and canonical Commit scratch. No allocator or polling loop.
 use super::{kv_error, qwen3};
+use crate::qwen3_5::speculation::Speculation;
 use core::{
+    cell::Cell,
     mem::{align_of, size_of, MaybeUninit},
     ptr, slice,
 };
@@ -23,6 +25,7 @@ struct InputSlot {
     prompt: u32,
     budget: u32,
     reservation: Option<KvReservation>,
+    speculation: Cell<Speculation>,
 }
 impl InputSlot {
     const EMPTY: Self = Self {
@@ -31,6 +34,7 @@ impl InputSlot {
         prompt: 0,
         budget: 0,
         reservation: None,
+        speculation: Cell::new(Speculation::EMPTY),
     };
 }
 /// Exact caller-charged arena, derived from admitted context/Request capacity.
@@ -225,6 +229,7 @@ impl<'a> Inputs<'a> {
             prompt: w.count,
             budget,
             reservation: Some(reservation),
+            speculation: Cell::new(Speculation::EMPTY),
         };
         Ok(())
     }
@@ -243,6 +248,46 @@ impl<'a> Inputs<'a> {
         let i = w.handle.slot as usize;
         Ok(&self.words()
             [i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize])
+    }
+    pub(super) fn speculation(&self, w: Work) -> Result<Speculation> {
+        self.reservation(w)?;
+        Ok(self.slots()[w.handle.slot as usize].speculation.get())
+    }
+    pub(super) fn set_speculation(&self, w: Work, state: Speculation) -> Result<()> {
+        self.reservation(w)?;
+        self.slots()[w.handle.slot as usize].speculation.set(state);
+        Ok(())
+    }
+    pub(super) fn cached(&self, w: Work) -> Result<Option<u32>> {
+        let reservation = self.reservation(w)?;
+        if reservation.writer().is_some() || w.count != 1 {
+            return Ok(None);
+        }
+        Ok(self.speculation(w)?.cached(w.position, w.token))
+    }
+    /// Stage a known decode input and its already fenced proposals into the
+    /// Request's reserved token bank. Only Version.position exposes history.
+    pub(super) fn stage_candidates(&self, w: Work, count: u32) -> Result<()> {
+        self.validate_work(w)?;
+        let mut state = self.speculation(w)?;
+        let proposals = state.proposals(w.position, w.token);
+        if count == 0
+            || count as usize > 1 + proposals.len()
+            || w.position
+                .checked_add(count)
+                .is_none_or(|end| end > self.reservation(w).unwrap().capacity())
+        {
+            return Err(Error::Invalid);
+        }
+        let start = w.handle.slot as usize * self.layout.sequence + w.position as usize;
+        unsafe {
+            let tokens = self.cpu.add(self.layout.words).cast::<u32>().add(start);
+            tokens.write(w.token);
+            ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
+        }
+        state.staged_at = w.position;
+        state.staged = count;
+        self.set_speculation(w, state)
     }
     pub(super) fn round_rows(&self, w: Work, quantum: u32) -> Result<u32> {
         let prompt = self.prompt(w)?;
@@ -379,19 +424,35 @@ impl<'a> Inputs<'a> {
         }
         self.reservation(w)?
             .restore_after_fence(version)
-            .map_err(kv_error)
+            .map_err(kv_error)?;
+        self.set_speculation(w, Speculation::EMPTY)
     }
     pub(super) unsafe fn commit(
         &mut self,
         step: &dyn modelos_core::model::DrainedStep,
     ) -> Result<()> {
+        self.commit_work(step, step.batch(), &[])
+    }
+    /// Publish only the target's accepted input prefix, after every pass of
+    /// the enclosing Step (including selected state copies) really fenced.
+    pub(super) unsafe fn commit_work(
+        &mut self,
+        step: &dyn modelos_core::model::DrainedStep,
+        work: &[Work],
+        keeps: &[u32],
+    ) -> Result<()> {
         if step.status() != modelos_core::step::Status::Complete
-            || step.batch().len() != self.assigned
+            || !step.is_drained()
+            || work.len() != self.assigned
+            || (!keeps.is_empty() && keeps.len() != work.len())
         {
             return Err(Error::State);
         }
+        if work.is_empty() {
+            return Ok(());
+        }
         let records = self.cpu.add(self.layout.commits).cast::<Commit>();
-        for (i, (w, a)) in step.batch().iter().zip(self.assignments()).enumerate() {
+        for (i, (w, a)) in work.iter().zip(self.assignments()).enumerate() {
             if a.reservation().handle() != w.handle
                 || a.reservation().request() != w.request
                 || a.reservation().version().position != u64::from(w.position)
@@ -399,17 +460,31 @@ impl<'a> Inputs<'a> {
                 return Err(Error::Stale);
             }
             let prompt = self.prompt(*w)?;
-            let tokens = if (w.position as usize) < prompt.len() {
-                slice::from_raw_parts(
-                    prompt.as_ptr().add(w.position as usize).cast::<i32>(),
-                    w.count as usize,
-                )
-            } else {
-                slice::from_raw_parts(ptr::addr_of!(w.token).cast::<i32>(), 1)
-            };
+            if w.position as usize >= prompt.len() {
+                if w.count == 1 {
+                    self.cpu
+                        .add(self.layout.words)
+                        .cast::<u32>()
+                        .add(w.handle.slot as usize * self.layout.sequence + w.position as usize)
+                        .write(w.token);
+                } else {
+                    let staged = self.speculation(*w)?;
+                    if staged.staged_at != w.position || staged.staged != w.count {
+                        return Err(Error::Stale);
+                    }
+                }
+            }
+            let tokens = slice::from_raw_parts(
+                self.cpu
+                    .add(self.layout.words)
+                    .cast::<i32>()
+                    .add(w.handle.slot as usize * self.layout.sequence + w.position as usize),
+                w.count as usize,
+            );
+            let keep = keeps.get(i).copied().unwrap_or(w.count);
             let record = a
                 .reservation()
-                .commit_item(step.step_id(), tokens, w.count)
+                .commit_item(step.step_id(), tokens, keep)
                 .map_err(kv_error)?;
             records.add(i).write(record);
         }

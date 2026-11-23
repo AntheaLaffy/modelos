@@ -17,25 +17,29 @@ use modelos_core::{
 enum Recipe<'w, 'm, 'a> {
     Decode(&'w Wave<'m, 'a>),
     Prompt(&'w prompt::Wave<'m, 'a>),
-    Draft(&'w super::mtp::Draft<'m, 'a>),
+    Draft(
+        &'w super::mtp::Draft<'m, 'a>,
+        &'w [(u32, u32)],
+        Option<modelos_core::memory::state::transfer::MappedRange<'a>>,
+    ),
 }
 impl<'w, 'm, 'a> Recipe<'w, 'm, 'a> {
     fn wave(self) -> &'w Wave<'m, 'a> {
         match self {
             Self::Decode(w) => w,
             Self::Prompt(p) => &p.wave,
-            Self::Draft(d) => &d.wave,
+            Self::Draft(d, _, _) => &d.wave,
         }
     }
     fn prompt(self) -> Option<&'w prompt::Wave<'m, 'a>> {
         match self {
-            Self::Decode(_) | Self::Draft(_) => None,
+            Self::Decode(_) | Self::Draft(_, _, _) => None,
             Self::Prompt(p) => Some(p),
         }
     }
     fn draft(self) -> Option<&'w super::mtp::Draft<'m, 'a>> {
         match self {
-            Self::Draft(d) => Some(d),
+            Self::Draft(d, _, _) => Some(d),
             _ => None,
         }
     }
@@ -175,7 +179,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_mode(
-            Recipe::Draft(draft),
+            Recipe::Draft(draft, &[], None),
             registry,
             storage,
             key,
@@ -183,6 +187,33 @@ impl<'image> Model<'image> {
             operands,
             true,
             None,
+        )
+    }
+    /// Reuse the same fenced Step's recorder for shifted MTP inputs. The
+    /// optional gather preserves true/preceding hidden rows across shapes;
+    /// selected state copies precede drafting and the final Memory Commit.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn prepare_draft<'a>(
+        &'a self,
+        draft: &super::mtp::Draft<'_, 'a>,
+        registry: Registry<'a>,
+        idle: Idle<'a, 'image>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        upload: Option<InputUpload<'a>>,
+        promote: &[(u32, u32)],
+        gather: modelos_core::memory::state::transfer::MappedRange<'a>,
+    ) -> Result<Compiled<'a, 'image>> {
+        self.compile_mode(
+            Recipe::Draft(draft, promote, Some(gather)),
+            registry,
+            idle.into_storage(),
+            key,
+            batch,
+            operands,
+            true,
+            upload,
         )
     }
     #[allow(clippy::too_many_arguments)]
@@ -271,6 +302,10 @@ impl<'image> Model<'image> {
         let wave = recipe.wave();
         let prompt = recipe.prompt();
         let draft = recipe.draft();
+        let (promote, gather) = match recipe {
+            Recipe::Draft(_, promote, gather) => (promote, gather),
+            _ => (&[][..], None),
+        };
         if let Some(p) = prompt {
             if p.plan.shape().sequences as usize != batch.len() {
                 return Err(Error::Invalid);
@@ -285,11 +320,9 @@ impl<'image> Model<'image> {
                 }
             }
         } else {
-            let logical = if draft.is_some() || wave.inputs.verification.is_some() {
-                wave.inputs.summary.rows
-            } else {
-                u32::try_from(batch.len()).map_err(|_| Error::Bounds)?
-            };
+            // The retained engine batch can also contain already verified
+            // outputs; only current query rows occupy the GPU matrix.
+            let logical = wave.inputs.summary.rows;
             if super::workspace::padded_rows(logical)? != wave.scratch.rows()
                 || (draft.is_none() && batch.iter().any(|w| w.count != 1))
             {
@@ -362,6 +395,7 @@ impl<'image> Model<'image> {
                     v.accepted.mapping(),
                 ]
             }))
+            .chain(gather.into_iter().map(|v| v.mapping()))
             .chain(
                 draft
                     .into_iter()
@@ -424,6 +458,17 @@ impl<'image> Model<'image> {
             command.record(self.directory(), registry, &mut sequence)
         };
         if let Some(d) = draft {
+            wave.state_layout
+                .promote_mtp(self.schema(), wave.state, promote, &mut sink)?;
+            if let Some(source) = gather {
+                if source.address() != d.hidden.address() {
+                    sink(Command::Copy {
+                        source: source.address(),
+                        destination: d.hidden.address(),
+                        bytes: u32::try_from(source.bytes()).map_err(|_| Error::Bounds)?,
+                    })?;
+                }
+            }
             d.build(&mut sink)?;
         } else if let Some(p) = prompt {
             if sample {

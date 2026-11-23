@@ -38,6 +38,7 @@ pub mod prompt_tables;
 pub mod rounds;
 pub mod sampling;
 pub mod specialization;
+pub(crate) mod speculation;
 pub mod workspace;
 
 pub mod mtp;

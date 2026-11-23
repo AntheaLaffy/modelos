@@ -19,6 +19,7 @@ use modelos_core::{
     image::modules::Registry,
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
+mod mtp;
 mod runtime;
 pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
@@ -137,6 +138,7 @@ pub(crate) struct Native<'a> {
     pub(crate) device: GpuDevice<'a, 'a>,
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
+    mtp: Option<mtp::MtpRound<'a>>,
     fenced_peak: (u32, u64, u64),
     in_place_failed: bool,
 }
@@ -372,6 +374,7 @@ impl<'a> Binding<'a> {
             device: self.device,
             compiler: self.compiler,
             current: None,
+            mtp: None,
             fenced_peak: (0, 0, 0),
             in_place_failed: false,
         })
@@ -474,6 +477,7 @@ impl<'a> Native<'a> {
             device,
             compiler,
             current,
+            mtp,
             fenced_peak,
             in_place_failed,
         } = self;
@@ -489,6 +493,7 @@ impl<'a> Native<'a> {
                     device,
                     compiler,
                     current,
+                    mtp,
                     fenced_peak,
                     in_place_failed,
                 },
@@ -520,10 +525,11 @@ impl<'a> Native<'a> {
         self.compiler.inputs.prompt(w)
     }
     pub(crate) fn release(&mut self, w: Work) -> Result<()> {
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
+        if self.mtp.is_some()
+            || self
+                .current
+                .as_ref()
+                .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
             || self
                 .compiler
                 .queued
@@ -907,6 +913,9 @@ impl<'a> Native<'a> {
         if !step.is_drained() || self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
+        if self.mtp.is_some() {
+            return self.retire_mtp(step, out, publish);
+        }
         let current = self.current.as_ref().ok_or(Error::State)?;
         if current.key().bindings != step.step_id()
             || current.work() != step.batch()
@@ -1095,7 +1104,11 @@ impl<'a> Native<'a> {
         self.current.as_ref().map(|p| p.descriptor_bytes())
     }
     pub(crate) fn is_idle(&self) -> bool {
-        self.current.is_none() && self.device.in_flight() == 0 && !self.device.channel().in_flight()
+        self.current.is_none()
+            && self.mtp.is_none()
+            && !self.in_place_failed
+            && self.device.in_flight() == 0
+            && !self.device.channel().in_flight()
     }
 }
 

@@ -136,10 +136,24 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         s: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        if self.native().uses_mtp() {
+            return self.native_mut().prepare_mtp(p, b, s, nodes);
+        }
         // A native round is one dispatch; it is one node.
         let node = self.native_mut().prepare(p, b, s)?;
         *nodes.first_mut().ok_or(Error::Capacity)? = node;
         Ok(1)
+    }
+    fn round_open(&self) -> bool {
+        self.native().mtp_open()
+    }
+    fn continue_round(
+        &mut self,
+        serial: u64,
+        _completed: usize,
+        nodes: &mut [Node<'static>],
+    ) -> Result<os_model::RoundStage> {
+        self.native_mut().continue_mtp(serial, nodes)
     }
     fn retire(&mut self, s: &dyn os_model::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
         self.native_mut().retire(s, o, p)

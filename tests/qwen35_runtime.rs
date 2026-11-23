@@ -21,6 +21,8 @@ use modelos_core::{
 };
 use modelos_models::qwen3_5::activation::FACTORY;
 use std::cell::UnsafeCell;
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/model_modules.rs"]
 mod model_modules;
 #[path = "support/model_owner.rs"]
@@ -36,6 +38,18 @@ fn drive_project(rows: u32, cancel: bool, project: bool) {
     drive_case(rows, cancel, project, None)
 }
 fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32)>) {
+    drive_mtp_case(rows, cancel, project, parallel, None)
+}
+fn drive_mtp_case(
+    rows: u32,
+    cancel: bool,
+    project: bool,
+    parallel: Option<(u32, u32)>,
+    mtp_keep: Option<u32>,
+) {
+    let mixed = mtp_keep == Some(4);
+    let accepted = mtp_keep.unwrap_or(3).min(3);
+    let mtp = mtp_keep.is_some();
     let (prompt_len, quantum) = parallel.unwrap_or((2, 1));
     let warm_position = if parallel.is_some() { quantum } else { 1 };
     let input_tokens: Vec<u32> = if parallel.is_some() {
@@ -43,8 +57,18 @@ fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32
     } else {
         vec![101, 201]
     };
-    let path = std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
-    let (h, d, data) = support::current(&path);
+    let (h, d, data) = if mtp {
+        let (header, directory, _) = hybrid_input::input();
+        let h = modelos_core::image::NativeHeader::parse(
+            &header,
+            u64::from_le_bytes(header[16..24].try_into().unwrap()),
+        )
+        .unwrap();
+        (h, directory, hybrid_input::preview_programs(h))
+    } else {
+        let path = std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
+        support::current(&path)
+    };
     let directory = h.bind(&d).unwrap();
     let facts = directory.metadata();
     let mut owner = support::Owner::new();
@@ -141,7 +165,9 @@ fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32
         .unwrap();
     let ceiling = model.state_layout_for_tokens(u32::MAX).unwrap();
     assert_eq!(ceiling.kv_tokens, facts.kv_slots - 1);
-    assert_eq!(ceiling.kv_bytes, 7219937280);
+    if !mtp {
+        assert_eq!(ceiling.kv_bytes, 7219937280);
+    }
     assert_eq!(model.state_layout().unwrap().kv_tokens, ceiling.kv_tokens);
     assert!(model.state_layout_for_tokens(0).is_err());
     let mut pool = KvPool::<32>::allocate(
@@ -318,186 +344,295 @@ fn drive_case(rows: u32, cancel: bool, project: bool, parallel: Option<(u32, u32
         })
         .collect();
     for w in &work {
-        gpu.reserve(*w, &input_tokens, 2).unwrap();
+        gpu.reserve(*w, &input_tokens, if mtp { 12 } else { 2 })
+            .unwrap();
     }
-    assert_eq!(gpu.preferred_prefix_tokens(0, 124), Ok(Some(64)));
-    assert_eq!(gpu.preferred_prefix_tokens(64, 60), Ok(None));
-    let positions: Vec<u32> = if parallel.is_some() {
-        (0..prompt_len)
-            .step_by(quantum as usize)
-            .chain(std::iter::once(prompt_len))
-            .collect()
-    } else {
-        (0..if cancel { 2 } else { 3 }).collect()
-    };
-    for position in positions {
-        for w in &mut work {
-            w.position = position;
-            if position >= prompt_len {
-                w.token = 17;
-            }
-        }
-        let consumed = if position < prompt_len {
-            quantum.min(prompt_len - position)
-        } else {
-            1
-        };
-        let sampled = position + consumed >= prompt_len;
-        let mut out = vec![u32::MAX; rows as usize];
-        let phase = if position < prompt_len {
-            Phase::Prefill
-        } else {
-            Phase::Decode
-        };
-        // The scheduler plans every Step before choosing its prompt budget.
-        gpu.plan_step(rows, &work).unwrap();
-        if phase == Phase::Prefill {
-            assert_eq!(
-                gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
-                Ok(consumed)
-            );
-        }
-        assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
-        let info = gpu.current_program().unwrap();
-        assert_eq!(info.key.program, facts.key);
-        assert_eq!(
-            info.kernels,
-            if phase == Phase::Prefill {
-                1462
-            } else if rows == 1 {
-                998
+    if mtp {
+        // Verify three real target inputs in one engine Work. Each producing
+        // prefix gets its own emulated release; Version stays frozen until
+        // the full Step (target + prime + two proposals) finishes.
+        let mut next_input = 17;
+        let positions = [0, prompt_len, prompt_len + accepted]
+            .into_iter()
+            .chain(if mixed {
+                Some(prompt_len + accepted + 1)
             } else {
-                1046
-            } - if sampled { 0 } else { 4 }
-        );
-        assert!(!info.encoding_reused);
-        assert_eq!(gpu.poll_batch(&mut out), Ok(false));
-        assert!(out.iter().all(|&v| v == u32::MAX));
-        assert_eq!(gpu.release(work[0]), Err(Error::State));
-        for w in &work {
-            assert_eq!(gpu.request_version(*w).unwrap().position, position as u64);
-        }
-        if cancel && position == warm_position {
-            gpu.cancel_step().unwrap();
-        }
-        for cell in &token_cells {
-            unsafe { core::ptr::write_volatile(cell.get(), 17) }
-        }
-        unsafe { core::ptr::write_volatile(signal.get(), 91) };
-        if cancel && position == warm_position {
-            assert_eq!(gpu.poll_batch(&mut out), Err(Error::Quarantined));
-            assert!(out.iter().all(|&v| v == u32::MAX));
-            assert!(gpu.current_program().is_some());
-            assert_eq!(gpu.request_version(work[0]), Err(Error::Quarantined));
-            assert_eq!(gpu.release(work[0]), Err(Error::State));
-            assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
-            println!("rows={rows} cancelled_after_warm_gdn_write retains current Program/writer/pins; no old Version/Commit/output exposed, EMULATED data/tail");
-            return;
-        }
-        assert_eq!(gpu.poll_batch(&mut out), Ok(true));
-        assert!(gpu.current_program().is_none());
-        assert!(out.iter().all(|&v| v == if sampled { 17 } else { 0 }));
-        for w in &work {
-            let v = gpu.request_version(*w).unwrap();
-            assert_eq!(v.position, (position + consumed) as u64);
+                None
+            });
+        for position in positions {
+            let cached = mixed && position == prompt_len + accepted + 1;
+            for (index, w) in work.iter_mut().enumerate() {
+                w.position = position + if cached && index == 1 { 2 } else { 0 };
+                w.token = next_input;
+            }
+            let frozen: Vec<_> = work
+                .iter()
+                .map(|w| gpu.request_version(*w).unwrap().position)
+                .collect();
+            let mut out = vec![u32::MAX; rows as usize];
+            let phase = if position < prompt_len {
+                Phase::Prefill
+            } else {
+                Phase::Decode
+            };
+            gpu.plan_step(rows, &work).unwrap();
+            if phase == Phase::Prefill {
+                assert_eq!(
+                    gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
+                    Ok(quantum)
+                );
+            }
+            assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
+            let mut passes = 0;
+            loop {
+                assert_eq!(
+                    gpu.poll_batch(&mut out),
+                    Ok(false),
+                    "post this pass before emulating its release"
+                );
+                for (index, w) in work.iter().enumerate() {
+                    assert_eq!(gpu.request_version(*w).unwrap().position, frozen[index]);
+                }
+                for cell in &token_cells {
+                    unsafe { core::ptr::write_volatile(cell.get(), 17) };
+                }
+                if passes == 0 && position >= prompt_len && accepted < 3 {
+                    unsafe {
+                        core::ptr::write_volatile(token_cells[accepted as usize - 1].get(), 19)
+                    };
+                }
+                unsafe { core::ptr::write_volatile(signal.get(), 91) };
+                passes += 1;
+                if gpu.poll_batch(&mut out).unwrap() {
+                    break;
+                }
+                assert!(
+                    passes <= 1 + rows * (prompt_len.div_ceil(16) + 1),
+                    "a bounded target/prime/draft round must finish"
+                );
+                assert!(out.iter().all(|&token| token == u32::MAX));
+            }
             assert_eq!(
-                v.history[1],
-                if position < prompt_len {
-                    input_tokens[(position + consumed - 1) as usize] as i32
+                passes,
+                1 + (if cached { 1 } else { rows })
+                    * ((if position == 0 {
+                        prompt_len.div_ceil(16)
+                    } else {
+                        1
+                    }) + 1),
+                "one target, shifted prime groups, and following drafts"
+            );
+            assert!(out.iter().all(|&token| token
+                == if position >= prompt_len && accepted == 1 {
+                    19
                 } else {
                     17
-                }
-            );
-        }
-        if project && position < prompt_len {
-            use modelos_core::{memory::Region, model::StateCopy};
-            let saved = gpu
-                .request_checkpoint_layout(work[0], StateCopy::Save)
-                .unwrap()
-                .unwrap();
-            assert_eq!(saved.version, gpu.request_version(work[0]).unwrap());
-            assert_eq!(saved.frozen, saved.version);
-            assert_eq!(
-                (saved.schema_bytes, saved.space.region_capacity),
-                (336, 128)
-            );
-            let mut schema = vec![0xa5; saved.schema_bytes];
-            let sentinel = Region {
-                address: 77,
-                ..Default::default()
+                }));
+            next_input = if position >= prompt_len && accepted < 3 {
+                19
+            } else {
+                17
             };
-            let mut regions = vec![sentinel; 128];
-            if position != 0 {
+            for (index, w) in work.iter().enumerate() {
                 assert_eq!(
-                    gpu.request_checkpoint_layout(work[0], StateCopy::SavePrefix(position))
-                        .unwrap(),
-                    None
+                    gpu.request_version(*w).unwrap().position,
+                    if cached && index == 0 {
+                        frozen[index]
+                    } else {
+                        u64::from(w.position + if position == 0 { prompt_len } else { accepted })
+                    }
                 );
+            }
+            assert!(gpu.current_program().is_none());
+        }
+    } else {
+        assert_eq!(gpu.preferred_prefix_tokens(0, 124), Ok(Some(64)));
+        assert_eq!(gpu.preferred_prefix_tokens(64, 60), Ok(None));
+        let positions: Vec<u32> = if parallel.is_some() {
+            (0..prompt_len)
+                .step_by(quantum as usize)
+                .chain(std::iter::once(prompt_len))
+                .collect()
+        } else {
+            (0..if cancel { 2 } else { 3 }).collect()
+        };
+        for position in positions {
+            for w in &mut work {
+                w.position = position;
+                if position >= prompt_len {
+                    w.token = 17;
+                }
+            }
+            let consumed = if position < prompt_len {
+                quantum.min(prompt_len - position)
+            } else {
+                1
+            };
+            let sampled = position + consumed >= prompt_len;
+            let mut out = vec![u32::MAX; rows as usize];
+            let phase = if position < prompt_len {
+                Phase::Prefill
+            } else {
+                Phase::Decode
+            };
+            // The scheduler plans every Step before choosing its prompt budget.
+            gpu.plan_step(rows, &work).unwrap();
+            if phase == Phase::Prefill {
+                assert_eq!(
+                    gpu.prefill_quantum(quantum, image.bounds().prefill_quantum, &work),
+                    Ok(consumed)
+                );
+            }
+            assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
+            let info = gpu.current_program().unwrap();
+            assert_eq!(info.key.program, facts.key);
+            assert_eq!(
+                info.kernels,
+                if phase == Phase::Prefill {
+                    1462
+                } else if rows == 1 {
+                    998
+                } else {
+                    1046
+                } - if sampled { 0 } else { 4 }
+            );
+            assert!(!info.encoding_reused);
+            assert_eq!(gpu.poll_batch(&mut out), Ok(false));
+            assert!(out.iter().all(|&v| v == u32::MAX));
+            assert_eq!(gpu.release(work[0]), Err(Error::State));
+            for w in &work {
+                assert_eq!(gpu.request_version(*w).unwrap().position, position as u64);
+            }
+            if cancel && position == warm_position {
+                gpu.cancel_step().unwrap();
+            }
+            for cell in &token_cells {
+                unsafe { core::ptr::write_volatile(cell.get(), 17) }
+            }
+            unsafe { core::ptr::write_volatile(signal.get(), 91) };
+            if cancel && position == warm_position {
+                assert_eq!(gpu.poll_batch(&mut out), Err(Error::Quarantined));
+                assert!(out.iter().all(|&v| v == u32::MAX));
+                assert!(gpu.current_program().is_some());
+                assert_eq!(gpu.request_version(work[0]), Err(Error::Quarantined));
+                assert_eq!(gpu.release(work[0]), Err(Error::State));
+                assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
+                println!("rows={rows} cancelled_after_warm_gdn_write retains current Program/writer/pins; no old Version/Commit/output exposed, EMULATED data/tail");
+                return;
+            }
+            assert_eq!(gpu.poll_batch(&mut out), Ok(true));
+            assert!(gpu.current_program().is_none());
+            assert!(out.iter().all(|&v| v == if sampled { 17 } else { 0 }));
+            for w in &work {
+                let v = gpu.request_version(*w).unwrap();
+                assert_eq!(v.position, (position + consumed) as u64);
+                assert_eq!(
+                    v.history[1],
+                    if position < prompt_len {
+                        input_tokens[(position + consumed - 1) as usize] as i32
+                    } else {
+                        17
+                    }
+                );
+            }
+            if project && position < prompt_len {
+                use modelos_core::{memory::Region, model::StateCopy};
+                let saved = gpu
+                    .request_checkpoint_layout(work[0], StateCopy::Save)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved.version, gpu.request_version(work[0]).unwrap());
+                assert_eq!(saved.frozen, saved.version);
+                assert_eq!(
+                    (saved.schema_bytes, saved.space.region_capacity),
+                    (336, 128)
+                );
+                let mut schema = vec![0xa5; saved.schema_bytes];
+                let sentinel = Region {
+                    address: 77,
+                    ..Default::default()
+                };
+                let mut regions = vec![sentinel; 128];
+                if position != 0 {
+                    assert_eq!(
+                        gpu.request_checkpoint_layout(work[0], StateCopy::SavePrefix(position))
+                            .unwrap(),
+                        None
+                    );
+                    assert_eq!(
+                        gpu.encode_request_checkpoint(
+                            work[0],
+                            StateCopy::SavePrefix(position),
+                            &mut schema,
+                            &mut regions
+                        ),
+                        Err(Error::State)
+                    );
+                    assert!(schema.iter().all(|&b| b == 0xa5));
+                    assert!(regions.iter().all(|&r| r == sentinel));
+                }
                 assert_eq!(
                     gpu.encode_request_checkpoint(
                         work[0],
-                        StateCopy::SavePrefix(position),
+                        StateCopy::Save,
                         &mut schema,
                         &mut regions
                     ),
-                    Err(Error::State)
+                    Ok(saved)
                 );
-                assert!(schema.iter().all(|&b| b == 0xa5));
-                assert!(regions.iter().all(|&r| r == sentinel));
-            }
-            assert_eq!(
-                gpu.encode_request_checkpoint(work[0], StateCopy::Save, &mut schema, &mut regions),
-                Ok(saved)
-            );
-            assert_eq!(
-                gpu.request_checkpoint_layout(work[0], StateCopy::SavePrefix(position + consumed))
+                assert_eq!(
+                    gpu.request_checkpoint_layout(
+                        work[0],
+                        StateCopy::SavePrefix(position + consumed)
+                    )
                     .unwrap(),
-                Some(saved)
-            );
-            let mut roles = [0; 4];
-            let mut bytes = 0;
-            for r in &regions {
-                assert_eq!(r.offset, bytes);
-                bytes += r.bytes;
-                roles[r.role as usize] += 1;
+                    Some(saved)
+                );
+                let mut roles = [0; 4];
+                let mut bytes = 0;
+                for r in &regions {
+                    assert_eq!(r.offset, bytes);
+                    bytes += r.bytes;
+                    roles[r.role as usize] += 1;
+                }
+                assert_eq!(bytes, saved.space.payload_bytes);
+                assert_eq!(roles, [48, 48, 16, 16]);
+                let target = Work {
+                    handle: Handle {
+                        slot: rows,
+                        generation: position + 1,
+                    },
+                    request: 99 + position,
+                    position: 0,
+                    count: prompt_len,
+                    token: 0,
+                };
+                gpu.reserve(target, &input_tokens, 2).unwrap();
+                let target_version = gpu.request_version(target).unwrap();
+                let restore = gpu
+                    .request_checkpoint_layout(target, StateCopy::Restore(saved.version))
+                    .unwrap()
+                    .unwrap();
+                let mut target_schema = vec![0; saved.schema_bytes];
+                let mut target_regions = vec![Region::default(); 128];
+                assert_eq!(
+                    gpu.encode_request_checkpoint(
+                        target,
+                        StateCopy::Restore(saved.version),
+                        &mut target_schema,
+                        &mut target_regions
+                    ),
+                    Ok(restore)
+                );
+                assert_eq!(schema, target_schema);
+                assert_eq!(saved.space, restore.space);
+                assert_ne!(regions[0].address, target_regions[0].address);
+                assert_eq!(gpu.request_version(target).unwrap(), target_version);
+                gpu.release(target).unwrap();
+                println!("bound hybrid codec: consumed={} regions=128 payload={} source/target schema agree; projections only, NO copy/restore/Version publication",saved.version.position,bytes);
             }
-            assert_eq!(bytes, saved.space.payload_bytes);
-            assert_eq!(roles, [48, 48, 16, 16]);
-            let target = Work {
-                handle: Handle {
-                    slot: rows,
-                    generation: position + 1,
-                },
-                request: 99 + position,
-                position: 0,
-                count: prompt_len,
-                token: 0,
-            };
-            gpu.reserve(target, &input_tokens, 2).unwrap();
-            let target_version = gpu.request_version(target).unwrap();
-            let restore = gpu
-                .request_checkpoint_layout(target, StateCopy::Restore(saved.version))
-                .unwrap()
-                .unwrap();
-            let mut target_schema = vec![0; saved.schema_bytes];
-            let mut target_regions = vec![Region::default(); 128];
-            assert_eq!(
-                gpu.encode_request_checkpoint(
-                    target,
-                    StateCopy::Restore(saved.version),
-                    &mut target_schema,
-                    &mut target_regions
-                ),
-                Ok(restore)
-            );
-            assert_eq!(schema, target_schema);
-            assert_eq!(saved.space, restore.space);
-            assert_ne!(regions[0].address, target_regions[0].address);
-            assert_eq!(gpu.request_version(target).unwrap(), target_version);
-            gpu.release(target).unwrap();
-            println!("bound hybrid codec: consumed={} regions=128 payload={} source/target schema agree; projections only, NO copy/restore/Version publication",saved.version.position,bytes);
+            println!("rows={rows} position_before={position} consumed_per_request={consumed} sampled={sampled} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
         }
-        println!("rows={rows} position_before={position} consumed_per_request={consumed} sampled={sampled} kernels={} commits={rows} SAME Engine/RuntimeSlot/Memory/Step, EMULATED math/MMU/activation/tail",info.kernels);
     }
     for w in &work {
         gpu.release(*w).unwrap();
@@ -720,4 +855,51 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     unsafe { model.retire() };
     owner.retire(weights);
     owner.retire(rotary);
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; real owner/Step, EMULATED math and fences"]
+fn mtp_target_priming_drafts_and_prefix_commit_share_one_step_writer() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(1, false, false, Some((3, 3)), Some(3)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; real owner/Step, EMULATED mismatch samples and fences"]
+fn mtp_rejections_commit_only_the_matching_target_prefix() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            drive_mtp_case(1, false, false, Some((3, 3)), Some(1));
+            drive_mtp_case(1, false, false, Some((3, 3)), Some(2));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; EMULATED mixed held output and target passes"]
+fn mtp_cached_output_and_another_requests_verify_share_one_step() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(2, false, false, Some((3, 3)), Some(4)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; EMULATED prime groups and final partial matrix"]
+fn mtp_prompt_priming_keeps_true_hidden_across_full_and_partial_groups() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(1, false, false, Some((31, 31)), Some(3)))
+        .unwrap()
+        .join()
+        .unwrap();
 }
