@@ -92,8 +92,8 @@ commits.
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   depend on rows, slots and state addresses; prompt chunk is the source choice.
 - `da192b7d`: context/slots size state, Live and initializers; details: `cont.md`.
-- Composed inputs match captured widths; next: embedding and fused decode.
-- Coordinator: register decode/MTP kernels in parts; details in lane `cont.md`.
+- `a382fb7b` inputs; solo state/reset fixed; next: embedding and fused decode.
+- Coordinator: register decode/MTP kernels; current capture has only MTP width 6.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -111,6 +111,7 @@ commits.
 - Next: the host suites on these parts (the composition at 32,768 rows exceeds
   its staging capacity, tests that assumed a four-slot Image, the activation
   body's measured constant), then the GPU run against Strata's 64 tokens.
+- GPU input: the 8K Image records only width-6 MTP prompts; partial groups need composition (4c).
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 

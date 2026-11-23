@@ -353,6 +353,34 @@ impl<'a> Model<'a> {
     pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
         slots::bank(self.slot_data, &self.live, slot)
     }
+    /// State extents of a selected slot. A solo Image has identity addresses
+    /// and takes its extents from the same state declarations as access views.
+    pub(crate) fn visit_state_ranges(
+        &self,
+        slot: u32,
+        mut each: impl FnMut(modelos_core::memory::BankRange) -> Result<()>,
+    ) -> Result<()> {
+        let schema = self.slot_schema(slot)?;
+        if schema.ranges() != 0 {
+            for index in 0..schema.ranges() {
+                each(schema.range(index).map_err(|_| Error::Invalid)?)?;
+            }
+        } else {
+            let raw = self
+                .image()
+                .part(modelos_core::image::Part::State)
+                .map_err(|_| Error::Invalid)?
+                .ok_or(Error::Invalid)?;
+            state::visit_access_regions(raw, |_, region| {
+                each(modelos_core::memory::BankRange {
+                    canonical: region.address,
+                    selected: region.address,
+                    bytes: region.bytes,
+                })
+            })?;
+        }
+        Ok(())
+    }
 }
 
 pub mod program;

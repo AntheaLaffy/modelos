@@ -97,6 +97,21 @@ impl<'a> BankBinding<'a> {
         self.bank.selected()
     }
     pub fn range(&self, address: u64, bytes: u64) -> Result<BoundRange<'a>> {
+        if self.bank.ranges() == 0 {
+            // A solo bank keeps its canonical addresses. Its activation's
+            // retained mappings still supply the actual Object and pin.
+            self.bank.address(address, bytes).map_err(bank_error)?;
+            let Objects::Retained(mappings) = &self.objects else {
+                return Err(Error::Missing);
+            };
+            let mapping = retained(mappings, address, bytes)?;
+            return Ok(BoundRange {
+                owner: mapping.owner(),
+                mapping,
+                offset: address - mapping.virtual_address(),
+                bytes,
+            });
+        }
         let (i, offset) = self.bank.locate(address, bytes).map_err(bank_error)?;
         match &self.objects {
             Objects::Assigned(objects) => {

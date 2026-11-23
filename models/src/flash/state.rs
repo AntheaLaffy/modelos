@@ -809,7 +809,9 @@ pub fn access_region_index(
 pub fn access_region_count(raw: &[u8]) -> Result<usize> {
     visit_access_regions(raw, |_, _| Ok(()))
 }
-fn visit_access_regions(
+/// Visit the declared physical state views in counter order. Identity-bank
+/// owners use these same extents for initialization and retained mappings.
+pub fn visit_access_regions(
     raw: &[u8],
     mut visit: impl FnMut(usize, Region) -> Result<()>,
 ) -> Result<usize> {

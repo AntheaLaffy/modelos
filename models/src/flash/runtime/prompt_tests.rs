@@ -148,12 +148,33 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                     .unwrap(),
             );
             let schema = model.slot_schema(0).unwrap();
-            let maps: std::vec::Vec<_> = (0..schema.ranges())
-                .map(|i| {
-                    let r = schema.range(i).unwrap();
-                    owner.map(r.selected, r.bytes)
-                })
-                .collect();
+            let maps: std::vec::Vec<_> = if schema.ranges() == 0 {
+                let mut state = std::vec::Vec::new();
+                model
+                    .visit_state_ranges(0, |r| {
+                        state.push(r);
+                        Ok(())
+                    })
+                    .unwrap();
+                let tensors = &model.image().tensors;
+                (0..tensors.maps())
+                    .filter_map(|i| {
+                        let alias = tensors.alias(i).unwrap();
+                        let bank = tensors.bank(alias.bank).unwrap();
+                        state
+                            .iter()
+                            .any(|r| alias.va <= r.selected && r.selected < alias.va + bank.bytes)
+                            .then(|| owner.map(alias.va, bank.bytes))
+                    })
+                    .collect()
+            } else {
+                (0..schema.ranges())
+                    .map(|i| {
+                        let r = schema.range(i).unwrap();
+                        owner.map(r.selected, r.bytes)
+                    })
+                    .collect()
+            };
             let retained: std::vec::Vec<_> = maps.iter().collect();
             let bank =
                 unsafe { modelos_core::image::BankBinding::after_activation(schema, &retained) }
@@ -603,7 +624,8 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         .max()
         .unwrap()
         .next_multiple_of(4096);
-    let members = 2 * g.top_k;
+    let rows = model.mtp_group_rows().max(2);
+    let members = rows * g.top_k;
     let slots = g.layers * members;
     let offsets: Vec<_> = (0..slots).map(|slot| u64::from(slot) * stride).collect();
     let cache_base = model.live().plan.cache_base;
@@ -805,14 +827,10 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         request: 17,
         position: start,
         token: 7,
-        count: 2,
+        count: rows,
     }];
-    let prompt: &[u32] = if other_bank {
-        &[6, 7, 8, 9]
-    } else {
-        &[7, 8, 9]
-    };
-    slot.reserve(batch[0], prompt, 3).unwrap();
+    let prompt: Vec<_> = (0..start + rows + 1).map(|i| 7 + i - start).collect();
+    slot.reserve(batch[0], &prompt, 3).unwrap();
     if other_bank {
         // The prior bank/frontier and initialized device values are emulated.
         // Their real leases and mappings are retained through this Step.
@@ -850,7 +868,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
     for (mode, cancel_at) in cancellations.into_iter().enumerate() {
         let serial = 91 + mode as u64;
         let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
-        slot.prepare_prompt(&batch, serial, &mut nodes).unwrap();
+        slot.prepare_prompt(&batch, serial, &mut nodes).unwrap_or_else(|error| {
+            panic!("prepare prefix: prior={other_bank}, resident={resident_join}, scan={scan_join}, mode={mode}: {error:?}")
+        });
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         let mut step = Step::<8192>::open(serial, &batch).unwrap();
         step.append(nodes[0]).unwrap();
@@ -1036,8 +1056,8 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
                 );
             }
             slot.retire(&step, &mut output, true).unwrap();
-            assert_eq!(output, [9]);
-            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + 2);
+            assert_eq!(output, [7 + rows]);
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + rows);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
         }
         if scan_join && mode == 0 {
@@ -1103,9 +1123,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         }
     }
     let mut boundary = [Work {
-        position: 2,
+        position: rows,
         count: 3,
-        token: 9,
+        token: 7 + rows,
         ..batch[0]
     }];
     if !other_bank {
@@ -1176,7 +1196,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         assert_eq!(final_step.status(), Status::Cancelled);
         slot.device.as_mut().unwrap().clear_prepared().unwrap();
         slot.storage = Some(window.into_storage());
-        assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + 2);
+        assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + rows);
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
     }
     drop(slot);

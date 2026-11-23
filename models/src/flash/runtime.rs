@@ -397,36 +397,33 @@ pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
     Ok(unsafe { base.add(offset as usize) })
 }
 
-/// The two staging mappings: the graph body's tensor and control arenas,
-/// mapped whole (`flash_residency`), which hold the VRAM-tier banks' initial
-/// content in RAM. Each is the mapping of its class arena's own Object (the
-/// one a RAM-tier bank's mapping names) from offset 0 over the whole class;
-/// a bank's own mapping starts at its bank base instead.
-fn staging<'m>(model: &super::Model<'_>, mappings: &[&'m Mapping]) -> Option<[&'m Mapping; 2]> {
-    let image = model.image();
-    let mut found = [None, None];
-    for (c, class) in [&image.tensors, image.controls()].into_iter().enumerate() {
-        let mut arena = None;
-        for b in 0..class.banks() {
-            let bank = class.bank(b).ok()?;
-            if bank.tier != 0 {
-                continue;
-            }
-            let va = class.alias(bank.alias).ok()?.va;
-            if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
-                arena = Some(m.object());
-                break;
-            }
+/// One class's whole staging mapping (`flash_residency`), holding its
+/// VRAM-tier banks' initial content in RAM. A RAM-tier alias identifies that
+/// class's Object; the whole mapping starts at Object offset zero. The other
+/// class need not have RAM-tier aliases for this lookup to succeed.
+fn staging<'m>(
+    class: &modelos_core::image::Tensors<'_>,
+    mappings: &[&'m Mapping],
+) -> Option<&'m Mapping> {
+    let mut arena = None;
+    for b in 0..class.banks() {
+        let bank = class.bank(b).ok()?;
+        if bank.tier != 0 {
+            continue;
         }
-        let arena = arena?;
-        let last = class.banks().checked_sub(1)?;
-        let end = modelos_core::image::bank_base(class, last).ok()? + class.bank(last).ok()?.bytes;
-        found[c] = mappings
-            .iter()
-            .copied()
-            .find(|m| m.object() == arena && m.object_offset() == 0 && m.bytes() >= end);
+        let va = class.alias(bank.alias).ok()?.va;
+        if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
+            arena = Some(m.object());
+            break;
+        }
     }
-    Some([found[0]?, found[1]?])
+    let arena = arena?;
+    let last = class.banks().checked_sub(1)?;
+    let end = modelos_core::image::bank_base(class, last).ok()? + class.bank(last).ok()?.bytes;
+    mappings
+        .iter()
+        .copied()
+        .find(|m| m.object() == arena && m.object_offset() == 0 && m.bytes() >= end)
 }
 
 /// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
@@ -437,9 +434,8 @@ pub fn staging_address(
     va: u64,
     bytes: u64,
 ) -> Option<u64> {
-    let arenas = staging(model, mappings)?;
     let image = model.image();
-    for (class, tensors) in [&image.tensors, image.controls()].into_iter().enumerate() {
+    for tensors in [&image.tensors, image.controls()] {
         for b in 0..tensors.banks() {
             let bank = tensors.bank(b).ok()?;
             if bank.tier != 1 {
@@ -449,7 +445,9 @@ pub fn staging_address(
                 let alias = tensors.alias(bank.alias + a).ok()?;
                 if va >= alias.va && bytes <= bank.bytes && va - alias.va <= bank.bytes - bytes {
                     let base = modelos_core::image::bank_base(tensors, b).ok()?;
-                    return Some(arenas[class].virtual_address() + base + (va - alias.va));
+                    return Some(
+                        staging(tensors, mappings)?.virtual_address() + base + (va - alias.va),
+                    );
                 }
             }
         }
@@ -1066,7 +1064,6 @@ impl<'a> FlashSlot<'a> {
     /// VA and length, in one fixed order (bank, span, range).
     fn slot_payload(&self, mut each: impl FnMut(u64, u64) -> Result<()>) -> Result<()> {
         use modelos_core::image::Initialization;
-        let slot = self.model().slot_schema(0)?;
         let tensors = &self.model().image().tensors;
         for b in 0..tensors.banks() {
             let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
@@ -1076,14 +1073,14 @@ impl<'a> FlashSlot<'a> {
                 if !matches!(span.source, Initialization::Payload(_)) {
                     continue;
                 }
-                for r in 0..slot.ranges() {
-                    let range = slot.range(r).map_err(|_| Error::Invalid)?;
+                self.model().visit_state_ranges(0, |range| {
                     let lo = (base + span.offset).max(range.canonical);
                     let hi = (base + span.offset + span.bytes).min(range.canonical + range.bytes);
                     if lo < hi {
                         each(lo, hi - lo)?;
                     }
-                }
+                    Ok(())
+                })?;
             }
         }
         Ok(())
@@ -1136,9 +1133,7 @@ impl<'a> FlashSlot<'a> {
         // A range in VRAM is copied back from its staging; a range in RAM is
         // reset in place, a re-activation's among them.
         for &k in reset {
-            let slot = model.slot_schema(k as u32)?;
-            for r in 0..slot.ranges() {
-                let range = slot.range(r).map_err(|_| Error::Invalid)?;
+            model.visit_state_ranges(k as u32, |range| {
                 if in_vram(model, self.mappings, range.selected, range.bytes) {
                     push(
                         staging_address(model, self.mappings, range.selected, range.bytes),
@@ -1148,7 +1143,8 @@ impl<'a> FlashSlot<'a> {
                 } else {
                     self.reset_in_place(range.selected, range.canonical, range.bytes)?;
                 }
-            }
+                Ok(())
+            })?;
         }
         Ok(n)
     }
@@ -2788,6 +2784,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 return Err(Error::State);
             }
             let schema = model.slot_schema(slot as u32)?;
+            let mut canonical = (schema.ranges() == 0).then_some(address);
             for index in 0..schema.ranges() {
                 let range = schema.range(index).map_err(|_| Error::Invalid)?;
                 if address < range.selected
@@ -2796,27 +2793,30 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 {
                     continue;
                 }
-                let canonical = range.canonical + (address - range.selected);
-                let Some((index, region)) =
-                    super::state::access_region_index(raw, canonical, bytes)?
-                else {
-                    return Ok(None);
-                };
-                return Ok(Some(modelos_core::memory::access::StateView {
-                    range: bank
-                        .range(region.address, region.bytes)
-                        .map_err(|_| Error::Invalid)?,
-                    bank: slot as u32,
-                    role: region.role,
-                    layer: region.layer,
-                    counter: self.composition.as_ref().and_then(|composition| {
-                        let count = super::state::access_region_count(raw).ok()?;
-                        composition
-                            .state_counts()
-                            .row(slot.checked_mul(count)?.checked_add(index)?)
-                    }),
-                }));
+                canonical = Some(range.canonical + (address - range.selected));
+                break;
             }
+            let Some(canonical) = canonical else {
+                continue;
+            };
+            let Some((index, region)) = super::state::access_region_index(raw, canonical, bytes)?
+            else {
+                continue;
+            };
+            return Ok(Some(modelos_core::memory::access::StateView {
+                range: bank
+                    .range(region.address, region.bytes)
+                    .map_err(|_| Error::Invalid)?,
+                bank: slot as u32,
+                role: region.role,
+                layer: region.layer,
+                counter: self.composition.as_ref().and_then(|composition| {
+                    let count = super::state::access_region_count(raw).ok()?;
+                    composition
+                        .state_counts()
+                        .row(slot.checked_mul(count)?.checked_add(index)?)
+                }),
+            }));
         }
         Ok(None)
     }

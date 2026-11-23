@@ -125,7 +125,84 @@ fn actual() {
     let data = current();
     let model = flash::Model::parse(&data).unwrap();
     let slots = model.live().slots.count;
-    assert!(slots > 1);
+    if model.slot_schema(0).unwrap().ranges() == 0 {
+        // A solo Image has identity addresses. Exercise its actual retained
+        // backing rather than require another captured slot to exist.
+        assert_eq!(slots, 1);
+        let raw = model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .unwrap()
+            .unwrap();
+        let (gdn, bytes) = flash::state::gdn_layer(raw, 0).unwrap();
+        let tensors = &model.image().tensors;
+        let alias = (0..tensors.maps())
+            .map(|i| tensors.alias(i).unwrap())
+            .find(|a| {
+                let bank = tensors.bank(a.bank).unwrap();
+                a.va <= gdn && gdn + bytes <= a.va + bank.bytes
+            })
+            .unwrap();
+        let schema = model.slot_schema(0).unwrap();
+        let mut owner = Owner::new();
+        let object = owner
+            .memory
+            .allocate(
+                Kind::Tensor,
+                Tier::Vram,
+                tensors.bank(alias.bank).unwrap().bytes,
+                2 << 20,
+            )
+            .unwrap();
+        let mapping = owner.map(object, alias.va);
+        {
+            let retained = [&mapping];
+            let binding = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
+            let bound = binding.range(gdn, bytes).unwrap();
+            assert_eq!(
+                (
+                    bound.object(),
+                    bound.address(),
+                    bound.offset(),
+                    bound.bytes()
+                ),
+                (object, gdn, gdn - alias.va, bytes)
+            );
+            assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
+            let mut runtime = flash::runtime::FlashSlot::device_less(99, &model);
+            let mut banks = [None; flash::runtime::MAX_REQUESTS];
+            banks[0] = Some(&binding);
+            runtime.bind_state_banks(banks);
+            let view = modelos_core::model::Runtime::access_view(
+                &runtime,
+                gdn.next_multiple_of(65536),
+                65536,
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(
+                (
+                    view.range.object(),
+                    view.range.address(),
+                    view.bank,
+                    view.role,
+                    view.layer
+                ),
+                (object, gdn, 0, 0, 0)
+            );
+            let absent = unsafe { BankBinding::after_activation(schema, &[]) }.unwrap();
+            assert!(absent.range(gdn, bytes).is_err());
+            let duplicate = [&mapping, &mapping];
+            let ambiguous = unsafe { BankBinding::after_activation(schema, &duplicate) }.unwrap();
+            assert!(ambiguous.range(gdn, bytes).is_err());
+            assert!(binding.range(alias.va + mapping.bytes() - 4, 8).is_err());
+            // An identity schema by itself supplies no retained generation.
+            assert!(model.bind_slot(0, &[]).unwrap().range(gdn, bytes).is_err());
+        }
+        owner.unmap(mapping);
+        owner.memory.free(object).unwrap();
+        return;
+    }
     for slot in [0, slots - 1] {
         let schema = model.slot_schema(slot).unwrap();
         assert!(schema.ranges() > 1);

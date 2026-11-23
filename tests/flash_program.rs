@@ -61,6 +61,42 @@ fn current() -> Vec<u8> {
     f.read_exact(&mut data).unwrap();
     data
 }
+// Map the Image's actual state backing. A solo schema declares no
+// relocation rows, so its canonical Tensor views supply those mappings.
+fn state_banks(model: &flash::Model<'_>, slot: u32, owner: &mut Owner) -> Vec<Mapping> {
+    let schema = model.slot_schema(slot).unwrap();
+    if schema.ranges() != 0 {
+        return (0..schema.ranges())
+            .map(|i| {
+                let r = schema.range(i).unwrap();
+                owner.map(r.selected, r.bytes)
+            })
+            .collect();
+    }
+    let raw = model
+        .image()
+        .part(modelos_core::image::Part::State)
+        .unwrap()
+        .unwrap();
+    let mut regions = Vec::new();
+    flash::state::visit_access_regions(raw, |_, r| {
+        regions.push(r);
+        Ok(())
+    })
+    .unwrap();
+    let tensors = &model.image().tensors;
+    (0..tensors.maps())
+        .filter_map(|i| {
+            let alias = tensors.alias(i).unwrap();
+            let bank = tensors.bank(alias.bank).unwrap();
+            regions
+                .iter()
+                .any(|r| alias.va <= r.address && r.address < alias.va + bank.bytes)
+                .then(|| owner.map(alias.va, bank.bytes))
+        })
+        .collect()
+}
+
 fn staging<'a>(
     m: &'a Mapping,
     stage: &'a mut [u8],
@@ -68,7 +104,9 @@ fn staging<'a>(
     signal: &'a UnsafeCell<u32>,
     local: LocalStorage,
 ) -> Storage<'a> {
-    staging_wide(m, stage, push, signal, local, 1 << 20)
+    let descriptors = stage.len() as u64;
+    let push_bytes = (push.len() as u64 * 4).next_multiple_of(4096);
+    staging_layout(m, stage, push, signal, local, descriptors, push_bytes)
 }
 
 /// The same storage over a descriptor bank of `descriptors` bytes, for a
@@ -2064,7 +2102,24 @@ fn actual() {
         mut templates,
         max_local,
     } = flash_registry::modules(&model, &mut owner);
-    let frame = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+    let mut graph_bytes = vec![0; flash::arch::GRAPH_BYTES];
+    let used = flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
+    let graph = modelos_core::model::graph::Graph::parse(&graph_bytes[..used]).unwrap();
+    let commands = flash::runtime::CompositionLayout::new(
+        &model,
+        &graph,
+        170,
+        templates.iter().map(Vec::len).max().unwrap(),
+    )
+    .unwrap()
+    .staging;
+    let descriptors = commands.descriptors.next_multiple_of(4096);
+    let push_words = commands.push_words.next_multiple_of(1024);
+    let frame = owner.map_in(
+        Tier::Ram,
+        0x4000000000,
+        (descriptors + push_words * 4 + 4096) as u64,
+    );
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
@@ -2160,29 +2215,18 @@ fn actual() {
             "slot entry {entry}"
         );
     }
-    let mut stage = vec![0; 1 << 20];
-    let mut push = [0u32; 1024];
+    let mut stage = vec![0; descriptors];
+    let mut push = vec![0u32; push_words];
     let signal = UnsafeCell::new(0);
-    // A captured template replays through the same recorder. Which template
-    // index 4 is depends on the capture, not on the recorder: the Workspace's
-    // disk has `draft-prompt` rows 1 there (23 QMDs, 2 with a zero grid, no
-    // waits), and a capture that recorded the prefill Program has
-    // `prefill` rows 512 (165,528 QMDs, which 1 MiB of descriptors does not
-    // hold). So the shape is asserted from the Image and the count from the
-    // template, and the two Images then exercise different kinds through the
-    // same recorder.
-    // Template kinds are the Image's, and two Images order them differently:
-    // the Workspace's disk has kind 2 at index 4, a prefill capture has kind
-    // 4 at index 3 and 4. So each block names the kind it compiles, and the
-    // one template kind both Images carry is the check that the recorder is
-    // the same code either way.
+    // Select by the Image's template kind, independent of directory order.
     let pick = |kind: u32| -> Option<u32> {
         let graphs = model.image().graphs;
         (0..graphs.count()).find(|&i| graphs.get(i).unwrap().kind() == kind)
     };
-    let fourth = model.image().graphs.get(4).unwrap();
+    let draft_prompt = pick(modelos_core::image::TEMPLATE_DRAFT_PROMPT).unwrap();
+    let fourth = model.image().graphs.get(draft_prompt).unwrap();
     eprintln!(
-        "template 4: kind={} rows={} qmds={}",
+        "draft prompt: kind={} rows={} qmds={}",
         fourth.kind(),
         fourth.rows(),
         fourth.qmds()
@@ -2196,7 +2240,7 @@ fn actual() {
             let operands = [&host, &device, &io];
             let program = model
                 .compile_template(
-                    4,
+                    draft_prompt,
                     Registry {
                         entries: &entries,
                         functions: &functions,
@@ -2222,31 +2266,33 @@ fn actual() {
             // own count is the Image's and this checks the recorder against it.
             assert_eq!(
                 program.recording().kernels as u32,
-                21,
-                "template 4 kinds: {} qmds {}",
+                (0..fourth.qmds())
+                    .filter(|&q| {
+                        let w = fourth.qmd(q).unwrap().words;
+                        w[39] != 0 && w[40] & 65535 != 0 && w[41] & 65535 != 0
+                    })
+                    .count() as u32,
+                "draft prompt kind {} qmds {}",
                 fourth.kind(),
                 fourth.qmds()
             );
         }
     }
-    // The widest prefill, compiled through this same recorder with a
-    // descriptor bank that holds its QMDs. A capture that recorded the
-    // prefill Program has one; the Workspace's disk has none, which is why
-    // `template_for` answers `Capacity` above 8 rows there. Everything after
-    // this block reads this capture's GDN geometry, so a capture published
-    // from another model shows its compile there and stops past it.
+    // A captured prompt runs through its publications. Compile one real
+    // publication from the widest template; replaying its QMDs separately
+    // would launch work twice and does not exercise the serving path.
     if let Some(prefill) = (0..model.image().graphs.count())
         .filter(|&i| model.image().graphs.get(i).unwrap().kind() == 4)
         .max_by_key(|&i| model.image().graphs.get(i).unwrap().rows())
     {
         let wide = model.image().graphs.get(prefill).unwrap();
-        // 384 B a QMD, 256-aligned, then the 64 B progress cell.
-        let bound = u64::from(wide.qmds()) * (384 + 256) + 64;
-        let bank = owner.map_in(Tier::Ram, 0x3000000000, bound + 4096 + 4);
+        let bound = 1 << 20;
+        let bank = owner.map_in(Tier::Ram, 0x3000000000, bound + 8192);
+        let rows_map = owner.map_in(Tier::Ram, 0x3200000000, u64::from(wide.rows()) * 4 + 4);
         let mut stage = vec![0; bound as usize];
         let mut push = [0u32; 1024];
         let signal = UnsafeCell::new(0);
-        let operands = [&host, &device, &io];
+        let operands = [&host, &device, &io, &rows_map];
         let program = model
             .compile_template(
                 prefill,
@@ -2265,30 +2311,27 @@ fn actual() {
                 &[],
                 None,
                 None,
-                None,
-                None,
+                Some(flash::program::Rows {
+                    at: rows_map.virtual_address(),
+                    count: wide.rows(),
+                    wait_at: rows_map.virtual_address() + u64::from(wide.rows()) * 4,
+                }),
+                Some((0, 1)),
                 0,
                 false,
             )
             .unwrap();
-        let kernels = program.recording().kernels;
-        eprintln!(
-            "prefill template {} rows {} qmds {} recorded {kernels}",
-            prefill,
-            wide.rows(),
-            wide.qmds()
+        assert_eq!(program.recording().packets, 1);
+        assert_eq!(
+            program.recording().kernels,
+            1,
+            "the one packet's inline launch is recorded once"
         );
-        // One launched kernel per QMD with a nonzero grid: 165,528 QMDs of
-        // `prefill` rows 512 with 110,352 zero grids leave 55,176 on the
-        // capture published from cold-w8-slots-prefill-r10.
-        let live = (0..wide.qmds())
-            .filter(|&q| {
-                let words = wide.qmd(q).unwrap().words;
-                words[39] != 0 && words[40] & 0xffff != 0 && words[41] & 0xffff != 0
-            })
-            .count();
-        assert_eq!(kernels as usize, live, "prefill template {prefill}");
+        assert_eq!(program.recording().roots, 1);
         assert!(program.recording().bytes <= bound as usize);
+        drop(program);
+        owner.retire(rows_map);
+        owner.retire(bank);
     }
     if let Some(window) = pick(0) {
         let operands = [&host, &device, &io];
@@ -2897,20 +2940,19 @@ fn actual() {
     // Owner uploads, state values and completion MMIO are CPU emulation only.
     use flash::gdn::{Buffers as GdnBuffers, Gdn};
     use modelos_core::image::BankObject;
-    for slot in [0, model.live().slots.count - 1] {
+    let mut selected_slots = vec![0, model.live().slots.count - 1];
+    selected_slots.sort();
+    selected_slots.dedup();
+    for slot in selected_slots {
         let schema = model.slot_schema(slot).unwrap();
-        let banks: Vec<_> = (0..schema.ranges())
-            .map(|i| {
-                let r = schema.range(i).unwrap();
-                owner.map(r.selected, r.bytes)
-            })
-            .collect();
+        let banks = state_banks(&model, slot, &mut owner);
         let leases: Vec<_> = banks
             .iter()
             .map(|m| owner.memory.pin(m.object()).unwrap())
             .collect();
         let objects: Vec<_> = banks
             .iter()
+            .take(schema.ranges() as usize)
             .enumerate()
             .map(|(i, m)| BankObject {
                 range: i as u32,
@@ -2986,6 +3028,11 @@ fn actual() {
             conv & !4095,
             (conv + u64::from(g.n) * u64::from(g.hc) * 8 + 4095) & !4095,
         ));
+        views.retain(|&(base, end)| {
+            !banks.iter().any(|bank| {
+                bank.virtual_address() <= base && end <= bank.virtual_address() + bank.bytes()
+            })
+        });
         views.sort();
         let mut spans: Vec<(u64, u64)> = Vec::new();
         for (base, end) in views {
@@ -3001,12 +3048,34 @@ fn actual() {
             .iter()
             .map(|&(base, end)| owner.map(base, end - base))
             .collect();
-        let mut counts = vec![1u32, 64, 65, 127, 128, prompt.chunk()];
+        let mut counts = vec![
+            1u32,
+            64,
+            65,
+            127,
+            128,
+            prompt.chunk(),
+            model.mtp_group_rows(),
+        ];
         counts.sort();
         counts.dedup();
+        let mut graph_bytes = vec![0; flash::arch::GRAPH_BYTES];
+        let used = flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
+        let graph = modelos_core::model::graph::Graph::parse(&graph_bytes[..used]).unwrap();
+        let layout = flash::runtime::CompositionLayout::new(
+            &model,
+            &graph,
+            170,
+            entries
+                .iter()
+                .map(|e| e.resources().constant0_bytes)
+                .max()
+                .unwrap(),
+        )
+        .unwrap();
         for m in counts {
             assert!(m <= prompt.chunk());
-            let arena = owner.map(0xe000000000, u64::from(m) * 200000 + (64 << 20));
+            let arena = owner.map(0xe000000000, layout.arena_bytes);
             let scratch = owner.map(0xf000000000, 64 << 20);
             let mut at = 0u64;
             let mut take = |bytes| {
@@ -3248,7 +3317,9 @@ fn actual() {
                 let graph = Graph::parse(&bytes[..used]).unwrap();
                 let mut offsets = [0u64; MAX_BUFFERS];
                 let need = graph.layout(m, &mut offsets).unwrap();
-                let composed_arena = owner.map(0xe800000000, (need + 4095) & !4095);
+                // Reusing this VA at successively wider shapes must not
+                // leave a small tail table inside the next large-page body.
+                let composed_arena = owner.map(0xe800000000, need.next_multiple_of(2 << 20));
                 // Routed output has CPU and GPU writers. Slots are prepared
                 // by the owner after the route fence. Both are explicit LIVE
                 // operands in coherent RAM, outside the graph's VRAM arena.
@@ -3662,7 +3733,10 @@ fn actual() {
                     // declared Rin_ and prepared next-token records. Current
                     // v5/v6 Images supply the original protocol16 view; legacy
                     // v4 fixtures use an explicit emulated view.
-                    if slot == 0 || model.draft_appends().unwrap().next().is_some() {
+                    if (slot == 0 || model.draft_appends().unwrap().next().is_some())
+                        && model.mtp_group_rows() != 0
+                        && m % model.mtp_group_rows() == 0
+                    {
                         use flash::vocabulary::{MtpPrompt, MTP_INPUT, MTP_RECORDS};
                         struct DraftPlaces<'a> {
                             input: MappedRange<'a>,
@@ -3690,16 +3764,16 @@ fn actual() {
                             .find(|&i| {
                                 let t = graphs.get(i).unwrap();
                                 t.kind() == modelos_core::image::TEMPLATE_DRAFT_PROMPT
-                                    && t.rows() == 1
+                                    && t.rows() == model.mtp_group_rows()
                             })
-                            .expect("the fixture carries a one-row draft prompt");
+                            .expect("the fixture's declared draft group");
                         let template = graphs.get(one).unwrap();
                         let mut source = Vec::new();
                         let mut sites = Vec::new();
                         let mut groups = 0;
                         // List captured widths largest first and cover the
-                        // rows without padding. This Image has no width-7
-                        // draft prompt, so that suffix uses smaller shapes.
+                        // rows without padding. Exercise the shapes this
+                        // reference Image actually records.
                         let mut shapes: Vec<_> = (0..graphs.count())
                             .map(|i| (i, graphs.get(i).unwrap()))
                             .filter(|(_, t)| {
@@ -5060,18 +5134,14 @@ fn actual() {
         let layer = g.attention_interval - 1;
         let slot = 0;
         let schema = model.slot_schema(slot).unwrap();
-        let banks: Vec<_> = (0..schema.ranges())
-            .map(|i| {
-                let r = schema.range(i).unwrap();
-                owner.map(r.selected, r.bytes)
-            })
-            .collect();
+        let banks = state_banks(&model, slot, &mut owner);
         let leases: Vec<_> = banks
             .iter()
             .map(|m| owner.memory.pin(m.object()).unwrap())
             .collect();
         let objects: Vec<_> = banks
             .iter()
+            .take(schema.ranges() as usize)
             .enumerate()
             .map(|(i, m)| BankObject {
                 range: i as u32,
@@ -5117,6 +5187,11 @@ fn actual() {
             let bytes = u64::from(rotary.max_pos) * 32 * 4;
             views.push((table & !4095, (table + bytes + 4095) & !4095));
         }
+        views.retain(|&(base, end)| {
+            !banks.iter().any(|bank| {
+                bank.virtual_address() <= base && end <= bank.virtual_address() + bank.bytes()
+            })
+        });
         views.sort();
         let mut spans: Vec<(u64, u64)> = Vec::new();
         for (base, end) in views {
@@ -5138,7 +5213,7 @@ fn actual() {
         for m in [1u32, 64, prompt.chunk()] {
             let mut offsets = [0u64; MAX_BUFFERS];
             let need = graph.layout(m, &mut offsets).unwrap();
-            let arena = owner.map(0xe800000000, (need + 4095) & !4095);
+            let arena = owner.map(0xe800000000, need.next_multiple_of(2 << 20));
             let host = owner.map_in(Tier::Ram, 0xec00000000, (u64::from(m) * 16 + 4095) & !4095);
             let position = 7u32;
             let mut words = vec![0i32; m as usize * 4];

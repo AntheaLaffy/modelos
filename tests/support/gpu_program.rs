@@ -51,7 +51,9 @@ impl Owner {
                 Tier::Ram,
                 Range {
                     address: 0x100000,
-                    bytes: 128 << 20,
+                    // Automatic prompt chunks also map their coherent routed
+                    // output here. This is emulated allocator capacity only.
+                    bytes: 4 << 30,
                 },
             )
             .unwrap();

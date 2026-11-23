@@ -564,19 +564,13 @@ impl<'image> Model<'image> {
         let schema = self
             .slot_schema(bank.selected())
             .map_err(|_| gpu::Error::Invalid)?;
-        for i in 0..schema.ranges() {
-            let r = schema.range(i).map_err(|_| gpu::Error::Invalid)?;
-            if canonical >= r.canonical
-                && canonical - r.canonical < r.bytes
-                && bytes <= r.bytes - (canonical - r.canonical)
-            {
-                if bound.address() != r.selected + (canonical - r.canonical) {
-                    return Err(gpu::Error::Invalid);
-                }
-                return MappedRange::new(bound.mapping(), bound.offset(), bytes);
-            }
+        let selected = schema
+            .address(canonical, bytes)
+            .map_err(|_| gpu::Error::Invalid)?;
+        if bound.address() != selected {
+            return Err(gpu::Error::Invalid);
         }
-        Err(gpu::Error::Invalid)
+        MappedRange::new(bound.mapping(), bound.offset(), bytes)
     }
     /// Complete original device choice (when enabled), then stable Rows/order,
     /// guarded placement and bounds, in ONE GPU Program with ONE tail release.
