@@ -18,12 +18,17 @@ numbers and receipts in `docs/numbers.md`. Older notes, unchanged:
 `docs/history/todo-to-2026-11-22.md`, and the lanes' full progress text of
 11-22 and 11-23 in `docs/history/todo-lane-log-2026-11-23.md`.
 
-## Who works (quote 406)
+## Who works (quotes 406, 408)
 
-The coordinator develops, in the Workspace's one tree. The two lanes ran from
-11-22 11:42 to 11-23 04:55 UTC (quote 404) and are off since quote 406
-("开发由你接手, 不要 lane 了"); their STOP files stay. The GPU takes one guest
-at a time.
+The coordinator develops in the Workspace's one tree (quote 406), and the Codex
+lane `codex` takes a part again (quote 408, "能不能也去让 codex 负责一些开发");
+the omp lane stays off. The GPU takes one guest at a time; the two settle it
+through `ws/codex/resume-msg.md` and this file.
+
+| Who | Items | Files |
+|---|---|---|
+| coordinator | 9 (capture tooling, parts, GPU check), 12, 13, 14 | `kernels/capture/`, `models/src/qwen3*`, `os/memory/tier/prefix.rs`, this file |
+| `codex` | 4c, 9b | `models/src/flash/`, `os/model/graph*`, `tests/flash_program.rs` |
 
 How work is done:
 
@@ -82,6 +87,17 @@ step 3's verification run.
 Coordinator: `docs/design-status.md` parts 3 to 8 are updated from these
 commits.
 
+### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
+
+- Now: Flash's Image takes its decode window, MTP rounds, prompt chunk,
+  context and slots from a Strata capture, so every configuration change is a
+  new capture, source pipeline and Role build (item 9 took two on 11-23).
+- Change: list what the Image takes from a capture and which of it depends on
+  configuration; compose those rounds from the architecture graph over the
+  registered kernels (`window_map.py` names the decode window's 52), as item
+  4's goal says: a model needs a catalogue entry and a graph.
+- Done when: a change of slots, window rows, chunk or context needs no capture.
+
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
 ### 9. F7/F8: Flash's prefill round.
@@ -101,7 +117,7 @@ commits.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 
-### 9b. Flash's decode round overlaps fill and compute.
+### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
 
 - Now: 29.8 ms a token on 11-22 against 8.05 on 11-14 and Strata's 4.64. The
   round serializes: `walk_round` raises a step's flag before starting the
