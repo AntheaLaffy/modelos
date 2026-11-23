@@ -27,8 +27,9 @@ through `ws/codex/resume-msg.md` and this file.
 
 | Who | Items | Files |
 |---|---|---|
-| coordinator | 9 (capture tooling, parts, GPU check), 12, 13, 14 | `kernels/capture/`, `models/src/qwen3*`, `os/memory/tier/prefix.rs`, this file |
+| coordinator | 9 (capture tooling, parts, GPU check), 13, F11 of 14 | `kernels/capture/`, `models/src/qwen3*`, `os/memory/tier/prefix.rs`, this file |
 | `codex` | 4c, 9b | `models/src/flash/`, `os/model/graph*`, `tests/flash_program.rs` |
+| `q27` | 12, Q3 and Q4 of 14 | `models/src/qwen3*` |
 
 How work is done:
 
@@ -137,7 +138,7 @@ commits.
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
 
-### 12. Q1: the 27B's MTP verify round.
+### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
 - Now: MTP weights and programs are bound and the draft recipe is in, but no
   round drafts, verifies and commits.
