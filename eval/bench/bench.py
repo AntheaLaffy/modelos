@@ -750,12 +750,28 @@ def cmd_report(a):
     # carries none), and such a line must not blank a column that an older line
     # still measures: the newest line that *carries* the quantity wins, and the
     # newest line of any kind is the fallback.
+    # What a receipt says about the run rather than about the model. A job killed before its
+    # first sample still writes these (bench-headline-qwen4-parkwake-1795317038439136457:
+    # `error` "terminated by signal 15", `end`, `vendor_after`, no samples), and a dict of
+    # them is not a measurement: before this, such a row was "the newest line that carries"
+    # and blanked the table over the passing receipt beneath it (number 3's park/wake).
+    meta = frozenset(("pass_", "diagnostic", "error", "vendor_after", "end", "begin"))
+
+    def measures(value):
+        """True when this value holds a measurement rather than a run's own bookkeeping."""
+        if isinstance(value, dict):
+            return any(key not in meta and measures(item) for key, item in value.items())
+        if isinstance(value, list):
+            return any(measures(item) for item in value)
+        return value is not None
+
     def carries(row):
         """True when this line actually measures something a table reads.
-        A recovered row can be newer than the measurement and carry no numbers;
-        it must not blank a column."""
+        A recovered row, or one from a job killed before its first sample, can be newer than
+        the measurement and carry no numbers; it must not blank a column."""
         values = row.get("values") or {}
-        if any(values.get(k) for k in ("measurements", "together", "activation")):
+        if any(measures(values.get(k)) for k in ("measurements", "together", "activation",
+                                                 "parking", "cold_start")):
             return True
         strata = values.get("strata_baseline")
         return bool(isinstance(strata, dict) and strata.get("rows"))

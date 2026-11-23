@@ -44,11 +44,19 @@ Receipts:
 3. `bench-agent-swesmith-27b-modelos-1795335304935766882`
 4. `bench-flash-sharegpt-1client-1795323243055384228`
 
-Number 2's only receipts are cold starts of Qwen3-0.6B, not of either model
-this table's columns name: `bench-cold-start-modelos-1794492219203349097`,
-QEMU start to first exact token 6.97-7.06 s (median 7.00, n=5) against CRIU's
-28.54 s and SGLang's 58.67 s (`eval/bench/tables/cold-start.toml`). They stay
-out of the cells for that reason, not because nothing was measured.
+Numbers 2 and 3's only receipts are of Qwen3-0.6B, not of either model this
+table's columns name:
+- Cold start: `bench-cold-start-modelos-1794492219203349097`, QEMU start to
+  first exact token 6.97-7.06 s (median 7.00, n=5) against CRIU's 28.54 s and
+  SGLang's 58.67 s (`eval/bench/tables/cold-start.toml`).
+- Park/wake: `bench-headline-qwen4-parkwake-1794615686394645174`, 7 cycles of
+  park to `retained` then wake and serve the same 4 requests; park 63.1-67.8 ms,
+  wake 45.5-45.6 ms, 4 of 4 requests complete each cycle
+  (`eval/bench/tables/many-model-parkwake.toml`). The two later parkwake jobs
+  (`…1795314180631024606`, `…1795317038439136457`) ended on SIGTERM before
+  their first cycle; until 2026-11-23 their bookkeeping-only receipts were
+  "newer" and blanked the table, which `bench report` now ignores.
+They stay out of the cells for that reason, not because nothing was measured.
 
 Fixed-input receipts from before quote 383, kept as records:
 - 27B at B1: 70.1 tokens a second, 14.3 ms a token (vLLM with MTP 7.44 ms).
