@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 49] = [
+pub const OPERATIONS: [&str; 50] = [
     "native_hc",
     "native_hc_write",
     "native_head_mix",
@@ -48,6 +48,7 @@ pub const OPERATIONS: [&str; 49] = [
     "native_qsa_index_projection",
     "native_mmvf",
     "native_router",
+    "native_mtp_experts",
     "native_shared_swiglu",
     "native_shared_scale",
     "native_combine",
@@ -711,6 +712,27 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "native_mtp_experts" => self.model.native_mtp_experts_calls(
+                &super::native_mtp_experts::Buffers {
+                    rows,
+                    mixed: range(0)?,
+                    ids: range(1)?,
+                    tables: super::native_moe::GroupTables {
+                        pointers: range(2)?,
+                        starts: range(3)?,
+                        counts: range(4)?,
+                        tokens: range(5)?,
+                        destinations: range(6)?,
+                    },
+                    input_blocks: range(7)?,
+                    input_scales: range(8)?,
+                    scratch: range(9)?,
+                    parts: range(10)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_router" => self.model.native_router_calls(
                 &super::native_moe::RouterInput {
                     rows,

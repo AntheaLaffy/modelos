@@ -22,6 +22,10 @@ pub const GRAPH_BYTES: usize = 16 << 10;
 mod native_ffn;
 pub use native_ffn::{decode_ffn, decode_ffn_buffer};
 
+#[path = "native_mtp_ffn.rs"]
+mod native_mtp_ffn;
+pub use native_mtp_ffn::{draft_ffn, draft_ffn_buffer};
+
 #[path = "native_layer.rs"]
 mod native_layer;
 pub use native_layer::{decode_layer, NativeLayerBuffers};
