@@ -1183,14 +1183,21 @@ update from these commits; no design thesis or claim changes here.
   alone is 10.15 ms and all stages sum to 181% of the window, so the GPU half
   runs under the router and CPU halves. The 11-22 receipt runs the round
   contract instead (212 decode rounds, 80.88 ms a round, 2.71 tokens a
-  round) and its stages **serialize**: `gpu_us` 24.4 + `fill_us` 22.8 +
-  `compute_us` 24.5 ms is 89% of the round's own fence interval, because
-  `walk::fill` (`walk.rs:1746`) calls `wait_quiet`, which spins until the
-  read completes (`walk.rs:265`). So the 4.1x per window is 2.1x fewer
-  tokens a round (2.71 against 2.59 is level; the round is what grew) and,
-  chiefly, a serialized round where the old path pipelined. The 27B is the
-  control for the machine and the harness only: it logs `ROLE_NATIVE_ROUND`
-  and zero `ROLE_GRAPH_ROUND` lines, so it never exercises this path.
+  round), and tokens a round are level, so it is the round that grew:
+  19.5 -> 80.9 ms for the same ~2.6 tokens. The round is **CPU-bound and
+  serial**: per layer of its 40, `fill_us` + `compute_us` is 1.19 ms and
+  `gpu_us` only 0.61 ms, so a round spends 47.7 ms of CPU work and 24.4 ms
+  of device time inside 80.9 ms, and the GPU is idle 70% of it. The shape
+  allows more: `walk_round` (`walk.rs:1868`) waits for step k's doorbell,
+  runs the step, raises `flag`, and only then starts step k+1, and
+  `walk::fill` (`walk.rs:1746`) spins in `wait_quiet` (`walk.rs:265`) until
+  the read completes, so step k+1's 22.8 ms of fill never overlaps step k's
+  device work. Pipelining a step ahead would put the round at the CPU's
+  47.7 ms floor, 1.7x faster, and on the fill's terms alone 0.58 ms a layer
+  of read against 0.61 ms of device. That is a design change and not mine to
+  make; the numbers are here for it. The 27B is the control for the machine
+  and the harness only: it logs `ROLE_NATIVE_ROUND` and zero
+  `ROLE_GRAPH_ROUND` lines, so it never exercises this path.
   Correcting the row above: the 291-335 ms receipts are not the same code
   state as 29.8 ms. The like-for-like series falls monotonically
   295.66 (11-20 21:24, `64c01d4b`), 333.20 (11-21 08:19), 153.96 (08:32),
