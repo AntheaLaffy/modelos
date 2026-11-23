@@ -164,7 +164,7 @@ print(json.dumps(dict(weights=list(w),expected=expected,shapes=report['native_mm
     let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let bytes: Vec<u8> = serde_json::from_value(value["weights"].clone()).unwrap();
     let w = crate::flash::weights::parse(&bytes).unwrap();
-    assert_eq!(w.globals(), 17);
+    assert_eq!(w.globals(), 37);
     for (role, key) in [(Tensor::Full, "full"), (Tensor::Draft, "draft")] {
         let h = w.head_tensor(role).unwrap();
         assert_eq!(h.native, value["expected"][key]["native"].as_u64().unwrap());

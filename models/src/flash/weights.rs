@@ -256,7 +256,7 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     }
     let weights = Weights { data, header: h };
     if weights.draft_options().is_some() {
-        for role in 0..10 {
+        for role in 0..super::mtp::tensor::FRONT_COUNT {
             weights.draft_tensor(role)?;
         }
     }
@@ -315,29 +315,69 @@ impl Weights<'_> {
             rotate_cache: self.header.reserved & 2 != 0,
         })
     }
-    /// Prefill::draft_kv tensors, independent of main-layer role numbers.
-    pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
-        use super::mtp::tensor::*;
-        if self.draft_options().is_none() {
+    /// Keep E-9 globals 4..14 and heads 14..17 fixed. The remaining
+    /// drafter tensors follow them; older Images need no optional suffix.
+    pub fn draft_global(&self, role: u32) -> Result<u32> {
+        use super::mtp::tensor::{COUNT, FRONT_COUNT};
+        if self.draft_options().is_none() || role >= COUNT {
             return Err(Error::Invalid);
         }
+        let index = 4 + role + if role < FRONT_COUNT { 0 } else { 3 };
+        if index >= self.globals() {
+            return Err(Error::Invalid);
+        }
+        Ok(index)
+    }
+    /// MtpDrafter tensors, independent of main-layer role numbers.
+    pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
+        use super::mtp::tensor::*;
         let g = self.geometry()?;
         let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
         let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
+        let query = g.heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
         let (ne0, ne1, kind) = match role {
             EMBEDDING_NORM => (g.n, 1, 0),
             EMBEDDING | HIDDEN => (g.n, g.n, 8),
-            HIDDEN_NORM | HC_NORM => (wide, 1, 0),
-            HC_DOWN => (wide, g.lr, 30),
-            HC_UP => (g.lr, wide, 30),
+            HIDDEN_NORM | HC_NORM | MIXER_NORM | FFN_NORM => (wide, 1, 0),
+            HC_DOWN | MIXER_DOWN | FFN_DOWN => (wide, g.lr, 30),
+            HC_UP | MIXER_UP | FFN_UP => (g.lr, wide, 30),
             KEY | VALUE => (g.n, kv, 8),
-            KEY_NORM => (g.head_dim, 1, 0),
+            KEY_NORM | QUERY_NORM => (g.head_dim, 1, 0),
+            ATTENTION_INJECT | FFN_INJECT => (wide, g.hc, 30),
+            ROUTER => (g.n, g.experts, 30),
+            SHARED_DOWN => (g.ff, g.n, 8),
+            SHARED_GATE | SHARED_UP => (g.n, g.ff, 8),
+            SHARED_SCALAR => (g.n, 1, 30),
+            INDEX_QK => (
+                g.n,
+                g.idx_heads
+                    .checked_add(1)
+                    .and_then(|v| v.checked_mul(g.idx_dim))
+                    .ok_or(Error::Invalid)?,
+                8,
+            ),
+            INDEX_KEY_NORM | INDEX_QUERY_NORM => (g.idx_dim, 1, 0),
+            OUTPUT => (query, g.n, 8),
+            QUERY => (g.n, query.checked_mul(2).ok_or(Error::Invalid)?, 8),
             _ => return Err(Error::Invalid),
         };
-        let w = self.global(4 + role)?;
+        let w = self.global(self.draft_global(role)?)?;
         if (w.ne0, w.ne1, w.kind) != (ne0, ne1, kind)
             || (if kind == 8 { w.native } else { w.data }) == 0
         {
+            return Err(Error::Invalid);
+        }
+        Ok(w)
+    }
+    /// Opaque I8 byte view of MTP's resident CPU-planar expert blobs.
+    /// Only the original moe_group_resident/moe_grouped_s2 ABI interprets
+    /// this asset. It is not a GGUF matrix for the main expert lowerer.
+    pub fn draft_experts(&self) -> Result<Weight> {
+        if self.draft_options().is_none() {
+            return Err(Error::Invalid);
+        }
+        let w = self.global(4 + 3 + super::mtp::tensor::COUNT)?;
+        if w.data == 0 || w.ne0 == 0 || w.ne1 != 1 || w.kind != 24 || w.native != 0 {
             return Err(Error::Invalid);
         }
         Ok(w)

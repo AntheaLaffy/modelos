@@ -10,8 +10,8 @@ mod kernel_tests;
 mod kernels;
 pub(super) use kernels::{view, Hc, Projection, Rms};
 
-/// E-9 tensor roles resolved by Places::weight. These are the drafter's
-/// tensors, independently of the main layers' weight roles.
+/// Drafter tensor roles, independently of the main layers' weight roles.
+/// The first ten are the stable Prefill::draft_kv (E-9) prefix.
 pub mod tensor {
     pub const EMBEDDING_NORM: u32 = 0;
     pub const EMBEDDING: u32 = 1;
@@ -23,7 +23,33 @@ pub mod tensor {
     pub const KEY: u32 = 7;
     pub const VALUE: u32 = 8;
     pub const KEY_NORM: u32 = 9;
+    pub const FRONT_COUNT: u32 = 10;
+    pub const MIXER_NORM: u32 = 10;
+    pub const MIXER_DOWN: u32 = 11;
+    pub const MIXER_UP: u32 = 12;
+    pub const ATTENTION_INJECT: u32 = 13;
+    pub const ROUTER: u32 = 14;
+    pub const SHARED_DOWN: u32 = 15;
+    pub const SHARED_GATE: u32 = 16;
+    pub const SHARED_UP: u32 = 17;
+    pub const SHARED_SCALAR: u32 = 18;
+    pub const FFN_INJECT: u32 = 19;
+    pub const FFN_NORM: u32 = 20;
+    pub const FFN_DOWN: u32 = 21;
+    pub const FFN_UP: u32 = 22;
+    // Original dense MTP attention does not run its indexer.
+    pub const INDEX_QK: u32 = 23;
+    pub const INDEX_KEY_NORM: u32 = 24;
+    pub const INDEX_QUERY_NORM: u32 = 25;
+    pub const OUTPUT: u32 = 26;
+    pub const QUERY_NORM: u32 = 27;
+    pub const QUERY: u32 = 28;
+    pub const COUNT: u32 = 29;
 }
+
+#[cfg(test)]
+#[path = "mtp_bindings_tests.rs"]
+mod bindings_tests;
 
 /// Original deployment facts, supplied by the Image/owner, never inferred
 /// from an available captured group or from cache payload contents.
