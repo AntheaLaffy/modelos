@@ -736,3 +736,42 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     assert_eq!(template.rows(), 1);
     assert_eq!(template.kind(), modelos_core::image::TEMPLATE_WINDOW);
 }
+
+/// `note` writes into one fixed buffer per line; `swapped=` is the twelfth
+/// field of the widest line and item 15's F2 check reads it. At the 320 the
+/// buffer held before, the value lost seven digits and the newline, so the
+/// next line's text was glued onto the `checks` line.
+#[test]
+fn note_lines_fit_the_buffer_they_are_written_into() {
+    let widest = |line: &mut [u8]| {
+        let values = [
+            (b"".as_slice(), u64::MAX),
+            (b" bad_y=", 0),
+            (b" reads=", u64::MAX),
+            (b" refused=", 0),
+            (b" plan_us=", u64::MAX),
+            (b" fill_us=", u64::MAX),
+            (b" compute_us=", u64::MAX),
+            (b" gpu_us=", u64::MAX),
+            (b" first_us=", 0),
+            (b" gpu_share=", u64::MAX),
+            (b" tail_skipped=", u64::MAX),
+            (b" swapped=", u64::MAX),
+        ];
+        let at = note_line(line, b"ROLE_GRAPH_ROUND checks bad_x=", &values);
+        assert!(at <= line.len(), "line needs {at} bytes of {}", line.len());
+        assert_eq!(line[at - 1], b'\n', "a line always ends");
+        at
+    };
+    // Sixteen digits for every value: the widest this call can be.
+    let mut line = [0u8; NOTE_LINE];
+    let at = widest(&mut line);
+    assert_eq!(&line[..at], b"ROLE_GRAPH_ROUND checks bad_x=ffffffffffffffff bad_y=0000000000000000 reads=ffffffffffffffff refused=0000000000000000 plan_us=ffffffffffffffff fill_us=ffffffffffffffff compute_us=ffffffffffffffff gpu_us=ffffffffffffffff first_us=0000000000000000 gpu_share=ffffffffffffffff tail_skipped=ffffffffffffffff swapped=ffffffffffffffff\n");
+    // The 320-byte buffer this replaced truncated `swapped` and ate the
+    // newline: the same call into it must differ, so this test would have
+    // caught that.
+    let mut small = [0u8; 320];
+    let at = widest(&mut small);
+    assert_eq!(small[at - 1], b'\n', "the cut line still ends");
+    assert!(at < NOTE_LINE, "the old size cut this line short");
+}

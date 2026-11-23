@@ -480,17 +480,40 @@ pub(super) use modelos_core::platform::envelope::now_ns;
 pub(crate) fn layout_note(label: &[u8], values: &[(&[u8], u64)]) {
     note(label, values)
 }
+/// Room for the widest `note` call plus its newline: `ROLE_GRAPH_ROUND
+/// checks` needs 328 bytes, 8 more than the 320 this buffer held before
+/// `swapped=` was its twelfth field.
+const NOTE_LINE: usize = 352;
+/// The bytes of one `note` line into `line`, ending it with a newline, and
+/// the length used. A line wider than `line` is cut short but still ends:
+/// without room for the newline, two lines would become one.
+#[cfg_attr(not(all(feature = "kernel", target_os = "none")), allow(dead_code))]
+fn note_line(line: &mut [u8], label: &[u8], values: &[(&[u8], u64)]) -> usize {
+    use modelos_core::log::{put, put_hex};
+    let mut at = put(line, 0, label);
+    for (name, value) in values {
+        at = put(line, at, name);
+        at = put_hex(line, at, *value);
+    }
+    if at == line.len() {
+        at -= 1;
+    }
+    line[at] = b'\n';
+    at + 1
+}
 pub(crate) fn note(label: &[u8], values: &[(&[u8], u64)]) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     {
-        use modelos_core::log::{put, put_hex, ring};
-        let mut line = [0u8; 320];
-        let mut at = put(&mut line, 0, label);
-        for (name, value) in values {
-            at = put(&mut line, at, name);
-            at = put_hex(&mut line, at, *value);
-        }
-        at = put(&mut line, at, b"\n");
+        use modelos_core::log::ring;
+        // The widest call is `ROLE_GRAPH_ROUND checks`, whose label and names
+        // take 96 bytes and whose twelve values take 192: 327 before the
+        // newline. At the 320 this buffer used to be, `swapped=` kept nine
+        // of its sixteen digits *and* lost the newline, so the next line's
+        // text was glued onto this one and no line-wise reader could split
+        // them. `note_lines_fit_the_buffer_they_are_written_into` holds every
+        // call to this size.
+        let mut line = [0u8; NOTE_LINE];
+        let at = note_line(&mut line, label, values);
         ring::record(&line[..at]);
         unsafe { ring::flush() };
     }

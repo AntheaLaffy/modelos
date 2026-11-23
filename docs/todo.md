@@ -1046,6 +1046,20 @@ update from these commits; no design thesis or claim changes here.
   cause is the GPU path's, not the three host links'. The scenes are
   unchanged; every one of them dry-runs today except the 27B's, which waits
   on codex's canonical rebuild.
+  Progress (2026-11-23, host): the field that check reads was being cut in
+  half. `note` wrote each log line into a 320-byte buffer, and the widest
+  line, `ROLE_GRAPH_ROUND checks` with its twelve fields, needs 327 bytes
+  plus the newline. Since `swapped=` became its twelfth field (`1eca46ba`,
+  11-22), the value kept 9 of its 16 digits and the newline was lost, so
+  the next line's text was glued on: a run's log reads
+  `swapped=000000000ROLE_GRAPH_DECODE serial=...`, one line where there are
+  two. `item9-flash-prefill-offset-20261122` is the only run since that
+  commit and shows it in all 26 of its `checks` lines. The buffer is now
+  `NOTE_LINE` (352) and a line that still does not fit ends with its
+  newline instead of losing it; `note_lines_fit_the_buffer_they_are_written_into`
+  holds the widest call to that size and fails on 320. No GPU run has
+  recorded `swapped` uncut yet, so until one does, F2's reading is the
+  digits before the glued `ROLE_`.
 - 16. Numbers 1 to 10, each with its receipt in `docs/numbers.md`: Flash and
   the 27B, one configuration and shape each; recorded SWE-smith agent sessions
   (`eval/traces/agent_swesmith.py`); baselines Strata for Flash, vLLM with MTP
