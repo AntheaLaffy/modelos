@@ -2980,7 +2980,7 @@ fn actual() {
         ]
         .into_iter()
         .map(|role| (0, role))
-        .chain([(1, 0)])
+        .chain((0..17).map(|role| (1, role)))
         .chain((32..37).map(|role| (1, role)))
         {
             let w = prompt.weights().tensor(layer, role).unwrap();
@@ -3373,7 +3373,7 @@ fn actual() {
                                 layer: u32,
                                 role: u32,
                             ) -> modelos_core::Result<(u64, u64)> {
-                                if layer == 0 && role == flash::vocabulary::PLE_INPUT {
+                                if layer == 1 && role == flash::vocabulary::PLE_INPUT {
                                     Ok((self.0.address(), self.0.bytes()))
                                 } else {
                                     Err(modelos_core::Error::Invalid)
@@ -3427,7 +3427,7 @@ fn actual() {
                                 &prelude_operands,
                             )
                             .unwrap_or_else(|e| panic!("embedding slot{slot} rows{m}: {e:?}"));
-                        let mut expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                        let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
                             .into_iter()
                             .map(|(kernel, args)| (kernel, args.to_vec()))
                             .collect();
@@ -3443,11 +3443,10 @@ fn actual() {
                                 &prelude_operands,
                             )
                             .unwrap_or_else(|e| panic!("PLE slot{slot} rows{m}: {e:?}"));
-                        expected.extend(
-                            active_arguments(&model, &p, &frame, &entries)
-                                .into_iter()
-                                .map(|(kernel, args)| (kernel, args.to_vec())),
-                        );
+                        let ple_expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
                         drop(p);
                         let p = model
                             .compile_graph(
@@ -3474,13 +3473,13 @@ fn actual() {
                             .into_iter()
                             .map(|(kernel, args)| (kernel, args.to_vec()))
                             .collect();
-                        assert_eq!(actual, expected, "embedding and PLE kernels and arguments");
+                        assert_eq!(actual, expected, "only embedding precedes layer 0");
                         assert_eq!(p.recording().roots, 1);
                         let mut retained = prelude_operands.clone();
                         retained.extend(code.iter());
                         retained.extend([&frame, &local_map]);
                         drain_program(&p, &retained, &signal);
-                        println!("composed Flash prelude slot{slot} rows{m}: identical embedding + PLE kernels and arguments, one root/Step/post; CPU only");
+                        println!("composed Flash prelude slot{slot} rows{m}: embedding precedes layer 0; CPU only");
                         drop(p);
                         // The original embedding builder refuses an omitted row;
                         // the graph must forward the exact same token slice.
@@ -3503,6 +3502,44 @@ fn actual() {
                                 &prelude_operands
                             )
                             .is_err());
+                        // Prefill::run_impl applies PLE after layer 0's
+                        // write and before layer 1's fresh attention norm.
+                        let p = model
+                            .compile_graph(
+                                &graph,
+                                1..2,
+                                1 << flash::arch::segment::ATTENTION,
+                                m,
+                                composed_arena.virtual_address(),
+                                &places,
+                                &[],
+                                &[],
+                                &binding,
+                                None,
+                                registry,
+                                staging(&frame, &mut stage, &mut push, &signal, local),
+                                key,
+                                &work,
+                                &prelude_operands,
+                            )
+                            .unwrap();
+                        let actual = active_arguments(&model, &p, &frame, &entries);
+                        let prefix: Vec<_> = actual[..ple_expected.len()]
+                            .iter()
+                            .map(|(kernel, args)| (*kernel, args.to_vec()))
+                            .collect();
+                        assert_eq!(
+                            prefix, ple_expected,
+                            "PLE starts layer 1's attention segment"
+                        );
+                        let (index, args) = &actual[ple_expected.len()];
+                        assert_eq!(*index, 1, "normalize after PLE changes the residual");
+                        assert_eq!(
+                            u64::from_le_bytes(args[8..16].try_into().unwrap()),
+                            prompt.weights().tensor(1, 0).unwrap().data
+                        );
+                        drain_program(&p, &retained, &signal);
+                        drop(p);
                         owner.retire(input);
                     }
                     let composed = model
@@ -4152,13 +4189,8 @@ fn actual() {
                         scalar: at(B::SHARED_SCALAR),
                         residual: at(B::RESIDUAL),
                         injection: at(B::INJECTION),
-                        intermediate: None,
-                        next: Some(flash::hc::Next {
-                            layer: 1,
-                            half: Half::Attention,
-                            scales: at(B::SCALES),
-                            normalized: at(B::NORMALIZED),
-                        }),
+                        intermediate: Some(at(B::OUTPUT)),
+                        next: None,
                     };
                     let compiled = model
                         .compile_shared_expert(
@@ -4744,13 +4776,8 @@ fn actual() {
                                 scalar: at(B::SHARED_SCALAR),
                                 residual: at(B::RESIDUAL),
                                 injection: at(B::INJECTION),
-                                intermediate: None,
-                                next: Some(flash::hc::Next {
-                                    layer: 1,
-                                    half: Half::Attention,
-                                    scales: at(B::SCALES),
-                                    normalized: at(B::NORMALIZED),
-                                }),
+                                intermediate: Some(at(B::OUTPUT)),
+                                next: None,
                             };
                             let p = model
                                 .compile_expert_combine(

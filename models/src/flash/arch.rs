@@ -7,7 +7,8 @@
 //! hyper-connection read, the GDN recurrence or the QSA attention, and the
 //! write fused with the feed-forward half's norm) and the feed-forward read
 //! with the router, the shared Expert and the routed/shared combine
-//! (`docs/todo.md` item 4), with embedding and PLE before layer 0. The
+//! (`docs/todo.md` item 4), with embedding before layer 0 and PLE before
+//! layer 1, as in Strata Prefill::run_impl. The
 //! operations are registered in `flash::vocabulary`.
 use super::Model;
 use modelos_core::image::Part;
@@ -102,7 +103,7 @@ const SCRATCH_BYTES: u32 = 64 << 20;
 /// A GDN chunk's workspace a head: two 32x32 blocks and 32 values.
 const CHUNK_WORDS: u32 = 2 * 32 * 32 + 32;
 
-type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 20, 2048>;
+type Writer = modelos_core::model::graph::Writer<{ fact::COUNT }, 48, 22, 2048>;
 /// The routed Expert group, with its layer supplied by the stage instance.
 pub const EXPERT_GROUP: u32 = 0;
 
@@ -469,8 +470,9 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::INJECTION),
         ]
     };
-    // Layer 0 reads the embedding unnormalized; every later attention half
-    // reads the norm the previous layer's feed-forward write fused in.
+    // Layer 0 reads the embedding unnormalized. PLE changes the residual
+    // before layer 1, so that half must normalize after PLE too. Only later
+    // attention halves reuse the preceding feed-forward write's norm.
     use segment::{ATTENTION, EXPERTS, GROUPS, INPUT, PRELUDE, ROUTE, SHARED};
     w.stage(
         "embedding",
@@ -483,11 +485,11 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     w.stage(
         "ple",
+        1,
+        1,
         0,
         0,
-        0,
-        0,
-        PRELUDE,
+        ATTENTION,
         &[
             Operand {
                 kind: Operand::LIVE,
@@ -505,7 +507,10 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     w.stage("hc_read", 0, 0, 0, 0, ATTENTION, &read(0, 0))?;
     if last > 0 {
-        w.stage("hc_read", 1, last, 1, 1, ATTENTION, &read(0, 1))?;
+        w.stage("hc_read", 1, 1, 0, 0, ATTENTION, &read(0, 0))?;
+    }
+    if last > 1 {
+        w.stage("hc_read", 2, last, 1, 1, ATTENTION, &read(0, 1))?;
     }
     w.stage(
         "gdn",
@@ -688,12 +693,15 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
             b(B::NORMALIZED),
         ]
     };
-    // Every non-final layer fuses the next attention half's norm. The last
-    // one sums into OUTPUT and writes back through the original hc_write.
-    if last > 0 {
-        w.stage("combine", 0, last - 1, 1, 1, EXPERTS, &combine(1))?;
+    // PLE intervenes after layer 0: do not normalize the residual before
+    // that writer. Other non-final layers fuse the next attention norm.
+    w.stage("combine", 0, 0, 0, 0, EXPERTS, &combine(0))?;
+    if last > 1 {
+        w.stage("combine", 1, last - 1, 1, 1, EXPERTS, &combine(1))?;
     }
-    w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
+    if last > 0 {
+        w.stage("combine", last, last, 0, 0, EXPERTS, &combine(0))?;
+    }
     w.stage(
         "hc_output",
         last,

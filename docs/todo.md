@@ -93,7 +93,7 @@ commits.
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
 - `65eb62d6` E-9/source ABI, `85b58985` solo checkpoint; GPU r5 completed 64 tokens, 63 differ from Strata (text still open).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; exact/generic widths1..8 use two original ordinary-v4 calls.
-- Functional policy-object input now selects the captured round for text isolation; next compare that run, then full decode composition/9b.
+- R6 captured windows give coherent text (first divergence2); fixed composed PLE at layer1 and fresh norm after it; next functional check, then full decode/9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -101,8 +101,8 @@ commits.
 
 - Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
 - `65eb62d6` composed both prompt chunks (2,949 + 7); `85b58985` fixed the absent solo checkpoint bank after the first decode.
-- GPU r5 (`item9-flash-e9-solo-8k-r5-20261123`): HTTP200, 64 tokens, all rounds fenced; 63 position mismatches, first0; repeated chat delimiters.
-- Next: same Image/prompt/reference through captured windows via the existing policy ABI; isolate prompt/state/head correctness, no performance claim.
+- GPU r5 composed: 64 fenced tokens, 63 mismatches/first0; r6 captured: coherent text, 60 positional mismatches/first2 on the same Image/prompt.
+- Source-order fix: PLE belongs before layer1, with no preceding fused norm; host launch-order coverage added. Next rebuild committed Role and check text.
 - Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
