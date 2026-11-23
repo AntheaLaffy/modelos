@@ -28,6 +28,7 @@ use modelos_core::{
 mod composition;
 mod native_frame;
 mod native_inputs;
+mod native_mtp;
 mod native_window;
 mod prompt;
 mod resident;
@@ -37,6 +38,7 @@ pub use composition::{
 };
 pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs};
+pub use native_mtp::{NativeMtpFrame, NativeMtpInput, NativeMtpLayout, NativeMtpPlaces};
 pub use native_window::{
     NativeCommitInputs, NativeWindowFrame, NativeWindowLayout, NativeWindowPlaces,
 };

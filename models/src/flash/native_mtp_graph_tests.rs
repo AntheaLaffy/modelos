@@ -483,6 +483,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 bytes_per_thread: max_local,
                 tpc_slots: 512,
             };
+            let mut full_kernels = 0;
             for capacity in [64, 8192] {
                 let mut prefix_kernels = 0;
                 for mode in 0..4u32 {
@@ -623,6 +624,9 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         } else {
                             assert_eq!(p.recording().kernels, count, "mode={mode}");
                         }
+                        if mode == 3 {
+                            full_kernels = p.recording().kernels;
+                        }
                         assert_eq!(
                             p.recording().copies,
                             match mode {
@@ -636,6 +640,109 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
                     }
                 }
+            }
+            // Use a real charged coherent alias for the production frame's
+            // CPU metadata and zero word; device arithmetic stays unexecuted.
+            use flash::runtime::{NativeMtpFrame, NativeMtpInput, NativeMtpLayout};
+            use std::alloc::{alloc, dealloc};
+            let layout = NativeMtpLayout::new(&model, 80, 8192, 4).unwrap();
+            let allocation = core::alloc::Layout::from_size_align(
+                layout.host.size().next_multiple_of(4096),
+                2 << 20,
+            )
+            .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let physical = modelos_core::memory::Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let id = owner
+                .memory
+                .import(modelos_core::memory::Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let mtp_host = owner.map_object(id, 0xd300000000);
+            let mtp_device = owner.map(0xd400000000, layout.device.size() as u64);
+            let work = Work {
+                handle: Handle {
+                    slot: 0,
+                    generation: 1,
+                },
+                request: 1,
+                position: 7,
+                token: 7,
+                count: 1,
+            };
+            let mtp = unsafe {
+                NativeMtpFrame::initialize(
+                    layout,
+                    &model,
+                    work,
+                    3,
+                    core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()).unwrap(),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()).unwrap(),
+                )
+            }
+            .unwrap();
+            let input = NativeMtpInput {
+                residual: MappedRange::new(&inputs, 204 << 10, 10240 * 4).unwrap(),
+                token: MappedRange::new(&inputs, 200 << 10, 4).unwrap(),
+            };
+            let mut maps = state_refs.clone();
+            maps.extend(weights.iter());
+            maps.extend(code.iter());
+            maps.extend([&frame, &local_map, &inputs, &mtp_device, &mtp_host]);
+            let mut descriptor_bytes = std::vec![0;1<<20];
+            let mut push_words = std::vec![0;4096];
+            let signal = UnsafeCell::new(0);
+            let p = mtp
+                .compile(
+                    &model,
+                    input,
+                    &bank,
+                    Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    },
+                    Storage {
+                        descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                        descriptor_source: None,
+                        descriptor_bytes: &mut descriptor_bytes,
+                        push: MappedRange::new(&frame, 1 << 20, 16384).unwrap(),
+                        push_words: &mut push_words,
+                        signal: MappedRange::new(&frame, (1 << 20) + 16384, 4).unwrap(),
+                        signal_cpu: &signal,
+                        value: 91,
+                        windows: DriverWindows {
+                            shared: windows.shared,
+                            local: windows.local,
+                        },
+                        local,
+                        timing: None,
+                        initialize_context: true,
+                    },
+                    Key {
+                        program: 1,
+                        segment: 0,
+                        bindings: 1,
+                    },
+                    &maps,
+                )
+                .unwrap();
+            assert_eq!(p.recording().kernels, full_kernels + 1); // original dense iota
+            assert_eq!(p.recording().copies, 4);
+            assert!(unsafe { p.submission(&maps) }.is_ok());
+            assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
+            assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
+            drop(p);
+            drop(mtp);
+            drop(maps);
+            owner.retire(mtp_device);
+            owner.retire(mtp_host);
+            unsafe {
+                dealloc(cpu, allocation);
             }
         })
         .unwrap()
