@@ -1148,6 +1148,20 @@ update from these commits; no design thesis or claim changes here.
   Flash the extra 21.8 ms a token is on Flash's decode path, and the 27B
   scene is the control that rules out the machine, the PCIe link and the
   harness.
+  18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
+  job directories rather than from `results/index.jsonl`): every cell in
+  `docs/numbers.md`'s rows 4, 5 and 8 for the three agent receipts matches its
+  receipt. Number 4's 27B cell: 6,710 output tokens over a 631 s arrival
+  window in `bench-agent-swesmith-27b-modelos-1795335304935766882`, 61 of 61
+  turns complete, 10.63 tok/s. Number 5: Flash `1795333657552395065` ttft
+  p50 9.00 s / p99 107.6 s, 25.4 ms a token p50 / 31.0 p99; Strata
+  `1795332917434832902` 585 ms / 9.77 s, 4.64 ms; 27B `1795335304935766882`
+  399 ms / 1.19 s, 21.3 ms p50 / 36.3 p99. Number 8: Strata reused 234,279
+  of 286,738 prompt tokens = 81.7%; the 27B's per-request log sums 291,027
+  input tokens, and its guest log shows exactly 57
+  `ROLE_PREFIX_PLAN skipped reason=no_prefix_layout` against 78 plans, which
+  is what its 29.6% cell says. So the three rows' divergence is the design's,
+  not a transcription's.
 
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
