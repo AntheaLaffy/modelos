@@ -9,6 +9,7 @@ executable's modules, and its parameters are read from its constant bank in
 the captured driver controls. Writes a small JSON input for the Image.
 """
 import argparse
+import itertools
 import json
 import struct
 import sys
@@ -18,13 +19,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from models.flash.programs import modules, sections
 
 
-def kernels(executable):
+def kernels(executable, kernel_modules=()):
     """Code head -> (name, code, parameter layout, relocated bytes) of every kernel in the executable's modules.
 
     The loader patches 64-bit addresses into code at its relocations; those
     bytes are compared masked, the rest exactly."""
     out = {}
-    for blob in modules(executable):
+    for blob in itertools.chain(modules(executable), (Path(p).read_bytes() for p in kernel_modules)):
         rows = sections(blob)
         info = {n[9:]: blob[r[4]:r[4] + r[5]] for n, r in rows if n.startswith('.nv.info.')}
         patched = {}
@@ -48,8 +49,9 @@ def kernels(executable):
                     at += 4 + size
                 else:
                     at += {3: 4, 2: 3}.get(fmt, 2)
-            near = [at for at in patched.get(name, []) if at < 256]
-            out.setdefault(None if near else code[:256], []).append((name, code, sorted(params), near))
+            relocations = patched.get(name, [])
+            near = [at for at in relocations if at < 256]
+            out.setdefault(None if near else code[:256], []).append((name, code, sorted(params), relocations))
     return out
 
 
@@ -104,8 +106,8 @@ def q8_cache(launches):
 
 class OriginalPrograms:
     """One decoder for original kernel identities, parameter layouts and values."""
-    def __init__(self,executable,qmds,banks,controls):
-        self.found=kernels(executable)
+    def __init__(self,executable,qmds,banks,controls,*,kernel_modules=()):
+        self.found=kernels(executable,kernel_modules)
         self.banks,self.code=regions(Path(banks))
         self.chunks=[(al["va"],o["bytes"],o["source_offset"]) for o in self.banks["objects"] for al in o["aliases"]]
         self.controls,self.params=regions(Path(controls))
@@ -140,13 +142,44 @@ class OriginalPrograms:
             return self.read(table,self.parameter_snapshots,address,count)
         return self.read(self.windows,self.params,address,count)
 
-    def invocations(self,program_name,*,tolerate_missing=False):
+    def kernel_candidates(self,va):
+        """Original symbol candidates, preserving byte-identical aliases."""
+        head=self.read(self.chunks,self.code,va,256)
+        def same(k):
+            if head is None:return False
+            a,b=bytearray(head),bytearray(k[1][:256])
+            for offset in k[3]:
+                if offset<256:a[offset:offset+8]=b[offset:offset+8]=bytes(8)
+            return a==b
+        names=list({k[0]:k for k in self.found.get(head,[])+
+                    [k for k in self.found.get(None,[]) if same(k)]}.values())
+        if not names and head is not None:names=list(similar(self.found,head))
+        if len(names)>1:
+            # Quantizers share their prologue. Compare the original ELF
+            # function bodies before declaring the identity ambiguous.
+            # A byte-identical alias stays ambiguous; never pick a type
+            # from the buffers' contents or the following launch.
+            scores=[]
+            for candidate in names:
+                code=candidate[1]
+                captured=self.read(self.chunks,self.code,va,len(code))
+                if captured is None:continue
+                a,b=bytearray(captured),bytearray(code)
+                for offset in candidate[3]:a[offset:offset+8]=b[offset:offset+8]=bytes(8)
+                scores.append((sum(a[i:i+16]==b[i:i+16] for i in range(0,len(code),16)),candidate))
+            if scores:
+                best=max(score for score,_ in scores)
+                names=[candidate for score,candidate in scores if score==best]
+        return names
+
+    def invocations(self,program_name,*,tolerate_missing=False,ordinals=None):
         """Keep the exact QMD identity beside its original argument layout."""
         rows=[p for p in self.programs["programs"]
               if p["name"]==program_name or p["name"].rsplit("-",1)[0]==program_name]
         if len(rows)!=1:raise ValueError(f"{program_name}: {len(rows)} captured Programs")
         program=rows[0];out=[]
         for i in range(program["qmds"]):
+            if ordinals is not None and i not in ordinals:continue
             publication=next((p for p in program.get('publications',[])
                 if p.get('qmd_first',-1)<=i<p.get('qmd_first',-1)+p['qmds']),None)
             at=program["qmd_offset"]+i*392
@@ -155,15 +188,7 @@ class OriginalPrograms:
             bits=lambda hi,lo:(q>>lo)&((1<<(hi-lo+1))-1)
             va=bits(1055,1024)<<4|bits(1076,1056)<<36
             bank=bits(1375,1344)<<6|bits(1394,1376)<<38
-            head=self.read(self.chunks,self.code,va,256)
-            def same(k):
-                if head is None:return False
-                a,b=bytearray(head),bytearray(k[1][:256])
-                for offset in k[3]:a[offset:offset+8]=b[offset:offset+8]=bytes(8)
-                return a==b
-            names=list({k[0]:k for k in self.found.get(head,[])+
-                        [k for k in self.found.get(None,[]) if same(k)]}.values())
-            if not names and head is not None:names=list(similar(self.found,head))
+            names=self.kernel_candidates(va)
             if len(names)!=1:continue
             name,_,layout,_=names[0]
             if name in self.layouts and self.layouts[name]!=layout:
@@ -181,7 +206,10 @@ class OriginalPrograms:
                 values.append(int.from_bytes(block,"little"))
             bank_bytes=bits(1407,1395)*16
             constants=self.parameter_bytes(publication,bank,bank_bytes)
+            words=struct.unpack('<96I',self.qmds[at+8:at+392])
             out.append(dict(qmd=i,name=name,values=values,layout=layout,
+                            grid=[words[39],words[40]&65535,words[41]&65535],
+                            block=[words[34]&65535,words[34]>>16,words[35]&255],
                             constant0=bank,constants=constants,
                             publication=(publication or {}).get('seq'),parameter_error=parameter_error))
         return out

@@ -501,6 +501,7 @@ fn e9_continuation_records_exact_batches_and_drains_before_commit_or_cancel() {
         .stack_size(16 << 20)
         .spawn(|| {
             prefix_continuation(false, false, false, false, 259);
+            prefix_continuation(false, false, false, false, 7);
         })
         .unwrap()
         .join()
@@ -1045,7 +1046,7 @@ fn prefix_continuation(
                             let r = slot.native.as_ref().unwrap();
                             assert!(r.draft.is_some());
                             let capacity = r.draft.as_ref().unwrap().capacity();
-                            assert_eq!(capacity, 128);
+                            assert_eq!(capacity, if draft_rows < 64 { 64 } else { 128 });
                             assert_eq!(r.mtp, mtp * capacity);
                             assert_eq!(r.mtp_end, ((mtp + 1) * capacity).min(rows));
                             assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
@@ -1092,7 +1093,10 @@ fn prefix_continuation(
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else {
             if draft_rows > 0 {
-                assert_eq!((routes, joins, groups, tails, mtp), (0, 0, 0, 0, 3));
+                assert_eq!(
+                    (routes, joins, groups, tails, mtp),
+                    (0, 0, 0, 0, draft_rows.div_ceil(128))
+                );
             } else {
                 assert_eq!(
                     (routes, joins, groups, tails, mtp),

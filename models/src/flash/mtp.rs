@@ -70,6 +70,30 @@ impl Batches {
         scratch_bytes: u64,
         ring: Option<(u32, u32)>,
     ) -> Result<Self> {
+        Self::plan(g, rows, position, first_needed, scratch_bytes, ring, false)
+    }
+    /// The composed owner can reuse E-9's exact tail with a 64-row arena for
+    /// a short chunk. This changes no active cell, bound or kernel arithmetic;
+    /// the source selector above still describes when Strata falls back.
+    pub(super) fn for_composition(
+        g: &WeightGeometry,
+        rows: u32,
+        position: u32,
+        first_needed: u64,
+        scratch_bytes: u64,
+        ring: Option<(u32, u32)>,
+    ) -> Result<Self> {
+        Self::plan(g, rows, position, first_needed, scratch_bytes, ring, true)
+    }
+    fn plan(
+        g: &WeightGeometry,
+        rows: u32,
+        position: u32,
+        first_needed: u64,
+        scratch_bytes: u64,
+        ring: Option<(u32, u32)>,
+        exact_tail: bool,
+    ) -> Result<Self> {
         position.checked_add(rows).ok_or(Error::Bounds)?;
         let first = first_needed
             .saturating_sub(u64::from(position))
@@ -108,7 +132,7 @@ impl Batches {
             .and_then(|v| v.checked_add(quantized))
             .and_then(|v| v.checked_add(4 * hc))
             .ok_or(Error::Bounds)?;
-        let mut capacity = u64::from(rows - first).min((scratch_bytes / per_row) & !63);
+        let mut capacity = (scratch_bytes / per_row) & !63;
         if let Some((slots, page)) = ring {
             let cells = u64::from(slots.checked_sub(1).ok_or(Error::Invalid)?)
                 .checked_mul(u64::from(page))
@@ -117,6 +141,14 @@ impl Batches {
         }
         if capacity < 64 {
             return Err(Error::Unsupported);
+        }
+        capacity = capacity.min(u64::from(rows - first));
+        if capacity < 64 {
+            if exact_tail {
+                capacity = 64;
+            } else {
+                return Err(Error::Unsupported);
+            }
         }
         Ok(Self {
             next: first,

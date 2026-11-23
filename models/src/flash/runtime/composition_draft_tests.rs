@@ -179,6 +179,27 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                 }
                 assert!(draft.next().is_none());
                 drop(draft);
+                for rows in [1, 7, 63] {
+                    unsafe { c.prompt_inputs(&model, &sequence, original.position, rows) }.unwrap();
+                    let mut tail = unsafe {
+                        c.draft_round(
+                            &model,
+                            Work {
+                                count: rows,
+                                ..original
+                            },
+                            0,
+                            options,
+                            None,
+                        )
+                    }
+                    .unwrap()
+                    .unwrap();
+                    assert_eq!(tail.capacity(), 64);
+                    let batch = tail.next().unwrap();
+                    assert_eq!((batch.first, batch.rows, batch.position), (0, rows, 17));
+                    assert!(tail.next().is_none());
+                }
                 assert!(
                     unsafe { c.draft_round(&model, original, 277, options, None) }
                         .unwrap()

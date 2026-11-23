@@ -127,7 +127,7 @@ impl<'a> Composition<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let region = self.device(DeviceBuffer::StreamRing)?;
-        let mut batches = mtp::Batches::new(
+        let mut batches = mtp::Batches::for_composition(
             &g,
             original.count,
             original.position,

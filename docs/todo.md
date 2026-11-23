@@ -91,22 +91,19 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `094e8602` typed MTP weights/options; sole 8K parts now carry Q8_0/native entries and prompt Phase::Mtp selects E-9.
-- Exact 128+128+3 owner continuation/cancellation uses charged Work/bounds and the existing recorder; captured fallback remains.
-- Role not ready: finish named post-prefill launch comparison, then build from committed code for item 9's GPU check.
+- `094e8602` Image bindings, `4be9ac27` E-9 continuation; first 2,949-row chunk fenced on the GPU.
+- Source launch comparison corrected the non-scatter quantizer ABI; short chunks now reuse the exact-tail E-9 recipe.
+- 41 source argument/grid/block comparisons have zero differences; rebuild Role/check short remainder and text; cuBLAS variants remain.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
 ### 9. F7/F8: Flash's prefill round. Lane `codex`.
 
-- The canonical Flash parts are Strata's baseline capture (`--max-context 8192`,
-  one slot, `--prefill auto`; 2,957-token prompt, `item9-flash-agent-8k-20261123`).
-- GPU check (`item9-flash-prefill-8k-r2-20261123`, Flash + 0.6B carrier): the
-  composed round ran Strata's whole chunk, 2,949 rows, through 48 layers, then
-  MTP failed (Missing: only six-row templates; Strata uses E-9, `codex` 4c).
-- Next: rebuild the Role when 4c's E-9 lands and compare the 64 tokens.
-- Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
-  coherent text, and its tokens are compared with Strata's on the same prompt.
+- Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
+- GPU r2 (`item9-flash-prefill-8k-r2-20261123`, Flash + 0.6B): main chunk 2,949 through 48 layers; captured MTP tail failed Missing.
+- GPU r3 (`item9-flash-e9-8k-r3-20261123`): composed E-9 fenced/published the chunk; seven-row fallback failed Missing.
+- Next: rebuild Role with short-chunk E-9 and compare all 64 output tokens; no timing or benchmark.
+- Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
 

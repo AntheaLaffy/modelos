@@ -8,6 +8,24 @@ import unittest
 from kernels.capture.offload.program_family import controls
 
 class ProgramControls(unittest.TestCase):
+    def test_full_kernel_body_distinguishes_shared_prologues_without_guessing_aliases(self):
+        from kernels.capture.offload.prefill_state import OriginalPrograms
+        reader=object.__new__(OriginalPrograms)
+        prefix=b'a'*256
+        a=prefix+b'b'*256
+        b=prefix+b'c'*256
+        reader.chunks=[(0x1000,512,0)]
+        reader.code=b
+        # Instruction payloads here test symbol matching only, not GPU code.
+        reader.found={prefix:[('layout0',a,[],[]),('layout1',b,[],[])]}
+        self.assertEqual([c[0] for c in reader.kernel_candidates(0x1000)],['layout1'])
+        relocated=bytearray(b);relocated[320:328]=b'patched!'
+        reader.code=bytes(relocated)
+        reader.found={prefix:[('layout0',a,[],[]),('layout1',b,[],[320])]}
+        self.assertEqual([c[0] for c in reader.kernel_candidates(0x1000)],['layout1'])
+        reader.found={prefix:[('type8',b,[],[320]),('type40',b,[],[320])]}
+        self.assertEqual([c[0] for c in reader.kernel_candidates(0x1000)],['type8','type40'])
+
     def test_publication_parameters_select_their_own_cb0_extent(self):
         from kernels.capture.offload.prefill_state import OriginalPrograms
         with tempfile.TemporaryDirectory() as temporary:

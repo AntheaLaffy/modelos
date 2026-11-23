@@ -5893,3 +5893,155 @@ fn composed_decode_inputs_match_the_captured_launches() {
         for mapping in code.into_iter().chain([frame, input, arena, local_map]) { owner.retire(mapping); }
     }).unwrap().join().unwrap();
 }
+
+/// Compare the composed E-9 graph against publication-versioned original
+/// argument uploads. Differences are observations, not a numerical gate.
+#[test]
+fn composed_e9_launches_against_retained_post_prefill_roots() {
+    std::thread::Builder::new().stack_size(16 << 20).spawn(|| {
+        use modelos_core::model::graph::{Graph, Places};
+        use serde_json::Value;
+        let source = std::process::Command::new("python3").current_dir("/workspaces/repository")
+            .arg("-c").arg(r#"
+import json,struct
+from pathlib import Path
+from kernels.capture.offload.prefill_state import OriginalPrograms
+from kernels.capture.recording.decode import find_qmd
+r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
+recipe=json.loads(Path('/workspaces/repository/kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+a=OriginalPrograms(recipe['prefill_executable'],r/'e9-post-prefill-r3/linked',r/'e9-post-prefill-r1/banks',r/'e9-post-prefill-r1/controls',kernel_modules=recipe['prefill_kernel_modules']+recipe['prefill_gemm_modules'])
+p=a.programs['programs'][0]
+indices={struct.unpack_from('<Q',a.qmds,p['qmd_offset']+i*392)[0]:i for i in range(p['qmds'])}
+roots=[]
+for pub in p['publications']:
+ for span in pub['push']:
+  for _,_,address in find_qmd(a.qmds[span['source_offset']:span['source_offset']+span['bytes']],any_geometry=True):roots.append(indices[address])
+calls=a.invocations(p['name'],ordinals=set(roots))
+named={c['qmd']:c for c in calls}
+result=[];begun=False;appends=0
+for i in roots:
+ c=named.get(i)
+ if c is None:continue
+ if 'iota_kernel' in c['name']:begun=True
+ if not begun:continue
+ size=max((off+n for _,off,n in c['layout']),default=0)
+ data=a.parameter_bytes(next(pub for pub in p['publications'] if pub['seq']==c['publication']),c['constant0']+0x380,size)
+ result.append(dict(name=c['name'],grid=c['grid'],block=c['block'],parameters=list(data)))
+ if '16kv_append_kernel' in c['name']:
+  appends+=1
+  if appends==2:break
+print(json.dumps(result))
+"#).output().unwrap();
+        assert!(source.status.success(),"{}",String::from_utf8_lossy(&source.stderr));
+        let reference:Vec<Value>=serde_json::from_slice(&source.stdout).unwrap();
+        let data=current();let model=flash::Model::parse(&data).unwrap();
+        let prompt=model.prompt();let weights=prompt.weights();
+        let mut owner=Owner::new();
+        let flash_registry::Modules {modules,code,indices,mut templates,max_local}=flash_registry::modules(&model,&mut owner);
+        let windows=DriverWindows{shared:0x5000000000,local:0x5800000000};
+        let (entries,functions)=flash_registry::register(&model,&indices,&modules,&code,&mut templates,0x4000000000,&windows);
+        let registry=Registry{entries:&entries,functions:&functions};
+        let mut graph_bytes=vec![0;flash::arch::GRAPH_BYTES];
+        let used=flash::arch::draft_kv(&model,1728,170,weights.draft_options().unwrap(),&mut graph_bytes).unwrap();
+        let graph=Graph::parse(&graph_bytes[..used]).unwrap();
+        let mut offsets=[0;modelos_core::model::graph::MAX_BUFFERS];
+        let arena_bytes=graph.layout(1728,&mut offsets).unwrap();
+        let arena=owner.map(0xa000000000,arena_bytes);
+        let ports=owner.map(0xa800000000,(128<<20)+32);
+        // Use the selected Image's actual aliases for state, norms, tables
+        // and learned tensors. Only graph scratch and input staging are new.
+        let ts=&model.image().tensors;
+        let mut mappings=Vec::new();
+        for i in 0..ts.maps() {
+            let a=ts.alias(i).unwrap();let b=ts.bank(a.bank).unwrap();
+            mappings.push(owner.map(a.va,b.bytes));
+        }
+        let state_maps:Vec<_>=mappings.iter().collect();
+        let bank=unsafe {modelos_core::image::BankBinding::after_activation(model.slot_schema(0).unwrap(),&state_maps)}.unwrap();
+        let mut operands=state_maps.clone();operands.extend([&arena,&ports]);
+        struct Inputs<'a> {model:&'a flash::Model<'a>,ports:&'a Mapping,rows:u32}
+        impl Places for Inputs<'_> {
+            fn weight(&self,_:u32,role:u32)->modelos_core::Result<(u64,u64)> {
+                let w=self.model.prompt().weights().draft_tensor(role)?;
+                let size=match w.kind {0=>4*u64::from(w.ne0)*u64::from(w.ne1),30=>2*u64::from(w.ne0)*u64::from(w.ne1),8=>u64::from(w.ne0/32)*34*u64::from(w.ne1),_=>unreachable!()};
+                Ok((if w.kind==8 {w.native}else{w.data},size))
+            }
+            fn state(&self,_:u32)->modelos_core::Result<(u64,u64)>{unreachable!()}
+            fn live(&self,_:u32,role:u32)->modelos_core::Result<(u64,u64)> {
+                use flash::vocabulary::*;
+                let (offset,size)=match role {MTP_NEXT_TOKENS=>(0,u64::from(self.rows)*4),MTP_RESIDUAL=>(1<<20,u64::from(self.rows)*40960),MTP_BOUNDS=>(100<<20,16),MTP_MMQ_FIXUP=>(104<<20,24<<20),_=>unreachable!()};
+                Ok((self.ports.virtual_address()+offset,size))
+            }
+        }
+        let frame=owner.map(0x7000000000, (1<<20)+4096+4);
+        let (_,local_bytes)=LocalStorage::requirements(max_local,512).unwrap();
+        let local_map=owner.map(0x6000000000,local_bytes);
+        let local=LocalStorage {address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:max_local,tpc_slots:512};
+        let mut stage=vec![0;1<<20];let mut push=vec![0;1024];let signal=UnsafeCell::new(0);
+        let mut reference_at=0;let mut comparisons=0;let mut mismatches=0;
+        let mut rebound=std::collections::BTreeMap::new();
+        for (rows,position,setup) in [(1728,1,true),(1221,1729,false)] {
+            let work=[Work{handle:Handle{slot:0,generation:1},request:1,position,token:7,count:rows}];
+            let input=Inputs{model:&model,ports:&ports,rows};
+            let p=model.compile_graph(&graph,0..1,(1<<flash::arch::segment::MTP)|if setup {1<<flash::arch::segment::MTP_SETUP}else{0},rows,arena.virtual_address(),&input,&[],&[],&bank,None,registry,staging(&frame,&mut stage,&mut push,&signal,local),Key{program:1,segment:position,bindings:1},&work,&operands).unwrap();
+            let actual=active_arguments(&model,&p,&frame,&entries);let qmds=active_qmds(&p,&frame);
+            let mut used=std::collections::BTreeSet::new();
+            for (i,(index,args)) in actual.iter().enumerate() {
+                let name=prompt.kernel(*index).unwrap().unwrap().name;
+                // Library GEMM selection differs with batch size. Compare
+                // shared source kernels in their original order and report
+                // the unmatched original/selected library variants separately.
+                let matched=(reference_at..reference.len()).find(|&j|reference[j]["name"].as_str()==Some(name));
+                let Some(j)=matched else {continue};
+                if !used.insert(j) {continue;}
+                reference_at=j+1;
+                let r=&reference[j];
+                let mut expected:Vec<u8>=r["parameters"].as_array().unwrap().iter().map(|v|v.as_u64().unwrap() as u8).collect();
+                let pointers:&[usize]=if name.contains("iota_kernel"){&[0]}
+                    else if name.contains("embed_rows_kernel"){&[24,40]}
+                    else if name.contains("rms_rows_kernel"){&[0]}
+                    else if name.contains("quantize_mmq_q8_1"){&[0,16]}
+                    else if name.contains("mul_mat_qIL"){&[8,16,24,32,40]}
+                    else if name.contains("add_streams_broadcast"){&[0,8,16]}
+                    else if name.contains("gr_norm_rs_kernel"){&[0,24,32]}
+                    else if name.contains("gr_silu_kernel"){&[0,8]}
+                    else if name.contains("gr_mix_r_kernel"){&[0,8,24,32,56]}
+                    else if name.contains("rope_kernel"){&[0]}
+                    else if name.contains("fwht256_kernel"){&[0,8]}
+                    else if name.contains("16kv_append_kernel"){&[0,8]}
+                    else {continue};
+                for &at in pointers {
+                    let old=u64::from_le_bytes(expected[at..at+8].try_into().unwrap());
+                    let new=u64::from_le_bytes(args[at..at+8].try_into().unwrap());
+                    if old==0 {continue;}
+                    if let Some(prior)=rebound.insert(old,new) {assert_eq!(prior,new,"consistent scratch rebinding");}
+                    expected[at..at+8].copy_from_slice(&new.to_le_bytes());
+                }
+                // CUDA copies unnamed alignment holes too; those bytes are
+                // not arguments. Compare only the original ELF parameter fields.
+                let entry=prompt.kernel(*index).unwrap().unwrap();
+                let cubin=gpu::Cubin::parse(prompt.module(entry.module).unwrap()).unwrap();
+                let kernel=cubin.kernel(entry.name).unwrap();
+                let mut fields=vec![false;args.len()];
+                for field in kernel.parameters() {
+                    let field=field.unwrap();
+                    fields[field.offset as usize..field.offset as usize+field.bytes as usize].fill(true);
+                }
+                for (at,declared) in fields.iter().enumerate() {if !declared {expected[at]=args[at];}}
+                let q=&qmds[i];
+                let grid=[q[39],q[40]&65535,q[41]&65535];let block=[q[34]&65535,q[34]>>16,q[35]&255];
+                let wanted_grid:Vec<_>=r["grid"].as_array().unwrap().iter().map(|v|v.as_u64().unwrap() as u32).collect();
+                let wanted_block:Vec<_>=r["block"].as_array().unwrap().iter().map(|v|v.as_u64().unwrap() as u32).collect();
+                let mismatch=expected!=*args || grid.as_slice()!=wanted_grid || block.as_slice()!=wanted_block;
+                if mismatch {println!("E9 source difference rows{rows} {name}: words{:?} grid{grid:?}/{wanted_grid:?} block{block:?}/{wanted_block:?}", expected.chunks(4).zip(args.chunks(4)).enumerate().filter(|(_, (a,b))|a!=b).map(|(i,(a,b))|(i*4,a.to_vec(),b.to_vec())).collect::<Vec<_>>());}
+                comparisons+=1;mismatches+=usize::from(mismatch);
+            }
+            println!("E9 rows{rows}: composed{} kernels; named source comparisons{} cumulative differences{}; library variants/driver-copy descriptors remain separate",actual.len(),comparisons,mismatches);
+        }
+        assert!(comparisons>30,"both actual source batches were decoded");
+        drop(operands);drop(bank);drop(state_maps);
+        for m in mappings {owner.retire(m);}
+        for m in [local_map,frame,ports,arena] {owner.retire(m);}
+        for m in code {owner.retire(m);}
+    }).unwrap().join().unwrap();
+}

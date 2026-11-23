@@ -207,7 +207,8 @@ impl Model<'_> {
             operands,
         )?;
         // Original quantize(x, nullptr, ..., Q8_0, N, N, rows), including
-        // channels=1 and k_used=1 (not the routed scatter's top-k).
+        // channels=1. ggml's host wrapper passes n_expert_used=0 for the
+        // non-scatter device entry, independently of the host ne3=1.
         let mut a = Args::new();
         for x in [
             input.address(),
@@ -221,7 +222,7 @@ impl Model<'_> {
         ] {
             a.wide(x);
         }
-        for x in [p.rows, 1, 1] {
+        for x in [p.rows, 1, 0] {
             a.word(x);
         }
         sink(a.call_with(quantizer, [p.rows, g.n.div_ceil(512), 1], [128, 1, 1], 0))?;
