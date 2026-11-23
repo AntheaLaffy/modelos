@@ -281,6 +281,46 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                     bytes
                 );
             }
+            // The charged conversation arena supplies the same plan's region
+            // records and RAM payload. Device work is still not executed here.
+            use modelos_core::memory::{Kind, Range};
+            use std::alloc::{alloc, dealloc, Layout};
+            let layout = model.conversation_layout().unwrap();
+            let allocation =
+                Layout::from_size_align(layout.storage.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let arena = owner.map_object(object, 0xdb00000000);
+            let frames = unsafe {
+                layout.initialize(
+                    core::slice::from_raw_parts_mut(cpu, layout.storage.size()),
+                    MappedRange::new(&arena, 0, layout.storage.size() as u64).unwrap(),
+                )
+            }
+            .unwrap();
+            let tokens = vec![7; 2048];
+            for slot in [0, 6] {
+                unsafe { frames.stage(slot, &tokens) }.unwrap();
+                for (direction, copies) in [(Direction::Save, 38), (Direction::Restore, 50)] {
+                    let plan =
+                        unsafe { frames.plan(&model, slot, &bank, &live, direction) }.unwrap();
+                    assert_eq!(plan.copy_count(), copies);
+                    assert_eq!(plan.payload_bytes(), bytes);
+                }
+                assert!(unsafe { frames.plan(&model, slot, &bank, &[], Direction::Save) }.is_err());
+            }
+            owner.retire(arena);
+            unsafe { dealloc(cpu, allocation) };
             let mut regions = canonical.clone();
             assert!(model
                 .conversation_copy(2048, &bank, &mut regions, &[], snapshot, Direction::Save)

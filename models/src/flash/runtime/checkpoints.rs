@@ -13,7 +13,16 @@ use modelos_core::{
     },
 };
 
+#[path = "checkpoint_frame.rs"]
+mod frame;
+pub use frame::ConversationLayout;
+
+const CHECKPOINTS: usize = 6;
+
 impl Model<'_> {
+    pub fn conversation_layout(&self) -> modelos_core::Result<ConversationLayout> {
+        ConversationLayout::new(self)
+    }
     /// Plan the original running-state save/restore through Memory's existing
     /// checked transfer path. Regions and snapshot storage are caller charged.
     /// The owner retains the exact bank/Mapping pins and fences the producing
@@ -75,13 +84,14 @@ pub enum CheckpointResume<K> {
 /// positional rewrite, and publishes only after the exact save has fenced.
 /// This table performs no allocation, transport or device-state validation.
 pub struct CheckpointPolicy<'a, K> {
-    entries: [Option<Entry<'a, K>>; 6],
+    entries: [Option<Entry<'a, K>>; CHECKPOINTS],
     clock: u64,
 }
 impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
+    pub const CAPACITY: usize = CHECKPOINTS;
     pub const fn new() -> Self {
         Self {
-            entries: [None; 6],
+            entries: [None; CHECKPOINTS],
             clock: 0,
         }
     }
@@ -173,7 +183,7 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
         &mut self,
         prompt: &[u32],
         resume: usize,
-    ) -> [Option<CachedCheckpoint<'a, K>>; 6] {
+    ) -> [Option<CachedCheckpoint<'a, K>>; CHECKPOINTS] {
         core::array::from_fn(|i| {
             if self.entries[i].is_some_and(|e| {
                 e.checkpoint.tokens.len() > resume || !prompt.starts_with(e.checkpoint.tokens)
@@ -184,7 +194,7 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
             }
         })
     }
-    pub fn clear(&mut self) -> [Option<CachedCheckpoint<'a, K>>; 6] {
+    pub fn clear(&mut self) -> [Option<CachedCheckpoint<'a, K>>; CHECKPOINTS] {
         core::array::from_fn(|i| self.entries[i].take().map(|e| e.checkpoint))
     }
 }

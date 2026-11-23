@@ -1,0 +1,207 @@
+// SPDX-License-Identifier: MIT
+//! Charged RAM views for conversation running state. The existing owner
+//! allocates/maps storage and posts the common CopyPlan on its actual Step.
+use super::{CheckpointPolicy, Model};
+use crate::flash::{
+    runtime::{
+        composition::Span,
+        native_frame::{append, array, range},
+    },
+    state,
+};
+use core::{alloc::Layout, cell::UnsafeCell};
+use modelos_core::{
+    gpu::{self, page_tables::Mapping},
+    image::{BankBinding, Part},
+    memory::{
+        state::transfer::{CopyPlan, Direction, MappedRange},
+        Region,
+    },
+    Error, Result,
+};
+
+#[derive(Clone, Copy, Default)]
+struct Slot {
+    count: Span,
+    tokens: Span,
+    regions: Span,
+    payload: Span,
+}
+#[derive(Clone, Copy)]
+pub struct ConversationLayout {
+    pub storage: Layout,
+    pub capacity: u64,
+    pub payload_bytes: u64,
+    metadata_bytes: usize,
+    region_count: u32,
+    slots: [Slot; Self::SLOTS],
+}
+impl ConversationLayout {
+    // Source checkpoint_at saves first, then applies the six-entry policy.
+    pub const SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY + 1;
+
+    pub fn new(model: &Model<'_>) -> Result<Self> {
+        let raw = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
+        let (region_count, payload_bytes) = state::running_regions(raw, 0, &mut [])?;
+        let capacity = model.image().description().context;
+        let mut storage = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
+        let mut slots = [Slot::default(); Self::SLOTS];
+        for slot in &mut slots {
+            slot.count = append(&mut storage, Layout::new::<u64>())?;
+            slot.tokens = append(&mut storage, array::<u32>(capacity)?)?;
+            slot.regions = append(&mut storage, array::<Region>(u64::from(region_count))?)?;
+        }
+        storage = storage.pad_to_align();
+        let metadata_bytes = storage.size();
+        for slot in &mut slots {
+            slot.payload = append(&mut storage, array::<u8>(payload_bytes)?)?;
+        }
+        Ok(Self {
+            storage: storage.pad_to_align(),
+            capacity,
+            payload_bytes,
+            metadata_bytes,
+            region_count,
+            slots,
+        })
+    }
+    /// # Safety
+    /// As for ConversationFrame::initialize: these are the same exclusive,
+    /// charged and fenced CPU/RAM aliases, retained through all consumers.
+    pub unsafe fn initialize<'a>(
+        self,
+        cpu: &'a mut [u8],
+        mapped: MappedRange<'a>,
+    ) -> Result<ConversationFrame<'a>> {
+        ConversationFrame::initialize(self, cpu, mapped)
+    }
+}
+
+/// Metadata is prepared on CPU; payloads remain unreadable as snapshots until
+/// their exact producing copy completed. No policy entry is published here.
+#[derive(Clone, Copy)]
+pub struct ConversationFrame<'a> {
+    layout: ConversationLayout,
+    cpu: &'a [UnsafeCell<u8>],
+    mapped: MappedRange<'a>,
+}
+impl<'a> ConversationFrame<'a> {
+    /// # Safety
+    /// CPU storage and mapped RAM are the same exclusive charged allocation,
+    /// MMU-fenced and retained through all consumers, including cancellation.
+    /// All earlier users have drained. Payload initialization is the save Op's
+    /// job; this constructor clears only the bounded metadata prefix.
+    pub unsafe fn initialize(
+        layout: ConversationLayout,
+        cpu: &'a mut [u8],
+        mapped: MappedRange<'a>,
+    ) -> Result<Self> {
+        if cpu.len() != layout.storage.size() || cpu.as_ptr() as usize % layout.storage.align() != 0
+        {
+            return Err(Error::Invalid);
+        }
+        let mapped = range(
+            mapped,
+            Span {
+                offset: 0,
+                bytes: layout.storage.size() as u64,
+            },
+        )?;
+        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, layout.metadata_bytes);
+        Ok(Self {
+            layout,
+            cpu: core::slice::from_raw_parts(cpu.as_ptr().cast(), cpu.len()),
+            mapped,
+        })
+    }
+    pub fn layout(&self) -> ConversationLayout {
+        self.layout
+    }
+    pub fn payload(&self, slot: usize) -> Result<MappedRange<'a>> {
+        range(
+            self.mapped,
+            self.layout.slots.get(slot).ok_or(Error::Invalid)?.payload,
+        )
+    }
+    /// Stage immutable dependency tokens before an actual save. This alone
+    /// neither initializes its payload nor makes it eligible for the policy.
+    /// # Safety
+    /// All prior users/immutable borrows of this slot have ended. The input
+    /// does not overlap its destination. Retain these records and the frame
+    /// through every consuming copy and retained checkpoint/restore.
+    pub unsafe fn stage(&self, slot: usize, tokens: &[u32]) -> Result<()> {
+        let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
+        if tokens.len() as u64 > self.layout.capacity {
+            return Err(Error::Invalid);
+        }
+        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        core::ptr::copy_nonoverlapping(
+            tokens.as_ptr(),
+            base.add(slot.tokens.offset as usize).cast(),
+            tokens.len(),
+        );
+        base.add(slot.count.offset as usize)
+            .cast::<u64>()
+            .write(tokens.len() as u64);
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+    /// Immutable CPU dependency records, without a payload-readiness claim.
+    /// # Safety
+    /// Metadata publication has fenced and every writer/reset to this slot
+    /// remains excluded until the returned borrow ends.
+    pub unsafe fn tokens(&self, slot: usize) -> Result<&'a [u32]> {
+        let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
+        let base = self.cpu.as_ptr().cast::<u8>();
+        let count = base
+            .add(slot.count.offset as usize)
+            .cast::<u64>()
+            .read_volatile();
+        if count > self.layout.capacity {
+            return Err(Error::Invalid);
+        }
+        Ok(core::slice::from_raw_parts(
+            base.add(slot.tokens.offset as usize).cast(),
+            count as usize,
+        ))
+    }
+    /// # Safety
+    /// Source state/metadata are frozen at this token count, or this exact
+    /// payload's prior save fenced for Restore. The restore destination's
+    /// positional K/V must still hold these tokens; it is absent from this
+    /// payload. Earlier Region/Plan readers
+    /// of this slot drained. Keep all Objects/mappings through the actual Op.
+    /// A returned plan is not a copy completion, Commit or Version receipt.
+    pub unsafe fn plan<'p>(
+        &'p self,
+        model: &Model<'_>,
+        slot: usize,
+        bank: &'p BankBinding<'p>,
+        live: &'p [&'p Mapping],
+        direction: Direction,
+    ) -> gpu::Result<CopyPlan<'p>> {
+        let position = self.tokens(slot).map_err(|_| gpu::Error::Invalid)?.len() as u64;
+        let fields = self.layout.slots.get(slot).ok_or(gpu::Error::Invalid)?;
+        let regions = core::slice::from_raw_parts_mut(
+            self.cpu
+                .as_ptr()
+                .cast::<u8>()
+                .add(fields.regions.offset as usize)
+                .cast_mut()
+                .cast::<Region>(),
+            self.layout.region_count as usize,
+        );
+        model.conversation_copy(
+            position,
+            bank,
+            regions,
+            live,
+            self.payload(slot).map_err(|_| gpu::Error::Invalid)?,
+            direction,
+        )
+    }
+}
+
+#[cfg(test)]
+#[path = "checkpoint_frame_tests.rs"]
+mod tests;

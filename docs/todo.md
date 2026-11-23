@@ -120,7 +120,7 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
-- Lane `q27`: Strata root+five-LRU/boundary policy and original running-state Regions now feed the common selected-bank CopyPlan; focused7 and required145models/binding3/OS/program/Python/freestanding0warnings pass. Next charged RAM snapshots and serving Step/reserve/retire integration to replace `CHECKPOINT_BANK`; no F9 completion or GPU claim. Codex uncommitted files untouched.
+- Lane `q27`: policy/transfers (`fc79193c`) and charged RAM storage now cover six retained checkpoints plus a pending save, stable token/Region records and the common CopyPlan; required149models/binding3/OS/program/Python and freestanding0warnings pass, plus final embedding fixture. Next serving Step/reserve/retire integration; `CHECKPOINT_BANK` remains active and F9 partial. Codex's runtime/activation work is untouched.
 
 ### 11. F3: the profile's residency rank.
 
