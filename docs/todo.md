@@ -1059,7 +1059,12 @@ update from these commits; no design thesis or claim changes here.
   newline instead of losing it; `note_lines_fit_the_buffer_they_are_written_into`
   holds the widest call to that size and fails on 320. No GPU run has
   recorded `swapped` uncut yet, so until one does, F2's reading is the
-  digits before the glued `ROLE_`.
+  digits before the glued `ROLE_`. `eval/replay/events.py` splits on newlines,
+  so the damage is exact and narrow: `parse_line` on a glued line returns
+  `swapped='000000000ROLE_GRAPH_DECODE'` as a string and the `DECODE` line is
+  gone, while every line the replay reads whole (`prepared`, `fenced`,
+  `token`) is short enough to have been unaffected. No code in the tree reads
+  `swapped` yet, so nothing consumed the truncated value.
 - 16. Numbers 1 to 10, each with its receipt in `docs/numbers.md`: Flash and
   the 27B, one configuration and shape each; recorded SWE-smith agent sessions
   (`eval/traces/agent_swesmith.py`); baselines Strata for Flash, vLLM with MTP
