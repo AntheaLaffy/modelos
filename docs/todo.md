@@ -987,6 +987,10 @@ update from these commits; no design thesis or claim changes here.
   The observer patch removes that artificial byte threshold, retaining the
   existing writer's actual I/O error handling and all partial raw data. The
   retry keeps the same 34,291-token request and original engine choices.
+  The capped trace also fails the existing decoder's complete-record read;
+  it remains partial evidence. The cap removal builds in the same observer
+  output. Fresh required host checks and the 26 capture tests pass;
+  freestanding rc=0, warnings=0 (`/tmp/freestanding-81Iqt9.log`).
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

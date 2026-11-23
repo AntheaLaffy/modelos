@@ -83,3 +83,7 @@ row observer. It changes neither numerical code nor the recording format.
 Rebuild the selected observer in its existing output with its original
 NVIDIA include paths and retained `uvm-sizes.h`/`alloc-sizes.h` inputs; no
 header generator or new interposition implementation is needed.
+The same patch removes the selected observer's historical 8 GiB byte cap:
+it cut off a wide prompt's checkpoint despite successful prefill boundary
+publication. The existing output writer still reports real I/O failures;
+there is no replacement byte threshold. Partial recordings remain evidence.

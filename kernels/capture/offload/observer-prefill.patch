@@ -1,9 +1,17 @@
 --- a/recorder.c
 +++ b/recorder.c
-@@ -2408,6 +2408,35 @@
-     image_flush();pthread_mutex_unlock(&lock);inside=previous;
-     l1_checkpoint("strata-model-initial");
- }
+@@ -119 +118,0 @@
+-static uint64_t mos_capture_bytes;
+@@ -122,8 +120,0 @@
+-    const uint64_t limit=8ULL<<30;
+-    uint64_t previous=__atomic_fetch_add(&mos_capture_bytes,n,__ATOMIC_RELAXED);
+-    if(n>limit || previous>limit-n){
+-        const char message[]="STRATA_CAPTURE_LIMIT: 8 GiB recorder budget exhausted\n";
+-        syscall(SYS_write,2,message,sizeof(message)-1);
+-        mos_capture_stats();
+-        _exit(209);
+-    }
+@@ -2410,0 +2402,29 @@
 +static uintptr_t mos_prefill_owner;
 +static int64_t mos_prefill_chunk;
 +static unsigned mos_prefill_active;
@@ -33,6 +41,3 @@
 +    mos_prefill_active=!phase;image_flush();pthread_mutex_unlock(&lock);inside=previous;
 +    l1_checkpoint(phase?"strata-prefill-after":"strata-prefill-before");
 +}
- int modelos_strata_window_select(void *owner,int tokens,int64_t position)
- {
-     const char *enabled=getenv("MODELOS_STRATA_CAPTURE_WINDOW");
