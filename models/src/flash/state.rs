@@ -1165,3 +1165,33 @@ pub fn schema_workspace(raw: &[u8], prefix: u64, tokens: u64) -> Result<SchemaWo
     rc?;
     Ok(out)
 }
+
+/// Strata conversation snapshots contain only running state, while the
+/// selected bank retains positional K/V. Empty output queries requirements;
+/// otherwise the original planner validates the full output before emission.
+/// Addresses are metadata only. The owner still projects its actual bank and
+/// retains fenced Mapping/Object pins through the common CopyPlan transfer.
+pub fn running_regions(raw: &[u8], tokens: u64, regions: &mut [Region]) -> Result<(u32, u64)> {
+    let (h, shape) = unsafe { schema(raw.as_ptr(), raw.len() as u64) }?;
+    if tokens > h.context {
+        return Err(Error::Invalid);
+    }
+    let capacity = u32::try_from(regions.len()).map_err(|_| Error::Capacity)?;
+    let mut count = 0;
+    let mut bytes = 0;
+    unsafe {
+        running_plan(
+            &shape,
+            tokens,
+            if regions.is_empty() {
+                ptr::null_mut()
+            } else {
+                regions.as_mut_ptr()
+            },
+            capacity,
+            &mut count,
+            &mut bytes,
+        )?;
+    }
+    Ok((count, bytes))
+}

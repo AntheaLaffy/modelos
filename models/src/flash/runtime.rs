@@ -25,6 +25,7 @@ use modelos_core::{
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 
+mod checkpoints;
 mod composition;
 mod native_frame;
 mod native_inputs;
@@ -32,6 +33,7 @@ mod native_mtp;
 mod native_window;
 mod prompt;
 mod resident;
+pub use checkpoints::{CachedCheckpoint, CheckpointBoundaries, CheckpointPolicy, CheckpointResume};
 pub use composition::{
     Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
     GroupBuffers, HostBuffer, PromptInputs,

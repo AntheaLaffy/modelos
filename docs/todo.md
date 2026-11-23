@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `3dbed226` native body, `2a900007` mapped Commit; charged target-ID readback now feeds the shared greedy-prefix helper (old Qwen path retained). Sole parts rebuilt in place to788095488B; native Commit/MTP admission passes without override. Required hosts pass (138 model tests, binding3, freestanding0warnings). Next existing-Step MTP/Version/abort wiring, physical capacities and configuration-independent initializers, then9b; serving captured.
+- Native body/target readback/Commit now continue through accepted-row MTP catch-up and chained drafts on the same Step; cancellation drains and publication stays guarded pending Version/restore ownership. Known prompt catch-up uses its next token. Sole parts788095488B and Role build pass; next state owner/activation and configuration-independent initializers, then9b; serving captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -120,14 +120,14 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
-- Lane `q27` after item 11, under the same file rule.
+- Lane `q27`: Strata root+five-LRU/boundary policy and original running-state Regions now feed the common selected-bank CopyPlan; focused7 and required145models/binding3/OS/program/Python/freestanding0warnings pass. Next charged RAM snapshots and serving Step/reserve/retire integration to replace `CHECKPOINT_BANK`; no F9 completion or GPU claim. Codex uncommitted files untouched.
 
 ### 11. F3: the profile's residency rank.
 
 - Change: the profile's rank goes into the catalogue's `Initial.preferred`, and
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
-- Lane `q27`: producer now uses Strata's existing profile reader and carries one-based ranks in `Initial.preferred` (zero when unranked); Python2/parts3 and in-memory encoding of the real24576-entry profile pass. Next RAM warm-up/kept-bit wiring, then item10; parts rebuild stays deferred until g485 below90%. Touch no uncommitted codex file.
+- Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
