@@ -2,8 +2,14 @@
 //! Original FusedGrArgs/GrMulti CUDA ABI. These are argument data, not an
 //! admitted launch: the graph recorder still requires retained operand and
 //! entry bindings. No GPU arithmetic or variant selector lives here.
-use super::program::ArgumentBytes;
+use super::{
+    hc::Half,
+    mmq,
+    program::{self, ArgumentBytes, Call},
+    Model,
+};
 use modelos_core::gpu::{Error, Result};
+use modelos_core::{gpu::page_tables::Mapping, memory::state::transfer::MappedRange};
 
 pub const MAX_ROWS: usize = 8;
 pub const ROW_BYTES: usize = 168;
@@ -91,6 +97,149 @@ impl Parameters {
     }
     pub fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
+    }
+}
+
+pub(in crate::flash) struct Read<'a> {
+    pub layer: u32,
+    pub half: Half,
+    pub rows: u32,
+    pub residual: MappedRange<'a>,
+    pub low: MappedRange<'a>,
+    pub scales: MappedRange<'a>,
+    pub injection: MappedRange<'a>,
+    pub mixed: MappedRange<'a>,
+    pub scratch: MappedRange<'a>,
+    pub previous: Option<(MappedRange<'a>, MappedRange<'a>)>,
+}
+/// Ordinary v4 entry, bitwise the same arithmetic as the source's PDL
+/// instantiation; its dispatch needs no programmatic stream attribute.
+pub fn down_key(rows: u32) -> Result<&'static str> {
+    Ok(match rows {
+        1 => "17gr_down_v4_kernelILi1ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        2 => "17gr_down_v4_kernelILi2ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        3 => "17gr_down_v4_kernelILi3ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        4 => "17gr_down_v4_kernelILi4ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        5 => "17gr_down_v4_kernelILi5ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        6 => "17gr_down_v4_kernelILi6ELb1ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        7 | 8 => "17gr_down_v4_kernelILi8ELb0ELb0ELi2EEEvNS1_7GrMultiEPfS4_",
+        _ => return Err(Error::Invalid),
+    })
+}
+pub fn up_key(rows: u32) -> Result<&'static str> {
+    Ok(match rows {
+        1 => "15gr_up_v4_kernelILi1ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        2 => "15gr_up_v4_kernelILi2ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        3 => "15gr_up_v4_kernelILi3ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        4 => "15gr_up_v4_kernelILi4ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        5 => "15gr_up_v4_kernelILi5ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        6 => "15gr_up_v4_kernelILi6ELb1ELb0EEEvNS1_7GrMultiEPKfS5_",
+        7 | 8 => "15gr_up_v4_kernelILi8ELb0ELb0EEEvNS1_7GrMultiEPKfS5_",
+        _ => return Err(Error::Invalid),
+    })
+}
+impl Model<'_> {
+    pub(in crate::flash) fn native_hc_calls(
+        &self,
+        p: &Read<'_>,
+        roles: [u32; 2],
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        down_key(p.rows)?;
+        let weights = self.prompt().weights();
+        let g = weights.geometry().map_err(|_| Error::Invalid)?;
+        // These are the unchanged source kernels' compiled dimensions.
+        if (g.n, g.hc, g.lr) != (2560, 4, 320) || p.layer >= g.layers {
+            return Err(Error::Unsupported);
+        }
+        let base: u32 = match p.half {
+            Half::Attention => 0,
+            Half::Ffn => 4,
+        };
+        let tensor = |role: u32, ne0: u32, ne1: u32, kind: u32| {
+            let w = weights
+                .tensor(p.layer, base + role)
+                .map_err(|_| Error::Invalid)?;
+            if (w.ne0, w.ne1.max(1), w.kind) != (ne0, ne1, kind) {
+                return Err(Error::Invalid);
+            }
+            program::locate(
+                operands,
+                w.data,
+                u64::from(ne0) * u64::from(ne1) * if kind == 0 { 4 } else { 2 },
+            )
+        };
+        let wide = g.n * g.hc;
+        let rows = u64::from(p.rows);
+        let norm = tensor(0, wide, 1, 0)?;
+        let down = tensor(1, wide, g.lr, 30)?;
+        let up = tensor(2, g.lr, wide, 30)?;
+        let inject = tensor(3, wide, g.hc, 30)?;
+        let view = super::mtp::view;
+        let residual = view(p.residual, rows * u64::from(wide) * 4)?;
+        let low = view(p.low, rows * u64::from(g.lr) * 4)?;
+        let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
+        let injection = view(p.injection, rows * u64::from(g.hc) * 4)?;
+        let mixed = view(p.mixed, rows * u64::from(g.n) * 4)?;
+        let partial_bytes = rows * u64::from(g.hc) * 2 * u64::from(g.lr + g.hc) * 4;
+        let scratch = view(p.scratch, partial_bytes + rows * u64::from(g.hc) * 4)?;
+        let mut reads = [norm, down, up, inject, residual, residual];
+        let writes = [low, scales, injection, mixed, scratch, residual];
+        let (nr, nw) = if let Some((output, previous)) = p.previous {
+            reads[4] = view(output, rows * u64::from(g.n) * 4)?;
+            reads[5] = view(previous, rows * u64::from(g.hc) * 4)?;
+            (6, 6)
+        } else {
+            reads[4] = residual;
+            (5, 5)
+        };
+        mmq::aliases(&reads[..nr], &writes[..nw], private, operands)?;
+        let mut args = [Row::default(); MAX_ROWS];
+        for (i, a) in args[..p.rows as usize].iter_mut().enumerate() {
+            let row = i as u64;
+            *a = Row {
+                residual: residual.address() + row * u64::from(wide) * 4,
+                residual_out: residual.address() + row * u64::from(wide) * 4,
+                apply: p.previous.is_some(),
+                previous_output: p
+                    .previous
+                    .map_or(0, |(r, _)| r.address() + row * u64::from(g.n) * 4),
+                previous_injection: p
+                    .previous
+                    .map_or(0, |(_, r)| r.address() + row * u64::from(g.hc) * 4),
+                norm: norm.address(),
+                down: down.address(),
+                up: up.address(),
+                inject: inject.address(),
+                eps: g.eps.to_bits(),
+                low: low.address() + row * u64::from(g.lr) * 4,
+                scales: scales.address() + row * u64::from(g.hc) * 4,
+                injection_out: injection.address() + row * u64::from(g.hc) * 4,
+                mixed: mixed.address() + row * u64::from(g.n) * 4,
+                ..Row::default()
+            };
+        }
+        let args = Parameters::new(
+            &args[..p.rows as usize],
+            scratch.address(),
+            scratch.address(),
+            scratch.address() + partial_bytes,
+        )?;
+        for (role, grid, shared) in [
+            (roles[0], [g.lr / 16 + 1, g.hc, 1], p.rows * g.n * 4),
+            (roles[1], [g.n / 16, 1, 1], 0),
+        ] {
+            sink(Call {
+                index: role,
+                parameters: args.bytes(),
+                grid,
+                block: [256, 1, 1],
+                shared,
+            })?;
+        }
+        Ok(())
     }
 }
 

@@ -119,6 +119,13 @@ DRAFT_KERNELS = [
     ('mtp_add_streams', '6strata7kernels', 'add_streams_broadcast_kernel', ''),
     ('mtp_grouped_norm', '6strata7kernels', 'norm_grouped', 'ILi1024EE', 'native_qsa_cu'),
 ]
+# FusedGr's ordinary v4 variants compute the same values without PDL; the
+# source's generic eight-row instantiation also accepts a seven-row tail.
+NATIVE_HC_KERNELS = [
+    (f'native_gr_{direction}_{rows}', '6strata7kernels', f'gr_{direction}_v4_kernel',
+     f'ILi{rows}ELb{int(rows<=6)}ELb0E'+('Li2E' if direction=='down' else '')+'E', 'fused_gr_cu')
+    for rows in (1,2,3,4,5,6,8) for direction in ('down','up')
+]
 
 
 def sections(blob):
@@ -173,7 +180,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     table = mmq_table(directory, device, sorted(set(expert_types) | ({8} if kernel_modules else set())))
     kernels = list(KERNELS)
     if kernel_modules:
-        kernels += DRAFT_KERNELS
+        kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -217,7 +224,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     # Stable operation roles precede variable MMQ/quantize entries. Optional
     # roles keep their slot when this Image has no parallel GEMM modules.
     by_role = {role:(module,name) for role,module,name in entries}
-    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS if kernel_modules else [])]
+    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS if kernel_modules else [])]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}

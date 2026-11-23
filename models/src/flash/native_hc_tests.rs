@@ -124,3 +124,135 @@ fn fused_rows_and_multi_tail_match_the_original_cubin_and_captured_windows() {
     assert_eq!(found, 5, "all retained window widths1/2/4/5/6");
     assert!(Parameters::new(&[], 0, 0, 0).is_err());
 }
+
+#[path = "../../../tests/support/gpu_program.rs"]
+mod support;
+use core::cell::RefCell;
+use modelos_core::{
+    memory::state::transfer::MappedRange,
+    model::graph::{self, Graph, Places, Resolved, MAX_BUFFERS},
+};
+struct Ports<'a>(&'a Model<'a>);
+impl Places for Ports<'_> {
+    fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+        unreachable!()
+    }
+    fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+        unreachable!()
+    }
+    fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+        use flash::vocabulary::*;
+        let r = match role {
+            WINDOW_TOKENS => self.0.live().roles.tok,
+            WINDOW_STEPS => self.0.live().roles.step,
+            WINDOW_POSITIONS => self.0.live().roles.pos,
+            _ => unreachable!(),
+        };
+        Ok((r.va, r.bytes))
+    }
+}
+struct Slice<'a, 'b> {
+    model: &'a Model<'b>,
+    maps: &'a [&'a modelos_core::gpu::page_tables::Mapping],
+    operations: RefCell<Vec<std::string::String>>,
+    calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3], u32)>>,
+}
+impl graph::Vocabulary for Slice<'_, '_> {
+    fn emit(&self, op: &str, layer: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
+        self.operations.borrow_mut().push(op.into());
+        // The preceding five operations have their separate original-window
+        // comparison. This fixture isolates the new graph's HC slice.
+        if op != "native_hc" {
+            return Ok(());
+        }
+        let range = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
+        assert_eq!((o[0].value, o[1].value), (0, 0));
+        self.model
+            .native_hc_calls(
+                &Read {
+                    layer,
+                    half: Half::Attention,
+                    rows,
+                    residual: range(2),
+                    low: range(3),
+                    scales: range(4),
+                    injection: range(5),
+                    mixed: range(6),
+                    scratch: range(7),
+                    previous: None,
+                },
+                [0, 1],
+                &[],
+                self.maps,
+                &mut |c| {
+                    self.calls.borrow_mut().push((
+                        c.parameters.to_vec(),
+                        c.grid,
+                        c.block,
+                        c.shared,
+                    ));
+                    Ok(())
+                },
+            )
+            .map_err(|_| modelos_core::Error::Invalid)
+    }
+}
+#[test]
+fn native_attention_graph_uses_two_original_calls_at_exact_and_generic_widths() {
+    std::thread::Builder::new().stack_size(16<<20).spawn(|| {
+        let data=flash::runtime::tests::physical_parts().unwrap();let model=Model::parse(&data).unwrap();
+        let mut owner=support::Owner::new();
+        let g=model.prompt().weights().geometry().unwrap();
+        let mut weights=Vec::new();
+        for role in 0..4 {
+            let w=model.prompt().weights().tensor(0,role).unwrap();
+            let size=u64::from(w.ne0)*u64::from(w.ne1.max(1))*if w.kind==0 {4}else{2};
+            weights.push((w.data&!4095,(w.data+size).next_multiple_of(4096)));
+        }
+        weights.sort();let mut merged:Vec<(u64,u64)>=Vec::new();
+        for (lo,hi) in weights {
+            if let Some(last)=merged.last_mut().filter(|last|lo<=last.1) {last.1=last.1.max(hi);} else {merged.push((lo,hi));}
+        }
+        let maps:Vec<_>=merged.into_iter().map(|(lo,hi)|owner.map(lo,hi-lo)).collect();
+        let mut bytes=std::vec![0;flash::arch::GRAPH_BYTES];
+        let n=flash::arch::decode_attention_read(&model,8,&mut bytes).unwrap();
+        let graph=Graph::parse(&bytes[..n]).unwrap();
+        let module=std::fs::read("/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-48.cubin").unwrap();
+        let cubin=Cubin::parse(&module).unwrap();
+        for rows in [1,2,3,4,5,6,7,8] {
+            let mut offsets=[0;MAX_BUFFERS];let extent=graph.layout(rows,&mut offsets).unwrap();
+            let arena=owner.map(0xa000000000,extent);
+            let prev=owner.map(0xa800000000,2<<20);
+            let mut operands:Vec<_>=maps.iter().collect();operands.extend([&arena,&prev]);
+            let probe=Slice {model:&model,maps:&operands,operations:RefCell::new(Vec::new()),calls:RefCell::new(Vec::new())};
+            assert_eq!(graph::compose(&graph,&probe,&Ports(&model),0..1,1<<flash::arch::segment::PRELUDE,rows,arena.virtual_address()).unwrap(),6);
+            assert_eq!(*probe.operations.borrow(),["mapped_i32","mapped_i32","mapped_i32","native_embedding","broadcast_streams","native_hc"]);
+            let calls=probe.calls.borrow();assert_eq!(calls.len(),2);assert_eq!(calls[0].0,calls[1].0);
+            for (i,key) in [down_key(rows).unwrap(),up_key(rows).unwrap()].into_iter().enumerate() {
+                let name=std::format!("_ZN6strata7kernels44_GLOBAL__N__4a361e29_11_fused_gr_cu_ba228eea{key}");
+                let kernel=cubin.kernel(&name).unwrap();
+                let end=kernel.parameters().map(|p|{let p=p.unwrap();p.offset as usize+p.bytes as usize}).max().unwrap();
+                assert_eq!(calls[i].0.len(),end);assert_eq!(calls[i].2,[256,1,1]);
+            }
+            assert_eq!((calls[0].1,calls[0].3),([21,4,1],rows*2560*4));
+            assert_eq!((calls[1].1,calls[1].3),([160,1,1],0));
+            for i in 0..rows {
+                let r=flash::record::<Row>(&calls[0].0,u64::from(i)*ROW_BYTES as u64).unwrap();
+                assert!(!r.apply);
+                assert_eq!(r.residual,arena.virtual_address()+offsets[4]+u64::from(i)*40960);
+                assert_eq!(r.norm,model.prompt().weights().tensor(0,0).unwrap().data);
+            }
+            let at=|id:u32|MappedRange::new(&arena,offsets[id as usize],graph.buffer_bytes(id,rows).unwrap()).unwrap();
+            let mut read=Read {layer:0,half:Half::Attention,rows,residual:at(4),low:at(5),scales:at(6),injection:at(7),mixed:at(8),scratch:at(9),
+                previous:Some((MappedRange::new(&prev,0,u64::from(rows)*u64::from(g.n)*4).unwrap(),MappedRange::new(&prev,1<<20,u64::from(rows)*16).unwrap()))};
+            let mut count=0;
+            model.native_hc_calls(&read,[0,1],&[],&operands,&mut |c| {
+                let r=flash::record::<Row>(c.parameters,0).unwrap();assert!(r.apply);assert_eq!(r.previous_output,prev.virtual_address());count+=1;Ok(())
+            }).unwrap();assert_eq!(count,2);
+            read.previous=Some((read.previous.unwrap().0,read.injection));
+            assert!(model.native_hc_calls(&read,[0,1],&[],&operands,&mut |_|Ok(())).is_err(),"previous injection cannot alias the current injection output");
+            drop(calls);drop(probe);drop(operands);owner.retire(prev);owner.retire(arena);
+        }
+        for m in maps {owner.retire(m);}
+    }).unwrap().join().unwrap();
+}

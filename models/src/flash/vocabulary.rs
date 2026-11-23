@@ -34,7 +34,8 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 27] = [
+pub const OPERATIONS: [&str; 28] = [
+    "native_hc",
     "mtp_identity",
     "mtp_inputs",
     "mtp_hidden",
@@ -379,6 +380,34 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_hc" => {
+                let previous = match scalar(1)? {
+                    0 => None,
+                    1 => Some((range(8)?, range(9)?)),
+                    _ => return Err(gpu::Error::Invalid),
+                };
+                self.model.native_hc_calls(
+                    &super::native_hc::Read {
+                        layer,
+                        half: half(value(0)?)?,
+                        rows,
+                        residual: range(2)?,
+                        low: range(3)?,
+                        scales: range(4)?,
+                        injection: range(5)?,
+                        mixed: range(6)?,
+                        scratch: range(7)?,
+                        previous,
+                    },
+                    [
+                        role(super::native_hc::down_key(rows)?)?,
+                        role(super::native_hc::up_key(rows)?)?,
+                    ],
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
             "mtp_identity" => self.model.mtp_identity_calls(
                 scalar(0)?,
                 range(1)?,

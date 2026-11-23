@@ -165,19 +165,26 @@ pub mod window_input {
 /// `max_rows` is the deployment's window capacity, independently of this
 /// round's rows and of the shapes present in a reference capture.
 pub fn decode_inputs(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
-    decode_prelude_graph(model, max_rows, false, out)
+    decode_prelude_graph(model, max_rows, false, false, out)
 }
 
 /// Decode's input copies, native embedding and stream broadcast. The two
 /// compute stages name original kernels in the registered Image vocabulary.
 pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
-    decode_prelude_graph(model, max_rows, true, out)
+    decode_prelude_graph(model, max_rows, true, false, out)
+}
+
+/// Initial native decode half: inputs, embedding, broadcast, then the first
+/// attention HC read. Later halves will fold their preceding write.
+pub fn decode_attention_read(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
+    decode_prelude_graph(model, max_rows, true, true, out)
 }
 
 fn decode_prelude_graph(
     model: &Model<'_>,
     max_rows: u32,
     embedding: bool,
+    hc: bool,
     out: &mut [u8],
 ) -> Result<usize> {
     let g = model
@@ -194,7 +201,7 @@ fn decode_prelude_graph(
         return Err(Error::Invalid);
     }
     let mut w =
-        modelos_core::model::graph::Writer::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
+        modelos_core::model::graph::Writer::<4, 10, 6, 256>::new([max_rows, heads, g.n, g.hc]);
     let one = Term::constant(1);
     w.buffer(window_input::TOKENS, "tokens", 4, [Term::rows(), one, one])?;
     w.buffer(
@@ -260,6 +267,41 @@ fn decode_prelude_graph(
             0,
             segment::PRELUDE,
             &[b(window_input::EMBEDDINGS), b(window_input::RESIDUAL)],
+        )?;
+    }
+    if hc {
+        let width =
+            g.lr.checked_add(g.hc)
+                .and_then(|n| n.checked_mul(2))
+                .and_then(|n| n.checked_add(1))
+                .and_then(|n| n.checked_mul(g.hc))
+                .ok_or(Error::Capacity)?;
+        for (index, name, columns) in [
+            (5, "hc_low", g.lr),
+            (6, "hc_scales", g.hc),
+            (7, "hc_injection", g.hc),
+            (8, "hc_mixed", g.n),
+            (9, "hc_partials", width),
+        ] {
+            w.buffer(index, name, 4, [Term::rows(), Term::constant(columns), one])?;
+        }
+        w.stage(
+            "native_hc",
+            0,
+            0,
+            0,
+            0,
+            segment::PRELUDE,
+            &[
+                c(0),
+                c(0),
+                b(window_input::RESIDUAL),
+                b(5),
+                b(6),
+                b(7),
+                b(8),
+                b(9),
+            ],
         )?;
     }
     w.finish(out)
