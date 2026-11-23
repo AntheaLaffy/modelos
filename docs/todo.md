@@ -92,8 +92,8 @@ commits.
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
 - `094e8602` Image bindings, `4be9ac27` E-9 continuation; first 2,949-row chunk fenced on the GPU.
-- Source launch comparison corrected the non-scatter quantizer ABI; short chunks now reuse the exact-tail E-9 recipe.
-- 41 source argument/grid/block comparisons have zero differences; rebuild Role/check short remainder and text; cuBLAS variants remain.
+- `65eb62d6`: short chunks/quantizer ABI; 41 source launch comparisons show zero differences; native fused-HC ABI checked at five widths.
+- Next: fix solo-Image decode checkpoint refusal after r4's two prompt chunks fenced; text/cuBLAS variants/full decode composition remain.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -102,7 +102,7 @@ commits.
 - Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
 - GPU r2 (`item9-flash-prefill-8k-r2-20261123`, Flash + 0.6B): main chunk 2,949 through 48 layers; captured MTP tail failed Missing.
 - GPU r3 (`item9-flash-e9-8k-r3-20261123`): composed E-9 fenced/published the chunk; seven-row fallback failed Missing.
-- Next: rebuild Role with short-chunk E-9 and compare all 64 output tokens; no timing or benchmark.
+- GPU r4 (`item9-flash-e9-tail-8k-r4-20261123`): both prompt chunks and one-row decode fenced; next decode refused absent checkpoint bank7; text differs at token0.
 - Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.

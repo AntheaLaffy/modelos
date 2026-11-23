@@ -448,14 +448,15 @@ pub(super) struct Call<'a> {
 }
 /// Small scalar/pointer argument lists for original entry ABIs. All stages
 /// use the same natural CUDA argument alignment before sole Entry validation.
-pub(super) struct Arguments {
-    bytes: [u8; 256],
+pub(super) type Arguments = ArgumentBytes<256>;
+pub(super) struct ArgumentBytes<const N: usize> {
+    bytes: [u8; N],
     used: usize,
 }
-impl Arguments {
+impl<const N: usize> ArgumentBytes<N> {
     pub(super) fn new() -> Self {
         Self {
-            bytes: [0; 256],
+            bytes: [0; N],
             used: 0,
         }
     }
