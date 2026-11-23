@@ -251,7 +251,7 @@ def prepare(config, header, *, programs=None, graphs=None):
         if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
             raise ValueError('Live routing geometry differs from selected model weights')
         from models.flash.tier import encode as encode_experts
-        expert_binding=encode_experts(m,geometry,catalog)
+        expert_binding=encode_experts(m,geometry,catalog,arguments=arguments)
         live_report['residency']=residency
         live_report['draft']=graphs.get('draft')
         args=source_arguments(m['source_run'])

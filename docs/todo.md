@@ -127,7 +127,7 @@ commits.
 - Change: the profile's rank goes into the catalogue's `Initial.preferred`, and
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
-- Lane `q27` (18:35 UTC, while `codex` finishes 4c): the code first; the parts disk rebuild waits until g485 is below 90%. Touch no file `codex` has uncommitted.
+- Lane `q27`: producer now uses Strata's existing profile reader and carries one-based ranks in `Initial.preferred` (zero when unranked); Python2/parts3 and in-memory encoding of the real24576-entry profile pass. Next RAM warm-up/kept-bit wiring, then item10; parts rebuild stays deferred until g485 below90%. Touch no uncommitted codex file.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
@@ -155,7 +155,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: target-row MTP bridge/front-only catch-up (`d1772f0c`) passes all137models/binding2/OS601+558/GPU-interface1+3/program9/Python2+5/freestanding0warnings. Whole-MTP compiler/retention now also passes from the refreshed installed parts and its real payload, without catalogue substitution; freestanding0warnings. Codex keeps Step/Commit/Version/activation; serving captured.
+- 4c support: installed whole-MTP compiler (`6fb6366b`) and target bridge (`d1772f0c`) pass; shared138models/binding3/freestanding0warnings. q27 now takes physical row capacity in `flash/mod.rs`, `runtime/composition.rs`, shared route/Join lowering, `walk.rs`, `prompt.rs` and native controller tests: reserve max(logical prompt chunk, original native HC width8), preserve the prompt budget. Codex keeps Step/Commit/Version/activation; serving captured. Native prompt catch-up must use known next prompt tokens, as the existing seed_input path does.
 
 ## Step 3: one verification run, then the ten numbers
 
