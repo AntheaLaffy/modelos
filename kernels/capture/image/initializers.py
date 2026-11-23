@@ -180,10 +180,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         state_lines,state_report=prefill_state(config['prefill_state'])
         weight_data,weight_report=prefill_weights(
-            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'])
+            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),m,execution=state_report['execution'],
+            arguments=arguments,draft_profile=json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa'))
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
-            chunk=prompt_chunk(arguments,graphs),weights=weight_data)
+            chunk=prompt_chunk(arguments,graphs),weights=weight_data,
+            kernel_modules=config.get('prefill_kernel_modules',()))
         prefill_report['weights']=weight_report
         prefill_report['state'] = state_report
         prefill_lines += state_lines

@@ -104,14 +104,15 @@ pub struct Weights<'a> {
 pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     let h: Header = read(data, 0)?;
     if h.magic != *b"MOSWGT01"
-        || h.version != 3
+        || !matches!(h.version, 3 | 4)
         || h.header as usize != size_of::<Header>()
         || h.bytes != data.len() as u64
         || h.layers == 0
         || h.roles == 0
         || h.globals == 0
         || h.blocks == 0
-        || h.reserved != 0
+        || (h.version == 3 && h.reserved != 0)
+        || (h.version == 4 && (h.reserved & !3 != 0 || h.globals < 14))
     {
         return Err(Error::Invalid);
     }
@@ -253,9 +254,49 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
             }
         }
     }
-    Ok(Weights { data, header: h })
+    let weights = Weights { data, header: h };
+    if weights.draft_options().is_some() {
+        for role in 0..10 {
+            weights.draft_tensor(role)?;
+        }
+    }
+    Ok(weights)
 }
 impl Weights<'_> {
+    /// Deployment facts recorded in the Image. Older Images have no E-9 table.
+    pub fn draft_options(&self) -> Option<super::mtp::Options> {
+        (self.header.version == 4).then_some(super::mtp::Options {
+            hidden_per_stream: self.header.reserved & 1 != 0,
+            rotate_cache: self.header.reserved & 2 != 0,
+        })
+    }
+    /// Prefill::draft_kv tensors, independent of main-layer role numbers.
+    pub fn draft_tensor(&self, role: u32) -> Result<Weight> {
+        use super::mtp::tensor::*;
+        if self.draft_options().is_none() {
+            return Err(Error::Invalid);
+        }
+        let g = self.geometry()?;
+        let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
+        let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
+        let (ne0, ne1, kind) = match role {
+            EMBEDDING_NORM => (g.n, 1, 0),
+            EMBEDDING | HIDDEN => (g.n, g.n, 8),
+            HIDDEN_NORM | HC_NORM => (wide, 1, 0),
+            HC_DOWN => (wide, g.lr, 30),
+            HC_UP => (g.lr, wide, 30),
+            KEY | VALUE => (g.n, kv, 8),
+            KEY_NORM => (g.head_dim, 1, 0),
+            _ => return Err(Error::Invalid),
+        };
+        let w = self.global(4 + role)?;
+        if (w.ne0, w.ne1, w.kind) != (ne0, ne1, kind)
+            || (if kind == 8 { w.native } else { w.data }) == 0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(w)
+    }
     pub fn geometry(&self) -> Result<Geometry> {
         read(self.data, u64::from(self.header.geometry))
     }

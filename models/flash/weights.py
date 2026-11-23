@@ -8,11 +8,13 @@ pack's logical bytes to the allocations, and so to their GPU addresses.
 Layer count, roles present per layer, shapes and types all come from the
 model; the roles the prompt path reads are listed once, in ROLES.
 """
+import argparse
 import bisect
 import json
 import mmap
 import os
 import re
+import shlex
 import struct
 from pathlib import Path
 
@@ -34,6 +36,12 @@ ROLES = [
 ]
 # Whole-model tensors the prompt path reads.
 GLOBALS = ['token_embd.weight', 'output_hc_norm.weight', 'output_hc_down.weight', 'output_hc_up.weight']
+# Prefill::draft_kv's tensor roles, following the four main-model globals.
+DRAFT = ['pre_fc_norm_embedding.weight', 'fc_embedding.weight', 'pre_fc_norm_hidden.weight',
+         'fc_hidden.weight', 'attn_hyper_connection.hc_norm.weight',
+         'attn_hyper_connection.input_mix_weight_down.weight',
+         'attn_hyper_connection.input_mix_weight_up.weight', 'self_attn.k_proj.weight',
+         'self_attn.v_proj.weight', 'self_attn.k_norm.weight']
 POOL_FILE = 0   # index.txt file id of dense.bin, the pool's source
 # The model facts the prompt path computes with, by their GGUF metadata key
 # after the architecture prefix.
@@ -126,7 +134,36 @@ class Placement:
         return {name: places.pop() for name, places in found.items() if len(places) == 1}
 
 
-def prepare(pack_disk, catalog, manifest, *, execution):
+def draft_weights(pack, objects, place, arguments, profile):
+    """Original MTP dense.txt views and recorded drafter options, not CB0 pointers."""
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument('--mtp')
+    parser.add_argument('--mtp-hnorm', default='flat')
+    args, _ = parser.parse_known_args(arguments)
+    if args.mtp is None:
+        return [], None
+    directory = Path(args.mtp).relative_to('/model')
+    source = objects['source/' + str(directory/'dense.bin')]
+    pool = place.logical(source['logical'], source['bytes'])
+    if not pool:
+        raise ValueError('The MTP dense pool is not placed in the Image')
+    rows = {}
+    for line in pack.lookup(str(directory/'dense.txt')).decode().splitlines():
+        row = shlex.split(line, comments=True)
+        if not row:
+            continue
+        name, kind, height, width, offset, size = row
+        height, width, offset, size = map(int, (height, width, offset, size))
+        if offset < 0 or size <= 0 or offset + size > source['bytes']:
+            raise ValueError('MTP tensor outside original dense.bin: ' + name)
+        dtype = {'f32': 0, 'bf16': 30, 'q8_0': 8}[kind]
+        rows[name] = (pool + offset if dtype != 8 else 0,
+                      pool + offset if dtype == 8 else 0, width, height, dtype)
+    flags = int(args.mtp_hnorm == 'stream') | (bool(profile['key_transforms']) << 1)
+    return [rows[name] for name in DRAFT], flags
+
+
+def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_profile=None):
     pack = Ext4(pack_disk)
     rows = {}
     for line in pack.lookup('pack/index.txt').decode().splitlines():
@@ -179,6 +216,8 @@ def prepare(pack_disk, catalog, manifest, *, execution):
     globals_ = [weight(name) for name in GLOBALS]
     if any(g is None for g in globals_):
         raise ValueError('A whole-model prompt tensor is missing')
+    draft, draft_flags = draft_weights(pack, objects, place, arguments, draft_profile)
+    globals_ += draft
     # Facts remain in the model Image; no generated C table or scalar.
     where = {f'blk.{l}.{role}':(l,r) for l in range(layers) for r,role in enumerate(ROLES)}
     where.update({name:(layers,r) for r,name in enumerate(GLOBALS)})
@@ -192,7 +231,8 @@ def prepare(pack_disk, catalog, manifest, *, execution):
     attn=struct.unpack('<I',struct.pack('<f',f32(f32(1.4426950408889634)/f32(head**0.5))))[0]
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
-        ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())])
+        ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
+        draft_flags=draft_flags)
     present=sum(w is not None for row in table for w in row)
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
                         from_disk=unplaced,geometry=geometry,binding_bytes=len(binding))
@@ -205,9 +245,11 @@ ROTARY_FIELDS = ('theta_scale','freq_scale','corr_low','corr_high','ext_factor',
 BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
-def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution):
+def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
+           draft_flags=None):
     """Original tensor views and scalar bits, independent of kernel compilation."""
-    if not table or len(globals_) != len(GLOBALS) or not blocks:
+    if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
+        or not blocks or (draft_flags is not None and draft_flags & ~3)):
         raise ValueError('Incomplete Flash weight binding')
     if geometry['layers'] != len(table) or any(len(row)!=len(ROLES) for row in table):
         raise ValueError('Weight role table differs from architecture geometry')
@@ -228,5 +270,6 @@ def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, att
     blob+=BINDING_ROTARY.pack(*(rotary[k] for k in ROTARY_FIELDS),0,
                              *(rotary[k] for k in ('mrope','cos','sin')))
     blob+=struct.pack('<QQ',execution['gdn_conv_offset'],execution['ple_conv'])
-    return BINDING_HEADER.pack(b'MOSWGT01',3,BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
-        len(table),len(ROLES),len(globals_),len(sources),len(blocks),0,ga,ta,wa,sa,ba,ra)+blob
+    return BINDING_HEADER.pack(b'MOSWGT01',4 if draft_flags is not None else 3,
+        BINDING_HEADER.size,BINDING_HEADER.size+len(blob),
+        len(table),len(ROLES),len(globals_),len(sources),len(blocks),draft_flags or 0,ga,ta,wa,sa,ba,ra)+blob

@@ -2,7 +2,7 @@
 from pathlib import Path
 import json,struct,subprocess,tempfile,unittest
 from models.flash.prompt import encode,HEADER
-from models.flash.weights import encode as encode_weights,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
+from models.flash.weights import encode as encode_weights,draft_weights,DRAFT,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
 def rotary_data(width):
     return dict(theta_scale=0x3f1a1b1c,freq_scale=0x3f800000,corr_low=0,corr_high=0,
                 ext_factor=0,attn_factor=0x3f800000,max_pos=width*256,
@@ -48,9 +48,50 @@ class Prompt(unittest.TestCase):
             self.assertEqual(out['first_tensor'],0x2000);self.assertEqual(out['global_columns'],512)
             self.assertEqual(out['source'],bytes(range(16)).hex())
             self.assertEqual(out['state'],state_data(width))
+            self.assertIsNone(out['draft'])
             modules=[b'original-module-one',b'original-module-two']+([b'original-module-three'] if extra else [])
             self.assertEqual(out['module_bytes'],list(map(len,modules)))
             self.assertEqual(out['module_prefix'],[m[:8].hex() for m in modules])
+    def test_mtp_original_dense_index_and_options_reach_typed_reader(self):
+        # Metadata only: no invented tensor bytes or arithmetic reference.
+        n,hc,lr,kv,hd=32,2,8,32,32
+        shapes=[(n,1,0),(n,n,8),(n*hc,1,0),(n,n,8),(n*hc,1,0),
+                (n*hc,lr,30),(lr,n*hc,30),(n,kv,8),(n,kv,8),(hd,1,0)]
+        kinds={0:'f32',8:'q8_0',30:'bf16'}
+        index='\n'.join(f'{name}\t{kinds[kind]} {height} {width} {i*4096} 1024'
+                        for i,(name,(width,height,kind)) in enumerate(zip(DRAFT,shapes)))
+        class Pack:
+            def lookup(self,path):
+                assert path=='mtp/rt/dense.txt'
+                return index.encode()
+        class Place:
+            def logical(self,offset,size):
+                assert (offset,size)==(1<<30,10*4096)
+                return 0x100000
+        objects={'source/mtp/rt/dense.bin':dict(logical=1<<30,bytes=10*4096)}
+        for hidden,rotate in ((False,False),(False,True),(True,False),(True,True)):
+            args=['--unrelated','value','--mtp','/model/mtp/rt']
+            if hidden:args+=['--mtp-hnorm','stream']
+            tensors,flags=draft_weights(Pack(),objects,Place(),args,dict(key_transforms=['fwht'] if rotate else []))
+            geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
+            geometry.update(layers=1,n=n,hc=hc,lr=lr,head_dim=hd,rope_dims=16,kv_heads=1)
+            weights=encode_weights([[(0x2000,0,n,1,0)]+[None]*(len(ROLES)-1)],
+                [(0x1000,0,n,512,0)]*len(GLOBALS)+tensors,[],geometry,
+                eps=1e-6,rope_base=1e6,ple_scale=0x3d000000,attn_scale=0x3d3504f3,
+                blocks=[(8,32,34)],execution=state_data(n),draft_flags=flags)
+            def prompt(w):
+                return encode([b'original-a',b'original-b'],[(0,'mmq'),(0,'fixup'),(0,'quantize')],
+                    [(8,0,64,128,256,1,16384,0,0,1)],[(2,2)],nv_module=0,nv_asm=1,
+                    chunk=2949,parallel=False,weights=w)
+            out=self.decode(prompt(weights))['draft']
+            self.assertEqual((out['hidden_per_stream'],out['rotate_cache']),(hidden,rotate))
+            self.assertEqual(out['tensors'],[list(t) for t in tensors])
+            head=BINDING_HEADER.unpack_from(weights)
+            # A wrong original tensor type or projection extent cannot be admitted.
+            for offset in (head[12]+4*32+24,head[12]+5*32+16):
+                broken=bytearray(weights);struct.pack_into('<I',broken,offset,99)
+                self.decode(prompt(broken),2)
+        self.assertEqual(draft_weights(None,None,None,[],None),([],None))
     def test_bad_extents_roles_and_rows_are_refused(self):
         data=self.data();header=HEADER.unpack_from(data)
         for at,value in ((8,1),(12,79),(24,0xffffffff),(28,0xffffffff),(40,0),

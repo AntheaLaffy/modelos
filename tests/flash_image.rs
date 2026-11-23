@@ -50,9 +50,27 @@ fn prompt(p: &flash::Prompt<'_>) -> Result<String, modelos_core::Error> {
     } else {
         String::new()
     };
-    Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
+    let draft = if let Some(options) = w.draft_options() {
+        let mut tensors = Vec::new();
+        for role in 0..10 {
+            let t = w.draft_tensor(role)?;
+            tensors.push(format!(
+                "[{},{},{},{},{}]",
+                t.data, t.native, t.ne0, t.ne1, t.kind
+            ));
+        }
+        format!(
+            "{{\"hidden_per_stream\":{},\"rotate_cache\":{},\"tensors\":[{}]}}",
+            options.hidden_per_stream,
+            options.rotate_cache,
+            tensors.join(",")
+        )
+    } else {
+        "null".into()
+    };
+    Ok(format!("{{\"chunk\":{},\"modules\":{},\"kernels\":{},\"layers\":{},\"hidden\":{},\"names\":[{}],\"module_bytes\":[{}],\"module_prefix\":[{}],\"source\":{},\"first_tensor\":{},\"global_columns\":{},\"draft\":{},\"state\":{{\"gdn_conv_offset\":{},\"ple_conv\":{},\"rotary\":{{\"theta_scale\":{},\"freq_scale\":{},\"corr_low\":{},\"corr_high\":{},\"ext_factor\":{},\"attn_factor\":{},\"max_pos\":{},\"mrope\":{},\"cos\":{},\"sin\":{}}}}}}}",
         p.chunk(),p.modules(),p.kernels(),g.layers,g.n,names.join(","),sizes.join(","),prefix.join(","),quote(&source),
-        w.tensor(0,0)?.data,w.global(0)?.ne1,state.gdn_conv_offset,state.ple_conv,
+        w.tensor(0,0)?.data,w.global(0)?.ne1,draft,state.gdn_conv_offset,state.ple_conv,
         r.theta_scale,r.freq_scale,r.corr_low,r.corr_high,r.ext_factor,r.attn_factor,r.max_pos,r.mrope,r.cos,r.sin))
 }
 fn decode() -> Result<(), Box<dyn std::error::Error>> {

@@ -110,6 +110,16 @@ PARALLEL_KERNELS = [
     ('cutlass_split_reduce', '', PARALLEL_REDUCER, ''),
 ]
 
+# Additional native decode and E-9 entries. These keep slots after the existing
+# stable prompt roles; an old recipe without the original IQ module stays valid.
+DRAFT_KERNELS = [
+    ('native_embedding', '6strata7kernels', 'embed_rows_kernel', '', 'iq_kernels_cu'),
+    ('broadcast_streams', '6strata7kernels', 'broadcast_streams_kernel', ''),
+    ('mtp_iota', '6strata7prefill3mmq', 'iota_kernel', ''),
+    ('mtp_add_streams', '6strata7kernels', 'add_streams_broadcast_kernel', ''),
+    ('mtp_grouped_norm', '6strata7kernels', 'norm_grouped', 'ILi1024EE', 'native_qsa_cu'),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -150,17 +160,20 @@ def modules(executable):
     return out
 
 
-def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weights):
+def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weights, kernel_modules=()):
     """Write one runtime catalogue of the original prompt modules.
 
     gemm_modules are cuBLASLt's own device modules (the CUPTI capture of Strata's
     prefill saved them), carrying the CUTLASS GEMM kernels its dense products launch."""
     found = modules(executable)
     found.extend(Path(m).read_bytes() for m in gemm_modules)
+    found.extend(Path(m).read_bytes() for m in kernel_modules)
     # The device: Strata's modules carry its SM version in the ELF flags.
     device = (struct.unpack_from('<I', found[0], 0x30)[0] >> 8) & 0xff
-    table = mmq_table(directory, device, sorted(expert_types))
+    table = mmq_table(directory, device, sorted(set(expert_types) | ({8} if kernel_modules else set())))
     kernels = list(KERNELS)
+    if kernel_modules:
+        kernels += DRAFT_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         kernels.append((f'mmq_{t}_{j}_{fallback}', '', f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE', ''))
@@ -198,7 +211,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     # Stable operation roles precede variable MMQ/quantize entries. Optional
     # roles keep their slot when this Image has no parallel GEMM modules.
     by_role = {role:(module,name) for role,module,name in entries}
-    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS]
+    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS if kernel_modules else [])]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}
