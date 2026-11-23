@@ -3445,4 +3445,4 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
 
 #[cfg(test)]
 #[path = "runtime_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -249,6 +249,23 @@ impl<'a> Prompt<'a> {
             name,
         }))
     }
+    /// Find a declared entry by its original encoded identifier/signature.
+    /// The caller supplies the same symbol key as the catalogue producer;
+    /// the anonymous namespace's build identifier is not part of that key.
+    pub fn kernel_role(&self, symbol: &str) -> Result<Option<u32>> {
+        let mut found = None;
+        for index in 0..self.kernels() {
+            if self
+                .kernel(index)?
+                .is_some_and(|entry| entry.name.contains(symbol))
+            {
+                if found.replace(index).is_some() {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        Ok(found)
+    }
     /// Resolve the original operator vocabulary from this Image's symbols.
     /// Catalogue row numbers are packaging facts, not operation identifiers.
     pub fn routing_roles(&self) -> Result<([u32; 7], u32)> {
@@ -264,18 +281,7 @@ impl<'a> Prompt<'a> {
         ];
         let mut roles = [0; 8];
         for (slot, symbol) in symbols.iter().enumerate() {
-            let mut found = None;
-            for index in 0..self.kernels() {
-                if self
-                    .kernel(index)?
-                    .is_some_and(|entry| entry.name.contains(symbol))
-                {
-                    if found.replace(index).is_some() {
-                        return Err(Error::Invalid);
-                    }
-                }
-            }
-            roles[slot] = found.ok_or(Error::Invalid)?;
+            roles[slot] = self.kernel_role(symbol)?.ok_or(Error::Invalid)?;
         }
         Ok((roles[..7].try_into().map_err(|_| Error::Invalid)?, roles[7]))
     }

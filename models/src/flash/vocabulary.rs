@@ -13,7 +13,7 @@ use super::{
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
     mmq::{self, Quantize},
-    prelude::{Embedding, Ple, PleBuffers},
+    prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
     program::{self, copy_range, rank_scan, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
@@ -33,8 +33,10 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 16] = [
+pub const OPERATIONS: [&str; 18] = [
     "mapped_i32",
+    "native_embedding",
+    "broadcast_streams",
     "embedding",
     "ple",
     "hc_read",
@@ -351,6 +353,46 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_embedding" => {
+                let role = self
+                    .model
+                    .prompt()
+                    .kernel_role(prelude::NATIVE_EMBEDDING)
+                    .map_err(|_| gpu::Error::Invalid)?
+                    .ok_or(gpu::Error::Missing)?;
+                self.model.native_embedding_calls(
+                    &NativeEmbedding {
+                        rows,
+                        tokens: range(0)?,
+                        embeddings: range(1)?,
+                    },
+                    role,
+                    private,
+                    self.batch,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "broadcast_streams" => {
+                let role = self
+                    .model
+                    .prompt()
+                    .kernel_role(prelude::BROADCAST_STREAMS)
+                    .map_err(|_| gpu::Error::Invalid)?
+                    .ok_or(gpu::Error::Missing)?;
+                self.model.broadcast_calls(
+                    &Broadcast {
+                        rows,
+                        embeddings: range(0)?,
+                        residual: range(1)?,
+                    },
+                    role,
+                    private,
+                    self.batch,
+                    self.operands,
+                    &mut sink,
+                )
+            }
             "mapped_i32" => {
                 let destination = range(1)?;
                 let bytes = destination.bytes();

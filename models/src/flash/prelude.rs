@@ -19,12 +19,31 @@ use modelos_core::{
     Work,
 };
 type Result<T> = gpu::Result<T>;
+#[cfg(test)]
+#[path = "prelude_tests.rs"]
+mod tests;
 pub struct Embedding<'a> {
     /// Exact token IDs for the Work rows, copied into original kernel arguments.
     pub tokens: &'a [u32],
     pub embeddings: MappedRange<'a>,
     pub residual: MappedRange<'a>,
 }
+/// Decode's original device-token gather. Tokens are produced by the input
+/// segment; this recipe emits the unchanged `iq_embed_rows` kernel.
+pub struct NativeEmbedding<'a> {
+    pub rows: u32,
+    pub tokens: MappedRange<'a>,
+    pub embeddings: MappedRange<'a>,
+}
+/// Original `broadcast_streams`, with one grid plane per active token.
+pub struct Broadcast<'a> {
+    pub rows: u32,
+    pub embeddings: MappedRange<'a>,
+    pub residual: MappedRange<'a>,
+}
+/// Original entry keys shared with the Image's kernel catalogue.
+pub const NATIVE_EMBEDDING: &str = "17embed_rows_kernelEiPKhmPKilPf";
+pub const BROADCAST_STREAMS: &str = "24broadcast_streams_kernelEPKfPfli";
 pub struct PleBuffers<'a> {
     pub bf16: MappedRange<'a>,
     pub low: Option<MappedRange<'a>>,
@@ -72,6 +91,81 @@ fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
     Ok(g)
 }
 impl<'image> Model<'image> {
+    pub(super) fn native_embedding_calls(
+        &self,
+        p: &NativeEmbedding<'_>,
+        role: u32,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let rows = self.validate_work(batch)?;
+        let weights = self.prompt().weights();
+        let g = weights.geometry().map_err(|_| gpu::Error::Invalid)?;
+        let w = weights.global(0).map_err(|_| gpu::Error::Invalid)?;
+        if p.rows != rows
+            || g.n % 256 != 0
+            || w.ne0 != g.n
+            || w.ne1 != self.image().description().vocab
+        {
+            return Err(gpu::Error::Invalid);
+        }
+        let block = (0..weights.blocks())
+            .map(|i| weights.block(i))
+            .find(|b| b.as_ref().is_ok_and(|b| b.kind == w.kind))
+            .ok_or(gpu::Error::Missing)?
+            .map_err(|_| gpu::Error::Invalid)?;
+        if g.n % block.elements != 0 {
+            return Err(gpu::Error::Invalid);
+        }
+        let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
+        let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
+        let tokens = view(p.tokens, 0, u64::from(rows) * 4)?;
+        let embeddings = view(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        mmq::aliases(&[table, tokens], &[embeddings], private, operands)?;
+        let mut a = Args::new();
+        a.word(w.kind);
+        for n in [
+            table.address(),
+            row_bytes,
+            tokens.address(),
+            u64::from(g.n),
+            embeddings.address(),
+        ] {
+            a.wide(n);
+        }
+        sink(a.call_with(role, [g.n / 256, rows, 1], [32, 1, 1], 0))
+    }
+    pub(super) fn broadcast_calls(
+        &self,
+        p: &Broadcast<'_>,
+        role: u32,
+        private: &[MappedRange<'_>],
+        batch: &[Work],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let rows = self.validate_work(batch)?;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| gpu::Error::Invalid)?;
+        if p.rows != rows {
+            return Err(gpu::Error::Invalid);
+        }
+        let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
+        let embeddings = view(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = view(p.residual, 0, size(u64::from(rows), u64::from(wide), 4)?)?;
+        mmq::aliases(&[embeddings], &[residual], private, operands)?;
+        let mut a = Args::new();
+        a.wide(embeddings.address());
+        a.wide(residual.address());
+        a.wide(u64::from(g.n));
+        a.word(g.hc);
+        sink(a.call_with(role, [wide.div_ceil(256), rows, 1], [256, 1, 1], 0))
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn compile_embedding<'a>(
         &'a self,

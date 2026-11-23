@@ -330,7 +330,7 @@ mod paths {
     extern crate std;
 }
 
-pub(super) fn physical_parts() -> Option<std::vec::Vec<u8>> {
+pub(crate) fn physical_parts() -> Option<std::vec::Vec<u8>> {
     use std::io::{Read, Seek, SeekFrom};
     // `MODELOS_FLASH_PARTS` selects another disk, as the integration tests
     // do; the default is the one `paths.toml` names.

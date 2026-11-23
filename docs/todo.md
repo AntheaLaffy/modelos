@@ -92,8 +92,8 @@ commits.
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   depend on rows, slots and state addresses; prompt chunk is the source choice.
 - `da192b7d`: context/slots size state, Live and initializers; details: `cont.md`.
-- `a382fb7b` inputs; solo state/reset fixed; next: embedding and fused decode.
-- Coordinator: register decode/MTP kernels; current capture has only MTP width 6.
+- `d5191b1d` solo state; native prelude ABI matches windows; next: fused HC/MTP.
+- Coordinator: register decode/MTP kernels and typed MTP weights; see `cont.md`.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

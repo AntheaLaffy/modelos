@@ -155,12 +155,29 @@ pub mod window_input {
     pub const TOKENS: u32 = 0;
     pub const STEPS: u32 = 1;
     pub const POSITIONS: u32 = 2;
+    pub const EMBEDDINGS: u32 = 3;
+    pub const RESIDUAL: u32 = 4;
 }
 
 /// The input segment of a decode window, composed without a window template.
 /// `max_rows` is the deployment's window capacity, independently of this
 /// round's rows and of the shapes present in a reference capture.
 pub fn decode_inputs(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
+    decode_prelude_graph(model, max_rows, false, out)
+}
+
+/// Decode's input copies, native embedding and stream broadcast. The two
+/// compute stages name original kernels in the registered Image vocabulary.
+pub fn decode_prelude(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result<usize> {
+    decode_prelude_graph(model, max_rows, true, out)
+}
+
+fn decode_prelude_graph(
+    model: &Model<'_>,
+    max_rows: u32,
+    embedding: bool,
+    out: &mut [u8],
+) -> Result<usize> {
     let g = model
         .prompt()
         .weights()
@@ -174,7 +191,8 @@ pub fn decode_inputs(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result
     if max_rows == 0 || heads == 0 {
         return Err(Error::Invalid);
     }
-    let mut w = modelos_core::model::graph::Writer::<2, 3, 3, 128>::new([max_rows, heads]);
+    let mut w =
+        modelos_core::model::graph::Writer::<4, 5, 5, 256>::new([max_rows, heads, g.n, g.hc]);
     let one = Term::constant(1);
     w.buffer(window_input::TOKENS, "tokens", 4, [Term::rows(), one, one])?;
     w.buffer(
@@ -208,6 +226,38 @@ pub fn decode_inputs(model: &Model<'_>, max_rows: u32, out: &mut [u8]) -> Result
                 },
                 b(destination),
             ],
+        )?;
+    }
+    if embedding {
+        w.buffer(
+            window_input::EMBEDDINGS,
+            "embeddings",
+            4,
+            [Term::rows(), Term::fact(2), one],
+        )?;
+        w.buffer(
+            window_input::RESIDUAL,
+            "residual",
+            4,
+            [Term::rows(), Term::fact(2), Term::fact(3)],
+        )?;
+        w.stage(
+            "native_embedding",
+            0,
+            0,
+            0,
+            0,
+            segment::PRELUDE,
+            &[b(window_input::TOKENS), b(window_input::EMBEDDINGS)],
+        )?;
+        w.stage(
+            "broadcast_streams",
+            0,
+            0,
+            0,
+            0,
+            segment::PRELUDE,
+            &[b(window_input::EMBEDDINGS), b(window_input::RESIDUAL)],
         )?;
     }
     w.finish(out)
