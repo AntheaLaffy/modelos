@@ -134,8 +134,7 @@ commits.
 - Correct125-input ordinary baseline matches128/128; MTP completes and accepts Commit1/2/3, but text still differs at7 (120 mismatches after gate correction).
 - First verifier at125: convolution history30720/30720 and normalized GDN output6144/6144 match torch; FP32 state rms2.43e-8, proving its original recurrence convention.
 - Ordinary SG rounds beta to BF16; original vLLM MTP keeps FP32. Attention matches its own operands; numeric differences are retained, exact text equality remains unresolved.
-- Round implemented/function-checked; per no-reference-gate rule proceed to13's finished-request save. Coordinator: update Q1 from these receipts; no new kernel, benchmark or performance claim.
-- Done (quotes 410, 411): drafts accepted with coherent text; the difference from ordinary decode is numerics, as vLLM documents for its MTP.
+- Done: Q1 same (`afeaf889`); quotes410–412 end reference-token pursuit and the125/128 case. Functional GPU checks use recorded agent traffic and coherent text.
 
 ### 13. Q2: the 27B's prefix granularity. Lane `q27`.
 
@@ -143,13 +142,15 @@ commits.
 - Qwen exposes its retained token bank through `Runtime::consumed`; save validates committed history against that sequence, restore against the next prompt.
 - The final decode publishes with the original Flight/ticket/fence before its terminal answer can release state; fixed-prefix/other-model defaults retained.
 - MTP windows stop before the final unconsumed sample; host tests cover a three-output budget, checkpoint history, and final-answer release ordering.
-- Required suites and original-module runtime/snapshot tests pass, freestanding0 warnings0. Next one-Request final-frame functional inspection; reuse figure remains step3's.
+- `061b6707` required/focused host checks pass, freestanding0 warnings0. First agent build hit a Flash lifetime error (owner corrected); recorded-agent retry runs, no reuse figure before step3.
 
 ### 14. Q3, Q4 and F11
 
 - Q3 is the 27B's prompt chunk, Q4 the scheduling of several Requests, F11
   Flash's row of the same name.
 - Done when: each is compared with its source and its row is filled in.
+- Q3 compared: Image:2048 rows/Step, B16; prompt quantum=min(requested, per-request bound, floor((rows-decodes)/prompts)), remaining-tail cap and64-token recurrent checkpoint boundaries; vLLM schedule() and SGLang chunked_prefill_size likewise budget tokens per Step. Coordinator: Q3 same (budgeted chunking).
+- Q4 compared: admission/retirement is continuous, but hybrid mixed()=false and MTP requires one phase; engine alternates prefill/decode batches. vLLM runs existing Requests first then admits prefills into the remaining token budget; SGLang mixed-chunk is configurable. Coordinator: Q4 different on decode/prefill mixing; backend mixed MTP/extend support remains.
 
 ## Step 3: one verification run, then the ten numbers
 
