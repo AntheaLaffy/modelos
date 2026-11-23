@@ -1119,6 +1119,28 @@ update from these commits; no design thesis or claim changes here.
   `prefix_group`s, 53 resumed, 291,027 prompt tokens with 234,650 reused =
   80.6%, which is what `docs/numbers.md` prints. Part 11 is Claude-only, so
   this is the record; the row is not edited here.
+  18 progress (2026-11-23, host, receipts only): Flash **decode** itself is
+  slower than its last recorded figure, not only the first token. The same
+  scene (`Qwen3.8-Flash-Next`, 5 Requests, 640 output tokens, 41 s window,
+  `unload_models: Qwen3-0.6B`, `idle: false`) read 8.05 ms a token
+  (`bench-flash-full-r2-c1`, 11-14, `b4d4f739`) and reads 29.82 ms
+  (`bench-flash-sharegpt-1client-1795323243055384228`, 11-22, `45173fbb`).
+  It is not the policy: `strata` itself reads 291-335 ms a token in every
+  11-20/11-21 receipt, 36-41x the 11-14 figure, then falls to 104 ms
+  (11-21 08:49) and 29.4-31.4 ms (11-22) as the same day's commits land.
+  Nor is it the corpus: the 11-14 and 11-22 receipts run the same 61-turn
+  SWE-smith set, 5 Requests each, 640 tokens each. Draft acceptance is not
+  it: the 11-22 run accepts at least one draft in 203 of 298 decode rounds
+  (68%), against 57 of 212 (27%) in the 11-21 28.4 s receipt, so acceptance
+  improved while decode got slower. A fenced decode round on 11-22 costs
+  93.34 ms median (p90 160.19) for 8 rows, about 12 ms a row plus the fence,
+  against part 11's "13.2 ms a 6-token window" for the 11-14 receipt. The
+  11-14 log has no `ROLE_GRAPH_ROUND fenced` line at all; the round contract
+  between rows and fences was rewritten in the same window
+  (`6db640a7`, `6edc3938`, `240d2ae1`, `b7adc096`), as was the Image and
+  activation path (`5c2e4fee`, `d56ee0e3`, `9dd030df`, `284f63ec`). Which of
+  those costs the time is a GPU question; the fact for part 11 and the paper
+  is that the Flash decode row's "last record" is 29.8 ms a token, not 8.05.
 
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
