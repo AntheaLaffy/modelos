@@ -274,6 +274,9 @@ impl<'a> NativeWindowFrame<'a> {
             target_host: range(host, layout.target_host)?,
         })
     }
+    pub fn self_commits(&self) -> bool {
+        self.self_commit
+    }
     pub fn commit(&self) -> &Graph<'a> {
         &self.commit
     }

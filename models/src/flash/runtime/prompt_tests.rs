@@ -11,12 +11,14 @@ mod flash_registry;
 use modelos_core::{
     engine::{CpuKernels, CpuQueue},
     memory::{Kind, Range, Tier},
-    model::graph::Graph,
+    model::graph::{Graph, Places},
     step::{Device, Rows, Status, Step},
 };
 use std::alloc::{alloc_zeroed, dealloc, Layout};
 struct Source<'a>(&'a crate::flash::walk::Filler);
-static JOIN_WRITES: core::sync::atomic::AtomicUsize = core::sync::atomic::AtomicUsize::new(0);
+std::thread_local! {
+    static JOIN_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 fn published_probe_join(
     keys: &[i32],
     resident: &[bool],
@@ -35,7 +37,7 @@ fn published_probe_join(
     }
     let strategy =
         modelos_core::engine::policy::join_split(keys, resident, probe, pcie, room, out)?;
-    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    JOIN_WRITES.with(|n| n.set(n.get() + 1));
     Ok(strategy)
 }
 fn published_resident_join(
@@ -56,7 +58,7 @@ fn published_resident_join(
             Target::Cpu
         } as u32;
     }
-    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    JOIN_WRITES.with(|n| n.set(n.get() + 1));
     Ok(Strategy::Resident)
 }
 fn published_scan_join(
@@ -68,7 +70,7 @@ fn published_scan_join(
     out: &mut [u32],
 ) -> Result<modelos_core::model::join::Strategy> {
     out.fill(modelos_core::model::join::Target::Probe as u32);
-    JOIN_WRITES.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
+    JOIN_WRITES.with(|n| n.set(n.get() + 1));
     Ok(modelos_core::model::join::Strategy::Scan)
 }
 fn forbidden_late_join(
@@ -531,6 +533,32 @@ fn prefix_body(
     draft_rows: u32,
     native_rows: Option<u32>,
 ) {
+    prefix_body_with_tail(
+        other_bank,
+        resident_join,
+        scan_join,
+        prepublished,
+        draft_rows,
+        native_rows,
+        None,
+    )
+}
+#[derive(Clone, Copy)]
+struct TailCase {
+    known: bool,
+    drafts: u32,
+    keep: u32,
+    mtp: bool,
+}
+fn prefix_body_with_tail(
+    other_bank: bool,
+    resident_join: bool,
+    scan_join: bool,
+    prepublished: bool,
+    draft_rows: u32,
+    native_rows: Option<u32>,
+    tail_case: Option<TailCase>,
+) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -800,6 +828,25 @@ fn prefix_body(
         owner.map_object(id, 0xa600000000)
     });
     let native_device = native_layout.map(|l| owner.map(0xa700000000, l.device.size() as u64));
+    let mtp_layout = tail_case
+        .filter(|t| t.mtp)
+        .map(|_| NativeMtpLayout::new(&model, 170, 64, 3).unwrap());
+    let mtp_allocation = mtp_layout
+        .map(|l| Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap());
+    let mtp_cpu = mtp_allocation.map(|l| unsafe { alloc_zeroed(l) });
+    let mtp_host = mtp_allocation.map(|l| {
+        let range = Range {
+            address: mtp_cpu.unwrap() as u64,
+            bytes: l.size() as u64,
+        };
+        owner.memory.add_range(Tier::Ram, range).unwrap();
+        let id = owner
+            .memory
+            .import(Kind::Program, Tier::Ram, range)
+            .unwrap();
+        owner.map_object(id, 0xa900000000)
+    });
+    let mtp_device = mtp_layout.map(|l| owner.map(0xaa00000000, l.device.size() as u64));
     let mut mappings: Vec<_> = originals
         .iter()
         .chain(&aliases)
@@ -810,6 +857,8 @@ fn prefix_body(
     mappings.extend(pool_mapping.iter());
     mappings.extend(native_host.iter());
     mappings.extend(native_device.iter());
+    mappings.extend(mtp_host.iter());
+    mappings.extend(mtp_device.iter());
     let selected = if other_bank {
         model.live().slots.count as usize - 1
     } else {
@@ -914,7 +963,7 @@ fn prefix_body(
         } else {
             published_probe_join
         });
-        JOIN_WRITES.store(0, core::sync::atomic::Ordering::Relaxed);
+        JOIN_WRITES.with(|n| n.set(0));
     }
     let mut banks = [None; MAX_REQUESTS];
     banks[selected] = Some(&bank);
@@ -985,9 +1034,50 @@ fn prefix_body(
             cancellations = std::vec![Some(super::Phase::JoinRows), None];
         }
     }
-    for (mode, cancel_at) in cancellations.into_iter().enumerate() {
+    if let Some(tail) = tail_case {
+        cancellations = std::vec![Some(super::Phase::NativeCommit)];
+        if tail.mtp {
+            cancellations.push(Some(super::Phase::NativeFront));
+        }
+        if tail.drafts != 0 {
+            cancellations.push(Some(super::Phase::NativeDraft));
+        }
+        cancellations.push(None);
+    }
+    let mut scenarios: Vec<_> = cancellations.into_iter().map(|p| (tail_case, p)).collect();
+    if tail_case.is_some() {
+        // Reuse the same actual bindings/storage for a known prompt catch-up
+        // and a no-MTP round after the cancelled/speculative rounds drained.
+        scenarios.push((
+            Some(TailCase {
+                known: true,
+                drafts: 0,
+                keep: rows,
+                mtp: true,
+            }),
+            None,
+        ));
+        scenarios.push((
+            Some(TailCase {
+                known: false,
+                drafts: 0,
+                keep: 1,
+                mtp: false,
+            }),
+            None,
+        ));
+    }
+    for (mode, (tail_case, cancel_at)) in scenarios.into_iter().enumerate() {
+        if let Some(tail) = tail_case {
+            assert!(other_bank);
+            slot.requests[0].as_mut().unwrap().count = if tail.known {
+                (start + rows) as usize
+            } else {
+                start as usize
+            };
+        }
         let serial = 91 + mode as u64;
-        let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
+        let before = JOIN_WRITES.with(|n| n.get());
         let window = native_layout.map(|l| {
             unsafe {
                 NativeWindowFrame::initialize(
@@ -1006,7 +1096,30 @@ fn prefix_body(
             }
             .unwrap()
         });
-        let prepared = if let Some(window) = window {
+        let prepared = if let (Some(window), Some(tail)) = (window, tail_case) {
+            let mtp = mtp_layout.filter(|_| tail.mtp).map(|l| {
+                unsafe {
+                    NativeMtpFrame::initialize(
+                        l,
+                        &model,
+                        Work {
+                            count: 1,
+                            ..batch[0]
+                        },
+                        0,
+                        core::slice::from_raw_parts_mut(mtp_cpu.unwrap(), l.host.size()),
+                        MappedRange::new(mtp_host.as_ref().unwrap(), 0, l.host.size() as u64)
+                            .unwrap(),
+                        MappedRange::new(mtp_device.as_ref().unwrap(), 0, l.device.size() as u64)
+                            .unwrap(),
+                    )
+                }
+                .unwrap()
+            });
+            unsafe {
+                slot.prepare_native_window(window, mtp, tail.drafts, &batch, serial, &mut nodes)
+            }
+        } else if let Some(window) = window {
             unsafe { slot.prepare_native_body(window, &batch, serial, &mut nodes) }
         } else {
             slot.prepare_prompt(&batch, serial, &mut nodes)
@@ -1023,6 +1136,7 @@ fn prefix_body(
         let mut current_nodes = 1;
         let (mut scan_stages, mut overlaps) = (0, 0);
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
+        let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
         let mut output = [0xdeadbeef];
         loop {
             assert_eq!(
@@ -1159,6 +1273,74 @@ fn prefix_body(
                     super::Phase::Tail => tails += 1,
                     super::Phase::Prelude | super::Phase::Ple | super::Phase::Head => {
                         assert!(native_rows.is_some());
+                        if phase == super::Phase::Head {
+                            if let Some(tail) = tail_case {
+                                // Frozen token-ID metadata only. No head arithmetic
+                                // or reference text is provided by this fixture.
+                                let window = window.unwrap();
+                                let (address, n) = window
+                                    .head_places(slot.composition.as_ref().unwrap())
+                                    .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
+                                    .unwrap();
+                                assert_eq!(n, u64::from(rows) * 4);
+                                let cells = unsafe {
+                                    native_cpu
+                                        .unwrap()
+                                        .add(
+                                            (address
+                                                - native_host.as_ref().unwrap().virtual_address())
+                                                as usize,
+                                        )
+                                        .cast::<i32>()
+                                };
+                                for row in 0..rows {
+                                    unsafe {
+                                        cells.add(row as usize).write(
+                                            if !tail.known && row + 1 < tail.keep {
+                                                (8 + row) as i32
+                                            } else {
+                                                999
+                                            },
+                                        )
+                                    };
+                                }
+                                core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+                            }
+                        }
+                    }
+                    super::Phase::NativeCommit => {
+                        commits += 1;
+                        assert_eq!(slot.program.as_ref().unwrap().recording().kernels, 86);
+                    }
+                    super::Phase::NativeFront | super::Phase::NativeDraft => {
+                        let r = slot.native.as_ref().unwrap();
+                        let tail = r.native_tail.as_ref().unwrap();
+                        let frame = tail.frame.as_ref().unwrap();
+                        let expected = tail_case.unwrap();
+                        let work = frame.work()[0];
+                        if phase == super::Phase::NativeFront {
+                            catchups += 1;
+                            assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
+                            assert_eq!(work.position, start + tail.caught);
+                            if expected.known
+                                && ((work.position + 1) as usize)
+                                    < slot.requests[0].as_ref().unwrap().count
+                            {
+                                assert_eq!(work.token, prompt[(work.position + 1) as usize]);
+                                assert_eq!(
+                                    tail.input.unwrap().token.address(),
+                                    frame
+                                        .seed_input(tail.input.unwrap().residual)
+                                        .unwrap()
+                                        .token
+                                        .address()
+                                );
+                            }
+                        } else {
+                            drafts += 1;
+                            assert_eq!(work.position, start + expected.keep - 1 + tail.generated);
+                            assert_eq!(slot.program.as_ref().unwrap().recording().copies, 4);
+                        }
                     }
                     super::Phase::Mtp => {
                         if draft_rows > 0 {
@@ -1179,6 +1361,13 @@ fn prefix_body(
             if cancel_at == Some(phase) {
                 assert!(step.is_drained());
                 break;
+            }
+            if tail_case.is_some() && phase == super::Phase::Prelude {
+                // Existing full-body tests cover all48 layers. This scenario
+                // enters the suffix at their fenced final-tail boundary.
+                let r = slot.native.as_mut().unwrap();
+                r.phase = super::Phase::Tail;
+                r.layer = g.layers - 1;
             }
             if draft_rows > 0 && phase == super::Phase::Inputs {
                 // This fixture checks the actual E-9 continuation owner from
@@ -1208,6 +1397,29 @@ fn prefix_body(
             assert_eq!(step.status(), Status::Cancelled);
             slot.retire(&step, &mut output, false).unwrap();
             assert_eq!(output, [0xdeadbeef]);
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
+        } else if let Some(expected) = tail_case {
+            assert_eq!((routes, tails, commits), (0, 0, 1));
+            assert_eq!(
+                catchups,
+                if expected.mtp {
+                    if expected.drafts == 0 {
+                        expected.keep
+                    } else {
+                        expected.keep - 1
+                    }
+                } else {
+                    0
+                }
+            );
+            assert_eq!(drafts, expected.drafts);
+            let (_, keep, generated) = slot.native_window_ready().unwrap();
+            assert_eq!((keep, generated), (expected.keep, expected.drafts));
+            assert_eq!(slot.native_mtp_ready().is_some(), expected.mtp);
+            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert_eq!(output, [0xdeadbeef]);
+            slot.retire(&step, &mut output, false).unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else if native_rows.is_some() {
@@ -1294,7 +1506,7 @@ fn prefix_body(
         }
         assert!(slot.is_idle());
         if other_bank {
-            let expected = if prepublished {
+            let expected = if tail_case.is_some() || prepublished {
                 0
             } else if scan_join && cancel_at.is_some() {
                 1
@@ -1308,10 +1520,7 @@ fn prefix_body(
             } else {
                 g.layers as usize
             };
-            assert_eq!(
-                JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed) - before,
-                expected
-            );
+            assert_eq!(JOIN_WRITES.with(|n| n.get()) - before, expected);
         }
     }
     let mut boundary = [Work {
@@ -1407,6 +1616,15 @@ fn prefix_body(
     for mapping in placed.into_iter().chain(originals).chain(code) {
         owner.retire(mapping);
     }
+    if let Some(map) = mtp_device {
+        owner.retire(map);
+    }
+    if let Some(map) = mtp_host {
+        owner.retire(map);
+    }
+    if let Some(allocation) = mtp_allocation {
+        unsafe { dealloc(mtp_cpu.unwrap(), allocation) };
+    }
     if let Some(map) = native_device {
         owner.retire(map);
     }
@@ -1446,6 +1664,31 @@ fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| prefix_body(false, false, false, true, 0, Some(1)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_window_suffix_uses_one_step_for_commit_catchup_and_draft_chain() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_with_tail(
+                true,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: false,
+                    drafts: 2,
+                    keep: 2,
+                    mtp: true,
+                }),
+            );
+        })
         .unwrap()
         .join()
         .unwrap();

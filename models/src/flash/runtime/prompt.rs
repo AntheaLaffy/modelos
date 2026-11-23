@@ -23,6 +23,10 @@ enum Phase {
     Ple,
     Head,
     BodyComplete,
+    NativeCommit,
+    NativeFront,
+    NativeDraft,
+    NativeComplete,
     Route,
     JoinRows,
     ScanSource,
@@ -45,6 +49,7 @@ pub(super) struct PromptRound<'a> {
     position: u32,
     inputs: Option<PromptInputs<'a>>,
     window: Option<NativeWindowFrame<'a>>,
+    native_tail: Option<window::NativeTail<'a>>,
     reset: bool,
     copies: [(u64, u64, u64); MAX_COPIES],
     copied: usize,
@@ -279,6 +284,7 @@ impl<'a> FlashSlot<'a> {
             position: work.position,
             inputs: Some(inputs),
             window: None,
+            native_tail: None,
             reset,
             copies,
             copied,
@@ -374,7 +380,40 @@ impl<'a> FlashSlot<'a> {
         let registry = self.registry.ok_or(Error::State)?;
         let mut storage = self.storage.take().ok_or(Error::State)?;
         let keep = Keep::snapshot(&mut storage);
-        let compiled = if let Some(window) = round.window {
+        let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
+            (|| {
+                let tail = round
+                    .native_tail
+                    .as_ref()
+                    .ok_or(modelos_core::gpu::Error::Invalid)?;
+                let frame = tail
+                    .frame
+                    .as_ref()
+                    .ok_or(modelos_core::gpu::Error::Invalid)?;
+                let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
+                if round.phase == Phase::NativeFront {
+                    frame.compile_front(
+                        self.model(),
+                        input,
+                        bank,
+                        registry,
+                        storage,
+                        key,
+                        round.operands,
+                    )
+                } else {
+                    frame.compile(
+                        self.model(),
+                        input,
+                        bank,
+                        registry,
+                        storage,
+                        key,
+                        round.operands,
+                    )
+                }
+            })()
+        } else if let Some(window) = round.window {
             let compile =
                 |graph, layers, arena, places: &dyn modelos_core::model::graph::Places| {
                     self.model().compile_graph_with_copies(
@@ -414,6 +453,21 @@ impl<'a> FlashSlot<'a> {
                     window.ple_arena().address(),
                     &window.head_places(c),
                 ),
+                Phase::NativeCommit => (|| {
+                    let keep = round
+                        .native_tail
+                        .as_ref()
+                        .ok_or(modelos_core::gpu::Error::Invalid)?
+                        .keep;
+                    let places = unsafe { window.prepare_commit(keep, c) }
+                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    compile(
+                        window.commit(),
+                        0..self.model().experts().layers(),
+                        window.inputs().arena().address(),
+                        &places,
+                    )
+                })(),
                 Phase::Head => compile(
                     window.head(),
                     0..1,
@@ -901,11 +955,21 @@ impl<'a> FlashSlot<'a> {
                         nodes,
                     )
                 }
+                Phase::Head if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
                 Phase::Head => {
                     r.phase = Phase::BodyComplete;
                     Ok(RoundStage::COMPLETE)
                 }
-                Phase::BodyComplete => Ok(RoundStage::COMPLETE),
+                Phase::NativeCommit => self.native_next_mtp(&mut r, nodes),
+                Phase::NativeFront => {
+                    r.native_tail.as_mut().ok_or(Error::State)?.caught += 1;
+                    self.native_next_mtp(&mut r, nodes)
+                }
+                Phase::NativeDraft => {
+                    r.native_tail.as_mut().ok_or(Error::State)?.generated += 1;
+                    self.native_next_mtp(&mut r, nodes)
+                }
+                Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),
                 Phase::Route => {
                     if r.reset {
                         self.uploaded.set(true);
