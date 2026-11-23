@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `49af14e3` native QSA index; KV/query graph now normalizes/rotates/appends selected Q8 pools and prepares queries, across all12 layers/widths1..8 with50 source argument sets. Next QSA attention/projections, thenMoE/head/MTP and9b; serving still captured.
+- `49af14e3`/`7a3b099a` native QSA index/KV/query; attention now composes chunks/merge/FWHT/gate across all12 layers/widths1..8, using actual catalogue roles and70 phase argument sets. Next QSA projections/full connection, thenMoE/head/MTP and9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

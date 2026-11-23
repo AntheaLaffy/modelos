@@ -308,6 +308,65 @@ fn decode_prelude_graph(
     w.finish(out)
 }
 
+/// Original native Q8 attention over the selected cache and index ids. The
+/// four launches share one recorder and undo V's rotation before the gate.
+pub fn decode_qsa_attention(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval != g.attention_interval - 1
+    {
+        return Err(Error::Invalid);
+    }
+    let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let scratch = super::native_qsa::attention_scratch_floats(g.heads, g.head_dim, capacity)
+        .map_err(|_| Error::Invalid)?;
+    let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([
+        g.heads,
+        g.head_dim,
+        u32::try_from(scratch).map_err(|_| Error::Capacity)?,
+    ]);
+    w.buffer(
+        0,
+        "attention_partials",
+        4,
+        [Term::rows(), Term::fact(2), Term::constant(1)],
+    )?;
+    w.buffer(
+        1,
+        "attention",
+        4,
+        [Term::rows(), Term::fact(0), Term::fact(1)],
+    )?;
+    w.buffer(2, "gated", 4, [Term::rows(), Term::fact(0), Term::fact(1)])?;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    w.stage(
+        "native_qsa_attention",
+        layer,
+        layer,
+        0,
+        0,
+        segment::ATTENTION,
+        &[
+            live(super::vocabulary::QSA_QUERY),
+            live(super::vocabulary::QSA_QUERY_GATE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_IDS),
+            b(0),
+            b(1),
+            b(2),
+        ],
+    )?;
+    w.finish(out)
+}
+
 /// Native Q8 cache append and query preparation, after their projections.
 /// Position planes and the four-word Steps are owner-published Live operands.
 pub fn decode_qsa_prepare(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {

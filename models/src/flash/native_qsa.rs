@@ -871,3 +871,179 @@ impl super::Model<'_> {
         )
     }
 }
+
+/// The original scratch contract, in FP32 elements per query row.
+/// Each chunk has one 256-value accumulator and two scalars per head.
+pub(in crate::flash) fn attention_scratch_floats(
+    heads: u32,
+    dimension: u32,
+    capacity: u32,
+) -> Result<u64> {
+    if heads == 0 || dimension != 256 || capacity == 0 {
+        return Err(Error::Unsupported);
+    }
+    u64::from(capacity.div_ceil(64))
+        .checked_mul(u64::from(heads))
+        .and_then(|n| n.checked_mul(u64::from(dimension) + 2))
+        .and_then(|n| n.checked_add(64))
+        .ok_or(Error::Bounds)
+}
+pub(in crate::flash) struct AttentionInput<'a, 'b> {
+    pub layer: u32,
+    pub rows: u32,
+    pub bank: &'b modelos_core::image::BankBinding<'a>,
+    pub query: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub query_gate: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub steps: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub ids: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub scratch: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub attention: modelos_core::memory::state::transfer::MappedRange<'a>,
+    pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
+}
+impl super::Model<'_> {
+    pub(in crate::flash) fn native_qsa_attention_calls(
+        &self,
+        p: &AttentionInput<'_, '_>,
+        roles: [u32; 4],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        if !(1..=8).contains(&p.rows)
+            || p.layer >= g.layers
+            || g.attention_interval < 2
+            || p.layer % g.attention_interval != g.attention_interval - 1
+        {
+            return Err(Error::Invalid);
+        }
+        // The original attention entry is compiled for HD256/G12.
+        if g.head_dim != 256 || g.kv_heads.checked_mul(12) != Some(g.heads) {
+            return Err(Error::Unsupported);
+        }
+        let raw = self
+            .image()
+            .part(modelos_core::image::Part::State)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let s = super::state::qsa_layer(raw, p.layer / g.attention_interval)
+            .map_err(|_| Error::Invalid)?
+            .pool;
+        if (s.kv_heads, s.head_dim) != (g.kv_heads, g.head_dim) {
+            return Err(Error::Invalid);
+        }
+        let pool_bytes = u64::from(s.physical_slots)
+            * u64::from(s.page_size)
+            * u64::from(s.kv_heads)
+            * u64::from(s.head_dim);
+        let key = self.bank_operand(p.bank, s.key, pool_bytes)?;
+        let value = self.bank_operand(p.bank, s.value, pool_bytes)?;
+        let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
+        let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
+        let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
+        let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
+        let chunks = capacity.div_ceil(64);
+        let stride = attention_scratch_floats(g.heads, g.head_dim, capacity)?;
+        let n = u64::from(p.rows) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
+        let query = view(p.query, n)?;
+        let query_gate = view(p.query_gate, n * 2)?;
+        let steps = view(p.steps, u64::from(p.rows) * 16)?;
+        let ids = view(p.ids, u64::from(p.rows) * u64::from(capacity) * 4)?;
+        let scratch_bytes = stride
+            .checked_mul(u64::from(p.rows))
+            .and_then(|n| n.checked_mul(4))
+            .ok_or(Error::Bounds)?;
+        let scratch = view(p.scratch, scratch_bytes)?;
+        let attention = view(p.attention, n)?;
+        let output = view(p.output, n)?;
+        super::mmq::aliases(
+            &[
+                key,
+                value,
+                key_scale,
+                value_scale,
+                pages,
+                query,
+                query_gate,
+                steps,
+                ids,
+            ],
+            &[scratch, attention, output],
+            private,
+            operands,
+        )?;
+        let accumulators = scratch.address();
+        let maxima =
+            accumulators + u64::from(chunks) * u64::from(g.heads) * u64::from(g.head_dim) * 4;
+        let sums = maxima + u64::from(chunks) * u64::from(g.heads) * 4;
+        let part = Chunks {
+            query: query.address(),
+            pools: Pools {
+                storage: HostPools {
+                    key_q8: key.address(),
+                    value_q8: value.address(),
+                    key_scale: key_scale.address(),
+                    value_scale: value_scale.address(),
+                    ..HostPools::default()
+                },
+                page_table: pages.address(),
+            },
+            ids: ids.address(),
+            steps: steps.address(),
+            kv_heads: g.kv_heads,
+            page_size: s.page_size,
+            scale: 0x3d800000,
+            accumulators,
+            maxima,
+            sums,
+            chunks,
+            capacity,
+            scratch_stride: stride,
+        }
+        .parameters();
+        sink(
+            part.0
+                .call_with(roles[0], [chunks, g.kv_heads, p.rows], [256, 1, 1], 0),
+        )?;
+        let merge = Merge {
+            accumulators,
+            maxima,
+            sums,
+            chunks,
+            steps: steps.address(),
+            output: attention.address(),
+            scratch_stride: stride,
+        }
+        .parameters();
+        sink(
+            merge
+                .0
+                .call_with(roles[1], [g.heads, p.rows, 1], [256, 1, 1], 0),
+        )?;
+        let vectors = p.rows.checked_mul(g.heads).ok_or(Error::Bounds)?;
+        let fwht = Fwht {
+            input: attention.address(),
+            output: attention.address(),
+            rows: u64::from(vectors),
+            scale: 0x3d800000,
+        }
+        .parameters();
+        sink(
+            fwht.0
+                .call_with(roles[2], [vectors.div_ceil(4), 1, 1], [32, 4, 1], 0),
+        )?;
+        let gate = Gate {
+            attention: attention.address(),
+            query_gate: query_gate.address(),
+            output: output.address(),
+            heads: vectors,
+            dimension: g.head_dim,
+        }
+        .parameters();
+        sink(gate.0.call_with(roles[3], [vectors, 1, 1], [256, 1, 1], 0))
+    }
+}

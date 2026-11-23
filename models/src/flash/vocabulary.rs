@@ -34,13 +34,14 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 36] = [
+pub const OPERATIONS: [&str; 37] = [
     "native_hc",
     "native_gdn",
     "native_gdn_phase",
     "native_qsa_index",
     "native_qsa_kv",
     "native_qsa_query",
+    "native_qsa_attention",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -137,6 +138,8 @@ pub const QSA_VALUE: u32 = 38;
 pub const QSA_QUERY_GATE: u32 = 39;
 pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
+pub const QSA_QUERY: u32 = 42;
+pub const QSA_IDS: u32 = 43;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -543,6 +546,32 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     } else {
                         None
                     },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_qsa_attention" => {
+                use super::native_qsa as qsa;
+                self.model.native_qsa_attention_calls(
+                    &qsa::AttentionInput {
+                        layer,
+                        rows,
+                        bank: self.bank,
+                        query: range(0)?,
+                        query_gate: range(1)?,
+                        steps: range(2)?,
+                        ids: range(3)?,
+                        scratch: range(4)?,
+                        attention: range(5)?,
+                        output: range(6)?,
+                    },
+                    [
+                        role(qsa::chunks_key(1)?)?,
+                        role(qsa::MERGE_KEY)?,
+                        role(qsa::FWHT_KEY)?,
+                        role(qsa::GATE_KEY)?,
+                    ],
                     private,
                     self.operands,
                     &mut sink,
