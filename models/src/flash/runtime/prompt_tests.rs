@@ -543,6 +543,11 @@ fn prefix_body(
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
+    if native_rows == Some(3) {
+        // Exercise native storage/Join/Filler above the logical prompt budget.
+        // Only this test descriptor changes; the installed Image is untouched.
+        model.prompt = model.prompt.test_with_chunk(1);
+    }
     let g = model.prompt().weights().geometry().unwrap();
     let mut owner = Owner::new();
     let flash_registry::Modules {
@@ -1428,7 +1433,7 @@ fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
         .spawn(|| {
             prefix_body(false, false, false, false, 0, Some(1));
             prefix_body(false, false, false, false, 0, Some(3));
-            prefix_body(false, true, false, true, 0, Some(1));
+            prefix_body(false, true, false, true, 0, Some(3));
             prefix_body(false, false, true, true, 0, Some(1));
         })
         .unwrap()

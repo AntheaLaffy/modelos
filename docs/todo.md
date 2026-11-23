@@ -155,7 +155,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: installed whole-MTP compiler (`6fb6366b`) and target bridge (`d1772f0c`) pass; shared138models/binding3/freestanding0warnings. q27 now takes physical row capacity in `flash/mod.rs`, `runtime/composition.rs`, shared route/Join lowering, `walk.rs`, `prompt.rs` and native controller tests: reserve max(logical prompt chunk, original native HC width8), preserve the prompt budget. Codex keeps Step/Commit/Version/activation; serving captured. Native prompt catch-up must use known next prompt tokens, as the existing seed_input path does.
+- 4c support: physical row storage now covers max(logical chunk, original HC width8); shared Join/Filler lowerers use that capacity while prompt scheduling retains its chunk. Actual charged metadata/PLE and native3-row Probe+Resident with logicalchunk1 pass; required139models/binding3/OS/program/Python/freestanding0warnings. Installed MTP compiler `6fb6366b`; codex keeps Step/Version/activation. Prompt MTP catch-up uses known next tokens.
 
 ## Step 3: one verification run, then the ten numbers
 

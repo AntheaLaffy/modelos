@@ -634,7 +634,7 @@ impl Filler {
         self.check_prompt_sources(model, 0, &[])?;
         if rows.is_empty()
             || rows.len() % super::ple::HEADS != 0
-            || rows.len() / super::ple::HEADS > model.prompt().chunk() as usize
+            || rows.len() / super::ple::HEADS > model.execution_rows() as usize
             || out.is_null()
         {
             return Err(Error::Invalid);
@@ -791,7 +791,7 @@ impl Filler {
         if !self.prompt_ready(request)?
             || index >= request.count as usize
             || rows.rows == 0
-            || rows.rows > model.prompt().chunk()
+            || rows.rows > model.execution_rows()
         {
             return Err(Error::State);
         }

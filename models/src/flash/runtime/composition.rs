@@ -65,7 +65,10 @@ pub enum HostBuffer {
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
+    /// Logical prompt budget; scheduling still uses this value.
     pub rows: u32,
+    /// Charged row storage shared by prompt and native window Programs.
+    pub capacity: u32,
     pub layers: u32,
     pub experts: u32,
     pub top_k: u32,
@@ -101,7 +104,7 @@ impl CompositionLayout {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let rows = model.prompt().chunk();
+        let rows = model.execution_rows();
         let entries = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
         let mut offsets = [0; MAX_BUFFERS];
         let graph_bytes = graph.layout(rows, &mut offsets)?;
@@ -239,7 +242,8 @@ impl CompositionLayout {
         let staging = StagingLayout::for_launches(bank, kernels, kernels, copies)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
-            rows,
+            rows: model.prompt().chunk(),
+            capacity: rows,
             layers: g.layers,
             experts: g.experts,
             top_k: g.top_k,
@@ -293,11 +297,11 @@ impl<'a> CompositionFrame<'a> {
         );
         super::super::decision::seed_choice(
             layout.experts,
-            layout.rows * layout.top_k,
-            layout.rows,
+            layout.capacity * layout.top_k,
+            layout.capacity,
             words,
         )?;
-        super::super::decision::seed_rows(layout.experts, layout.rows * layout.top_k, words)?;
+        super::super::decision::seed_rows(layout.experts, layout.capacity * layout.top_k, words)?;
         let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
         Ok(Self {
             layout,
@@ -566,7 +570,7 @@ impl<'a> Composition<'a> {
         let count = rows
             .checked_mul(self.frame.layout.top_k)
             .ok_or(Error::Capacity)? as usize;
-        if rows == 0 || rows > self.frame.layout.rows || keys.len() != count {
+        if rows == 0 || rows > self.frame.layout.capacity || keys.len() != count {
             return Err(Error::Invalid);
         }
         let out = core::slice::from_raw_parts_mut(
@@ -668,7 +672,7 @@ impl<'a> Composition<'a> {
         .map_err(|_| Error::Invalid)
     }
     pub fn buffer(&self, index: u32, rows: u32) -> Result<MappedRange<'a>> {
-        if rows == 0 || rows > self.frame.layout.rows {
+        if rows == 0 || rows > self.frame.layout.capacity {
             return Err(Error::Invalid);
         }
         let mut offsets = [0; MAX_BUFFERS];
@@ -728,7 +732,7 @@ impl<'a> Composition<'a> {
     ) -> Result<PromptInputs<'a>> {
         use super::super::{ple, qsa::PositionRows, vocabulary::write_mtp_records};
         let end = position.checked_add(rows).ok_or(Error::Capacity)? as usize;
-        if rows == 0 || rows > self.frame.layout.rows || end >= sequence.len() {
+        if rows == 0 || rows > self.frame.layout.capacity || end >= sequence.len() {
             return Err(Error::Invalid);
         }
         let vocab = model.image().description().vocab;
@@ -832,7 +836,7 @@ impl<'a> Composition<'a> {
             .map_err(|_| Error::Invalid)?;
         let total = rows.checked_mul(g.top_k).ok_or(Error::Capacity)?;
         if rows == 0
-            || rows > self.frame.layout.rows
+            || rows > self.frame.layout.capacity
             || group.experts == 0
             || group.experts > super::super::walk::prompt::GROUP
             || group.rows == 0
@@ -953,7 +957,7 @@ impl<'a> Composition<'a> {
         experts: u32,
     ) -> Result<(&[i32], super::super::walk::prompt::Tables<'_>)> {
         use super::super::walk::prompt::{bounds_words, Tables};
-        if rows == 0 || rows > self.frame.layout.rows || top_k == 0 || experts == 0 {
+        if rows == 0 || rows > self.frame.layout.capacity || top_k == 0 || experts == 0 {
             return Err(Error::Invalid);
         }
         let pairs = (rows as usize)

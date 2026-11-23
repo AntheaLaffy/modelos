@@ -654,8 +654,7 @@ impl<'image> Model<'image> {
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
         let capacity = self
-            .prompt()
-            .chunk()
+            .execution_rows()
             .checked_mul(g.top_k)
             .ok_or(gpu::Error::Bounds)?;
         let (roles, place) = self
@@ -672,7 +671,7 @@ impl<'image> Model<'image> {
         if input.experts != g.experts
             || rows.top_k != g.top_k
             || rows.rows == 0
-            || rows.rows > self.prompt().chunk()
+            || rows.rows > self.execution_rows()
             || input.entries > capacity
             || batch.is_empty()
         {

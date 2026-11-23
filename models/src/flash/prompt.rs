@@ -226,6 +226,11 @@ fn parse(data: &[u8]) -> Result<Prompt<'_>> {
     })
 }
 impl<'a> Prompt<'a> {
+    #[cfg(test)]
+    pub(crate) fn test_with_chunk(mut self, chunk: u32) -> Self {
+        self.header.chunk = chunk;
+        self
+    }
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         parse(data)
     }
@@ -382,5 +387,138 @@ impl<'a> Prompt<'a> {
             u64::from(self.header.quantize_at) + u64::from(index) * 8,
         )?;
         Ok(row.map(|k| if k == self.kernels() { None } else { Some(k) }))
+    }
+}
+
+#[cfg(test)]
+#[path = "../../../tests/support/gpu_program.rs"]
+mod capacity_support;
+#[cfg(test)]
+mod capacity_tests {
+    extern crate std;
+    use super::*;
+    use crate::flash::{
+        arch,
+        runtime::{CompositionFrame, CompositionLayout, HostBuffer},
+        walk::Filler,
+        Model,
+    };
+    use modelos_core::{
+        memory::{state::transfer::MappedRange, Kind, Range, Tier},
+        model::{graph::Graph, join::Strategy},
+    };
+    use std::{
+        alloc::{alloc_zeroed, dealloc, Layout},
+        vec,
+    };
+
+    #[test]
+    fn native_row_storage_keeps_the_logical_prompt_budget() {
+        std::thread::Builder::new()
+            .stack_size(16 << 20)
+            .spawn(|| {
+                let data = crate::flash::runtime::tests::physical_parts().unwrap();
+                let mut model = Model::parse(&data).unwrap();
+                for (chunk, capacity) in [(1, 8), (3, 8), (8, 8), (16, 16)] {
+                    // Only this borrowed test descriptor changes. The installed
+                    // Image, its configuration and its bytes remain untouched.
+                    model.prompt.header.chunk = chunk;
+                    assert_eq!(model.prompt().chunk(), chunk);
+                    assert_eq!(model.execution_rows(), capacity);
+                    let mut raw = vec![0; arch::GRAPH_BYTES];
+                    let n = arch::prompt_pass(&model, &mut raw).unwrap();
+                    let graph = Graph::parse(&raw[..n]).unwrap();
+                    let layout = CompositionLayout::new(&model, &graph, 80, 512).unwrap();
+                    assert_eq!(layout.rows, chunk);
+                    assert_eq!(layout.capacity, capacity);
+                    assert_eq!(
+                        layout.host(HostBuffer::RouteIds).bytes,
+                        u64::from(capacity) * u64::from(layout.top_k) * 4,
+                    );
+                    let g = model.prompt().weights().geometry().unwrap();
+                    assert_eq!(
+                        layout.host(HostBuffer::Input).bytes,
+                        u64::from(capacity) * u64::from(g.n) * 4,
+                    );
+                    // Real charged CPU metadata initializes the existing Join
+                    // seed for every physical row, independently of the budget.
+                    let allocation = Layout::from_size_align(
+                        layout.frame.size().next_multiple_of(4096),
+                        2 << 20,
+                    )
+                    .unwrap();
+                    let cpu = unsafe { alloc_zeroed(allocation) };
+                    assert!(!cpu.is_null());
+                    let mut owner = super::capacity_support::Owner::new();
+                    let physical = Range {
+                        address: cpu as u64,
+                        bytes: allocation.size() as u64,
+                    };
+                    owner.memory.add_range(Tier::Ram, physical).unwrap();
+                    let object = owner
+                        .memory
+                        .import(Kind::Program, Tier::Ram, physical)
+                        .unwrap();
+                    let host = owner.map_object(object, 0xd700000000);
+                    let arena = owner.map(0xd800000000, layout.arena_bytes);
+                    let mut frame = unsafe {
+                        CompositionFrame::initialize(
+                            layout,
+                            core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+                        )
+                    }
+                    .unwrap();
+                    assert_eq!(frame.layout.capacity, capacity);
+                    unsafe {
+                        frame.bind_mapping(
+                            MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap(),
+                        )
+                    }
+                    .unwrap();
+                    let mut c = frame
+                        .finish(
+                            graph,
+                            MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                        )
+                        .unwrap();
+                    let keys = vec![0; (capacity * layout.top_k) as usize];
+                    unsafe { c.import_routes(capacity, &keys) }.unwrap();
+                    let policy = unsafe {
+                        c.publish_join(0, capacity, 7, |seen, table| {
+                            assert_eq!(seen, &keys);
+                            table.fill(2);
+                            Ok(Strategy::Probe)
+                        })
+                    }
+                    .unwrap();
+                    assert_eq!(policy.table.version, 7);
+                    let (seen, tables) =
+                        unsafe { c.routing(capacity, layout.top_k, layout.experts) }.unwrap();
+                    assert_eq!(seen, &keys);
+                    assert_eq!(tables.slots.len(), keys.len());
+                    assert!(unsafe { c.import_routes(capacity + 1, &keys) }.is_err());
+                    let filler = Filler::new();
+                    let rows = vec![0; capacity as usize * crate::flash::ple::HEADS];
+                    let mut output = vec![0.; rows.len() * crate::flash::ple::HEAD_DIM];
+                    let source =
+                        unsafe { filler.prepare_prompt_inputs(&model, &rows, output.as_mut_ptr()) }
+                            .unwrap();
+                    unsafe { filler.abandon_prompt_source(source) }.unwrap();
+                    let oversized = vec![0; (capacity as usize + 1) * crate::flash::ple::HEADS];
+                    assert!(matches!(
+                        unsafe {
+                            filler.prepare_prompt_inputs(&model, &oversized, output.as_mut_ptr())
+                        },
+                        Err(Error::Invalid)
+                    ));
+                    drop(c);
+                    owner.retire(arena);
+                    owner.retire(host);
+                    unsafe { dealloc(cpu, allocation) };
+                }
+            })
+            .unwrap()
+            .join()
+            .unwrap();
     }
 }

@@ -1432,8 +1432,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     .map_err(|_| gpu::Error::Invalid)?;
                 let entries = self
                     .model
-                    .prompt()
-                    .chunk()
+                    .execution_rows()
                     .checked_mul(g.top_k)
                     .ok_or(gpu::Error::Bounds)?;
                 let layout =

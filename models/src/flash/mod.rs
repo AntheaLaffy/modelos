@@ -70,6 +70,11 @@ pub struct Model<'a> {
     sources: modelos_core::image::Sources<'a>,
 }
 impl<'a> Model<'a> {
+    /// Physical storage shared by the logical prompt chunk and the original
+    /// native HC window ABI. This does not select a round or raise its budget.
+    pub(crate) fn execution_rows(&self) -> u32 {
+        self.prompt.chunk().max(native_hc::MAX_ROWS as u32)
+    }
     /// Prompt kernel `index` as the OS binds it: its module's own ELF body
     /// inside this Image's bytes and its original symbol, or `None` for a
     /// slot the prompt leaves empty. The activation's program list and the
