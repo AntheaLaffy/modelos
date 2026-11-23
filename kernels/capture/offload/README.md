@@ -92,3 +92,9 @@ changed non-file-backed pages are serialized as payload. Only an unobserved
 change invalidating a file-backed reference stops that path. The earlier row
 observer stopped on a non-file-backed page even though it could record the
 changed bytes directly.
+
+`output_tokens` sets the diagnostic request's output budget (default 128);
+the queued adapter passes it to the original generator unchanged. A completed
+bootstrap is written before the main request starts, so a later failure
+retains that result. A 64-token capture matches the existing ModelOS
+functional check's output length while keeping the whole real-agent prompt.

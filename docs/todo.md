@@ -1000,6 +1000,18 @@ update from these commits; no design thesis or claim changes here.
   26 capture tests pass; freestanding rc=0, warnings=0
   (`/tmp/freestanding-Mt4tKZ.log`). F7 remains open pending a complete capture
   with its prefill geometry and the subsequent ModelOS functional check.
+  The next recording passes the previous observer failures and reaches
+  additional decode windows, then exhausts the observer's fixed store buffer
+  (exit 121). The existing tools are inspecting its retained prefix. The
+  diagnostic request can now name its output count; the next source reference
+  uses 64 outputs, matching the existing ModelOS functional check, with the
+  full real-agent prompt and original auto choice. The completed bootstrap
+  is saved before the main request, including when that request later fails.
+  Prefix indexing finds a truncated payload, so it is not promoted. The
+  bootstrap-failure regression and all 27 capture tests pass, as do the 10
+  pipeline tests and required host suites; freestanding rc=0, warnings=0
+  (`/tmp/freestanding-oaiLCM.log`). The next reference is 34,291 input tokens
+  and 64 output tokens; the runtime bound is still unchanged.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

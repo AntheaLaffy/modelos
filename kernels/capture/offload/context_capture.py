@@ -16,13 +16,15 @@ def token_ids(events):
         output.append(event)
     return output
 
-def capture_requests(engine, ids):
+def capture_requests(engine, ids, output_tokens=128, on_bootstrap=None):
     # The initial-source annotation is in Verify at position zero. A normal
     # batched prompt first enters Verify after prefill and misses that boundary.
     # One untimed input/output row captures initialized state before advancing
-    # it; the following original128/128 request supplies the row Programs.
+    # it; the following request supplies the prompt and row Programs.
     bootstrap=token_ids(engine.generate(ids[:1],1,{'temperature':0,'seed':42},threading.Event()))
-    output=token_ids(engine.generate(ids,128,{'temperature':0,'seed':42},threading.Event()))
+    if on_bootstrap is not None:
+        on_bootstrap(dict(input_ids=ids[:1],output_ids=bootstrap))
+    output=token_ids(engine.generate(ids,output_tokens,{'temperature':0,'seed':42},threading.Event()))
     return bootstrap,output
 
 def main():
@@ -32,6 +34,7 @@ def main():
     p.add_argument('--context',type=int,required=True)
     p.add_argument('--slots',type=int,default=1)
     p.add_argument('--prefill',default='auto')
+    p.add_argument('--output-tokens',type=int,default=128)
     p.add_argument('--slot-context',type=int,required=True)
     a=p.parse_args();a.out.mkdir(parents=True,exist_ok=True)
     sys.path[:0]=[str(a.source),str(a.source/'tools')]
@@ -57,13 +60,15 @@ def main():
     (a.out/'capture-config.json').write_text(json.dumps(dict(engine=str(a.engine),observer=str(a.recorder),
         capture_prefill=True,args=args,
         context=a.context,slot_context=a.slot_context,slots=a.slots,prefill=a.prefill,
+        output_tokens=a.output_tokens,
         boundary='original source Image capture only; no native execution, context capability or performance claim'),indent=2)+'\n')
     engine=StrataEngine(str(a.engine),args,cwd=str(a.out),log=str(a.out/'engine.log'),env=env)
     try:
         (a.out/'loaded.json').write_text(json.dumps(engine.info,indent=2)+'\n')
         ids=json.loads(a.prompt_ids.read_text())
-        bootstrap,output=capture_requests(engine,ids)
-        (a.out/'bootstrap.json').write_text(json.dumps(dict(input_ids=ids[:1],output_ids=bootstrap),indent=2)+'\n')
+        def bootstrap_record(row):
+            (a.out/'bootstrap.json').write_text(json.dumps(row,indent=2)+'\n')
+        _,output=capture_requests(engine,ids,a.output_tokens,bootstrap_record)
         (a.out/'request.json').write_text(json.dumps(dict(input_ids=ids,output_ids=output),indent=2)+'\n')
     finally:engine.close()
     (a.out/'COMPLETE').write_text('closed\n')

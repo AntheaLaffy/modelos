@@ -15,6 +15,7 @@ def freeze(config,storage):
     out={k:config[k] for k in ('context','slot_context')}
     out.update(slots=config.get('slots',1),prefill=config.get('prefill','auto'))
     out['memory_mib']=config.get('memory_mib',32768)
+    out['output_tokens']=config.get('output_tokens',128)
     for name in ('engine','recorder'):
         out[name]=str(Path(config[name]).resolve())
     out['root']=str(paths['stock_root'])
@@ -39,7 +40,7 @@ def execute(job,config):
          '--model-config','/out/model-config.json',
          '--prompt-ids','/out/prompt_ids','--out','/out','--context',str(c['context']),
          '--slot-context',str(c['slot_context']),'--slots',str(c['slots']),
-         '--prefill',str(c['prefill'])]
+         '--prefill',str(c['prefill']),'--output-tokens',str(c['output_tokens'])]
     script='set -euo pipefail\nulimit -c 0\nulimit -l unlimited\n'
     script+='export HOME=/tmp/capture-home TMPDIR=/tmp PYTHONDONTWRITEBYTECODE=1\nmkdir -p "$HOME"\n'
     for tag in shares:
