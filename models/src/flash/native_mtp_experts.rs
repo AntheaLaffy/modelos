@@ -3,6 +3,8 @@
 //! Q8_0 blocks AND a separate FP32 scale plane. No native GGUF/Q8_1 Expert
 //! entry can substitute for these original kernels.
 use super::program::ArgumentBytes;
+mod execute;
+pub use execute::{Buffers, ScratchLayout};
 
 pub const RESIDENT_KEY: &str = "21group_resident_kernelEPKiiiPKhxPyPiS7_S7_S7_";
 pub const QUANTIZE_KEY: &str = "27quantize_q8_0_scaled_kernelEPKfPhPfx";
@@ -159,6 +161,9 @@ impl Down {
     }
 }
 
+#[cfg(test)]
+#[path = "native_mtp_experts_lowering_tests.rs"]
+mod lowering_tests;
 #[cfg(test)]
 #[path = "native_mtp_experts_tests.rs"]
 mod tests;

@@ -153,7 +153,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: head (`37047854`), all29 MTP tensor/resident pool views (`99aeff2b`), now five original resident S2/scaled-Q8_0 ABIs registered. All90 retained launches/ELF layouts match; required hosts/freestanding pass0warnings. Next q27 mapped S2 lowerer/full MTP graph; codex keeps round/MoE. Serving still captured.
+- 4c support: MTP views (`99aeff2b`), original S2 ABIs (`ab921a57`), now mapped resident S2 lowering through the common recorder. Source operands and actual compiler/submission checks pass widths1..8, including pool/frame retention; required hosts/freestanding pass0warnings. Next q27 MTP projections/HC/QSA/head chain; codex keeps round/MoE. Serving still captured.
 
 ## Step 3: one verification run, then the ten numbers
 

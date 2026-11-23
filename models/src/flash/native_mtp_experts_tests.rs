@@ -69,8 +69,9 @@ fn encoded(key: &str, v: &[u64]) -> Vec<u8> {
     }
 }
 
-#[test]
-fn resident_s2_arguments_match_every_retained_mtp_draft() {
+pub(super) fn source() -> &'static serde_json::Value {
+    static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    SOURCE.get_or_init(|| {
     let output=std::process::Command::new("python3").current_dir("/workspaces/repository")
         .arg("-c").arg(r#"
 import json
@@ -98,7 +99,13 @@ print(json.dumps(out))
         "{}",
         std::string::String::from_utf8_lossy(&output.stderr)
     );
-    let calls: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    serde_json::from_slice(&output.stdout).unwrap()
+    })
+}
+
+#[test]
+fn resident_s2_arguments_match_every_retained_mtp_draft() {
+    let calls = source();
     let keys = [RESIDENT_KEY, QUANTIZE_KEY, GU_KEY, SWIGLU_KEY, DOWN_KEY];
     let mut counts = [0; 5];
     for c in calls.as_array().unwrap() {
