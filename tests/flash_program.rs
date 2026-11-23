@@ -3572,7 +3572,7 @@ fn actual() {
                     );
                     if slot == 0 && m == 2949 {
                         compare_original_prompt_attention(
-                            &model, &composed, &frame, &entries, false,
+                            &model, &composed, &frame, &entries, "gdn",
                         );
                     }
                     println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
@@ -3597,6 +3597,9 @@ fn actual() {
                             &composed_operands,
                         )
                         .unwrap_or_else(|e| panic!("composed route slot{slot} rows{m}: {e:?}"));
+                    if slot == 0 && m == 2949 {
+                        compare_original_prompt_attention(&model, &routed, &frame, &entries, "ffn");
+                    }
                     let routed_kernels = routed.recording().kernels;
                     assert_eq!(
                         active_arguments(&model, &routed, &frame, &entries).len(),
@@ -4269,6 +4272,11 @@ fn actual() {
                         actual, expected,
                         "composed shared/combine kernels and every argument"
                     );
+                    if slot == 0 && m == 2949 {
+                        compare_original_prompt_attention(
+                            &model, &compiled, &frame, &entries, "ffn",
+                        );
+                    }
                     assert_eq!(
                         (compiled.recording().kernels, compiled.recording().roots),
                         (shared_kernels + combine_kernels, 1)
@@ -5301,7 +5309,7 @@ fn actual() {
             let composed_kernels = composed.recording().kernels;
             assert_eq!(composed.recording().roots, 1);
             if m == 2949 {
-                compare_original_prompt_attention(&model, &composed, &frame, &entries, true);
+                compare_original_prompt_attention(&model, &composed, &frame, &entries, "qsa");
             }
             drop(composed);
             // The same stages, one by one, on the same buffers.
@@ -6089,7 +6097,7 @@ fn compare_original_prompt_attention(
     compiled: &flash::program::Program<'_, '_>,
     frame: &Mapping,
     entries: &[Entry<'_>],
-    qsa: bool,
+    section: &str,
 ) {
     let source = std::process::Command::new("python3")
         .current_dir("/workspaces/repository").arg("-c").arg(r#"import json,struct,sys
@@ -6097,9 +6105,9 @@ from pathlib import Path
 from kernels.capture.offload.prefill_state import OriginalPrograms
 from kernels.capture.recording.decode import find_qmd
 r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
-qsa=sys.argv[1]=='qsa'
-limit=400 if qsa else 28
-witness='prompt-qsa-witness' if qsa else 'prompt-prefix-witness'
+section=sys.argv[1]
+limit=28 if section=='gdn' else 400
+witness='prompt-prefix-witness' if section=='gdn' else 'prompt-qsa-witness'
 recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
 a=OriginalPrograms(recipe['prefill_executable'],r/witness/'linked',r/'family/programs',r/'family/controls',kernel_modules=recipe['prefill_kernel_modules']+recipe['prefill_gemm_modules'])
 p=a.programs['programs'][0]
@@ -6119,15 +6127,19 @@ for order,i in enumerate(roots[:limit]):
  pub=next((v for v in p['publications'] if v['seq']==c['publication']),None)
  raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
  out.append(dict(order=order,name=c['name'],grid=c['grid'],block=c['block'],parameters=list(raw)))
-if qsa:
+if section=='qsa':
  first=next(i for i,c in enumerate(out) if 'rope_kernel' in c['name'])
  start=max(i for i,c in enumerate(out[:first]) if 'gr_silu_kernel' in c['name'])
  attn=next(i for i,c in enumerate(out[first:],first) if 'prompt_attn' in c['name'])
  end=next(i for i,c in enumerate(out[attn:],attn) if 'gr_write_norm' in c['name'])
  out=out[start:end+1]
+elif section=='ffn':
+ start=next(i for i,c in enumerate(out) if 'gr_write_norm' in c['name'])+1
+ end=next(i for i,c in enumerate(out[start:],start) if 'gr_write_kernel' in c['name'])
+ out=out[start:end+1]
 print(json.dumps(out))
 "#)
-        .arg(if qsa { "qsa" } else { "gdn" })
+        .arg(section)
         .output().unwrap();
     assert!(
         source.status.success(),
@@ -6183,8 +6195,14 @@ print(json.dumps(out))
             &[0, 8, 32]
         } else if name.contains("prompt_attn_i8v3_kernel") {
             &[0, 80, 88, 112]
-        } else if name.contains("gate_attn_kernel") {
+        } else if name.contains("gate_attn_kernel")
+            || name.contains("route_kernel")
+            || name.contains("swiglu_pair_kernel")
+            || name.contains("gr_write_kernel")
+        {
             &[0, 8, 16]
+        } else if name.contains("moe_combine4_kernel") {
+            &[0, 8, 16, 24, 32, 40]
         } else {
             continue;
         };
@@ -6256,5 +6274,5 @@ print(json.dumps(out))
         different += usize::from(mismatch);
     }
     assert!(compared > 0, "actual source launches were decoded");
-    println!("prompt attention retained source qsa{qsa}: {compared} shared launches, {different} differences; dense library variants remain separate");
+    println!("prompt {section} retained source: {compared} shared launches, {different} differences; dense library variants remain separate");
 }
