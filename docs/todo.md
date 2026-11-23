@@ -1244,6 +1244,19 @@ update from these commits; no design thesis or claim changes here.
   the fill's 475 us a blob, whether the tier's slots hold the pairs a round
   routes, and the round's serial structure are the candidates, and choosing
   among them needs the GPU. Facts recorded for codex, whose files these are.
+  18 progress (2026-11-23, host): the permanent miss rate is by design, and
+  the code says so. `RamTier::release` (`os/memory/tier.rs:506`) sets a
+  served slot's clock to 1 (released) and `choose_victim` draws from
+  unused(0) then released(1), so a landed Expert is a replacement candidate
+  as soon as it has been used once; only a current assignment's pins (2) are
+  excluded. The comment at `choose_victim` records the measurement this
+  replaced: against 1,024 slots a round touched about 980 distinct keys and
+  re-read about 2,900 parts every round; this receipt re-reads 144 parts a
+  round with 5,632 slots, 4% of that. So the fill is 28% of the round
+  because the round is short and the tier keeps what it has just served,
+  not because the pool is too small or unmapped. What the row still needs
+  from a GPU is only whether a larger share, a bigger pool or a pipelined
+  step moves it, and each is a codex file and a real run.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
