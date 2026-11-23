@@ -350,3 +350,63 @@ mod grouped_tests;
 #[path = "native_combine.rs"]
 mod combine;
 pub(in crate::flash) use combine::{CombineInput, Hits};
+
+pub const EXPERT_QUANTIZE_KEY: &str = "20quantize_q8_1_kernelEPKfP10block_q8_1x";
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct ExpertQuantize {
+    pub input: u64,
+    pub output: u64,
+    pub elements: u64,
+}
+impl ExpertQuantize {
+    pub fn parameters(&self) -> Parameters {
+        let mut a = Arguments::new();
+        for v in [self.input, self.output, self.elements] {
+            a.wide(v);
+        }
+        Parameters(a)
+    }
+}
+impl super::Model<'_> {
+    pub(in crate::flash) fn native_expert_quantize_calls(
+        &self,
+        p: &super::native_mmvq::QuantizeInput<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let bytes = super::native_mmvq::q8_bytes(p.inputs, p.rows)?;
+        let elements = u64::from(p.inputs) * u64::from(p.rows);
+        let input = view(p.input, elements * 4)?;
+        let output = view(p.output, bytes)?;
+        if (input.address() | output.address()) & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        super::mmq::aliases(&[input], &[output], private, operands)?;
+        let role = self
+            .prompt()
+            .kernel_role(EXPERT_QUANTIZE_KEY)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let args = ExpertQuantize {
+            input: input.address(),
+            output: output.address(),
+            elements,
+        }
+        .parameters();
+        sink(args.0.call_with(
+            role,
+            [
+                u32::try_from(elements.div_ceil(256)).map_err(|_| Error::Bounds)?,
+                1,
+                1,
+            ],
+            [256, 1, 1],
+            0,
+        ))
+    }
+}
+#[cfg(test)]
+#[path = "native_ffn_tests.rs"]
+mod ffn_tests;

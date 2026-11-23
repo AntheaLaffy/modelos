@@ -18,6 +18,10 @@ use modelos_core::{Error, Result};
 /// Bytes a Flash graph takes, with room to grow.
 pub const GRAPH_BYTES: usize = 16 << 10;
 
+#[path = "native_ffn.rs"]
+mod native_ffn;
+pub use native_ffn::{decode_ffn, decode_ffn_buffer};
+
 /// The graph's facts, in order.
 pub mod fact {
     pub const LAYERS: u32 = 0;

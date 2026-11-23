@@ -353,14 +353,35 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         sequence: &mut Sequence<'_>,
     ) -> Result<()> {
+        self.exchange_input_download(
+            shared.rows,
+            shared.input,
+            cpu,
+            registry,
+            private,
+            operands,
+            sequence,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn exchange_input_download(
+        &self,
+        rows: u32,
+        source: MappedRange<'_>,
+        cpu: &CpuExchange<'_>,
+        registry: Registry<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sequence: &mut Sequence<'_>,
+    ) -> Result<()> {
         let g = self
             .prompt()
             .weights()
             .geometry()
             .map_err(|_| gpu::Error::Invalid)?;
-        let bytes = size(u64::from(shared.rows), u64::from(g.n), 4)?;
-        let input = view(shared.input, bytes)?;
-        let control = self.exchange_control(shared.rows, cpu, registry, private, operands)?;
+        let bytes = size(u64::from(rows), u64::from(g.n), 4)?;
+        let input = view(source, bytes)?;
+        let control = self.exchange_control(rows, cpu, registry, private, operands)?;
         mmq::aliases(&[input], &control, private, operands)?;
         sequence.copy_publish(
             input.address(),

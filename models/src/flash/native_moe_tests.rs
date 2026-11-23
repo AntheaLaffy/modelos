@@ -7,7 +7,7 @@ mod catalogue;
 #[path = "../../../tests/support/gpu_program.rs"]
 mod support;
 
-fn source() -> &'static serde_json::Value {
+pub(super) fn source() -> &'static serde_json::Value {
     static SOURCE: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
     SOURCE.get_or_init(|| {
         let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
@@ -25,7 +25,8 @@ for rows in (1,2,4,5,6):
  projection=next(v for v in calls if 'bf16_f32_mmvf' in v['name'] and v['values'] and v['values'][3 if 'multi_kernel' in v['name'] else 2]==route['values'][0])
  start=next(i for i,v in enumerate(calls) if v['qmd']>route['qmd'] and '27native_quantize_q8_1_kernelE' in v['name'])
  shared=[('shared'+str(i),v) for i,v in enumerate(calls[start:start+7])]
- for kind,v in [('projection',projection),('route',route)]+shared:
+ expert_quantize=next(v for v in calls[start+7:] if '20quantize_q8_1_kernelE' in v['name'])
+ for kind,v in [('projection',projection),('route',route)]+shared+[('expert_quantize',expert_quantize)]:
   pub=next(pub for pub in p['publications'] if pub['seq']==v['publication'])
   size=max(off+n for _,off,n in v['layout']);raw=a.parameter_bytes(pub,v['constant0']+0x380,size)
   out.append(dict(rows=rows,kind=kind,name=v['name'],parameters=list(raw),grid=v['grid'],block=v['block']))

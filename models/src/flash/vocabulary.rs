@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 46] = [
+pub const OPERATIONS: [&str; 48] = [
     "native_hc",
     "native_hc_write",
     "native_head_mix",
@@ -51,6 +51,8 @@ pub const OPERATIONS: [&str; 46] = [
     "native_shared_swiglu",
     "native_shared_scale",
     "native_combine",
+    "native_expert_input",
+    "native_expert_quantize",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -431,6 +433,31 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_expert_input" => {
+                if let Some(cpu) = &exchange {
+                    self.model.exchange_input_download(
+                        rows,
+                        range(0)?,
+                        cpu,
+                        self.registry,
+                        &self.private,
+                        self.operands,
+                        &mut sequence,
+                    )?;
+                }
+                Ok(())
+            }
+            "native_expert_quantize" => self.model.native_expert_quantize_calls(
+                &super::native_mmvq::QuantizeInput {
+                    rows,
+                    inputs: scalar(2)?,
+                    input: range(0)?,
+                    output: range(1)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_hc_write" => self.model.native_hc_write_calls(
                 &super::native_hc::Write {
                     rows,

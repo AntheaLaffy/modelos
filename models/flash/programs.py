@@ -235,6 +235,10 @@ NATIVE_POST_KERNELS = [
     ('native_gr_post', '6strata7kernels', 'post', '', 'native_gr_postops_cu'),
 ]
 
+NATIVE_EXPERT_INPUT_KERNELS = [
+    ('native_expert_quantize', '6strata7kernels', 'quantize_q8_1_kernel', '', 'iq_kernels_cu'),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -316,7 +320,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if parallel:
         kernels += PARALLEL_KERNELS
     if kernel_modules:
-        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS
+        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS+NATIVE_EXPERT_INPUT_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where
