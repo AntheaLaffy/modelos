@@ -93,7 +93,7 @@ commits.
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
 - `094e8602` Image bindings, `4be9ac27` E-9 continuation; first 2,949-row chunk fenced on the GPU.
 - `65eb62d6`: short chunks/quantizer ABI; 41 source launch comparisons show zero differences; native fused-HC ABI checked at five widths.
-- Next: fix solo-Image decode checkpoint refusal after r4's two prompt chunks fenced; text/cuBLAS variants/full decode composition remain.
+- Solo decode now saves only to an actually bound checkpoint bank; next GPU text check, cuBLAS variants and full decode composition remain.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

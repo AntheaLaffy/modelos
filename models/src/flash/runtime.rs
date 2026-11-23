@@ -1942,9 +1942,15 @@ impl<'a> FlashSlot<'a> {
         }
         // Strata's turn checkpoint: the first decode round of a lone
         // Request copies its slot, which holds the state after the whole
-        // prompt, into `CHECKPOINT_BANK` before it runs.
+        // prompt, into `CHECKPOINT_BANK` before it runs when the Image has
+        // that retained bank. A solo Image carries only its active slot.
         let mut saved = None;
-        if lone && !round.slots && !round.prompt && moved.is_none() {
+        if lone
+            && !round.slots
+            && !round.prompt
+            && moved.is_none()
+            && self.state_bank(CHECKPOINT_BANK).is_some()
+        {
             if let Some(request) = self.requests[round.request].as_ref() {
                 let holder = self
                     .requests
