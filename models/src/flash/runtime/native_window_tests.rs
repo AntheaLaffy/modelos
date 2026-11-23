@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+extern crate std;
+use super::*;
+use crate::flash::vocabulary as V;
+use modelos_core::{
+    memory::{Kind, Range, Tier},
+    model::graph::{self, Resolved},
+};
+use std::{
+    alloc::{alloc, dealloc},
+    cell::RefCell,
+    vec::Vec,
+};
+#[path = "../../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+struct Base;
+impl Places for Base {
+    fn weight(&self, l: u32, r: u32) -> Result<(u64, u64)> {
+        Ok((
+            0xe000000000 + u64::from(l) * (1 << 20) + u64::from(r) * 4096,
+            4096,
+        ))
+    }
+    fn state(&self, g: u32) -> Result<(u64, u64)> {
+        Ok((0xe100000000 + u64::from(g) * (1 << 20), 1 << 20))
+    }
+    fn live(&self, _: u32, r: u32) -> Result<(u64, u64)> {
+        Ok((0xe200000000 + u64::from(r) * (1 << 20), 1 << 20))
+    }
+}
+#[derive(Default)]
+struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
+impl graph::Vocabulary for Trace {
+    fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
+        self.0.borrow_mut().push((op.into(), o.to_vec()));
+        Ok(())
+    }
+}
+fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
+    MappedRange::new(m, 0, m.bytes()).unwrap()
+}
+fn span(r: MappedRange<'_>) -> (u64, u64) {
+    (r.address(), r.bytes())
+}
+
+#[test]
+fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual_head() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let mut model = Model::parse(&data).unwrap();
+            model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            for capacity in [1, 8] {
+                let layout = NativeWindowLayout::new(&model, capacity).unwrap();
+                assert_eq!(layout.layers, model.experts().layers());
+                assert_eq!(
+                    layout.frames.bytes as usize,
+                    layout.layers as usize * core::mem::size_of::<NativeLayerFrame<'_>>()
+                );
+                let allocation =
+                    Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                        .unwrap();
+                let cpu = unsafe { alloc(allocation) };
+                assert!(!cpu.is_null());
+                let mut owner = support::Owner::new();
+                let physical = Range {
+                    address: cpu as u64,
+                    bytes: allocation.size() as u64,
+                };
+                owner.memory.add_range(Tier::Ram, physical).unwrap();
+                let object = owner
+                    .memory
+                    .import(Kind::Program, Tier::Ram, physical)
+                    .unwrap();
+                let host = owner.map_object(object, 0xd500000000);
+                let device = owner.map(0xd600000000, layout.device.size() as u64);
+                for rows in [1, 3, 8].into_iter().filter(|&n| n <= capacity) {
+                    for self_commit in [false, true].into_iter().filter(|&c| !c || rows == 1) {
+                        let tokens: Vec<u32> = (0..rows).map(|i| 17 + i).collect();
+                        let window = unsafe {
+                            NativeWindowFrame::initialize(
+                                layout,
+                                &model,
+                                &tokens,
+                                4096,
+                                self_commit,
+                                true,
+                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                                full(&host),
+                                full(&device),
+                            )
+                        }
+                        .unwrap();
+                        assert_eq!(window.inputs().rows(), rows);
+                        let residual = window.inputs().residual().unwrap();
+                        let mut prior_end =
+                            window.inputs().arena().address() + window.inputs().arena().bytes();
+                        let mut prior_host_end = host.virtual_address()
+                            + layout.input_host.offset
+                            + layout.input_host.bytes;
+                        let mut gdn = 0;
+                        let mut qsa = 0;
+                        for layer in 0..layout.layers {
+                            let frame = window.layer(layer).unwrap();
+                            let arena = frame.arena().unwrap();
+                            assert!(arena.address() >= prior_end);
+                            // The next layer follows the entire frame, including hidden/hits.
+                            prior_end = arena.address() + frame.layout().device.size() as u64;
+                            let ids = frame.host(super::super::NativeHost::RouteIds).unwrap();
+                            assert!(ids.address() > prior_host_end);
+                            prior_host_end = ids.address()
+                                - frame
+                                    .layout()
+                                    .host(super::super::NativeHost::RouteIds)
+                                    .offset
+                                + frame.layout().host.size() as u64;
+                            let places = window.places(layer, &Base).unwrap();
+                            assert_eq!(
+                                places.live(layer, V::NATIVE_RESIDUAL).unwrap(),
+                                span(residual)
+                            );
+                            assert_eq!(
+                                places.live(layer, V::JOIN_TABLE),
+                                Base.live(layer, V::JOIN_TABLE)
+                            );
+                            assert_eq!(
+                                places.live(layer, V::QSA_INDEX_STEPS),
+                                window
+                                    .inputs()
+                                    .places(&Base)
+                                    .live(layer, V::QSA_INDEX_STEPS)
+                            );
+                            let trace = Trace::default();
+                            graph::compose(
+                                frame.graph(),
+                                &trace,
+                                &places,
+                                layer..layer + 1,
+                                1 << arch::segment::ATTENTION,
+                                rows,
+                                arena.address(),
+                            )
+                            .unwrap();
+                            let calls = trace.0.borrow();
+                            assert_eq!(calls[0].0, "native_hc");
+                            assert_eq!(calls[0].1[2].value, residual.address());
+                            if layer > 1 {
+                                let previous = window.layer(layer - 1).unwrap();
+                                let p = previous.layout().ports;
+                                assert_eq!(
+                                    calls[0].1[8].value,
+                                    previous.buffer(p.combined).unwrap().address()
+                                );
+                                assert_eq!(
+                                    calls[0].1[9].value,
+                                    previous.buffer(p.injection).unwrap().address()
+                                );
+                            } else {
+                                assert_eq!(calls[0].1.len(), 8);
+                            }
+                            let inputs = match window.commit_inputs(layer).unwrap() {
+                                NativeCommitInputs::Gdn { qkv, convolved } => {
+                                    gdn += 1;
+                                    assert!(frame.layout().ports.gdn_commit.is_some());
+                                    [qkv, convolved]
+                                }
+                                NativeCommitInputs::Qsa {
+                                    index_key,
+                                    snapshot,
+                                } => {
+                                    qsa += 1;
+                                    assert!(frame.layout().ports.qsa_commit.is_some());
+                                    [index_key, snapshot]
+                                }
+                            };
+                            for input in inputs {
+                                assert!(input.address() >= arena.address());
+                                assert!(
+                                    input.address() + input.bytes()
+                                        <= arena.address() + arena.bytes()
+                                );
+                                assert!(input.bytes() > 0);
+                            }
+                        }
+                        assert_eq!((gdn, qsa), (36, 12));
+                        assert!(window.head_arena().address() >= prior_end);
+                        assert!(
+                            window.head_arena().address() + window.head_arena().bytes()
+                                <= device.virtual_address() + layout.device.size() as u64
+                        );
+                        assert_eq!(
+                            window
+                                .head_buffer(arch::decode_head_buffer::IDS)
+                                .unwrap()
+                                .bytes(),
+                            u64::from(rows) * 4
+                        );
+                        let trace = Trace::default();
+                        graph::compose(
+                            window.head(),
+                            &trace,
+                            &window.head_places(&Base),
+                            0..1,
+                            1 << arch::segment::HEAD,
+                            rows,
+                            window.head_arena().address(),
+                        )
+                        .unwrap();
+                        let calls = trace.0.borrow();
+                        assert_eq!(calls[0].0, "native_head_mix");
+                        assert_eq!(calls[0].1[0].value, residual.address());
+                        assert_ne!(
+                            calls[0].1[0].value,
+                            window
+                                .head_buffer(arch::decode_head_buffer::MIXED)
+                                .unwrap()
+                                .address()
+                        );
+                        assert!(matches!(window.layer(layout.layers), Err(Error::Invalid)));
+                        assert!(matches!(
+                            window.places(layout.layers, &Base),
+                            Err(Error::Invalid)
+                        ));
+                        assert!(matches!(
+                            window.head_buffer(MAX_BUFFERS as u32),
+                            Err(Error::Invalid)
+                        ));
+                    }
+                }
+                for (tokens, commit) in [(&[][..], false), (&[17, 18][..], true)] {
+                    assert!(matches!(
+                        unsafe {
+                            NativeWindowFrame::initialize(
+                                layout,
+                                &model,
+                                tokens,
+                                0,
+                                commit,
+                                false,
+                                core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                                full(&host),
+                                full(&device),
+                            )
+                        },
+                        Err(Error::Invalid)
+                    ));
+                }
+                assert!(matches!(
+                    unsafe {
+                        NativeWindowFrame::initialize(
+                            layout,
+                            &model,
+                            &[17],
+                            0,
+                            false,
+                            false,
+                            core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                            full(&host),
+                            MappedRange::new(&device, 0, layout.device.size() as u64 - 1).unwrap(),
+                        )
+                    },
+                    Err(Error::Capacity)
+                ));
+                owner.retire(device);
+                owner.retire(host);
+                unsafe { dealloc(cpu, allocation) };
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

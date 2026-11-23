@@ -28,6 +28,7 @@ use modelos_core::{
 mod composition;
 mod native_frame;
 mod native_inputs;
+mod native_window;
 mod prompt;
 mod resident;
 pub use composition::{
@@ -36,6 +37,9 @@ pub use composition::{
 };
 pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
 pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces};
+pub use native_window::{
+    NativeCommitInputs, NativeWindowFrame, NativeWindowLayout, NativeWindowPlaces,
+};
 pub use resident::ResidentSources;
 
 /// What a Flash request needs across a round: its prompt and output budget.

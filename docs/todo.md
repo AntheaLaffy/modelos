@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `3e09b88c` layer graph, `2ef33c12` layer frames, `4742fb6f` caller-owned native input ports. Group tables now reuse existing ExpertRows with actual blob views and original token/rank destinations; owner publication/source fences remain explicit. Required hosts pass. Next native round continuation/configuration initializers; MTP with q27, then9b; serving still captured.
+- `3e09b88c` layer graph, `4742fb6f` native inputs, `e34faea3` original-row group tables; charged window frame now retains all48 layer Commit inputs and a separate head, with actual previous-FFN/raw-residual bindings. Required hosts pass. Next PLE boundary/common Step continuation and configuration initializers; MTP with q27, then9b; serving captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
