@@ -1832,8 +1832,8 @@ impl<'image> Model<'image> {
         ])
     }
 
-    /// E-9 uses typed draft inputs and pool views, without captured append
-    /// sites. Images retaining templates keep their existing fallback rules.
+    /// When E-9 is enabled it needs typed draft inputs and pool views.
+    /// Ordinary native prompts need no drafter. Captured fallback is unchanged.
     pub(crate) fn prompt_bank_supported(
         &self,
         bank: &BankBinding<'_>,
@@ -1841,7 +1841,7 @@ impl<'image> Model<'image> {
         if self.image().graphs.count() != 0 {
             return self.mtp_bank_supported(bank);
         }
-        Ok(self.composed_draft_declared()? && self.mtp_bank_ranges(bank).is_ok())
+        Ok(!self.composed_draft_declared()? || self.mtp_bank_ranges(bank).is_ok())
     }
 
     /// Source metadata and actual full-span bank assignment are both needed

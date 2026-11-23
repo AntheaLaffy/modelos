@@ -6,6 +6,7 @@ use modelos_core::image::Part;
 use modelos_core::memory::{Kind, Range, Tier};
 use std::{
     alloc::{alloc, dealloc},
+    string::ToString,
     vec,
     vec::Vec,
 };
@@ -14,6 +15,65 @@ mod support;
 
 fn full(mapping: &Mapping) -> MappedRange<'_> {
     MappedRange::new(mapping, 0, mapping.bytes()).unwrap()
+}
+
+#[test]
+fn native_activation_without_a_drafter_charges_no_mtp_frame() {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        use std::process::Command;
+        let data=crate::flash::runtime::tests::physical_parts().unwrap();
+        let source=Model::parse(&data).unwrap();
+        let g=source.prompt().weights().geometry().unwrap();
+        let geometry=serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,
+            "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
+            "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
+        // The existing producer declares no --mtp/--spec. This is a host
+        // configuration fixture over the installed immutable weights.
+        let output=Command::new("python3").current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/.."))
+            .arg("-c").arg("import json,sys; from models.flash.live import native; sys.stdout.buffer.write(native(json.loads(sys.argv[1]),['--max-context',sys.argv[2]],cache_blob=int(sys.argv[3])))")
+            .arg(geometry.to_string()).arg(source.image().description().context.to_string())
+            .arg(source.live().plan.cache_blob.to_string()).output().unwrap();
+        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
+        let declaration=output.stdout;
+        let mut model=Model::parse(&data).unwrap();
+        model.live=crate::flash::Live::parse(&declaration).unwrap();
+        model.slot_data=&declaration;
+        let mut graphs=vec![0u8;16+size_of::<modelos_core::image::ProgramContext>()];
+        let context=source.image().graphs.context().unwrap();
+        let graph_bytes=graphs.len() as u32;
+        graphs[4..8].copy_from_slice(&graph_bytes.to_le_bytes());
+        graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
+        unsafe { core::ptr::copy_nonoverlapping(core::ptr::from_ref(&context).cast::<u8>(),graphs.as_mut_ptr().add(16),size_of_val(&context)); }
+        model.image.graphs=modelos_core::image::Graphs::parse(&graphs,0).unwrap();
+        assert!(!model.composed_draft_declared().unwrap());
+        let mut raw_graph=vec![0;crate::flash::arch::GRAPH_BYTES];
+        let n=crate::flash::arch::prompt_pass(&model,&mut raw_graph).unwrap();
+        let graph=Graph::parse(&raw_graph[..n]).unwrap();
+        let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
+        let layout=NativeExecutionLayout::new(&model,composition).unwrap();
+        assert!(layout.mtp.is_none());
+        assert_eq!((layout.mtp_host.bytes,layout.mtp_device.bytes),(0,0));
+        assert!(layout.ports.is_some());
+        let allocation=Layout::from_size_align(layout.frame.size().next_multiple_of(4096),layout.frame.align()).unwrap();
+        let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null());
+        let mut owner=support::Owner::new();
+        let physical=Range { address:cpu as u64,bytes:allocation.size() as u64 };
+        owner.memory.add_range(Tier::Ram,physical).unwrap();
+        let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
+        let host=owner.map_object(object,0xb300000000);
+        let device=owner.map(0xb400000000,layout.workspace.size() as u64);
+        let mut args=unsafe { NativeExecutionArguments::initialize(layout,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
+        unsafe { args.bind_mapping(full(&host)) }.unwrap();
+        let (_,frame)=args.finish(graph,full(&device)).unwrap();
+        let work=Work { handle:modelos_core::resources::Handle {slot:1,generation:1},request:1,position:0,token:17,count:1 };
+        assert!(unsafe { frame.mtp(&model,work) }.unwrap().is_none());
+        let window=unsafe { frame.window(&model,&[17],0,true,true) }.unwrap();
+        assert!(window.self_commits());
+        assert_eq!(window.inputs().tokens(),[17]);
+        assert!(frame.recovery_range().unwrap().bytes()!=0);
+        assert!(unsafe { frame.conversation().tokens(0) }.unwrap().is_empty());
+        owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
+    }).unwrap().join().unwrap();
 }
 
 #[test]
@@ -31,7 +91,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             assert_eq!(layout.composition.rows, model.prompt().chunk());
             assert_eq!(layout.window.capacity, 8);
             assert_eq!(
-                u64::from(layout.mtp.capacity),
+                u64::from(layout.mtp.unwrap().capacity),
                 model.image().description().context
             );
             assert!(layout.window_host.offset >= composition.frame.size() as u64);
@@ -146,7 +206,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
                     token: 17,
                     count: 1,
                 };
-                let mtp = unsafe { native.mtp(&model, work) }.unwrap();
+                let mtp = unsafe { native.mtp(&model, work) }.unwrap().unwrap();
                 assert_eq!(mtp.work(), &[work]);
                 assert_eq!(mtp.arena().unwrap().mapping().object(), device.object());
             }

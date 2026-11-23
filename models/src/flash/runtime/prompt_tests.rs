@@ -590,6 +590,7 @@ fn prefix_body_with_tail(
     });
     let g = model.prompt().weights().geometry().unwrap();
     use std::string::ToString;
+    let declares_mtp = tail_case.is_none_or(|t| t.mtp);
     let declaration = if owned {
         let geometry = serde_json::json!({"heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,
             "rope_dims":g.rope_dims,"idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k,
@@ -599,8 +600,8 @@ fn prefix_body_with_tail(
             .max()
             .unwrap();
         let output = std::process::Command::new("python3").arg("-c").arg(
-            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2])))"
-        ).arg(geometry.to_string()).arg(blob.to_string()).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
+            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2]),mtp=sys.argv[3]=='1'))"
+        ).arg(geometry.to_string()).arg(blob.to_string()).arg(if declares_mtp {"1"} else {"0"}).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
         assert!(
             output.status.success(),
             "{}",
@@ -631,13 +632,16 @@ fn prefix_body_with_tail(
             .is_none());
         assert!(model.live().is_declaration());
         assert!(model.draft_input().unwrap().is_none());
-        assert!(model.composed_draft_declared().unwrap());
+        assert_eq!(model.composed_draft_declared().unwrap(), declares_mtp);
         assert!(
             model.slot_schema(0).is_err(),
             "no state bank before actual metadata binding"
         );
         assert!(model.live().roles.iter().all(|r| r.va == 0 && r.bytes == 0));
-        assert_eq!(model.draft_window_cells().unwrap(), 32768);
+        assert_eq!(
+            model.draft_window_cells().unwrap(),
+            if declares_mtp { 32768 } else { 0 }
+        );
     }
     let mut owner = Owner::new();
     // Owned rounds use freshly declared state Objects. Device payloads
@@ -1360,8 +1364,12 @@ fn prefix_body_with_tail(
                 super::Phase::Route
             }),
             Some(super::Phase::NativeRestore),
-            Some(if tail_case.is_some() {
-                super::Phase::NativeFront
+            Some(if let Some(tail) = tail_case {
+                if tail.mtp {
+                    super::Phase::NativeFront
+                } else {
+                    super::Phase::Head
+                }
             } else {
                 super::Phase::Mtp
             })
@@ -1870,7 +1878,9 @@ fn prefix_body_with_tail(
             assert_eq!(
                 (catchups, drafts),
                 (
-                    if expected.drafts == 0 {
+                    if !expected.mtp {
+                        0
+                    } else if expected.drafts == 0 {
                         expected.keep
                     } else {
                         expected.keep - 1
@@ -2349,6 +2359,32 @@ fn native_owned_prompt_initializes_only_after_reset_and_keeps_known_inputs() {
                     drafts: 0,
                     keep: 3,
                     mtp: true,
+                }),
+                true,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_owned_without_mtp_commits_known_rows_and_recovers_after_abort() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_with_tail(
+                false,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: true,
+                    drafts: 0,
+                    keep: 3,
+                    mtp: false,
                 }),
                 true,
             );

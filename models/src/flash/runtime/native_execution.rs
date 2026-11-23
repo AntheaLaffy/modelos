@@ -29,7 +29,7 @@ use modelos_core::{
 pub struct NativeExecutionLayout {
     pub composition: CompositionLayout,
     pub window: NativeWindowLayout,
-    pub mtp: NativeMtpLayout,
+    pub mtp: Option<NativeMtpLayout>,
     pub recovery: FrameLayout,
     pub conversation: ConversationLayout,
     pub ports: Option<crate::flash::live::WindowPortsLayout>,
@@ -50,7 +50,16 @@ impl NativeExecutionLayout {
         let window = NativeWindowLayout::new(model, MAX_WINDOW as u32)?;
         let context =
             u32::try_from(model.image().description().context).map_err(|_| Error::Capacity)?;
-        let mtp = NativeMtpLayout::new(model, composition.units, context, MAX_WINDOW as u32)?;
+        let mtp = if model.composed_draft_declared()? {
+            Some(NativeMtpLayout::new(
+                model,
+                composition.units,
+                context,
+                MAX_WINDOW as u32,
+            )?)
+        } else {
+            None
+        };
         let (count, payload_bytes) = model.running_space()?;
         let recovery = frame_layout(SchemaWorkspace {
             bytes: u64::from(count) * size_of::<Region>() as u64,
@@ -71,8 +80,14 @@ impl NativeExecutionLayout {
         .map_err(|_| Error::Capacity)?;
         let window_host = append(&mut frame, window.host)?;
         let window_device = append(&mut workspace, window.device)?;
-        let mtp_host = append(&mut frame, mtp.host)?;
-        let mtp_device = append(&mut workspace, mtp.device)?;
+        let (mtp_host, mtp_device) = if let Some(mtp) = mtp {
+            (
+                append(&mut frame, mtp.host)?,
+                append(&mut workspace, mtp.device)?,
+            )
+        } else {
+            (Span::default(), Span::default())
+        };
         let versions = append(&mut frame, array::<Version>(u64::from(banks))?)?;
         let recovery_host = append(
             &mut frame,
@@ -418,16 +433,21 @@ impl<'a> NativeExecutionFrame<'a> {
     }
     /// # Safety
     /// All prior MTP readers drained, including borrowed Work/graph views.
-    pub unsafe fn mtp(&self, model: &Model<'_>, work: Work) -> Result<NativeMtpFrame<'a>> {
-        NativeMtpFrame::initialize(
-            self.layout.mtp,
-            model,
-            work,
-            0,
-            self.cpu(self.layout.mtp_host),
-            range(self.host, self.layout.mtp_host)?,
-            range(self.workspace, self.layout.mtp_device)?,
-        )
+    pub unsafe fn mtp(&self, model: &Model<'_>, work: Work) -> Result<Option<NativeMtpFrame<'a>>> {
+        self.layout
+            .mtp
+            .map(|layout| {
+                NativeMtpFrame::initialize(
+                    layout,
+                    model,
+                    work,
+                    0,
+                    self.cpu(self.layout.mtp_host),
+                    range(self.host, self.layout.mtp_host)?,
+                    range(self.workspace, self.layout.mtp_device)?,
+                )
+            })
+            .transpose()
     }
     /// Original invalid-by-default Version cells in charged owner storage.
     /// # Safety

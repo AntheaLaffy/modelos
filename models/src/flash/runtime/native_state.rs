@@ -79,7 +79,9 @@ impl<'a> FlashSlot<'a> {
             let context = self.model().image().description().context;
             if u64::from(work.position) + 2 * MAX_WINDOW as u64 <= context {
                 let drafts = self.model().live().draft.max_drafts as usize;
-                if drafts >= capacity || drafts > frame.layout().mtp.outputs as usize {
+                if drafts >= capacity
+                    || drafts > frame.layout().mtp.map_or(0, |mtp| mtp.outputs) as usize
+                {
                     return Err(Error::Invalid);
                 }
                 plan.drafts = drafts as u32;
@@ -199,7 +201,7 @@ impl<'a> FlashSlot<'a> {
         let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, true)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
-        self.prepare_native_window_inner(window, Some(mtp), drafts, batch, serial, nodes, true)
+        self.prepare_native_window_inner(window, mtp, drafts, batch, serial, nodes, true)
     }
     /// Untracked capture/standalone ports cannot reuse a bank needing restore.
     /// Admission withdraws conversation keys before these unversioned writes.

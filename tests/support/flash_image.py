@@ -16,7 +16,7 @@ def encode(**fields):
         fields.setdefault('graphs',dict(payload=str(path),payload_bytes=path.stat().st_size,context=context,templates=[dict(kind=0,rows=1,qmd_offset=0,qmds=1,counters=[(0x9000,0,16,0)],fences=[(0,1,4,0)],fence_of=[0],waits=[],ranks=[0],publications=[dict(push=[dict(source_offset=392,bytes=20)],completion=dict(va=0x9000,expected=1))])]))
         return directory(**fields)
 
-def registered_footer(geometry, cache_blob):
+def registered_footer(geometry, cache_blob, *, mtp=True):
     """Real native metadata over the retained initializer's borrowed prefix.
 
     Return only a payload length and directory suffix. No tensor/Program
@@ -34,10 +34,12 @@ def registered_footer(geometry, cache_blob):
         original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
         original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
     prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
+    arguments=['--max-context','8192','--spec','6','--spec-min-p','0.7']
+    if mtp:arguments+=['--mtp','/model/mtp/rt']
     footer=directory(payload_bytes=root[3],**data['description'],programs=None,
         data=data['source'],controls=None,graphs=dict(context=build['graph']['source']['context'],templates=[]),
         text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
         prompt=dict(offset=prompt_at,bytes=data['prefill']['bytes']),catalog=data['catalog'],
-        live=native(geometry,['--max-context','8192','--spec','6','--mtp','/model/mtp/rt','--spec-min-p','0.7'],
+        live=native(geometry,arguments,
                     cache_blob=cache_blob),experts=experts({},geometry,objects,native=True))
     return struct.pack('<Q',root[3])+footer
