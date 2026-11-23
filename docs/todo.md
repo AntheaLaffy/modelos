@@ -89,14 +89,11 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Now: Flash's Image takes its decode window, MTP rounds, prompt chunk,
-  context and slots from a Strata capture, so every configuration change is a
-  new capture, source pipeline and Role build (item 9 took two on 11-23).
-- Change: list what the Image takes from a capture and which of it depends on
-  configuration; compose those rounds from the architecture graph over the
-  registered kernels (`window_map.py` names the decode window's 52), as item
-  4's goal says: a model needs a catalogue entry and a graph.
-- Done when: a change of slots, window rows, chunk or context needs no capture.
+- Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
+  depend on rows, slots and state addresses; prompt chunk is the source choice.
+- Context sizes caches/checkpoints; slots replicate state/Live; initializers
+  mix fixed weights/tables with sized state. Next: compose; details: `cont.md`.
+- Coordinator: current parts declare context 262144, while item 9 names 8192.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

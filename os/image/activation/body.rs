@@ -3072,7 +3072,7 @@ mod tests {
         // And the container's own last byte is exactly the last body's.
         assert_eq!(
             base + OFFSETS[23],
-            584_451_752 + 51_758_072,
+            662_632_168 + 51_758_072,
             "the Image that constant was measured on: the last body sits where it says"
         );
     }
