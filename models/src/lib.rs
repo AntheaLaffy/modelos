@@ -5,6 +5,7 @@
 pub mod flash;
 pub mod qwen3;
 pub mod qwen3_5;
+pub mod verify;
 
 /// Image-selected resource and argument ports for the shared activation owner.
 pub mod activation;

@@ -629,3 +629,34 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
     owner.unmap(mapping);
     owner.memory.free(object).unwrap();
 }
+
+#[test]
+fn installed_parts_admit_native_commit_and_mtp_without_catalogue_override() {
+    let bytes = current();
+    let model = flash::Model::parse(&bytes).unwrap();
+    let prompt = model.prompt();
+    for key in [
+        flash::native_commit::CONV_KEY,
+        flash::native_commit::STEP_KEY,
+        flash::native_commit::COPY_KEY,
+        flash::native_commit::index_key(false),
+        flash::native_commit::index_key(true),
+        flash::native_moe::SWIGLU_KEY,
+        flash::native_mtp_head::PROBABILITY_KEY,
+        flash::native_mtp_head::MAP_KEY,
+        flash::native_mtp_head::SELECT_KEY,
+    ] {
+        assert!(prompt.kernel_role(key).unwrap().is_some(), "{key}");
+    }
+    for role in 0..10 {
+        let weight = prompt.weights().draft_tensor(role).unwrap();
+        // Native Q8_0 dense planes use the native field; their ordinary
+        // data field is intentionally absent in the original producer.
+        let address = if weight.kind == 8 {
+            weight.native
+        } else {
+            weight.data
+        };
+        assert!(address != 0 && weight.ne0 != 0, "draft tensor {role}");
+    }
+}

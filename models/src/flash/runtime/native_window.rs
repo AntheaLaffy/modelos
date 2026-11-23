@@ -4,7 +4,7 @@
 use super::{
     composition::Span,
     native_frame::{append, array, range},
-    NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativeLayerFrame, NativeLayerLayout,
+    NativeInputFrame, NativeInputLayout, NativeLayerFrame, NativeLayerLayout,
 };
 use crate::flash::{arch, Model};
 use core::alloc::Layout;
@@ -31,6 +31,7 @@ pub struct NativeWindowLayout {
     commit_graph: Span,
     commit_host: Span,
     commit_device: Span,
+    target_host: Span,
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
@@ -69,6 +70,7 @@ impl NativeWindowLayout {
         let commit_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let commit_host = append(&mut host, array::<i32>(u64::from(capacity) + 2)?)?;
         let commit_device = append(&mut device, array::<i32>(u64::from(capacity) + 2)?)?;
+        let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         Ok(Self {
             capacity,
             layers,
@@ -85,6 +87,7 @@ impl NativeWindowLayout {
             commit_graph,
             commit_host,
             commit_device,
+            target_host,
         })
     }
 }
@@ -118,6 +121,8 @@ pub struct NativeWindowFrame<'a> {
     commit_host: MappedRange<'a>,
     commit_device: MappedRange<'a>,
     self_commit: bool,
+    targets: &'a [core::cell::UnsafeCell<i32>],
+    target_host: MappedRange<'a>,
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -213,7 +218,29 @@ impl<'a> NativeWindowFrame<'a> {
         let consumed = layout.ple_graph.offset + layout.ple_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.head_graph.offset - consumed) as usize);
         let (bytes, cpu) = cpu.split_at_mut(layout.head_graph.bytes as usize);
-        let n = arch::decode_head(model, bytes)?;
+        // Retain the existing head graph and append only its real mapped
+        // readback. Its original eight buffer identities stay unchanged.
+        let mut raw = [0; arch::GRAPH_BYTES];
+        let n = arch::decode_head(model, &mut raw)?;
+        let mut writer = modelos_core::model::graph::Writer::<0, 8, 6, 512>::new([]);
+        let mut buffers = [modelos_core::model::graph::Operand::default(); 8];
+        writer.append(&Graph::parse(&raw[..n])?, &[], &mut buffers)?;
+        writer.stage(
+            "mapped_i32",
+            0,
+            0,
+            0,
+            0,
+            arch::segment::HEAD,
+            &[
+                buffers[arch::decode_head_buffer::IDS as usize],
+                modelos_core::model::graph::Operand {
+                    kind: modelos_core::model::graph::Operand::LIVE,
+                    index: crate::flash::vocabulary::NATIVE_TARGET_IDS,
+                },
+            ],
+        )?;
+        let n = writer.finish(bytes)?;
         let head = Graph::parse(&bytes[..n])?;
         let consumed = layout.head_graph.offset + layout.head_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.commit_graph.offset - consumed) as usize);
@@ -222,9 +249,14 @@ impl<'a> NativeWindowFrame<'a> {
         let commit = Graph::parse(&bytes[..n])?;
         let consumed = layout.commit_graph.offset + layout.commit_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.commit_host.offset - consumed) as usize);
-        let (records, _) = cpu.split_at_mut(layout.commit_host.bytes as usize);
+        let (records, cpu) = cpu.split_at_mut(layout.commit_host.bytes as usize);
         core::ptr::write_bytes(records.as_mut_ptr(), 0, records.len());
         let commit_cpu = core::slice::from_raw_parts(records.as_ptr().cast(), records.len() / 4);
+        let consumed = layout.commit_host.offset + layout.commit_host.bytes;
+        let (_, cpu) = cpu.split_at_mut((layout.target_host.offset - consumed) as usize);
+        let (targets, _) = cpu.split_at_mut(layout.target_host.bytes as usize);
+        core::ptr::write_bytes(targets.as_mut_ptr(), 0xff, targets.len());
+        let targets = core::slice::from_raw_parts(targets.as_ptr().cast(), targets.len() / 4);
         Ok(Self {
             layout,
             inputs,
@@ -238,6 +270,8 @@ impl<'a> NativeWindowFrame<'a> {
             commit_host: range(host, layout.commit_host)?,
             commit_device: range(device, layout.commit_device)?,
             self_commit,
+            targets,
+            target_host: range(host, layout.target_host)?,
         })
     }
     pub fn commit(&self) -> &Graph<'a> {
@@ -360,8 +394,32 @@ impl<'a> NativeWindowFrame<'a> {
     }
     /// Head and MTP consume the final raw residual, independently of the head's
     /// mixed output. Its final layer write must have fenced before their use.
-    pub fn head_places<'p>(&'p self, base: &'p dyn Places) -> NativeInputPlaces<'p, 'a> {
-        self.inputs.places(base)
+    pub fn head_places<'p>(&'p self, base: &'p dyn Places) -> impl Places + 'p {
+        NativeHeadPlaces { window: self, base }
+    }
+    /// # Safety
+    /// The exact head/readback Program and its system fences completed, with
+    /// every writer/reset excluded until this returned CPU borrow ends. Token
+    /// bounds are checked here; this accessor is no execution/fence proof.
+    pub unsafe fn target_tokens(&self, vocab: u32) -> Result<&'a [u32]> {
+        for value in &self.targets[..self.inputs.rows() as usize] {
+            let token = value.get().read_volatile();
+            if token < 0 || token as u32 >= vocab {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(core::slice::from_raw_parts(
+            self.targets.as_ptr().cast(),
+            self.inputs.rows() as usize,
+        ))
+    }
+    /// The existing shared greedy-prefix mechanism, after target readback.
+    /// # Safety
+    /// Same fence/borrow contract as target_tokens. The admitted inputs are
+    /// one target input followed by the drafts this window actually verified.
+    pub unsafe fn greedy_keep(&self, vocab: u32) -> Result<u32> {
+        crate::verify::accepted_prefix(&self.inputs.tokens()[1..], self.target_tokens(vocab)?)
+            .map_err(|_| Error::Invalid)
     }
 }
 pub struct NativeWindowPlaces<'p, 'a> {
@@ -395,6 +453,28 @@ impl Places for NativeWindowPlaces<'_, '_> {
             .layer(layer)?
             .places(&inputs, self.window.inputs.residual()?, previous)
             .live(layer, role)
+    }
+}
+struct NativeHeadPlaces<'p, 'a> {
+    window: &'p NativeWindowFrame<'a>,
+    base: &'p dyn Places,
+}
+impl Places for NativeHeadPlaces<'_, '_> {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.base.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        self.base.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        if role == crate::flash::vocabulary::NATIVE_TARGET_IDS {
+            Ok((
+                self.window.target_host.address(),
+                u64::from(self.window.inputs.rows()) * 4,
+            ))
+        } else {
+            self.window.inputs.places(self.base).live(layer, role)
+        }
     }
 }
 struct NativeCommitPlaces<'p, 'a> {

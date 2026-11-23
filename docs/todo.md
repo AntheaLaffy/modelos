@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `3dbed226` native body and `7085b2d4` original Commit ABI; mapped GDN/QSA/PLE Commit now composes from retained window/selected-bank views, with charged verdict copy/records. Host widths1/3/8/every keep and ownership refusals pass; body/Commit ports publish no frontier. Required hosts pass (136 model tests, freestanding0warnings). Next MTP/Version/abort owner wiring, physical capacities and configuration initializers, then9b; serving captured.
+- `3dbed226` native body, `2a900007` mapped Commit; charged target-ID readback now feeds the shared greedy-prefix helper (old Qwen path retained). Sole parts rebuilt in place to788095488B; native Commit/MTP admission passes without override. Required hosts pass (138 model tests, binding3, freestanding0warnings). Next existing-Step MTP/Version/abort wiring, physical capacities and configuration-independent initializers, then9b; serving captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

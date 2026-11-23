@@ -260,6 +260,25 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         )
                         .unwrap();
                         let calls = trace.0.borrow();
+                        assert_eq!(calls.len(), 6);
+                        assert_eq!(calls[5].0, "mapped_i32");
+                        assert_eq!(
+                            calls[5].1[0].value,
+                            window
+                                .head_buffer(arch::decode_head_buffer::IDS)
+                                .unwrap()
+                                .address()
+                        );
+                        let readback = window
+                            .head_places(&Base)
+                            .live(0, V::NATIVE_TARGET_IDS)
+                            .unwrap();
+                        assert_eq!((calls[5].1[1].value, calls[5].1[1].bytes), readback);
+                        assert_eq!(readback.1, u64::from(rows) * 4);
+                        assert!(
+                            host.virtual_address() <= readback.0
+                                && readback.0 + readback.1 <= host.virtual_address() + host.bytes()
+                        );
                         assert_eq!(calls[0].0, "native_head_mix");
                         assert_eq!(calls[0].1[0].value, residual.address());
                         assert_ne!(
@@ -318,6 +337,97 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };
             }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn charged_target_ids_reuse_the_shared_greedy_prefix_after_readback() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let mut model = Model::parse(&data).unwrap();
+            model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            let layout = NativeWindowLayout::new(&model, 8).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let mut owner = support::Owner::new();
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xd500000000);
+            let device = owner.map(0xd600000000, layout.device.size() as u64);
+            let vocab = model.image().description().vocab;
+            for rows in [1, 3, 8] {
+                let tokens: Vec<_> = (0..rows).map(|i| 17 + i).collect();
+                let window = unsafe {
+                    NativeWindowFrame::initialize(
+                        layout,
+                        &model,
+                        &tokens,
+                        4096,
+                        false,
+                        true,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        full(&host),
+                        full(&device),
+                    )
+                }
+                .unwrap();
+                let readback = window
+                    .head_places(&Base)
+                    .live(0, V::NATIVE_TARGET_IDS)
+                    .unwrap();
+                let cells = unsafe {
+                    cpu.add((readback.0 - host.virtual_address()) as usize)
+                        .cast::<i32>()
+                };
+                // Identity metadata only, testing the readback/verdict port rather
+                // than simulating any model head or comparing reference tokens.
+                assert_eq!(unsafe { window.target_tokens(vocab) }, Err(Error::Invalid));
+                for keep in 1..=rows {
+                    for i in 0..rows {
+                        unsafe {
+                            cells.add(i as usize).write(if i + 1 < keep {
+                                tokens[i as usize + 1] as i32
+                            } else {
+                                999
+                            })
+                        };
+                    }
+                    core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+                    assert_eq!(unsafe { window.greedy_keep(vocab) }, Ok(keep));
+                    let picks = unsafe { window.target_tokens(vocab) }.unwrap();
+                    assert_eq!(picks.len(), rows as usize);
+                    let places = unsafe { window.prepare_commit(keep, &Base) }.unwrap();
+                    let (records, n) = places.live(0, V::NATIVE_COMMIT_HOST).unwrap();
+                    assert_eq!(n, u64::from(rows + 2) * 4);
+                    let record = unsafe {
+                        cpu.add((records - host.virtual_address()) as usize)
+                            .cast::<i32>()
+                    };
+                    assert_eq!(unsafe { record.read() }, keep as i32);
+                    assert_eq!(unsafe { record.add(1).read() }, keep as i32 - 1);
+                }
+                for invalid in [-1, vocab as i32] {
+                    unsafe { cells.write(invalid) };
+                    assert_eq!(unsafe { window.target_tokens(vocab) }, Err(Error::Invalid));
+                }
+            }
+            drop(host);
+            unsafe { dealloc(cpu, allocation) };
         })
         .unwrap()
         .join()
