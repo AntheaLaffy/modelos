@@ -249,6 +249,15 @@ impl<'a> Inputs<'a> {
         Ok(&self.words()
             [i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize])
     }
+    pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
+        let r = self.reservation(w)?;
+        let n = usize::try_from(r.version().position).map_err(|_| Error::Capacity)?;
+        if n > r.capacity() as usize || n > self.layout.sequence {
+            return Err(Error::State);
+        }
+        let start = w.handle.slot as usize * self.layout.sequence;
+        Ok(&self.words()[start..start + n])
+    }
     pub(super) fn speculation(&self, w: Work) -> Result<Speculation> {
         self.reservation(w)?;
         Ok(self.slots()[w.handle.slot as usize].speculation.get())

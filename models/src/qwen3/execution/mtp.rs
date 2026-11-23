@@ -187,7 +187,11 @@ impl<'a> Native<'a> {
             for i in 0..round.active {
                 let work = original[i];
                 let state = self.compiler.inputs.speculation(work)?;
-                let capacity = self.compiler.inputs.reservation(work)?.capacity() - work.position;
+                // The final sampled answer is returned without consuming it.
+                // Keep state within the emitted sequence even when proposals
+                // reach the Request's remaining output budget.
+                let capacity =
+                    self.compiler.inputs.reservation(work)?.capacity() - 1 - work.position;
                 let proposals = state.proposals(work.position, work.token);
                 let count = 1 + proposals
                     .len()

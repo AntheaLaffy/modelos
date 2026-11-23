@@ -175,6 +175,12 @@ pub trait Runtime<'a> {
     }
     /// Read the reserve-owned prompt, never the scheduler's reusable buffer.
     fn prompt(&self, work: Work) -> Result<&[u32]>;
+    /// Token sequence retained with committed model state, including consumed
+    /// generated inputs. Models exposing only their prompt keep that default.
+    /// A sampled token that has not been consumed is absent from this sequence.
+    fn consumed(&self, work: Work) -> Result<&[u32]> {
+        self.prompt(work)
+    }
     /// Retire a drained request's original prompt and KV ownership.
     fn release(&mut self, work: Work) -> Result<()>;
     /// Bound current Work to actual input phase, causal prefix and quantum.
@@ -392,6 +398,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
         self.port.prompt(w)
+    }
+    pub(crate) fn consumed(&self, w: Work) -> Result<&[u32]> {
+        self.port.consumed(w)
     }
     pub(crate) fn release(&mut self, w: Work) -> Result<()> {
         self.port.release(w)

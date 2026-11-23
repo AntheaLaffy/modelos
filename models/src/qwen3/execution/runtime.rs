@@ -111,6 +111,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     fn prompt(&self, w: Work) -> Result<&[u32]> {
         self.native().prompt(w)
     }
+    fn consumed(&self, w: Work) -> Result<&[u32]> {
+        self.native().compiler.inputs.consumed(w)
+    }
     fn release(&mut self, w: Work) -> Result<()> {
         self.native_mut().release(w)
     }

@@ -48,7 +48,12 @@ fn drive_mtp_case(
     mtp_keep: Option<u32>,
 ) {
     let mixed = mtp_keep == Some(4);
-    let accepted = mtp_keep.unwrap_or(3).min(3);
+    let short = mtp_keep == Some(5);
+    let accepted = if short {
+        2
+    } else {
+        mtp_keep.unwrap_or(3).min(3)
+    };
     let mtp = mtp_keep.is_some();
     let (prompt_len, quantum) = parallel.unwrap_or((2, 1));
     let warm_position = if parallel.is_some() { quantum } else { 1 };
@@ -362,8 +367,18 @@ fn drive_mtp_case(
         })
         .collect();
     for w in &work {
-        gpu.reserve(*w, &input_tokens, if mtp { 12 } else { 2 })
-            .unwrap();
+        gpu.reserve(
+            *w,
+            &input_tokens,
+            if short {
+                3
+            } else if mtp {
+                12
+            } else {
+                2
+            },
+        )
+        .unwrap();
     }
     if mtp {
         // Verify three real target inputs in one engine Work. Each producing
@@ -376,7 +391,8 @@ fn drive_mtp_case(
                 Some(prompt_len + accepted + 1)
             } else {
                 None
-            });
+            })
+            .take(if short { 2 } else { usize::MAX });
         for position in positions {
             let cached = mixed && position == prompt_len + accepted + 1;
             for (index, w) in work.iter_mut().enumerate() {
@@ -414,7 +430,7 @@ fn drive_mtp_case(
                 for cell in &token_cells {
                     unsafe { core::ptr::write_volatile(cell.get(), 17) };
                 }
-                if passes == 0 && position >= prompt_len && accepted < 3 {
+                if passes == 0 && position >= prompt_len && accepted < 3 && !short {
                     unsafe {
                         core::ptr::write_volatile(token_cells[accepted as usize - 1].get(), 19)
                     };
@@ -437,7 +453,7 @@ fn drive_mtp_case(
                         prompt_len.div_ceil(16)
                     } else {
                         1
-                    }) + 1),
+                    }) + u32::from(!(short && position >= prompt_len))),
                 "one target, shifted prime groups, and following drafts"
             );
             assert!(out.iter().all(|&token| token
@@ -446,7 +462,7 @@ fn drive_mtp_case(
                 } else {
                     17
                 }));
-            next_input = if position >= prompt_len && accepted < 3 {
+            next_input = if position >= prompt_len && accepted < 3 && !short {
                 19
             } else {
                 17
@@ -462,6 +478,14 @@ fn drive_mtp_case(
                 );
             }
             assert!(gpu.current_program().is_none());
+            if short && position >= prompt_len {
+                let saved = gpu
+                    .request_checkpoint_layout(work[0], modelos_core::model::StateCopy::Save)
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(saved.version.position, u64::from(prompt_len + 2));
+                assert_eq!(saved.version.history, [17, 17]);
+            }
             if position >= prompt_len && !mixed {
                 let frontier: Vec<_> = work
                     .iter()
@@ -491,7 +515,7 @@ fn drive_mtp_case(
                     assert_eq!(gpu.poll_batch(&mut held), Ok(true));
                     assert!(held
                         .iter()
-                        .all(|&token| token == if accepted == 2 { 19 } else { 17 }));
+                        .all(|&token| token == if accepted == 2 && !short { 19 } else { 17 }));
                     assert_eq!(userd[35], tail, "held output rings no GPU doorbell");
                     for (index, w) in work.iter().enumerate() {
                         assert_eq!(gpu.request_version(*w).unwrap(), frontier[index]);
@@ -971,6 +995,17 @@ fn mtp_prompt_priming_keeps_true_hidden_across_full_and_partial_groups() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| drive_mtp_case(1, false, false, Some((31, 31)), Some(3)))
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata/modules; EMULATED final output budget and committed checkpoint"]
+fn mtp_finished_state_contains_only_the_returned_output_prefix() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| drive_mtp_case(1, false, false, Some((3, 3)), Some(5)))
         .unwrap()
         .join()
         .unwrap();

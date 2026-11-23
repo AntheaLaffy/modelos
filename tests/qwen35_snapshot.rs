@@ -637,3 +637,76 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
         owner.retire(mirror);
     }
 }
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW; committed generated inputs, EMULATED fences"]
+fn finished_request_checkpoint_validates_the_consumed_sequence() {
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let geometry = state::Layout::for_tokens(&schema, 16).unwrap();
+    let mut owner = support::Owner::new();
+    let mut pool =
+        KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, geometry.bytes(), 4096, 16, 1)
+            .unwrap();
+    let r = pool
+        .reserve(
+            &mut owner.memory,
+            Handle {
+                slot: 0,
+                generation: 1,
+            },
+            31,
+            3,
+            3,
+        )
+        .unwrap();
+    let map = owner.map_object(pool.object(), 0x400000000);
+    let range = MappedRange::new(&map, 0, geometry.bytes()).unwrap();
+    freeze(&r);
+    r.begin_write(42, 3, 2).unwrap();
+    unsafe { r.commit_after_fence(42, &[13, 14], 2) }.unwrap();
+    let consumed = [10, 11, 12, 13, 14];
+    assert!(Checkpoint::new(
+        &schema,
+        geometry,
+        range,
+        &r,
+        StateCopy::Save,
+        &consumed[..3]
+    )
+    .is_err());
+    assert!(Checkpoint::new(
+        &schema,
+        geometry,
+        range,
+        &r,
+        StateCopy::Save,
+        &[10, 11, 12, 13, 99]
+    )
+    .is_err());
+    let saved = Checkpoint::new(
+        &schema,
+        geometry,
+        range,
+        &r,
+        StateCopy::SavePrefix(5),
+        &consumed,
+    )
+    .unwrap();
+    assert_eq!(saved.layout().version.position, 5);
+    let (_, regions) = encode(&saved);
+    assert!(regions
+        .iter()
+        .filter(|r| r.role == 2 || r.role == 3)
+        .all(|r| r.bytes == 5 * 1024));
+    assert!(Checkpoint::new(
+        &schema,
+        geometry,
+        range,
+        &r,
+        StateCopy::SavePrefix(4),
+        &consumed
+    )
+    .is_err());
+}

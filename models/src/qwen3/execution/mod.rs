@@ -1040,7 +1040,12 @@ impl<'a> Native<'a> {
             return Err(Error::State);
         }
         let reservation = self.compiler.inputs.reservation(w)?;
-        let prompt = self.compiler.inputs.prompt(w)?;
+        let prompt = match copy {
+            modelos_core::model::runtime::StateCopy::Restore(_) => {
+                self.compiler.inputs.prompt(w)?
+            }
+            _ => self.compiler.inputs.consumed(w)?,
+        };
         self.compiler
             .automatic
             .as_ref()
@@ -1088,7 +1093,12 @@ impl<'a> Native<'a> {
                 self.compiler.inputs.reservation(w)?,
                 self.compiler.mappings,
                 copy,
-                self.compiler.inputs.prompt(w)?,
+                match copy {
+                    modelos_core::model::runtime::StateCopy::Restore(_) => {
+                        self.compiler.inputs.prompt(w)?
+                    }
+                    _ => self.compiler.inputs.consumed(w)?,
+                },
             )
     }
     pub(crate) fn info(&self) -> Option<ProgramInfo> {

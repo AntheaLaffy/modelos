@@ -598,7 +598,7 @@ impl Store {
         self.scopes.push(Scope { cache });
         Ok(self.scopes.len() - 1)
     }
-    /// The prompt prefix a save keeps and its layout. A model that can project
+    /// The retained token prefix a save keeps and its layout. A model that can project
     /// an earlier prefix (an attention cache) keeps the prompt's last token but
     /// one, so an identical prompt reuses all but that token. A model whose
     /// state exists only at its consumed position (a GDN recurrence) cannot;
@@ -609,7 +609,7 @@ impl Store {
     /// once, so a budget-halved length never returns to it.
     fn save_prefix<L>(
         position: u32,
-        prompt: usize,
+        tokens: usize,
         n: u32,
         consumed: &mut bool,
         mut layout: impl FnMut(u32) -> Result<Option<L>>,
@@ -617,7 +617,7 @@ impl Store {
         if let Some(l) = layout(n)? {
             return Ok(Some((n, l)));
         }
-        if !*consumed && n < position && position as usize <= prompt {
+        if !*consumed && n < position && position as usize <= tokens {
             *consumed = true;
             if let Some(l) = layout(position)? {
                 return Ok(Some((position, l)));
@@ -642,12 +642,17 @@ impl Store {
             return Ok(PrefixPublish::Skipped);
         };
         let prompt = native.prompt(work)?;
+        let sequence = native.consumed(work)?;
         let position = u32::try_from(full.version.position).map_err(|_| Error::Capacity)?;
-        let mut n = position.min(prompt.len().saturating_sub(1) as u32);
+        let mut n = if position as usize > prompt.len() {
+            position.min(u32::try_from(sequence.len()).map_err(|_| Error::Capacity)?)
+        } else {
+            position.min(prompt.len().saturating_sub(1) as u32)
+        };
         let mut consumed = false;
         while n != 0 {
             let Some((at, layout)) =
-                Self::save_prefix(position, prompt.len(), n, &mut consumed, |n| {
+                Self::save_prefix(position, sequence.len(), n, &mut consumed, |n| {
                     native.checkpoint_layout(work, StateCopy::SavePrefix(n))
                 })?
             else {
@@ -677,7 +682,7 @@ impl Store {
                 let scope = self.scope(scope)?;
                 let c = &mut *self.scopes[scope].cache;
                 let found = unsafe {
-                    index::mos_prefix_index_longest(&c.index, prompt.as_ptr(), u64::from(n))
+                    index::mos_prefix_index_longest(&c.index, sequence.as_ptr(), u64::from(n))
                 };
                 if !found.is_null()
                     && unsafe { (*found).length == u64::from(n) && !(*found).value.is_null() }
@@ -689,7 +694,7 @@ impl Store {
                 let mut key = Vec::new();
                 key.try_reserve_exact(n as usize)
                     .map_err(|_| Error::Capacity)?;
-                key.extend_from_slice(&prompt[..n as usize]);
+                key.extend_from_slice(&sequence[..n as usize]);
                 let mut regions = Vec::new();
                 regions
                     .try_reserve_exact(layout.space.region_capacity as usize)
@@ -1997,6 +2002,12 @@ mod tests {
         assert_eq!(
             Store::save_prefix(12, 9, 8, &mut fresh, later).unwrap(),
             None
+        );
+        // Finished-request state can name the consumed prompt plus output.
+        // The final sampled output is not part of the recurrent position.
+        assert_eq!(
+            Store::save_prefix(12, 12, 11, &mut fresh, later).unwrap(),
+            Some((12, 12))
         );
     }
     #[test]

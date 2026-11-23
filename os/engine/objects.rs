@@ -2407,20 +2407,28 @@ impl<E: Engine> Instance<E> {
             let r = self.requests[w.handle.slot as usize].unwrap();
             // Once the Step has answered, the Request's position is already
             // past this Step's rows.
+            let prefill = flight.phase == Phase::Prefill && w.position < w.count;
             let position = if flight.answered {
                 r.position
-            } else {
+            } else if prefill {
                 r.position
                     .saturating_add(flight.prefill_quantum)
                     .min(r.prompt)
+            } else {
+                r.position + 1
             };
+            // A final generated answer still owns its committed input state.
+            // Publish that consumed sequence before transport can release it,
+            // using the same Flight/ticket/fence as prompt checkpoints.
+            let finished = position >= r.prompt
+                && r.sequence + u32::from(!flight.answered) == r.admission.output;
             let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
-                && flight.phase == Phase::Prefill
-                && w.position < w.count
                 && r.cacheable
                 && match self.prefix.as_ref() {
-                    Some(c) => c.enabled && w.position < c.tokens && position >= c.tokens,
-                    None => self.engine.dynamic_prefix(),
+                    Some(c) => {
+                        prefill && c.enabled && w.position < c.tokens && position >= c.tokens
+                    }
+                    None => self.engine.dynamic_prefix() && (prefill || finished),
                 };
             if flight.publish_ticket.is_none() && !eligible {
                 flight.publish_cursor += 1;

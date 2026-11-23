@@ -43,7 +43,7 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         range: MappedRange<'a>,
         reservation: &'a KvReservation,
         copy: StateCopy,
-        prompt: &[u32],
+        sequence: &[u32],
     ) -> Result<Self> {
         if geometry != state::Layout::for_tokens(schema, geometry.kv_tokens()).map_err(invalid)? {
             return Err(Error::Invalid);
@@ -83,9 +83,9 @@ impl<'a, 'image> Checkpoint<'a, 'image> {
         if tokens == 0
             || tokens > reservation.capacity()
             || tokens > geometry.kv_tokens()
-            || n > prompt.len()
-            || version.history[1] != prompt[n - 1] as i32
-            || version.history[0] != (if n < 2 { -1 } else { prompt[n - 2] as i32 })
+            || n > sequence.len()
+            || version.history[1] != sequence[n - 1] as i32
+            || version.history[0] != (if n < 2 { -1 } else { sequence[n - 2] as i32 })
         {
             return Err(Error::Invalid);
         }
@@ -411,7 +411,7 @@ impl<'a> super::rounds::Rounds<'a> {
         reservation: &'r KvReservation,
         live: &'r [&'r Mapping],
         copy: StateCopy,
-        prompt: &[u32],
+        sequence: &[u32],
     ) -> Result<Option<Checkpoint<'r, 'a>>> {
         let range = crate::qwen3::checkpoint::mapping(live, reservation)?;
         if !core::ptr::eq(range.mapping(), self.state.mapping()) {
@@ -429,7 +429,7 @@ impl<'a> super::rounds::Rounds<'a> {
             range,
             reservation,
             copy,
-            prompt,
+            sequence,
         )
         .map(Some)
     }

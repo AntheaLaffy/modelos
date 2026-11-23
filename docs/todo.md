@@ -134,16 +134,13 @@ commits.
 - Ordinary SG rounds beta to BF16; original vLLM MTP keeps FP32. Attention matches its own operands; numeric differences are retained, exact text equality remains unresolved.
 - Round implemented/function-checked; per no-reference-gate rule proceed to13's finished-request save. Coordinator: update Q1 from these receipts; no new kernel, benchmark or performance claim.
 
-### 13. Q2: the 27B's prefix granularity. Lane `q27` after item 12.
+### 13. Q2: the 27B's prefix granularity. Lane `q27`.
 
-- Was: a save kept only the prompt's last token but one, which a GDN state
-  cannot project: 57 `no_prefix_layout` skips, 29.6% reuse against Flash's 80.6%.
-- Done: a recurrent state saves at its consumed position, as SGLang's hybrid
-  radix does (`9f0f1c7c`). Next, SGLang's cache_finished_req: when a Request
-  ends, save prompt + output at the consumed position (the model returns that
-  token sequence; the 27B checkpoint validates history against it; the engine
-  saves before release; `q27` may edit `os/memory/tier/prefix.rs` for it).
-- Done when: the Q2 row reads "same".
+- `9f0f1c7c` saves recurrent state at its consumed position; finished-request saving now includes consumed generated inputs, as SGLang's finished-request checkpoint.
+- Qwen exposes its retained token bank through `Runtime::consumed`; save validates committed history against that sequence, restore against the next prompt.
+- The final decode publishes with the original Flight/ticket/fence before its terminal answer can release state; fixed-prefix/other-model defaults retained.
+- MTP windows stop before the final unconsumed sample; host tests cover a three-output budget, checkpoint history, and final-answer release ordering.
+- Required suites and original-module runtime/snapshot tests pass, freestanding0 warnings0. Next one-Request final-frame functional inspection; reuse figure remains step3's.
 
 ### 14. Q3, Q4 and F11
 
