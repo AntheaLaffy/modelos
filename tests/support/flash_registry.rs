@@ -21,12 +21,33 @@ pub fn modules(model: &flash::Model<'_>, owner: &mut Owner) -> Modules {
     ];
     indices.extend([20, 22, 23, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57]);
     indices.extend([0, 18, 19, 25, 26, 27, 28, 29, 30]);
-    let types: Vec<_> = (0..model.experts().layers())
+    let mut types: Vec<_> = (0..model.experts().layers())
         .flat_map(|layer| {
             let format = model.experts().format(layer).unwrap();
             [format.gu_type, format.down_type]
         })
         .collect();
+    if prompt.weights().draft_options().is_some() {
+        types.push(8);
+        for key in [
+            flash::prelude::NATIVE_EMBEDDING,
+            flash::prelude::BROADCAST_STREAMS,
+            flash::mtp::IOTA,
+            flash::mtp::ADD_STREAMS,
+            flash::mtp::GROUPED_NORM,
+        ] {
+            indices.push(
+                (0..prompt.kernels())
+                    .find(|&i| {
+                        prompt
+                            .kernel(i)
+                            .unwrap()
+                            .is_some_and(|e| e.name.ends_with(key))
+                    })
+                    .expect("original E-9 entry"),
+            );
+        }
+    }
     for i in 0..prompt.mmq_rows() {
         let m = prompt.mmq(i).unwrap();
         if types.contains(&m.kind) {

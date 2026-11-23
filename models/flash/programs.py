@@ -176,7 +176,12 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         kernels += DRAFT_KERNELS
     for row in table:
         t, fallback, j = row[:3]
-        kernels.append((f'mmq_{t}_{j}_{fallback}', '', f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE', ''))
+        ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
+        # Context::run's dense Q8_0 uses upstream's pointer ABI. The same
+        # executable also has an xptr-table overload for other product paths.
+        if t == 8:
+            ident += 'vPKcPKiS4_S4_PfS5_PKf5uint3iiiiiS8_S8_iiiS8_S8_iiiS8_'
+        kernels.append((f'mmq_{t}_{j}_{fallback}', '', ident, ''))
         kernels.append((f'fixup_{t}_{j}_{fallback}', '', f'_Z24mul_mat_q_stream_k_fixupIL9ggml_type{t}ELi{j}ELb{fallback}EE', ''))
     for layout in sorted({row[8] for row in table}):
         for scatter in (0, 1):
@@ -194,7 +199,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         # two files define one); a global template by its mangled prefix; an
         # unmangled one exactly.
         pattern = re.compile(('^_ZN' + re.escape(space) + '.*?' + re.escape(f'{len(ident)}{ident}{targs}') + 'E')
-                             if space else '^' + re.escape(ident) + ('' if ident.startswith('_Z') else '$'))
+                             if space else '^' + re.escape(ident) +
+                             ('' if ident.startswith('_Z') and ident.endswith('EE') else '$'))
         hits = sorted({(m, f) for m, fs in enumerate(names) for f in fs
                        if pattern.search(f) and (not source or source[0] in f)})
         # A global template instantiated in several modules is one kernel:

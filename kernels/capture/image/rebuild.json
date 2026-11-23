@@ -31,24 +31,27 @@
   "graphs": {
     "/local-nvme/model-disks/flash-parts.json": {
       "offload_data": {
-        "control_directory": "/workspaces/core/mtp-family/family2/controls",
-        "manifest": "/workspaces/core/mtp-family/family/same-source-r1/data.json",
+        "control_directory": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/controls",
+        "manifest": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/data.json",
         "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
         "prefill_gemm_modules": [
           "/workspaces/core/prefill-gemm-modules-r1/bf16.cubin",
           "/workspaces/core/prefill-gemm-modules-r1/f16.cubin",
           "/workspaces/modelos/jobs/bench-strata-matched-clock-r1/strata-baseline/module-350-691.cubin"
         ],
-        "prefill_state": "/workspaces/core/mtp-family/family/same-source-r1/profile.json",
+        "prefill_state": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/profile-family.json",
         "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
-        "checkpoint_state": "/workspaces/core/mtp-family/family/same-source-r1/checkpoint/image.json"
+        "checkpoint_state": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/checkpoint/image.json",
+        "prefill_kernel_modules": [
+          "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-58.cubin"
+        ]
       },
       "offload_graphs": {
-        "directory": "/workspaces/core/mtp-family/family2/graphs",
-        "live_bindings": "/workspaces/core/mtp-family/family/same-source-r1/live.json"
+        "directory": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/graphs",
+        "live_bindings": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/live.json"
       },
       "offload_programs": {
-        "directory": "/workspaces/core/mtp-family/family/programs",
+        "directory": "/workspaces/modelos/jobs/item9-flash-agent-8k-20261123/family/programs",
         "wait_program": {
           "module": "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-88.cubin",
           "entry": "_ZN6strata7kernels50_GLOBAL__N__f2d4ec6a_17_verify_kernels_cu_54ee8a6919wait_flag_ge_kernelEPVKjj"

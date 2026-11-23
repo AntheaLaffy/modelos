@@ -91,9 +91,9 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `c4074f64` graph, `b251054f` owner, `47696ccd` CB0 versions; typed MTP weights/options and original kernel inputs added.
-- Next: repack the sole parts with Q8_0/native entries, then named post-prefill ABI comparison, all owned here.
-- Role not ready: wire those Image bindings into the prompt phase, then full E-9 comparison and item 9 GPU check.
+- `094e8602` typed MTP weights/options; sole 8K parts now carry Q8_0/native entries and prompt Phase::Mtp selects E-9.
+- Exact 128+128+3 owner continuation/cancellation uses charged Work/bounds and the existing recorder; captured fallback remains.
+- Role not ready: finish named post-prefill launch comparison, then build from committed code for item 9's GPU check.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

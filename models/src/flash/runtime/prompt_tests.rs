@@ -493,6 +493,26 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
         .unwrap();
 }
 fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepublished: bool) {
+    prefix_continuation(other_bank, resident_join, scan_join, prepublished, 0)
+}
+#[test]
+fn e9_continuation_records_exact_batches_and_drains_before_commit_or_cancel() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            prefix_continuation(false, false, false, false, 259);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+fn prefix_continuation(
+    other_bank: bool,
+    resident_join: bool,
+    scan_join: bool,
+    prepublished: bool,
+    draft_rows: u32,
+) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -624,8 +644,19 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
         .max()
         .unwrap()
         .next_multiple_of(4096);
-    let rows = model.mtp_group_rows().max(2);
-    let members = rows * g.top_k;
+    let fallback_rows = model.mtp_group_rows().max(2);
+    let rows = if draft_rows > 0 {
+        draft_rows
+    } else {
+        fallback_rows
+    };
+    let members = fallback_rows * g.top_k;
+    if draft_rows > 0 {
+        assert!(
+            model.prompt().weights().draft_options().is_some(),
+            "current E-9 Image data"
+        );
+    }
     let slots = g.layers * members;
     let offsets: Vec<_> = (0..slots).map(|slot| u64::from(slot) * stride).collect();
     let cache_base = model.live().plan.cache_base;
@@ -865,6 +896,9 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
     if resident_join {
         cancellations.insert(1, Some(super::Phase::JoinRows));
     }
+    if draft_rows > 0 {
+        cancellations = std::vec![Some(super::Phase::Mtp), None];
+    }
     for (mode, cancel_at) in cancellations.into_iter().enumerate() {
         let serial = 91 + mode as u64;
         let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
@@ -938,7 +972,7 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,
                 // Expert result, sampled token or arithmetic is supplied.
-                if routes == 0 {
+                if routes == 0 && draft_rows == 0 {
                     let round = slot.native.as_ref().unwrap();
                     assert_eq!(round.reset, !other_bank);
                     if !other_bank {
@@ -1006,7 +1040,18 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
-                    super::Phase::Mtp => mtp += 1,
+                    super::Phase::Mtp => {
+                        if draft_rows > 0 {
+                            let r = slot.native.as_ref().unwrap();
+                            assert!(r.draft.is_some());
+                            let capacity = r.draft.as_ref().unwrap().capacity();
+                            assert_eq!(capacity, 128);
+                            assert_eq!(r.mtp, mtp * capacity);
+                            assert_eq!(r.mtp_end, ((mtp + 1) * capacity).min(rows));
+                            assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
+                        }
+                        mtp += 1;
+                    }
                     _ => panic!("unexpected GPU phase {phase:?}"),
                 }
             }
@@ -1014,6 +1059,14 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
             if cancel_at == Some(phase) {
                 assert!(step.is_drained());
                 break;
+            }
+            if draft_rows > 0 && phase == super::Phase::Inputs {
+                // This fixture checks the actual E-9 continuation owner from
+                // the final-layer fence. It emulates no main-layer arithmetic.
+                let r = slot.native.as_mut().unwrap();
+                unsafe { filler.finish_prompt_inputs(r.source.take().unwrap()) }.unwrap();
+                r.phase = super::Phase::Tail;
+                r.layer = g.layers - 1;
             }
             assert!(!step.is_drained());
             let stage = slot.continue_round(serial, completed, &mut nodes).unwrap_or_else(|e| {
@@ -1038,16 +1091,20 @@ fn whole_prefix(other_bank: bool, resident_join: bool, scan_join: bool, prepubli
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else {
-            assert_eq!(
-                (routes, joins, groups, tails, mtp),
-                (
-                    g.layers,
-                    if resident_join { g.layers } else { 0 },
-                    g.layers * members.div_ceil(16),
-                    g.layers,
-                    1
-                )
-            );
+            if draft_rows > 0 {
+                assert_eq!((routes, joins, groups, tails, mtp), (0, 0, 0, 0, 3));
+            } else {
+                assert_eq!(
+                    (routes, joins, groups, tails, mtp),
+                    (
+                        g.layers,
+                        if resident_join { g.layers } else { 0 },
+                        g.layers * members.div_ceil(16),
+                        g.layers,
+                        1
+                    )
+                );
+            }
             if scan_join {
                 assert_eq!(scan_stages, g.layers * g.experts.div_ceil(16));
                 assert_eq!(

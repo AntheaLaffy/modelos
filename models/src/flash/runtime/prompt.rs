@@ -64,6 +64,8 @@ pub(super) struct PromptRound<'a> {
     mtp: u32,
     mtp_end: u32,
     first_needed: u64,
+    /// Source E-9 batches in the activation's existing charged scratch.
+    draft: Option<DraftRound<'a>>,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -297,6 +299,7 @@ impl<'a> FlashSlot<'a> {
             mtp: 0,
             mtp_end: 0,
             first_needed: 0,
+            draft: None,
         });
         self.serial = serial;
         note(
@@ -317,6 +320,16 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
+        if let Some(draft) = r.draft.as_mut() {
+            if let Some(batch) = draft.next() {
+                r.mtp = batch.first;
+                r.mtp_end = batch.first + batch.rows;
+                r.phase = Phase::Mtp;
+                return self.prompt_program(r, 1 << S::MTP, &[], nodes);
+            }
+            r.phase = Phase::Done;
+            return Ok(RoundStage::COMPLETE);
+        }
         if r.mtp >= r.rows {
             r.phase = Phase::Done;
             return Ok(RoundStage::COMPLETE);
@@ -355,33 +368,80 @@ impl<'a> FlashSlot<'a> {
         let registry = self.registry.ok_or(Error::State)?;
         let mut storage = self.storage.take().ok_or(Error::State)?;
         let keep = Keep::snapshot(&mut storage);
-        let compiled = self.model().compile_graph_with_copies(
-            &c.graph,
-            round.layer..round.layer + 1,
-            segments,
-            round.rows,
-            c.arena.address(),
-            c,
-            plans,
-            round.inputs.tokens,
-            bank,
-            Some(round.inputs.positions),
-            registry,
-            storage,
-            key,
-            round.batch,
-            round.operands,
-            if segments & (1 << S::PRELUDE) != 0 {
-                &round.copies[..round.copied]
-            } else {
-                &[]
-            },
-            MtpRows {
-                first: round.mtp,
-                end: round.mtp_end,
-                first_needed: round.first_needed,
-            },
-        );
+        let compiled = if let Some(draft) = round.draft.as_ref() {
+            let weights = self.model().prompt().weights();
+            let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
+                let w = weights
+                    .draft_tensor(role)
+                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                let count = u64::from(w.ne0) * u64::from(w.ne1);
+                let (address, bytes) = match w.kind {
+                    0 => (w.data, count * 4),
+                    30 => (w.data, count * 2),
+                    8 => {
+                        let b = (0..weights.blocks())
+                            .map(|i| weights.block(i))
+                            .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
+                            .ok_or(modelos_core::gpu::Error::Missing)?
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        if count % u64::from(b.elements) != 0 {
+                            return Err(modelos_core::gpu::Error::Invalid);
+                        }
+                        (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
+                    }
+                    _ => return Err(modelos_core::gpu::Error::Unsupported),
+                };
+                crate::flash::program::locate(round.operands, address, bytes)
+            };
+            // Planning and recording share the same failure cleanup: Keep
+            // below restores the sole retained recording allocation.
+            (|| {
+                let mut tensors = [tensor(0)?; 10];
+                for (i, t) in tensors.iter_mut().enumerate().skip(1) {
+                    *t = tensor(i as u32)?;
+                }
+                let batch = unsafe {
+                    draft.prepare(
+                        crate::flash::mtp::Batch {
+                            first: round.mtp,
+                            rows: round.mtp_end - round.mtp,
+                            position: round.position + round.mtp,
+                        },
+                        tensors,
+                    )
+                }
+                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                batch.compile(self.model(), bank, registry, storage, key, round.operands)
+            })()
+        } else {
+            self.model().compile_graph_with_copies(
+                &c.graph,
+                round.layer..round.layer + 1,
+                segments,
+                round.rows,
+                c.arena.address(),
+                c,
+                plans,
+                round.inputs.tokens,
+                bank,
+                Some(round.inputs.positions),
+                registry,
+                storage,
+                key,
+                round.batch,
+                round.operands,
+                if segments & (1 << S::PRELUDE) != 0 {
+                    &round.copies[..round.copied]
+                } else {
+                    &[]
+                },
+                MtpRows {
+                    first: round.mtp,
+                    end: round.mtp_end,
+                    first_needed: round.first_needed,
+                },
+            )
+        };
         let compiled = match compiled {
             Ok(p) => p,
             Err(error) => {
@@ -848,6 +908,38 @@ impl<'a> FlashSlot<'a> {
                         } else {
                             0
                         };
+                        if let Some(options) = self.model().prompt().weights().draft_options() {
+                            let raw = self
+                                .model()
+                                .image()
+                                .part(modelos_core::image::Part::State)
+                                .map_err(|_| Error::Invalid)?
+                                .ok_or(Error::Invalid)?;
+                            let pool = crate::flash::state::draft_pool(raw)?;
+                            // The current append recipe binds the resident Q8
+                            // pool. Streamed rings need the original host mirror
+                            // operands and continue to use the captured fallback.
+                            if pool.physical_slots >= pool.logical_pages {
+                                let c = self.composition.as_ref().ok_or(Error::State)?;
+                                match unsafe {
+                                    c.draft_round(
+                                        self.model(),
+                                        r.batch[0],
+                                        r.first_needed,
+                                        options,
+                                        None,
+                                    )
+                                } {
+                                    Ok(Some(draft)) => r.draft = Some(draft),
+                                    Ok(None) => {
+                                        r.phase = Phase::Done;
+                                        return Ok(RoundStage::COMPLETE);
+                                    }
+                                    Err(Error::Capacity) => {} // source's small-region fallback
+                                    Err(error) => return Err(error),
+                                }
+                            }
+                        }
                         let width = u64::from(self.model().mtp_group_rows().max(1));
                         let before = r.first_needed.saturating_sub(u64::from(r.position));
                         let skipped = if before >= width {
