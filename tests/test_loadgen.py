@@ -11,11 +11,10 @@ import json
 import os
 from pathlib import Path
 
-p = argparse.ArgumentParser(description=__doc__)
-p.add_argument("binary", type=Path)
-p.add_argument("--output", type=Path, required=True)
-a = p.parse_args()
-a.output.mkdir(parents=True, exist_ok=False)
+# A script, run by `./modelos test unit` with a compiled binary and an output
+# directory. Importing it (unittest discovery loads every test_*.py beside the
+# code) must not parse argv, so the parse and the run stay behind __main__.
+a = None
 
 
 async def main():
@@ -316,4 +315,10 @@ async def main():
     await server.wait_closed()
 
 
-asyncio.run(main())
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("binary", type=Path)
+    p.add_argument("--output", type=Path, required=True)
+    a = p.parse_args()
+    a.output.mkdir(parents=True, exist_ok=False)
+    asyncio.run(main())
