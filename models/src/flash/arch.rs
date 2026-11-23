@@ -226,9 +226,15 @@ fn decode_prelude_graph(
         [Term::fact(0), Term::fact(1), one],
     )?;
     for (destination, source) in [
-        (window_input::TOKENS, super::vocabulary::NATIVE_WINDOW_TOKENS),
+        (
+            window_input::TOKENS,
+            super::vocabulary::NATIVE_WINDOW_TOKENS,
+        ),
         (window_input::STEPS, super::vocabulary::NATIVE_WINDOW_STEPS),
-        (window_input::POSITIONS, super::vocabulary::NATIVE_WINDOW_POSITIONS),
+        (
+            window_input::POSITIONS,
+            super::vocabulary::NATIVE_WINDOW_POSITIONS,
+        ),
     ] {
         w.stage(
             "mapped_i32",

@@ -273,7 +273,6 @@ impl<'a> Layer<'a> {
 /// A CPU Expert's routing, in original token/rank order. The optional inverse
 /// slots scatter its result into the composed prompt's grouped output rows.
 /// This is host grouping only; the production kernels still compute each row.
-#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
 pub(crate) struct ExpertRows<'a> {
     ids: &'a [i32],
     slots: Option<&'a [i32]>,
@@ -282,7 +281,6 @@ pub(crate) struct ExpertRows<'a> {
     cursor: usize,
     pub total: usize,
 }
-#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
 impl<'a> ExpertRows<'a> {
     pub fn new(
         ids: &'a [i32],

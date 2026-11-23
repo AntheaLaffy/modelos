@@ -11,6 +11,8 @@ use std::{
     cell::RefCell,
     vec::Vec,
 };
+#[path = "../../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
@@ -284,6 +286,175 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                 owner.retire(host);
                 unsafe { dealloc(cpu, allocation) };
             }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            use crate::flash::{
+                expert::ExpertBlob,
+                native_moe::{Grouped, PublishedGroups},
+            };
+            use support::Owner;
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let mut model = Model::parse(&data).unwrap();
+            model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+            let layout = NativeLayerLayout::new(&model, 0, 8).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let mut owner = Owner::new();
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xd000000000);
+            let device = owner.map(0xd800000000, layout.device.size() as u64);
+            let format = model.experts().format(0).unwrap();
+            let sources = owner.map(0xb000000000, format.bytes * 3);
+            fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
+                MappedRange::new(m, 0, m.bytes()).unwrap()
+            }
+            {
+                let frame = unsafe {
+                    NativeLayerFrame::initialize(
+                        layout,
+                        &model,
+                        3,
+                        false,
+                        true,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        full(&host),
+                        full(&device),
+                    )
+                }
+                .unwrap();
+                let ids = unsafe {
+                    core::slice::from_raw_parts_mut(
+                        frame.host_pointer(NativeHost::RouteIds).cast::<i32>(),
+                        30,
+                    )
+                };
+                for row in ids.chunks_exact_mut(10) {
+                    for (rank, e) in row.iter_mut().enumerate() {
+                        *e = rank as i32;
+                    }
+                }
+                // CPU fixture only; actual transfers/publication remain the owner's.
+                let blobs: Vec<_> = [1, 9]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, e)| unsafe {
+                        ExpertBlob::after_transfer(
+                            &model,
+                            0,
+                            e,
+                            MappedRange::new(&sources, i as u64 * format.bytes, format.bytes)
+                                .unwrap(),
+                        )
+                        .unwrap()
+                    })
+                    .collect();
+                assert_eq!(
+                    unsafe { frame.write_group(&model, &blobs) }.unwrap(),
+                    (2, 6)
+                );
+                let words = |id, n| unsafe {
+                    core::slice::from_raw_parts(frame.host_pointer(id).cast::<i32>(), n)
+                };
+                assert_eq!(words(NativeHost::Starts, 3), [0, 3, 6]);
+                assert_eq!(words(NativeHost::Tokens, 6), [0, 1, 2, 0, 1, 2]);
+                assert_eq!(words(NativeHost::Destinations, 6), [1, 11, 21, 9, 19, 29]);
+                assert_eq!(
+                    words(NativeHost::HitDestinations, 6),
+                    [1, 11, 21, 9, 19, 29]
+                );
+                assert_eq!(words(NativeHost::HitCount, 1), [6]);
+                let pointers = unsafe {
+                    core::slice::from_raw_parts(
+                        frame.host_pointer(NativeHost::Pointers).cast::<u64>(),
+                        2,
+                    )
+                };
+                assert_eq!(
+                    pointers,
+                    [blobs[0].data().address(), blobs[1].data().address()]
+                );
+                // Emulate the common owner's table publication; the writer itself
+                // returned only counts, never a source lease or readiness receipt.
+                let groups = unsafe {
+                    PublishedGroups::after_publication(
+                        &model,
+                        0,
+                        3,
+                        30,
+                        &blobs,
+                        frame.group_tables().unwrap(),
+                    )
+                }
+                .unwrap();
+                let work = frame.group_work(4, false, true).unwrap();
+                let maps = [&host, &device, &sources];
+                let mut calls = Vec::new();
+                model
+                    .native_grouped_calls(&groups, &work, &[], &maps, &mut |c| {
+                        calls.push(c.parameters.to_vec());
+                        Ok(())
+                    })
+                    .unwrap();
+                assert_eq!(calls.len(), 2);
+                let gu = crate::flash::record::<Grouped>(&calls[0], 0).unwrap();
+                let down = crate::flash::record::<Grouped>(&calls[1], 0).unwrap();
+                assert_eq!(
+                    gu.entries,
+                    frame.host(NativeHost::Tokens).unwrap().address()
+                );
+                assert_eq!(
+                    down.entries,
+                    frame.host(NativeHost::Destinations).unwrap().address()
+                );
+                assert_eq!(gu.input, work.mixed.address());
+                assert_eq!(down.input, gu.output);
+                assert_eq!(down.output, work.output.address());
+                drop(groups);
+                let second = [unsafe {
+                    ExpertBlob::after_transfer(
+                        &model,
+                        0,
+                        7,
+                        MappedRange::new(&sources, format.bytes * 2, format.bytes).unwrap(),
+                    )
+                    .unwrap()
+                }];
+                assert_eq!(
+                    unsafe { frame.write_group(&model, &second) }.unwrap(),
+                    (1, 3)
+                );
+                assert_eq!(words(NativeHost::Starts, 2), [0, 3]);
+                assert_eq!(words(NativeHost::HitCount, 1), [9]);
+                assert_eq!(
+                    words(NativeHost::HitDestinations, 9),
+                    [1, 11, 21, 9, 19, 29, 7, 17, 27]
+                );
+                assert!(unsafe { frame.write_group(&model, &[]) }.is_err());
+            }
+            owner.retire(sources);
+            owner.retire(device);
+            owner.retire(host);
+            unsafe { dealloc(cpu, allocation) };
         })
         .unwrap()
         .join()
