@@ -188,6 +188,47 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                             frame.residual().unwrap().bytes(),
                             u64::from(rows) * 2560 * 4 * 4
                         );
+                        for initial_previous in [[-1, -1], [33, 22], [7, crate::flash::ple::EOS]] {
+                            let prepared =
+                                unsafe { frame.prepare_ple(&model, initial_previous) }.unwrap();
+                            assert_eq!(
+                                prepared.ple_rows.len(),
+                                rows as usize * crate::flash::ple::HEADS
+                            );
+                            assert_eq!(prepared.ple_output as *mut u8, unsafe {
+                                cpu.add(layout.ple.offset as usize)
+                            });
+                            assert_eq!(prepared.ple_rows.as_ptr(), unsafe {
+                                cpu.add(layout.ple_rows.offset as usize).cast::<u32>()
+                            });
+                            let mut previous = initial_previous;
+                            for (&token, ids) in tokens
+                                .iter()
+                                .zip(prepared.ple_rows.chunks_exact(crate::flash::ple::HEADS))
+                            {
+                                let mut expected = [0; crate::flash::ple::HEADS];
+                                crate::flash::ple::rows(token as i32, previous, &mut expected);
+                                assert_eq!(ids, expected);
+                                previous = [previous[1], token as i32];
+                            }
+                            assert_eq!(
+                                places.live(1, V::PLE_INPUT).unwrap(),
+                                (host.virtual_address() + layout.ple.offset, layout.ple.bytes)
+                            );
+                        }
+                        assert!(matches!(
+                            unsafe { frame.prepare_ple(&model, [-2, -1]) },
+                            Err(Error::Invalid)
+                        ));
+                        assert!(matches!(
+                            unsafe {
+                                frame.prepare_ple(
+                                    &model,
+                                    [-1, model.image().description().vocab as i32],
+                                )
+                            },
+                            Err(Error::Invalid)
+                        ));
                         assert_eq!(places.live(3, V::JOIN_TABLE), Base.live(3, V::JOIN_TABLE));
                     }
                 }

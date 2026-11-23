@@ -19,6 +19,8 @@ pub struct NativeInputLayout {
     tokens: Span,
     steps: Span,
     positions: Span,
+    ple_rows: Span,
+    ple: Span,
     planes: [Span; 3],
     heads: [u32; 3],
     block: u32,
@@ -51,6 +53,18 @@ impl NativeInputLayout {
         let tokens = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let steps = append(&mut host, array::<i32>(u64::from(capacity) * 4)?)?;
         let positions = append(&mut host, positions)?;
+        let ple_rows = append(
+            &mut host,
+            array::<u32>(u64::from(capacity) * crate::flash::ple::HEADS as u64)?,
+        )?;
+        let ple = append(
+            &mut host,
+            array::<f32>(
+                u64::from(capacity)
+                    * crate::flash::ple::HEADS as u64
+                    * crate::flash::ple::HEAD_DIM as u64,
+            )?,
+        )?;
         let mut raw = [0; arch::GRAPH_BYTES];
         let n = arch::decode_prelude(model, capacity, &mut raw)?;
         let graph_data = Graph::parse(&raw[..n])?;
@@ -69,12 +83,20 @@ impl NativeInputLayout {
             tokens,
             steps,
             positions,
+            ple_rows,
+            ple,
             planes,
             heads,
             block: qsa.index_block,
             top_k: g.idx_top_k,
         })
     }
+}
+/// Prepared row IDs and a destination for the existing PLE source Op.
+/// This metadata is no source completion or initialized embedding receipt.
+pub struct NativePleInputs<'a> {
+    pub ple_rows: &'a [u32],
+    pub ple_output: *mut f32,
 }
 pub struct NativeInputFrame<'a> {
     layout: NativeInputLayout,
@@ -102,7 +124,9 @@ impl<'a> NativeInputFrame<'a> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         if rows == 0
             || rows > layout.capacity
-            || tokens.iter().any(|&t| i32::try_from(t).is_err())
+            || tokens
+                .iter()
+                .any(|&t| i32::try_from(t).is_err() || t >= model.image().description().vocab)
             || cpu.len() != layout.host.size()
             || cpu.as_ptr() as usize % layout.host.align() != 0
         {
@@ -211,6 +235,54 @@ impl<'a> NativeInputFrame<'a> {
         PositionRows::after_upload(words, self.buffer(arch::window_input::STEPS)?)
             .map_err(|_| Error::Invalid)
     }
+    /// Prepare the original lookup rows from these tokens and the two
+    /// preceding Request tokens, oldest first (-1 when absent).
+    ///
+    /// # Safety
+    /// Exclusive owner after earlier row/source/Program readers drain. Retain
+    /// the frame and these immutable row IDs through the existing Filler source
+    /// Op's actual completion and every consuming Program's drainage. Only the
+    /// row IDs are written; the returned float destination is not ready data.
+    pub unsafe fn prepare_ple(
+        &self,
+        model: &Model<'_>,
+        mut previous: [i32; 2],
+    ) -> Result<NativePleInputs<'a>> {
+        use crate::flash::ple;
+        let vocab = model.image().description().vocab;
+        if previous
+            .iter()
+            .any(|&t| t < -1 || t >= 0 && t as u32 >= vocab)
+        {
+            return Err(Error::Invalid);
+        }
+        let pointer = self.cpu.as_ptr().cast::<u8>();
+        let tokens = core::slice::from_raw_parts(
+            pointer
+                .add(self.layout.tokens.offset as usize)
+                .cast::<u32>(),
+            self.rows as usize,
+        );
+        let rows = core::slice::from_raw_parts_mut(
+            pointer
+                .add(self.layout.ple_rows.offset as usize)
+                .cast_mut()
+                .cast::<u32>(),
+            self.rows as usize * ple::HEADS,
+        );
+        for (&token, out) in tokens.iter().zip(rows.chunks_exact_mut(ple::HEADS)) {
+            let out: &mut [u32; ple::HEADS] = out.try_into().map_err(|_| Error::Invalid)?;
+            ple::rows(token as i32, previous, out);
+            previous = [previous[1], token as i32];
+        }
+        Ok(NativePleInputs {
+            ple_rows: rows,
+            ple_output: pointer
+                .add(self.layout.ple.offset as usize)
+                .cast_mut()
+                .cast(),
+        })
+    }
     pub fn places<'p>(&'p self, base: &'p dyn Places) -> NativeInputPlaces<'p, 'a> {
         NativeInputPlaces { frame: self, base }
     }
@@ -234,6 +306,7 @@ impl Places for NativeInputPlaces<'_, '_> {
             V::NATIVE_WINDOW_TOKENS => range(f.host, l.tokens)?,
             V::NATIVE_WINDOW_STEPS => range(f.host, l.steps)?,
             V::NATIVE_WINDOW_POSITIONS => range(f.host, l.positions)?,
+            V::PLE_INPUT => range(f.host, l.ple)?,
             V::QSA_INDEX_STEPS => f.buffer(arch::window_input::STEPS)?,
             V::QSA_QUERY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[0])?,
             V::QSA_KEY_POSITIONS => range(f.buffer(arch::window_input::POSITIONS)?, l.planes[1])?,

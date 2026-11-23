@@ -26,6 +26,8 @@ pub struct NativeWindowLayout {
     input_device: Span,
     head_graph: Span,
     head_device: Span,
+    ple_graph: Span,
+    ple_device: Span,
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
@@ -43,6 +45,15 @@ impl NativeWindowLayout {
             append(&mut host, layout.host)?;
             append(&mut device, layout.device)?;
         }
+        let ple_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let mut raw = [0; arch::GRAPH_BYTES];
+        let n = arch::decode_ple(model, &mut raw)?;
+        let graph = Graph::parse(&raw[..n])?;
+        let mut offsets = [0; MAX_BUFFERS];
+        let ple_device = append(
+            &mut device,
+            array::<u8>(graph.layout(capacity, &mut offsets)?)?,
+        )?;
         let head_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
         let mut raw = [0; arch::GRAPH_BYTES];
         let n = arch::decode_head(model, &mut raw)?;
@@ -63,6 +74,8 @@ impl NativeWindowLayout {
             input_device,
             head_graph,
             head_device,
+            ple_graph,
+            ple_device,
         })
     }
 }
@@ -88,6 +101,8 @@ pub struct NativeWindowFrame<'a> {
     layers: &'a [NativeLayerFrame<'a>],
     head: Graph<'a>,
     head_arena: MappedRange<'a>,
+    ple: Graph<'a>,
+    ple_arena: MappedRange<'a>,
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -176,6 +191,11 @@ impl<'a> NativeWindowFrame<'a> {
                     range(device, d)?,
                 )?);
         }
+        let (_, cpu) = cpu.split_at_mut((layout.ple_graph.offset - consumed) as usize);
+        let (ple_bytes, cpu) = cpu.split_at_mut(layout.ple_graph.bytes as usize);
+        let n = arch::decode_ple(model, ple_bytes)?;
+        let ple = Graph::parse(&ple_bytes[..n])?;
+        let consumed = layout.ple_graph.offset + layout.ple_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.head_graph.offset - consumed) as usize);
         let (bytes, _) = cpu.split_at_mut(layout.head_graph.bytes as usize);
         let n = arch::decode_head(model, bytes)?;
@@ -185,6 +205,8 @@ impl<'a> NativeWindowFrame<'a> {
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
             head: Graph::parse(&bytes[..n])?,
             head_arena: range(device, layout.head_device)?,
+            ple,
+            ple_arena: range(device, layout.ple_device)?,
         })
     }
     pub fn layout(&self) -> NativeWindowLayout {
@@ -195,6 +217,28 @@ impl<'a> NativeWindowFrame<'a> {
     }
     pub fn layer(&self, layer: u32) -> Result<&NativeLayerFrame<'a>> {
         self.layers.get(layer as usize).ok_or(Error::Invalid)
+    }
+    pub fn ple(&self) -> &Graph<'a> {
+        &self.ple
+    }
+    pub fn ple_arena(&self) -> MappedRange<'a> {
+        self.ple_arena
+    }
+    pub fn ple_buffer(&self, index: u32) -> Result<MappedRange<'a>> {
+        let mut offsets = [0; MAX_BUFFERS];
+        self.ple.layout(self.inputs.rows(), &mut offsets)?;
+        range(
+            self.ple_arena,
+            Span {
+                offset: *offsets.get(index as usize).ok_or(Error::Invalid)?,
+                bytes: self.ple.buffer_bytes(index, self.inputs.rows())?,
+            },
+        )
+    }
+    /// Per-row post-advance PLE histories. The owner keeps these frozen until
+    /// its accepted-prefix Commit drains; this view publishes no Commit.
+    pub fn ple_snapshots(&self) -> Result<MappedRange<'a>> {
+        self.ple_buffer(arch::decode_ple_buffer::SNAPSHOTS)
     }
     pub fn head(&self) -> &Graph<'a> {
         &self.head

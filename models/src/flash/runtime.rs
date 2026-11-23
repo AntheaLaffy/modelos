@@ -36,7 +36,7 @@ pub use composition::{
     GroupBuffers, HostBuffer, PromptInputs,
 };
 pub use native_frame::{NativeHost, NativeLayerFrame, NativeLayerLayout, NativeLayerPlaces};
-pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces};
+pub use native_inputs::{NativeInputFrame, NativeInputLayout, NativeInputPlaces, NativePleInputs};
 pub use native_window::{
     NativeCommitInputs, NativeWindowFrame, NativeWindowLayout, NativeWindowPlaces,
 };

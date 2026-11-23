@@ -193,6 +193,49 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             }
                         }
                         assert_eq!((gdn, qsa), (36, 12));
+                        assert!(window.ple_arena().address() >= prior_end);
+                        assert!(
+                            window.head_arena().address()
+                                >= window.ple_arena().address() + window.ple_arena().bytes()
+                        );
+                        let snapshots = window.ple_snapshots().unwrap();
+                        assert_eq!(snapshots.bytes(), u64::from(rows) * 9 * 4 * 2560 * 4);
+                        assert!(snapshots.address() >= window.ple_arena().address());
+                        assert!(
+                            snapshots.address() + snapshots.bytes()
+                                <= window.ple_arena().address() + window.ple_arena().bytes()
+                        );
+                        let ple_inputs =
+                            unsafe { window.inputs().prepare_ple(&model, [33, 22]) }.unwrap();
+                        assert_eq!(ple_inputs.ple_rows.len(), rows as usize * 16);
+                        let places = window.head_places(&Base);
+                        let source = places.live(1, V::PLE_INPUT).unwrap();
+                        assert_eq!(
+                            ple_inputs.ple_output as usize,
+                            cpu as usize + (source.0 - host.virtual_address()) as usize
+                        );
+                        let ple_trace = Trace::default();
+                        graph::compose(
+                            window.ple(),
+                            &ple_trace,
+                            &places,
+                            1..2,
+                            1 << arch::segment::ATTENTION,
+                            rows,
+                            window.ple_arena().address(),
+                        )
+                        .unwrap();
+                        let ple_calls = ple_trace.0.borrow();
+                        assert_eq!(ple_calls.len(), 2);
+                        assert_eq!(ple_calls[0].0, "mapped_i32");
+                        assert_eq!(ple_calls[0].1[0].value, source.0);
+                        assert_eq!(ple_calls[1].0, "native_ple");
+                        assert_eq!(ple_calls[1].1[1].value, residual.address());
+                        assert_eq!(ple_calls[1].1[9].value, snapshots.address());
+                        assert!(matches!(
+                            window.ple_buffer(MAX_BUFFERS as u32),
+                            Err(Error::Invalid)
+                        ));
                         assert!(window.head_arena().address() >= prior_end);
                         assert!(
                             window.head_arena().address() + window.head_arena().bytes()
