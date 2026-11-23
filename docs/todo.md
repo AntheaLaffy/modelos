@@ -20,10 +20,9 @@ numbers and receipts in `docs/numbers.md`. Older notes, unchanged:
 
 ## Who works (quotes 406, 408)
 
-The coordinator develops in the Workspace's one tree (quote 406), and the Codex
-lane `codex` takes a part again (quote 408, "能不能也去让 codex 负责一些开发");
-the omp lane stays off. The GPU takes one guest at a time; the two settle it
-through `ws/codex/resume-msg.md` and this file.
+The coordinator develops in the one tree (quote 406); two Codex lanes take parts
+(quote 408); the omp lane stays off. The GPU takes one guest at a time,
+settled through this file.
 
 | Who | Items | Files |
 |---|---|---|
@@ -100,19 +99,12 @@ commits.
 
 ### 9. F7/F8: Flash's prefill round.
 
-- Was: the G2 prefill template never fenced, so prompts read 8 rows a round.
-- Progress: the composed 127-row GPU prefix and MTP publish and emit 64
-  readable tokens, differing from Strata's. The coherent source capture is
-  34,291/64; all 15 families, banks, checkpoints and cold inputs now build.
-  Auto width is 32,768, with charged token/PLE metadata; host checks pass.
-- The canonical Flash parts are now that capture's (`e1808086`): one slot and
-  Strata's 32,768-row chunk, the configuration of Strata's own baseline
-  (`--prefill auto`, `STRATA_QSA_SLOTS=1`). `graph-prefill --reference` runs
-  the captured 34,291-token request (`768251cd`).
-- Next: the host suites on these parts (the composition at 32,768 rows exceeds
-  its staging capacity, tests that assumed a four-slot Image, the activation
-  body's measured constant), then the GPU run against Strata's 64 tokens.
-- GPU input: the 8K Image records only width-6 MTP prompts; partial groups need composition (4c).
+- The canonical Flash parts are Strata's baseline capture (`--max-context 8192`,
+  one slot, `--prefill auto`; 2,957-token prompt, `item9-flash-agent-8k-20261123`).
+- GPU check (`item9-flash-prefill-8k-r2-20261123`, Flash + 0.6B carrier): the
+  composed round ran Strata's whole chunk, 2,949 rows, through 48 layers, then
+  MTP failed (Missing: only six-row templates; Strata uses E-9, `codex` 4c).
+- Next: rebuild the Role when 4c's E-9 lands and compare the 64 tokens.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 
@@ -148,11 +140,10 @@ commits.
 
 ### 13. Q2: the 27B's prefix granularity.
 
-- Now: a save keeps only the exact current GDN state, and gives up when the
-  save point is the prompt's last token but one: 57 `no_prefix_layout` skips,
-  29.6% of the prompt tokens reused against Flash's 80.6%
-  (`bench-agent-swesmith-27b-modelos-1795335304935766882`).
-- Change: SGLang's rule for hybrid models.
+- Was: a save kept only the prompt's last token but one, which a GDN state
+  cannot project: 57 `no_prefix_layout` skips, 29.6% reuse against Flash's 80.6%.
+- Done: a recurrent state saves at its consumed position, as SGLang's hybrid
+  radix does (`9f0f1c7c`). Next: the finished Request's prompt and output.
 - Done when: the Q2 row reads "same".
 
 ### 14. Q3, Q4 and F11
@@ -198,21 +189,6 @@ against their floors) are in the lane log as input for this step.
   Flash's first token, the 27B at B1 and B16, activation.
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives).
-
-- Host suites, `flash` lane, 11-23: `./modelos test unit` is green (98
-  Python tests, 116 s) once `os/build.rs` links the `cpu-expert-check`
-  example against `offload/cpu-production/production.o` (`-no-pie`,
-  `-lstdc++`); before that the example's undefined `strata::kernels::cpu::*`
-  and `mos_cpu_*` symbols failed the whole run. `tests/gpu_rendezvous.rs`
-  follows `7b857101`'s `finish` guard (`kernels == 0`): a kernel run that
-  `publish`, `wait_external` or a final `copy_publish` terminated does
-  finish, so cases 0, 1 and 3 now assert `Ok` and 2 and 4 still error.
-  Still red, all data rather than code: `os --features kernel` 1
-  (`the_shipped_modules_are_elf_bodies_one_constant_past_their_offsets`
-  pins 636,209,824 while `/local-nvme/model-disks/flash-parts.raw` was
-  rebuilt on 11-23 04:54 to 941,002,752 B) and `models --lib` 4
-  (`several_requests_share_one_slot_round` and three others read that same
-  shipped Image). Codex's to re-pin, since the image is codex's.
 
 ## Coordinator
 
