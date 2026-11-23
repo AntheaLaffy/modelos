@@ -23,6 +23,8 @@ pub mod native_moe;
 pub mod native_mtp_experts;
 /// Drafter HC views over the original fused kernels and shared bindings.
 pub mod native_mtp_hc;
+/// Original one-row drafter query and dense attention over its own KV pool.
+pub mod native_mtp_qsa;
 /// Original native PLE normalization, gate, convolution and history arguments.
 pub mod native_ple;
 /// Original native decode QSA argument layouts.

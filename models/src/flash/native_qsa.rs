@@ -46,6 +46,15 @@ impl Parameters {
     pub fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
     }
+    pub(in crate::flash) fn call_with(
+        &self,
+        role: u32,
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+    ) -> super::program::Call<'_> {
+        self.0.call_with(role, grid, block, shared)
+    }
 }
 /// Original float4 copy, used before the first speculative index append.
 #[repr(C)]
