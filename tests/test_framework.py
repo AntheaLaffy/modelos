@@ -1813,6 +1813,14 @@ except BlockingIOError:sys.exit(7)
             self.assertEqual(payload.read_bytes(),b"R"*128+b"D"*4096+b"P"*4096)
             self.assertEqual(report["model_raw_bytes"],128);self.assertEqual(report["raw_bytes"],8320)
             self.assertEqual(report["controls"]["bindings"],dict(decode=1,prefill=1))
+            # Native graphs have no opaque CB payload, including when a recipe
+            # still names an unavailable old control directory.
+            native_payload,native_report=prepare(dict(config,control_directory=str(root/'absent-controls')),
+                root/'native.h',graphs=dict(templates=[]))
+            self.assertEqual(native_payload,root/'raw.bin')
+            self.assertEqual(native_payload.read_bytes(),b'R'*128)
+            self.assertIsNone(native_report['controls'])
+            self.assertEqual(native_report['raw_bytes'],128)
             self.assertNotIn("live_roles",report) # data-only restoration has no graph dependency
             roles=live_roles(model,[(0,0x700000000000,4096)])
             self.assertEqual(len(roles["roles"]),18);self.assertEqual(roles["max_t"],1)

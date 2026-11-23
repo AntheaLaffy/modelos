@@ -115,7 +115,9 @@ def _graphs(source, at, controls, initialization, payload_bytes):
 
 
 def _data(source, at):
-    if not isinstance(source, dict) or not all(source[k] for k in ('banks','spans','aliases')):
+    if (not isinstance(source, dict) or
+            len({bool(source[k]) for k in ('banks','spans','aliases')}) != 1 or
+            (not source['banks'] and source['initialized_bytes'] != 0)):
         raise ValueError('Flash Image requires typed Tensor and control sources')
     banks, spans, aliases = source['banks'], source['spans'], source['aliases']
     bank_at = at + DATA_SOURCE.size
@@ -151,6 +153,12 @@ def encode(*, payload_bytes, name, context, vocab, programs, data, controls, gra
     data_at = alias_at + len(aliases)*ALIAS.size
     try:
         tensors = _data(data, data_at)
+        if not data['banks']:
+            raise ValueError('Flash Image requires its typed Tensor source')
+        if controls is None:
+            controls = dict(pack_bytes=data['pack_bytes'],initialized_bytes=0,banks=[],spans=[],aliases=[])
+        if graphs['templates'] and not controls['banks']:
+            raise ValueError('Flash templates require their original control banks')
         control_at = data_at + len(tensors)
         control = _data(controls, control_at)
         graphs_at = control_at + len(control)

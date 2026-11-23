@@ -571,29 +571,9 @@ fn prefix_body_with_tail(
         launch::LocalStorage,
     };
     use std::vec::Vec;
-    let data = super::super::tests::physical_parts().expect("Workspace Flash parts");
+    let mut data = super::super::tests::physical_parts().expect("Workspace Flash parts");
     let mut model = Model::parse(&data).unwrap();
     let fallback_rows = model.mtp_group_rows().max(2);
-    // Consumer capability test: the original driver Context is retained,
-    // with no opaque QMD/PB/template to replay. Initial state/ports still
-    // come from the installed fixture; this is no capture-free Image claim.
-    let mut registered_graphs =
-        std::vec![0u8; 16 + core::mem::size_of::<modelos_core::image::ProgramContext>()];
-    if owned {
-        let graph_bytes = registered_graphs.len() as u32;
-        registered_graphs[4..8].copy_from_slice(&graph_bytes.to_le_bytes());
-        registered_graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
-        let context = model.image.graphs.context().unwrap();
-        unsafe {
-            core::ptr::copy_nonoverlapping(
-                core::ptr::from_ref(&context).cast::<u8>(),
-                registered_graphs.as_mut_ptr().add(16),
-                core::mem::size_of_val(&context),
-            );
-        }
-        model.image.graphs = modelos_core::image::Graphs::parse(&registered_graphs, 0).unwrap();
-        assert_eq!(model.image().graphs.count(), 0);
-    }
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
@@ -613,13 +593,13 @@ fn prefix_body_with_tail(
     let declaration = if owned {
         let geometry = serde_json::json!({"heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,
             "rope_dims":g.rope_dims,"idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k,
-            "layers":g.layers,"experts":g.experts,"top_k":g.top_k,"hc":g.hc,"n":g.n});
+            "layers":g.layers,"experts":g.experts,"top_k":g.top_k,"hc":g.hc,"n":g.n,"ff":g.ff});
         let blob = (0..g.layers)
             .map(|l| model.experts().format(l).unwrap().bytes)
             .max()
             .unwrap();
         let output = std::process::Command::new("python3").arg("-c").arg(
-            "import json,sys; from models.flash.live import native; sys.stdout.buffer.write(native(json.loads(sys.argv[1]),['--max-context','8192','--spec','6','--mtp','/model/mtp/rt','--spec-min-p','0.7'],cache_blob=int(sys.argv[2])))"
+            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2])))"
         ).arg(geometry.to_string()).arg(blob.to_string()).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
         assert!(
             output.status.success(),
@@ -630,9 +610,25 @@ fn prefix_body_with_tail(
     } else {
         None
     };
-    if let Some(raw) = declaration.as_ref() {
-        model.live = crate::flash::Live::parse(raw).unwrap();
-        model.slot_data = raw;
+    if let Some(suffix) = declaration.as_ref() {
+        let chunk = model.prompt().chunk();
+        drop(model);
+        let payload = u64::from_le_bytes(suffix[..8].try_into().unwrap()) as usize;
+        assert!(payload < data.len());
+        data.truncate(payload);
+        data.extend_from_slice(&suffix[8..]);
+        model = Model::parse(&data).unwrap();
+        model.prompt = crate::flash::Prompt::parse(catalogue::load())
+            .unwrap()
+            .test_with_chunk(chunk);
+        assert_eq!(model.image().graphs.count(), 0);
+        assert_eq!(model.image().program_banks(), 0);
+        assert_eq!(model.image().controls().banks(), 0);
+        assert!(model
+            .image()
+            .part(modelos_core::image::Part::State)
+            .unwrap()
+            .is_none());
         assert!(model.live().is_declaration());
         assert!(model.draft_input().unwrap().is_none());
         assert!(model.composed_draft_declared().unwrap());
@@ -848,6 +844,9 @@ fn prefix_body_with_tail(
         .into_iter()
         .enumerate()
     {
+        if class.banks() == 0 {
+            continue;
+        }
         let last = class.banks() - 1;
         let bytes =
             modelos_core::image::bank_base(class, last).unwrap() + class.bank(last).unwrap().bytes;

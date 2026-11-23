@@ -64,9 +64,9 @@ class FlashParts(unittest.TestCase):
                 for part in (prompt,data['checkpoint'],data['catalog']):
                     original.seek(part['offset']);fixture.seek(part['offset'])
                     fixture.write(original.read(part['bytes']))
-                def decode(live_bytes,state=None,expert_bytes=experts):
+                def decode(live_bytes,state=None,expert_bytes=experts,controls=data['controls']['source']):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
-                        data=data['source'],controls=data['controls']['source'],graphs=graph,
+                        data=data['source'],controls=controls,graphs=graph,
                         state=state,text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
                         prompt=prompt,catalog=data['catalog'],live=live_bytes,experts=expert_bytes)
                     fixture.seek(payload_bytes);fixture.write(footer);fixture.truncate();fixture.flush()
@@ -100,12 +100,13 @@ class FlashParts(unittest.TestCase):
                 blob=max(EF.unpack_from(cold_experts,h[6]+layer*EF.size)[9] for layer in range(g['layers']))
                 for extra,slots in (([],1),(['--batch','3'],3)):
                     raw=declaration(g,source['source_args']+extra,cache_blob=blob)
-                    admitted=decode(raw,expert_bytes=cold_experts)
+                    admitted=decode(raw,expert_bytes=cold_experts,controls=None)
                     self.assertEqual(admitted.returncode,0,admitted.stderr)
                     declared=json.loads(admitted.stdout)
                     self.assertEqual((declared['slots'],declared['templates'],declared['draft_appends'],declared['cache_slots']),
                         (slots,0,0,0))
                     self.assertEqual(declared['prompt']['chunk'],chunk)
+                    self.assertEqual(declared['control_banks'],0)
 
                 # The same producer still admits a retained schema. Native
                 # allocation is independent of its presence in the Image.
@@ -143,13 +144,13 @@ class FlashParts(unittest.TestCase):
             # No capture payload path or recorded launches exist in this input.
             init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Flash',context=8192,vocab=100,
                 programs=None,graphs=dict(context=context,templates=[]),data=tensors(0x100000),
-                controls=tensors(0x200000),catalog=dict(offset=8,bytes=len(prefix)-8)))
+                controls=None,catalog=dict(offset=8,bytes=len(prefix)-8)))
             parts=prepare(pack,None,init,root/'parts')
             raw=Path(parts['path']).read_bytes();h=HEADER.unpack_from(raw)
             self.assertEqual((h[5],h[6],h[7],h[8]),(512,0,512,init.stat().st_size))
             self.assertEqual((h[9],raw[512:]),(0,init.read_bytes()))
             out=subprocess.check_output([str(self.decoder),'--loads',parts['path']],text=True)
-            self.assertEqual(json.loads(out),dict(templates=0,program_banks=0,program_bytes=0,loads=[0,1,1],local_window=context['local_window']))
+            self.assertEqual(json.loads(out),dict(templates=0,program_banks=0,program_bytes=0,loads=[0,1,0],local_window=context['local_window']))
             # Zero bytes has no intersection even with a marker inside init.
             changed=bytearray(raw);struct.pack_into('<Q',changed,32,1024)
             struct.pack_into('<I',changed,72,0);struct.pack_into('<I',changed,72,zlib.crc32(changed[:512]))

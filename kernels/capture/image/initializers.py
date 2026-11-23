@@ -175,10 +175,10 @@ def prepare(config, header, *, programs=None, graphs=None):
     # the Programs, follow the vocabulary in the same source.
     prefill_source, prefill_lines, prefill_report = None, [], None
     checkpoint_bytes=b''
+    native_rotary = graphs is not None and graphs.get('templates') == []
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
-        native_rotary = graphs is not None and graphs.get('templates') == []
         if native_rotary:
             arguments=config.get('arguments',m.get('source_args'))
             if arguments is None:arguments=source_arguments(m['source_run'])
@@ -214,7 +214,11 @@ def prepare(config, header, *, programs=None, graphs=None):
                 prefill_report['weights']['geometry'],int(arguments[arguments.index('--max-context')+1]),
                 layout=config.get('checkpoint_state'),source=m)
     prefill_bytes = prefill_source.stat().st_size if prefill_source is not None else 0
-    payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
+    if native_rotary:
+        # Registered entries own fresh constant banks in the argument Object.
+        payload, control_lines, control_report = raw, [], None
+    else:
+        payload, control_lines, control_report = controls(config.get('control_directory'), m, raw, header, aliases, text_bytes+prefill_bytes)
     text_offset = payload.stat().st_size
     prompt_offset=(text_offset+text_bytes+7)&~7
     parts = [part for part in (text_source, prefill_source) if part is not None]

@@ -149,7 +149,7 @@ impl<'a> Directory<'a> {
             return Err(Error::Invalid);
         }
         let tensors = Tensors::parse(directory, r.data, input.len() as u64, r.payload_bytes)?;
-        if u64::from(r.controls) != tensors.end() {
+        if tensors.banks() == 0 || u64::from(r.controls) != tensors.end() {
             return Err(Error::Invalid);
         }
         let controls = Tensors::parse(directory, r.controls, input.len() as u64, r.payload_bytes)?;
@@ -158,7 +158,7 @@ impl<'a> Directory<'a> {
         }
         tensors.disjoint(&controls)?;
         let graphs = Graphs::parse(directory, r.graphs)?;
-        if graphs.count() != 0 && r.bank_count == 0 {
+        if graphs.count() != 0 && (r.bank_count == 0 || controls.banks() == 0) {
             return Err(Error::Invalid);
         }
         let mut metadata_end = graphs.end();

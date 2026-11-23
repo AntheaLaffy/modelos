@@ -69,9 +69,8 @@ impl<'a> Tensors<'a> {
         if at & 7 != 0
             || w.raw_bytes != raw_bytes
             || payload_bytes > raw_bytes
-            || w.count == 0
-            || w.parts == 0
-            || w.maps == 0
+            || (w.count == 0) != (w.parts == 0)
+            || (w.count == 0) != (w.maps == 0)
             || u64::from(w.banks) != banks
             || u64::from(w.spans) != spans
             || u64::from(w.aliases) != aliases
