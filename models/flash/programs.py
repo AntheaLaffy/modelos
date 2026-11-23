@@ -191,6 +191,8 @@ NATIVE_QSA_KERNELS = [
 NATIVE_MOE_KERNELS = [
     ('native_router', '6strata7kernels', 'route', '', 'native_router_cu'),
     ('native_router_multi', '6strata7kernels', 'route_multi', '', 'native_router_cu'),
+    ('native_shared_swiglu_q81', '6strata7kernels', 'native_swiglu_quantize_q8_1_kernel', '', 'native_mmvq_cu'),
+    ('native_shared_sigmoid_scale', '6strata7kernels', 'sigmoid_scale_rows_vec4_kernel', '', 'shared_expert_cu'),
 ]
 
 # Original small-block forms for the shared Expert's compiled 640-wide down

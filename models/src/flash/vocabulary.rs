@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 40] = [
+pub const OPERATIONS: [&str; 42] = [
     "native_hc",
     "native_gdn",
     "native_gdn_phase",
@@ -45,6 +45,8 @@ pub const OPERATIONS: [&str; 40] = [
     "native_qsa_index_projection",
     "native_mmvf",
     "native_router",
+    "native_shared_swiglu",
+    "native_shared_scale",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -554,6 +556,27 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "native_shared_swiglu" => self.model.native_shared_swiglu_calls(
+                &super::native_moe::SwigluInput {
+                    rows,
+                    gate: range(0)?,
+                    up: range(1)?,
+                    output: range(2)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "native_shared_scale" => self.model.native_shared_scale_calls(
+                &super::native_moe::ScaleInput {
+                    rows,
+                    scalar: range(0)?,
+                    output: range(1)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_mmvf" => {
                 let weight = match scalar(3)? {
                     0 => WeightId::Layer {

@@ -1742,3 +1742,57 @@ pub fn decode_router(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<us
     )?;
     w.finish(out)
 }
+
+/// Native shared Expert. The original gate/up and down consume Q8_1; the
+/// BF16 scalar gate is applied by the original sigmoid/scale after down.
+pub fn decode_shared(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let weights = model.prompt().weights();
+    let g = weights.geometry().map_err(|_| Error::Invalid)?;
+    if layer >= g.layers || g.n != 2560 || g.ff != 640 {
+        return Err(Error::Invalid);
+    }
+    for (role, ni, no) in [
+        (28, g.n, 1),
+        (29, g.n, g.ff),
+        (30, g.n, g.ff),
+        (31, g.ff, g.n),
+    ] {
+        let w = weights.tensor(layer, role).map_err(|_| Error::Invalid)?;
+        if (w.ne0, w.ne1.max(1)) != (ni, no) {
+            return Err(Error::Invalid);
+        }
+    }
+    let mut w = modelos_core::model::graph::Writer::<2, 6, 7, 256>::new([g.n, g.ff]);
+    let one = Term::constant(1);
+    w.buffer(
+        0,
+        "mixed_q81",
+        36,
+        [Term::rows(), Term::constant(g.n / 32), one],
+    )?;
+    w.buffer(1, "gate", 4, [Term::rows(), Term::fact(1), one])?;
+    w.buffer(2, "up", 4, [Term::rows(), Term::fact(1), one])?;
+    w.buffer(
+        3,
+        "hidden_q81",
+        36,
+        [Term::rows(), Term::constant(g.ff / 32), one],
+    )?;
+    w.buffer(4, "shared", 4, [Term::rows(), Term::fact(0), one])?;
+    w.buffer(5, "scalar", 4, [Term::rows(), one, one])?;
+    let mixed = Operand {
+        kind: Operand::LIVE,
+        index: super::vocabulary::GDN_MIXED,
+    };
+    let mut stage = |op, args: &[Operand]| w.stage(op, layer, layer, 0, 0, segment::SHARED, args);
+    stage("native_quantize", &[mixed, b(0), c(g.n)])?;
+    // For these compiled 640-output shapes the Image's original IL row
+    // binding is zero; the shared gate/up use their plain wrappers.
+    stage("native_mmvq", &[b(0), c(0), b(1), c(29), c(0)])?;
+    stage("native_mmvq", &[b(0), c(0), b(2), c(30), c(0)])?;
+    stage("native_shared_swiglu", &[b(1), b(2), b(3)])?;
+    stage("native_mmvq", &[b(3), c(0), b(4), c(31), c(0)])?;
+    stage("native_mmvf", &[mixed, b(5), c(28), c(0)])?;
+    stage("native_shared_scale", &[b(5), b(4)])?;
+    w.finish(out)
+}
