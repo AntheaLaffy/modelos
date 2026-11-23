@@ -57,8 +57,9 @@ pub enum Buffer {
     Observation,
     MtpConcat,
     MtpWorkspace,
+    MtpTarget,
 }
-pub(super) const COUNT: usize = Buffer::MtpWorkspace as usize + 1;
+pub(super) const COUNT: usize = Buffer::MtpTarget as usize + 1;
 impl Buffer {
     pub(super) const ALL: [Self; COUNT] = [
         Self::Residual,
@@ -112,6 +113,7 @@ impl Buffer {
         Self::Observation,
         Self::MtpConcat,
         Self::MtpWorkspace,
+        Self::MtpTarget,
     ];
     pub(super) fn name(self) -> &'static str {
         match self {
@@ -166,6 +168,7 @@ impl Buffer {
             Self::Observation => "Observation",
             Self::MtpConcat => "MtpConcat",
             Self::MtpWorkspace => "MtpWorkspace",
+            Self::MtpTarget => "MtpTarget",
         }
     }
 }
@@ -328,6 +331,12 @@ impl Layout {
                 super::observation::Geometry::of(schema)?.bytes()?,
                 1,
             )?;
+        }
+        if schema.mtp()?.is_some() {
+            // A drafter follows the target after its fence. Its 1/16-row
+            // scratch reuses this arena, so preserve all true target rows at
+            // one fixed offset across decode/prompt/draft shape changes.
+            take(Buffer::MtpTarget, mul(f.rows as u64, h)?, 2)?;
         }
         for (b, columns, width) in [
             (Buffer::Residual, h, 2),

@@ -44,11 +44,12 @@ pub(super) enum Argument {
 }
 /// Main stage edges and external live ports. Internal matrix/attention
 /// scratch uses the same graph-declared Layout, through the existing builders.
-pub(super) fn arguments(op: &str, prompt: bool) -> &'static [Argument] {
+pub(super) fn arguments(op: &str, prompt: bool, mtp: bool) -> &'static [Argument] {
     use live::*;
     use Argument::{Buffer as V, Live as L, State};
     match op {
         "embedding" => &[State, L(IDS), L(ZEROS), V(B::Residual)],
+        "final_norm" if mtp => &[V(B::Residual), V(B::Hidden), V(B::MtpTarget), State],
         "input_norm" | "final_norm" => &[V(B::Residual), V(B::Hidden)],
         "gated_delta" if prompt => &[
             V(B::Hidden),
@@ -147,7 +148,11 @@ pub fn round(model: &Model<'_>, layout: &Layout, sample: bool, out: &mut [u8]) -
     let last = layers.checked_sub(1).ok_or(Error::Invalid)?;
     let mut stage = |op: &str, first, last, every, residues| -> Result<()> {
         let mut operands = [Operand::default(); modelos_core::model::graph::OPERANDS];
-        let args = arguments(op, layout.is_prompt());
+        let args = arguments(
+            op,
+            layout.is_prompt(),
+            model.schema().mtp().map_err(|_| Error::Invalid)?.is_some(),
+        );
         for (o, arg) in operands.iter_mut().zip(args) {
             *o = match *arg {
                 Argument::Buffer(b) => Operand {

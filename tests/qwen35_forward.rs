@@ -280,12 +280,13 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             chunk_size: at(4608, 4),
             total_rows: at(4864, 4),
         };
-        let spec_requests = [modelos_models::qwen3_5::forward::VerificationRequest {
+        let spec_requests = [modelos_models::qwen3_5::forward::Request {
             slot: 3,
             tokens: 3,
             previous: 2,
         }];
         let inputs = Inputs {
+            requests: if verify { &spec_requests } else { &[] },
             verification: if verify {
                 Some(modelos_models::qwen3_5::forward::Verification {
                     requests: &spec_requests,
@@ -442,6 +443,28 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             assert_eq!(counts.get("PrefillAttention"), Some(&(attention as usize)));
             assert!(!counts.contains_key("GatedNorm"));
             assert!(!counts.contains_key("PagedAttention"));
+            let target = wave.scratch.get(B::MtpTarget).unwrap();
+            assert!(copies.contains(&(
+                wave.scratch.get(B::Hidden).unwrap().address(),
+                target.address(),
+                3 * model.facts().hidden * 2,
+            )));
+            for column in 0..3 {
+                let hidden = state_layout
+                    .mtp_row(
+                        model.schema(),
+                        wave.state,
+                        2,
+                        column,
+                        state::MtpField::TargetHidden,
+                    )
+                    .unwrap();
+                assert!(copies.contains(&(
+                    target.address() + u64::from(column) * state_layout.hidden_row_bytes(),
+                    hidden.address(),
+                    state_layout.hidden_row_bytes() as u32,
+                )));
+            }
         } else {
             let mut source: BTreeMap<String, usize> =
                 include_str!("fixtures/qwen35-wave-classes.txt")
@@ -477,6 +500,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                         0
                     })
                     + observation_copies
+                    + usize::from(state_layout.has_mtp())
             );
         }
         #[cfg(modelos_observe_stages)]
@@ -726,4 +750,41 @@ fn hybrid_recipes_use_the_same_compiled_submission_and_step() {
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn three_candidate_rows_use_saved_gdn_histories_and_causal_attention() {
     build_modes(false, false, false, true);
+}
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
+fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = modelos_models::qwen3_5::image::Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let maximum = Layout::maximum(&schema).unwrap();
+    let mut owner = support::Owner::new();
+    let map = owner.map(0x400000000, maximum.bytes());
+    let range = MappedRange::new(&map, 0, maximum.bytes()).unwrap();
+    let saved = maximum.view(range, B::MtpTarget).unwrap();
+    assert_eq!(
+        saved.bytes(),
+        u64::from(schema.facts().rows) * u64::from(schema.facts().hidden) * 2
+    );
+    let prompt_rows = schema.facts().rows;
+    let chunk = schema.compiled().unwrap().prefill(&schema).unwrap().1.chunk;
+    for layout in [
+        Layout::for_rows(&schema, 1).unwrap(),
+        Layout::for_rows(&schema, 16).unwrap(),
+        Layout::for_prompt(&schema, prompt_rows, 1, prompt_rows.div_ceil(chunk)).unwrap(),
+    ] {
+        let target = layout.view(range, B::MtpTarget).unwrap();
+        assert_eq!(
+            (target.address(), target.bytes()),
+            (saved.address(), saved.bytes())
+        );
+        for buffer in [B::Residual, B::Hidden, B::MtpConcat, B::MtpWorkspace] {
+            assert!(!modelos_core::gpu::program::overlap(
+                target,
+                layout.view(range, buffer).unwrap()
+            ));
+        }
+    }
+    owner.retire(map);
 }

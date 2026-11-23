@@ -398,3 +398,91 @@ fn mtp_state_charges_candidate_banks_and_initializes_only_positive_canonical_row
     assert_eq!(bytes, 2 * 48 * (61440 + 3145728));
     println!("MTP State recurrent_slots=51 positive_leases=16 distinct_temporal_cells=48 fixed_prefix_bytes={} canonical_zero_bytes={bytes}; MMU/commands only, no GPU",small.gdn_prefix_bytes());
 }
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
+fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together() {
+    use modelos_models::qwen3_5::{commands::Command, state::MtpField};
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let layout = Layout::for_tokens(&schema, 16).unwrap();
+    let mut owner = support::Owner::new();
+    let map = owner.map(0x400000000, layout.bytes());
+    let state = MappedRange::new(&map, 0, layout.bytes()).unwrap();
+    let mut copies = Vec::new();
+    layout
+        .promote_mtp(&schema, state, &[(2, 3), (0, 1)], |c| {
+            let Command::Copy {
+                source,
+                destination,
+                bytes,
+            } = c
+            else {
+                panic!("promotion uses copies")
+            };
+            copies.push((source, destination, bytes));
+            Ok(())
+        })
+        .unwrap();
+    let [gdn, _] = layout.layer_counts();
+    assert_eq!(copies.len(), 2 * gdn as usize + 1);
+    let [conv_bytes, recurrent_bytes] = layout.cell_bytes();
+    let slot = layout.canonical_slot(2).unwrap();
+    let mut index = 0;
+    for layer in 0..schema.layers().unwrap() {
+        if schema.layer(layer).unwrap() != modelos_models::qwen3_5::image::Layer::GatedDelta {
+            continue;
+        }
+        let (conv, recurrence) = layout.gdn(&schema, layer, state).unwrap();
+        let history = layout.convolution_histories(&schema, layer, state).unwrap();
+        assert_eq!(
+            copies[index],
+            (
+                history.address()
+                    + (u64::from(slot) * u64::from(layout.mtp_columns()) + 2) * conv_bytes,
+                conv.address() + u64::from(slot) * conv_bytes,
+                conv_bytes as u32,
+            )
+        );
+        assert_eq!(
+            copies[index + 1],
+            (
+                recurrence.address()
+                    + u64::from(layout.recurrent_slot(2, 2).unwrap()) * recurrent_bytes,
+                recurrence.address() + u64::from(slot) * recurrent_bytes,
+                recurrent_bytes as u32,
+            )
+        );
+        index += 2;
+    }
+    assert_eq!(
+        copies[index],
+        (
+            layout
+                .mtp_row(&schema, state, 2, 2, MtpField::TargetHidden)
+                .unwrap()
+                .address(),
+            layout
+                .mtp_row(&schema, state, 2, 0, MtpField::TargetHidden)
+                .unwrap()
+                .address(),
+            layout.hidden_row_bytes() as u32,
+        )
+    );
+    for keeps in [
+        [(2, 3), (0, 0)],
+        [(2, 3), (2, 1)],
+        [(2, 3), (0, layout.mtp_columns() + 1)],
+    ] {
+        let mut emitted = 0;
+        assert!(layout
+            .promote_mtp(&schema, state, &keeps, |_| {
+                emitted += 1;
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(emitted, 0);
+    }
+    owner.retire(map);
+}

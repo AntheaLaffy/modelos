@@ -119,7 +119,7 @@ impl Model<'_> {
             .and_then(|n| n.checked_add(tails))
             .and_then(|n| n.checked_add(f.batch as usize))
             .and_then(|n| n.checked_add(copies_for(f.batch as u64 * f.hidden as u64 * 2).ok()?))
-            .and_then(|n| n.checked_add(1))
+            .and_then(|n| n.checked_add(2 + f.batch as usize))
             .ok_or(Error::Bounds)?;
         #[cfg(modelos_observe_stages)]
         let copies = copies

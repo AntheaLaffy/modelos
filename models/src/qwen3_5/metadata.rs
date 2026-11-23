@@ -35,9 +35,9 @@ enum Field {
     ChunkOffsets,
     SpecIndices,
     Accepted,
-    SpecRequests,
+    StateRequests,
 }
-const FIELDS: usize = Field::SpecRequests as usize + 1;
+const FIELDS: usize = Field::StateRequests as usize + 1;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Span {
     offset: u64,
@@ -152,9 +152,9 @@ impl Layout {
             ),
             (Field::Accepted, f.batch as u64, 4),
             (
-                Field::SpecRequests,
+                Field::StateRequests,
                 f.batch as u64,
-                core::mem::size_of::<forward::VerificationRequest>() as u64,
+                core::mem::size_of::<forward::Request>() as u64,
             ),
         ] {
             let offset = result.bytes.checked_add(15).ok_or(Error::Bounds)? & !15;
@@ -195,7 +195,8 @@ pub struct Written {
     pub prompt: Option<prompt_tables::Plan>,
     pub initial_count: u32,
     pub bytes: u64,
-    verification_requests: u32,
+    verification: bool,
+    requests: u32,
 }
 /// Actual input token followed by its drafts, packed in Work order. Previous
 /// accepted counts include the mandatory input, as vLLM num_accepted_tokens.
@@ -427,18 +428,21 @@ impl Round<'_> {
                         l.state.recurrent_slot(w.handle.slot, column)?,
                     );
                 }
-                // This initialized CPU-only descriptor is retained beside the
-                // device tables; batch reorder never changes the lease slot.
-                unsafe {
-                    ptr.add(span(Field::SpecRequests).offset as usize)
-                        .cast::<forward::VerificationRequest>()
-                        .add(i)
-                        .write(forward::VerificationRequest {
-                            slot: l.state.canonical_slot(w.handle.slot)?,
-                            tokens: w.count,
-                            previous: v.previous[i].unwrap_or(0),
-                        });
-                }
+            }
+            // Integer CPU lease descriptors are retained beside the device
+            // tables. Every target row can be saved before draft scratch reuse.
+            unsafe {
+                ptr.add(span(Field::StateRequests).offset as usize)
+                    .cast::<forward::Request>()
+                    .add(i)
+                    .write(forward::Request {
+                        slot: w.handle.slot + l.slot_bias,
+                        tokens: w.count,
+                        previous: verification
+                            .as_ref()
+                            .and_then(|v| v.previous[i])
+                            .unwrap_or(0),
+                    });
             }
             for _ in 0..w.count {
                 for (field, offset) in [(Field::Ids, base.ids), (Field::Store, base.slots)] {
@@ -501,7 +505,8 @@ impl Round<'_> {
             prompt: gdn,
             initial_count,
             bytes: l.base + base.bytes,
-            verification_requests: if verifying { live as u32 } else { 0 },
+            verification: verifying,
+            requests: live as u32,
         })
     }
 }
@@ -531,27 +536,29 @@ impl Written {
         if range.bytes() < l.bytes
             || (cpu.len() as u64) < self.bytes
             || self.initial_count > l.rows
-            || self.verification_requests > l.rows
+            || self.requests > l.rows
             || cpu.as_ptr() as usize % 8 != 0
         {
             return Err(Error::Bounds);
         }
         let view = |f| l.view(range, f);
+        let requests = slice::from_raw_parts(
+            cpu.as_ptr()
+                .add(l.spans[Field::StateRequests as usize].offset as usize)
+                .cast(),
+            self.requests as usize,
+        );
         let inputs = forward::Inputs {
+            requests,
             ids: view(Field::Ids)?,
             positions: view(Field::Positions)?,
             gdn_indices: view(Field::Gdn)?,
             store_indices: view(Field::Store)?,
             expert_mask: view(Field::Expert)?,
             summary: self.summary,
-            verification: if self.verification_requests != 0 {
+            verification: if self.verification {
                 Some(forward::Verification {
-                    requests: slice::from_raw_parts(
-                        cpu.as_ptr()
-                            .add(l.spans[Field::SpecRequests as usize].offset as usize)
-                            .cast(),
-                        self.verification_requests as usize,
-                    ),
+                    requests,
                     state_indices: view(Field::SpecIndices)?,
                     cu_seqlens: view(Field::GdnIndptr)?,
                     accepted: view(Field::Accepted)?,

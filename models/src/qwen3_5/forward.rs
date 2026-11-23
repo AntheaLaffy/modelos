@@ -41,18 +41,20 @@ pub struct Inputs<'a> {
     pub tables: Tables<'a>,
     pub summary: plan::Summary,
     pub verification: Option<Verification<'a>>,
+    /// CPU lease identities in the same row order as the query tables.
+    pub requests: &'a [Request],
 }
 /// CPU Request identities and device tables staged together by metadata.
 #[derive(Clone, Copy)]
 pub struct Verification<'a> {
-    pub requests: &'a [VerificationRequest],
+    pub requests: &'a [Request],
     pub state_indices: MappedRange<'a>,
     pub cu_seqlens: MappedRange<'a>,
     pub accepted: MappedRange<'a>,
 }
 #[derive(Clone, Copy)]
 #[repr(C)]
-pub struct VerificationRequest {
+pub struct Request {
     pub slot: u32,
     pub tokens: u32,
     /// Zero after prefill/restore; otherwise the prior accepted input count.
@@ -848,6 +850,52 @@ impl Wave<'_, '_> {
             )?,
             &mut *sink,
         )?;
+        if self.state_layout.has_mtp() {
+            // vLLM passes the target's final normalized hidden rows to its
+            // MTP proposer. Keep every live row before the shared scratch is
+            // reused for prompt KV priming and the two draft passes.
+            sink(Command::Copy {
+                source: s.get(B::Hidden)?.address(),
+                destination: s.get(B::MtpTarget)?.address(),
+                bytes: self
+                    .inputs
+                    .summary
+                    .rows
+                    .checked_mul(m.facts().hidden)
+                    .and_then(|n| n.checked_mul(2))
+                    .ok_or(Error::Bounds)?,
+            })?;
+            let mut row = 0u32;
+            for request in self.inputs.requests {
+                let lease = request.slot.checked_sub(1).ok_or(Error::Bounds)?;
+                let columns = if self.inputs.verification.is_some() {
+                    request.tokens
+                } else {
+                    1
+                };
+                for column in 0..columns {
+                    let source_row = if self.inputs.verification.is_some() {
+                        row + column
+                    } else {
+                        row + request.tokens - 1
+                    };
+                    let target = self.state_layout.mtp_row(
+                        m.schema(),
+                        self.state,
+                        lease,
+                        column,
+                        state::MtpField::TargetHidden,
+                    )?;
+                    sink(Command::Copy {
+                        source: s.get(B::MtpTarget)?.address()
+                            + source_row as u64 * self.state_layout.hidden_row_bytes(),
+                        destination: target.address(),
+                        bytes: u32::try_from(target.bytes()).map_err(|_| Error::Bounds)?,
+                    })?;
+                }
+                row = row.checked_add(request.tokens).ok_or(Error::Bounds)?;
+            }
+        }
         Ok(())
     }
     pub(super) fn head(

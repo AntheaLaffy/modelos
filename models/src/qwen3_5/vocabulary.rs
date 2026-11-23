@@ -75,7 +75,7 @@ impl<S: FnMut(Command<'_>) -> Result<()>> Vocabulary for Native<'_, '_, '_, '_, 
             if rows != self.wave.scratch.rows() || !arch::OPERATIONS.contains(&op) {
                 return Err(Error::Invalid);
             }
-            let args = arch::arguments(op, self.prompt.is_some());
+            let args = arch::arguments(op, self.prompt.is_some(), self.wave.state_layout.has_mtp());
             if operands.len() != args.len() {
                 return Err(Error::Invalid);
             }

@@ -290,6 +290,71 @@ impl Layout {
     pub fn cell_bytes(&self) -> [u64; 2] {
         [self.conv_cell, self.recurrent_cell]
     }
+    /// Select the accepted temporal prefix before Memory publishes Commit.
+    /// The caller holds these exact Request leases and the completed window's
+    /// state until the copies fence. This builds copies only; it publishes no
+    /// Version and does not make a rejected suffix reusable.
+    pub fn promote_mtp(
+        &self,
+        schema: &Schema<'_>,
+        state: MappedRange<'_>,
+        keeps: &[(u32, u32)],
+        mut emit: impl FnMut(super::commands::Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        use super::commands::Command;
+        if !self.has_mtp() || schema.facts().key != self.key || state.bytes() < self.bytes {
+            return Err(Error::Bounds);
+        }
+        for (i, &(lease, keep)) in keeps.iter().enumerate() {
+            if keep == 0 || keep > self.columns || keeps[..i].iter().any(|&(slot, _)| slot == lease)
+            {
+                return Err(Error::Invalid);
+            }
+            self.recurrent_slot(lease, keep - 1)?;
+        }
+        for &(lease, keep) in keeps {
+            if keep == 1 {
+                continue;
+            }
+            let slot = self.canonical_slot(lease)?;
+            for layer in 0..schema.layers()? {
+                if schema.layer(layer)? != Layer::GatedDelta {
+                    continue;
+                }
+                let (conv, recurrent) = self.gdn(schema, layer, state)?;
+                let history = self.convolution_histories(schema, layer, state)?;
+                for (source, destination, bytes) in [
+                    (
+                        history.address()
+                            + (slot as u64 * self.columns as u64 + keep as u64 - 1)
+                                * self.conv_cell,
+                        conv.address() + slot as u64 * self.conv_cell,
+                        self.conv_cell,
+                    ),
+                    (
+                        recurrent.address()
+                            + self.recurrent_slot(lease, keep - 1)? as u64 * self.recurrent_cell,
+                        recurrent.address() + slot as u64 * self.recurrent_cell,
+                        self.recurrent_cell,
+                    ),
+                ] {
+                    emit(Command::Copy {
+                        source,
+                        destination,
+                        bytes: u32::try_from(bytes).map_err(|_| Error::Bounds)?,
+                    })?;
+                }
+            }
+            let source = self.mtp_row(schema, state, lease, keep - 1, MtpField::TargetHidden)?;
+            let target = self.mtp_row(schema, state, lease, 0, MtpField::TargetHidden)?;
+            emit(Command::Copy {
+                source: source.address(),
+                destination: target.address(),
+                bytes: u32::try_from(self.hidden_row).map_err(|_| Error::Bounds)?,
+            })?;
+        }
+        Ok(())
+    }
     pub fn gdn_prefix_bytes(&self) -> u64 {
         self.kv_offset
     }
