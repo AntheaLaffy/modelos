@@ -42,6 +42,10 @@ pub use native_layer::{decode_layer, NativeLayerBuffers};
 mod native_ple;
 pub use native_ple::{decode_ple, decode_ple_buffer};
 
+#[path = "native_commit_graph.rs"]
+mod native_commit;
+pub use native_commit::decode_commit;
+
 /// The graph's facts, in order.
 pub mod fact {
     pub const LAYERS: u32 = 0;
@@ -173,6 +177,8 @@ pub mod segment {
     pub const WINDOW_JOIN: u32 = 11;
     /// E-9's capacity-sized identity rows, once before its first batch.
     pub const MTP_SETUP: u32 = 12;
+    /// Accepted-prefix state writes, before CPU Version publication.
+    pub const COMMIT: u32 = 13;
 }
 
 /// Input buffers of the decode graph. Positions retain the Verifier's full

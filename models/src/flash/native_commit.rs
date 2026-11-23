@@ -181,3 +181,11 @@ impl CopyIndexed {
 #[cfg(test)]
 #[path = "native_commit_tests.rs"]
 mod tests;
+
+#[path = "native_commit_calls.rs"]
+mod calls;
+pub(in crate::flash) use calls::{GdnInput, IndexInput, PleInput};
+
+#[cfg(test)]
+#[path = "native_commit_mapped_tests.rs"]
+mod mapped_tests;

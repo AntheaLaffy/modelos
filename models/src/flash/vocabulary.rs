@@ -34,11 +34,14 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 53] = [
+pub const OPERATIONS: [&str; 56] = [
     "native_hc",
     "native_hc_write",
     "native_head_mix",
     "native_greedy",
+    "native_gdn_commit",
+    "native_qsa_commit",
+    "native_ple_commit",
     "native_gdn",
     "native_gdn_phase",
     "native_qsa_index",
@@ -181,6 +184,16 @@ pub const NATIVE_MTP_OUTPUT: u32 = 59;
 pub const NATIVE_MTP_PROBABILITY: u32 = 60;
 /// The front pass's plain Q8_1 mixed row, after K/V projection consumers.
 pub const NATIVE_MTP_QUANTIZED: u32 = 61;
+/// Retained host verdict, device records, and native window Commit inputs.
+pub const NATIVE_COMMIT_HOST: u32 = 62;
+pub const NATIVE_COMMIT_RECORDS: u32 = 63;
+pub const NATIVE_COMMIT_QKV: u32 = 64;
+pub const NATIVE_COMMIT_CONVOLVED: u32 = 65;
+pub const NATIVE_COMMIT_GATE: u32 = 66;
+pub const NATIVE_COMMIT_BETA: u32 = 67;
+pub const NATIVE_COMMIT_INDEX: u32 = 68;
+pub const NATIVE_COMMIT_SNAPSHOT: u32 = 69;
+pub const NATIVE_COMMIT_PLE: u32 = 70;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -931,6 +944,57 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         role(qsa::SCORES_KEY)?,
                         role(qsa::TOPK_KEY)?,
                     ],
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_gdn_commit" => {
+                use super::native_commit as c;
+                self.model.native_gdn_commit_calls(
+                    &c::GdnInput {
+                        layer,
+                        rows,
+                        bank: self.bank,
+                        records: range(0)?,
+                        qkv: range(1)?,
+                        convolved: range(2)?,
+                        gate: range(3)?,
+                        beta: range(4)?,
+                    },
+                    [role(c::CONV_KEY)?, role(c::STEP_KEY)?],
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_qsa_commit" => {
+                use super::native_commit as c;
+                self.model.native_qsa_commit_calls(
+                    &c::IndexInput {
+                        layer,
+                        rows,
+                        bank: self.bank,
+                        records: range(0)?,
+                        key: range(1)?,
+                        snapshot: range(2)?,
+                    },
+                    role(c::index_key(true))?,
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "native_ple_commit" => {
+                use super::native_commit as c;
+                self.model.native_ple_commit_calls(
+                    &c::PleInput {
+                        rows,
+                        bank: self.bank,
+                        records: range(0)?,
+                        snapshots: range(1)?,
+                    },
+                    role(c::COPY_KEY)?,
                     private,
                     self.operands,
                     &mut sink,

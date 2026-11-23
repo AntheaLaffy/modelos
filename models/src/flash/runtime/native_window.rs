@@ -28,6 +28,9 @@ pub struct NativeWindowLayout {
     head_device: Span,
     ple_graph: Span,
     ple_device: Span,
+    commit_graph: Span,
+    commit_host: Span,
+    commit_device: Span,
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
@@ -63,6 +66,9 @@ impl NativeWindowLayout {
             &mut device,
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
         )?;
+        let commit_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let commit_host = append(&mut host, array::<i32>(u64::from(capacity) + 2)?)?;
+        let commit_device = append(&mut device, array::<i32>(u64::from(capacity) + 2)?)?;
         Ok(Self {
             capacity,
             layers,
@@ -76,6 +82,9 @@ impl NativeWindowLayout {
             head_device,
             ple_graph,
             ple_device,
+            commit_graph,
+            commit_host,
+            commit_device,
         })
     }
 }
@@ -104,6 +113,11 @@ pub struct NativeWindowFrame<'a> {
     head_arena: MappedRange<'a>,
     ple: Graph<'a>,
     ple_arena: MappedRange<'a>,
+    commit: Graph<'a>,
+    commit_cpu: &'a [core::cell::UnsafeCell<i32>],
+    commit_host: MappedRange<'a>,
+    commit_device: MappedRange<'a>,
+    self_commit: bool,
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -198,17 +212,71 @@ impl<'a> NativeWindowFrame<'a> {
         let ple = Graph::parse(&ple_bytes[..n])?;
         let consumed = layout.ple_graph.offset + layout.ple_graph.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.head_graph.offset - consumed) as usize);
-        let (bytes, _) = cpu.split_at_mut(layout.head_graph.bytes as usize);
+        let (bytes, cpu) = cpu.split_at_mut(layout.head_graph.bytes as usize);
         let n = arch::decode_head(model, bytes)?;
+        let head = Graph::parse(&bytes[..n])?;
+        let consumed = layout.head_graph.offset + layout.head_graph.bytes;
+        let (_, cpu) = cpu.split_at_mut((layout.commit_graph.offset - consumed) as usize);
+        let (bytes, cpu) = cpu.split_at_mut(layout.commit_graph.bytes as usize);
+        let n = arch::decode_commit(model, bytes)?;
+        let commit = Graph::parse(&bytes[..n])?;
+        let consumed = layout.commit_graph.offset + layout.commit_graph.bytes;
+        let (_, cpu) = cpu.split_at_mut((layout.commit_host.offset - consumed) as usize);
+        let (records, _) = cpu.split_at_mut(layout.commit_host.bytes as usize);
+        core::ptr::write_bytes(records.as_mut_ptr(), 0, records.len());
+        let commit_cpu = core::slice::from_raw_parts(records.as_ptr().cast(), records.len() / 4);
         Ok(Self {
             layout,
             inputs,
             layers: core::slice::from_raw_parts(frames, layout.layers as usize),
-            head: Graph::parse(&bytes[..n])?,
+            head,
             head_arena: range(device, layout.head_device)?,
             ple,
             ple_arena: range(device, layout.ple_device)?,
+            commit,
+            commit_cpu,
+            commit_host: range(host, layout.commit_host)?,
+            commit_device: range(device, layout.commit_device)?,
+            self_commit,
         })
+    }
+    pub fn commit(&self) -> &Graph<'a> {
+        &self.commit
+    }
+    /// Prepare the original keep, keep-1 and accepted-position records only.
+    /// The graph's mapped copy still has to run before the Commit consumers.
+    /// # Safety
+    /// All body/MTP producers and previous record readers have drained. The
+    /// owner retains the pre-body Version for abort and keeps every frame/bank
+    /// through this suffix, then publishes only after its actual Step fence.
+    /// A self-committing solo body skips this suffix entirely.
+    pub unsafe fn prepare_commit<'p>(
+        &'p self,
+        keep: u32,
+        base: &'p dyn Places,
+    ) -> Result<impl Places + 'p> {
+        let rows = self.inputs.rows();
+        let position = self.inputs.position();
+        if self.self_commit
+            || keep == 0
+            || keep > rows
+            || position
+                .checked_add(rows - 1)
+                .is_none_or(|n| n > i32::MAX as u32)
+        {
+            return Err(Error::Invalid);
+        }
+        self.commit_cpu[0].get().write(keep as i32);
+        self.commit_cpu[1].get().write(keep as i32 - 1);
+        for i in 0..rows {
+            self.commit_cpu[2 + i as usize].get().write(if i < keep {
+                (position + i) as i32
+            } else {
+                -1
+            });
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(NativeCommitPlaces { window: self, base })
     }
     pub fn layout(&self) -> NativeWindowLayout {
         self.layout
@@ -327,6 +395,65 @@ impl Places for NativeWindowPlaces<'_, '_> {
             .layer(layer)?
             .places(&inputs, self.window.inputs.residual()?, previous)
             .live(layer, role)
+    }
+}
+struct NativeCommitPlaces<'p, 'a> {
+    window: &'p NativeWindowFrame<'a>,
+    base: &'p dyn Places,
+}
+impl Places for NativeCommitPlaces<'_, '_> {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.base.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        self.base.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        use crate::flash::vocabulary as V;
+        let window = self.window;
+        let bytes = (u64::from(window.inputs.rows()) + 2) * 4;
+        let view = match role {
+            V::NATIVE_COMMIT_HOST => range(window.commit_host, Span { offset: 0, bytes })?,
+            V::NATIVE_COMMIT_RECORDS => range(window.commit_device, Span { offset: 0, bytes })?,
+            V::NATIVE_COMMIT_PLE => window.ple_snapshots()?,
+            V::NATIVE_COMMIT_QKV
+            | V::NATIVE_COMMIT_CONVOLVED
+            | V::NATIVE_COMMIT_GATE
+            | V::NATIVE_COMMIT_BETA => {
+                let NativeCommitInputs::Gdn {
+                    qkv,
+                    convolved,
+                    gate,
+                    beta,
+                    ..
+                } = window.commit_inputs(layer)?
+                else {
+                    return Err(Error::Invalid);
+                };
+                match role {
+                    V::NATIVE_COMMIT_QKV => qkv,
+                    V::NATIVE_COMMIT_CONVOLVED => convolved,
+                    V::NATIVE_COMMIT_GATE => gate,
+                    _ => beta,
+                }
+            }
+            V::NATIVE_COMMIT_INDEX | V::NATIVE_COMMIT_SNAPSHOT => {
+                let NativeCommitInputs::Qsa {
+                    index_key,
+                    snapshot,
+                } = window.commit_inputs(layer)?
+                else {
+                    return Err(Error::Invalid);
+                };
+                if role == V::NATIVE_COMMIT_INDEX {
+                    index_key
+                } else {
+                    snapshot
+                }
+            }
+            _ => return self.base.live(layer, role),
+        };
+        Ok((view.address(), view.bytes()))
     }
 }
 #[cfg(test)]
