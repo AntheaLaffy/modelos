@@ -314,7 +314,7 @@ impl<'image> Model<'image> {
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
         self.product_calls(
-            &p.buffers, p.experts, total, p.max_rows, w_rows, w_cols, elements, bytes, plan,
+            &p.buffers, p.experts, total, p.max_rows, w_rows, w_cols, elements, bytes, plan, 4096,
             private, operands, sink,
         )
     }
@@ -342,6 +342,14 @@ impl<'image> Model<'image> {
             u64::from(p.columns),
         ])?;
         let plan = self.select_mmq_shape(p.kind, p.columns, 1, p.rows, p.units, bytes)?;
+        // Original SM120 Q8_0 configs fall through Blackwell to Ampere's
+        // K_vram=MMQ_ITER_K=256. overread_bytes therefore needs only the
+        // remaining Q8_0 blocks of that K tile, not an Expert-ring guard.
+        let tail = if p.kind == 8 {
+            u64::from((256 - p.depth % 256) % 256 / block.elements) * u64::from(block.bytes)
+        } else {
+            4096
+        };
         self.product_calls(
             &p.buffers,
             1,
@@ -352,6 +360,7 @@ impl<'image> Model<'image> {
             block.elements,
             block.bytes,
             plan,
+            tail,
             private,
             operands,
             sink,
@@ -369,6 +378,7 @@ impl<'image> Model<'image> {
         elements: u32,
         bytes: u32,
         plan: Selection,
+        readable_tail: u64,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
@@ -377,7 +387,7 @@ impl<'image> Model<'image> {
         let weights = view(
             buffers.weights,
             product(&[u64::from(experts), plan.expert_bytes])?
-                .checked_add(4096)
+                .checked_add(readable_tail)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
         let xq = view(buffers.quantized, q8_bytes(total, w_cols)?)?;

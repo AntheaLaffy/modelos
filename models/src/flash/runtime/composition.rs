@@ -9,6 +9,9 @@ use modelos_core::{
     model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
+#[path = "composition_draft.rs"]
+mod draft;
+pub use draft::{DraftBatch, DraftRound};
 
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
 pub struct Span {
@@ -57,6 +60,8 @@ pub enum HostBuffer {
     JoinPolicyVersion,
     StateCounts,
     Tokens,
+    /// E-9 graph bytes, one retained Work and four coherent bound integers.
+    MtpBatch,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -69,7 +74,7 @@ pub struct CompositionLayout {
     pub frame: Layout,
     pub staging: StagingLayout,
     device: [Span; 13],
-    host: [Span; 22],
+    host: [Span; 23],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -151,7 +156,7 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 22];
+        let mut host = [Span::default(); 23];
         let state_rows = match model
             .image()
             .part(modelos_core::image::Part::State)
@@ -199,6 +204,9 @@ impl CompositionLayout {
                 core::mem::size_of::<modelos_core::memory::access::StateCounter>() as u64,
             ])?,
             row * 4,
+            super::super::arch::GRAPH_BYTES as u64
+                + core::mem::size_of::<modelos_core::Work>() as u64
+                + 16,
         ]) {
             *slot = append(&mut frame, size)?;
         }

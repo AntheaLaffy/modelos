@@ -53,6 +53,10 @@ pub struct Batches {
 }
 
 impl Batches {
+    /// Scratch capacity is fixed while active rows shrink for the tail.
+    pub fn capacity(&self) -> u32 {
+        self.capacity
+    }
     /// `scratch_bytes` is the owner's reusable prompt region. For a ring,
     /// `ring` supplies (physical slots, page size); reserve one page because
     /// an unaligned batch can straddle an additional page. A small final

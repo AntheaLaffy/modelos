@@ -29,8 +29,8 @@ mod composition;
 mod prompt;
 mod resident;
 pub use composition::{
-    Composition, CompositionFrame, CompositionLayout, DeviceBuffer, GroupBuffers, HostBuffer,
-    PromptInputs,
+    Composition, CompositionFrame, CompositionLayout, DeviceBuffer, DraftBatch, DraftRound,
+    GroupBuffers, HostBuffer, PromptInputs,
 };
 pub use resident::ResidentSources;
 

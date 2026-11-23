@@ -1,0 +1,199 @@
+// SPDX-License-Identifier: MIT
+//! Actual charged frame and mappings -> E-9 sub-batch Work/ports. No tensor
+//! arithmetic, GPU submission or claim of a complete registered E-9 Image.
+extern crate std;
+use super::*;
+use core::cell::RefCell;
+use modelos_core::{
+    memory::{Kind, Range, Tier},
+    model::graph::{self, Resolved},
+    Handle,
+};
+use std::{
+    alloc::{alloc_zeroed, dealloc, Layout},
+    vec,
+    vec::Vec,
+};
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+
+#[derive(Default)]
+struct Walk(RefCell<Vec<(u32, Vec<Resolved>)>>);
+impl graph::Vocabulary for Walk {
+    fn emit(&self, op: &str, _: u32, rows: u32, operands: &[Resolved]) -> Result<()> {
+        if op == "mtp_hc" {
+            self.0.borrow_mut().push((rows, operands.to_vec()));
+        }
+        Ok(())
+    }
+}
+#[test]
+fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            let data = crate::flash::runtime::tests::physical_parts().unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut graph_bytes = vec![0; arch::GRAPH_BYTES];
+            let used = arch::prompt_pass(&model, &mut graph_bytes).unwrap();
+            let graph = Graph::parse(&graph_bytes[..used]).unwrap();
+            let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc_zeroed(allocation) };
+            assert!(!cpu.is_null());
+            let mut owner = support::Owner::new();
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xa400000000);
+            let arena = owner.map(0xa800000000, layout.arena_bytes);
+            {
+                let mut frame = unsafe {
+                    CompositionFrame::initialize(
+                        layout,
+                        core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+                    )
+                }
+                .unwrap();
+                unsafe {
+                    frame.bind_mapping(
+                        MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap(),
+                    )
+                }
+                .unwrap();
+                let c = frame
+                    .finish(
+                        graph,
+                        MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                    )
+                    .unwrap();
+                let sequence: Vec<_> = (0..300).collect();
+                let original = Work {
+                    handle: Handle {
+                        slot: 0,
+                        generation: 1,
+                    },
+                    request: 7,
+                    position: 17,
+                    token: 17,
+                    count: 260,
+                };
+                unsafe { c.prompt_inputs(&model, &sequence, original.position, original.count) }
+                    .unwrap();
+                let options = mtp::Options {
+                    hidden_per_stream: false,
+                    rotate_cache: true,
+                };
+                let mut draft =
+                    unsafe { c.draft_round(&model, original, 18, options, Some((65, 4))) }
+                        .unwrap()
+                        .unwrap();
+                assert_eq!(draft.capacity(), 128);
+                let mut graph_size = None;
+                for (first, rows, setup) in [(1, 128, true), (129, 128, false), (257, 3, false)] {
+                    let batch = draft.next().unwrap();
+                    assert_eq!(
+                        batch,
+                        mtp::Batch {
+                            first,
+                            rows,
+                            position: 17 + first
+                        }
+                    );
+                    // Slots name retained ranges for this control fixture only;
+                    // no MTP tensor bytes/types or arithmetic are fabricated.
+                    let tensors = core::array::from_fn(|i| {
+                        MappedRange::new(&arena, (i * 256) as u64, 256).unwrap()
+                    });
+                    let prepared = unsafe { draft.prepare(batch, tensors) }.unwrap();
+                    assert_eq!(
+                        prepared.work,
+                        [Work {
+                            position: 17 + first,
+                            token: 18 + first,
+                            count: rows,
+                            ..original
+                        }]
+                    );
+                    let slot = layout.host(HostBuffer::MtpBatch);
+                    let work_at = slot.offset as usize + arch::GRAPH_BYTES;
+                    assert_eq!(prepared.work.as_ptr() as usize, unsafe { cpu.add(work_at) }
+                        as usize);
+                    let bounds = unsafe {
+                        core::slice::from_raw_parts(
+                            cpu.add(work_at + core::mem::size_of::<Work>())
+                                .cast::<i32>(),
+                            4,
+                        )
+                    };
+                    assert_eq!(bounds, [0, rows as i32, 0, (rows * 4) as i32]);
+                    let (tokens, bytes) = prepared.live(0, vocabulary::MTP_NEXT_TOKENS).unwrap();
+                    assert_eq!(
+                        tokens,
+                        c.host(HostBuffer::MtpRecords).unwrap().address() + u64::from(first) * 4
+                    );
+                    assert_eq!(bytes, u64::from(rows) * 4);
+                    let (raw, bytes) = prepared.live(0, vocabulary::MTP_RESIDUAL).unwrap();
+                    let residual = c.buffer(arch::buffer::RESIDUAL, 260).unwrap();
+                    assert_eq!(raw, residual.address() + u64::from(first) * 40960);
+                    assert_eq!(bytes, u64::from(rows) * 40960);
+                    assert!(!modelos_core::gpu::program::overlap(
+                        residual,
+                        prepared.arena
+                    ));
+                    assert_eq!(
+                        prepared.arena.address(),
+                        c.device(DeviceBuffer::StreamRing).unwrap().address()
+                    );
+                    assert_eq!(
+                        prepared.live(0, vocabulary::MTP_MMQ_FIXUP).unwrap().0,
+                        c.device(DeviceBuffer::Fixup).unwrap().address()
+                    );
+                    let size = *graph_size.get_or_insert(prepared.arena.bytes());
+                    assert_eq!(size, prepared.arena.bytes());
+                    let probe = Walk::default();
+                    assert_eq!(
+                        graph::compose(
+                            &prepared.graph,
+                            &probe,
+                            &prepared,
+                            0..1,
+                            prepared.segments,
+                            rows,
+                            prepared.arena.address()
+                        )
+                        .unwrap(),
+                        if setup { 14 } else { 13 }
+                    );
+                    assert_eq!(probe.0.borrow()[0].0, rows);
+                    // prepared is dropped before the owner reuses its Work and
+                    // bounds for the next fenced batch.
+                }
+                assert!(draft.next().is_none());
+                drop(draft);
+                assert!(
+                    unsafe { c.draft_round(&model, original, 277, options, None) }
+                        .unwrap()
+                        .is_none()
+                );
+                assert!(matches!(
+                    unsafe { c.draft_round(&model, original, 18, options, Some((2, 4))) },
+                    Err(Error::Capacity)
+                ));
+            }
+            owner.retire(arena);
+            owner.retire(host);
+            unsafe { dealloc(cpu, allocation) };
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
