@@ -5268,6 +5268,48 @@ fn actual() {
     }
 }
 #[test]
+fn solo_live_keeps_the_sources_absent_batch_commit_port() {
+    use core::mem::{offset_of, size_of};
+    let data = current();
+    let model = flash::Model::parse(&data).unwrap();
+    let raw = model
+        .image()
+        .part(modelos_core::image::Part::Live)
+        .unwrap()
+        .unwrap();
+    let mut solo = raw[..size_of::<flash::Live>()].to_vec();
+    solo[8..12].copy_from_slice(&4u32.to_le_bytes());
+    let length = solo.len() as u64;
+    solo[16..24].copy_from_slice(&length.to_le_bytes());
+    let slots = offset_of!(flash::Live, slots);
+    solo[slots..slots + 32].fill(0);
+    solo[slots..slots + 4].copy_from_slice(&1u32.to_le_bytes());
+    solo[slots + 24..slots + 28].copy_from_slice(&(length as u32).to_le_bytes());
+    let batch = offset_of!(flash::Live, roles.commit_b);
+    solo[batch..batch + 16].fill(0);
+    let parsed = flash::Live::parse(&solo).unwrap();
+    assert_eq!(
+        (parsed.roles.commit_b.va, parsed.roles.commit_b.bytes),
+        (0, 0)
+    );
+    assert_ne!(parsed.roles.commit.va, 0);
+    // A half-present batch port and an absent ordinary commit are invalid.
+    solo[batch + 8..batch + 16].copy_from_slice(&4u64.to_le_bytes());
+    assert!(flash::Live::parse(&solo).is_err());
+    solo[batch + 8..batch + 16].fill(0);
+    let commit = offset_of!(flash::Live, roles.commit);
+    solo[commit..commit + 16].fill(0);
+    assert!(flash::Live::parse(&solo).is_err());
+    // Existing multiple-slot Images still need their actual batch port.
+    let original = flash::Live::parse(raw).unwrap();
+    if original.slots.count > 1 {
+        let mut batch_image = raw.to_vec();
+        batch_image[batch..batch + 16].fill(0);
+        assert!(flash::Live::parse(&batch_image).is_err());
+    }
+}
+
+#[test]
 fn actual_flash_stages_retain_original_programs_and_selected_state() {
     std::thread::Builder::new()
         .stack_size(16 << 20)

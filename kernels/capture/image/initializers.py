@@ -390,11 +390,15 @@ def live_roles(model, aliases):
             raise ValueError('Live role lacks a unique admitted Tensor view')
         bank, offset = matches[0]
         roles[name] = dict(va=va, bytes=size, bank=bank, offset=offset)
-    if set(roles) != set(names):
+    # Verifier::init_slots alone allocates h_commitb_. A solo capture never
+    # calls it. Preserve that absence rather than inventing an allocation;
+    # the Live consumer requires the port when the Image has several slots.
+    if set(roles) - {'commitb'} != set(names) - {'commitb'}:
         raise ValueError('Incomplete production live Verifier roles')
     ordered = sorted((r['va'],r['bytes']) for r in roles.values())
     if any(a+n > b for (a,n),(b,_) in zip(ordered,ordered[1:])):
         raise ValueError('Overlapping live CPU roles')
+    roles.setdefault('commitb', dict(va=0, bytes=0))
     bindings = [p for p in image['plan_bindings'] if p['info'][0] == roles['x']['va'] and p['info'][1] == roles['ids']['va'] and p['info'][2] == roles['ymiss']['va']]
     owners = {p['info'][16] for p in bindings}
     if len(owners) != 1 or {p['layer'] for p in bindings} != {p['layer'] for p in image['plan_bindings']}:

@@ -1816,6 +1816,19 @@ except BlockingIOError:sys.exit(7)
             self.assertNotIn("live_roles",report) # data-only restoration has no graph dependency
             roles=live_roles(model,[(0,0x700000000000,4096)])
             self.assertEqual(len(roles["roles"]),18);self.assertEqual(roles["max_t"],1)
+            # The original solo Verifier never calls init_slots, which owns
+            # the optional batch-commit allocation. Keep its absence explicit.
+            capture['host_roles']=[r for r in host_roles if r['name'] != 'src/core/verify.cpp:h_commitb_']
+            (source/'image.json').write_text(json.dumps(capture))
+            solo=live_roles(model,[(0,0x700000000000,4096)])
+            self.assertEqual(solo['roles']['commitb'],dict(va=0,bytes=0))
+            self.assertEqual(solo['roles']['commit'],roles['roles']['commit'])
+            capture['host_roles']=[r for r in capture['host_roles'] if r['name'] != 'src/core/verify.cpp:h_commit_']
+            (source/'image.json').write_text(json.dumps(capture))
+            with self.assertRaisesRegex(ValueError,'Incomplete production live'):
+                live_roles(model,[(0,0x700000000000,4096)])
+            capture['host_roles']=host_roles
+            (source/'image.json').write_text(json.dumps(capture))
             with self.assertRaisesRegex(ValueError,"unique admitted Tensor view"):
                 live_roles(model,[])
 

@@ -75,6 +75,8 @@ pub struct Ports {
     pub plan_err: Role,
     pub ymiss: Role,
     pub plan: Role,
+    /// Verifier::init_slots allocates this port only for batch windows.
+    /// A solo Image may retain the source's absent port as (0, 0).
     pub commit_b: Role,
 }
 impl Ports {
@@ -182,6 +184,9 @@ pub fn parse(data: &[u8]) -> Result<Live> {
     }
     super::slots::validate(data, &l)?;
     for (i, r) in l.roles.iter().enumerate() {
+        if i == 17 && l.slots.count == 1 && r.va == 0 && r.bytes == 0 {
+            continue;
+        }
         interval(r.va, r.bytes)?;
         for p in l.roles.iter().take(i) {
             if r.va < p.va + p.bytes && p.va < r.va + r.bytes {

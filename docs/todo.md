@@ -93,8 +93,10 @@ commits.
   retained Strata reference. Strata's own `--prefill auto` chooses a
   32,768-token chunk; a real-agent capture (34,291 tokens in, 64 out)
   completes with coherent text, and all 15 frame and link transactions pass.
-- Next: the code banks and initializers from that capture, then a ModelOS
-  prompt through prefill Steps at the automatic chunk.
+- Next: same-capture banks, initializers and all 15 Program families now
+  build. Solo Images retain the source's absent batch-commit port; host
+  checks pass. Finish checkpoint inputs and charged automatic-width storage,
+  then run the ModelOS prompt at that chunk.
 - Done when: a Flash prompt runs as prefill Steps at Strata's chunk with
   coherent text, and its tokens are compared with Strata's on the same prompt.
 
