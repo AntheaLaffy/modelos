@@ -1841,9 +1841,7 @@ impl<'image> Model<'image> {
         if self.image().graphs.count() != 0 {
             return self.mtp_bank_supported(bank);
         }
-        Ok(self.draft_input()?.is_some()
-            && self.prompt().weights().draft_options().is_some()
-            && self.mtp_bank_ranges(bank).is_ok())
+        Ok(self.composed_draft_declared()? && self.mtp_bank_ranges(bank).is_ok())
     }
 
     /// Source metadata and actual full-span bank assignment are both needed

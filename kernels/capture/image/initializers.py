@@ -178,9 +178,13 @@ def prepare(config, header, *, programs=None, graphs=None):
     if config.get('prefill_executable') is not None:
         catalog = json.loads(Path(m['source_catalog']).with_name('catalog.json').read_text())['objects']
         expert_types = {o['dtype'] for name, o in catalog.items() if name.endswith('_exps.weight')}
-        arguments=source_arguments(m['source_run'])
-        if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         native_rotary = graphs is not None and graphs.get('templates') == []
+        if native_rotary:
+            arguments=config.get('arguments',m.get('source_args'))
+            if arguments is None:arguments=source_arguments(m['source_run'])
+        else:
+            arguments=source_arguments(m['source_run'])
+            if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
         if native_rotary:
             state_lines,state_report=[],dict(execution={})
         else:
@@ -248,44 +252,57 @@ def prepare(config, header, *, programs=None, graphs=None):
     description = None
     live_binding = live_report = expert_binding = None
     if prefill_source is not None:
-        live_report = live_roles(m,aliases)
-        residency=graphs['residency']
-        from models.flash.live import encode as encode_live
-        r=residency
-        matches=[b for b in m['banks'] if b['allocation']==r['allocation']]
-        if len(matches)!=1:
-            raise ValueError('Live GPU routing must use a fresh model Tensor')
-        bank=matches[0]
-        if (r['offset']<0 or r['bytes']>bank['backing_bytes']-r['offset'] or
-            not any(a['va']+r['offset']==r['va'] for a in bank['aliases'])):
-            raise ValueError('Live GPU routing view differs from actual Tensor backing')
         geometry=weight_report['geometry']
-        if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
-            raise ValueError('Live routing geometry differs from selected model weights')
-        from models.flash.tier import encode as encode_experts
+        from models.flash.tier import encode as encode_experts, HEADER as EXPERT_HEADER, FORMAT as EXPERT_FORMAT
         expert_binding=encode_experts(m,geometry,catalog,arguments=arguments,native=native_rotary)
-        live_report['residency']=residency
-        live_report['draft']=graphs.get('draft')
-        args=source_arguments(m['source_run'])
-        # Strata's default solo path has no --batch option and never calls
-        # init_slots (or allocates the batch-commit port).
-        count=int(args[args.index('--batch')+1]) if '--batch' in args else 1
-        ports=control_report['slot_ports']
-        slot_views=dict(count=count,ranges=slot_map(m,config,count),
-                        port_va=live_report['roles']['commit']['va']+ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
-        if slot_views['port_bytes']:
-            va,size=slot_views['port_va'],slot_views['port_bytes']
-            views=[(bank,base) for bank,base,capacity in aliases if base<=va and va+size<=base+capacity]
-            if len(views)!=1:
-                raise ValueError('Slot commit port lacks its own admitted Tensor view')
-        live_report['slots']=slot_views
-        live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views,
-                                 templates=graphs['templates'])
+        if native_rotary:
+            from models.flash.live import native as native_live
+            h=EXPERT_HEADER.unpack_from(expert_binding)
+            blob=max(EXPERT_FORMAT.unpack_from(expert_binding,h[6]+layer*EXPERT_FORMAT.size)[9]
+                     for layer in range(geometry['layers']))
+            live_binding=native_live(geometry,arguments,cache_blob=blob)
+            live_report=dict(declaration=True,arguments=list(arguments))
+        else:
+            live_report = live_roles(m,aliases)
+            residency=graphs['residency']
+            from models.flash.live import encode as encode_live
+            r=residency
+            matches=[b for b in m['banks'] if b['allocation']==r['allocation']]
+            if len(matches)!=1:
+                raise ValueError('Live GPU routing must use a fresh model Tensor')
+            bank=matches[0]
+            if (r['offset']<0 or r['bytes']>bank['backing_bytes']-r['offset'] or
+                not any(a['va']+r['offset']==r['va'] for a in bank['aliases'])):
+                raise ValueError('Live GPU routing view differs from actual Tensor backing')
+            geometry=weight_report['geometry']
+            if r['layers']!=geometry['layers'] or r['experts']!=geometry['experts']:
+                raise ValueError('Live routing geometry differs from selected model weights')
+            live_report['residency']=residency
+            live_report['draft']=graphs.get('draft')
+            args=source_arguments(m['source_run'])
+            # Strata's default solo path has no --batch option and never calls
+            # init_slots (or allocates the batch-commit port).
+            count=int(args[args.index('--batch')+1]) if '--batch' in args else 1
+            ports=control_report['slot_ports']
+            slot_views=dict(count=count,ranges=slot_map(m,config,count),
+                            port_va=live_report['roles']['commit']['va']+ports['offset'] if ports else 0,port_bytes=ports['bytes'] if ports else 0)
+            if slot_views['port_bytes']:
+                va,size=slot_views['port_va'],slot_views['port_bytes']
+                views=[(bank,base) for bank,base,capacity in aliases if base<=va and va+size<=base+capacity]
+                if len(views)!=1:
+                    raise ValueError('Slot commit port lacks its own admitted Tensor view')
+            live_report['slots']=slot_views
+            live_binding=encode_live(live_report['roles'],live_report['shape'],live_report['max_t'],live_report['plan'],residency,graphs.get('draft'),slot_views,
+                                     templates=graphs['templates'])
     if text_meta is not None:
         from kernels.capture.image.flash_descriptor import encode as flash_descriptor
-        arguments=source_arguments(m['source_run'])
-        if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
-        context = int(arguments[arguments.index('--max-context')+1])
+        if prefill_source is None or not native_rotary:
+            arguments=source_arguments(m['source_run'])
+            if m.get('source_args',arguments)!=arguments:raise ValueError('Changed source run arguments')
+        import argparse
+        parser=argparse.ArgumentParser(add_help=False,allow_abbrev=False)
+        parser.add_argument('--max-context',type=int,required=True)
+        context=parser.parse_known_args(arguments)[0].max_context
         description = dict(key=2, name=text_meta['model'], context=context, vocab=text_meta['vocab'])
         footer = flash_descriptor(payload_bytes=payload.stat().st_size, programs=programs,
             data=tensor_source,catalog=catalog_source,live=live_binding,experts=expert_binding,controls=control_report['source'] if control_report else None,graphs=graphs,

@@ -53,7 +53,12 @@ impl<'a> FlashSlot<'a> {
         } else if work.position != 0 {
             return Ok(None);
         }
-        let capacity = frame.layout().window.capacity.min(MAX_WINDOW as u32) as usize;
+        let capacity = frame
+            .layout()
+            .window
+            .capacity
+            .min(self.model().live().max_tokens)
+            .min(MAX_WINDOW as u32) as usize;
         let mut plan = NativeWindowPlan {
             tokens: [0; MAX_WINDOW],
             rows: 1,

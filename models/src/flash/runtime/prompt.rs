@@ -191,7 +191,7 @@ impl<'a> FlashSlot<'a> {
         let Some(filler) = self.filler else {
             return Ok(false);
         };
-        if self.model().draft_input()?.is_none() {
+        if !self.model().composed_draft_declared()? {
             return Ok(false);
         }
         // Captured fallbacks keep their original group-sized pool. A native
@@ -1159,11 +1159,11 @@ impl<'a> FlashSlot<'a> {
                         // Strata's MtpDrafter::prefill: cells at or before
                         // prompt_len - window - 64 never enter the drafter's
                         // window again, and their groups are skipped.
-                        let window = self.model().live().draft.window;
+                        let window = self.model().draft_window_cells()?;
                         let prompt =
                             self.requests[r.request].as_ref().ok_or(Error::State)?.count as u64;
                         r.first_needed = if window > 0 && prompt > 0 {
-                            prompt.saturating_sub(window + 64)
+                            prompt.saturating_sub(window.saturating_add(64))
                         } else {
                             0
                         };

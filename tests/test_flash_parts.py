@@ -94,11 +94,45 @@ class FlashParts(unittest.TestCase):
                 cold=json.loads(cold.stdout)
                 self.assertEqual(cold['cache_slots'],0)
                 self.assertEqual(cold['expert_source_parts'],data['prefill']['weights']['geometry']['layers']*6)
+                from models.flash.live import native as declaration
+                from models.flash.tier import HEADER as EH,FORMAT as EF
+                g=data['prefill']['weights']['geometry'];h=EH.unpack_from(cold_experts)
+                blob=max(EF.unpack_from(cold_experts,h[6]+layer*EF.size)[9] for layer in range(g['layers']))
+                for extra,slots in (([],1),(['--batch','3'],3)):
+                    raw=declaration(g,source['source_args']+extra,cache_blob=blob)
+                    admitted=decode(raw,expert_bytes=cold_experts)
+                    self.assertEqual(admitted.returncode,0,admitted.stderr)
+                    declared=json.loads(admitted.stdout)
+                    self.assertEqual((declared['slots'],declared['templates'],declared['draft_appends'],declared['cache_slots']),
+                        (slots,0,0,0))
+                    self.assertEqual(declared['prompt']['chunk'],chunk)
+
                 # The same producer still admits a retained schema. Native
                 # allocation is independent of its presence in the Image.
                 retained=decode(native,data['checkpoint'])
                 self.assertEqual(retained.returncode,0,retained.stderr)
                 self.assertEqual(json.loads(retained.stdout)['state_device_bytes'],out['state_device_bytes'])
+
+    def test_native_live_declaration_carries_capacities_without_addresses(self):
+        from models.flash.live import native
+        g=dict(heads=24,kv_heads=2,head_dim=256,rope_dims=64,idx_heads=4,idx_dim=128,
+               idx_top_k=2048,layers=48,experts=512,top_k=10,hc=4,n=2560)
+        with tempfile.TemporaryDirectory() as root:
+            path=Path(root)/'live.bin'
+            for context,spec,extra,rows,slots,drafts in (
+                    (8192,6,[],8,1,5),
+                    (16384,4,['--batch','3'],6,3,3),
+                    (262144,2,['--suffix-draft','0','--lookup-chain','1'],3,1,1)):
+                raw=native(g,['--max-context',str(context),'--spec',str(spec),'--mtp','/model/mtp/rt',
+                    '--mtp-window','1024',*extra],cache_blob=1048576)
+                path.write_bytes(raw)
+                out=json.loads(subprocess.check_output([str(self.decoder),'--live',str(path)],text=True))
+                self.assertEqual(out,dict(declaration=True,rows=rows,slots=slots,drafts=drafts,
+                    context=context,window_cells=1024,input=False,port_addresses=0))
+                for offset,value in ((8,6),(272,0x8000),(536,0x8000),(736,0x8000)):
+                    bad=bytearray(raw);struct.pack_into('<I',bad,offset,value);path.write_bytes(bad)
+                    result=subprocess.run([str(self.decoder),'--live',str(path)],capture_output=True,text=True)
+                    self.assertNotEqual(result.returncode,0)
 
     def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
         with tempfile.TemporaryDirectory() as directory:

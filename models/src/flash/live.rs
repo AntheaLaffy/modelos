@@ -173,7 +173,7 @@ pub fn parse(data: &[u8]) -> Result<Live> {
     }
     let l: Live = record(data, 0)?;
     if l.magic != *b"MOSLIV01"
-        || !matches!(l.version, 4 | 5 | 6)
+        || !matches!(l.version, 4 | 5 | 6 | 7)
         || l.header != 32
         || l.bytes != data.len() as u64
         || l.max_tokens == 0
@@ -184,6 +184,47 @@ pub fn parse(data: &[u8]) -> Result<Live> {
         || !matches!(l.plan.pcie_mode, 1 | 2)
     {
         return Err(Error::Invalid);
+    }
+    if l.is_declaration() {
+        if data.len() != size_of::<Live>() + 8
+            || l.roles.iter().any(|r| r.va != 0 || r.bytes != 0)
+            || l.plan.arrays != [0; 8]
+            || l.plan.sizes != [0; 8]
+            || l.plan.staging != 0
+            || l.plan.cache_base != 0
+            || l.plan.cache_blob == 0
+            || l.residency.va != 0
+            || l.residency.bytes != 0
+            || l.residency.layers == 0
+            || l.residency.experts < l.top_k
+            || l.slots.count == 0
+            || l.slots.ranges != 0
+            || l.slots.port_va != 0
+            || l.slots.port_bytes != 0
+            || l.slots.rows as usize != size_of::<Live>()
+            || l.slots.flags & !1 != 0
+            || l.plan.cap != l.max_tokens.checked_mul(l.top_k).ok_or(Error::Capacity)?
+            || l.draft.ports.iter().any(|r| r.va != 0 || r.bytes != 0)
+            || l.draft.window != 0
+        {
+            return Err(Error::Invalid);
+        }
+        if l.draft.max_rows == 0 {
+            if data[584..720].iter().any(|&b| b != 0) || l.window_cells(data)? != 0 {
+                return Err(Error::Invalid);
+            }
+        } else if l.draft.max_rows < 2
+            || l.draft.max_drafts == 0
+            || l.draft.max_drafts >= l.draft.max_rows
+            || l.draft.heads == 0
+            || l.draft.hc == 0
+            || l.draft.embedding == 0
+            || l.draft.context < 2
+            || l.draft.min_p_bits > 0x3f800000
+        {
+            return Err(Error::Invalid);
+        }
+        return Ok(l);
     }
     super::slots::validate(data, &l)?;
     for (i, r) in l.roles.iter().enumerate() {
@@ -324,6 +365,20 @@ pub fn parse(data: &[u8]) -> Result<Live> {
 }
 
 impl Live {
+    /// Native deployment facts only; no Image pointer is a port binding.
+    pub fn is_declaration(&self) -> bool {
+        self.version == 7
+    }
+    /// The native numeric attention window is separate from legacy window_R_.
+    pub fn window_cells(&self, data: &[u8]) -> Result<u64> {
+        if !self.is_declaration() {
+            return Ok(0);
+        }
+        if data.len() as u64 != self.bytes {
+            return Err(Error::Invalid);
+        }
+        record(data, size_of::<Live>() as u64)
+    }
     /// Charge the verifier's coherent ports from its declared capacities.
     /// Their actual addresses come only from the activation's mapped Object.
     pub fn window_ports_layout(
@@ -334,7 +389,12 @@ impl Live {
             geometry,
             self.max_tokens,
             self.plan.staging_cap,
-            (self.roles.commit_b.bytes != 0).then_some(self.slots.count),
+            (if self.is_declaration() {
+                self.slots.flags & 1 != 0
+            } else {
+                self.roles.commit_b.bytes != 0
+            })
+            .then_some(self.slots.count),
         )
     }
     /// Parse immutable live roles, captured Rin_ and declared MTP append sites.
@@ -353,6 +413,7 @@ impl Live {
         match self.version {
             4 => Ok(0),
             5 => Ok(size_of::<Role>()),
+            7 => Ok(8),
             6 => (self.bytes as usize)
                 .checked_sub(self.slot_end()?)
                 .ok_or(Error::Invalid),
@@ -362,7 +423,7 @@ impl Live {
     /// The original MTP protocol's input allocation. A v4 Image declares no
     /// such role; the captured window residual is never used as a substitute.
     pub fn draft_input(&self, data: &[u8]) -> Result<Option<Role>> {
-        if self.version == 4 {
+        if self.version == 4 || self.is_declaration() {
             return Ok(None);
         }
         if !matches!(self.version, 5 | 6) || data.len() as u64 != self.bytes {

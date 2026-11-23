@@ -164,6 +164,9 @@ impl<'a> Model<'a> {
             .map_err(|_| Error::Invalid)?
             .ok_or(Error::Invalid)?;
         let live = Live::parse(slot_data)?;
+        if live.is_declaration() && image.graphs.count() != 0 {
+            return Err(Error::Invalid);
+        }
         for site in live.draft_appends(slot_data)? {
             let site = site?;
             let template = image
@@ -252,15 +255,14 @@ impl<'a> Model<'a> {
     /// and context, its weights' geometry, and its Live port's token and slot
     /// counts — so a caller comparing an admitted `Image` against this is
     /// comparing it against the Image, not against a formula.
-    /// The widest admitted round: the v5 prompt graph's chunk, any captured
-    /// prefill template, and the Live port's window rows (kVerifyMaxT).
+    /// The widest admitted round: the composed prompt chunk, any captured
+    /// prefill template, and the Live declaration's window rows (kVerifyMaxT).
     fn widest_round(&self) -> u32 {
         let graphs = &self.image.graphs;
         let mut rows = self.live.max_tokens;
-        // A v5 declaration binds the original drafter input for the composed
-        // prompt. Its charged graph arena supports the prompt module's rows
-        // even when the capture itself only carries narrow windows.
-        if self.draft_input().ok().flatten().is_some() {
+        // Native graphs charge the whole logical prompt chunk. Captured
+        // v5 inputs also support it even with only narrow window templates.
+        if self.image.graphs.count() == 0 || self.draft_input().ok().flatten().is_some() {
             rows = rows.max(self.prompt.chunk());
         }
         for index in 0..graphs.count() {
@@ -380,6 +382,17 @@ impl<'a> Model<'a> {
     pub(crate) unsafe fn release_native_live(&self) {
         self.native_live.set(core::ptr::null());
     }
+    pub(crate) fn composed_draft_declared(&self) -> Result<bool> {
+        Ok(self.prompt.weights().draft_options().is_some()
+            && if self.live.is_declaration() {
+                self.live.draft.max_rows != 0
+            } else {
+                self.draft_input()?.is_some()
+            })
+    }
+    pub(crate) fn draft_window_cells(&self) -> Result<u64> {
+        self.live.window_cells(self.slot_data)
+    }
     pub fn draft_input(&self) -> Result<Option<Role>> {
         self.live.draft_input(self.slot_data)
     }
@@ -399,11 +412,7 @@ impl<'a> Model<'a> {
         slot: u32,
         objects: &'b [modelos_core::image::BankObject<'b>],
     ) -> Result<modelos_core::image::BankBinding<'b>> {
-        modelos_core::image::BankBinding::new(
-            slots::bank(self.slot_data, &self.live, slot)?,
-            objects,
-        )
-        .map_err(|error| {
+        modelos_core::image::BankBinding::new(self.slot_schema(slot)?, objects).map_err(|error| {
             if error == modelos_core::image::Error::Stale {
                 Error::Stale
             } else {
@@ -415,6 +424,9 @@ impl<'a> Model<'a> {
     pub fn slot_schema(&self, slot: u32) -> Result<modelos_core::memory::Bank<'_>> {
         if let Some(state) = self.native_state() {
             return state.bank(slot);
+        }
+        if self.live.is_declaration() {
+            return Err(Error::State);
         }
         slots::bank(self.slot_data, &self.live, slot)
     }

@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Configured state (`ee2fc067`) and rotary (`904393cf`) now accompany native cold Expert catalogues from the original CPU format library, without captured tier maps/backing pointers; all24576 profile ranks survive. Real Image/Factory admission and288 typed source slices pass; hosts/models156/Python36/freestanding0warnings pass. Next native Live/drafter declarations and configured cache/immutable Tensor initialization, then one recorded-agent check and9b; no new GPU check yet.
+- Native Live v7 carries configured capacities and a numeric MTP window without captured port/plan/slot pointers; activation binds actual Objects. Image/Factory admission and mapped prefix/E-9, known-input and speculative MTP/Commit pass with fresh state and no Rin. Required156models/OS/binding3/program9/Python37/freestanding0warnings pass (frozen producer increment). Next immutable Tensor initialization; q27 owns configured cache, then one joint recorded-agent check and9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

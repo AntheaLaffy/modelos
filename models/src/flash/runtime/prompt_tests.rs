@@ -609,11 +609,45 @@ fn prefix_body_with_tail(
         tail
     });
     let g = model.prompt().weights().geometry().unwrap();
+    use std::string::ToString;
+    let declaration = if owned {
+        let geometry = serde_json::json!({"heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,
+            "rope_dims":g.rope_dims,"idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k,
+            "layers":g.layers,"experts":g.experts,"top_k":g.top_k,"hc":g.hc,"n":g.n});
+        let blob = (0..g.layers)
+            .map(|l| model.experts().format(l).unwrap().bytes)
+            .max()
+            .unwrap();
+        let output = std::process::Command::new("python3").arg("-c").arg(
+            "import json,sys; from models.flash.live import native; sys.stdout.buffer.write(native(json.loads(sys.argv[1]),['--max-context','8192','--spec','6','--mtp','/model/mtp/rt','--spec-min-p','0.7'],cache_blob=int(sys.argv[2])))"
+        ).arg(geometry.to_string()).arg(blob.to_string()).current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap()).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            std::string::String::from_utf8_lossy(&output.stderr)
+        );
+        Some(output.stdout)
+    } else {
+        None
+    };
+    if let Some(raw) = declaration.as_ref() {
+        model.live = crate::flash::Live::parse(raw).unwrap();
+        model.slot_data = raw;
+        assert!(model.live().is_declaration());
+        assert!(model.draft_input().unwrap().is_none());
+        assert!(model.composed_draft_declared().unwrap());
+        assert!(
+            model.slot_schema(0).is_err(),
+            "no state bank before actual metadata binding"
+        );
+        assert!(model.live().roles.iter().all(|r| r.va == 0 && r.bytes == 0));
+        assert_eq!(model.draft_window_cells().unwrap(), 32768);
+    }
     let mut owner = Owner::new();
-    // The owned prefix uses freshly declared state Objects. Device payloads
+    // Owned rounds use freshly declared state Objects. Device payloads
     // remain emulated by completion metadata, as throughout this fixture.
-    let fresh_layout = (owned && tail_case.is_none())
-        .then(|| crate::flash::state::allocation::StateLayout::for_model(&model).unwrap());
+    let fresh_layout =
+        owned.then(|| crate::flash::state::allocation::StateLayout::for_model(&model).unwrap());
     let fresh_cpu = fresh_layout.map(|l| unsafe { alloc_zeroed(l.metadata) });
     let fresh_source = fresh_layout.map(|l| {
         let range = Range {
@@ -876,7 +910,11 @@ fn prefix_body_with_tail(
     }
     let slots = g.layers * members;
     let offsets: Vec<_> = (0..slots).map(|slot| u64::from(slot) * stride).collect();
-    let cache_base = model.live().plan.cache_base;
+    let cache_base = if model.live().is_declaration() {
+        0x7600000000
+    } else {
+        model.live().plan.cache_base
+    };
     let cache = owner.map(
         cache_base & !4095,
         (cache_base & 4095) + u64::from(slots) * stride,

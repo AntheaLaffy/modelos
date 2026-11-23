@@ -11,7 +11,7 @@ pub struct Slots {
     pub port_va: u64,
     pub port_bytes: u64,
     pub rows: u32,
-    reserved: u32,
+    pub(super) flags: u32,
 }
 pub(super) fn validate(data: &[u8], l: &Live) -> Result<()> {
     let s = l.slots;
@@ -23,7 +23,7 @@ pub(super) fn validate(data: &[u8], l: &Live) -> Result<()> {
         .and_then(|n| n.checked_mul(8))
         .ok_or(Error::Invalid)?;
     if count == 0
-        || s.reserved != 0
+        || s.flags != 0
         || s.rows as usize != size_of::<Live>()
         || (s.rows as u64)
             .checked_add(bytes)
