@@ -1175,7 +1175,11 @@ update from these commits; no design thesis or claim changes here.
   input tokens, and its guest log shows exactly 57
   `ROLE_PREFIX_PLAN skipped reason=no_prefix_layout` against 78 plans, which
   is what its 29.6% cell says. So the three rows' divergence is the design's,
-  not a transcription's.
+  not a transcription's. Number 10's Flash cell likewise: that receipt's
+  `ROLE_MEMORY before_models` reads `vram_total=7dc000000 vram_free=7dc000000
+  ram_total=7fe158000 ram_free=74bcaaf28`, which is 31.44 GiB of 31.44 free
+  and 29.18 of 31.97 GiB of RAM, the numbers `docs/numbers.md` prints, and
+  the same line the 27B's boot prints.
 
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives). Progress (2026-11-22): numbers 1, 7 and 9 name one scene
