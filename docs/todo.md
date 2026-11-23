@@ -153,7 +153,7 @@ commits.
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
 - 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
 
-- 4c support: MTP FFN now composes global router/shared Expert, resident S2 and combine through the common vocabulary. All18 original15-call sequences match; common compiler retains assets and segment views. Required hosts/freestanding pass0warnings. Dense QSA (`901483fd`), HC/S2/Q8_0 are in. Next q27 subset head/probability/map/select and full graph; codex keeps round, serving captured.
+- 4c support: MTP FFN (`40f7224b`) passes all18 original15-call sequences/common compiler/hosts. Original head tail now binds probability→subset-ID map→raw-residual/token selection; all54 captured launches and retained mapped-host-output compiler tests pass. Required hosts/freestanding pass0warnings. Next q27 full MTP graph and counter initialization; codex keeps round, serving captured.
 
 ## Step 3: one verification run, then the ten numbers
 
