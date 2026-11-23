@@ -69,8 +69,9 @@ class SourceRecords:
                         slot=struct.unpack('<q', struct.pack('<Q', words[header+3*i+2]))[0])
                         for i in range(count)]))
             elif kind in (54, 59, 60, 62):
-                row = dict(seq=record['seq'], owner=record['a'], graph=record['b'],
-                           phase=record['c'], info=self.words(record))
+                row = dict(seq=record['seq'], owner=record['a'],
+                           graph=0 if kind == 62 else record['b'],
+                           phase=record['b'] if kind == 62 else record['c'], info=self.words(record))
                 (self.windows if kind == 54 else self.commits if kind == 59
                  else self.mtp if kind == 60 else self.prefill).append(row)
                 self.pending = row

@@ -41,6 +41,22 @@ def method(address, value, subchannel=1):
 
 
 class CaptureProgram(unittest.TestCase):
+    def test_prefill_boundary_phase_is_not_a_graph_handle(self):
+        from kernels.capture.offload.capture_state import SourceRecords
+        from kernels.capture.recording.decode import records
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'events.bin'
+            info = struct.pack('<8Q', 1, 32768, 1, 0, 48, 0, 34283, 0)
+            path.write_bytes(record(62, 1, a=9, b=0, data=info) +
+                             record(62, 2, a=9, b=1, data=info) +
+                             record(54, 3, a=9, b=0x1000, c=1, data=info))
+            source = SourceRecords(records)
+            list(source.records(path))
+            self.assertEqual([(row['phase'], row['graph']) for row in source.prefill],
+                             [(0, 0), (1, 0)])
+            self.assertEqual((source.windows[0]['phase'], source.windows[0]['graph']),
+                             (1, 0x1000))
+
     def fixture(self, d):
         memory = bytearray(4 * PAGE)
         struct.pack_into('<I', memory, USERD + 0x8c, 4)                            # the ring's baseline put

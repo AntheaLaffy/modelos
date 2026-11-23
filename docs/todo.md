@@ -1021,6 +1021,15 @@ update from these commits; no design thesis or claim changes here.
   suites and all 27 capture tests pass; freestanding rc=0, warnings=0
   (`/tmp/freestanding-RvuBwb.log`). The same real-agent reference is retried;
   F7 still needs its complete geometry and ModelOS functional check.
+  The journal-reuse run completes the full real-agent request (34,291/64).
+  Its typed index has 34 checkpoints, no observation gaps, and prefill spans
+  of 32,768 and 1,515 rows. The original tokenizer decodes a coherent agent
+  continuation. Corrected the prefill boundary's phase field (header `b`,
+  with no graph handle), with a failing-before/passing-after regression.
+  State and submission indexing complete. Frame recovery next encounters an
+  MTP input-transfer publication containing driver control QMDs; its original
+  command bytes and source are retained while that dependency is resolved.
+  This qualifies source capture, not ModelOS wide-prefill execution or F8.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads
