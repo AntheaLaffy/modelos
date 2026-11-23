@@ -320,6 +320,7 @@ pub struct FlashContext<'a> {
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
     cache_named: core::cell::Cell<u32>,
+    cache_va: core::cell::Cell<u64>,
     cache_offsets: UnsafeCell<[u64; MAX_CACHE_SLOTS]>,
     cache_chunks: UnsafeCell<[modelos_core::model::CacheChunk; MAX_CACHE_CHUNKS]>,
     cache_chunks_count: core::cell::Cell<usize>,
@@ -431,10 +432,42 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn cache(&self) -> Option<modelos_core::model::Cache> {
         let plan = &self.model.live().plan;
         (self.cache_named.get() != 0).then(|| modelos_core::model::Cache {
-            va: plan.cache_base,
+            va: self.cache_va.get(),
             blob: plan.cache_blob,
             slots: self.cache_named.get(),
         })
+    }
+    fn cache_ram(&self) -> bool {
+        !self.model.experts().disk_initialization()
+    }
+    fn bind_cache(&self, va: u64, chunks: &[modelos_core::model::CacheChunk]) -> Result<()> {
+        if !self.model.experts().disk_initialization() || self.cache_va.get() != 0 || va == 0 {
+            return Err(Error::State);
+        }
+        // Only the placed prefix is live. Keep the unplaced profile tail for
+        // ordinary misses, with its immutable source keys and slot formats.
+        unsafe {
+            let old = &mut *self.cache_chunks.get();
+            let offsets = &mut *self.cache_offsets.get();
+            for (before, after) in old.iter().zip(chunks) {
+                if (before.first, before.slots, before.bytes)
+                    != (after.first, after.slots, after.bytes)
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+            for (before, after) in old.iter_mut().zip(chunks) {
+                for slot in before.first..before.first + before.slots {
+                    offsets[slot as usize] = offsets[slot as usize]
+                        .checked_sub(before.offset)
+                        .and_then(|at| at.checked_add(after.offset))
+                        .ok_or(Error::Capacity)?;
+                }
+                *before = *after;
+            }
+        }
+        self.cache_va.set(va);
+        Ok(())
     }
     fn cache_chunk(&self, index: usize) -> Result<Option<modelos_core::model::CacheChunk>> {
         Ok((index < self.cache_chunks_count.get())
@@ -992,7 +1025,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 &self.model,
                 &composition,
                 modelos_core::model::Cache {
-                    va: original.cache_base,
+                    va: self.cache_va.get(),
                     blob: original.cache_blob,
                     slots: self.cache_named.get(),
                 },
@@ -1190,6 +1223,7 @@ impl modelos_core::model::Factory for Models {
             helper_devices: UnsafeCell::new([const { None }; flash::walk::MAX_HELPERS]),
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
+            cache_va: core::cell::Cell::new(0),
             cache_offsets: UnsafeCell::new([0; MAX_CACHE_SLOTS]),
             cache_chunks: UnsafeCell::new(
                 [modelos_core::model::CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
@@ -1207,6 +1241,11 @@ impl modelos_core::model::Factory for Models {
             .cache_slots(&mut *(*context).cache_index.get())?;
         let named = named.min(MAX_CACHE_SLOTS as u32);
         (*context).cache_named.set(named);
+        if !(*context).model.experts().disk_initialization() {
+            (*context)
+                .cache_va
+                .set((*context).model.live().plan.cache_base);
+        }
         let chunks = (*context).model.pack_cache(
             &(&*(*context).cache_index.get())[..named as usize],
             &mut *(*context).cache_offsets.get(),

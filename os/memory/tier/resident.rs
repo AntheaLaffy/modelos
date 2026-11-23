@@ -193,8 +193,46 @@ mod tier {
                 object,
                 offset: 0,
                 bytes,
-                va: cache_va.checked_add(at).ok_or(Error::Capacity)?,
+                va: if cache_va == 0 {
+                    0
+                } else {
+                    cache_va.checked_add(at).ok_or(Error::Capacity)?
+                },
             })
+        }
+        /// Bind a GPU-only cache to the actual fenced mappings chosen by the
+        /// VA broker. Slot order and each chunk's physical packing stay fixed;
+        /// only its offset from the first actual address changes.
+        pub fn bind_mappings(
+            &mut self,
+            vram: &[Option<crate::memory::ObjectId>; MAX_CACHE_CHUNKS],
+            mappings: &[&crate::gpu::page_tables::Mapping],
+        ) -> Result<Option<u64>> {
+            if self.active == 0 {
+                return Ok(None);
+            }
+            if self.active != self.vram {
+                return Err(Error::State);
+            }
+            let mut addresses = [0u64; MAX_CACHE_CHUNKS];
+            for (i, chunk) in self.layout[..self.active].iter().enumerate() {
+                let object = vram[i].ok_or(Error::State)?;
+                let mapping = mappings
+                    .iter()
+                    .find(|m| {
+                        m.object() == object && m.object_offset() == 0 && m.bytes() >= chunk.bytes
+                    })
+                    .ok_or(Error::State)?;
+                addresses[i] = mapping.virtual_address();
+            }
+            let base = *addresses[..self.active].iter().min().ok_or(Error::State)?;
+            for (chunk, address) in self.layout[..self.active].iter_mut().zip(addresses) {
+                chunk.offset = address - base;
+            }
+            Ok(Some(base))
+        }
+        pub fn layout(&self) -> &[CacheChunk] {
+            &self.layout[..self.active]
         }
         /// Place the first `vram` chunks in VRAM through one reusable staging
         /// chunk, then as many of the rest in RAM as leave `reserve` free.
@@ -202,6 +240,18 @@ mod tier {
         /// # Safety
         /// The serialized activation owner.
         pub unsafe fn prepare(&mut self, vram: usize, reserve: u64) -> Result<()> {
+            self.prepare_with_ram(vram, reserve, true)
+        }
+        /// Use the same placed VRAM prefix and reusable staging buffer;
+        /// `ram` controls whether the remaining chunks are read in place.
+        /// # Safety
+        /// The serialized activation owner.
+        pub unsafe fn prepare_with_ram(
+            &mut self,
+            vram: usize,
+            reserve: u64,
+            ram: bool,
+        ) -> Result<()> {
             if vram > self.wanted || self.active != 0 {
                 return Err(Error::State);
             }
@@ -218,7 +268,7 @@ mod tier {
             self.vram = vram;
             self.active = vram;
             self.slots = self.layout[..vram].iter().map(|chunk| chunk.slots).sum();
-            for c in vram..self.wanted {
+            for c in vram..if ram { self.wanted } else { vram } {
                 let bytes = self.layout[c]
                     .bytes
                     .checked_add(LARGE - 1)
@@ -393,18 +443,166 @@ mod tier {
     mod tests {
         use super::*;
         use crate::Error;
-        #[test]
-        fn placed_prefix_and_ram_suffix_keep_layout_fill_and_one_stage_together() {
-            extern crate std;
-            use crate::memory::{Kind, ObjectMemory, Range};
-            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
-            impl Drop for Restore {
-                fn drop(&mut self) {
-                    unsafe {
-                        objects::with_memory(|m| *m = self.0.take().unwrap());
-                    }
+        extern crate std;
+        use crate::memory::{Kind, ObjectMemory, Range};
+        struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                unsafe {
+                    objects::with_memory(|m| *m = self.0.take().unwrap());
                 }
             }
+        }
+        #[test]
+        fn gpu_only_cache_binds_actual_noncontiguous_mappings_before_the_original_move() {
+            use crate::gpu::page_tables::{PageTables, Quiescent};
+            use crate::memory::tier::resident::copy::tests::Mmu;
+            use crate::memory::Location;
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (20 << 20) / 8].into_boxed_slice();
+            unsafe {
+                let _restore = Restore(Some(objects::with_memory(|m| {
+                    core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+                })));
+                objects::add_ram(Range {
+                    address: backing.as_mut_ptr() as u64,
+                    bytes: (backing.len() * 8) as u64,
+                })
+                .unwrap();
+                objects::with_memory(|m| {
+                    m.add_range(
+                        Tier::Vram,
+                        Range {
+                            address: 2 << 20,
+                            bytes: 16 << 20,
+                        },
+                    )
+                })
+                .unwrap();
+                let mut tier = Resident::new();
+                for i in 0..3 {
+                    tier.admit(
+                        CacheChunk {
+                            first: i,
+                            slots: 1,
+                            offset: u64::from(i) * (2 << 20),
+                            bytes: 2 << 20,
+                        },
+                        3,
+                    )
+                    .unwrap();
+                }
+                let mut placed = [None; MAX_CACHE_CHUNKS];
+                let mut count = 0;
+                tier.place(&mut placed, |bytes| {
+                    count += 1;
+                    (count <= 2).then(|| {
+                        objects::with_memory(|m| m.allocate(Kind::Expert, Tier::Vram, bytes, LARGE))
+                            .unwrap()
+                    })
+                })
+                .unwrap();
+                tier.prepare_with_ram(2, 0, false).unwrap();
+                assert_eq!((tier.active(), tier.vram(), tier.slots()), (2, 2, 2));
+                assert!(
+                    tier.chunks.iter().all(Option::is_none),
+                    "CPU misses do not allocate a second resident RAM cache"
+                );
+                assert_eq!(tier.mapping(0, 0, &placed).unwrap().va, 0);
+                assert_eq!(
+                    tier.mapping(1, 0, &placed).unwrap().va,
+                    0,
+                    "even a later chunk has no invented VA"
+                );
+                let mut tables = PageTables::<64>::new(
+                    Location {
+                        tier: Tier::Vram,
+                        address: 0x80000,
+                    },
+                    Range {
+                        address: 0x4000000,
+                        bytes: 32 << 20,
+                    },
+                )
+                .unwrap();
+                let mut mmu = Mmu::default();
+                let quiet = Quiescent::after_work_fence();
+                let first = objects::with_memory(|m| {
+                    tables.map(m, &mut mmu, placed[0].unwrap(), 0x4800000, &quiet)
+                })
+                .ok()
+                .unwrap()
+                .finish(&mut tables, &mut mmu)
+                .ok()
+                .unwrap();
+                let second = objects::with_memory(|m| {
+                    tables.map(m, &mut mmu, placed[1].unwrap(), 0x4000000, &quiet)
+                })
+                .ok()
+                .unwrap()
+                .finish(&mut tables, &mut mmu)
+                .ok()
+                .unwrap();
+                assert!(tier.bind_mappings(&placed, &[&first]).is_err());
+                assert_eq!(
+                    tier.layout()[0].offset,
+                    0,
+                    "a missing map cannot publish half a layout"
+                );
+                let base = tier
+                    .bind_mappings(&placed, &[&second, &first])
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(base, second.virtual_address());
+                assert_eq!(
+                    (tier.layout()[0].offset, tier.layout()[1].offset),
+                    (8 << 20, 0)
+                );
+                let stage = objects::with_memory(|m| {
+                    tables.map(m, &mut mmu, tier.staging().unwrap(), 0x5000000, &quiet)
+                })
+                .ok()
+                .unwrap()
+                .finish(&mut tables, &mut mmu)
+                .ok()
+                .unwrap();
+                let mappings = [&first, &second, &stage];
+                for (i, target) in [placed[0].unwrap(), placed[1].unwrap()]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let movement = tier.movement(i, base, &mappings).unwrap();
+                    assert_eq!(movement.object().id, tier.staging().unwrap());
+                    assert_eq!(
+                        movement.destination(),
+                        objects::with_memory(|m| m.get(target).unwrap().location)
+                    );
+                    assert_eq!(movement.object().bytes, 2 << 20);
+                }
+                for mapping in [stage, second, first] {
+                    objects::with_memory(|m| {
+                        tables
+                            .unmap(m, &mut mmu, mapping, &quiet)
+                            .ok()
+                            .unwrap()
+                            .finish(m, &mut tables, &mut mmu)
+                            .ok()
+                            .unwrap()
+                    });
+                }
+                while tier.retire_next().unwrap() {}
+                for object in placed.into_iter().flatten() {
+                    objects::with_memory(|m| m.free(object)).unwrap();
+                }
+                // Hardware page-table Objects live until device reset; all
+                // cache and reusable staging Objects have retired.
+                assert!(objects::with_memory(|m| m
+                    .objects()
+                    .all(|o| o.kind == Kind::Program)));
+            }
+        }
+        #[test]
+        fn placed_prefix_and_ram_suffix_keep_layout_fill_and_one_stage_together() {
             struct Reads(Option<u32>);
             impl SlotReads for Reads {
                 unsafe fn landed(&mut self) -> Result<Option<u32>> {

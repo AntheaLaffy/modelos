@@ -46,7 +46,7 @@ pub(super) unsafe fn plan<const O: usize, const R: usize>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     extern crate std;
     use super::*;
     use crate::{
@@ -56,7 +56,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     #[derive(Default)]
-    struct Mmu(BTreeMap<(u32, u64), u64>);
+    pub(crate) struct Mmu(BTreeMap<(u32, u64), u64>);
     impl Hardware for Mmu {
         type Fence = ();
         fn read(&mut self, at: Location) -> memory::Result<u64> {

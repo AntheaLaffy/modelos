@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `5507d515`'s main ports/residency now bind inside the existing argument Object; CPU views use its retained aliases and staging reuses the stream ring. Current packed-cache assignments survive park in the existing context index. Required156models/OS/Python pass; final native3/ports1/captured1/binding3/program9/freestanding0warnings pass after the park fix. Native producer/drafter configuration and joint GPU check remain.
+- Lane `q27`: native GPU cache now follows original profile ranks and the common VRAM budget; actual MMU mappings bind its packed offsets before the existing disk/CE stream, with no resident RAM suffix. `32c4d2af` ports retain these assignments across park. Required158models/binding3 and final OS602/558/access/demand/cache3/program9/freestanding0warnings pass; native Tensor initialization and one joint GPU check remain.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

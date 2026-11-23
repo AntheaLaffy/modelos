@@ -45,9 +45,9 @@ impl ExecutionLayout {
         self.workspace_bytes
     }
 }
-/// A RAM cache a graph model's code reads in place at `va`: `slots` blobs of
-/// `blob` bytes, each filled from the weight source disk (Flash's resident
-/// Expert cache, which its residency table names and no bank carries).
+/// A resident cache filled from the weight source disk. `blob` is the largest
+/// slot; a model may supply packed chunks and per-slot offsets. A zero `va`
+/// asks the common residency owner to place and bind actual mapped chunks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cache {
     pub va: u64,
@@ -241,9 +241,20 @@ pub trait Model<'a> {
     fn local_bytes_per_thread(&self) -> u32 {
         0
     }
-    /// The RAM cache this model's code reads in place, if any.
+    /// The resident cache this model's code reads in place, if any.
     fn cache(&self) -> Option<Cache> {
         None
+    }
+    /// Whether unplaced cache chunks may reside in RAM and be read in place.
+    /// GPU-only caches leave their misses to the model's ordinary RAM tier.
+    fn cache_ram(&self) -> bool {
+        true
+    }
+    /// A cache with no declared VA is placed by the common broker. Publish
+    /// the fenced chunks before filling or exposing any resident slot.
+    fn bind_cache(&self, va: u64, chunks: &[CacheChunk]) -> Result<()> {
+        let _ = (va, chunks);
+        Err(Error::Invalid)
     }
     /// Mapping geometry and slot addresses describe the SAME resident
     /// cache. Defaults retain the original largest-blob stride.

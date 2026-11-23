@@ -2272,9 +2272,24 @@ impl Body {
     pub(crate) fn cache_target_chunk(&self, index: usize) -> Option<(u64, u64)> {
         self.resident.target(index)
     }
-    /// Place the resident tier's VRAM prefix and RAM suffix.
+    /// Prepare the placed VRAM prefix and the model's optional RAM suffix.
     pub(crate) unsafe fn prepare_cache(&mut self, vram: usize) -> Result<()> {
-        self.resident.prepare(vram, CACHE_RESERVE)
+        self.resident
+            .prepare_with_ram(vram, CACHE_RESERVE, self.model().cache_ram())
+    }
+    /// Native cache parts had no Image VA. Their original MMU owner has now
+    /// fenced all mappings; publish those exact addresses before any copy.
+    pub(crate) fn bind_cache(
+        &mut self,
+        vram: &[Option<ObjectId>; MAX_CACHE_CHUNKS],
+        mappings: &[&crate::gpu::page_tables::Mapping],
+    ) -> Result<()> {
+        if self.model().cache().is_some_and(|cache| cache.va == 0) {
+            if let Some(base) = self.resident.bind_mappings(vram, mappings)? {
+                self.model().bind_cache(base, self.resident.layout())?;
+            }
+        }
+        Ok(())
     }
     pub fn cache_chunks(&self) -> usize {
         self.resident.active()

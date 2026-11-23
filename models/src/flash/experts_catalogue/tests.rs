@@ -1,0 +1,177 @@
+// SPDX-License-Identifier: MIT
+//! Profile ordering and actual activation cache metadata, with no device math.
+use super::*;
+extern crate std;
+#[path = "../../../../tests/support/gpu_program.rs"]
+mod support;
+#[test]
+fn native_cache_factory_binds_profile_sources_and_actual_chunk_addresses() {
+    factory_cache(false);
+}
+#[test]
+fn native_cache_factory_packs_a_full_profile_within_the_existing_context_capacity() {
+    factory_cache(true);
+}
+fn factory_cache(full: bool) {
+    std::thread::Builder::new()
+        .stack_size(8 << 20)
+        .spawn(move || {
+            use modelos_core::{image, model::Factory};
+            let mut input =
+                crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+            let source = super::super::Model::parse(&input).unwrap();
+            let data = source.image().part(image::Part::Experts).unwrap().unwrap();
+            let at = data.as_ptr() as usize - input.as_ptr() as usize;
+            let mut header: Header = record(data, 0).unwrap();
+            let mut ranked = std::vec![header.layers * header.experts - 1, 1, header.experts];
+            if full {
+                let first = ranked.clone();
+                ranked.extend((0..header.layers * header.experts).filter(|r| !first.contains(r)));
+            }
+            let mut ranks = std::vec![0; (header.layers * header.experts) as usize];
+            for (rank, &entry) in ranked.iter().enumerate() {
+                ranks[entry as usize] = rank as u32 + 1;
+            }
+            drop(source);
+            // Only the in-memory host fixture changes. Preserve every actual
+            // format/source key; remove captured backing and supply three ranks.
+            header.version = 2;
+            unsafe {
+                input
+                    .as_mut_ptr()
+                    .add(at)
+                    .cast::<Header>()
+                    .write_unaligned(header);
+            }
+            for entry in 0..header.layers * header.experts {
+                let offset = at + header.initial as usize + entry as usize * size_of::<Initial>();
+                let original: Initial = record(&input, offset as u64).unwrap();
+                let mut initial: Initial = unsafe { core::mem::zeroed() };
+                initial.bytes = original.bytes;
+                initial.slot = -1;
+                initial.preferred = ranks[entry as usize];
+                unsafe {
+                    input
+                        .as_mut_ptr()
+                        .add(offset)
+                        .cast::<Initial>()
+                        .write_unaligned(initial);
+                }
+            }
+            let model = super::super::Model::parse(&input).unwrap();
+            let factory = &crate::activation::FACTORY;
+            let layout = factory.graph_layout(model.image()).unwrap();
+            let mut context = std::boxed::Box::<crate::activation::FlashContext<'_>>::new_uninit();
+            let bound = unsafe {
+                factory.bind_graph(
+                    model.image(),
+                    core::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), layout.size()),
+                )
+            }
+            .unwrap();
+            let cold = bound.cache().unwrap();
+            assert_eq!(
+                (cold.va, cold.slots),
+                (
+                    0,
+                    ranked.len().min(crate::activation::MAX_CACHE_SLOTS) as u32
+                )
+            );
+            assert!(!bound.cache_ram());
+            let mut mappings = std::vec::Vec::new();
+            let mut chunks = std::vec::Vec::new();
+            let mut owner = support::Owner::new();
+            while let Some(mut chunk) = bound.cache_chunk(chunks.len()).unwrap() {
+                let mapping = owner.map(
+                    0xee00000000 + (chunks.len() as u64) * (1 << 30),
+                    chunk.bytes,
+                );
+                chunk.offset = mapping.virtual_address() - 0xee00000000;
+                chunks.push(chunk);
+                mappings.push(mapping);
+            }
+            for (slot, entry) in ranked.into_iter().take(3).enumerate() {
+                let expected = model
+                    .expert_parts(entry / header.experts, entry % header.experts)
+                    .unwrap();
+                let mut parts = [modelos_core::model::CachePart::default(); 3];
+                assert_eq!(bound.cache_parts(slot as u32, &mut parts).unwrap(), 3);
+                for (a, b) in parts.iter().zip(expected) {
+                    assert_eq!(
+                        (a.logical, a.bytes, a.destination),
+                        (b.logical, b.bytes, b.destination)
+                    );
+                }
+            }
+            bound.bind_cache(0xee00000000, &chunks).unwrap();
+            assert_eq!(bound.cache().unwrap().va, mappings[0].virtual_address());
+            assert!(bound.bind_cache(0xee00000000, &chunks).is_err());
+            for (i, chunk) in chunks.iter().enumerate() {
+                assert_eq!(bound.cache_chunk(i).unwrap(), Some(*chunk));
+                for slot in chunk.first..chunk.first + chunk.slots {
+                    let offset = bound.cache_slot_offset(slot).unwrap();
+                    assert!(offset >= chunk.offset && offset < chunk.offset + chunk.bytes);
+                    assert_eq!(
+                        bound.cache().unwrap().va + chunk.offset,
+                        mappings[i].virtual_address()
+                    );
+                }
+            }
+            drop(unsafe { context.assume_init() });
+            for mapping in mappings {
+                owner.retire(mapping);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+#[test]
+fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
+    let mut data = std::vec![0u8; 6 * size_of::<Initial>()];
+    for (index, rank) in [0, 2, 0, 3, 0, 1].into_iter().enumerate() {
+        let mut initial: Initial = unsafe { core::mem::zeroed() };
+        initial.slot = -1;
+        initial.preferred = rank;
+        unsafe {
+            data.as_mut_ptr()
+                .add(index * size_of::<Initial>())
+                .cast::<Initial>()
+                .write_unaligned(initial);
+        }
+    }
+    let experts = Experts {
+        data: &data,
+        header: Header {
+            magic: *b"MOSEXPR1",
+            version: 2,
+            header: 0,
+            bytes: data.len() as u64,
+            layers: 2,
+            experts: 3,
+            formats: 0,
+            pcie: 0,
+            initial: 0,
+            keys: 0,
+            ple: [0; 16],
+        },
+    };
+    let mut slots = [9; 6];
+    assert_eq!(experts.profile_slots(&mut slots).unwrap(), 3);
+    assert_eq!(slots, [5, 1, 3, u32::MAX, u32::MAX, u32::MAX]);
+    assert_eq!(experts.profile_slots(&mut slots[..2]).unwrap(), 2);
+    assert_eq!(slots[..2], [5, 1]);
+    for layer in 0..2 {
+        for expert in 0..3 {
+            let initial = experts.initial(layer, expert).unwrap();
+            assert_eq!((initial.slot, initial.flags, initial.gpu_va), (-1, 0, 0));
+        }
+    }
+    let empty = std::vec![0u8; data.len()];
+    let unprofiled = Experts {
+        data: &empty,
+        header: experts.header,
+    };
+    assert_eq!(unprofiled.profile_slots(&mut slots).unwrap(), 0);
+    assert_eq!(slots, [u32::MAX; 6]);
+}

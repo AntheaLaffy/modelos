@@ -243,10 +243,25 @@ impl Residency {
     }
     /// Every part's fenced mapping, in part order, once all are mapped.
     pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
         if self.mapped != self.count {
             return Err(Error::State);
         }
         Ok(unsafe { core::slice::from_raw_parts(self.refs, self.count) })
+    }
+    /// Bind model views only after all MMU fences. A refused binding keeps
+    /// this same owner for retirement and cannot expose mappings to upload.
+    pub(crate) fn bind(
+        &mut self,
+        bind: impl FnOnce(&'static [&'static Mapping]) -> Result<()>,
+    ) -> Result<()> {
+        let result = bind(self.mappings()?);
+        if let Err(error) = result {
+            self.failed = Some(error);
+        }
+        result
     }
     pub fn count(&self) -> usize {
         self.count

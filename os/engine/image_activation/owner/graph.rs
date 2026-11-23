@@ -423,6 +423,15 @@ impl Owner {
             }
             Some(Ok(residency)) => match residency.poll(space) {
                 Ok(true) => {
+                    if let Err(code) =
+                        residency.bind(|mappings| body.bind_cache(&self.graph_cache_vram, mappings))
+                    {
+                        self.graph_residency_done = true;
+                        self.boot.fail(envelope::role_now_ns());
+                        puts(c"ROLE_GRAPH_RESIDENCY_ERROR cache_binding; owners_retained\n");
+                        envelope::role_hex(code as u64);
+                        return;
+                    }
                     self.graph_residency_done = true;
                     // The banks placed in VRAM go up in the activation's
                     // Upload after the cache's chunks (`Upload::new_cache`).

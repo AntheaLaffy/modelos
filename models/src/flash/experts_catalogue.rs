@@ -168,6 +168,22 @@ impl<'a> Experts<'a> {
     pub fn experts(&self) -> u32 {
         self.header.experts
     }
+    /// The original profile's one-based ranks define the initial GPU slots.
+    /// No rank is a completed fill. Unprofiled Experts remain ordinary misses.
+    pub fn profile_slots(&self, out: &mut [u32]) -> Result<u32> {
+        out.fill(u32::MAX);
+        for layer in 0..self.layers() {
+            for expert in 0..self.experts() {
+                let rank = self.initial(layer, expert)?.preferred;
+                if let Some(index) = rank.checked_sub(1).and_then(|r| usize::try_from(r).ok()) {
+                    if let Some(slot) = out.get_mut(index) {
+                        *slot = layer * self.experts() + expert;
+                    }
+                }
+            }
+        }
+        Ok(out.iter().take_while(|&&entry| entry != u32::MAX).count() as u32)
+    }
     pub fn ple_key(&self) -> [u8; 16] {
         self.header.ple
     }
@@ -220,13 +236,13 @@ pub struct ExpertPart {
     pub destination: u64,
 }
 impl super::Model<'_> {
-    /// The VRAM-cache slots the Image's residency table names: `out[slot]` is
-    /// `layer * experts + expert` for every slot below `out.len()`; returns
-    /// one past the largest slot. The table is initialized from a payload
-    /// span of its tensor bank, which this Model's own input holds.
+    /// Candidate native slots follow the original profile. Captured slots
+    /// follow the Image's residency table: `out[slot]` is
+    /// `layer * experts + expert`. Returns the candidate prefix length.
+    /// Only the captured path reads the residency Tensor initializer.
     pub fn cache_slots(&self, out: &mut [u32]) -> Result<u32> {
         if self.experts().disk_initialization() {
-            return Ok(0);
+            return self.experts().profile_slots(out);
         }
         let residency = self.live().residency;
         let entries = u64::from(residency.layers) * u64::from(residency.experts);
@@ -316,6 +332,11 @@ impl super::Model<'_> {
         }
         chunks[c].bytes =
             used.checked_add((2 << 20) - 1).ok_or(Error::Capacity)? & !((2 << 20) - 1);
+        if self.experts().disk_initialization() {
+            // No captured aliases constrain this cache. The common residency
+            // owner places each chunk and later binds its real mapped VA.
+            return Ok(c + 1);
+        }
         // The captured cache base does not grant one contiguous free VA
         // span: unrelated original banks can lie farther along it. Relocate
         // whole chunks past every original alias/window, retaining their
@@ -441,3 +462,7 @@ impl super::Model<'_> {
             .ok_or(Error::Invalid)
     }
 }
+
+#[cfg(test)]
+#[path = "experts_catalogue/tests.rs"]
+mod tests;
