@@ -16,6 +16,9 @@ use modelos_core::{
     Work,
 };
 type Result<T> = gpu::Result<T>;
+#[cfg(test)]
+#[path = "mmq_tests.rs"]
+mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     GateUp,
@@ -82,6 +85,17 @@ pub struct Quantize<'a> {
     pub input: MappedRange<'a>,
     pub slots: Option<MappedRange<'a>>,
     pub output: MappedRange<'a>,
+}
+/// A dense projection uses the same original MMQ ABI as one Expert, with
+/// contiguous identity rows and one bounds interval. E-9's hidden branch
+/// has `rows * hc` rows, independently of the main prompt's row count.
+pub struct Dense<'a> {
+    pub kind: u32,
+    pub rows: u32,
+    pub columns: u32,
+    pub depth: u32,
+    pub units: u32,
+    pub buffers: ProductBuffers<'a>,
 }
 fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
     if r.bytes() < bytes {
@@ -189,6 +203,20 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let (kind, rows, _, expert_bytes, _, _) = self.mmq_geometry(layer, phase)?;
+        self.select_mmq_shape(kind, rows, experts, max_rows, units, expert_bytes)
+    }
+    fn select_mmq_shape(
+        &self,
+        kind: u32,
+        rows: u32,
+        experts: u32,
+        max_rows: u32,
+        units: u32,
+        expert_bytes: u64,
+    ) -> Result<Selection> {
+        if rows == 0 || experts == 0 || max_rows == 0 || units == 0 {
+            return Err(gpu::Error::Invalid);
+        }
         let fallback = u32::from(rows % 128 != 0);
         let mut best = None;
         let mut tiles = u32::MAX;
@@ -284,24 +312,84 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let plan = self.select_mmq(p.layer, p.phase, p.experts, p.max_rows, p.units)?;
-        let best = plan.entry;
         let (_, w_rows, w_cols, _, elements, bytes) = self.mmq_geometry(p.layer, p.phase)?;
+        self.product_calls(
+            &p.buffers, p.experts, total, p.max_rows, w_rows, w_cols, elements, bytes, plan,
+            private, operands, sink,
+        )
+    }
+    /// Lower E-9's Q8_0 matrices through the registered MMQ kernels. The
+    /// caller produces identity/bounds and quantizes its FP32 branch first.
+    pub(super) fn dense_calls(
+        &self,
+        p: &Dense<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let weights = self.prompt().weights();
+        let block = (0..weights.blocks())
+            .map(|i| weights.block(i))
+            .find(|b| b.as_ref().is_ok_and(|b| b.kind == p.kind))
+            .ok_or(gpu::Error::Unsupported)?
+            .map_err(|_| gpu::Error::Invalid)?;
+        if p.depth == 0 || p.depth % block.elements != 0 {
+            return Err(gpu::Error::Invalid);
+        }
+        let bytes = product(&[
+            u64::from(p.depth / block.elements),
+            u64::from(block.bytes),
+            u64::from(p.columns),
+        ])?;
+        let plan = self.select_mmq_shape(p.kind, p.columns, 1, p.rows, p.units, bytes)?;
+        self.product_calls(
+            &p.buffers,
+            1,
+            p.rows,
+            p.rows,
+            p.columns,
+            p.depth,
+            block.elements,
+            block.bytes,
+            plan,
+            private,
+            operands,
+            sink,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn product_calls(
+        &self,
+        buffers: &ProductBuffers<'_>,
+        experts: u32,
+        total: u32,
+        max_rows: u32,
+        w_rows: u32,
+        w_cols: u32,
+        elements: u32,
+        bytes: u32,
+        plan: Selection,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        let best = plan.entry;
         let weights = view(
-            p.buffers.weights,
-            product(&[u64::from(p.experts), plan.expert_bytes])?
+            buffers.weights,
+            product(&[u64::from(experts), plan.expert_bytes])?
                 .checked_add(4096)
                 .ok_or(gpu::Error::Bounds)?,
         )?;
-        let xq = view(p.buffers.quantized, q8_bytes(total, w_cols)?)?;
-        let bounds = view(p.buffers.bounds, (u64::from(p.experts) + 1) * 4)?;
-        let ids = view(p.buffers.identity, u64::from(total) * 4)?;
+        let xq = view(buffers.quantized, q8_bytes(total, w_cols)?)?;
+        let bounds = view(buffers.bounds, (u64::from(experts) + 1) * 4)?;
+        let ids = view(buffers.identity, u64::from(total) * 4)?;
         let out = view(
-            p.buffers.output,
+            buffers.output,
             product(&[u64::from(total), u64::from(w_rows), 4])?,
         )?;
         let fixup = if plan.fixup {
             Some(view(
-                p.buffers.fixup.ok_or(gpu::Error::Missing)?,
+                buffers.fixup.ok_or(gpu::Error::Missing)?,
                 plan.fixup_bytes,
             )?)
         } else {
@@ -344,7 +432,7 @@ impl<'image> Model<'image> {
             a.word(n);
         }
         fd(&mut a, 1)?;
-        fd(&mut a, p.experts)?;
+        fd(&mut a, experts)?;
         for n in [stride, 0, 0] {
             a.word(n);
         }
@@ -353,7 +441,7 @@ impl<'image> Model<'image> {
         for n in [0, 0, 0] {
             a.word(n);
         }
-        fd(&mut a, p.max_rows.div_ceil(best.j))?;
+        fd(&mut a, max_rows.div_ceil(best.j))?;
         sink(a.call_with(
             best.kernel,
             plan.grid,
@@ -374,11 +462,11 @@ impl<'image> Model<'image> {
             for n in [w_rows, total, w_rows] {
                 a.word(n);
             }
-            fd(&mut a, p.experts)?;
+            fd(&mut a, experts)?;
             a.word(0);
             fd(&mut a, 1)?;
             a.word(0);
-            fd(&mut a, p.max_rows.div_ceil(best.j))?;
+            fd(&mut a, max_rows.div_ceil(best.j))?;
             sink(a.call_with(
                 best.fixup,
                 [plan.grid[0], best.i / 32, 1],

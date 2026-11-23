@@ -90,10 +90,10 @@ commits.
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
-  depend on rows, slots and state addresses; prompt chunk is the source choice.
-- `da192b7d`: context/slots size state, Live and initializers; details: `cont.md`.
-- `d5191b1d` solo state; native prelude ABI matches windows; next: fused HC/MTP.
-- Coordinator: register decode/MTP kernels and typed MTP weights; see `cont.md`.
+  vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
+- Solo state/prelude committed; E-9 batches/dense MMQ lowered; next: full E-9.
+- Coordinator: register Q8_0 MMQ rows, E-9/decode kernels and typed MTP weights.
+- E-9 follows the recorded prefill boundary; expose existing raw post-boundary commands for comparison; Role not ready.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

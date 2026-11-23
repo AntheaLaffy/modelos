@@ -12,7 +12,7 @@ use super::{
     gdn::{Buffers as GdnBuffers, Gdn},
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
-    mmq::{self, Quantize},
+    mmq::{self, Dense, ProductBuffers, Quantize},
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
     program::{self, copy_range, rank_scan, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
@@ -33,7 +33,8 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 18] = [
+pub const OPERATIONS: [&str; 19] = [
+    "dense_mmq",
     "mapped_i32",
     "native_embedding",
     "broadcast_streams",
@@ -353,6 +354,31 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "dense_mmq" => {
+                let scalar = |i| -> gpu::Result<u32> {
+                    value(i)?.try_into().map_err(|_| gpu::Error::Bounds)
+                };
+                self.model.dense_calls(
+                    &Dense {
+                        rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
+                        columns: scalar(1)?,
+                        depth: scalar(2)?,
+                        kind: scalar(3)?,
+                        units: scalar(4)?,
+                        buffers: ProductBuffers {
+                            weights: range(5)?,
+                            quantized: range(6)?,
+                            bounds: range(7)?,
+                            identity: range(8)?,
+                            output: range(9)?,
+                            fixup: if o.len() > 10 { Some(range(10)?) } else { None },
+                        },
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
             "native_embedding" => {
                 let role = self
                     .model

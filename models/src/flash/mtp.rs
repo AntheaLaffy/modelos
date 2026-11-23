@@ -1,0 +1,162 @@
+// SPDX-License-Identifier: MIT
+//! Strata Prefill::draft_kv (E-9) batch geometry. No captured group width
+//! determines which prompt cells enter the drafter's cache.
+use super::{mmq, WeightGeometry};
+use modelos_core::gpu::{Error, Result};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Batch {
+    /// Offset in the prompt chunk, for residuals and next-token records.
+    pub first: u32,
+    pub rows: u32,
+    pub position: u32,
+}
+
+pub struct Batches {
+    next: u32,
+    end: u32,
+    position: u32,
+    capacity: u32,
+}
+
+impl Batches {
+    /// `scratch_bytes` is the owner's reusable prompt region. For a ring,
+    /// `ring` supplies (physical slots, page size); reserve one page because
+    /// an unaligned batch can straddle an additional page. A small final
+    /// batch is exact, while a region unable to hold 64 rows uses the
+    /// drafter's own fallback path, as the original does.
+    pub fn new(
+        g: &WeightGeometry,
+        rows: u32,
+        position: u32,
+        first_needed: u64,
+        scratch_bytes: u64,
+        ring: Option<(u32, u32)>,
+    ) -> Result<Self> {
+        position.checked_add(rows).ok_or(Error::Bounds)?;
+        let first = first_needed
+            .saturating_sub(u64::from(position))
+            .min(u64::from(rows)) as u32;
+        if first == rows {
+            return Ok(Self {
+                next: rows,
+                end: rows,
+                position,
+                capacity: 0,
+            });
+        }
+        let n = u64::from(g.n);
+        let hc = u64::from(g.hc);
+        let wide = n.checked_mul(hc).ok_or(Error::Bounds)?;
+        let kv = u64::from(g.kv_heads)
+            .checked_mul(u64::from(g.head_dim))
+            .ok_or(Error::Bounds)?;
+        let lr = u64::from(g.lr);
+        // The original Q8_0 branch's conservative per-row scratch estimate,
+        // including quantizer padding, identity rows, token and bounds.
+        let sum = |terms: &[(u64, u64)]| {
+            terms.iter().try_fold(0u64, |s, &(v, k)| {
+                v.checked_mul(k)
+                    .and_then(|v| s.checked_add(v))
+                    .ok_or(Error::Bounds)
+            })
+        };
+        let floats = sum(&[(n, 3), (wide, 4), (lr, 1), (hc, 1), (kv, 2), (1, 1)])?;
+        let halves = sum(&[(n, 2), (wide, 2), (lr, 1)])?;
+        let quantized = mmq::q8_bytes(g.hc, g.n)?;
+        let per_row = floats
+            .checked_mul(4)
+            .and_then(|v| halves.checked_mul(2).and_then(|h| v.checked_add(h)))
+            .and_then(|v| v.checked_add(64))
+            .and_then(|v| v.checked_add(quantized))
+            .and_then(|v| v.checked_add(4 * hc))
+            .ok_or(Error::Bounds)?;
+        let mut capacity = u64::from(rows - first).min((scratch_bytes / per_row) & !63);
+        if let Some((slots, page)) = ring {
+            let cells = u64::from(slots.checked_sub(1).ok_or(Error::Invalid)?)
+                .checked_mul(u64::from(page))
+                .ok_or(Error::Bounds)?;
+            capacity = capacity.min(cells & !63);
+        }
+        if capacity < 64 {
+            return Err(Error::Unsupported);
+        }
+        Ok(Self {
+            next: first,
+            end: rows,
+            position,
+            capacity: capacity as u32,
+        })
+    }
+}
+
+impl Iterator for Batches {
+    type Item = Batch;
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.next == self.end {
+            return None;
+        }
+        let first = self.next;
+        let rows = self.capacity.min(self.end - first);
+        self.next += rows;
+        Some(Batch {
+            first,
+            rows,
+            position: self.position + first,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    extern crate std;
+    use super::*;
+    #[test]
+    fn e9_keeps_exact_cells_and_partial_batch_without_capture_widths() {
+        let data = super::super::runtime::tests::physical_parts().unwrap();
+        let model = super::super::Model::parse(&data).unwrap();
+        let g = model.prompt().weights().geometry().unwrap();
+        let batches: std::vec::Vec<_> = Batches::new(&g, 2949, 0, 0, u64::MAX, Some((65, 4)))
+            .unwrap()
+            .collect();
+        assert_eq!(batches.len(), 12);
+        assert_eq!(
+            batches.last(),
+            Some(&Batch {
+                first: 2816,
+                rows: 133,
+                position: 2816
+            })
+        );
+        let cells: std::vec::Vec<_> = batches
+            .iter()
+            .flat_map(|b| b.position..b.position + b.rows)
+            .collect();
+        assert_eq!(cells, (0..2949).collect::<std::vec::Vec<_>>());
+        // E-9 skips individual unreachable cells, unlike the fallback's
+        // whole-group skip. A non-aligned first cell stays non-aligned.
+        let tail: std::vec::Vec<_> = Batches::new(&g, 2949, 100, 2913, u64::MAX, None)
+            .unwrap()
+            .collect();
+        assert_eq!(
+            tail,
+            [Batch {
+                first: 2813,
+                rows: 136,
+                position: 2913
+            }]
+        );
+        assert_eq!(
+            Batches::new(&g, 2949, 100, 3050, 0, None).unwrap().count(),
+            0
+        );
+        assert!(matches!(
+            Batches::new(&g, 3, 0, 0, u64::MAX, None),
+            Err(Error::Unsupported)
+        ));
+        assert!(matches!(
+            Batches::new(&g, 2949, 0, 0, 0, None),
+            Err(Error::Unsupported)
+        ));
+    }
+}
