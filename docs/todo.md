@@ -1210,10 +1210,11 @@ update from these commits; no design thesis or claim changes here.
   `ROLE_GRAPH_FILL_TIMING` confirms as `parts = 3 x blobs`), so it is 48
   distinct Expert blobs a round (a pool slot is the largest blob any layer
   has, `ROLE_GRAPH_RAM_TIER stride=0x28a000` = 2.66 MB, so 22.8 ms is at
-  most 5.6 GB/s and a fill of one such blob 475 us). The RAM tier holds 671
-  slots of that size (`slots=0x1600` is the wanted 5,632; the 1.787 GB free
-  fits 671), so a round's 48 misses are fetched rather than served from the
-  pool.
+  most 5.6 GB/s and a fill of one such blob 475 us). The tier holds all
+  5,632 slots it wanted (`slots=0x1600`, and `slots()` is `used x 256`
+  chunks, 22 of them; the `free=` on that line is what RAM was left, not
+  what bounded the size), so the pool's capacity is not what makes these
+  48 misses:
   18 progress (2026-11-23, host): against part 11's own floors the decode
   round is 11.5x off (80.88 ms against the 2.45 + 8 x 0.57 = 7.01 ms a
   window the row allows), and the stage furthest past its own floor is the
@@ -1224,8 +1225,8 @@ update from these commits; no design thesis or claim changes here.
   miss of the same size. It is 22.8 of the 47.7 ms of CPU work that makes
   the round CPU-bound; `compute_us` (24.5 ms) and the `gpu_us` wait
   (24.4 ms) make up the rest of the 80.9. Two causes are visible in the
-  same log and neither is settled on the host: the tier's 671 slots of
-  5,632 wanted, which is what makes a round miss 48 Experts at all, and
+  same log and neither is settled on the host: whether the tier's 5,632
+  slots ever hold the (layer, Expert) pairs a round routes to, and
   18 progress (2026-11-23, host): part 11 (d) is **stale**, and this is
   the fact to correct it with. It says "nothing maps the RAM tier's pool for
   the GPU ... so `Placement::pcie_share` reads nothing". The code does map
@@ -1236,12 +1237,12 @@ update from these commits; no design thesis or claim changes here.
   chunks=0x16` = 22 chunks = the 5,632 slots the tier wanted, not the 671 a
   first reading of `free=0x6a7dfc00` suggested) and the share being used
   (`gpu_share` is nonzero in 211 of 212 decode rounds, median 50, max 361).
-  `gpu_share` counts per-layer `fetch_add(fetches)`, so 50 across a round's
-  40 layers is a share in the low single digits per layer, not 50 of the
-  round's 48 blobs read; the two counters measure different things and must
-  not be subtracted. What remains against the ceiling is therefore neither
-  a missing map nor a zero share: the fill's 475 us a blob, the tier's size,
-  and the round's serial structure are the three candidates, and picking
+  `gpu_share` accumulates per layer over the round's 40, so 50 a round is a
+  share of one or two per layer, not 50 of the round's 48 blobs; the two
+  counters measure different things and must not be subtracted. What remains
+  against the ceiling is therefore neither a missing map nor a zero share:
+  the fill's 475 us a blob, whether the tier's slots hold the pairs a round
+  routes, and the round's serial structure are the candidates, and choosing
   among them needs the GPU. Facts recorded for codex, whose files these are.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
