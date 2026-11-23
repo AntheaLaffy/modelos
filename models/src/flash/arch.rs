@@ -1842,6 +1842,54 @@ pub fn decode_head_mix(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     w.finish(out)
 }
 
+/// A native head's frame, separate from the retained final residuals.
+pub mod decode_head_buffer {
+    pub const LOW: u32 = 0;
+    pub const SCALES: u32 = 1;
+    pub const MIXED: u32 = 2;
+    pub const SCRATCH: u32 = 3;
+    pub const QUANTIZED: u32 = 4;
+    pub const INTERLEAVED: u32 = 5;
+    pub const LOGITS: u32 = 6;
+    pub const IDS: u32 = 7;
+}
+
+/// Original final mixer, native head projection and greedy pick. Row
+/// selection comes from the Image's original-library MMVQ binding.
+pub fn decode_head(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
+    use decode_head_buffer::*;
+    use super::native_head::Tensor;
+    let weights = model.prompt().weights();
+    let g = weights.geometry().map_err(|_| Error::Invalid)?;
+    let head = weights.head_tensor(Tensor::Full).map_err(|_| Error::Invalid)?;
+    let role = weights.head_global(Tensor::Full).map_err(|_| Error::Invalid)?;
+    let scratch = g.lr.checked_add(g.hc).and_then(|n| n.checked_mul(2))
+        .and_then(|n| n.checked_add(1)).and_then(|n| n.checked_mul(g.hc))
+        .ok_or(Error::Capacity)?;
+    let mut w = modelos_core::model::graph::Writer::<5,8,5,256>::new(
+        [g.lr,g.hc,g.n,scratch,head.ne1]);
+    let one=Term::constant(1);
+    for (index,name,fact) in [(LOW,"head_low",0),(SCALES,"head_scales",1),
+        (MIXED,"head_mixed",2),(SCRATCH,"head_partials",3),(LOGITS,"head_logits",4)] {
+        w.buffer(index,name,4,[Term::rows(),Term::fact(fact),one])?;
+    }
+    w.buffer(QUANTIZED,"head_q81",36,[Term::rows(),Term::constant(g.n/32),one])?;
+    w.buffer(INTERLEAVED,"head_interleaved",68,
+        [Term::constant(g.n/32),Term::constant(8),one])?;
+    w.buffer(IDS,"head_ids",4,[Term::rows(),one,one])?;
+    let mut stage=|op,args:&[Operand]|w.stage(op,0,0,0,0,segment::HEAD,args);
+    stage("native_head_mix",&[
+        Operand {kind:Operand::LIVE,index:super::vocabulary::MTP_RESIDUAL},
+        b(LOW),b(SCALES),b(MIXED),b(SCRATCH),
+    ])?;
+    stage("native_quantize",&[b(MIXED),b(QUANTIZED),c(g.n)])?;
+    // The single-row vocabulary operation is a no-op, as in Strata's head.
+    stage("native_interleave",&[b(QUANTIZED),b(INTERLEAVED),c(g.n)])?;
+    stage("native_mmvq",&[b(QUANTIZED),b(INTERLEAVED),b(LOGITS),c(role),c(1)])?;
+    stage("native_greedy",&[b(LOGITS),b(IDS),c(head.ne1)])?;
+    w.finish(out)
+}
+
 /// Original native routed/shared sum. The owner fences CPU/Expert writers
 /// through the existing GroupPlan exchange before this graph consumes them.
 pub fn decode_combine(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> Result<usize> {
@@ -1883,6 +1931,39 @@ pub fn decode_combine(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8])
         0,
         segment::EXPERTS,
         &args[..if hits { 8 } else { 5 }],
+    )?;
+    w.finish(out)
+}
+
+/// Native residual write before PLE and after the final FFN. Middle halves
+/// use the native HC read's existing `previous` operands to fold the write.
+pub fn decode_boundary_write(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers || (g.n, g.hc) != (2560, 4) {
+        return Err(Error::Invalid);
+    }
+    let mut w = modelos_core::model::graph::Writer::<0, 0, 1, 32>::new([]);
+    use super::vocabulary as V;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    w.stage(
+        "native_hc_write",
+        layer,
+        layer,
+        0,
+        0,
+        segment::EXPERTS,
+        &[
+            live(V::NATIVE_RESIDUAL),
+            live(V::NATIVE_BLOCK_OUTPUT),
+            live(V::NATIVE_INJECTION),
+        ],
     )?;
     w.finish(out)
 }

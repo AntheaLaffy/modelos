@@ -229,6 +229,12 @@ NATIVE_HEAD_KERNELS = [
     ('native_greedy', '6strata7kernels', 'sampler_greedy_cluster_kernel', '', 'sampler_cu'),
 ]
 
+# Boundary residual writes use the unchanged native four-stream injection ABI.
+# Append after all earlier entries, including the optional head vocabulary.
+NATIVE_POST_KERNELS = [
+    ('native_gr_post', '6strata7kernels', 'post', '', 'native_gr_postops_cu'),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -310,7 +316,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     if parallel:
         kernels += PARALLEL_KERNELS
     if kernel_modules:
-        kernels += NATIVE_HEAD_KERNELS
+        kernels += NATIVE_HEAD_KERNELS+NATIVE_POST_KERNELS
     chosen, entries = [], []
     for kernel, space, ident, targs, *source in kernels:
         # A namespaced kernel by its identifier (and its source file where

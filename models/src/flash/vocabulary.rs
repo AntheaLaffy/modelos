@@ -34,9 +34,11 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 44] = [
+pub const OPERATIONS: [&str; 46] = [
     "native_hc",
+    "native_hc_write",
     "native_head_mix",
+    "native_greedy",
     "native_gdn",
     "native_gdn_phase",
     "native_qsa_index",
@@ -153,6 +155,10 @@ pub const NATIVE_SHARED: u32 = 45;
 pub const NATIVE_HITS: u32 = 46;
 pub const NATIVE_HIT_DESTINATIONS: u32 = 47;
 pub const NATIVE_HIT_COUNT: u32 = 48;
+/// Native residual boundary ports, independently of captured input templates.
+pub const NATIVE_RESIDUAL: u32 = 49;
+pub const NATIVE_BLOCK_OUTPUT: u32 = 50;
+pub const NATIVE_INJECTION: u32 = 51;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -425,6 +431,17 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_hc_write" => self.model.native_hc_write_calls(
+                &super::native_hc::Write {
+                    rows,
+                    residual: range(0)?,
+                    value: range(1)?,
+                    injection: range(2)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_combine" => {
                 let p = super::native_moe::CombineInput {
                     rows,
@@ -498,6 +515,12 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 private,
                 self.operands,
                 &mut sink,
+            ),
+            "native_greedy" => self.model.native_greedy_calls(
+                &super::native_head::Pick {
+                    rows, logits: range(0)?, ids: range(1)?, vocabulary: scalar(2)?,
+                },
+                private, self.operands, &mut sink,
             ),
             "native_head_mix" => self.model.native_head_mix_calls(
                 &super::native_head::Mix {

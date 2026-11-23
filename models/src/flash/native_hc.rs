@@ -247,3 +247,92 @@ impl Model<'_> {
 #[cfg(test)]
 #[path = "native_hc_tests.rs"]
 mod tests;
+
+pub const POST_KEY: &str = "4postEPKfS3_S3_Pfiif";
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Post {
+    pub residual: u64,
+    pub value: u64,
+    pub injection: u64,
+    pub output: u64,
+    pub width: u32,
+    pub streams: u32,
+    pub scale: u32,
+}
+pub struct PostParameters(ArgumentBytes<48>);
+impl PostParameters {
+    pub fn bytes(&self) -> &[u8] {
+        self.0.call(0, [1, 1, 1]).parameters
+    }
+}
+impl Post {
+    pub fn parameters(&self) -> PostParameters {
+        let mut a = ArgumentBytes::new();
+        for v in [self.residual, self.value, self.injection, self.output] {
+            a.wide(v);
+        }
+        for v in [self.width, self.streams, self.scale] {
+            a.word(v);
+        }
+        PostParameters(a)
+    }
+}
+/// Original boundary write; exact residual/output alias is intentional.
+pub(in crate::flash) struct Write<'a> {
+    pub rows: u32,
+    pub residual: MappedRange<'a>,
+    pub value: MappedRange<'a>,
+    pub injection: MappedRange<'a>,
+}
+impl Model<'_> {
+    pub(in crate::flash) fn native_hc_write_calls(
+        &self,
+        p: &Write<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        down_key(p.rows)?;
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        if (g.n, g.hc) != (2560, 4) {
+            return Err(Error::Unsupported);
+        }
+        let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
+        let residual = super::mtp::view(p.residual, bytes * u64::from(g.hc))?;
+        let value = super::mtp::view(p.value, bytes)?;
+        let injection = super::mtp::view(p.injection, u64::from(p.rows) * u64::from(g.hc) * 4)?;
+        if (residual.address() | value.address() | injection.address()) & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        mmq::aliases(&[value, injection], &[residual], private, operands)?;
+        let role = self
+            .prompt()
+            .kernel_role(POST_KEY)
+            .map_err(|_| Error::Invalid)?
+            .ok_or(Error::Missing)?;
+        let args = Post {
+            residual: residual.address(),
+            value: value.address(),
+            injection: injection.address(),
+            output: residual.address(),
+            width: g.n,
+            streams: g.hc,
+            scale: 0.25f32.to_bits(),
+        }
+        .parameters();
+        sink(args.0.call_with(
+            role,
+            [(g.n * g.hc).div_ceil(256), p.rows, 1],
+            [256, 1, 1],
+            0,
+        ))
+    }
+}
+#[cfg(test)]
+#[path = "native_hc_write_tests.rs"]
+mod write_tests;
