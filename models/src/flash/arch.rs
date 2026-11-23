@@ -1459,3 +1459,241 @@ pub fn draft_kv(
     )?;
     w.finish(out)
 }
+
+/// Per-layer native QSA frame. Raw index keys and the tail snapshot remain
+/// retained through Commit; other layers must not reuse this frame meanwhile.
+pub mod decode_qsa_buffer {
+    pub const MIXED_QUANTIZED: u32 = 0;
+    pub const MIXED_INTERLEAVED: u32 = 1;
+    pub const INDEX_KEY: u32 = 2;
+    pub const INDEX_QUERY: u32 = 3;
+    pub const KEY: u32 = 4;
+    pub const VALUE: u32 = 5;
+    pub const QUERY_GATE: u32 = 6;
+    pub const QUERY: u32 = 7;
+    pub const SNAPSHOT: u32 = 8;
+    pub const SCORES: u32 = 9;
+    pub const IDS: u32 = 10;
+    pub const SCRATCH: u32 = 11;
+    pub const ATTENTION: u32 = 12;
+    pub const GATED: u32 = 13;
+    pub const GATED_QUANTIZED: u32 = 14;
+    pub const GATED_INTERLEAVED: u32 = 15;
+    pub const OUTPUT: u32 = 16;
+}
+/// Native QSA from the HC mixed rows through the original output projection.
+/// Only mixed rows and published Step/position planes are external operands.
+pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize> {
+    use decode_qsa_buffer::*;
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers
+        || g.attention_interval < 2
+        || layer % g.attention_interval != g.attention_interval - 1
+    {
+        return Err(Error::Invalid);
+    }
+    let q = g.heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
+    let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Capacity)?;
+    let iq = g.idx_heads.checked_mul(g.idx_dim).ok_or(Error::Capacity)?;
+    let cap = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
+    let state = model.image().part(Part::State)?.ok_or(Error::Invalid)?;
+    let s = super::state::qsa_layer(state, layer / g.attention_interval)?;
+    let tail = s
+        .index_block
+        .checked_sub(1)
+        .and_then(|n| n.checked_mul(s.index_width))
+        .ok_or(Error::Capacity)?;
+    let scratch = super::native_qsa::attention_scratch_floats(g.heads, g.head_dim, cap)
+        .map_err(|_| Error::Invalid)?;
+    let mut w = modelos_core::model::graph::Writer::<10, 17, 14, 1024>::new([
+        g.n,
+        g.idx_dim,
+        iq,
+        kv,
+        q.checked_mul(2).ok_or(Error::Capacity)?,
+        q,
+        tail,
+        s.running.pooled_rows,
+        cap,
+        u32::try_from(scratch).map_err(|_| Error::Capacity)?,
+    ]);
+    let one = Term::constant(1);
+    if g.n % 32 != 0 || q % 32 != 0 {
+        return Err(Error::Invalid);
+    }
+    for (i, name, element, dims) in [
+        (
+            MIXED_QUANTIZED,
+            "mixed_q81",
+            36,
+            [Term::rows(), Term::constant(g.n / 32), one],
+        ),
+        (
+            MIXED_INTERLEAVED,
+            "mixed_il",
+            68,
+            [Term::constant(g.n / 32), Term::constant(8), one],
+        ),
+        (
+            INDEX_KEY,
+            "index_key",
+            4,
+            [Term::rows(), Term::fact(1), one],
+        ),
+        (
+            INDEX_QUERY,
+            "index_query",
+            4,
+            [Term::rows(), Term::fact(2), one],
+        ),
+        (KEY, "key", 4, [Term::rows(), Term::fact(3), one]),
+        (VALUE, "value", 4, [Term::rows(), Term::fact(3), one]),
+        (
+            QUERY_GATE,
+            "query_gate",
+            4,
+            [Term::rows(), Term::fact(4), one],
+        ),
+        (QUERY, "query", 4, [Term::rows(), Term::fact(5), one]),
+        (
+            SNAPSHOT,
+            "index_tail_snapshot",
+            4,
+            [one, Term::fact(6), one],
+        ),
+        (SCORES, "scores", 4, [Term::rows(), Term::fact(7), one]),
+        (IDS, "ids", 4, [Term::rows(), Term::fact(8), one]),
+        (SCRATCH, "partials", 4, [Term::rows(), Term::fact(9), one]),
+        (
+            ATTENTION,
+            "attention",
+            4,
+            [Term::rows(), Term::fact(5), one],
+        ),
+        (GATED, "gated", 4, [Term::rows(), Term::fact(5), one]),
+        (
+            GATED_QUANTIZED,
+            "gated_q81",
+            36,
+            [Term::rows(), Term::constant(q / 32), one],
+        ),
+        (
+            GATED_INTERLEAVED,
+            "gated_il",
+            68,
+            [Term::constant(q / 32), Term::constant(8), one],
+        ),
+        (OUTPUT, "output", 4, [Term::rows(), Term::fact(0), one]),
+    ] {
+        w.buffer(i, name, element, dims)?;
+    }
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    let mut stage =
+        |op, args: &[Operand]| w.stage(op, layer, layer, 0, 0, segment::ATTENTION, args);
+    stage(
+        "native_quantize",
+        &[
+            live(super::vocabulary::GDN_MIXED),
+            b(MIXED_QUANTIZED),
+            c(g.n),
+        ],
+    )?;
+    stage(
+        "native_interleave",
+        &[b(MIXED_QUANTIZED), b(MIXED_INTERLEAVED), c(g.n)],
+    )?;
+    stage(
+        "native_qsa_index_projection",
+        &[live(super::vocabulary::GDN_MIXED), b(INDEX_KEY), c(23)],
+    )?;
+    stage(
+        "native_qsa_index_projection",
+        &[live(super::vocabulary::GDN_MIXED), b(INDEX_QUERY), c(24)],
+    )?;
+    for (role, output) in [(18, KEY), (19, VALUE)] {
+        stage(
+            "native_mmvq",
+            &[
+                b(MIXED_QUANTIZED),
+                b(MIXED_INTERLEAVED),
+                b(output),
+                c(role),
+                c(0),
+            ],
+        )?;
+    }
+    stage(
+        "native_qsa_kv",
+        &[
+            b(KEY),
+            b(VALUE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_KEY_POSITIONS),
+        ],
+    )?;
+    stage(
+        "native_mmvq",
+        &[
+            b(MIXED_QUANTIZED),
+            b(MIXED_INTERLEAVED),
+            b(QUERY_GATE),
+            c(17),
+            c(0),
+        ],
+    )?;
+    stage(
+        "native_qsa_query",
+        &[
+            b(QUERY_GATE),
+            live(super::vocabulary::QSA_QUERY_POSITIONS),
+            b(QUERY),
+        ],
+    )?;
+    stage(
+        "native_qsa_index",
+        &[
+            b(INDEX_KEY),
+            b(INDEX_QUERY),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            live(super::vocabulary::QSA_INDEX_POSITIONS),
+            b(SNAPSHOT),
+            b(SCORES),
+            b(IDS),
+        ],
+    )?;
+    stage(
+        "native_qsa_attention",
+        &[
+            b(QUERY),
+            b(QUERY_GATE),
+            live(super::vocabulary::QSA_INDEX_STEPS),
+            b(IDS),
+            b(SCRATCH),
+            b(ATTENTION),
+            b(GATED),
+        ],
+    )?;
+    stage("native_quantize", &[b(GATED), b(GATED_QUANTIZED), c(q)])?;
+    stage(
+        "native_interleave",
+        &[b(GATED_QUANTIZED), b(GATED_INTERLEAVED), c(q)],
+    )?;
+    stage(
+        "native_mmvq",
+        &[
+            b(GATED_QUANTIZED),
+            b(GATED_INTERLEAVED),
+            b(OUTPUT),
+            c(20),
+            c(0),
+        ],
+    )?;
+    w.finish(out)
+}

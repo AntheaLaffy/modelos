@@ -29,7 +29,7 @@ for role,space,ident,targs,*source in NATIVE_QSA_KERNELS:
 kinds={'native_rope_cu':'norm','native_qsa_indexer_cu':'index','block_scores_multi_kernel':'scores',
        'block_topk_cluster_kernel':'topk','fwht256_kernel':'fwht','kv_append_q8_kernel':'kv',
        'attn_chunk_kernel_pre75':'chunks','attn_merge_v2_kernel':'merge','native_qsa_cu':'gate'}
-out=[];clusters=[];index_calls=[];prepare_calls=[];attention_calls=[]
+out=[];clusters=[];index_calls=[];prepare_calls=[];attention_calls=[];projection_calls=[]
 for rows in [1,2,4,5,6]:
  p=next(p for p in a.programs['programs'] if p['name'].startswith(f'window-{rows}-'))
  seen=set()
@@ -38,6 +38,18 @@ for rows in [1,2,4,5,6]:
  kv=next(c for c in invocations if 'kv_append_q8_kernel' in c['name'])
  query=next(c['values'][0] for c in invocations if 'attn_chunk_kernel_pre75' in c['name'])
  merge=next(c for c in invocations if 'attn_merge_v2_kernel' in c['name'])
+ index=next(c for c in invocations if 'native_qsa_indexer_cu' in c['name'])
+ targets={index['values'][0]:23,score['values'][2]:24}
+ for c in invocations:
+  name=c['name'];v=c['values']
+  if v is None or 'bf16_f32_mmvf' not in name:continue
+  output=v[3] if 'multi_kernel' in name else v[2]
+  role=targets.get(output)
+  if role is None or any(v['rows']==rows and v['role']==role for v in projection_calls):continue
+  pub=next(v for v in p['publications'] if v['seq']==c['publication'])
+  size=max(off+n for _,off,n in c['layout'])
+  raw=a.parameter_bytes(pub,c['constant0']+0x380,size)
+  if raw is not None:projection_calls.append(dict(rows=rows,role=role,name=name,values=v,parameters=list(raw),grid=c['grid'],block=c['block']))
  for c in invocations:
   name=c['name'];v=c['values']
   if v is None:continue
@@ -88,7 +100,7 @@ name=next(n for n in registered if 'block_topk_cluster_kernel' in n)
 m,= [m for m in modules(recipe['prefill_executable']) if name in functions(m)]
 raw=Path(recipe['prefill_executable']).read_bytes()
 offset=raw.index(m)
-print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,prepare_calls=prepare_calls,attention_calls=attention_calls,
+print(json.dumps(dict(calls=out,registered=registered,clusters=clusters,index_calls=index_calls,prepare_calls=prepare_calls,attention_calls=attention_calls,projection_calls=projection_calls,
  module=dict(path=recipe['prefill_executable'],offset=offset,bytes=len(m),name=name))))
 "#).output().unwrap();
     assert!(
@@ -120,7 +132,7 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
         .iter()
         .map(|v| v.as_str().unwrap())
         .collect();
-    assert_eq!(registered.len(), 15);
+    assert_eq!(registered.len(), 21);
     for tab in [false, true] {
         for key in [
             norm_rope_key(tab),
@@ -151,6 +163,17 @@ fn native_qsa_arguments_retain_original_tables_pools_and_row_arrays() {
             "{key}"
         );
     }
+    for rows in 1..=6 {
+        assert_eq!(
+            registered
+                .iter()
+                .filter(|n| n.ends_with(index_projection_key(rows).unwrap()))
+                .count(),
+            1
+        );
+    }
+    assert!(index_projection_key(0).is_err());
+    assert!(index_projection_key(9).is_err());
     let calls = source["calls"].as_array().unwrap();
     assert_eq!(calls.len(), 45);
     for call in calls {
@@ -444,6 +467,10 @@ fn native_prepare_graph_binds_q8_pools_and_preserves_query_gate_rows() {
 fn native_attention_graph_uses_selected_q8_cache_and_undoes_value_rotation() {
     qsa_graph(2);
 }
+#[test]
+fn native_qsa_graph_connects_all_projections_and_retains_commit_frame() {
+    qsa_graph(3);
+}
 fn qsa_graph(phase: u32) {
     std::thread::Builder::new()
         .stack_size(16 << 20)
@@ -455,10 +482,7 @@ fn qsa_graph(phase: u32) {
             };
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = crate::flash::Model::parse(&data).unwrap();
-            let catalogue = std::fs::read(
-                "/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin",
-            )
-            .unwrap();
+            let catalogue = catalogue();
             model.prompt = crate::flash::Prompt::parse(&catalogue).unwrap();
             let role = |key| model.prompt().kernel_role(key).unwrap().unwrap();
             let mut owner = support::Owner::new();
@@ -504,12 +528,26 @@ fn qsa_graph(phase: u32) {
                 .collect();
             let mut spans = Vec::new();
             for &layer in &layers {
-                for role in [21, 22, 25, 26] {
+                for role in 17..=26 {
                     let w = model.prompt().weights().tensor(layer, role).unwrap();
-                    spans.push((
-                        w.data & !4095,
-                        (w.data + u64::from(w.ne0) * 4).next_multiple_of(4096),
-                    ));
+                    let (address, bytes) = if role <= 20 {
+                        let b = (0..model.prompt().weights().blocks())
+                            .map(|i| model.prompt().weights().block(i).unwrap())
+                            .find(|b| b.kind == w.kind)
+                            .unwrap();
+                        (
+                            w.native,
+                            u64::from(w.ne0 / b.elements) * u64::from(w.ne1) * u64::from(b.bytes),
+                        )
+                    } else {
+                        (
+                            w.data,
+                            u64::from(w.ne0)
+                                * u64::from(w.ne1.max(1))
+                                * if w.kind == 30 { 2 } else { 4 },
+                        )
+                    };
+                    spans.push((address & !4095, (address + bytes).next_multiple_of(4096)));
                 }
             }
             let rotary = model.prompt().weights().state().unwrap().rotary;
@@ -561,6 +599,7 @@ fn qsa_graph(phase: u32) {
                         QSA_QUERY_POSITIONS => (917504, 8 * 24 * 4),
                         QSA_QUERY => (1 << 20, 8 * 6144 * 4),
                         QSA_IDS => (3 << 19, 8 * 2051 * 4),
+                        GDN_MIXED => (7 << 18, 8 * 2560 * 4),
                         _ => unreachable!(),
                     };
                     Ok((self.0.virtual_address() + at, n))
@@ -578,6 +617,7 @@ fn qsa_graph(phase: u32) {
                 bank: &'m modelos_core::image::BankBinding<'a>,
                 maps: &'m [&'a Mapping],
                 calls: RefCell<Vec<Recorded>>,
+                parameter_bytes: &'m RefCell<std::collections::BTreeMap<u32, usize>>,
             }
             impl graph::Vocabulary for Slice<'_, '_, '_> {
                 fn emit(
@@ -592,16 +632,14 @@ fn qsa_graph(phase: u32) {
                     };
                     let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
                     let mut sink = |c: crate::flash::program::Call<'_>| {
-                        let declared = self.model.prompt().kernel(c.index).unwrap().unwrap();
-                        let module = self.model.prompt().module(declared.module).unwrap();
-                        let cubin = modelos_core::gpu::cubin::Cubin::parse(module).unwrap();
-                        let entry = cubin.kernel(declared.name).unwrap();
-                        assert_eq!(
-                            entry.parameter_bytes as usize,
-                            c.parameters.len(),
-                            "{}",
-                            declared.name
-                        );
+                        let mut descriptors = self.parameter_bytes.borrow_mut();
+                        let bytes = *descriptors.entry(c.index).or_insert_with(|| {
+                            let declared = self.model.prompt().kernel(c.index).unwrap().unwrap();
+                            let module = self.model.prompt().module(declared.module).unwrap();
+                            let cubin = modelos_core::gpu::cubin::Cubin::parse(module).unwrap();
+                            cubin.kernel(declared.name).unwrap().parameter_bytes as usize
+                        });
+                        assert_eq!(bytes, c.parameters.len(), "catalogue role{}", c.index);
                         self.calls.borrow_mut().push(Recorded {
                             parameters: c.parameters.to_vec(),
                             grid: c.grid,
@@ -612,6 +650,60 @@ fn qsa_graph(phase: u32) {
                         Ok(())
                     };
                     let result = match op {
+                        "native_quantize" => self.model.native_quantize_calls(
+                            &crate::flash::native_mmvq::QuantizeInput {
+                                inputs: o[2].value as u32,
+                                rows,
+                                input: range(0),
+                                output: range(1),
+                            },
+                            role(crate::flash::native_mmvq::QUANTIZE_KEY),
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_interleave" if rows == 1 => Ok(()),
+                        "native_interleave" => self.model.native_interleave_calls(
+                            &crate::flash::native_mmvq::InterleaveInput {
+                                inputs: o[2].value as u32,
+                                rows,
+                                input: range(0),
+                                output: range(1),
+                            },
+                            role(crate::flash::native_mmvq::INTERLEAVE_KEY),
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_mmvq" => self.model.native_mmvq_calls(
+                            &crate::flash::native_mmvq::Projection {
+                                weight: crate::flash::linear::WeightId::Layer {
+                                    layer,
+                                    role: o[3].value as u32,
+                                },
+                                rows,
+                                input: range(0),
+                                interleaved: Some(range(1)),
+                                output: range(2),
+                            },
+                            &[],
+                            self.maps,
+                            &mut sink,
+                        ),
+                        "native_qsa_index_projection" => {
+                            self.model.native_qsa_index_projection_calls(
+                                &IndexProjectionInput {
+                                    layer,
+                                    rows,
+                                    role: o[2].value as u32,
+                                    input: range(0),
+                                    output: range(1),
+                                },
+                                &[],
+                                self.maps,
+                                &mut sink,
+                            )
+                        }
                         "native_qsa_attention" => self.model.native_qsa_attention_calls(
                             &AttentionInput {
                                 layer,
@@ -698,6 +790,7 @@ fn qsa_graph(phase: u32) {
             }
             let original = source();
             assert_eq!(original["index_calls"].as_array().unwrap().len(), 20);
+            let parameter_bytes = RefCell::new(std::collections::BTreeMap::new());
             for layer in layers {
                 for rows in 1..=8 {
                     let mut bytes = std::vec![0;crate::flash::arch::GRAPH_BYTES];
@@ -705,6 +798,7 @@ fn qsa_graph(phase: u32) {
                         0 => crate::flash::arch::decode_qsa_index(&model, layer, &mut bytes),
                         1 => crate::flash::arch::decode_qsa_prepare(&model, layer, &mut bytes),
                         2 => crate::flash::arch::decode_qsa_attention(&model, layer, &mut bytes),
+                        3 => crate::flash::arch::decode_qsa(&model, layer, &mut bytes),
                         _ => unreachable!(),
                     }
                     .unwrap();
@@ -720,6 +814,7 @@ fn qsa_graph(phase: u32) {
                         bank: &bank,
                         maps: &maps,
                         calls: RefCell::new(Vec::new()),
+                        parameter_bytes: &parameter_bytes,
                     };
                     assert_eq!(
                         graph::compose(
@@ -732,9 +827,33 @@ fn qsa_graph(phase: u32) {
                             arena.virtual_address()
                         )
                         .unwrap(),
-                        if phase == 1 { 2 } else { 1 }
+                        if phase == 3 {
+                            14
+                        } else if phase == 1 {
+                            2
+                        } else {
+                            1
+                        }
                     );
                     let calls = slice.calls.borrow();
+                    if phase == 3 {
+                        check_full(
+                            &model,
+                            layer,
+                            rows,
+                            &calls
+                                .iter()
+                                .map(|c| (c.parameters.as_slice(), c.grid, c.block))
+                                .collect::<Vec<_>>(),
+                            inputs.virtual_address(),
+                            arena.virtual_address(),
+                            &offsets,
+                            raw,
+                        );
+                        drop(calls);
+                        owner.retire(arena);
+                        continue;
+                    }
                     if phase == 2 {
                         check_attention(
                             &model,
@@ -1214,4 +1333,257 @@ fn check_attention(
         assert_eq!(serde_json::json!(calls[i].1), c["grid"]);
         assert_eq!(serde_json::json!(calls[i].2), c["block"]);
     }
+}
+
+#[test]
+fn original_index_projection_arguments_retain_single_and_exact_multi_abis() {
+    let source = source();
+    let calls = source["projection_calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 10);
+    for c in calls {
+        let v = &c["values"];
+        let get = |i: usize| v[i].as_u64().unwrap();
+        let rows = c["rows"].as_u64().unwrap() as u32;
+        let columns = if c["role"] == 23 { 128 } else { 512 };
+        let args = if rows == 1 {
+            IndexProjection {
+                input: get(0),
+                weight: get(1),
+                output: get(2),
+                inputs: get(3) as u32,
+                rows,
+                ..IndexProjection::default()
+            }
+        } else {
+            IndexProjection {
+                input: get(0),
+                input_stride: get(1),
+                weight: get(2),
+                output: get(3),
+                output_stride: get(4),
+                inputs: get(5) as u32,
+                rows,
+            }
+        };
+        assert!(c["name"]
+            .as_str()
+            .unwrap()
+            .ends_with(index_projection_key(rows).unwrap()));
+        assert_eq!(args.inputs, 2560);
+        let raw: Vec<u8> = c["parameters"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u8)
+            .collect();
+        assert_eq!(args.parameters().unwrap().bytes(), raw);
+        assert_eq!(c["grid"], serde_json::json!([columns, 1, 1]));
+        assert_eq!(c["block"], serde_json::json!([256, 1, 1]));
+    }
+}
+
+fn check_full(
+    model: &crate::flash::Model<'_>,
+    layer: u32,
+    rows: u32,
+    calls: &[(&[u8], [u32; 3], [u32; 3])],
+    inputs: u64,
+    arena: u64,
+    offsets: &[u64],
+    state_raw: &[u8],
+) {
+    use crate::flash::{arch::decode_qsa_buffer::*, native_mmvq as native};
+    assert_eq!(calls.len(), if rows == 1 { 23 } else { 25 });
+    let at = |i: u32| arena + offsets[i as usize];
+    let g = model.prompt().weights().geometry().unwrap();
+    let j = if rows == 1 { 1 } else { 2 };
+    let mut quantized = calls[0].0.to_vec();
+    quantized.resize(core::mem::size_of::<native::Quantize>(), 0);
+    let q0 = crate::flash::record::<native::Quantize>(&quantized, 0).unwrap();
+    assert_eq!(
+        (q0.input, q0.output, q0.elements),
+        (inputs + (7 << 18), at(MIXED_QUANTIZED), rows * g.n)
+    );
+    for (i, role, buffer) in [(j, 23, INDEX_KEY), (j + 1, 24, INDEX_QUERY)] {
+        let w = model.prompt().weights().tensor(layer, role).unwrap();
+        let args = IndexProjection {
+            input: q0.input,
+            input_stride: u64::from(g.n),
+            weight: w.data,
+            output: at(buffer),
+            output_stride: u64::from(w.ne1),
+            inputs: g.n,
+            rows,
+        };
+        assert_eq!(args.parameters().unwrap().bytes(), calls[i].0);
+        assert_eq!(calls[i].1, [w.ne1, 1, 1]);
+        assert_eq!(calls[i].2, [256, 1, 1]);
+    }
+    for (i, role, input, il, output) in [
+        (j + 2, 18, MIXED_QUANTIZED, MIXED_INTERLEAVED, KEY),
+        (j + 3, 19, MIXED_QUANTIZED, MIXED_INTERLEAVED, VALUE),
+        (j + 8, 17, MIXED_QUANTIZED, MIXED_INTERLEAVED, QUERY_GATE),
+        (
+            calls.len() - 1,
+            20,
+            GATED_QUANTIZED,
+            GATED_INTERLEAVED,
+            OUTPUT,
+        ),
+    ] {
+        let w = model.prompt().weights().tensor(layer, role).unwrap();
+        let warp_rows = model
+            .prompt()
+            .native_mmvq_for(w.kind, rows, w.ne1)
+            .unwrap()
+            .unwrap();
+        let binding = crate::flash::PromptNativeMmvq {
+            kind: w.kind,
+            columns: rows,
+            outputs: w.ne1,
+            warp_rows,
+        };
+        let selected = native::Selection::new(binding, w.ne0).unwrap();
+        let il = if rows == 1 {
+            None
+        } else {
+            Some(native::Interleave::new(at(input), at(il), w.ne0, rows).unwrap())
+        };
+        let parameters = selected
+            .parameters(
+                native::Dot {
+                    weights: w.native,
+                    input: at(input),
+                    output: at(output),
+                    inputs: w.ne0,
+                    outputs: w.ne1,
+                },
+                il.as_ref(),
+            )
+            .unwrap();
+        assert_eq!(calls[i].0, parameters.bytes());
+        assert_eq!(calls[i].1, selected.grid);
+        assert_eq!(calls[i].2, selected.block);
+    }
+    let kn = crate::flash::record::<NormRope>(calls[j + 4].0, 0).unwrap();
+    let kv = crate::flash::record::<KvAppend>(calls[j + 7].0, 0).unwrap();
+    let qn = crate::flash::record::<NormRope>(calls[j + 9].0, 0).unwrap();
+    let snapshot = crate::flash::record::<Snapshot>(calls[j + 11].0, 0).unwrap();
+    let append = crate::flash::record::<IndexAppend>(calls[j + 12].0, 0).unwrap();
+    let norm = crate::flash::record::<NormRope>(calls[j + 13].0, 0).unwrap();
+    let score = crate::flash::record::<Scores>(calls[j + 14].0, 0).unwrap();
+    let top = crate::flash::record::<TopK>(calls[j + 15].0, 0).unwrap();
+    let part = crate::flash::record::<Chunks>(calls[j + 16].0, 0).unwrap();
+    let merge = crate::flash::record::<Merge>(calls[j + 17].0, 0).unwrap();
+    let gate = crate::flash::record::<Gate>(calls[j + 19].0, 0).unwrap();
+    assert_eq!(
+        (kn.input, kn.output, kv.current_key),
+        (at(KEY), at(KEY), at(KEY))
+    );
+    assert_eq!(kv.current_value, at(VALUE));
+    assert_eq!((qn.input, qn.output), (at(QUERY_GATE), at(QUERY)));
+    assert_eq!(
+        (append.input, norm.input, norm.output, score.query),
+        (
+            at(INDEX_KEY),
+            at(INDEX_QUERY),
+            at(INDEX_QUERY),
+            at(INDEX_QUERY)
+        )
+    );
+    assert_eq!(
+        (snapshot.output, append.tail),
+        (at(SNAPSHOT), snapshot.input)
+    );
+    assert_eq!((score.output, top.scores), (at(SCORES), at(SCORES)));
+    assert_eq!(
+        (top.output, part.ids, part.query),
+        (at(IDS), at(IDS), at(QUERY))
+    );
+    assert_eq!(
+        (part.accumulators, merge.accumulators),
+        (at(SCRATCH), at(SCRATCH))
+    );
+    assert_eq!(
+        (merge.output, gate.attention),
+        (at(ATTENTION), at(ATTENTION))
+    );
+    assert_eq!((gate.query_gate, gate.output), (at(QUERY_GATE), at(GATED)));
+    let mut quantized = calls[j + 20].0.to_vec();
+    quantized.resize(core::mem::size_of::<native::Quantize>(), 0);
+    let quant = crate::flash::record::<native::Quantize>(&quantized, 0).unwrap();
+    assert_eq!(
+        (quant.input, quant.output, quant.elements),
+        (at(GATED), at(GATED_QUANTIZED), rows * g.heads * g.head_dim)
+    );
+    assert_eq!(
+        (
+            kv.steps,
+            append.positions,
+            score.steps,
+            top.steps,
+            part.steps,
+            merge.steps
+        ),
+        (
+            inputs + 131072,
+            inputs + 131072,
+            inputs + 131072,
+            inputs + 131072,
+            inputs + 131072,
+            inputs + 131072
+        )
+    );
+    let s = crate::flash::state::qsa_layer(state_raw, layer / g.attention_interval).unwrap();
+    let bank = model.slot_schema(0).unwrap();
+    assert_eq!(snapshot.input, bank.address(s.running.tail, 1536).unwrap());
+    assert_eq!(
+        part.pools.page_table,
+        bank.address(s.pool.page_table_va, 4).unwrap()
+    );
+    assert_eq!(part.pools.storage.key_q8, kv.key);
+    assert_eq!(part.pools.storage.value_q8, kv.value);
+}
+
+/// Exercise the production encoder and retained original modules in memory.
+/// This fixture can add newly declared entries while the canonical producer
+/// queues behind a running guest; it writes no second catalogue/build file.
+fn catalogue() -> &'static [u8] {
+    static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+    CATALOGUE.get_or_init(|| {
+        let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
+import re,sys
+from pathlib import Path
+from models.flash.prompt import HEADER,MODULE,ENTRY,MMQ,QUANTIZE,NATIVE_HEADER,NATIVE_MMVQ,encode
+from models.flash.programs import NATIVE_QSA_KERNELS,functions
+from tools.paths import paths,build_locks
+with build_locks(paths['build']):
+ raw=Path('/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin').read_bytes()
+h=HEADER.unpack_from(raw)
+modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
+entries=[]
+for i in range(h[5]):
+ m,n=ENTRY.unpack_from(raw,h[9]+i*ENTRY.size)
+ entries.append((m,None if m==0xffffffff else raw[n:raw.index(b'\0',n)].decode('ascii')))
+names={n for _,n in entries}
+found=None
+for _,space,ident,targs,source in NATIVE_QSA_KERNELS:
+ pattern=re.compile('^_ZN'+re.escape(space)+'.*?'+re.escape(f'{len(ident)}{ident}{targs}')+'E')
+ if any(n and pattern.search(n) and source in n for n in names):continue
+ if found is None:found=[functions(m) for m in modules]
+ matches=[(m,n) for m,fs in enumerate(found) for n in fs if pattern.search(n) and source in n]
+ assert len(matches)==1,(ident,targs,matches)
+ entries.append(matches[0]);names.add(matches[0][1])
+if len(entries)==h[5]:sys.stdout.buffer.write(raw)
+else:
+ mmq=[MMQ.unpack_from(raw,h[10]+i*MMQ.size) for i in range(h[6])]
+ quantize=[QUANTIZE.unpack_from(raw,h[11]+i*QUANTIZE.size) for i in range(h[7])]
+ count,at,device,_=NATIVE_HEADER.unpack_from(raw,HEADER.size)
+ native=dict(device_class=device,rows=[NATIVE_MMVQ.unpack_from(raw,at+i*NATIVE_MMVQ.size) for i in range(count)])
+ sys.stdout.buffer.write(encode(modules,entries,mmq,quantize,nv_module=h[14],nv_asm=h[15],chunk=h[16],parallel=h[17],
+     weights=raw[h[18]:h[18]+h[19]],native_mmvq=native))
+"#).output().unwrap();
+        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
+        output.stdout
+    })
 }

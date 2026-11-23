@@ -180,6 +180,11 @@ NATIVE_QSA_KERNELS = [
     ('native_block_topk', '6strata7kernels', 'block_topk_cluster_kernel', '', 'qsa_select_cu'),
     ('native_qsa_gate', '6strata7kernels', 'gate', '', 'native_qsa_cu'),
     ('native_qsa_snapshot', '6strata7kernels', 'copy_from_mapped_kernel', '', ''),
+] + [
+    ('native_index_mmvf_single', '6strata7kernels', 'bf16_f32_mmvf_kernel', 'ILi256EE', 'native_bf16_cu'),
+] + [
+    (f'native_index_mmvf_{rows}', '6strata7kernels', 'bf16_f32_mmvf_multi_kernel',
+     f'ILi256ELi{rows}ELb1EE', 'native_bf16_cu') for rows in range(2,7)
 ]
 
 

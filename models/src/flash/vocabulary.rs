@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 37] = [
+pub const OPERATIONS: [&str; 38] = [
     "native_hc",
     "native_gdn",
     "native_gdn_phase",
@@ -42,6 +42,7 @@ pub const OPERATIONS: [&str; 37] = [
     "native_qsa_kv",
     "native_qsa_query",
     "native_qsa_attention",
+    "native_qsa_index_projection",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -551,6 +552,18 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "native_qsa_index_projection" => self.model.native_qsa_index_projection_calls(
+                &super::native_qsa::IndexProjectionInput {
+                    layer,
+                    rows,
+                    role: scalar(2)?,
+                    input: range(0)?,
+                    output: range(1)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_qsa_attention" => {
                 use super::native_qsa as qsa;
                 self.model.native_qsa_attention_calls(
