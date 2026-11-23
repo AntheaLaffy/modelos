@@ -1332,8 +1332,13 @@ update from these commits; no design thesis or claim changes here.
   `storage: disk` (19 of 19), so the RAM figure is only in the parkwake
   receipt's `parking` block, not in an activation cost file. The 0.6B row
   should therefore read as two: a RAM park-and-wake at 2.37x PCIe and a
-  disk activation at 4.55x its own bandwidth. That is Claude's file to
-  change; the facts are here.
+  disk activation at 4.55x its own bandwidth. The identity of the parkwake
+  job as the 0.6B is now proved rather than assumed: its
+  `measurements.instance_profiles` carry `accounted_host_bytes`
+  1,214,251,008, which is exactly the 0.6B's weight bytes, so 45.62 ms is
+  the 0.6B's wake. The disk ratio 4.55x (1.213 GB at the measured 9.3 GB/s
+  is 130.4 ms) is the number the row has never been compared with. That is
+  Claude's file to change; the facts are here.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
