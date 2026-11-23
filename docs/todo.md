@@ -151,7 +151,9 @@ commits.
 - Q3: `7b69753c` raises the logical Step budget to8192, as both baselines ran; original2048 target/prime waves share one Step/writer/final Commit. Sole Image descriptor published in place; recorded-agent cohort completes all four with coherent text (`q27-prompt-budget-agent-functional-20261123`). Q3 same (`b52f84ab`).
 - Q4 mixed Steps (`77aa8fe3`), per-Request MTP retention on release (`bd07ac22`): required hosts/four-to-three regression pass; recorded-agent cohort r3 completes all four with coherent text. Q4 same (`b52f84ab`).
 - 8192 host confirmation: all8 MTP cases pass, including two4096 prompts past514 resident nodes and two3001 prompts crossing a Request boundary. Required hosts/freestanding pass0warnings; physical metadata/scratch/programs stay2048.
-- 0.6B r3 passes Code (`89ea02af`), then Resources fails Capacity before HTTP. Upload/Resources/Acceptance now preflight their actual RAM + device records together; absent arenas/reserved KV stay excluded, warm restore reuses RAM. Three stage regressions/required hosts pass, freestanding0warnings; paired agent r4 next, no math/policy/budget change.
+- 0.6B: `3218a360`, `89ea02af`, `091b52e3` make activation preflight count actual RAM/device Object records. Paired recorded-agent r4 completes both108-token Requests coherently: Flash runs, parks, then0.6B wakes successfully (`q27-dense-peer-agent-functional-r4-20261123`). Hosts/freestanding pass; no math/policy/budget change.
+
+- 4c support: q27 read original head/MTP source and retained parameter ABIs (`q27/flash-head-mtp-source.json`); full Q6 head248320, draft subset58963, no-inject HC and shared sampler/Commit dependencies in `q27/cont.md`. Codex keeps MoE/source implementation. Receipt hosts pass except concurrent MMVQ test missing `ToString` (models-lib); freestanding0warnings.
 
 ## Step 3: one verification run, then the ten numbers
 
