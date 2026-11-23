@@ -95,6 +95,7 @@ pub enum NativeCommitInputs<'a> {
     },
 }
 
+#[derive(Clone, Copy)]
 pub struct NativeWindowFrame<'a> {
     layout: NativeWindowLayout,
     inputs: NativeInputFrame<'a>,

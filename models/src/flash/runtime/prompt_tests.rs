@@ -514,6 +514,23 @@ fn prefix_continuation(
     prepublished: bool,
     draft_rows: u32,
 ) {
+    prefix_body(
+        other_bank,
+        resident_join,
+        scan_join,
+        prepublished,
+        draft_rows,
+        None,
+    )
+}
+fn prefix_body(
+    other_bank: bool,
+    resident_join: bool,
+    scan_join: bool,
+    prepublished: bool,
+    draft_rows: u32,
+    native_rows: Option<u32>,
+) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -522,7 +539,10 @@ fn prefix_continuation(
     };
     use std::vec::Vec;
     let data = super::super::tests::physical_parts().expect("Workspace Flash parts");
-    let model = Model::parse(&data).unwrap();
+    let mut model = Model::parse(&data).unwrap();
+    if native_rows.is_some() {
+        model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+    }
     let g = model.prompt().weights().geometry().unwrap();
     let mut owner = Owner::new();
     let flash_registry::Modules {
@@ -531,12 +551,36 @@ fn prefix_continuation(
         indices,
         mut templates,
         max_local,
-    } = flash_registry::modules(&model, &mut owner);
+    } = if native_rows.is_some() {
+        let extra: Vec<_> = (0..model.prompt().kernels())
+            .filter(|&i| model.prompt().kernel(i).unwrap().is_some())
+            .collect();
+        flash_registry::modules_with(&model, &mut owner, &extra)
+    } else {
+        flash_registry::modules(&model, &mut owner)
+    };
     let windows = DriverWindows {
         shared: 0x5000000000,
         local: 0x5800000000,
     };
-    let (entries, functions) = flash_registry::register(
+    let payload_bytes = if native_rows.is_some() {
+        catalogue::load()
+    } else {
+        model
+            .image()
+            .part(modelos_core::image::Part::Prompt)
+            .unwrap()
+            .unwrap()
+    };
+    let payload = modelos_core::image::ProgramPayload::new(
+        modelos_core::image::FileRange {
+            offset: model.image().prompt_offset(),
+            bytes: payload_bytes.len() as u64,
+        },
+        payload_bytes,
+    )
+    .unwrap();
+    let (entries, functions) = flash_registry::register_payload(
         &model,
         &indices,
         &modules,
@@ -544,6 +588,7 @@ fn prefix_continuation(
         &mut templates,
         0x4000000000,
         &windows,
+        payload,
     );
     let registry = Registry {
         entries: &entries,
@@ -646,12 +691,14 @@ fn prefix_continuation(
         .unwrap()
         .next_multiple_of(4096);
     let fallback_rows = model.mtp_group_rows().max(2);
-    let rows = if draft_rows > 0 {
+    let rows = if let Some(rows) = native_rows {
+        rows
+    } else if draft_rows > 0 {
         draft_rows
     } else {
         fallback_rows
     };
-    let members = fallback_rows * g.top_k;
+    let members = native_rows.unwrap_or(fallback_rows) * g.top_k;
     if draft_rows > 0 {
         assert!(
             model.prompt().weights().draft_options().is_some(),
@@ -722,7 +769,8 @@ fn prefix_continuation(
         initialize_context: true,
     };
     let filler = crate::flash::walk::Filler::new();
-    let pool = scan_join.then(|| unsafe { filler.test_source_pool(&model) });
+    let mixed_native = native_rows.is_some() && prepublished && !resident_join && !scan_join;
+    let pool = (scan_join || mixed_native).then(|| unsafe { filler.test_source_pool(&model) });
     let pool_mapping = pool.as_ref().map(|pool| {
         owner.memory.add_range(Tier::Ram, pool.range).unwrap();
         let object = owner
@@ -733,6 +781,20 @@ fn prefix_continuation(
         pool.bind_gpu(map.virtual_address());
         map
     });
+    let native_layout = native_rows.map(|_| NativeWindowLayout::new(&model, 8).unwrap());
+    let native_allocation = native_layout
+        .map(|l| Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap());
+    let native_cpu = native_allocation.map(|l| unsafe { alloc_zeroed(l) });
+    let native_host = native_allocation.map(|l| {
+        let r = Range {
+            address: native_cpu.unwrap() as u64,
+            bytes: l.size() as u64,
+        };
+        owner.memory.add_range(Tier::Ram, r).unwrap();
+        let id = owner.memory.import(Kind::Program, Tier::Ram, r).unwrap();
+        owner.map_object(id, 0xa600000000)
+    });
+    let native_device = native_layout.map(|l| owner.map(0xa700000000, l.device.size() as u64));
     let mut mappings: Vec<_> = originals
         .iter()
         .chain(&aliases)
@@ -741,6 +803,8 @@ fn prefix_continuation(
         .collect();
     mappings.extend([&host, &arena, &cache, &local_map, &command]);
     mappings.extend(pool_mapping.iter());
+    mappings.extend(native_host.iter());
+    mappings.extend(native_device.iter());
     let selected = if other_bank {
         model.live().slots.count as usize - 1
     } else {
@@ -817,7 +881,9 @@ fn prefix_continuation(
                     targets.fill(Target::Cpu as u32);
                     for (e, target) in targets.iter_mut().enumerate() {
                         let source = Runtime::join_source(&slot, layer, e as u32)?;
-                        *target = if source.resident {
+                        *target = if mixed_native && e % 2 != 0 && source.resident {
+                            Target::Probe
+                        } else if source.resident {
                             Target::Resident
                         } else {
                             Target::Cpu
@@ -900,10 +966,47 @@ fn prefix_continuation(
     if draft_rows > 0 {
         cancellations = std::vec![Some(super::Phase::Mtp), None];
     }
+    if native_rows.is_some() {
+        cancellations = std::vec![
+            Some(super::Phase::Prelude),
+            Some(super::Phase::GroupGpu),
+            Some(super::Phase::Head),
+            None
+        ];
+        if scan_join {
+            cancellations = std::vec![Some(super::Phase::ScanStage), None];
+        }
+        if resident_join {
+            cancellations = std::vec![Some(super::Phase::JoinRows), None];
+        }
+    }
     for (mode, cancel_at) in cancellations.into_iter().enumerate() {
         let serial = 91 + mode as u64;
         let before = JOIN_WRITES.load(core::sync::atomic::Ordering::Relaxed);
-        slot.prepare_prompt(&batch, serial, &mut nodes).unwrap_or_else(|error| {
+        let window = native_layout.map(|l| {
+            unsafe {
+                NativeWindowFrame::initialize(
+                    l,
+                    &model,
+                    &prompt[start as usize..(start + rows) as usize],
+                    start,
+                    rows == 1,
+                    true,
+                    core::slice::from_raw_parts_mut(native_cpu.unwrap(), l.host.size()),
+                    MappedRange::new(native_host.as_ref().unwrap(), 0, l.host.size() as u64)
+                        .unwrap(),
+                    MappedRange::new(native_device.as_ref().unwrap(), 0, l.device.size() as u64)
+                        .unwrap(),
+                )
+            }
+            .unwrap()
+        });
+        let prepared = if let Some(window) = window {
+            unsafe { slot.prepare_native_body(window, &batch, serial, &mut nodes) }
+        } else {
+            slot.prepare_prompt(&batch, serial, &mut nodes)
+        };
+        prepared.unwrap_or_else(|error| {
             panic!("prepare prefix: prior={other_bank}, resident={resident_join}, scan={scan_join}, mode={mode}: {error:?}")
         });
         assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
@@ -973,7 +1076,10 @@ fn prefix_continuation(
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,
                 // Expert result, sampled token or arithmetic is supplied.
-                if routes == 0 && draft_rows == 0 {
+                if routes == 0
+                    && draft_rows == 0
+                    && (native_rows.is_none() || phase == super::Phase::Prelude)
+                {
                     let round = slot.native.as_ref().unwrap();
                     assert_eq!(round.reset, !other_bank);
                     if !other_bank {
@@ -991,11 +1097,16 @@ fn prefix_continuation(
                         routes += 1;
                         let c = slot.composition.as_ref().unwrap();
                         unsafe {
-                            for i in 0..batch[0].count * g.top_k {
+                            let ids = if let Some(window) = slot.native.as_ref().unwrap().window {
+                                window
+                                    .layer(slot.native.as_ref().unwrap().layer)
+                                    .unwrap()
+                                    .host_pointer(NativeHost::RouteIds)
+                            } else {
                                 c.host_pointer(HostBuffer::RouteIds)
-                                    .cast::<i32>()
-                                    .add(i as usize)
-                                    .write(i as i32);
+                            };
+                            for i in 0..batch[0].count * g.top_k {
+                                ids.cast::<i32>().add(i as usize).write(i as i32);
                             }
                         }
                     }
@@ -1041,6 +1152,9 @@ fn prefix_continuation(
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
+                    super::Phase::Prelude | super::Phase::Ple | super::Phase::Head => {
+                        assert!(native_rows.is_some());
+                    }
                     super::Phase::Mtp => {
                         if draft_rows > 0 {
                             let r = slot.native.as_ref().unwrap();
@@ -1089,6 +1203,16 @@ fn prefix_continuation(
             assert_eq!(step.status(), Status::Cancelled);
             slot.retire(&step, &mut output, false).unwrap();
             assert_eq!(output, [0xdeadbeef]);
+            assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
+            assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
+        } else if native_rows.is_some() {
+            assert_eq!(routes, g.layers);
+            assert_eq!(tails, g.layers);
+            assert_eq!(mtp, 0);
+            assert!(slot.native_body_ready().is_some());
+            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert_eq!(output, [0xdeadbeef]);
+            slot.retire(&step, &mut output, false).unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else {
@@ -1152,6 +1276,8 @@ fn prefix_continuation(
                         policy.table.target(e),
                         Ok(if scan_join {
                             Target::Probe
+                        } else if e < members && mixed_native && e % 2 != 0 {
+                            Target::Probe
                         } else if e < members {
                             Target::Resident
                         } else {
@@ -1189,7 +1315,7 @@ fn prefix_continuation(
         token: 7 + rows,
         ..batch[0]
     }];
-    if !other_bank {
+    if !other_bank && native_rows.is_none() {
         // The next engine Work is the deferred input itself. Its head/sampling
         // belongs to the original exact one-row window; the prefix supplies no
         // generated token or arithmetic stand-in for that cell.
@@ -1276,10 +1402,46 @@ fn prefix_continuation(
     for mapping in placed.into_iter().chain(originals).chain(code) {
         owner.retire(mapping);
     }
+    if let Some(map) = native_device {
+        owner.retire(map);
+    }
+    if let Some(map) = native_host {
+        owner.retire(map);
+    }
+    if let (Some(cpu), Some(layout)) = (native_cpu, native_allocation) {
+        unsafe { dealloc(cpu, layout) };
+    }
     owner.retire(host);
     owner.retire(arena);
     unsafe {
         dealloc(cpu, allocation);
         dealloc(command_cpu, command_layout);
     }
+}
+
+#[path = "../../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
+#[test]
+fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body(false, false, false, false, 0, Some(1));
+            prefix_body(false, false, false, false, 0, Some(3));
+            prefix_body(false, true, false, true, 0, Some(1));
+            prefix_body(false, false, true, true, 0, Some(1));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| prefix_body(false, false, false, true, 0, Some(1)))
+        .unwrap()
+        .join()
+        .unwrap();
 }

@@ -40,7 +40,7 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             .and_then(|v| v.checked_add(1))
             .and_then(|v| v.checked_mul(g.hc))
             .ok_or(Error::Capacity)?;
-    let mut w = modelos_core::model::graph::Writer::<0, 16, 17, 512>::new([]);
+    let mut w = modelos_core::model::graph::Writer::<0, 16, 19, 512>::new([]);
     let one = Term::constant(1);
     for (i, name, columns, element) in [
         (LOW, "ffn_low", g.lr, 4),
@@ -113,6 +113,30 @@ pub fn decode_ffn(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> 
             live(V::JOIN_TABLE),
             c(g.top_k),
             c(g.experts),
+        ],
+    )?;
+    stage(
+        "expert_input_readback",
+        segment::INPUT,
+        &[b(MIXED), live(V::EXPERT_INPUT)],
+    )?;
+    stage(
+        "join_rows",
+        segment::JOIN_ROWS,
+        &[
+            b(IDS),
+            live(V::JOIN_SEED),
+            live(V::JOIN_WORKSPACE),
+            live(V::JOIN_DEVICE_COUNTS),
+            live(V::JOIN_DEVICE_SLOTS),
+            live(V::JOIN_DEVICE_SOURCE),
+            live(V::JOIN_DEVICE_BOUNDS),
+            live(V::JOIN_COUNTS),
+            live(V::JOIN_SLOTS),
+            live(V::JOIN_SOURCE),
+            live(V::JOIN_BOUNDS),
+            live(V::JOIN_ORDER),
+            live(V::JOIN_TABLE),
         ],
     )?;
     stage("native_expert_input", segment::SHARED, &[b(MIXED)])?;

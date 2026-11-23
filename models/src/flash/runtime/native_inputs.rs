@@ -98,6 +98,7 @@ pub struct NativePleInputs<'a> {
     pub ple_rows: &'a [u32],
     pub ple_output: *mut f32,
 }
+#[derive(Clone, Copy)]
 pub struct NativeInputFrame<'a> {
     layout: NativeInputLayout,
     rows: u32,
@@ -195,6 +196,29 @@ impl<'a> NativeInputFrame<'a> {
             host,
             device,
         })
+    }
+    /// Immutable admitted CPU records; no device publication is implied.
+    pub fn tokens(&self) -> &'a [u32] {
+        unsafe {
+            core::slice::from_raw_parts(
+                self.cpu
+                    .as_ptr()
+                    .cast::<u8>()
+                    .add(self.layout.tokens.offset as usize)
+                    .cast(),
+                self.rows as usize,
+            )
+        }
+    }
+    pub fn position(&self) -> u32 {
+        unsafe {
+            self.cpu
+                .as_ptr()
+                .cast::<u8>()
+                .add(self.layout.steps.offset as usize)
+                .cast::<u32>()
+                .read()
+        }
     }
     pub fn rows(&self) -> u32 {
         self.rows

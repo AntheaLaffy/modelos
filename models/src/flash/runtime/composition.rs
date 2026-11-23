@@ -557,6 +557,25 @@ impl<'a> Composition<'a> {
         }
         Ok(declaration)
     }
+    /// Import a native frame's fenced keys into the existing charged Join
+    /// metadata. No membership, policy or placement is computed here.
+    /// # Safety
+    /// The producer fenced and all previous policy/row readers drained. Keep
+    /// the source and this metadata pinned through their accepted consumers.
+    pub unsafe fn import_routes(&self, rows: u32, keys: &[i32]) -> Result<()> {
+        let count = rows
+            .checked_mul(self.frame.layout.top_k)
+            .ok_or(Error::Capacity)? as usize;
+        if rows == 0 || rows > self.frame.layout.rows || keys.len() != count {
+            return Err(Error::Invalid);
+        }
+        let out = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::RouteIds).cast::<i32>(),
+            count,
+        );
+        out.copy_from_slice(keys);
+        Ok(())
+    }
     /// Publish a policy writer's output at the graph's declared Join point.
     /// # Safety
     /// The route producer fenced. This owner holds the actual coherent frame

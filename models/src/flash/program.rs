@@ -767,8 +767,8 @@ impl<'image> Model<'image> {
         })
     }
     /// One invocation of prompt kernel `call.index`: the entry is the one
-    /// whose source is that kernel's own binding record. The prompt's
-    /// symbols are distinct, so exactly one entry matches.
+    /// whose source is that kernel's own binding record. Vocabulary aliases
+    /// can share an identical admitted code mapping and constant template.
     pub(super) fn record_call(
         &self,
         registry: Registry<'_>,
@@ -782,7 +782,12 @@ impl<'image> Model<'image> {
             .program();
         let mut found = registry.entries.iter().filter(|e| e.source() == source);
         let e = found.next().ok_or(gpu::Error::Missing)?;
-        if found.next().is_some() || call.parameters.len() != e.resources().parameter_bytes as usize
+        // Vocabulary roles may alias the exact same original kernel. Such
+        // admitted entries are interchangeable only with the same retained
+        // code mapping and constant template; differing bindings stay ambiguous.
+        if found
+            .any(|alias| !core::ptr::eq(alias.code(), e.code()) || alias.template() != e.template())
+            || call.parameters.len() != e.resources().parameter_bytes as usize
         {
             return Err(gpu::Error::Arguments);
         }

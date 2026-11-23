@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `dceceeaf` native PLE graph with original1024 norm/vector-copy, `a8eb01f3` charged lookup/source/scratch/history snapshots using existing n-gram/Filler interfaces. Original down/add-hits both address token/rank rows: existing group tables verified, no change needed. Required hosts pass. Next common native Step continuation/configuration initializers; MTP with q27, then9b; serving captured.
+- Native body now records prelude, all48 layers, PLE and head on the existing Step/Join/source controller; Resident, Probe/mixed and raw-ring Scan retain real sources through fences. Host cancellation/body completion publish no frontier; serving stays captured. Required hosts pass (133 model tests, freestanding0warnings). Next MTP/accepted-prefix Commit, physical capacities and configuration initializers, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

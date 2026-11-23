@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Actual RAM-tier assignments for the host Scan controller fixture. Disk
+//! Actual RAM-tier assignments for the host source controller fixtures. Disk
 //! payloads and CE writes stay emulated; no Expert arithmetic is provided.
 extern crate std;
 use super::*;
@@ -152,13 +152,12 @@ impl Filler {
             fills.quiet.store(generation, Ordering::Release);
             let completion = worker.join().unwrap();
             // Validate only after the worker drained, including fixture errors.
-            assert_eq!(count, 16);
-            let first = fills.entries[0].load(Ordering::Relaxed);
+            assert!(count > 0 && count <= self.tier.slots());
             for i in 0..count as usize {
-                assert_eq!(fills.entries[i].load(Ordering::Relaxed), first + i as u32);
+                let expert = fills.entries[i].load(Ordering::Relaxed);
                 if result.is_ok() {
                     assert_eq!(
-                        self.tier.slot_of(layer, first + i as u32),
+                        self.tier.slot_of(layer, expert),
                         Some(fills.slots[i].load(Ordering::Relaxed))
                     );
                 }

@@ -61,7 +61,11 @@ impl<'a> FlashSlot<'a> {
         let plans = [GroupPlan {
             layer: round.layer,
             table: c.host(HostBuffer::Bounds)?,
-            routed: c.host(HostBuffer::Routed)?,
+            routed: if let Some(window) = round.window {
+                window.layer(round.layer)?.host(NativeHost::Routed)?
+            } else {
+                c.host(HostBuffer::Routed)?
+            },
             slots: c.host(HostBuffer::Slots)?,
             ops: &ops,
             exchange: None,
@@ -143,6 +147,16 @@ impl<'a> FlashSlot<'a> {
         let blobs = unsafe {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), group.experts)
         };
+        if round.window.is_some() {
+            round.phase = Phase::ScanCompute;
+            let targets = [modelos_core::model::join::Target::Probe; GROUP];
+            let mut stage = self.native_group(round, blobs, &targets[..group.experts], nodes)?;
+            if let Some(source) = round.source {
+                node(&mut nodes[1..], 1, source.op())?;
+                stage.nodes = 2;
+            }
+            return Ok(stage);
+        }
         let buffers = c.expert_group(model, round.layer, round.rows, group)?;
         let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
         let down = c.device(DeviceBuffer::DownWeights)?;
@@ -177,7 +191,11 @@ impl<'a> FlashSlot<'a> {
         let plans = [GroupPlan {
             layer: round.layer,
             table: c.host(HostBuffer::Bounds)?,
-            routed: c.host(HostBuffer::Routed)?,
+            routed: if let Some(window) = round.window {
+                window.layer(round.layer)?.host(NativeHost::Routed)?
+            } else {
+                c.host(HostBuffer::Routed)?
+            },
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
