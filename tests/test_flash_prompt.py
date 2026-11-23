@@ -1,6 +1,7 @@
 """Flash encoder -> the direct Rust catalogue reader, CPU only."""
 from pathlib import Path
 import json,struct,subprocess,tempfile,unittest
+from unittest.mock import patch
 from models.flash.prompt import encode,HEADER,NATIVE_HEADER
 from models.flash.weights import encode as encode_weights,draft_weights,DRAFT,GEOMETRY,ROLES,GLOBALS,BINDING_HEADER
 def rotary_data(width):
@@ -110,6 +111,63 @@ class Prompt(unittest.TestCase):
                 broken=bytearray(weights);struct.pack_into('<I',broken,offset,99)
                 self.decode(prompt(broken),2)
         self.assertEqual(draft_weights(None,None,None,[],None),([],None))
+    def test_weight_producer_binds_ple_and_gdn_without_captured_addresses(self):
+        from models.flash import weights
+        from models.flash.state import prepare as state
+        # Metadata-only pool, through the actual Placement and producer. The
+        # file reader supplies an index; no tensor arithmetic/GPU is emulated.
+        root=self.root/'state-weights';root.mkdir(exist_ok=True)
+        raw=root/'raw.bin';raw.write_bytes(bytes(4096))
+        manifest=dict(raw=str(raw),banks=[dict(allocation=1,aliases=[dict(va=0x100000)])],
+            spans=[dict(allocation=1,kind='pack',logical=1<<30,bytes=65536,offset=0)])
+        catalogue=root/'catalog.json'
+        for n,s,hv,offset in ((32,8,4,1024),(64,16,8,8192)):
+            geometry=dict.fromkeys((name for name,_ in GEOMETRY),1)
+            geometry.update(layers=2,n=n,hc=2,s=s,hv=hv,conv=4,head_dim=32,rope_dims=16,experts=4,top_k=2)
+            meta={'general.architecture':'flash','flash.attention.layer_norm_rms_epsilon':1e-6,'flash.rope.freq_base':1e6}
+            meta.update({'flash.'+key:geometry[name] for name,key in GEOMETRY})
+            names=['blk.0.hc_attn_norm.weight',*GLOBALS,'blk.1.ple_conv1d.weight']
+            objects={'source/pack/dense.bin':dict(source=0,logical=1<<30,bytes=65536),
+                     'source/model.gguf':dict(source=1,logical=2<<30,bytes=4096)}
+            for i,name in enumerate(names):
+                objects['tensor/'+name]=dict(source=1,logical=(2<<30)+i*256,bytes=256,
+                    dtype=1 if name==names[-1] else 0,shape=[4,n*2] if name==names[-1] else [n,1])
+            catalogue.write_text(json.dumps(dict(objects=objects)))
+            source=root/'state.json'
+            source.write_text(json.dumps(dict(rope=rotary_data(n),qsa=[{}],source=dict(kind='host-metadata'))))
+            _,report=state(source) # No gdn_state, gdn_conv or ple_conv pointers.
+            execution=report['execution']
+            self.assertEqual(execution,dict(rotary=rotary_data(n)))
+            kind,bits,conv_bytes,conv_file=5,0,4*n*2*2,0
+            class Pack:
+                def __init__(self,path):
+                    assert path=='metadata-pack'
+                def lookup(self,path):
+                    assert path=='pack/index.txt'
+                    rows=[]
+                    for i,name in enumerate(names):
+                        conv=name==names[-1]
+                        size=conv_bytes if conv else n*4
+                        rows.append(' '.join(map(str,[name,conv_file if conv else 0,kind if conv else 2,i*4096,
+                            4*n*2*4 if conv and kind==3 else size,i*4096,size,
+                            4 if conv else n,n*2 if conv else 1,bits if conv else 0,0,1,0,0,0,0,0,0,0])))
+                    return ('  # retained index\n'+'\n'.join(rows)).encode()
+            def prepare():
+                with patch.object(weights,'Ext4',Pack),patch.object(weights,'metadata',return_value=meta):
+                    return weights.prepare('metadata-pack',catalogue,manifest,execution=execution)
+            for kind,conv_file in ((0,0),(3,1),(5,2)):
+                binding,bound=prepare()
+                prompt=encode([b'original-module-one',b'original-module-two'],[(0,'metadata'),(0,'fixup'),(0,'quantize')],
+                    [(42,0,64,128,256,1,16384,0,0,1)],[(2,2)],
+                    nv_module=0,nv_asm=1,chunk=128,parallel=False,weights=binding)
+                actual=self.decode(prompt)['state']
+                self.assertEqual(actual,dict(rotary=rotary_data(n),gdn_conv_offset=offset,ple_conv=0x100000+5*4096))
+                self.assertEqual(bound['execution'],actual)
+                self.assertEqual(execution,dict(rotary=rotary_data(n)),'caller metadata stays unchanged')
+            for kind,bits,conv_bytes in ((4,0,conv_bytes),(2,0,conv_bytes*2),(0,1,conv_bytes),(5,0,conv_bytes-2)):
+                with self.subTest(kind=kind,bits=bits,bytes=conv_bytes):
+                    with self.assertRaisesRegex(ValueError,'original F16 dense pool'):
+                        prepare()
     def test_bad_extents_roles_and_rows_are_refused(self):
         data=self.data();header=HEADER.unpack_from(data)
         for at,value in ((8,1),(12,79),(24,0xffffffff),(28,0xffffffff),(40,0),

@@ -20,6 +20,7 @@ from pathlib import Path
 
 from kernels.capture.image.ext4 import Ext4
 from kernels.capture.image.catalog import GEOMETRY as BLOCKS
+from models.flash.state import gdn_layout
 
 # Per-layer tensors Prefill::run_impl reads, by their name after "blk.N.".
 ROLES = [
@@ -263,8 +264,11 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     for line in pack.lookup('pack/index.txt').decode().splitlines():
         if line.startswith('#') or not line.strip():
             continue
-        f = line.split()
-        rows[f[0]] = dict(file=int(f[1]), dst=int(f[5]), dst_bytes=int(f[6]))
+        f = shlex.split(line, comments=True)
+        if not f:
+            continue
+        rows[f[0]] = dict(file=int(f[1]), kind=int(f[2]), dst=int(f[5]), dst_bytes=int(f[6]),
+                          elements=int(f[7])*max(int(f[8]),1),code_bits=int(f[9]))
     objects = json.loads(Path(catalog).read_text())['objects']
     place = Placement(manifest)
     files = {o['source']: (n[len('source/'):], o['logical']) for n, o in objects.items() if n.startswith('source/')}
@@ -322,6 +326,17 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     path=files[objects['tensor/blk.0.hc_attn_norm.weight']['source']][0]
     meta=metadata(pack,path);arch=meta['general.architecture']
     geometry={field:int(meta[arch+'.'+key]) for field,key in GEOMETRY}
+    # generate.cpp binds this immutable F16 view from WeightTable, not from
+    # session state. Index kind 5 is raw F16, 3 is F16InF32, and verbatim 0
+    # must be unquantized and two bytes per element. Any conversion already
+    # belongs to the declared dense pool; raw F32/BF16 is never reinterpreted.
+    conv=rows.get('blk.1.ple_conv1d.weight')
+    if (conv is None or conv['dst']<0 or conv['kind'] not in (0,3,5)
+        or (conv['kind']==0 and conv['code_bits']!=0)
+        or conv['elements']<=0 or conv['dst_bytes']!=conv['elements']*2):
+        raise ValueError('PLE convolution requires its original F16 dense pool view')
+    execution=dict(execution,ple_conv=pool+conv['dst'],
+                   gdn_conv_offset=gdn_layout(geometry)['conv_offset'])
     f32=lambda value:struct.unpack('<f',struct.pack('<f',value))[0]
     n=geometry['n'];head=geometry['head_dim']
     scale=struct.unpack('<I',struct.pack('<f',f32(1.0/f32(n**0.5))))[0]
@@ -334,7 +349,7 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     all_globals = globals_ + (heads or []) + (rest or [])
     return binding,dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
                         from_disk=unplaced,geometry=geometry,binding_bytes=len(binding),
-                        head_bindings=heads,
+                        head_bindings=heads,execution=execution,
                         native_mmvq_shapes=sorted({(w[4],columns,w[3])
                             for row in [*table,all_globals] for w in row
                             if w is not None and w[1] and w[3] and w[4] not in (0,1,30)

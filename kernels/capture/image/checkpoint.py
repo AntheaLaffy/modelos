@@ -3,6 +3,7 @@
 import struct
 from pathlib import Path
 from kernels.capture.image.metadata import read_json
+from models.flash.state import gdn_layout
 HEADER=struct.Struct("<8sII5Q10I")
 QSA=struct.Struct("<4Q2I")
 Q8=struct.Struct("<5Q10IQ")
@@ -47,12 +48,12 @@ def initial(state, geometry, context, *, layout=None, source=None):
     and INITIAL page maps. Those are not live-map or checkpoint receipts.
     """
     layers=geometry["layers"]-len(state["qsa"])
-    if layers<=0 or state["gdn_conv"]<=state["gdn_state"]:
+    if layers<=0:
         raise ValueError("Invalid original running-state geometry")
     qsa=[dict(tail=q["idx_tail"],dead=q["idx_dead"],block_position=q["idx_block_pos"],
               pooled=q["idx_pooled"],max_cells=q["max_cells"],pooled_rows=q["max_cells"]//4+2)
          for q in state["qsa"]]
-    running=dict(gdn=state["gdn_state"],gdn_layer_bytes=state["gdn_layer_floats"]*4,
+    running=dict(gdn=state["gdn_state"],gdn_layer_bytes=gdn_layout(geometry)['layer_bytes'],
                  ple=state["ple_history"],ple_bytes=9*geometry["n"]*geometry["hc"]*4,
                  gdn_layers=layers,qsa_layers=len(qsa),index_width=geometry["idx_dim"],
                  index_block=4,qsa=qsa)

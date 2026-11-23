@@ -16,9 +16,9 @@ def inputs(d):
            kv_heads=1,head_dim=64,page_size=64)
     draft=dict(k=0x70000,v=0x80000,k_scale=0x90000,v_scale=0x91000,page_table=0x92000,
                kv_heads=1,head_dim=64,page_size=64,key_transforms=[])
-    profile=dict(gdn_state=0x10000,gdn_conv=0x10020,gdn_layer_floats=16,ple_history=0x20000,
+    profile=dict(gdn_state=0x10000,ple_history=0x20000,
                  qsa=[q],draft_qsa=draft,rope=dict(max_pos=128))
-    geometry=dict(layers=2,n=4,hc=1,idx_dim=32)
+    geometry=dict(layers=2,n=4,hc=1,idx_dim=32,s=2,hv=2,hk=1,zv=4,conv=2)
     running=dict(gdn=0x10000,gdn_layer_bytes=64,ple=0x20000,ple_bytes=144,
         gdn_layers=1,qsa_layers=1,index_width=32,index_block=4,
         qsa=[dict(tail=q["idx_tail"],dead=q["idx_dead"],block_position=q["idx_block_pos"],
@@ -43,6 +43,9 @@ class CheckpointImage(unittest.TestCase):
             zero=initial(profile,g,128)
             full=initial(profile,g,128,layout=d/"layout.json",source=source)
             self.assertEqual(HEADER.unpack_from(zero)[13],0)
+            self.assertEqual(HEADER.unpack_from(zero)[5],64)
+            changed=initial(profile,dict(g,s=4,hv=4),128)
+            self.assertEqual(HEADER.unpack_from(changed)[5],304)
             header=HEADER.unpack_from(full)
             self.assertEqual((header[3],header[9],header[13],header[15]),(128,1,2,16))
             self.assertEqual(full[header[16]:],pages)

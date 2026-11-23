@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `40a472ca` sizes native-only execution and typed E-9. The existing Live producer now omits captured append sites when templates are absent, retaining the same typed input via v5; prompt chunk is independent metadata. Actual no-template/no-Program Model and Factory binding pass; required hosts/models153 and freestanding0warnings pass. Next configuration-derived state/ports/residency initialization, then9b; no new GPU check yet.
+- `738cfcba` admits real template-free Model/Factory inputs. PLE weights now bind from the original F16 pool; GDN offset and layer bytes share model-derived geometry, so weight/schema producers need no captured PLE/GDN stride fields. Actual pack binding and full state schema remain unchanged; required hosts/models153, final Python32 and freestanding0warnings pass. Next configured state/ports/residency allocation, then9b; no new GPU check yet.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
