@@ -88,21 +88,21 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
-  vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- `65eb62d6` E-9/source ABI, `85b58985` solo checkpoint; GPU r5 completed 64 tokens, 63 differ from Strata (text still open).
-- `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; exact/generic widths1..8 use two original ordinary-v4 calls.
-- `521dd8f4` restores PLE before layer1; r7 prose is coherent, tool command empty. Source checks:13 GDN +55 QSA +6 FFN shared launches; only declared injection stride differs.
+- Inventory: decode/MTP templates, chunk, context, slots and Live/initializer configuration dependencies: `cont.md`.
+- `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
+- `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
+- Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
+- Native verifier GDN ABI49/68/312B and12 original entries added; next retained-operand lowering and graph, then full decode/9b. Serving decode still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
-### 9. F7/F8: Flash's prefill round. Lane `codex`.
+### 9. F7/F8: Flash's prefill round. Lane `codex`. Function checked.
 
-- Canonical parts: Strata baseline (`--max-context 8192`, one slot, `--prefill auto`), 2,957-token prompt (`item9-flash-agent-8k-20261123`).
-- `65eb62d6` composed both prompt chunks (2,949 + 7); `85b58985` fixed the absent solo checkpoint bank after the first decode.
-- GPU r7 after `521dd8f4`:64 fenced outputs,59 positional mismatches/first2; prose restored, tool command empty; correctness stays open.
-- Source ABI:13 GDN +55 QSA +6 FFN shared launches match except injection stride4/8; next dense/shared-gate precision and Expert variants; no multi-GB writes.
-- Done when: prompt Steps use Strata's chunk with coherent text, and tokens are compared with Strata on the same prompt.
+- Canonical baseline:8K context/one slot,2,957 input tokens; existing `item9-flash-agent-8k-20261123` capture.
+- `65eb62d6` composes2,949+7 prompt chunks/E-9; `85b58985` fixes solo checkpoint; `521dd8f4` restores PLE before layer1.
+- GPU r7 fences both chunks and64 outputs with coherent prose; empty tool command is retained in the receipt, with no claim of reference identity.
+- Shared launch ABI checks:13 GDN +55 QSA +6 FFN; scalar-gate/dense/Expert variants remain documented differences.
+- Quotes410/411 forbid further token-identity pursuit; continue4c/9b. No benchmark, new capture or multi-GB file.
 
 ### 9b. Flash's decode round overlaps fill and compute. Lane `codex`.
 

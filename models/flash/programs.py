@@ -127,6 +127,19 @@ NATIVE_HC_KERNELS = [
     for rows in (1,2,3,4,5,6,8) for direction in ('down','up')
 ]
 
+# Original verifier GDN entries; keep prior stable roles in place.
+NATIVE_GDN_KERNELS = [
+    (f'native_gdn_ab_{rows}', '6strata7kernels', 'gdn_ab_multi_kernel',
+     f'ILi{rows}ELb{int(rows<=6)}EE', 'verify_kernels_cu')
+    for rows in (1,2,3,4,5,6,8)
+] + [
+    ('native_gdn_conv', '6strata7kernels', 'gdn_conv_l2_multi_kernel', '', 'verify_kernels_cu'),
+] + [
+    (f'native_gdn_step_{all_out}_{q8}', '6strata7kernels', 'gdn_step_norm_multi_kernel',
+     f'ILb{all_out}ELb{q8}EE', 'verify_kernels_cu')
+    for all_out in (0,1) for q8 in (0,1)
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -180,7 +193,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     table = mmq_table(directory, device, sorted(set(expert_types) | ({8} if kernel_modules else set())))
     kernels = list(KERNELS)
     if kernel_modules:
-        kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS
+        kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -224,7 +237,7 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     # Stable operation roles precede variable MMQ/quantize entries. Optional
     # roles keep their slot when this Image has no parallel GEMM modules.
     by_role = {role:(module,name) for role,module,name in entries}
-    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS if kernel_modules else [])]
+    stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS if kernel_modules else [])]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}
