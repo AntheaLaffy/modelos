@@ -15,7 +15,9 @@ use modelos_core::{
 
 #[path = "checkpoint_frame.rs"]
 mod frame;
-pub use frame::ConversationLayout;
+pub use frame::{ConversationFrame, ConversationLayout};
+#[path = "checkpoint_save.rs"]
+pub(super) mod save;
 
 const CHECKPOINTS: usize = 6;
 

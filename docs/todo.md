@@ -120,7 +120,7 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
-- Lane `q27`: policy/transfers (`fc79193c`) and charged RAM storage now cover six retained checkpoints plus a pending save, stable token/Region records and the common CopyPlan; required149models/binding3/OS/program/Python and freestanding0warnings pass, plus final embedding fixture. Next serving Step/reserve/retire integration; `CHECKPOINT_BANK` remains active and F9 partial. Codex's runtime/activation work is untouched.
+- Lane `q27`: policy/transfers (`fc79193c`) and six-plus-pending RAM storage (`1cd5671b`); save/restore now binds consumed Versions to exact-Step retirement and shared Version copy, preserving the old cache on abort. Focused8/binding3/program9/OS and fresh freestanding0warnings pass; full151 confirmation is running (prior required149 passed). Next serving integration; `CHECKPOINT_BANK` remains active, F9 partial. Codex's controller work is untouched.
 
 ### 11. F3: the profile's residency rank.
 

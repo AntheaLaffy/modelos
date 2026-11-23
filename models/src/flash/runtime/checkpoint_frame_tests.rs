@@ -101,6 +101,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             assert_eq!(unsafe { frame.tokens(0) }.unwrap().len(), 2048);
             assert!(frame.payload(ConversationLayout::SLOTS).is_err());
             assert!(unsafe { frame.tokens(ConversationLayout::SLOTS) }.is_err());
+            save_metadata_follows_the_exact_step(frame);
             drop(views);
             owner.retire(host);
             unsafe { dealloc(cpu, allocation) };
@@ -108,4 +109,197 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
+    use modelos_core::{
+        memory::state::{self, Commit},
+        resources::{Completion, Device, Op, Posted, Status, Ticket},
+        step::{Node, Step},
+        Work,
+    };
+    // Host protocol fixture only: no tensor data or device-copy completion is
+    // asserted by this mock. The common Step still owns/drains its real ticket.
+    struct Port(Option<Ticket>);
+    impl Device for Port {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+            self.0 = Some(ticket);
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> Result<Option<Completion>> {
+            Ok(self.0.take().map(|ticket| Completion {
+                ticket,
+                result: Ok(()),
+                busy_ns: 0,
+            }))
+        }
+    }
+    let mut version = modelos_core::memory::Version::default();
+    assert_eq!(unsafe { state::initialize(&mut version) }, 0);
+    let inputs = [10i32, 11, 12];
+    let commit = Commit {
+        version: &mut version,
+        tokens: inputs.as_ptr(),
+        rows: 3,
+        keep: 3,
+        position: 0,
+    };
+    assert_eq!(unsafe { state::commit_batch(&commit, 1) }, 0);
+    let sequence = [10, 11, 12, 99]; // The sampled output is not consumed.
+    let slot = 6;
+    let nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let mut policy = CheckpointPolicy::new();
+    let mut root_version = modelos_core::memory::Version::default();
+    assert_eq!(unsafe { state::initialize(&mut root_version) }, 0);
+    let root_commit = Commit {
+        version: &mut root_version,
+        keep: 2,
+        ..commit
+    };
+    assert_eq!(unsafe { state::commit_batch(&root_commit, 1) }, 0);
+    let root = unsafe { frame.prepare_save(5, 0, root_version, &sequence, 87) }.unwrap();
+    let mut root_step = Step::<1>::new(87, &nodes, &[]).unwrap();
+    let mut port = Port(None);
+    root_step.post_ready(&mut [&mut port]).unwrap();
+    root_step
+        .complete(0, port.poll().unwrap().unwrap())
+        .unwrap();
+    let root = match unsafe { root.retire(&root_step, true) } {
+        Ok(Some(root)) => root,
+        _ => panic!("the completed root precedes the pending saves"),
+    };
+    assert!(policy.record(root).is_none());
+    for (serial, cancel, fail, publish) in [
+        (88, true, false, true),
+        (89, false, true, true),
+        (90, false, false, false),
+        (91, false, false, true),
+    ] {
+        let save = unsafe { frame.prepare_save(slot, 0, version, &sequence, serial) }.unwrap();
+        let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
+        let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
+        let save = match unsafe { save.retire(&other, true) } {
+            Err((Error::State, save)) => save,
+            _ => panic!("an unrelated completion cannot publish the save"),
+        };
+        let save = match unsafe { save.retire(&step, true) } {
+            Err((Error::State, save)) => save,
+            _ => panic!("the pending Step still owns the slot"),
+        };
+        let mut port = Port(None);
+        assert_eq!(step.post_ready(&mut [&mut port]).unwrap(), 1);
+        if cancel {
+            step.cancel();
+            assert!(!step.is_drained());
+        }
+        let mut completion = port.poll().unwrap().unwrap();
+        if fail {
+            completion.result = Err(Error::Engine);
+        }
+        step.complete(0, completion).unwrap();
+        assert_eq!(
+            step.status(),
+            if cancel {
+                Status::Cancelled
+            } else if fail {
+                Status::Failed(Error::Engine)
+            } else {
+                Status::Complete
+            }
+        );
+        let completed = match unsafe { save.retire(&step, publish) } {
+            Ok(completed) => completed,
+            Err(_) => panic!("the matching drained Step retires its metadata"),
+        };
+        if cancel || fail || !publish {
+            assert!(completed.is_none());
+            assert_eq!(
+                policy.resume(&sequence, None),
+                Some(super::super::CheckpointResume::Snapshot {
+                    position: 2,
+                    snapshot: root.snapshot
+                })
+            );
+        } else {
+            let completed = completed.unwrap();
+            assert_eq!(completed.tokens, &sequence[..3]);
+            assert_eq!(completed.snapshot.version, version);
+            assert_eq!(completed.snapshot.bank, 0);
+            assert_eq!(completed.snapshot.slot, slot);
+            assert!(policy.record(completed).is_none());
+            assert!(matches!(
+                policy.resume(&sequence, None),
+                Some(super::super::CheckpointResume::Snapshot { position: 3, .. })
+            ));
+        }
+    }
+    // A forged frontier, a mismatched history and a short input sequence must
+    // not even overwrite the immutable dependency records.
+    for (bad, tokens) in [
+        (modelos_core::memory::Version::default(), &sequence[..]),
+        (
+            modelos_core::memory::Version {
+                history: [11, 99],
+                ..version
+            },
+            &sequence[..],
+        ),
+        (version, &sequence[..2]),
+    ] {
+        assert!(unsafe { frame.prepare_save(0, 0, bad, tokens, 91) }.is_err());
+        assert_eq!(unsafe { frame.tokens(0) }.unwrap().len(), 2048);
+    }
+    let mut destination = version;
+    for (serial, cancel, fail, publish) in [
+        (92, true, false, true),
+        (93, false, true, true),
+        (94, false, false, false),
+        (95, false, false, true),
+    ] {
+        let before = destination;
+        let restore = unsafe { frame.prepare_restore(root.snapshot, serial) }.unwrap();
+        let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
+        let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
+        let restore = match unsafe { restore.retire(&other, true, &mut destination) } {
+            Err((Error::State, restore)) => restore,
+            _ => panic!("another Step cannot publish restored lineage"),
+        };
+        let restore = match unsafe { restore.retire(&step, true, &mut destination) } {
+            Err((Error::State, restore)) => restore,
+            _ => panic!("restore is still pending"),
+        };
+        assert_eq!(destination, before);
+        let mut port = Port(None);
+        step.post_ready(&mut [&mut port]).unwrap();
+        if cancel {
+            step.cancel();
+        }
+        let mut completion = port.poll().unwrap().unwrap();
+        if fail {
+            completion.result = Err(Error::Engine);
+        }
+        step.complete(0, completion).unwrap();
+        let restored = match unsafe { restore.retire(&step, publish, &mut destination) } {
+            Ok(restored) => restored,
+            Err(_) => panic!("the exact drained restore retires"),
+        };
+        if cancel || fail || !publish {
+            assert!(!restored);
+            assert_eq!(destination, before);
+        } else {
+            assert!(restored);
+            assert_eq!(destination.epoch, before.epoch + 1);
+            assert_eq!(destination.position, root.snapshot.version.position);
+            assert_eq!(destination.history, root.snapshot.version.history);
+            assert_eq!(destination.valid, 1);
+        }
+    }
 }

@@ -309,6 +309,22 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
             }
             .unwrap();
             let tokens = vec![7; 2048];
+            let mut version = modelos_core::memory::Version::default();
+            assert_eq!(
+                unsafe { modelos_core::memory::state::initialize(&mut version) },
+                0
+            );
+            let commit = modelos_core::memory::state::Commit {
+                version: &mut version,
+                tokens: tokens.as_ptr().cast(),
+                rows: tokens.len() as u32,
+                keep: tokens.len() as u32,
+                position: 0,
+            };
+            assert_eq!(
+                unsafe { modelos_core::memory::state::commit_batch(&commit, 1) },
+                0
+            );
             for slot in [0, 6] {
                 unsafe { frames.stage(slot, &tokens) }.unwrap();
                 for (direction, copies) in [(Direction::Save, 38), (Direction::Restore, 50)] {
@@ -318,6 +334,39 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                     assert_eq!(plan.payload_bytes(), bytes);
                 }
                 assert!(unsafe { frames.plan(&model, slot, &bank, &[], Direction::Save) }.is_err());
+                let save =
+                    unsafe { frames.prepare_save(slot, bank.selected(), version, &tokens, 44) }
+                        .unwrap();
+                let plan = unsafe { save.plan(&model, &bank, &live) }.unwrap();
+                assert_eq!(plan.copy_count(), 38);
+                assert_eq!(plan.payload_bytes(), bytes);
+                drop(plan);
+                drop(save);
+                let wrong_bank =
+                    unsafe { frames.prepare_save(slot, bank.selected() + 1, version, &tokens, 45) }
+                        .unwrap();
+                assert!(unsafe { wrong_bank.plan(&model, &bank, &live) }.is_err());
+                let key = super::save::ConversationCheckpoint {
+                    slot,
+                    bank: bank.selected(),
+                    version,
+                };
+                let restore = unsafe { frames.prepare_restore(key, 46) }.unwrap();
+                let plan = unsafe { restore.plan(&model, &bank, &live) }.unwrap();
+                assert_eq!(plan.copy_count(), 50);
+                assert_eq!(plan.payload_bytes(), bytes);
+                drop(plan);
+                let wrong = unsafe {
+                    frames.prepare_restore(
+                        super::save::ConversationCheckpoint {
+                            bank: bank.selected() + 1,
+                            ..key
+                        },
+                        47,
+                    )
+                }
+                .unwrap();
+                assert!(unsafe { wrong.plan(&model, &bank, &live) }.is_err());
             }
             owner.retire(arena);
             unsafe { dealloc(cpu, allocation) };

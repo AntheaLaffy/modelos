@@ -91,6 +91,7 @@ impl<'a> ConversationFrame<'a> {
     /// MMU-fenced and retained through all consumers, including cancellation.
     /// All earlier users have drained. Payload initialization is the save Op's
     /// job; this constructor clears only the bounded metadata prefix.
+    /// The layout is the unmodified result for the Model using these views.
     pub unsafe fn initialize(
         layout: ConversationLayout,
         cpu: &'a mut [u8],
