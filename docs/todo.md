@@ -1317,6 +1317,23 @@ update from these commits; no design thesis or claim changes here.
   `./modelos bench run activation-modelos-8b`. Both are codex's, since the
   carrier is one build and one Image at a time and swapping it changes what
   every other scene measures.
+  18 progress (2026-11-23, host, correction): part 11's 0.6B activation row
+  reads "about 19 ms of PCIe" beside "0.593 s", but those are two different
+  mechanisms and no single receipt holds both. The ROM/RAM row's own receipt
+  is `bench-headline-qwen4-parkwake-1794615686394645174`, whose
+  instance profiles carry `accounted_host_bytes` 1,214,251,008, the 0.6B's
+  1.213 GB, so it is the 0.6B parked to RAM: wake to ready 45.62 and 45.54
+  ms, which is 2.37x the 19.3 ms the same 1.213 GB takes at PCIe's 63 GB/s,
+  and that is the row's real ceiling gap. The 0.593 s is a disk run
+  (`bench-activation-modelos-qwen-1795089229817740298`, `storage: disk`,
+  five samples, ready median 0.593 s), and against the disk's floor it is
+  4.55x (1.213 GB at the measured 9.3 GB/s is 130.4 ms), not comparable
+  with a PCIe floor. Every `activation-cost.json` in the tree is
+  `storage: disk` (19 of 19), so the RAM figure is only in the parkwake
+  receipt's `parking` block, not in an activation cost file. The 0.6B row
+  should therefore read as two: a RAM park-and-wake at 2.37x PCIe and a
+  disk activation at 4.55x its own bandwidth. That is Claude's file to
+  change; the facts are here.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
