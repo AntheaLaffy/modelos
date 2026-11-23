@@ -573,6 +573,27 @@ fn prefix_body_with_tail(
     use std::vec::Vec;
     let data = super::super::tests::physical_parts().expect("Workspace Flash parts");
     let mut model = Model::parse(&data).unwrap();
+    let fallback_rows = model.mtp_group_rows().max(2);
+    // Consumer capability test: the original driver Context is retained,
+    // with no opaque QMD/PB/template to replay. Initial state/ports still
+    // come from the installed fixture; this is no capture-free Image claim.
+    let mut registered_graphs =
+        std::vec![0u8; 16 + core::mem::size_of::<modelos_core::image::ProgramContext>()];
+    if owned {
+        let graph_bytes = registered_graphs.len() as u32;
+        registered_graphs[4..8].copy_from_slice(&graph_bytes.to_le_bytes());
+        registered_graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
+        let context = model.image.graphs.context().unwrap();
+        unsafe {
+            core::ptr::copy_nonoverlapping(
+                core::ptr::from_ref(&context).cast::<u8>(),
+                registered_graphs.as_mut_ptr().add(16),
+                core::mem::size_of_val(&context),
+            );
+        }
+        model.image.graphs = modelos_core::image::Graphs::parse(&registered_graphs, 0).unwrap();
+        assert_eq!(model.image().graphs.count(), 0);
+    }
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
@@ -648,6 +669,41 @@ fn prefix_body_with_tail(
         .unwrap();
     let layout = CompositionLayout::new(&model, &graph, 170, bank_bytes).unwrap();
     let execution_layout = owned.then(|| NativeExecutionLayout::new(&model, layout).unwrap());
+    if owned && tail_case.is_some_and(|t| t.known) {
+        use modelos_core::model::{Factory as _, Model as _};
+        let directory = modelos_core::image::Directory::parse(&data).unwrap();
+        let factory = &crate::activation::FACTORY;
+        let context_layout = factory.graph_layout(&directory).unwrap();
+        let context_cpu = unsafe { alloc_zeroed(context_layout) };
+        assert!(!context_cpu.is_null());
+        unsafe {
+            // The factory initializes this exact concrete graph context in
+            // exclusive caller storage. No returned shared view stays live,
+            // and no assignment, binding or device has used the context yet.
+            let _ = factory
+                .bind_graph(
+                    &directory,
+                    core::slice::from_raw_parts_mut(context_cpu, context_layout.size()),
+                )
+                .unwrap();
+            let context = &mut *context_cpu.cast::<crate::activation::FlashContext<'_>>();
+            context.model.image.graphs = model.image.graphs;
+            context.model.prompt = crate::flash::Prompt::parse(catalogue::load())
+                .unwrap()
+                .test_with_chunk(model.prompt().chunk());
+            let generic = context.execution_layout(registry).unwrap();
+            let actual = context.execution_layout_for_device(registry, 170).unwrap();
+            let native = execution_layout.unwrap();
+            assert_eq!(actual.frame, native.frame);
+            assert_eq!(actual.workspace_bytes, native.workspace.size() as u64);
+            assert_eq!(actual.staging.kernels, layout.staging.kernels);
+            assert_eq!(actual.staging.descriptors, layout.staging.descriptors);
+            assert_eq!(actual.staging.push_words, layout.staging.push_words);
+            assert_eq!(generic.staging.kernels, actual.staging.kernels);
+            core::ptr::drop_in_place(context);
+            dealloc(context_cpu, context_layout);
+        }
+    }
     let argument_layout = execution_layout.map_or(layout.frame, |l| l.frame);
     let arena_bytes = execution_layout.map_or(layout.arena_bytes, |l| l.workspace.size() as u64);
     let allocation =
@@ -755,7 +811,6 @@ fn prefix_body_with_tail(
         .max()
         .unwrap()
         .next_multiple_of(4096);
-    let fallback_rows = model.mtp_group_rows().max(2);
     let rows = if let Some(rows) = native_rows {
         rows
     } else if draft_rows > 0 {
@@ -1009,7 +1064,10 @@ fn prefix_body_with_tail(
     slot.bind_state_banks(banks);
     let start = u32::from(other_bank);
     let prior_bank = other_bank.then_some(selected);
-    assert!(model.mtp_bank_supported(&bank).unwrap());
+    assert!(model.prompt_bank_supported(&bank).unwrap());
+    if owned {
+        assert!(!model.mtp_bank_supported(&bank).unwrap());
+    }
     let batch = [Work {
         handle: modelos_core::Handle {
             slot: 0,
@@ -1057,7 +1115,19 @@ fn prefix_body_with_tail(
             );
             frame.published(selected as u32);
         }
+        let capacity = frame.layout().window.capacity;
         slot.bind_native_execution(frame);
+        assert_eq!(slot.widest_window().unwrap(), capacity);
+        assert!(slot.largest_window().unwrap() >= capacity);
+        if tail_case.is_none() {
+            slot.plan_round(modelos_core::engine::policy::StepRound::Prefill);
+            assert_eq!(slot.composed_rows(), model.prompt().chunk());
+            let mut normalized = batch;
+            slot.normalize(&mut normalized, model.prompt().chunk())
+                .unwrap();
+            assert_eq!(normalized, batch);
+            assert!(slot.composed_prefix(&batch).unwrap());
+        }
     }
     let mut nodes = [Node {
         device: 0,
@@ -1229,7 +1299,7 @@ fn prefix_body_with_tail(
             }
             .unwrap()
         });
-        let prepared = if owned && tail_case.is_some() {
+        let prepared = if owned {
             // Exercise normal serving selection, not the explicit frame API.
             Runtime::prepare(
                 &mut slot,

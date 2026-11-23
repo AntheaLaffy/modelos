@@ -624,7 +624,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<modelos_core::model::ExecutionLayout> {
         let graphs = &self.model.image().graphs;
         if graphs.count() == 0 {
-            return Err(Error::Invalid);
+            // Generic planning uses one unit; the device entry below replaces
+            // it with the actual hardware geometry before binding storage.
+            return self.execution_layout_for_device(registry, 1);
         }
         let (mut kernels, mut round, mut replay, mut packets) = (0usize, 0usize, 0usize, 0usize);
         for index in 0..graphs.count() {
@@ -757,7 +759,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         registry: Registry<'_>,
         units: u32,
     ) -> Result<modelos_core::model::ExecutionLayout> {
-        let mut execution = self.execution_layout(registry)?;
+        let captured = if self.model.image().graphs.count() != 0 {
+            Some(self.execution_layout(registry)?)
+        } else {
+            None
+        };
         let graph = modelos_core::model::graph::Graph::parse(
             &self.architecture[..self.architecture_bytes],
         )?;
@@ -769,6 +775,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .ok_or(Error::Invalid)?;
         let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
         let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
+        let mut execution = captured.unwrap_or(modelos_core::model::ExecutionLayout {
+            staging: composition.staging,
+            frame: native.frame,
+            workspace_bytes: native.workspace.size() as u64,
+        });
         execution.frame = native.frame;
         execution.workspace_bytes = native.workspace.size() as u64;
         execution.staging.descriptors = execution

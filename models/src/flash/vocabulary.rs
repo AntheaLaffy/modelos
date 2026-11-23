@@ -1836,6 +1836,20 @@ impl<'image> Model<'image> {
         ])
     }
 
+    /// E-9 uses typed draft inputs and pool views, without captured append
+    /// sites. Images retaining templates keep their existing fallback rules.
+    pub(crate) fn prompt_bank_supported(
+        &self,
+        bank: &BankBinding<'_>,
+    ) -> modelos_core::Result<bool> {
+        if self.image().graphs.count() != 0 {
+            return self.mtp_bank_supported(bank);
+        }
+        Ok(self.draft_input()?.is_some()
+            && self.prompt().weights().draft_options().is_some()
+            && self.mtp_bank_ranges(bank).is_ok())
+    }
+
     /// Source metadata and actual full-span bank assignment are both needed
     /// before a prefix mutates state. Older Images retain captured bank0.
     pub(crate) fn mtp_bank_supported(&self, bank: &BankBinding<'_>) -> modelos_core::Result<bool> {

@@ -188,11 +188,14 @@ impl<'a> FlashSlot<'a> {
         let Some(filler) = self.filler else {
             return Ok(false);
         };
-        // One original sixteen-Expert group must fit while held. Smaller
-        // tiers retain the supported captured path rather than lose a source.
-        if filler.state().slots < GROUP as u32
-            || !filler.ready()
-            || self.model().draft_input()?.is_none()
+        if self.model().draft_input()?.is_none() {
+            return Ok(false);
+        }
+        // Captured fallbacks keep their original group-sized pool. A native
+        // Resident source is held by the normal Join/Source owner and needs
+        // no RAM-tier slot. Misses still acquire their actual source there.
+        if self.model().image().graphs.count() != 0
+            && (filler.state().slots < GROUP as u32 || !filler.ready())
         {
             return Ok(false);
         }
@@ -208,7 +211,7 @@ impl<'a> FlashSlot<'a> {
         let Some(binding) = self.state_bank(bank) else {
             return Ok(false);
         };
-        Ok(self.model().mtp_bank_supported(binding)?
+        Ok(self.model().prompt_bank_supported(binding)?
             && r.packet_cursor == 0
             && work.position == r.frontier
             && work.count != 0
@@ -252,7 +255,7 @@ impl<'a> FlashSlot<'a> {
         }
         if !self
             .model()
-            .mtp_bank_supported(self.state_bank(bank).ok_or(Error::State)?)?
+            .prompt_bank_supported(self.state_bank(bank).ok_or(Error::State)?)?
         {
             return Err(Error::Invalid);
         }

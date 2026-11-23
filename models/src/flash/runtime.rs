@@ -809,10 +809,9 @@ impl<'a> FlashSlot<'a> {
             }
         }
     }
-    /// The rows of the widest template one Request's round can run - a
-    /// `window` or the `prefill` that carries a longer prompt - which bounds
-    /// one round. A slot with no model has no templates; it keeps the
-    /// storage's bound.
+    /// The available native window or captured window/prefill capacity.
+    /// Composed prompt chunks are offered separately by composed_rows.
+    /// A slot with no model keeps the storage's bound.
     fn largest_window(&self) -> Result<u32> {
         let Some(model) = self.model else {
             return Ok(MAX_REQUESTS as u32);
@@ -831,8 +830,12 @@ impl<'a> FlashSlot<'a> {
         // is the widest round the Image can run, and `widest_window` is the
         // widest ordinary one.
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
-        let mut rows = 0;
-        let mut window = 0;
+        let native = self
+            .native_execution
+            .as_ref()
+            .map_or(0, |f| f.layout().window.capacity);
+        let mut rows = native;
+        let mut window = native;
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             let fits = template.rows() <= port;
@@ -845,8 +848,8 @@ impl<'a> FlashSlot<'a> {
                 rows = rows.max(template.rows());
             }
         }
-        // A round is still one template: without a window there is no round
-        // shape here, so the Image's own windows are the floor.
+        // Either producer needs a real window capability: mapped native
+        // storage, or the captured windows inside the original ports.
         if window == 0 {
             return Err(Error::Invalid);
         }
@@ -855,21 +858,19 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(rows)
     }
-    /// The widest *window* the Image runs: the round width that keeps every
-    /// prompt on the window templates, whose rounds fence today. A prefill
-    /// round replays publications and does not fence yet (`cont.md` 07:00Z),
-    /// so a prompt round is a window round unless the owner picks the
-    /// prefill for its Step (`policy::prompt_round`): counting the prefill's 505 rows as a round's width made
-    /// every prompt round 157 rows wide and sent it to the prefill
-    /// (`ROLE_GRAPH_ROUND prepared template=3 rows=0x9d`), where the same
-    /// prompts had served 5 of 5 in eight-row window rounds.
+    /// Ordinary window capacity from the activation's mapped native frame,
+    /// or captured templates fitting the original ports. Prompt chunk policy
+    /// remains separate from this window width.
     fn widest_window(&self) -> Result<u32> {
         let Some(model) = self.model else {
             return Ok(MAX_REQUESTS as u32);
         };
         let port = u32::try_from(model.live().roles.tok.bytes / 4).unwrap_or(0);
         let graphs = &model.image().graphs;
-        let mut rows = 0;
+        let mut rows = self
+            .native_execution
+            .as_ref()
+            .map_or(0, |f| f.layout().window.capacity);
         for index in 0..graphs.count() {
             let template = graphs.get(index).map_err(|_| Error::Invalid)?;
             if template.kind() == modelos_core::image::TEMPLATE_WINDOW && template.rows() <= port {
