@@ -149,6 +149,44 @@ class BuildReuseReview(unittest.TestCase):
 
 
 class MemoryReservationReview(unittest.TestCase):
+    def test_source_capture_guest_and_supervisor_share_declared_ram(self):
+        from contextlib import contextmanager, nullcontext
+        from unittest.mock import patch
+        from eval import job, memory
+        from eval.strata import capture
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder);output=root/'job';output.mkdir();storage=root/'inputs';storage.mkdir()
+            build=root/'build';build.mkdir()
+            prompt=root/'prompt';prompt.write_text('[1]')
+            model=root/'model.json';model.write_text('{}')
+            spec=dict(context=262144,slot_context=262144,memory_mib=49152,
+                      engine=str(root/'engine'),recorder=str(root/'observer'),prompt_ids=str(prompt))
+            config=dict(offload_oracle=dict(capture=spec,disk=str(root/'disk')))
+            config_file=root/'config.json';config_file.write_text(json.dumps(config))
+            (output/'submission.json').write_text(json.dumps(dict(suite='gpu',config=str(config_file))))
+            actual={}
+            @contextmanager
+            def launched(payload,target,**options):
+                actual.update(options)
+                (target/'COMPLETE').write_text('closed\n')
+                yield None
+            def bounded(target,command,**limits):
+                actual.update(limits)
+                frozen=dict(capture=capture.freeze(spec,storage),disk=str(root/'disk'))
+                receipt=capture.execute(target,frozen)
+                (target/'worker-done.json').write_text(json.dumps(receipt))
+                return 0,{}
+            with patch.dict(capture.paths,build=build,gpu_lock=root/'gpu.lock',offload_model_config=model), \
+                 patch.object(capture,'build_locks',return_value=nullcontext()), \
+                 patch.object(capture,'launch',side_effect=launched), \
+                 patch.object(memory,'supervise',side_effect=bounded), \
+                 patch.object(job,'DISK_BASE',storage):
+                self.assertEqual(job.supervise(output),0)
+            self.assertEqual(actual['role_memory_mib'],49152)
+            self.assertEqual(actual['budget_mib'],actual['role_memory_mib']+memory.QEMU_OVERHEAD_MIB)
+            self.assertEqual(json.loads((output/'done.json').read_text())['memory']['guest_memory_mib'],
+                             actual['role_memory_mib'])
+
     def test_fitting_reservations_overlap_and_over_budget_waits_for_release(self):
         from eval import memory
         from unittest.mock import patch

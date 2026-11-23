@@ -962,6 +962,14 @@ update from these commits; no design thesis or claim changes here.
   firmware. The adapter reads the existing root and Strata installation
   directly because the retired runtime bundle no longer exists. Actual
   `auto` capture remains the next functional check.
+  The first automatic capture boots the matching kernel/modules and loads
+  Strata. Its original executable selects a 32,768-token chunk, differing
+  from the documented 8,192 ceiling; no cap is imposed on that choice.
+  Linux kills the engine for guest OOM during the bootstrap request in the
+  32 GiB capture guest. The diagnostic capture can now name its RAM through
+  the existing launcher parameter, with the same amount charged by the job
+  supervisor. A 48 GiB capture retry preserves the original engine choices;
+  automatic-chunk publication and coherent output are still unqualified.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

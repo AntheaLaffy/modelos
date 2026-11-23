@@ -14,6 +14,7 @@ def freeze(config,storage):
     # as in cpu_capture; only the request bytes are submission evidence.
     out={k:config[k] for k in ('context','slot_context')}
     out.update(slots=config.get('slots',1),prefill=config.get('prefill','auto'))
+    out['memory_mib']=config.get('memory_mib',32768)
     for name in ('engine','recorder'):
         out[name]=str(Path(config[name]).resolve())
     out['root']=str(paths['stock_root'])
@@ -56,7 +57,8 @@ def execute(job,config):
     try:
         with build_locks(paths['build']),paths['gpu_lock'].open('a') as lock:
             fcntl.flock(lock,fcntl.LOCK_EX)
-            with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),lock_held=True) as vm:
+            with launch(payload,root,profile='offload',timing_disk=Path(config['disk']),
+                        role_memory_mib=c['memory_mib'],lock_held=True) as vm:
                 end=time.monotonic()+3600
                 while not (root/'COMPLETE').exists():
                     if vm.poll() is not None:raise RuntimeError('source capture guest exited; see eval-boot.log/engine.log')

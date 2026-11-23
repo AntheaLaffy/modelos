@@ -960,6 +960,8 @@ def supervise(job):
             loader_mib = payload_memory_mib(guest_command(config))
         elif suite == "perf":
             loader_mib = payload_memory_mib(config.get("payload", []))
+        elif suite == "gpu" and config.get("offload_oracle", {}).get("capture"):
+            guest_mib = config["offload_oracle"]["capture"].get("memory_mib", guest_mib)
         if suite != "cpu" and not producer and needs_modelos(suite, config):
             manifest = Path(request.get("build_dir", BUILD)) / "build-done.json"
             if manifest.is_file():

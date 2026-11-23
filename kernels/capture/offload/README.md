@@ -67,3 +67,8 @@ NVIDIA firmware are initrd inputs; the exported root needs an empty `out`
 mount point. Install that entry point as `init` and archive the staging root
 with the existing `cpio --null -o -H newc | gzip -n -1` packaging into the
 canonical `init.cpio.gz`. No source tree or userspace root is copied.
+
+The capture input's optional `memory_mib` sets its diagnostic guest RAM
+(default 32768). The existing launcher and job supervisor use the same count.
+This leaves the original engine's `auto` chunk selection unchanged and does
+not change any serving benchmark configuration.
