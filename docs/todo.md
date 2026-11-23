@@ -92,8 +92,8 @@ commits.
 - Inventory: decode/MTP templates, chunk, context, slots and Live/initializer configuration dependencies: `cont.md`.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
-- Source checks:13 GDN +55 QSA +6 FFN shared launches; injection stride4/8 is declared scratch geometry.
-- `e29e6a78` typed selector data, `c09ed8a3` native projections; GDN graph now connects QKV/Z/recurrence/output across its four quantizations. Next native QSA/MoE/head/MTP, then9b; serving still captured.
+- `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
+- Native QSA: typed ABIs and14 original entries,45 recorded argument sets checked. Next retained-bank QSA graph, thenMoE/head/MTP and9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

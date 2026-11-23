@@ -13,6 +13,8 @@ pub mod native_gdn;
 pub mod native_hc;
 /// Original native Q8_1 quantizer and quantized projection launch data.
 pub mod native_mmvq;
+/// Original native decode QSA argument layouts.
+pub mod native_qsa;
 
 pub mod prompt_step;
 pub mod runtime;

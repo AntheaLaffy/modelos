@@ -160,6 +160,27 @@ NATIVE_MMVQ_KERNELS = [
     for rows in ((1,2,4) if columns<=4 else (1,2))
 ]
 
+# Original native decode QSA operations. FWHT already has its stable role in
+# KERNELS; the cache/pool format remains an Image fact, not a capture shape.
+NATIVE_QSA_KERNELS = [
+    (f'native_norm_rope_{tab}', '6strata7kernels', 'norm_rope_kernel',
+     f'ILb{tab}EE', 'native_rope_cu') for tab in (0,1)
+] + [
+    (f'native_index_append_{tab}', '6strata7kernels', 'append',
+     f'ILb{tab}EE', 'native_qsa_indexer_cu') for tab in (0,1)
+] + [
+    (f'native_kv_append_{multi}', '6strata7kernels', 'kv_append_q8_kernel',
+     f'ILb{multi}EE', 'kv_q8_cu') for multi in (0,1)
+] + [
+    (f'native_attn_chunks_{mode}', '6strata7kernels', 'attn_chunk_kernel_pre75',
+     f'ILi{mode}ELi2ELb0EE', 'qsa_decode_attn_cu') for mode in (0,1,2,3)
+] + [
+    ('native_attn_merge', '6strata7kernels', 'attn_merge_v2_kernel', 'ILi16EE', 'qsa_decode_attn_cu'),
+    ('native_block_scores', '6strata7kernels', 'block_scores_multi_kernel', '', 'qsa_select_cu'),
+    ('native_block_topk', '6strata7kernels', 'block_topk_cluster_kernel', '', 'qsa_select_cu'),
+    ('native_qsa_gate', '6strata7kernels', 'gate', '', 'native_qsa_cu'),
+]
+
 
 def sections(blob):
     if blob[:4] != b'\x7fELF' or blob[4] != 2:
@@ -219,6 +240,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
         kernels += DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS
     if native_mmvq:
         kernels += NATIVE_MMVQ_KERNELS
+    if kernel_modules:
+        kernels += NATIVE_QSA_KERNELS
     for row in table:
         t, fallback, j = row[:3]
         ident = f'_Z9mul_mat_qIL9ggml_type{t}ELi{j}ELb{fallback}EE'
@@ -265,6 +288,8 @@ def prepare(executable, directory, expert_types, gemm_modules=(), *, chunk, weig
     stable = [row[0] for row in KERNELS+PARALLEL_KERNELS+(DRAFT_KERNELS+NATIVE_HC_KERNELS+NATIVE_GDN_KERNELS if kernel_modules else [])]
     if native_mmvq:
         stable += [row[0] for row in NATIVE_MMVQ_KERNELS]
+    if kernel_modules:
+        stable += [row[0] for row in NATIVE_QSA_KERNELS]
     dynamic = [role for role,_,_ in entries if role not in stable]
     roles = stable+dynamic
     index = {role:n for n,role in enumerate(roles)}
