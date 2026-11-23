@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `d7088e8f` shared Expert; `4b711eaa` grouped layout/11 original entries. Mapped grouped GU/SwiGLU/Q81 + down now retain published tables/fenced blobs across48 layers/widths1..8; original140 ABI cases/seven formats pass. Next graph groups/combine, head/MTP with q27, then9b; serving still captured.
+- `d7088e8f` shared Expert; `c60d02d7` grouped GU/SwiGLU/Q81 + down retain published tables/fenced blobs across48 layers/widths1..8. Native graph hit-add/combine now matches ten original ABI sets and retains the common CPU exchange wait. Next group-plan graph dispatch, head/MTP with q27, then9b; serving still captured.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

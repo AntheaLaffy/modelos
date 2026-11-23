@@ -32,8 +32,9 @@ pub struct PublishedGroups<'plan, 'a, 'image> {
 impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
     /// # Safety
     /// The owner's existing publication orders all table writers before these
-    /// readers. The count is in 0..=capacity; starts are monotone, begin at zero
-    /// and end at most rows*10. Every group pointer names a retained blob below;
+    /// readers. The count is in 0..=capacity; starts are monotone within
+    /// 0..=rows*10 (a PCIe subset may start later). Every group pointer names a
+    /// retained blob below;
     /// tokens are below rows and distinct destinations below rows*10. Tables
     /// and assignments stay immutable until every reader drains, including
     /// cancellation/error. This does not infer readiness from Image residency.

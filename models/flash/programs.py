@@ -204,6 +204,9 @@ NATIVE_MOE_KERNELS = [
     (f'native_grouped_down_{kind}_{sub16}', '6strata7kernels', 'native_down_multi_kernel',
      f'ILi{kind}ELb{sub16}EE', 'iq_kernels_cu')
     for kind in (20,42) for sub16 in (0,1)
+] + [
+    ('native_hit_add', '6strata7kernels', 'add_hits_kernel', '', 's2_expert_grouped_cu'),
+    ('native_combine', '6strata7kernels', 'combine_k10_vec4', '', 'native_moe_cu'),
 ]
 
 # Original small-block forms for the shared Expert's compiled 640-wide down

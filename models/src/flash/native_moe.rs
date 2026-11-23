@@ -346,3 +346,7 @@ pub fn grouped_down_key(kind: u32, sub16: bool) -> Result<&'static str> {
 #[cfg(test)]
 #[path = "native_grouped_tests.rs"]
 mod grouped_tests;
+
+#[path = "native_combine.rs"]
+mod combine;
+pub(in crate::flash) use combine::{CombineInput, Hits};

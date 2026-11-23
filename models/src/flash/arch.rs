@@ -1841,3 +1841,48 @@ pub fn decode_head_mix(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
     )?;
     w.finish(out)
 }
+
+/// Original native routed/shared sum. The owner fences CPU/Expert writers
+/// through the existing GroupPlan exchange before this graph consumes them.
+pub fn decode_combine(model: &Model<'_>, layer: u32, hits: bool, out: &mut [u8]) -> Result<usize> {
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if layer >= g.layers || (g.n, g.top_k) != (2560, 10) {
+        return Err(Error::Invalid);
+    }
+    let mut w = modelos_core::model::graph::Writer::<1, 1, 1, 96>::new([g.n]);
+    w.buffer(
+        0,
+        "combined",
+        4,
+        [Term::rows(), Term::fact(0), Term::constant(1)],
+    )?;
+    use super::vocabulary as V;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    let args = [
+        live(V::ROUTED_OUTPUT),
+        live(V::NATIVE_ROUTE_WEIGHTS),
+        live(V::NATIVE_SHARED),
+        b(0),
+        c(u32::from(hits)),
+        live(V::NATIVE_HITS),
+        live(V::NATIVE_HIT_DESTINATIONS),
+        live(V::NATIVE_HIT_COUNT),
+    ];
+    w.stage(
+        "native_combine",
+        layer,
+        layer,
+        0,
+        0,
+        segment::EXPERTS,
+        &args[..if hits { 8 } else { 5 }],
+    )?;
+    w.finish(out)
+}

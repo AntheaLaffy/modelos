@@ -34,7 +34,7 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 43] = [
+pub const OPERATIONS: [&str; 44] = [
     "native_hc",
     "native_head_mix",
     "native_gdn",
@@ -48,6 +48,7 @@ pub const OPERATIONS: [&str; 43] = [
     "native_router",
     "native_shared_swiglu",
     "native_shared_scale",
+    "native_combine",
     "native_quantize",
     "native_interleave",
     "native_mmvq",
@@ -146,6 +147,12 @@ pub const QSA_KEY_POSITIONS: u32 = 40;
 pub const QSA_QUERY_POSITIONS: u32 = 41;
 pub const QSA_QUERY: u32 = 42;
 pub const QSA_IDS: u32 = 43;
+/// Native FFN products and original hit tables, retained by the round owner.
+pub const NATIVE_ROUTE_WEIGHTS: u32 = 44;
+pub const NATIVE_SHARED: u32 = 45;
+pub const NATIVE_HITS: u32 = 46;
+pub const NATIVE_HIT_DESTINATIONS: u32 = 47;
+pub const NATIVE_HIT_COUNT: u32 = 48;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -412,6 +419,31 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
+            "native_combine" => {
+                let p = super::native_moe::CombineInput {
+                    rows,
+                    parts: range(0)?,
+                    weights: range(1)?,
+                    shared: range(2)?,
+                    output: range(3)?,
+                    hits: if scalar(4)? != 0 {
+                        Some(super::native_moe::Hits {
+                            output: range(5)?,
+                            destinations: range(6)?,
+                            count: range(7)?,
+                        })
+                    } else {
+                        None
+                    },
+                };
+                if let Some(cpu) = &exchange {
+                    sequence.wait_external(cpu.x)?;
+                }
+                self.model
+                    .native_combine_calls(&p, private, self.operands, &mut |call| {
+                        self.model.record_call(self.registry, &mut sequence, call)
+                    })
+            }
             "native_quantize" => self.model.native_quantize_calls(
                 &super::native_mmvq::QuantizeInput {
                     inputs: scalar(2)?,
