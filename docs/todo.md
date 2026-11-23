@@ -1064,6 +1064,25 @@ update from these commits; no design thesis or claim changes here.
   numberless. `values_of` is that one writer for both. The recovered Strata
   row now carries `strata_baseline.agent` (`reused_fraction` 0.817049, first
   token p50 584.77 ms, 4.64 ms a token).
+  Progress (2026-11-23, host): `bench report single-model-floor` printed `-`
+  for the 4-client throughput although receipts measured it. A pairs row read
+  one line per case -- the newest line that measures *anything* -- and then
+  read its field from it; the newest 4-client receipt (11-21) carries
+  per-request numbers but not `whole_span_output_tok_s`, which only the 45
+  rows `13e26cd7` derived have, so the cell blanked. Each side now resolves
+  from the newest line that carries the field the row names, falling back to
+  the case's newest measuring line. All 15 tables rendered before and after:
+  exactly one cell changes, 100.83 / 138.83 / `0.73x` where `-` was.
+  The same pass read what that cell and the 1-client cell now say: the
+  1-client cell is 2837.19 ms (`bench-flash-sharegpt-1client-1795323243055384228`,
+  11-22, `round-robin`), the newest receipt for a scene identical to the
+  frozen one. The 360.22 ms two tests pinned was measured 11-14 under
+  `Policy::Strata`, removed in `3691ca30`; between them the 11-21 rows of
+  the same case read 6.5 to 41.2 s. So this one cell's receipts span 360 ms
+  to 41 s and the table shows the newest. `docs/osdi/single-model-floor.md`
+  already marks its 681.67 ms row OLD; which receipt the cell should carry is
+  the paper's call, so both tests now assert the *selection rule* on
+  synthetic rows instead of pinning whichever receipt is newest.
 
 ## Step 4: optimization
 

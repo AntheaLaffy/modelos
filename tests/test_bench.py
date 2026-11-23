@@ -371,47 +371,57 @@ class BenchSubmission(unittest.TestCase):
         for name in marked | unindexed:
             self.assertTrue((Path("/workspaces/modelos/jobs") / name).is_dir(), name + " must still exist")
 
-    def test_a_recovered_line_does_not_outrank_a_later_measurement(self):
-        # `bench index` appends a recovered row, so results/index.jsonl is append-ordered, not
-        # time-ordered: the Flash first-token row read an 11-12 23:15 line as current against an
-        # 11-14 04:37 measurement of 360.22 ms. "Newest wins" must mean newest by the row's own date.
-        import subprocess
-        from pathlib import Path
-        root = Path(__file__).resolve().parent.parent
-        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
-                              capture_output=True, text=True, cwd=str(root)).stdout
-        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 1 client"))
-        cells = [cell.strip() for cell in row.strip("|").split("|")]
-        self.assertEqual(cells[1], "360.22", "the 11-14 measurement must outrank the recovered 11-12 line")
-        self.assertIn("71.2%", cells[5])
+    TABLE = ('title = "t"\ncolumns = ["Scene", "ModelOS", "Baseline", "Ratio"]\n'
+             'mode = "pairs"\n[[rows]]\nlabel = "row"\nleft = "L"\nright = "R"\n'
+             'field = ["measurements.measurements.x"]\nratio = "left/right"\n')
 
-    def test_throughput_rows_compare_one_basis(self):
-        # The floor table compared ModelOS's WHOLE-SPAN throughput against Strata's DECODE-ONLY one
-        # (101.4 vs 147.70 -- the seventeenth audit). Both sides of the 4-client row are now whole-span.
-        import subprocess
-        from pathlib import Path
-        root = Path(__file__).resolve().parent.parent
-        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
-                              capture_output=True, text=True, cwd=str(root)).stdout
-        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 4 clients"))
-        cells = [cell.strip() for cell in row.strip("|").split("|")]
-        self.assertAlmostEqual(float(cells[1]), 100.83, places=2)
-        self.assertAlmostEqual(float(cells[2]), 138.83, places=2)
-        self.assertEqual(cells[3], "0.73x")
+    def measured(self, case, date, x):
+        return {'case': case, 'date': date, 'values': {'measurements': {'measurements': {'x': x}}}}
+
+    def report_rows(self, index, tables=None):
+        """Render a table over a temporary results index and return its data rows."""
+        import shutil
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root)
+        (root / 'bench/tables').mkdir(parents=True)
+        (root / 'bench/tables/t.toml').write_text(tables or self.TABLE)
+        (root / 'results').mkdir()
+        (root / 'results/index.jsonl').write_text('\n'.join(json.dumps(row) for row in index) + '\n')
+        output = []
+        with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                patch('builtins.print', lambda *a, **k: output.append(' '.join(map(str, a)))):
+            bench.cmd_report(argparse.Namespace(table='t'))
+        lines = [line for line in output if line.startswith('| ')]
+        return [[cell.strip() for cell in line.strip('|').split('|')] for line in lines[1:]]
+
+    def test_a_recovered_line_does_not_outrank_a_later_measurement(self):
+        # results/index.jsonl is append-ordered, not time-ordered: `bench index` recovers a lost row
+        # by appending it. Here the 11-12 line sits last in the file, so "last wins" would read it
+        # over the 11-14 measurement; the row's own date must decide.
+        rows = self.report_rows([self.measured('L', '2026-11-14T04:37:00+00:00', 360.22),
+                                 self.measured('L', '2026-11-12T23:15:00+00:00', 809.42),
+                                 self.measured('R', '2026-11-14T04:37:00+00:00', 233.29)])
+        self.assertEqual(rows[0][1], '360.22', 'the later date must win over the appended line')
 
     def test_a_row_that_carries_the_field_outranks_its_unbackfilled_twin(self):
-        # One case indexed twice from one job leaves two rows with the same date; backfilling a receipt
-        # field into one of them must not be undone by the other winning the pick. The Strata row's cold
-        # figure did exactly this twice.
-        import subprocess
-        from pathlib import Path
-        root = Path(__file__).resolve().parent.parent
-        text = subprocess.run(["./modelos", "bench", "report", "single-model-floor"],
-                              capture_output=True, text=True, cwd=str(root)).stdout
-        row = next(line for line in text.splitlines() if line.startswith("| Flash, distinct prompts, 1 client"))
-        cells = [cell.strip() for cell in row.strip("|").split("|")]
-        self.assertEqual(cells[2], "233.29", "the cold first-occurrence median, not the warm 213.08")
-        self.assertEqual(cells[3], "0.65x")
+        # One case indexed twice from one job leaves two rows with the same date; backfilling the
+        # field into one of them must not be undone by the other winning the pick.
+        rows = self.report_rows([self.measured('L', '2026-11-14T04:37:00+00:00', 360.22),
+                                 {'case': 'L', 'date': '2026-11-14T04:37:00+00:00',
+                                  'values': {'measurements': {'measurements': {'other': 1}}}},
+                                 self.measured('R', '2026-11-14T04:37:00+00:00', 233.29)])
+        self.assertEqual(rows[0][1], '360.22', 'the twin that carries the field must win')
+
+    def test_a_newer_receipt_without_the_field_does_not_blank_the_column(self):
+        # The 4-client floor row printed "-" for a throughput a receipt measured: the newest line for
+        # that case carries per-request numbers but not the whole-span field the row reads. Each side
+        # is resolved from the newest line that carries the field the row names.
+        rows = self.report_rows([self.measured('L', '2026-11-14T04:39:00+00:00', 100.83),
+                                 {'case': 'L', 'date': '2026-11-21T02:14:00+00:00',
+                                  'values': {'measurements': {'measurements': {'other': 1}}}},
+                                 self.measured('R', '2026-11-14T04:39:00+00:00', 138.83)])
+        self.assertEqual(rows[0][1], '100.83')
+        self.assertEqual(rows[0][3], '%.2fx' % (100.83 / 138.83))
 
 
 if __name__=="__main__":unittest.main()

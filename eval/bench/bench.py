@@ -788,6 +788,26 @@ def cmd_report(a):
             return True
         strata = values.get("strata_baseline")
         return bool(isinstance(strata, dict) and strata.get("rows"))
+    # A pair row reads one quantity from each side, and a case can be measured again and
+    # again while a given receipt field stops being written: the newest 4-client receipt
+    # (2026-11-21) carries per-request numbers but not `whole_span_output_tok_s`, which
+    # only 45 rows have, so picking one row per case printed "-" for a throughput a
+    # receipt measured. Resolve each side from the newest row that carries the field the
+    # row names, and fall back to the case's newest measuring line when none does.
+    by_case_rows = {}
+    for row in rows:
+        key = row.get("case") or row.get("id")
+        if key:
+            by_case_rows.setdefault(key, []).append(row)
+        experiment = (row.get("bench") or {}).get("experiment")
+        if experiment:
+            by_case_rows.setdefault(experiment, []).append(row)
+
+    def latest_carrying(key, paths, select=None):
+        for candidate in reversed(by_case_rows.get(key) or []):
+            if value_any(candidate, paths, select) is not None:
+                return candidate
+        return by_case.get(key)
     by_case, by_case_any = {}, {}
     for row in rows:
         key = row.get("case") or row.get("id")
@@ -813,10 +833,13 @@ def cmd_report(a):
         print("| " + " | ".join(columns) + " |")
         print("|" + "---|" * len(columns))
         for row in tables["rows"]:
-            left = value_any(by_case.get(row["left"]), row["field"],
-                             row.get("left_select", row.get("field_select")))
-            right = value_any(by_case.get(row["right"]), row.get("right_field", row["field"]),
-                              row.get("right_select"))
+            left_fields = row["field"]
+            right_fields = row.get("right_field", row["field"])
+            left = value_any(latest_carrying(row["left"], left_fields,
+                                              row.get("left_select", row.get("field_select"))),
+                              left_fields, row.get("left_select", row.get("field_select")))
+            right = value_any(latest_carrying(row["right"], right_fields, row.get("right_select")),
+                              right_fields, row.get("right_select"))
             # Each side may be recorded in a different unit (a strata receipt
             # keeps seconds, a ModelOS receipt milliseconds).
             left_scale = row.get("scale", 1)
