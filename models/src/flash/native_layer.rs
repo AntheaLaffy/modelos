@@ -13,7 +13,8 @@ pub struct NativeLayerBuffers {
     pub expert_q81: u32,
     pub route_ids: u32,
     pub route_weights: u32,
-    pub gdn_commit: Option<[u32; 2]>,
+    /// QKV, convolved rows, gate, beta, Z and recurrence value workspace.
+    pub gdn_commit: Option<[u32; 6]>,
     pub qsa_commit: Option<[u32; 2]>,
 }
 /// Connect native attention HC -> GDN/QSA -> FFN using one graph/arena.
@@ -83,6 +84,10 @@ pub fn decode_layer(
             Some([
                 attention[decode_gdn_buffer::QKV as usize].index,
                 attention[decode_gdn_buffer::CONVOLVED as usize].index,
+                attention[decode_gdn_buffer::GATE as usize].index,
+                attention[decode_gdn_buffer::BETA as usize].index,
+                attention[decode_gdn_buffer::Z as usize].index,
+                attention[decode_gdn_buffer::VALUE as usize].index,
             ])
         },
         qsa_commit: if qsa {

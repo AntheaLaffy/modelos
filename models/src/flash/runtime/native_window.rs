@@ -71,6 +71,10 @@ pub enum NativeCommitInputs<'a> {
     Gdn {
         qkv: MappedRange<'a>,
         convolved: MappedRange<'a>,
+        gate: MappedRange<'a>,
+        beta: MappedRange<'a>,
+        z: MappedRange<'a>,
+        value: MappedRange<'a>,
     },
     Qsa {
         index_key: MappedRange<'a>,
@@ -214,9 +218,13 @@ impl<'a> NativeWindowFrame<'a> {
         let frame = self.layer(layer)?;
         let ports = frame.layout().ports;
         match (ports.gdn_commit, ports.qsa_commit) {
-            (Some([q, c]), None) => Ok(NativeCommitInputs::Gdn {
+            (Some([q, c, g, b, z, v]), None) => Ok(NativeCommitInputs::Gdn {
                 qkv: frame.buffer(q)?,
                 convolved: frame.buffer(c)?,
+                gate: frame.buffer(g)?,
+                beta: frame.buffer(b)?,
+                z: frame.buffer(z)?,
+                value: frame.buffer(v)?,
             }),
             (None, Some([k, s])) => Ok(NativeCommitInputs::Qsa {
                 index_key: frame.buffer(k)?,

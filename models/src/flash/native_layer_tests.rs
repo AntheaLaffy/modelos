@@ -122,6 +122,18 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                                 assert_eq!(graph.buffers(), 32);
                                 assert_eq!(addr(ids[0]), gdn[1].value);
                                 assert_eq!(addr(ids[1]), gdn[4].value);
+                                for (id, operand, columns) in [
+                                    (ids[2], 5, g.hv),
+                                    (ids[3], 6, g.hv),
+                                    (ids[4], 2, g.zv),
+                                    (ids[5], 7, g.zv),
+                                ] {
+                                    assert_eq!(addr(id), gdn[operand].value);
+                                    assert_eq!(
+                                        graph.buffer_bytes(id, rows).unwrap(),
+                                        u64::from(rows) * u64::from(columns) * 4
+                                    );
+                                }
                                 assert_eq!(
                                     gdn[3].value,
                                     if commit {

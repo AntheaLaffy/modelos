@@ -162,10 +162,17 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 assert_eq!(calls[0].1.len(), 8);
                             }
                             let inputs = match window.commit_inputs(layer).unwrap() {
-                                NativeCommitInputs::Gdn { qkv, convolved } => {
+                                NativeCommitInputs::Gdn {
+                                    qkv,
+                                    convolved,
+                                    gate,
+                                    beta,
+                                    z,
+                                    value,
+                                } => {
                                     gdn += 1;
                                     assert!(frame.layout().ports.gdn_commit.is_some());
-                                    [qkv, convolved]
+                                    [qkv, convolved, gate, beta, z, value].to_vec()
                                 }
                                 NativeCommitInputs::Qsa {
                                     index_key,
@@ -173,7 +180,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 } => {
                                     qsa += 1;
                                     assert!(frame.layout().ports.qsa_commit.is_some());
-                                    [index_key, snapshot]
+                                    [index_key, snapshot].to_vec()
                                 }
                             };
                             for input in inputs {
