@@ -380,6 +380,14 @@ impl<'a> NativeExecutionFrame<'a> {
         let plan = self
             .recovery_plan(model, bank, position, mappings, direction)
             .map_err(|_| Error::Invalid)?;
+        self.transfer_copies(&plan, out)
+    }
+    /// Reuse Memory's descriptor staging after all earlier consumers drained.
+    pub(super) unsafe fn transfer_copies(
+        &self,
+        plan: &CopyPlan<'_>,
+        out: &mut [(u64, u64, u64)],
+    ) -> Result<usize> {
         if out.len() < plan.copy_count() {
             return Err(Error::Capacity);
         }

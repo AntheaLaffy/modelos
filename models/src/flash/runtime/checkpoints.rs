@@ -258,11 +258,15 @@ impl CheckpointBoundaries {
             .unwrap_or(proposed_end)
     }
     pub fn after_chunk(&mut self, consumed: usize) -> bool {
+        let due = self.due(consumed);
         let periodic = consumed >= self.next_periodic;
         if periodic {
             self.next_periodic = consumed.saturating_add(Self::INTERVAL);
         }
-        periodic || self.root == Some(consumed) || self.turn == Some(consumed)
+        due
+    }
+    pub fn due(&self, consumed: usize) -> bool {
+        consumed >= self.next_periodic || self.root == Some(consumed) || self.turn == Some(consumed)
     }
 }
 

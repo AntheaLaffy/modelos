@@ -140,7 +140,11 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.native.is_some() || self.round.is_some() || self.program.is_some() {
+        if self.native.is_some()
+            || self.round.is_some()
+            || self.program.is_some()
+            || self.restore_needed.is_some()
+        {
             return Err(Error::State);
         }
         let work = *batch
@@ -185,16 +189,23 @@ impl<'a> FlashSlot<'a> {
         } else if work.position != 0 {
             return Err(Error::State);
         }
+        self.conversation_writing(request, bank, work.position)?;
+        let frame = self.native_execution.as_ref().ok_or(Error::State)?;
         let window = frame.window(self.model(), tokens, work.position, tokens.len() == 1, true)?;
         // Catch up accepted rows even when this plan asks for no new drafts.
         let mtp = frame.mtp(self.model(), Work { count: 1, ..work })?;
         self.prepare_native_window_inner(window, Some(mtp), drafts, batch, serial, nodes, true)
     }
     /// Untracked capture/standalone ports cannot reuse a bank needing restore.
-    pub(in crate::flash::runtime) fn native_untracked(&self) -> Result<()> {
+    /// Admission withdraws conversation keys before these unversioned writes.
+    pub(in crate::flash::runtime) fn native_untracked(&mut self) -> Result<()> {
+        if self.restore_needed.is_some() {
+            return Err(Error::State);
+        }
         if let Some(frame) = self.native_execution.as_ref() {
             frame.untracked()?;
         }
+        self.invalidate_conversation();
         Ok(())
     }
     pub(in crate::flash::runtime) fn native_begin_state(
@@ -230,7 +241,7 @@ impl<'a> FlashSlot<'a> {
                 .as_ref()
                 .ok_or(Error::State)?
                 .resetting(r.bank as u32);
-            self.round_copies(None, None, &[r.bank], &mut r.copies)?
+            self.round_copies(None, &[r.bank], &mut r.copies)?
         } else {
             0
         };
@@ -424,4 +435,37 @@ fn commit_inputs(
         return Err(Error::Invalid);
     }
     Ok(())
+}
+
+/// Project with the same Memory Commit over an immutable copy of the actual
+/// pre-body Version, after all physical Commit/MTP producers fenced. The bank
+/// itself remains unpublished until the whole Step succeeds.
+pub(super) fn projected(r: &PromptRound<'_>, frame: &NativeExecutionFrame<'_>) -> Result<Version> {
+    let saved = frame.saved().ok_or(Error::State)?;
+    if saved.bank as usize != r.bank
+        || saved.version.position != u64::from(r.position)
+        || unsafe { frame.version_record(saved.bank)?.read() } != saved.version
+    {
+        return Err(Error::Stale);
+    }
+    let (tokens, keep) = if let Some(window) = r.window {
+        (
+            window.inputs().tokens(),
+            r.native_tail.as_ref().ok_or(Error::State)?.keep,
+        )
+    } else {
+        (r.inputs.as_ref().ok_or(Error::State)?.tokens, r.rows)
+    };
+    let mut version = saved.version;
+    let item = Commit {
+        version: &mut version,
+        tokens: tokens.as_ptr().cast(),
+        rows: r.rows,
+        keep,
+        position: u64::from(r.position),
+    };
+    if tokens.len() != r.rows as usize || unsafe { state::commit_batch(&item, 1) } != 0 {
+        return Err(Error::Invalid);
+    }
+    Ok(version)
 }

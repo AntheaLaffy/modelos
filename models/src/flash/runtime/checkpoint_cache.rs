@@ -35,6 +35,9 @@ impl<'a> ConversationCache<'a> {
     pub fn live_version(&self) -> Option<Version> {
         self.live
     }
+    pub fn discard_live(&mut self) {
+        self.live = None;
+    }
     pub fn retained(&self) -> impl Iterator<Item = ConversationCheckpoint> + '_ {
         self.policy
             .entries

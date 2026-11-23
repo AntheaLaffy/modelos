@@ -25,6 +25,7 @@ use modelos_core::{
     ActivationStep, Error, Image, Phase, Result, Work,
 };
 
+mod checkpoint_runtime;
 mod checkpoints;
 mod composition;
 mod native_execution;
@@ -77,6 +78,7 @@ struct Request {
     /// next round replays; the round that replays the last ones is the one
     /// that advances `frontier`.
     packet_cursor: u32,
+    checkpoints: CheckpointBoundaries,
 }
 
 /// The most rows a window runs (the Live port's own token count is 8).
@@ -191,20 +193,6 @@ struct Lookup {
     matched: usize,
 }
 
-/// The state slot that holds the conversation checkpoint: a whole slot (its
-/// recurrent states, indexer tails, PLE history and its own K/V cells), the
-/// last one, which a lone Request never runs in.
-const CHECKPOINT_BANK: usize = MAX_SLOTS - 1;
-
-/// Strata's conversation cache, its turn checkpoint (`--prompt-cache`,
-/// `docs/algorithms.md` F9): the state after a lone Request's prompt, taken
-/// at the start of its answer, and the tokens it holds. A later Request
-/// whose prompt starts with them resumes there and reads only the rest.
-struct Checkpoint {
-    len: usize,
-    tokens: [u32; MAX_PROMPT],
-}
-
 /// Storage for one request's prompt. This is an array's length, not a
 /// policy: the admitted limit is the Image's own context, read at `load`.
 /// Both Images shipped so far declare context 8192, so the array must hold
@@ -299,9 +287,9 @@ pub struct FlashSlot<'a> {
     /// One-Request windows retired, over which the placement policy's
     /// `PcieAuto` reads the CPU pool's rate.
     alone_windows: u64,
-    /// The conversation checkpoint in `CHECKPOINT_BANK`, while that slot
-    /// holds it.
-    checkpoint: Option<Checkpoint>,
+    conversation: Option<checkpoints::cache::ConversationCache<'a>>,
+    restore_needed: Option<checkpoints::save::ConversationCheckpoint>,
+    restore_step: Option<checkpoint_runtime::RestoreStep<'a>>,
 }
 
 /// A Flash slot's CPU device: the walk's ring (0) and one ring a helper. A
@@ -662,7 +650,9 @@ impl<'a> FlashSlot<'a> {
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
-            checkpoint: None,
+            conversation: None,
+            restore_needed: None,
+            restore_step: None,
             cpu: cpu.map(CpuRings::new),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
@@ -677,6 +667,7 @@ impl<'a> FlashSlot<'a> {
     /// Retain the activation's charged native views before preparing a Step.
     /// Binding storage does not select native serving or initialize state.
     pub fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
+        self.conversation = Some(frame.conversation().cache());
         self.native_execution = Some(frame);
     }
     pub fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
@@ -1127,7 +1118,6 @@ impl<'a> FlashSlot<'a> {
     fn round_copies(
         &self,
         moved: Option<(usize, usize)>,
-        saved: Option<(usize, usize)>,
         reset: &[usize],
         copies: &mut [(u64, u64, u64)],
     ) -> Result<usize> {
@@ -1142,7 +1132,7 @@ impl<'a> FlashSlot<'a> {
         if !self.uploaded.get() {
             self.keep_tables()?;
         }
-        for (from, to) in moved.into_iter().chain(saved) {
+        if let Some((from, to)) = moved {
             let (a, b) = (
                 model.slot_schema(from as u32)?,
                 model.slot_schema(to as u32)?,
@@ -1966,43 +1956,10 @@ impl<'a> FlashSlot<'a> {
             );
             round.rows = MAX_SLOTS;
         }
-        // Strata's turn checkpoint: the first decode round of a lone
-        // Request copies its slot, which holds the state after the whole
-        // prompt, into `CHECKPOINT_BANK` before it runs when the Image has
-        // that retained bank. A solo Image carries only its active slot.
-        let mut saved = None;
-        if lone
-            && !round.slots
-            && !round.prompt
-            && moved.is_none()
-            && self.state_bank(CHECKPOINT_BANK).is_some()
-        {
-            if let Some(request) = self.requests[round.request].as_ref() {
-                let holder = self
-                    .requests
-                    .iter()
-                    .flatten()
-                    .any(|r| r.bank == Some(CHECKPOINT_BANK));
-                if request.bank == Some(0)
-                    && round.position as usize == request.count
-                    && request.count < MAX_PROMPT
-                    && !holder
-                {
-                    saved = Some((0, CHECKPOINT_BANK));
-                }
-            }
-        }
-        // A checkpoint ends when its slot is reset, moved into, or runs a row.
-        if reset[..resets].contains(&CHECKPOINT_BANK)
-            || matches!(moved, Some((_, to)) if to == CHECKPOINT_BANK)
-            || (round.slots && round.banks[CHECKPOINT_BANK].is_some())
-        {
-            self.checkpoint = None;
-        }
         // A move between slots, and the slots Requests start in.
         let mut copies = [(0u64, 0u64, 0u64); MAX_COPIES];
         let copied = self
-            .round_copies(moved, saved, &reset[..resets], &mut copies)
+            .round_copies(moved, &reset[..resets], &mut copies)
             .inspect_err(|e| refuse(8, *e as u64))?;
         let uploading = !self.uploaded.get();
         if uploading {
@@ -2285,20 +2242,6 @@ impl<'a> FlashSlot<'a> {
                 request.bank = Some(to);
             }
         }
-        if saved.is_some() {
-            if let Some(request) = self.requests[round.request].as_ref() {
-                let mut tokens = [0u32; MAX_PROMPT];
-                tokens[..request.count].copy_from_slice(&request.prompt[..request.count]);
-                self.checkpoint = Some(Checkpoint {
-                    len: request.count,
-                    tokens,
-                });
-                note(
-                    b"ROLE_GRAPH_CHECKPOINT saved len=",
-                    &[(b"", request.count as u64)],
-                );
-            }
-        }
         note(
             b"ROLE_GRAPH_ROUND prepared template=",
             &[
@@ -2447,7 +2390,9 @@ impl<'a> FlashSlot<'a> {
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
-            checkpoint: None,
+            conversation: None,
+            restore_needed: None,
+            restore_step: None,
             cpu: None,
             walk_round: 0,
             filler: None,
@@ -2696,14 +2641,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
         // Strata's conversation cache: a prompt that starts with the
         // checkpoint's tokens and goes on resumes in its slot at its length.
-        let resumed = self.checkpoint.as_ref().and_then(|c| {
-            let free = !self
-                .requests
-                .iter()
-                .flatten()
-                .any(|r| r.bank == Some(CHECKPOINT_BANK));
-            (free && prompt.len() > c.len && prompt[..c.len] == c.tokens[..c.len]).then_some(c.len)
-        });
+        let live = self.conversation_resume(prompt);
+        let resumed = live.map(|(_, position, _)| position);
         if let Some(len) = resumed {
             note(
                 b"ROLE_GRAPH_CHECKPOINT resumed len=",
@@ -2723,21 +2662,29 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             count: prompt.len(),
             budget,
             frontier: resumed.unwrap_or(0) as u32,
-            bank: resumed.map(|_| CHECKPOINT_BANK),
+            bank: live.map(|(bank, _, _)| bank as usize),
             drafts: [0; MAX_WINDOW],
             draft_count: 0,
             drafts_at: 0,
             packet_cursor: 0,
+            checkpoints: CheckpointBoundaries::new(
+                prompt,
+                resumed.unwrap_or(0),
+                resumed.is_none(),
+                CheckpointBoundaries::TURN_TOKEN,
+            ),
         });
+        if let Some(key) = live.and_then(|(_, _, key)| key) {
+            self.restore_needed = Some(key);
+        }
         Ok(())
     }
-    /// A Request that resumed the turn checkpoint starts at its length; the
+    /// A Request that resumed retained state starts at its length; the
     /// engine's Steps then begin where its state stands.
     fn resumed(&self, work: Work) -> u32 {
         self.slot(work)
             .ok()
             .and_then(|index| self.requests[index].as_ref())
-            .filter(|request| request.bank == Some(CHECKPOINT_BANK))
             .map_or(0, |request| request.frontier)
     }
     /// The retained copy, never the scheduler's reusable buffer.
@@ -2763,6 +2710,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn release(&mut self, work: Work) -> Result<()> {
         let index = self.slot(work)?;
+        self.retain_conversation(index)?;
         self.requests[index] = None;
         // A slot window runs a row for every live Request below its limit,
         // ahead of the engine's Works, so the round in flight may hold one
@@ -2992,6 +2940,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 batch[0] = candidate;
             }
         }
+        for work in batch.iter_mut() {
+            let r = self.requests[self.slot(*work)?]
+                .as_ref()
+                .ok_or(Error::State)?;
+            if (r.frontier as usize) < r.count {
+                let end = r.frontier as usize + work.count as usize;
+                work.count =
+                    (r.checkpoints.limit(r.frontier as usize, end) - r.frontier as usize) as u32;
+            }
+        }
         Ok(())
     }
     /// Flash's Expert walks run on worker cores after their layer's device
@@ -3019,6 +2977,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // Activation-bound native storage carries single-sequence windows;
         // older bindings keep their supported captured templates.
         if self.registry.is_some() {
+            if self.restore_needed.is_some() {
+                return self.prepare_conversation_restore(phase, batch, serial, nodes);
+            }
             if self.composed_prefix(batch)? {
                 return self.prepare_prompt(batch, serial, nodes);
             }
@@ -3094,7 +3055,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn round_open(&self) -> bool {
-        self.native.is_some()
+        self.native.is_some() || self.restore_step.is_some()
     }
     fn continue_round(
         &mut self,
@@ -3102,7 +3063,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         _completed: usize,
         nodes: &mut [Node<'static>],
     ) -> Result<os_model::RoundStage> {
-        if self.native.is_some() {
+        if self.restore_step.is_some() {
+            self.continue_conversation_restore(serial, nodes)
+        } else if self.native.is_some() {
             self.continue_prompt(serial, nodes)
         } else {
             Ok(os_model::RoundStage::COMPLETE)
@@ -3120,7 +3083,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             note(b"ROLE_GRAPH_UNDRAINED serial=", &[(b"", self.serial)]);
             return Err(Error::State);
         }
-        if self.native.is_some() {
+        if self.restore_step.is_some() {
+            return self.retire_conversation_restore(step, out, publish);
+        } else if self.native.is_some() {
             return self.retire_prompt(step, out, publish);
         }
         // The drained round's Program gives its staging back for the next.
@@ -3448,8 +3413,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         readback.read_validated(self.output_address, out);
         Ok(())
     }
-    /// Flash restores no prefix: its state is a running bank per slot, and
-    /// the Image's prefix publication is the owner's, not the model's.
+    /// The common prefix-store hook is empty for running-bank Images.
+    /// Conversation state restores through this runtime's own Step prefix.
     unsafe fn restore(
         &self,
         _work: Work,
@@ -3461,6 +3426,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn version(&self, work: Work) -> Result<Version> {
         let index = self.slot(work)?;
         let request = self.requests[index].as_ref().ok_or(Error::State)?;
+        if self
+            .restore_needed
+            .is_some_and(|key| request.bank == Some(key.bank as usize))
+        {
+            return Ok(Version::default());
+        }
         if let (Some(frame), Some(bank)) = (self.native_execution.as_ref(), request.bank) {
             if let Some(version) = frame.version(bank as u32) {
                 return Ok(version);
@@ -3485,7 +3456,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         {
             return Err(Error::State);
         }
-        self.checkpoint = None;
+        self.conversation = None;
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
             Ok(channel) => Ok(channel),
@@ -3496,7 +3467,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn is_idle(&self) -> bool {
-        self.prepared.is_none() && self.program.is_none() && self.native.is_none()
+        self.prepared.is_none()
+            && self.program.is_none()
+            && self.native.is_none()
+            && self.restore_step.is_none()
     }
 }
 

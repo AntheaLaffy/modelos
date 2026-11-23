@@ -120,7 +120,8 @@ commits.
   tokens, one every 16K tokens and one at each turn's start) in place of the
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
-- Lane `q27`: activation now charges/maps six-plus-pending slots in its same argument Object; bounded LRU/live metadata rotates only spare/evicted token records and resume leaves the last prompt row as Strata does. Shared full153 plus final checkpoint9/native-binding1/binding3/program9/freestanding0warnings pass; fresh full confirmation is running. Prior transfer/Version ports: `fc79193c`, `1cd5671b`, `523e3499`. Next serving admission/root/turn/periodic save/restore hooks; `CHECKPOINT_BANK` remains active and F9 partial. Codex's controller WIP is untouched.
+- Lane `q27`: serving now uses six RAM running-state checkpoints plus a pending slot, replacing `CHECKPOINT_BANK`; live consumed keys survive Request-buffer reuse. Original root/turn cuts and completed-chunk16K saves run on the existing Step/CopyPlan; restore prefixes precede ordinary dispatch on that same Step.
+- Publication follows actual fences/common Commit; cancelled saves retain the old root, and cancelled restores pin their key/mask the bank through retry. Mapped host coverage checks SAVE/RESTORE, retained E-9 views, live reuse, cancellation and retry. Full153/binding3/OS/program9/Python2+6 and freestanding0warnings pass, with final affected mapped test after untracked-write cleanup. F9 row review remains; GPU text is checked once with4c.
 
 ### 11. F3: the profile's residency rank.
 

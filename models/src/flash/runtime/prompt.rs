@@ -29,6 +29,7 @@ enum Phase {
     NativeComplete,
     NativeRestore,
     NativeSave,
+    ConversationSave,
     Route,
     JoinRows,
     ScanSource,
@@ -79,6 +80,8 @@ pub(super) struct PromptRound<'a> {
     first_needed: u64,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
+    conversation_save: Option<super::checkpoints::save::ConversationSave<'a>>,
+    after_save: Option<Phase>,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
     *nodes.first_mut().ok_or(Error::Capacity)? = Node {
@@ -230,6 +233,7 @@ impl<'a> FlashSlot<'a> {
             || self.program.is_some()
             || self.native.is_some()
             || self.round.is_some()
+            || self.restore_needed.is_some()
         {
             return Err(Error::State);
         }
@@ -253,6 +257,7 @@ impl<'a> FlashSlot<'a> {
         if !owned {
             self.native_untracked()?;
         }
+        let r = self.requests[request].as_ref().ok_or(Error::State)?;
         if !self
             .model()
             .prompt_bank_supported(self.state_bank(bank).ok_or(Error::State)?)?
@@ -282,9 +287,12 @@ impl<'a> FlashSlot<'a> {
                 work.count,
             )
         }?;
+        if owned {
+            self.conversation_writing(request, bank, work.position)?;
+        }
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let copied = if reset && !owned {
-            self.round_copies(None, None, &[0], &mut copies)?
+            self.round_copies(None, &[0], &mut copies)?
         } else {
             0
         };
@@ -331,6 +339,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
+            conversation_save: None,
+            after_save: None,
         });
         self.serial = serial;
         note(
@@ -374,7 +384,7 @@ impl<'a> FlashSlot<'a> {
         Ok(stage)
     }
     /// Called only after the actual GPU prefix fenced (or whole Step drained).
-    fn reclaim_prompt_program(&mut self) -> Result<()> {
+    pub(in crate::flash::runtime) fn reclaim_prompt_program(&mut self) -> Result<()> {
         if self.program.is_some() {
             self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
             self.storage = self.program.take().map(Compiled::into_storage);
@@ -452,7 +462,10 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.operands,
                         if segments & (1 << S::PRELUDE) != 0
-                            || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore)
+                            || matches!(
+                                round.phase,
+                                Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave
+                            )
                         {
                             &round.copies[..round.copied]
                         } else {
@@ -462,7 +475,7 @@ impl<'a> FlashSlot<'a> {
                     )
                 };
             match round.phase {
-                Phase::NativeSave | Phase::NativeRestore => compile(
+                Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave => compile(
                     window.inputs().graph(),
                     0..1,
                     window.inputs().arena().address(),
@@ -519,7 +532,11 @@ impl<'a> FlashSlot<'a> {
                     )
                 })(),
             }
-        } else if let Some(draft) = round.draft.as_ref() {
+        } else if let Some(draft) = round
+            .draft
+            .as_ref()
+            .filter(|_| round.phase != Phase::ConversationSave)
+        {
             let weights = self.model().prompt().weights();
             let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
                 let w = weights
@@ -587,7 +604,10 @@ impl<'a> FlashSlot<'a> {
                     round.batch,
                     round.operands,
                     if segments & (1 << S::PRELUDE) != 0
-                        || matches!(round.phase, Phase::NativeSave | Phase::NativeRestore)
+                        || matches!(
+                            round.phase,
+                            Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave
+                        )
                     {
                         &round.copies[..round.copied]
                     } else {
@@ -979,6 +999,10 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
+                Phase::ConversationSave => {
+                    r.phase = r.after_save.take().ok_or(Error::State)?;
+                    Ok(RoundStage::COMPLETE)
+                }
                 Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
                 Phase::Prelude | Phase::Ple => {
                     self.uploaded.set(true);
@@ -1190,6 +1214,12 @@ impl<'a> FlashSlot<'a> {
                 Phase::Done => Ok(RoundStage::COMPLETE),
             }
         })();
+        let result = match result {
+            Ok(stage) if stage.sealed && r.owned && r.conversation_save.is_none() => {
+                self.conversation_save_round(&mut r, nodes)
+            }
+            other => other,
+        };
         if let Err(error) = result {
             note(
                 b"ROLE_GRAPH_COMPOSED continue_error serial=",
@@ -1274,6 +1304,7 @@ impl<'a> FlashSlot<'a> {
             out[0] = request.prompt[end as usize];
         }
         let decode = r.native_tail.as_ref().is_some_and(|t| !t.known);
+        self.retire_conversation_save(step, publish)?;
         self.native = None;
         note(
             b"ROLE_GRAPH_COMPOSED retired serial=",
@@ -1297,5 +1328,7 @@ mod scan;
 #[path = "window.rs"]
 mod window;
 
+#[path = "checkpoint_round.rs"]
+mod checkpoint_round;
 #[path = "native_state.rs"]
 mod native_state;

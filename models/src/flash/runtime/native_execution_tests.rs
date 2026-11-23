@@ -221,10 +221,20 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             );
             assert_eq!(unsafe { cpu.add(sentinel).read() }, 0xa7);
             assert_eq!(unsafe { cpu.add(conversation_sentinel).read() }, 0x3c);
+            let native =
+                finished_request_live_key_resumes_only_the_same_idle_committed_bank(&model, native);
+            checkpoint_serving(
+                &mut owner,
+                &model,
+                composition,
+                native,
+                &bank,
+                &mappings,
+                &host,
+                &device,
+            );
             drop(bank);
             drop(mappings);
-            drop(native);
-            drop(composition);
             for state in states {
                 owner.retire(state);
             }
@@ -238,3 +248,101 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
         .join()
         .unwrap();
 }
+
+fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
+    model: &'a Model<'a>,
+    native: NativeExecutionFrame<'a>,
+) -> NativeExecutionFrame<'a> {
+    use modelos_core::{
+        memory::state::{self, Commit},
+        model::Runtime as _,
+    };
+    // Host lifecycle/Version fixture: no tensor payload execution is claimed.
+    let inputs = [10i32, 11, 12];
+    let record = unsafe { native.version_record(0) }.unwrap();
+    assert_eq!(unsafe { state::initialize(record) }, 0);
+    let commit = Commit {
+        version: record,
+        tokens: inputs.as_ptr(),
+        rows: 3,
+        keep: 3,
+        position: 0,
+    };
+    assert_eq!(unsafe { state::commit_batch(&commit, 1) }, 0);
+    native.published(0);
+    let version = native.version(0).unwrap();
+    let mut slot = crate::flash::runtime::FlashSlot::device_less(6, model);
+    slot.bind_native_execution(native);
+    let work = |request, count| Work {
+        handle: modelos_core::Handle {
+            slot: 1,
+            generation: 1,
+        },
+        request,
+        position: 0,
+        token: 10,
+        count,
+    };
+    let first = work(1, 2);
+    slot.reserve(first, &[10, 11], 4).unwrap();
+    let at = slot.slot(first).unwrap();
+    let request = slot.requests[at].as_mut().unwrap();
+    // The completed bank consumed a generated input too. The final sampled
+    // token at index 3 remains unconsumed and is not part of its reuse key.
+    request.prompt[..4].copy_from_slice(&[10, 11, 12, 13]);
+    request.frontier = version.position as u32;
+    request.bank = Some(0);
+    slot.release(first).unwrap();
+    assert_eq!(
+        slot.conversation.as_ref().unwrap().live_version(),
+        Some(version)
+    );
+    let next = work(2, 4);
+    let prompt = [10, 11, 12, 99];
+    slot.reserve(next, &prompt, 2).unwrap();
+    assert_eq!(slot.resumed(next), 3);
+    assert_eq!(
+        slot.requests[slot.slot(next).unwrap()]
+            .as_ref()
+            .unwrap()
+            .bank,
+        Some(0)
+    );
+    let busy = work(3, 4);
+    slot.reserve(busy, &prompt, 2).unwrap();
+    assert_eq!(slot.resumed(busy), 0, "the live bank is already assigned");
+    slot.release(busy).unwrap();
+    slot.release(next).unwrap();
+    let whole = work(4, 3);
+    slot.reserve(whole, &prompt[..3], 2).unwrap();
+    assert_eq!(
+        slot.resumed(whole),
+        0,
+        "the last prompt row must still sample"
+    );
+    slot.release(whole).unwrap();
+    let branch = work(5, 4);
+    slot.reserve(branch, &[42, 11, 12, 99], 2).unwrap();
+    assert_eq!(
+        slot.resumed(branch),
+        0,
+        "the full dependency prefix matters"
+    );
+    slot.release(branch).unwrap();
+    slot.native_untracked().unwrap();
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(), None);
+    assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 0);
+    let stale = work(6, 4);
+    slot.reserve(stale, &prompt, 2).unwrap();
+    assert_eq!(
+        slot.resumed(stale),
+        0,
+        "untracked state has no canonical live receipt"
+    );
+    slot.release(stale).unwrap();
+    slot.native_execution.take().unwrap()
+}
+
+#[path = "checkpoint_serving_tests.rs"]
+mod checkpoint_serving_fixture;
+use checkpoint_serving_fixture::checkpoint_serving;

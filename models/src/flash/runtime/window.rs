@@ -88,7 +88,7 @@ impl<'a> FlashSlot<'a> {
         let inputs = frame.inputs().prepare_ple(self.model(), previous)?;
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let copied = if reset && !owned {
-            self.round_copies(None, None, &[0], &mut copies)?
+            self.round_copies(None, &[0], &mut copies)?
         } else {
             0
         };
@@ -134,6 +134,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
+            conversation_save: None,
+            after_save: None,
         });
         self.serial = serial;
         node(nodes, 1, source.op())?;
