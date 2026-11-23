@@ -6,6 +6,8 @@ use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
 };
+mod native_grouped;
+pub use native_grouped::{GroupTables, GroupWork, PublishedGroups};
 pub fn router_key(rows: u32) -> Result<&'static str> {
     Ok(match rows {
         1 => "5routeEPKfPiPf",

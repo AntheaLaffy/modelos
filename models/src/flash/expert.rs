@@ -69,6 +69,9 @@ impl<'a, 'image> ExpertBlob<'a, 'image> {
     pub fn data(&self) -> MappedRange<'a> {
         self.data
     }
+    pub(super) fn belongs_to(&self, model: &Model<'image>, layer: u32) -> bool {
+        core::ptr::eq(self.model, model) && self.layer == layer
+    }
 }
 /// One contiguous id-ordered Scan interval. Every source is copied, including
 /// Experts with no routed rows. The ring remains held until compute drains.
