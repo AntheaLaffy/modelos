@@ -132,11 +132,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- `4678116b`: verify metadata, causal attention/GDN and greedy acceptance.
-- True target hidden rows survive draft scratch reuse; accepted state promotion is in.
-- Next: connect shifted-token prompt priming, two drafts, verify and Commit through fenced passes.
-- Host suites pass; freestanding builds with seven Flash private-interface warnings (codex's fix).
-- Q1 stays different until the complete round accepts drafts with correct GPU text.
+- `4678116b`, `e1f455d0`: verify wave, true hidden retention and accepted state copies.
+- Shifted int32 draft metadata retains its parent writer; original-module 1-Request/3-query compile and Step pass.
+- Next: wire prompt priming, two drafts, verification and Commit through the existing fenced passes; Q1 stays different.
+- Coordinator: cached output needs empty Steps (`engine/step.rs` rejects filled=0); canonical 27B Image lacks preview MTP modules.
+- Required host suites pass; freestanding rc0/warnings0. No guest, benchmark or capture started.
 
 ### 13. Q2: the 27B's prefix granularity.
 

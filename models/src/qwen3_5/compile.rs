@@ -284,12 +284,17 @@ impl<'image> Model<'image> {
                     return Err(Error::Invalid);
                 }
             }
-        } else if super::workspace::padded_rows(
-            u32::try_from(batch.len()).map_err(|_| Error::Bounds)?,
-        )? != wave.scratch.rows()
-            || batch.iter().any(|w| w.count != 1)
-        {
-            return Err(Error::Invalid);
+        } else {
+            let logical = if draft.is_some() || wave.inputs.verification.is_some() {
+                wave.inputs.summary.rows
+            } else {
+                u32::try_from(batch.len()).map_err(|_| Error::Bounds)?
+            };
+            if super::workspace::padded_rows(logical)? != wave.scratch.rows()
+                || (draft.is_none() && batch.iter().any(|w| w.count != 1))
+            {
+                return Err(Error::Invalid);
+            }
         }
         if !core::ptr::eq(self, wave.model)
             || key.program != self.facts().key
@@ -301,17 +306,17 @@ impl<'image> Model<'image> {
                         .checked_add(w.count)
                         .is_none_or(|end| end > self.facts().sequence)
             })
-            || wave.initialize_slots.len() != batch.iter().filter(|w| w.position == 0).count()
-            || batch
-                .iter()
-                .filter(|w| w.position == 0)
-                .any(|w| !wave.initialize_slots.contains(&w.handle.slot))
+            || (draft.is_none()
+                && (wave.initialize_slots.len()
+                    != batch.iter().filter(|w| w.position == 0).count()
+                    || batch
+                        .iter()
+                        .filter(|w| w.position == 0)
+                        .any(|w| !wave.initialize_slots.contains(&w.handle.slot))))
         {
             return Err(Error::Invalid);
         }
-        if draft.is_some()
-            && (batch.iter().any(|w| w.position == 0) || !wave.initialize_slots.is_empty())
-        {
+        if draft.is_some() && !wave.initialize_slots.is_empty() {
             return Err(Error::Invalid);
         }
         self.validate_registry(registry)?;

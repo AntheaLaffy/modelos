@@ -43,6 +43,9 @@ pub struct Inputs<'a> {
     pub verification: Option<Verification<'a>>,
     /// CPU lease identities in the same row order as the query tables.
     pub requests: &'a [Request],
+    /// Multi-query target verification and shifted-token MTP priming need
+    /// the original causal entry, independently of the matrix scratch shape.
+    pub causal: bool,
 }
 /// CPU Request identities and device tables staged together by metadata.
 #[derive(Clone, Copy)]
@@ -278,8 +281,7 @@ impl Wave<'_, '_> {
             )?,
             sink,
         )?;
-        let (spec, _) =
-            table.attention(s.layout().is_prompt() || self.inputs.verification.is_some())?;
+        let (spec, _) = table.attention(self.inputs.causal)?;
         let c = spec.constants();
         let (_, block, shared) = spec.launch_witness();
         let partial = if summary.partition {

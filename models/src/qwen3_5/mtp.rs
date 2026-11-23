@@ -623,7 +623,11 @@ impl Draft<'_, '_> {
         emit(program, &call, sink)?;
         let (key_cache, value_cache) = wave.state_layout.mtp_kv(m.schema(), wave.state)?;
         wave.attend(
-            rows,
+            if wave.inputs.requests.is_empty() {
+                rows
+            } else {
+                wave.inputs.requests.len() as u32
+            },
             value,
             stride,
             [w.key_scale.range(), w.value_scale.range()],

@@ -41,3 +41,35 @@ pub fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     };
     (page, directory, schema)
 }
+
+/// Read the retained producer's original module slices directly into the
+/// emulated upload payload. No image or second build is written. Python's CSV
+/// library reads the existing TSV receipt; module bytes remain raw evidence.
+pub fn preview_programs(header: NativeHeader) -> Vec<u8> {
+    let root =
+        PathBuf::from(std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("MTP metadata receipt"));
+    let output = std::process::Command::new("python3")
+        .arg("-c")
+        .arg(
+            r#"import csv, pathlib, sys
+payload = bytearray(int(sys.argv[2]))
+with open(sys.argv[1], newline='') as stream:
+    for offset, size, name in csv.reader(stream, delimiter='\t'):
+        at, count = int(offset), int(size)
+        module = pathlib.Path(name).read_bytes()
+        assert len(module) == count and at >= 0 and at + count <= len(payload)
+        payload[at:at + count] = module
+sys.stdout.buffer.write(payload)
+"#,
+        )
+        .arg(root.join("programs.tsv"))
+        .arg(header.programs().bytes.to_string())
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    output.stdout
+}

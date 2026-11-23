@@ -58,12 +58,23 @@ impl<'a> KvAssignment<'a> {
     }
     /// Verify identity and full consumed token extent before either serializer.
     pub(crate) fn validate(&self, work: Work, capacity: u64) -> Result<()> {
+        self.validate_writer(work, capacity, None)
+    }
+    fn validate_writer(&self, work: Work, capacity: u64, step: Option<u64>) -> Result<()> {
         let reservation = self.reservation;
         let version = reservation
             .version()
             .checkpoint()
             .map_err(|_| Error::Invalid)?;
-        if reservation.writer().is_some() || version.position != u64::from(work.position) {
+        let stale = match step {
+            None => reservation.writer().is_some() || version.position != u64::from(work.position),
+            Some(step) => {
+                step == 0
+                    || reservation.writer() != Some(step)
+                    || version.position > u64::from(work.position)
+            }
+        };
+        if stale {
             return Err(Error::Invalid);
         }
         let end = work.position.checked_add(work.count).ok_or(Error::Bounds)?;
@@ -264,15 +275,31 @@ impl Metadata<'_> {
     /// readiness publication occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
-        self.write_inner(out, None)
+        self.write_inner(out, None, None)
     }
     /// Packed known candidate inputs for a speculative window. The existing
     /// reservation, Version and cross-Request alias validation still applies.
     /// Multi-query windows use the extend layout (decode_rows = 0).
     pub fn write_tokens(&self, out: &mut [u8], tokens: &[u32]) -> Result<Layout> {
-        self.write_inner(out, Some(tokens))
+        self.write_inner(out, Some(tokens), None)
     }
-    fn write_inner(&self, out: &mut [u8], tokens: Option<&[u32]>) -> Result<Layout> {
+    /// Draft metadata between fenced passes of the same producing Step.
+    /// Its existing writer retains the reservation; no Version is published
+    /// or writer replaced. The caller retains that Step and its actual fences.
+    pub fn write_tokens_for_step(
+        &self,
+        out: &mut [u8],
+        tokens: &[u32],
+        step: u64,
+    ) -> Result<Layout> {
+        self.write_inner(out, Some(tokens), Some(step))
+    }
+    fn write_inner(
+        &self,
+        out: &mut [u8],
+        tokens: Option<&[u32]>,
+        step: Option<u64>,
+    ) -> Result<Layout> {
         let l = Layout::for_work(self.work, self.decode_rows)?;
         if usize::try_from(l.bytes).map_or(true, |n| n > out.len())
             || self.vocabulary == 0
@@ -292,7 +319,10 @@ impl Metadata<'_> {
         }
         for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
             let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
-            a.validate(*w, self.kv_slots)?;
+            match step {
+                Some(step) => a.validate_writer(*w, self.kv_slots, Some(step))?,
+                None => a.validate(*w, self.kv_slots)?,
+            }
             if end > self.context {
                 return Err(Error::Invalid);
             }

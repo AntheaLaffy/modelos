@@ -36,8 +36,9 @@ enum Field {
     SpecIndices,
     Accepted,
     StateRequests,
+    DraftIds,
 }
-const FIELDS: usize = Field::StateRequests as usize + 1;
+const FIELDS: usize = Field::DraftIds as usize + 1;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Span {
     offset: u64,
@@ -123,6 +124,7 @@ impl Layout {
         };
         for (field, count, width) in [
             (Field::Ids, f.rows as u64, 8),
+            (Field::DraftIds, f.rows as u64, 4),
             (Field::Store, f.rows as u64, 8),
             (Field::Positions, f.rows as u64 * 3, 8),
             (Field::Gdn, f.batch as u64, 4),
@@ -197,12 +199,19 @@ pub struct Written {
     pub bytes: u64,
     verification: bool,
     requests: u32,
+    causal: bool,
 }
 /// Actual input token followed by its drafts, packed in Work order. Previous
 /// accepted counts include the mandatory input, as vLLM num_accepted_tokens.
 pub struct Verification<'a> {
     pub tokens: &'a [u32],
     pub previous: &'a [Option<u32>],
+}
+pub struct Draft<'a> {
+    /// Shifted next-token IDs, with the target's original positions/slots.
+    pub tokens: &'a [u32],
+    /// Same parent Step, whose preceding pass has fenced before staging.
+    pub step: u64,
 }
 fn put(out: &mut [u8], span: Span, index: usize, value: u32) {
     let at = span.offset as usize + index * 4;
@@ -218,7 +227,7 @@ impl Round<'_> {
     /// Every validation that can refuse precedes writes. No allocation, GPU
     /// publication, reservation, writer claim or Version change occurs here.
     pub fn write(&self, l: &Layout, out: &mut [u8]) -> Result<Written> {
-        self.write_inner(l, out, None)
+        self.write_inner(l, out, None, None)
     }
     pub fn write_verification(
         &self,
@@ -226,20 +235,25 @@ impl Round<'_> {
         out: &mut [u8],
         verification: Verification<'_>,
     ) -> Result<Written> {
-        self.write_inner(l, out, Some(verification))
+        self.write_inner(l, out, Some(verification), None)
+    }
+    pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: Draft<'_>) -> Result<Written> {
+        self.write_inner(l, out, None, Some(draft))
     }
     fn write_inner(
         &self,
         l: &Layout,
         out: &mut [u8],
         verification: Option<Verification<'_>>,
+        draft: Option<Draft<'_>>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
         // The retained input phase survives even when only one prompt token
         // remains. Count one does not turn extend arithmetic into decode.
         let verifying = verification.is_some();
-        let parallel = !verifying && (b.decode_rows as usize) < live;
+        let drafting = draft.is_some();
+        let parallel = !verifying && !drafting && (b.decode_rows as usize) < live;
         let logical = b
             .work
             .iter()
@@ -247,13 +261,17 @@ impl Round<'_> {
         let rows = if parallel {
             workspace::prompt_rows(logical)?
         } else {
-            workspace::padded_rows(if verifying {
+            workspace::padded_rows(if verifying || drafting {
                 logical
             } else {
                 u32::try_from(live).map_err(|_| Error::Bounds)?
             })?
         } as usize;
-        let sequences = if parallel || verifying { live } else { rows };
+        let sequences = if parallel || verifying || drafting {
+            live
+        } else {
+            rows
+        };
         if live > l.rows as usize
             || rows > l.prompt_rows as usize
             || (parallel && self.chunk.is_some())
@@ -291,6 +309,17 @@ impl Round<'_> {
                 l.state
                     .recurrent_slot(w.handle.slot, l.state.mtp_columns() - 1)?;
                 row += w.count as usize;
+            }
+        }
+        if let Some(d) = &draft {
+            if !l.state.has_mtp()
+                || b.decode_rows != 0
+                || self.chunk.is_some()
+                || d.tokens.len() != logical as usize
+                || d.step == 0
+                || d.tokens.iter().any(|&token| token >= l.vocab)
+            {
+                return Err(Error::Invalid);
             }
         }
         let mut seqs: [MaybeUninit<plan::Sequence<'_>>; 16] = [const { MaybeUninit::uninit() }; 16];
@@ -357,7 +386,7 @@ impl Round<'_> {
         let configuration = plan::Configuration {
             query_heads: l.heads,
             kv_heads: l.kv_heads,
-            query_tile: l.attention_tiles[usize::from(parallel || verifying)],
+            query_tile: l.attention_tiles[usize::from(parallel || verifying || drafting)],
             page_size: 1,
             cache_pages: l.tokens + 1,
             kv_chunk: self.chunk,
@@ -380,9 +409,12 @@ impl Round<'_> {
         }
         // Existing common code checks every generation/Version/prompt/token,
         // cross-Request write alias and destination span before changing bytes.
-        let base = match &verification {
-            Some(v) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,
-            None => b.write(&mut out[l.base as usize..])?,
+        let base = match (&verification, &draft) {
+            (Some(v), _) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,
+            (_, Some(d)) => {
+                b.write_tokens_for_step(&mut out[l.base as usize..], d.tokens, d.step)?
+            }
+            _ => b.write(&mut out[l.base as usize..])?,
         };
         // All architecture-specific spans have canonical disjoint offsets.
         out[..l.base as usize].fill(0);
@@ -410,7 +442,11 @@ impl Round<'_> {
             )
         }?;
         // Decode dummy rows retain negative state indices and immutable KV0.
-        for i in 0..if parallel || verifying { live } else { rows } {
+        for i in 0..if parallel || verifying || drafting {
+            live
+        } else {
+            rows
+        } {
             put(out, span(Field::Gdn), i, u32::MAX);
         }
         let mut initial_count = 0;
@@ -450,6 +486,9 @@ impl Round<'_> {
                     let value = u64::from_le_bytes(out[source..source + 8].try_into().unwrap());
                     let at = span(field).offset as usize + row * 8;
                     out[at..at + 8].copy_from_slice(&value.to_le_bytes());
+                    if let Field::Ids = field {
+                        put(out, span(Field::DraftIds), row, value as u32);
+                    }
                 }
                 let source = l.base as usize + base.positions as usize + row * 8;
                 let position = u64::from_le_bytes(out[source..source + 8].try_into().unwrap());
@@ -460,7 +499,7 @@ impl Round<'_> {
                 row += 1;
             }
             put(out, span(Field::Gdn), i, w.handle.slot + l.slot_bias);
-            if w.position == 0 {
+            if w.position == 0 && !drafting {
                 put(
                     out,
                     span(Field::Initial),
@@ -507,6 +546,7 @@ impl Round<'_> {
             bytes: l.base + base.bytes,
             verification: verifying,
             requests: live as u32,
+            causal: parallel || verifying || drafting,
         })
     }
 }
@@ -520,6 +560,7 @@ pub struct Bound<'a> {
     pub prompt: Option<Prompt<'a>>,
     pub initial_slots: &'a [u32],
     pub zeros: MappedRange<'a>,
+    pub draft_ids: MappedRange<'a>,
 }
 impl Written {
     /// # Safety
@@ -550,6 +591,7 @@ impl Written {
         );
         let inputs = forward::Inputs {
             requests,
+            causal: self.causal,
             ids: view(Field::Ids)?,
             positions: view(Field::Positions)?,
             gdn_indices: view(Field::Gdn)?,
@@ -606,6 +648,7 @@ impl Written {
             prompt,
             initial_slots,
             zeros: view(Field::Zeros)?,
+            draft_ids: view(Field::DraftIds)?,
         })
     }
 }
@@ -682,7 +725,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, chunk, None)
+        self.prepare_inner(common, chunk, None, None)
     }
     /// # Safety
     /// Same drained-owner and retained reservation contract as `prepare`.
@@ -692,13 +735,24 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         verification: Verification<'_>,
     ) -> Result<Prepared<'a>> {
-        self.prepare_inner(common, None, Some(verification))
+        self.prepare_inner(common, None, Some(verification), None)
+    }
+    /// # Safety
+    /// The same parent Step owns these reservations and its preceding pass
+    /// has fenced. No old metadata or descriptor reader remains in flight.
+    pub unsafe fn prepare_draft(
+        &self,
+        common: common::Metadata<'_>,
+        draft: Draft<'_>,
+    ) -> Result<Prepared<'a>> {
+        self.prepare_inner(common, None, None, Some(draft))
     }
     unsafe fn prepare_inner(
         &self,
         common: common::Metadata<'_>,
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
+        draft: Option<Draft<'_>>,
     ) -> Result<Prepared<'a>> {
         let out =
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
@@ -707,9 +761,10 @@ impl<'a> Port<'a> {
             pool: self.pool,
             chunk,
         };
-        let written = match verification {
-            Some(v) => round.write_verification(&self.layout, out, v)?,
-            None => round.write(&self.layout, out)?,
+        let written = match (verification, draft) {
+            (Some(v), _) => round.write_verification(&self.layout, out, v)?,
+            (_, Some(d)) => round.write_draft(&self.layout, out, d)?,
+            _ => round.write(&self.layout, out)?,
         };
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);

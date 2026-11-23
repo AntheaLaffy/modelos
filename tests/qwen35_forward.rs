@@ -106,7 +106,11 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
     };
     let programs = modelos_core::image::Programs::Native(directory);
     let payload_bytes = if record {
-        support::current(hybrid_input::image().to_str().unwrap()).2
+        if verify {
+            hybrid_input::preview_programs(h)
+        } else {
+            support::current(hybrid_input::image().to_str().unwrap()).2
+        }
     } else {
         Vec::new()
     };
@@ -286,6 +290,7 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             previous: 2,
         }];
         let inputs = Inputs {
+            causal: verify,
             requests: if verify { &spec_requests } else { &[] },
             verification: if verify {
                 Some(modelos_models::qwen3_5::forward::Verification {
@@ -443,6 +448,45 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
             assert_eq!(counts.get("PrefillAttention"), Some(&(attention as usize)));
             assert!(!counts.contains_key("GatedNorm"));
             assert!(!counts.contains_key("PagedAttention"));
+            let draft = modelos_models::qwen3_5::mtp::Draft {
+                wave: Wave {
+                    model: &model,
+                    layers: &layers,
+                    scratch: Scratch::bind(&model, rows, scratch_range).unwrap(),
+                    state_layout,
+                    state: wave.state,
+                    inputs: Inputs {
+                        verification: None,
+                        ..wave.inputs
+                    },
+                    device,
+                    initialize_slots: &[],
+                },
+                ids: at(20000, u64::from(rows) * 4),
+                hidden: wave.scratch.get(B::MtpTarget).unwrap(),
+            };
+            let mut attention_requests = Vec::new();
+            draft
+                .build(&mut |command| {
+                    if let Command::Kernel(k) = command {
+                        assert!(!matches!(
+                            k.op,
+                            Op::PagedAttention | Op::Recurrence | Op::Convolution
+                        ));
+                        if k.op == Op::PrefillAttention {
+                            attention_requests
+                                .push(u32::from_le_bytes(k.parameters[36..40].try_into().unwrap()));
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+            assert_eq!(
+                attention_requests,
+                [1],
+                "three shifted rows share one causal Request"
+            );
+
             let target = wave.scratch.get(B::MtpTarget).unwrap();
             assert!(copies.contains(&(
                 wave.scratch.get(B::Hidden).unwrap().address(),
@@ -592,10 +636,10 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
                 local_map.as_ref().unwrap(),
             ];
             operands.extend(code_refs.iter().copied());
-            let work: Vec<_> = (0..rows)
+            let work: Vec<_> = (0..if verify { 1 } else { rows })
                 .map(|i| modelos_core::Work {
                     handle: modelos_core::Handle {
-                        slot: i,
+                        slot: if verify { 2 } else { i },
                         generation: 1,
                     },
                     request: i + 1,
@@ -787,4 +831,15 @@ fn true_target_rows_keep_their_workspace_offset_across_draft_shape_changes() {
         }
     }
     owner.retire(map);
+}
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW and MODELOS_QWEN35_IMAGE; original modules, EMULATED device fences"]
+fn verification_compiles_one_request_with_three_queries_through_the_common_step() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| build_modes(true, false, true, true))
+        .unwrap()
+        .join()
+        .unwrap();
 }

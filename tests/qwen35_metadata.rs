@@ -998,3 +998,143 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(destination);
 }
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
+fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
+    use modelos_models::qwen3_5::metadata::Draft;
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let geometry = state::Layout::for_tokens(&schema, 256).unwrap();
+    let layout = Layout::for_model(&schema, 256).unwrap();
+    let mut owner = support::Owner::new();
+    let mut pool = KvPool::<32>::allocate(
+        &mut owner.memory,
+        Tier::Vram,
+        geometry.bytes(),
+        4096,
+        256,
+        1,
+    )
+    .unwrap();
+    let map = owner.map_object(pool.object(), 0x400000000);
+    let handle = Handle {
+        slot: 2,
+        generation: 1,
+    };
+    let reservation = pool.reserve(&mut owner.memory, handle, 17, 3, 4).unwrap();
+    unsafe { reservation.initialize_after_fence() }.unwrap();
+    let mut slots = vec![0; reservation.capacity() as usize];
+    reservation.write_slots(&mut slots).unwrap();
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, &map).unwrap()];
+    reservation.begin_write(77, 0, 3).unwrap();
+    let destination = owner.map(0x800000000, layout.bytes());
+    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let mut out = vec![0xa5; layout.bytes() as usize];
+    let work = [Work {
+        handle,
+        request: 17,
+        position: 0,
+        count: 3,
+        token: 101,
+    }];
+    let round = Round {
+        common: Metadata {
+            work: &work,
+            decode_rows: 0,
+            vocabulary: schema.facts().vocab,
+            context: schema.facts().sequence,
+            kv_slots: 257,
+            prompt_words: &[],
+            prompt_stride: schema.facts().sequence,
+            assignments: &assignments,
+        },
+        pool: &map,
+        chunk: None,
+    };
+    let shifted_ids = [102, 103, 201];
+    let before = out.clone();
+    assert!(round.write(&layout, &mut out).is_err());
+    assert_eq!(out, before);
+    assert!(round
+        .write_draft(
+            &layout,
+            &mut out,
+            Draft {
+                tokens: &shifted_ids,
+                step: 78
+            }
+        )
+        .is_err());
+    assert_eq!(out, before);
+    let written = round
+        .write_draft(
+            &layout,
+            &mut out,
+            Draft {
+                tokens: &shifted_ids,
+                step: 77,
+            },
+        )
+        .unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
+    assert!(bound.inputs.causal);
+    assert!(bound.inputs.verification.is_none());
+    assert!(bound.prompt.is_none());
+    assert!(
+        bound.initial_slots.is_empty(),
+        "a drafter must not clear the target GDN state"
+    );
+    let read64 = |v: MappedRange<'_>, n: usize| {
+        let at = (v.address() - dest.address()) as usize + n * 8;
+        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+    };
+    for row in 0..3 {
+        let at = (bound.draft_ids.address() - dest.address()) as usize + row * 4;
+        assert_eq!(
+            u32::from_le_bytes(out[at..at + 4].try_into().unwrap()),
+            shifted_ids[row]
+        );
+        assert_eq!(read64(bound.inputs.ids, row), u64::from(shifted_ids[row]));
+        assert_eq!(read64(bound.inputs.positions, row), row as u64);
+        assert_eq!(
+            read64(bound.inputs.store_indices, row),
+            u64::from(slots[row])
+        );
+    }
+    assert_eq!(reservation.writer(), Some(77));
+    assert_eq!(reservation.version().position, 0);
+    drop(bound);
+    let next_work = [Work {
+        position: 3,
+        count: 1,
+        ..work[0]
+    }];
+    let round = Round {
+        common: Metadata {
+            work: &next_work,
+            ..round.common
+        },
+        ..round
+    };
+    let next = round
+        .write_draft(
+            &layout,
+            &mut out,
+            Draft {
+                tokens: &[202],
+                step: 77,
+            },
+        )
+        .unwrap();
+    assert_eq!((next.summary.rows, next.physical_rows), (1, 1));
+    assert_eq!(reservation.writer(), Some(77));
+    unsafe { reservation.abort_after_fence(77) }.unwrap();
+    drop(assignments);
+    pool.release(&mut owner.memory, reservation).ok().unwrap();
+    owner.unmap(map);
+    pool.retire(&mut owner.memory).ok().unwrap();
+    owner.retire(destination);
+}

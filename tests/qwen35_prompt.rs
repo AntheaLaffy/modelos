@@ -613,6 +613,7 @@ fn exercise(record: bool, whole: bool) {
                 total_rows: at(180484, 4),
             };
             let inputs = forward::Inputs {
+                causal: true,
                 requests: &[],
                 verification: None,
                 ids: at(4096, rows as u64 * 8),
