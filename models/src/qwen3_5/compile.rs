@@ -350,6 +350,13 @@ impl<'image> Model<'image> {
                     p.tables.chunk_offsets.mapping(),
                 ]
             }))
+            .chain(wave.inputs.verification.into_iter().flat_map(|v| {
+                [
+                    v.state_indices.mapping(),
+                    v.cu_seqlens.mapping(),
+                    v.accepted.mapping(),
+                ]
+            }))
             .chain(
                 draft
                     .into_iter()

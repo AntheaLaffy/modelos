@@ -70,6 +70,9 @@ fn drive_compiled(
     assert!(device.into_channel().is_ok());
 }
 fn build_all(record: bool, cold: bool, bridge: bool) {
+    build_modes(record, cold, bridge, false)
+}
+fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
     let (p, d, s) = input();
     let bytes = u64::from_le_bytes(p[16..24].try_into().unwrap());
     let h = NativeHeader::parse(&p, bytes).unwrap();
@@ -200,6 +203,9 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
     let metadata = owner.map(0x3000000000, 65536);
     let at = |offset, bytes| MappedRange::new(&metadata, offset, bytes).unwrap();
     for rows in [1, 16] {
+        if verify && rows == 1 {
+            continue;
+        }
         let layout = Layout::for_rows(model.schema(), rows).unwrap();
         let workspace = owner.map(0x4000000000, layout.bytes());
         let scratch_range = MappedRange::new(&workspace, 0, layout.bytes()).unwrap();
@@ -209,13 +215,13 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
             scratch.get(B::Observation).is_err(),
             "ordinary builds have no observation allocation"
         );
-        let pages: Vec<Vec<u32>> = (0..rows)
+        let pages: Vec<Vec<u32>> = (0..if verify { 1 } else { rows })
             .map(|r| vec![r * 3 + 1, r * 3 + 2, r * 3 + 3])
             .collect();
         let sequences: Vec<_> = pages
             .iter()
             .map(|p| plan::Sequence {
-                queries: 1,
+                queries: if verify { 3 } else { 1 },
                 pages: p,
                 last_page: 1,
             })
@@ -235,10 +241,10 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
         let summary = plan::Configuration {
             query_heads: 24,
             kv_heads: 4,
-            query_tile: 16,
+            query_tile: if verify { 64 } else { 16 },
             page_size: 1,
             cache_pages: 65,
-            kv_chunk: Some(2),
+            kv_chunk: if verify { None } else { Some(2) },
         }
         .stage(
             &sequences,
@@ -274,7 +280,22 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
             chunk_size: at(4608, 4),
             total_rows: at(4864, 4),
         };
+        let spec_requests = [modelos_models::qwen3_5::forward::VerificationRequest {
+            slot: 3,
+            tokens: 3,
+            previous: 2,
+        }];
         let inputs = Inputs {
+            verification: if verify {
+                Some(modelos_models::qwen3_5::forward::Verification {
+                    requests: &spec_requests,
+                    state_indices: at(16384, state_layout.mtp_columns() as u64 * 4),
+                    cu_seqlens: at(17408, 8),
+                    accepted: at(17664, 4),
+                })
+            } else {
+                None
+            },
             ids: at(0, rows as u64 * 8),
             positions: at(256, rows as u64 * 24),
             gdn_indices: at(768, rows as u64 * 4),
@@ -414,40 +435,50 @@ fn build_all(record: bool, cold: bool, bridge: bool) {
             assert_eq!(recording.copies as usize, copies.len());
             println!("rows={rows} actual_original_entries={} common_sequence_bytes={} push_words={} roots={}; original module relocation/entry admission, EMULATED upload only",entries.len(),recording.bytes,recording.words,recording.roots);
         }
-        let mut source: BTreeMap<String, usize> = include_str!("fixtures/qwen35-wave-classes.txt")
-            .lines()
-            .filter(|l| !l.starts_with('#'))
-            .map(|line| {
-                let (name, count) = line.split_once(' ').unwrap();
-                (name.to_string(), count.parse().unwrap())
-            })
-            .collect();
-        // Native Memory has no separate SGLang prefix-cache row. Its actual
-        // sampler is scheduled in this recipe instead of outside the graph.
-        assert_eq!(source.remove("ReferenceCacheTrack"), Some(1));
-        source.insert("ArgMax".into(), 1);
-        if rows == 16 {
-            let fp8 = source.remove("Fp8Gemv").unwrap();
-            source.insert("Fp8Gemm".into(), fp8);
-            let gate = source.remove("GateVector").unwrap();
-            source.insert("GateMatrix".into(), gate);
-            source.insert("GateReduction".into(), gate);
-        }
-        assert_eq!(counts, source);
-        assert_eq!(
-            copies.len(),
-            (if rows == 1 { 1 } else { 129 })
-                + (if cold {
-                    if rows == 1 {
-                        768
+        if verify {
+            let [gdn, attention] = state_layout.layer_counts();
+            assert_eq!(counts.get("Convolution"), Some(&(gdn as usize * 3)));
+            assert_eq!(counts.get("Recurrence"), Some(&(gdn as usize)));
+            assert_eq!(counts.get("PrefillAttention"), Some(&(attention as usize)));
+            assert!(!counts.contains_key("GatedNorm"));
+            assert!(!counts.contains_key("PagedAttention"));
+        } else {
+            let mut source: BTreeMap<String, usize> =
+                include_str!("fixtures/qwen35-wave-classes.txt")
+                    .lines()
+                    .filter(|l| !l.starts_with('#'))
+                    .map(|line| {
+                        let (name, count) = line.split_once(' ').unwrap();
+                        (name.to_string(), count.parse().unwrap())
+                    })
+                    .collect();
+            // Native Memory has no separate SGLang prefix-cache row. Its actual
+            // sampler is scheduled in this recipe instead of outside the graph.
+            assert_eq!(source.remove("ReferenceCacheTrack"), Some(1));
+            source.insert("ArgMax".into(), 1);
+            if rows == 16 {
+                let fp8 = source.remove("Fp8Gemv").unwrap();
+                source.insert("Fp8Gemm".into(), fp8);
+                let gate = source.remove("GateVector").unwrap();
+                source.insert("GateMatrix".into(), gate);
+                source.insert("GateReduction".into(), gate);
+            }
+            assert_eq!(counts, source);
+            assert_eq!(
+                copies.len(),
+                (if rows == 1 { 1 } else { 129 })
+                    + (if cold {
+                        if rows == 1 {
+                            768
+                        } else {
+                            1152
+                        }
                     } else {
-                        1152
-                    }
-                } else {
-                    0
-                })
-                + observation_copies
-        );
+                        0
+                    })
+                    + observation_copies
+            );
+        }
         #[cfg(modelos_observe_stages)]
         {
             let observed = wave.scratch.get(B::Observation).unwrap();
@@ -689,4 +720,10 @@ fn hybrid_recipes_use_the_same_compiled_submission_and_step() {
         .unwrap()
         .join()
         .unwrap();
+}
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
+fn three_candidate_rows_use_saved_gdn_histories_and_causal_attention() {
+    build_modes(false, false, false, true);
 }

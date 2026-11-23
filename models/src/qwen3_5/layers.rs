@@ -335,6 +335,56 @@ pub fn gated_delta(
     indices: MappedRange<'_>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
+    gated_delta_projections(model, s, w, sink)?;
+    let table = model.compiled()?;
+    let (programs, spec) = table.gdn(model.schema())?;
+    spec.decode(
+        s.rows(),
+        &gdn::Buffers {
+            projected_qkvz: s.get(B::Packed)?,
+            projected_ba: s.get(B::GateBa)?,
+            conv_state: state[0],
+            initial_state: state[1],
+            final_state: state[1],
+            state_indices: indices,
+            conv_weight: w.convolution.range(),
+            a_log: w.a_log.range(),
+            dt_bias: w.dt_bias.range(),
+            norm_weight: w.norm.range(),
+            qkv: s.get(B::Qkv)?,
+            z: s.get(B::Z)?,
+            b: s.get(B::B)?,
+            a: s.get(B::A)?,
+            value: s.get(B::Value)?,
+            normalized: s.get(B::Normalized)?,
+            rstd: s.get(B::Rstd)?,
+        },
+        |call| {
+            let i = match call.op {
+                Op::Convolution => 0,
+                Op::Recurrence => 1,
+                Op::GatedNorm => 2,
+                _ => return Err(Error::Invalid),
+            };
+            emit(programs[i], &call, sink)
+        },
+    )?;
+    fp8(
+        model,
+        s,
+        &w.output,
+        s.get(B::Normalized)?,
+        s.get(B::Hidden)?,
+        sink,
+    )
+}
+
+fn gated_delta_projections(
+    model: &Model<'_>,
+    s: &Scratch<'_>,
+    w: &GatedDelta<'_>,
+    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+) -> Result<()> {
     let table = model.compiled()?;
     fp8(
         model,
@@ -370,38 +420,65 @@ pub fn gated_delta(
             sink,
         )?;
     }
-    let (programs, spec) = table.gdn(model.schema())?;
-    spec.decode(
-        s.rows(),
-        &gdn::Buffers {
+    Ok(())
+}
+
+/// The same projections/output as decode, with the original MTP recurrence
+/// and a saved SG convolution history for every candidate input.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn gated_delta_verification<'a>(
+    model: &Model<'a>,
+    s: &Scratch<'a>,
+    w: &GatedDelta<'a>,
+    state: [MappedRange<'a>; 2],
+    indices: MappedRange<'a>,
+    tables: super::forward::Verification<'a>,
+    requests: &[gdn::MtpRequest],
+    histories: MappedRange<'a>,
+    recurrent_slots: u32,
+    sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+) -> Result<()> {
+    gated_delta_projections(model, s, w, sink)?;
+    let (programs, convolution) = model.compiled()?.gdn(model.schema())?;
+    let (program, recurrence) = model
+        .schema()
+        .mtp()?
+        .ok_or(Error::Missing)?
+        .gdn(model.schema())?;
+    gdn::MtpVerification {
+        convolution,
+        recurrence,
+        programs: [programs[0], program],
+        requests,
+        conv: gdn::ConvolutionBuffers {
             projected_qkvz: s.get(B::Packed)?,
             projected_ba: s.get(B::GateBa)?,
-            conv_state: state[0],
-            initial_state: state[1],
-            final_state: state[1],
-            state_indices: indices,
-            conv_weight: w.convolution.range(),
-            a_log: w.a_log.range(),
-            dt_bias: w.dt_bias.range(),
-            norm_weight: w.norm.range(),
+            state: state[0],
+            weight: w.convolution.range(),
+            indices,
             qkv: s.get(B::Qkv)?,
             z: s.get(B::Z)?,
             b: s.get(B::B)?,
             a: s.get(B::A)?,
-            value: s.get(B::Value)?,
-            normalized: s.get(B::Normalized)?,
-            rstd: s.get(B::Rstd)?,
         },
-        |call| {
-            let i = match call.op {
-                Op::Convolution => 0,
-                Op::Recurrence => 1,
-                Op::GatedNorm => 2,
-                _ => return Err(Error::Invalid),
-            };
-            emit(programs[i], &call, sink)
+        histories,
+        recurrent_slots,
+        gdn: gdn::MtpBuffers {
+            mixed_qkv: s.get(B::Qkv)?,
+            a: s.get(B::A)?,
+            b: s.get(B::B)?,
+            a_log: w.a_log.range(),
+            dt_bias: w.dt_bias.range(),
+            state_indices: tables.state_indices,
+            cu_seqlens: tables.cu_seqlens,
+            accepted: tables.accepted,
+            state: state[1],
+            gate: s.get(B::Z)?,
+            norm_weight: w.norm.range(),
+            output: s.get(B::Normalized)?,
         },
-    )?;
+    }
+    .build(&mut *sink)?;
     fp8(
         model,
         s,

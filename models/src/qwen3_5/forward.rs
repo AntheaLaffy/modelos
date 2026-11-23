@@ -40,6 +40,23 @@ pub struct Inputs<'a> {
     pub expert_mask: MappedRange<'a>,
     pub tables: Tables<'a>,
     pub summary: plan::Summary,
+    pub verification: Option<Verification<'a>>,
+}
+/// CPU Request identities and device tables staged together by metadata.
+#[derive(Clone, Copy)]
+pub struct Verification<'a> {
+    pub requests: &'a [VerificationRequest],
+    pub state_indices: MappedRange<'a>,
+    pub cu_seqlens: MappedRange<'a>,
+    pub accepted: MappedRange<'a>,
+}
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct VerificationRequest {
+    pub slot: u32,
+    pub tokens: u32,
+    /// Zero after prefill/restore; otherwise the prior accepted input count.
+    pub previous: u32,
 }
 pub struct Wave<'m, 'a> {
     pub model: &'m Model<'a>,
@@ -259,7 +276,8 @@ impl Wave<'_, '_> {
             )?,
             sink,
         )?;
-        let (spec, _) = table.attention(s.layout().is_prompt())?;
+        let (spec, _) =
+            table.attention(s.layout().is_prompt() || self.inputs.verification.is_some())?;
         let c = spec.constants();
         let (_, block, shared) = spec.launch_witness();
         let partial = if summary.partition {
@@ -507,6 +525,19 @@ impl Wave<'_, '_> {
                 }
             }
             (shape.tokens, shape.sequences)
+        } else if let Some(v) = self.inputs.verification {
+            if s.layout().is_prompt()
+                || v.requests.is_empty()
+                || v.requests.len() > f.batch as usize
+            {
+                return Err(Error::Invalid);
+            }
+            (
+                v.requests
+                    .iter()
+                    .try_fold(0u32, |n, r| n.checked_add(r.tokens).ok_or(Error::Bounds))?,
+                v.requests.len() as u32,
+            )
         } else {
             if s.layout().is_prompt() {
                 return Err(Error::Invalid);
@@ -519,6 +550,7 @@ impl Wave<'_, '_> {
             rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
         };
         if self.layers.len() != f.layers as usize
+            || logical > rows
             || self.inputs.summary.rows != logical
             || self.inputs.summary.partial_rows > partial_capacity
             || self.device.compute_units == 0
@@ -636,6 +668,36 @@ impl Wave<'_, '_> {
                         shape: plan.shape(),
                     }
                     .build_observed(if i == 0 { Some(plan) } else { None }, &mut *sink)?;
+                } else if let Some(v) = self.inputs.verification {
+                    let mut requests = [super::gdn::MtpRequest {
+                        slot: 0,
+                        tokens: 0,
+                        previous: None,
+                    }; 16];
+                    for (r, input) in requests.iter_mut().zip(v.requests) {
+                        *r = super::gdn::MtpRequest {
+                            slot: input.slot,
+                            tokens: input.tokens,
+                            previous: if input.previous == 0 {
+                                None
+                            } else {
+                                Some(input.previous)
+                            },
+                        };
+                    }
+                    layers::gated_delta_verification(
+                        m,
+                        s,
+                        w,
+                        [conv, recurrent],
+                        self.inputs.gdn_indices,
+                        v,
+                        &requests[..v.requests.len()],
+                        self.state_layout
+                            .convolution_histories(m.schema(), i, self.state)?,
+                        self.state_layout.recurrent_slots(),
+                        &mut *sink,
+                    )?;
                 } else {
                     layers::gated_delta(
                         m,

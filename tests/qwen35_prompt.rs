@@ -613,6 +613,7 @@ fn exercise(record: bool, whole: bool) {
                 total_rows: at(180484, 4),
             };
             let inputs = forward::Inputs {
+                verification: None,
                 ids: at(4096, rows as u64 * 8),
                 positions: at(32768, rows as u64 * 24),
                 gdn_indices: tables.indices,

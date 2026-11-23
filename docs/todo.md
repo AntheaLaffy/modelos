@@ -140,12 +140,11 @@ commits.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
-- Now: MTP weights and programs are bound and the draft recipe is in, but no
-  round drafts, verifies and commits.
-- Change, as vLLM does it: draft 2 tokens, verify 1 + 2 rows, keep the matching
-  prefix with `Commit(n_keep)`, then answer it.
-- Done when: the Q1 row reads "same", and a GPU check shows accepted drafts
-  with correct text.
+- Verify metadata and causal attention/GDN wave are in; greedy acceptance
+  passes host coverage. Next: draft/verify round selection and Commit.
+- Host suites pass; freestanding builds with seven Flash private-interface
+  warnings in codex's `mtp_kernels.rs`, for codex to resolve.
+- Q1 stays different until the complete round accepts drafts with correct GPU text.
 
 ### 13. Q2: the 27B's prefix granularity.
 

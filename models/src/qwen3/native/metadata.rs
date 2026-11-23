@@ -264,6 +264,15 @@ impl Metadata<'_> {
     /// readiness publication occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
+        self.write_inner(out, None)
+    }
+    /// Packed known candidate inputs for a speculative window. The existing
+    /// reservation, Version and cross-Request alias validation still applies.
+    /// Multi-query windows use the extend layout (decode_rows = 0).
+    pub fn write_tokens(&self, out: &mut [u8], tokens: &[u32]) -> Result<Layout> {
+        self.write_inner(out, Some(tokens))
+    }
+    fn write_inner(&self, out: &mut [u8], tokens: Option<&[u32]>) -> Result<Layout> {
         let l = Layout::for_work(self.work, self.decode_rows)?;
         if usize::try_from(l.bytes).map_or(true, |n| n > out.len())
             || self.vocabulary == 0
@@ -272,6 +281,13 @@ impl Metadata<'_> {
             || self.kv_slots < 2
             || self.assignments.len() != self.work.len()
         {
+            return Err(Error::Invalid);
+        }
+        if tokens.is_some_and(|t| {
+            self.decode_rows != 0
+                || t.len() != l.rows as usize
+                || t.iter().any(|&token| token >= self.vocabulary)
+        }) {
             return Err(Error::Invalid);
         }
         for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
@@ -287,7 +303,7 @@ impl Metadata<'_> {
                 if w.token >= self.vocabulary {
                     return Err(Error::Invalid);
                 }
-            } else {
+            } else if tokens.is_none() {
                 let begin = base.checked_add(w.position as usize).ok_or(Error::Bounds)?;
                 let stop = base.checked_add(end as usize).ok_or(Error::Bounds)?;
                 if self
@@ -332,7 +348,9 @@ impl Metadata<'_> {
             }
             word(out, l.indptr + u64::from(ptr + 1) * 4, index);
             for p in w.position..w.position + w.count {
-                let token = if decode {
+                let token = if let Some(tokens) = tokens {
+                    tokens[row as usize]
+                } else if decode {
                     w.token
                 } else {
                     self.prompt_words

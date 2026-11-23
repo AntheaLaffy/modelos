@@ -798,3 +798,203 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         owner.retire(destination);
     }
 }
+
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
+fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
+    use modelos_models::qwen3_5::metadata::Verification;
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let geometry = state::Layout::for_tokens(&schema, 256).unwrap();
+    let layout = Layout::for_model(&schema, 256).unwrap();
+    assert!(geometry.mtp_columns() >= 3);
+    let mut owner = support::Owner::new();
+    let mut pool = KvPool::<32>::allocate(
+        &mut owner.memory,
+        Tier::Vram,
+        geometry.bytes(),
+        4096,
+        256,
+        1,
+    )
+    .unwrap();
+    let map = owner.map_object(pool.object(), 0x400000000);
+    // Deliberately reverse lease order, with different previous acceptances.
+    let work = [
+        Work {
+            handle: Handle {
+                slot: 2,
+                generation: 1,
+            },
+            request: 17,
+            position: 4,
+            count: 3,
+            token: 101,
+        },
+        Work {
+            handle: Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 19,
+            position: 4,
+            count: 2,
+            token: 201,
+        },
+    ];
+    let reservations: Vec<_> = work
+        .iter()
+        .map(|w| {
+            let r = pool
+                .reserve(&mut owner.memory, w.handle, w.request, 4, 8)
+                .unwrap();
+            unsafe { r.initialize_after_fence() }.unwrap();
+            r.begin_write(90, 0, 4).unwrap();
+            unsafe { r.commit_after_fence(90, &[1, 2, 3, 4], 4) }.unwrap();
+            r
+        })
+        .collect();
+    let slots: Vec<_> = reservations
+        .iter()
+        .map(|r| {
+            let mut slots = vec![0; r.capacity() as usize];
+            r.write_slots(&mut slots).unwrap();
+            slots
+        })
+        .collect();
+    let assignments: Vec<_> = reservations
+        .iter()
+        .zip(&slots)
+        .map(|(r, s)| KvAssignment::from_memory(r, s, &map).unwrap())
+        .collect();
+    let destination = owner.map(0x800000000, layout.bytes());
+    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let mut out = vec![0xa5; layout.bytes() as usize];
+    let round = Round {
+        common: Metadata {
+            work: &work,
+            decode_rows: 0,
+            vocabulary: schema.facts().vocab,
+            context: schema.facts().sequence,
+            kv_slots: 257,
+            // Verification IDs must come from candidates, never prompt storage.
+            prompt_words: &[],
+            prompt_stride: schema.facts().sequence,
+            assignments: &assignments,
+        },
+        pool: &map,
+        chunk: None,
+    };
+    let candidates = [101, 102, 103, 201, 202];
+    let written = round
+        .write_verification(
+            &layout,
+            &mut out,
+            Verification {
+                tokens: &candidates,
+                previous: &[Some(2), None],
+            },
+        )
+        .unwrap();
+    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    assert!(bound.prompt.is_none());
+    assert_eq!((written.physical_rows, written.summary.rows), (16, 5));
+    assert!(!written.summary.partition);
+    let read32 = |v: MappedRange<'_>, n: usize| {
+        let at = (v.address() - dest.address()) as usize + n * 4;
+        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+    };
+    let read64 = |v: MappedRange<'_>, n: usize| {
+        let at = (v.address() - dest.address()) as usize + n * 8;
+        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+    };
+    for (row, &token) in candidates.iter().enumerate() {
+        assert_eq!(read64(bound.inputs.ids, row), u64::from(token));
+        assert_eq!(
+            read64(bound.inputs.store_indices, row),
+            u64::from(slots[usize::from(row >= 3)][4 + if row >= 3 { row - 3 } else { row }])
+        );
+        for axis in 0..3 {
+            assert_eq!(
+                read64(bound.inputs.positions, axis * 16 + row),
+                4 + if row >= 3 { row - 3 } else { row } as u64
+            );
+        }
+    }
+    let verify = bound.inputs.verification.unwrap();
+    assert_eq!((verify.requests[0].slot, verify.requests[1].slot), (3, 1));
+    assert_eq!(
+        (verify.requests[0].previous, verify.requests[1].previous),
+        (2, 0)
+    );
+    assert_eq!(
+        (0..3)
+            .map(|i| read32(verify.cu_seqlens, i))
+            .collect::<Vec<_>>(),
+        [0, 3, 5]
+    );
+    assert_eq!(
+        (read32(verify.accepted, 0), read32(verify.accepted, 1)),
+        (2, 1)
+    );
+    assert_eq!(
+        (0..3)
+            .map(|i| read32(bound.inputs.tables.query_indptr, i))
+            .collect::<Vec<_>>(),
+        [0, 3, 5]
+    );
+    assert_eq!(
+        (0..3)
+            .map(|i| read32(bound.inputs.tables.kv_indptr, i))
+            .collect::<Vec<_>>(),
+        [0, 7, 13]
+    );
+    for (i, w) in work.iter().enumerate() {
+        for column in 0..geometry.mtp_columns() {
+            assert_eq!(
+                read32(
+                    verify.state_indices,
+                    i * geometry.mtp_columns() as usize + column as usize
+                ),
+                geometry.recurrent_slot(w.handle.slot, column).unwrap()
+            );
+        }
+    }
+    assert_eq!(reservations[0].version().position, 4);
+    assert!(reservations[0].writer().is_none());
+    drop(bound);
+    let before = out.clone();
+    for previous in [[Some(0), None], [Some(geometry.mtp_columns() + 1), None]] {
+        assert!(round
+            .write_verification(
+                &layout,
+                &mut out,
+                Verification {
+                    tokens: &candidates,
+                    previous: &previous
+                }
+            )
+            .is_err());
+        assert_eq!(out, before);
+    }
+    let bad_tokens = [999, 102, 103, 201, 202];
+    assert!(round
+        .write_verification(
+            &layout,
+            &mut out,
+            Verification {
+                tokens: &bad_tokens,
+                previous: &[None, None]
+            }
+        )
+        .is_err());
+    assert_eq!(out, before);
+    drop(assignments);
+    for r in reservations {
+        pool.release(&mut owner.memory, r).ok().unwrap();
+    }
+    owner.unmap(map);
+    pool.retire(&mut owner.memory).ok().unwrap();
+    owner.retire(destination);
+}
