@@ -64,7 +64,7 @@ case = "bench-qwen3-8b-source-b16"
 runtime = "~20 min (one guest, 8B activated from device 2, 16x128 prompts, five repeats)"
 tolerance = "does the selected Image serve the standard B16 shape: completion counts are exact; first-token and tpot are report-only here"
 backs = "docs/design.md 'Many-model host experiment' (quotes 225, 233); Codex Turn87's source-selection contract"
-baseline = "activation-modelos-qwen and qwen3-8b-closed carry the same standard B16 shape against the carrier's own checkpoint; this scene adds source selection, so a difference is the selection path, not the model"
+baseline = "none: no Scene carries a 0.6B B16 on this carrier, so this scene has no twin to differ from; it is the 8B served from a second native Image, and a difference from any other 8B number is the selection path, not the model"
 
 [experiment.headline-qwen2-mixed-modelos]
 claim = "Many-model host, two different Images"
