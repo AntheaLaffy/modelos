@@ -128,6 +128,7 @@ commits.
   the parts disk is rebuilt.
 - Done when: the F3 row reads "same".
 - Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
+- Coordinator 19:35 UTC: the parts disk is 941 MB, so its rebuild is allowed at 92%; it goes into `codex`'s next parts build for the 4c GPU check, with `6707ce00`'s ranks, once for both items.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
