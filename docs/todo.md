@@ -26,8 +26,8 @@ settled through this file.
 
 | Who | Items | Files |
 |---|---|---|
-| coordinator | 9 (capture tooling, parts, GPU check), 13, F11 of 14 | `kernels/capture/`, `models/src/qwen3*`, `os/memory/tier/prefix.rs`, this file |
-| `codex` | 4c, 9b | `models/src/flash/`, `os/model/graph*`, `tests/flash_program.rs` |
+| coordinator | 13, F11 of 14, direction and review | `os/memory/tier/prefix.rs`, `docs/algorithms.md`, this file's structure |
+| `codex` | 4c, 9, 9b (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_program.rs`, parts and Role builds |
 | `q27` | 12, Q3 and Q4 of 14 | `models/src/qwen3*` |
 
 How work is done:
@@ -97,7 +97,7 @@ commits.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
-### 9. F7/F8: Flash's prefill round.
+### 9. F7/F8: Flash's prefill round. Lane `codex`.
 
 - The canonical Flash parts are Strata's baseline capture (`--max-context 8192`,
   one slot, `--prefill auto`; 2,957-token prompt, `item9-flash-agent-8k-20261123`).
