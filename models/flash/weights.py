@@ -42,6 +42,8 @@ DRAFT = ['pre_fc_norm_embedding.weight', 'fc_embedding.weight', 'pre_fc_norm_hid
          'attn_hyper_connection.input_mix_weight_down.weight',
          'attn_hyper_connection.input_mix_weight_up.weight', 'self_attn.k_proj.weight',
          'self_attn.v_proj.weight', 'self_attn.k_norm.weight']
+# Appended after the unchanged globals/E-9 prefix. Vocabulary is ggml's I32.
+HEAD_ROLES = ('full', 'draft', 'vocabulary')
 POOL_FILE = 0   # index.txt file id of dense.bin, the pool's source
 # The model facts the prompt path computes with, by their GGUF metadata key
 # after the architecture prefix.
@@ -133,6 +135,63 @@ class Placement:
                     found.setdefault(names[0][0], set()).add(base + at - names[0][1])
         return {name: places.pop() for name, places in found.items() if len(places) == 1}
 
+    def asset(self, data):
+        """A complete immutable asset's unique raw view, using mmap's search.
+
+        Integer tables can share regular short prefixes with other tables;
+        their complete original file identifies the view instead.
+        """
+        if not data:
+            return 0
+        found = set()
+        for source, n, base in self.raw:
+            at = self.raw_bytes.find(data, source, source + n)
+            while at >= 0:
+                found.add(base + at - source)
+                at = self.raw_bytes.find(data, at + 1, source + n)
+        return found.pop() if len(found) == 1 else 0
+
+
+def head_weights(pack, objects, place, arguments):
+    """NativeHead/MtpDrafter::bind views of existing immutable source bytes."""
+    full = objects.get('tensor/output.weight')
+    if full is None:
+        return None
+    inputs, outputs = full['shape']
+    kind = full['dtype']
+    result = [(0, place.logical(full['logical'], full['bytes']), inputs, outputs, kind), None, None]
+    parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+    parser.add_argument('--mtp')
+    parser.add_argument('--mtp-draft-vocab')
+    args, _ = parser.parse_known_args(arguments)
+    if args.mtp is None:
+        return result
+    directory = Path(args.mtp).relative_to('/model')
+    vocabulary = Path(args.mtp_draft_vocab) if args.mtp_draft_vocab else directory/'draft_vocab.bin'
+    if vocabulary.is_absolute():
+        vocabulary = vocabulary.relative_to('/model')
+    source = objects.get('source/' + str(vocabulary))
+    if source is None:
+        return result
+    ids = pack.lookup(str(vocabulary))
+    # bind() keeps the full head unless the optional file contains int32 IDs.
+    if len(ids) < 4 or len(ids) % 4:
+        return result
+    count = len(ids) // 4
+    first, = struct.unpack_from('<i', ids)
+    elements, block_bytes = BLOCKS[kind]
+    row_bytes = inputs // elements * block_bytes
+    files = {o['source']: (name[len('source/'):], o['logical'])
+             for name, o in objects.items() if name.startswith('source/')}
+    path, base = files[full['source']]
+    # Strata gathers the subset's rows verbatim from the native full head.
+    window = pack.file_range(path, full['logical'] - base + first * row_bytes, 64)
+    draft = place.contents({'draft_head': (window, 0)}).get('draft_head', 0)
+    mapping = place.logical(source['logical'], source['bytes']) or place.asset(ids)
+    result[1] = (0, draft, inputs, count, kind)
+    result[2] = (mapping, 0, count, 1, 26)
+    return result
+
 
 def draft_weights(pack, objects, place, arguments, profile):
     """Original MTP dense.txt views and recorded drafter options, not CB0 pointers."""
@@ -218,6 +277,7 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
         raise ValueError('A whole-model prompt tensor is missing')
     draft, draft_flags = draft_weights(pack, objects, place, arguments, draft_profile)
     globals_ += draft
+    heads = head_weights(pack, objects, place, arguments)
     # Facts remain in the model Image; no generated C table or scalar.
     where = {f'blk.{l}.{role}':(l,r) for l in range(layers) for r,role in enumerate(ROLES)}
     where.update({name:(layers,r) for r,name in enumerate(GLOBALS)})
@@ -232,12 +292,14 @@ def prepare(pack_disk, catalog, manifest, *, execution, arguments=(), draft_prof
     binding=encode(table,globals_,sources,geometry,
         execution=execution,eps=float(meta[arch+'.'+FLOATS[0][1]]),rope_base=float(meta[arch+'.'+FLOATS[1][1]]),
         ple_scale=scale,attn_scale=attn,blocks=[(t,e,size) for t,(e,size) in sorted(BLOCKS.items())],
-        draft_flags=draft_flags)
+        draft_flags=draft_flags, heads=heads)
     present=sum(w is not None for row in table for w in row)
-    return binding,dict(layers=layers,roles=len(ROLES),tensors=present+len(globals_),
+    all_globals = globals_ + (heads or [])
+    return binding,dict(layers=layers,roles=len(ROLES),tensors=present+sum(w is not None for w in all_globals),
                         from_disk=unplaced,geometry=geometry,binding_bytes=len(binding),
+                        head_bindings=heads,
                         native_mmvq_shapes=sorted({(w[4],columns,w[3])
-                            for row in [*table,globals_] for w in row
+                            for row in [*table,all_globals] for w in row
                             if w is not None and w[1] and w[3] and w[4] not in (0,1,30)
                             for columns in range(1,9)}))
 
@@ -250,13 +312,17 @@ BINDING_ROTARY = struct.Struct('<8I3Q')
 BINDING_GEOMETRY = struct.Struct('<'+'I'*len(GEOMETRY)+'ffII')
 
 def encode(table, globals_, sources, geometry, *, eps, rope_base, ple_scale, attn_scale, blocks, execution,
-           draft_flags=None):
+           draft_flags=None, heads=None):
     """Original tensor views and scalar bits, independent of kernel compilation."""
     if (not table or len(globals_) != len(GLOBALS)+(len(DRAFT) if draft_flags is not None else 0)
         or not blocks or (draft_flags is not None and draft_flags & ~3)):
         raise ValueError('Incomplete Flash weight binding')
     if geometry['layers'] != len(table) or any(len(row)!=len(ROLES) for row in table):
         raise ValueError('Weight role table differs from architecture geometry')
+    if heads is not None:
+        if len(heads) != len(HEAD_ROLES):
+            raise ValueError('Incomplete native head binding')
+        globals_ = [*globals_, *heads]
     ga=BINDING_HEADER.size
     ta=ga+BINDING_GEOMETRY.size
     wa=ta+len(table)*len(ROLES)*BINDING_WEIGHT.size

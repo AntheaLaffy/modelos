@@ -13,6 +13,15 @@ use modelos_core::{
 
 pub const GREEDY_KEY: &str = "29sampler_greedy_cluster_kernelEPKfiPi";
 
+/// Optional views appended after the original globals and E-9 tensors.
+#[repr(u32)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tensor {
+    Full = 0,
+    Draft = 1,
+    Vocabulary = 2,
+}
+
 pub struct Parameters(Arguments);
 impl Parameters {
     pub fn bytes(&self) -> &[u8] {
@@ -233,3 +242,7 @@ mod tests;
 #[cfg(test)]
 #[path = "native_head_mix_tests.rs"]
 mod mix_tests;
+
+#[cfg(test)]
+#[path = "native_head_bindings_tests.rs"]
+mod bindings_tests;

@@ -263,6 +263,51 @@ pub(super) fn parse(data: &[u8]) -> Result<Weights<'_>> {
     Ok(weights)
 }
 impl Weights<'_> {
+    /// Preserve the four globals and, when present, ten E-9 roles. Old
+    /// Images without the optional three-view suffix retain their reader.
+    pub fn head_global(&self, tensor: super::native_head::Tensor) -> Result<u32> {
+        let first = if self.draft_options().is_some() {
+            14
+        } else {
+            4
+        };
+        if self.header.globals < first + 3 {
+            return Err(Error::Invalid);
+        }
+        Ok(first + tensor as u32)
+    }
+
+    /// The native full/subset matrices and original int32 subset-to-token
+    /// map. Kernel support and actual mapping admission remain with callers.
+    pub fn head_tensor(&self, tensor: super::native_head::Tensor) -> Result<Weight> {
+        use super::native_head::Tensor;
+        let w = self.global(self.head_global(tensor)?)?;
+        match tensor {
+            Tensor::Full | Tensor::Draft => {
+                if w.ne0 != self.geometry()?.n || w.ne1 == 0 || w.native == 0 {
+                    return Err(Error::Invalid);
+                }
+                if tensor == Tensor::Full && w.ne1 != self.global(0)?.ne1 {
+                    return Err(Error::Invalid);
+                }
+                if tensor == Tensor::Draft && w.kind != self.head_tensor(Tensor::Full)?.kind {
+                    return Err(Error::Invalid);
+                }
+            }
+            Tensor::Vocabulary => {
+                // Original ggml.h: GGML_TYPE_I32 = 26.
+                if w.kind != 26
+                    || w.data == 0
+                    || w.ne1.max(1) != 1
+                    || w.ne0 != self.head_tensor(Tensor::Draft)?.ne1
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        Ok(w)
+    }
+
     /// Deployment facts recorded in the Image. Older Images have no E-9 table.
     pub fn draft_options(&self) -> Option<super::mtp::Options> {
         (self.header.version == 4).then_some(super::mtp::Options {
