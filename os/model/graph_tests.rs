@@ -331,3 +331,100 @@ fn a_live_plan_is_resolved_for_its_own_layer() {
     assert_eq!(got[0].2[0].value, 0x2000_0207);
     assert_eq!(got[1].2[0].value, 0x2000_0307);
 }
+
+#[test]
+fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
+    let mut fragment = Writer::<1, 2, 1, 64>::new([8]);
+    for (index, name) in [(0, "input"), (1, "output")] {
+        fragment
+            .buffer(
+                index,
+                name,
+                4,
+                [Term::rows(), Term::fact(0), Term::constant(1)],
+            )
+            .unwrap();
+    }
+    fragment
+        .stage(
+            "consume",
+            2,
+            5,
+            2,
+            1,
+            3,
+            &[
+                buffer(0),
+                buffer(1),
+                live(7),
+                Operand {
+                    kind: Operand::FACT,
+                    index: 0,
+                },
+            ],
+        )
+        .unwrap();
+    let mut raw = [0; 1024];
+    let n = fragment.finish(&mut raw).unwrap();
+    let fragment = Graph::parse(&raw[..n]).unwrap();
+    let mut writer = Writer::<0, 3, 2, 128>::new([]);
+    writer
+        .buffer(
+            0,
+            "root",
+            4,
+            [Term::rows(), Term::constant(8), Term::constant(1)],
+        )
+        .unwrap();
+    let mut first = [Operand::default(); 2];
+    let mut second = first;
+    writer
+        .append(
+            &fragment,
+            &[(buffer(0), buffer(0)), (live(7), buffer(0))],
+            &mut first,
+        )
+        .unwrap();
+    writer
+        .append(
+            &fragment,
+            &[(buffer(0), first[1]), (live(7), first[1])],
+            &mut second,
+        )
+        .unwrap();
+    assert_eq!(first, [buffer(0), buffer(1)]);
+    assert_eq!(second, [buffer(1), buffer(2)]);
+    let mut out = [0; 2048];
+    let n = writer.finish(&mut out).unwrap();
+    let graph = Graph::parse(&out[..n]).unwrap();
+    assert_eq!(graph.facts(), 0);
+    assert_eq!(graph.buffers(), 3);
+    for rows in [1, 3, 8] {
+        let mut offsets = [0; MAX_BUFFERS];
+        graph.layout(rows, &mut offsets).unwrap();
+        let record = Record(RefCell::new(Vec::new()));
+        assert_eq!(
+            compose(&graph, &record, &Fixed, 2..5, 1 << 3, rows, 0x100000),
+            Ok(4)
+        );
+        let calls = record.0.into_inner();
+        for pair in calls.chunks_exact(2) {
+            assert_eq!(pair[0].2[1].value, pair[1].2[0].value);
+            assert_eq!(pair[0].2[1].value, pair[1].2[2].value);
+            assert_eq!(pair[0].2[0].value, 0x100000);
+            assert_eq!(pair[1].2[1].value, 0x100000 + offsets[2]);
+            assert_eq!(pair[0].2[3].value, 8);
+            assert_eq!(pair[1].2[3].value, 8);
+            assert_eq!(pair[0].2[0].bytes, u64::from(rows) * 8 * 4);
+        }
+        let none = Record(RefCell::new(Vec::new()));
+        assert_eq!(
+            compose(&graph, &none, &Fixed, 2..5, 1, rows, 0x100000),
+            Ok(0)
+        );
+    }
+    assert_eq!(
+        Writer::<0, 1, 1, 64>::new([]).append(&fragment, &[], &mut [Operand::default(); 1]),
+        Err(Error::Capacity)
+    );
+}

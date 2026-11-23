@@ -202,6 +202,75 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         self.stage_count += 1;
         Ok(())
     }
+    /// Append declarative graph data, binding its ports to this graph's
+    /// operands. Unbound buffers get fresh arena slots; local facts become
+    /// constants. `buffers` returns the fragment's buffer-to-operand map.
+    /// This serializes one graph; `compose` remains its only execution walk.
+    pub fn append(
+        &mut self,
+        graph: &Graph<'_>,
+        bindings: &[(Operand, Operand)],
+        buffers: &mut [Operand],
+    ) -> Result<()> {
+        if buffers.len() < graph.buffers() as usize {
+            return Err(Error::Capacity);
+        }
+        let binding = |source: Operand| {
+            bindings
+                .iter()
+                .find(|(from, _)| *from == source)
+                .map(|(_, to)| *to)
+        };
+        for i in 0..graph.buffers() {
+            let source = Operand {
+                kind: Operand::BUFFER,
+                index: i,
+            };
+            buffers[i as usize] = if let Some(destination) = binding(source) {
+                destination
+            } else {
+                let mut spec = graph.buffer(i)?;
+                for term in &mut spec.dims {
+                    if term.kind == Term::FACT {
+                        *term = Term::constant(graph.fact(term.value)?);
+                    }
+                }
+                let index = self.buffer_count as u32;
+                self.buffer(index, graph.name(spec.name)?, spec.element, spec.dims)?;
+                Operand {
+                    kind: Operand::BUFFER,
+                    index,
+                }
+            };
+        }
+        for i in 0..graph.stages() {
+            let mut stage = graph.stage(i)?;
+            for operand in &mut stage.operands[..stage.count as usize] {
+                *operand = if let Some(destination) = binding(*operand) {
+                    destination
+                } else {
+                    match operand.kind {
+                        Operand::BUFFER => buffers[operand.index as usize],
+                        Operand::FACT => Operand {
+                            kind: Operand::CONSTANT,
+                            index: graph.fact(operand.index)?,
+                        },
+                        _ => *operand,
+                    }
+                };
+            }
+            self.stage(
+                graph.name(stage.op)?,
+                stage.first,
+                stage.last,
+                stage.every,
+                stage.residues,
+                stage.segment,
+                &stage.operands[..stage.count as usize],
+            )?;
+        }
+        Ok(())
+    }
     pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
         let names = self.name_bytes.next_multiple_of(4);
         let header = Header {
