@@ -1073,8 +1073,9 @@ update from these commits; no design thesis or claim changes here.
   (`models/qwen3_5/boot.json`, vda), `cold.py`'s existing 128/1 first
   request, and `bench/corpora/qwen35-nvfp4/short.jsonl` (17 rows of exactly
   128 tokens, the same corpus the 27B floor scene uses). Rendering is the
-  second row of `bench report cold-start`. Dry run passes; the run is GPU
-  work.
+  second row of `bench report cold-start`. Dry run passes. The run needs the
+  27B carrier built first (`models/qwen3_5/boot.json`), so it goes with the
+  two-model scene to codex's rebuild.
 
 ## Coordinator
 
