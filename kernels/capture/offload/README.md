@@ -106,3 +106,13 @@ the historical lifetime limit that exited after 524,288 stores even when
 the writer had already flushed them. The host fault/trap regression writes
 two pages concurrently across multiple wraps and reads the resulting store
 records with the existing decoder; it uses no CUDA or GPU.
+
+`capture_frames --transfers FILE` accepts explicit producer declarations of
+input moves supplied by the caller. The JSON array names each `publication`
+and its source, destination and byte count. The frame retains the declaration,
+original commands, completion and journal writes; the linker keeps it as an
+external dependency instead of importing private driver control QMDs as model
+compute. This does not classify transfers from instruction bytes. Undeclared
+publications follow the original descriptor recovery. Flash's MTP graph already
+copies residual rows into the declared `Rin_` input before its captured work;
+the same-source input ports and original copy call identify that dependency.

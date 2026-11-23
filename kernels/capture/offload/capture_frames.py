@@ -170,7 +170,7 @@ def context_binding(transaction, checkpoint, packets):
     return result
 
 
-def recover(transaction, image, payload, packets, decoder):
+def recover(transaction, image, payload, packets, decoder, transfers=None):
     frames, writes = [], {}
     with Checkpoint(image, transaction['before']) as pre, Checkpoint(image, transaction['after']) as post:
         for launch in sorted(transaction['setups'] + transaction['launches'], key=lambda v: v['seq']):
@@ -208,7 +208,8 @@ def recover(transaction, image, payload, packets, decoder):
                 return bytes(data)
 
             todo, inline, seen, counters, programs, constants = [], {}, {}, {}, set(), set()
-            for entry in launch['entries']:
+            transfer = (transfers or {}).get(launch['seq'])
+            for entry in (() if transfer is not None else launch['entries']):
                 data = bytes.fromhex(entry['bytes'])
                 todo.extend((value << 8, None) for sub, method, value in packets.method_packets(data) if method == 0x2b4)
                 for at, qmd, address in decoder.find_qmd(data, any_geometry=True):
@@ -260,13 +261,15 @@ def recover(transaction, image, payload, packets, decoder):
                 counter_scope='transaction before/after checkpoints',
                 program_references=sorted(programs),
                 constant_buffers=[dict(slot=cb, va=va, bytes=size) for cb, va, size in sorted(constants)]))
+            if transfer is not None:
+                frames[-1]['caller_transfer'] = transfer
     return dict(name=transaction['name'], kind=transaction['kind'], rows=transaction['rows'],
         protocol=transaction['protocol'], before=transaction['before'], after=transaction['after'],
         publications=frames, inputs=input_views(transaction, image, pre),
         context=context_binding(transaction, pre, packets))
 
 
-def prepare(streams, output):
+def prepare(streams, output, transfers=None):
     streams = Path(streams)
     source = json.loads(streams.read_text())
     image = json.loads(Path(source['source_state']).read_text())
@@ -276,7 +279,8 @@ def prepare(streams, output):
     output = Path(output)
     output.mkdir(parents=True, exist_ok=True)
     with (output / 'frames.bin').open('wb') as payload:
-        transactions = [recover(t, image, payload, packets, decoder) for t in source['transactions']]
+        by_seq = {row['publication']: row for row in transfers or []}
+        transactions = [recover(t, image, payload, packets, decoder, by_seq) for t in source['transactions']]
     result = dict(format='modelos-source-program-frames-v1', source_streams=str(streams.resolve()),
         source_state=source['source_state'], raw=source['raw'], payload='frames.bin',
         payload_bytes=(output / 'frames.bin').stat().st_size, transactions=transactions,
@@ -290,8 +294,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--streams', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--transfers', type=Path,
+                        help='Explicit caller-owned input transfers; original publications remain external evidence')
     args = parser.parse_args()
-    result = prepare(args.streams, args.output)
+    result = prepare(args.streams, args.output,
+                     json.loads(args.transfers.read_text()) if args.transfers else None)
     print(json.dumps(dict(bytes=result['payload_bytes'], transactions=[dict(name=t['name'],
         publications=len(t['publications']), qmds=sum(p['qmds'] for p in t['publications']))
         for t in result['transactions']], boundary=result['boundary'])))

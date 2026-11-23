@@ -1030,6 +1030,17 @@ update from these commits; no design thesis or claim changes here.
   MTP input-transfer publication containing driver control QMDs; its original
   command bytes and source are retained while that dependency is resolved.
   This qualifies source capture, not ModelOS wide-prefill execution or F8.
+  Frame recovery now accepts explicit caller-owned input-transfer declarations.
+  The source MTP copy call and its recorded arguments identify the residual
+  move into `Rin_`, which the existing graph supplies with an ordered CE copy.
+  Its original publication, completion and journal writes stay external;
+  private driver QMDs are not imported as model compute. All 15 frame/link
+  transactions now complete, including both prefill shapes and MTP. A host
+  regression preserves the external commands and completion and applies its
+  journal to the following compute publication. All 29 capture tests and
+  required host suites pass; freestanding rc=0, warnings=0
+  (`/tmp/freestanding-JRpaO8.log`). Same-capture code-bank and initializer
+  production is running; the model parts and runtime bound are unchanged.
 - 10. F9, conversation checkpoints: Strata's prompt cache (six checkpoints and
   a root of at least 2048 tokens, one every 16K tokens and one at each turn's
   start) in place of the one `CHECKPOINT_BANK`. Done when the F9 row reads

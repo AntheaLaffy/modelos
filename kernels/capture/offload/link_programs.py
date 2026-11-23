@@ -94,7 +94,12 @@ def publications(transaction):
     """Separate original compute Programs from independent transport traffic."""
     compute, external = [], []
     for row in transaction['publications']:
-        if row['qmds'] == 0:
+        if row.get('caller_transfer') is not None:
+            # The producer names an input move supplied by the caller. Its
+            # original commands and completion remain external references,
+            # including any private driver QMDs used to perform that move.
+            external.append(row)
+        elif row['qmds'] == 0:
             # A QMD-free submission executes no shader, so it can carry no compute state of its own: `work`
             # (a dispatch method), program references or constant buffers would be dropped from the Program.
             # Its completion packet is different - a copy submission releases the semaphore the next Program
