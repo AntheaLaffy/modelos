@@ -198,4 +198,3 @@ against their floors) are in the lane log as input for this step.
 - Every hour: read both lanes' commits and notes, check each claim against
   the code and tests, correct a lane through its `resume-msg.md`, report the
   design's gaps, and add a line to `C:\Users\10678\modelos-control\supervise.md`.
-- Every 8 hours: a review of the direction.
