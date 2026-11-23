@@ -13,6 +13,7 @@ use super::{
     hc::{Buffers as HcBuffers, Half, Next, Output, Read, Write},
     linear::{Input, Projection, WeightId},
     mmq::{self, Dense, ProductBuffers, Quantize},
+    mtp,
     prelude::{self, Broadcast, Embedding, NativeEmbedding, Ple, PleBuffers},
     program::{self, copy_range, rank_scan, Arguments as Args, Call, Program, Registry},
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
@@ -33,7 +34,15 @@ use modelos_core::{
 };
 
 /// The operations this vocabulary registers.
-pub const OPERATIONS: [&str; 19] = [
+pub const OPERATIONS: [&str; 27] = [
+    "mtp_identity",
+    "mtp_inputs",
+    "mtp_hidden",
+    "mtp_rms",
+    "mtp_projection",
+    "mtp_add",
+    "mtp_hc",
+    "mtp_cache",
     "dense_mmq",
     "mapped_i32",
     "native_embedding",
@@ -97,6 +106,13 @@ pub const WINDOW_KEYS: u32 = 21;
 pub const WINDOW_TOKENS: u32 = 22;
 pub const WINDOW_STEPS: u32 = 23;
 pub const WINDOW_POSITIONS: u32 = 24;
+/// Owner-prepared slices for one exact E-9 batch, including its tail.
+pub const MTP_NEXT_TOKENS: u32 = 25;
+pub const MTP_RESIDUAL: u32 = 26;
+/// Four integers {0, rows, 0, rows*hc}, in retained coherent storage.
+pub const MTP_BOUNDS: u32 = 27;
+/// Retained scratch owned by the MMQ context, independent of prompt rows.
+pub const MTP_MMQ_FIXUP: u32 = 28;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
@@ -332,6 +348,15 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let range = |i: usize| self.range(o, i);
         let value =
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
+        let scalar =
+            |i| -> gpu::Result<u32> { value(i)?.try_into().map_err(|_| gpu::Error::Bounds) };
+        let role = |symbol| -> gpu::Result<u32> {
+            self.model
+                .prompt()
+                .kernel_role(symbol)
+                .map_err(|_| gpu::Error::Invalid)?
+                .ok_or(gpu::Error::Missing)
+        };
         let exchange = self
             .plans
             .iter()
@@ -354,24 +379,108 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         let mut sequence = self.sequence.borrow_mut();
         let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
         match op {
-            "dense_mmq" => {
-                let scalar = |i| -> gpu::Result<u32> {
-                    value(i)?.try_into().map_err(|_| gpu::Error::Bounds)
-                };
-                self.model.dense_calls(
-                    &Dense {
-                        rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
+            "mtp_identity" => self.model.mtp_identity_calls(
+                scalar(0)?,
+                range(1)?,
+                role(mtp::IOTA)?,
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "mtp_inputs" => {
+                // Pinned bounds first, then next-token IDs, as E-9 uploads
+                // them. The hidden D2D copy follows the embedding branch.
+                let lengths = [16, u64::from(rows) * 4];
+                let sources = [range(1)?, range(0)?];
+                let destinations = [range(3)?, range(2)?];
+                mmq::aliases(&sources, &destinations, private, self.operands)?;
+                for i in 0..2 {
+                    copy_range(
+                        mtp::view(sources[i], lengths[i])?,
+                        mtp::view(destinations[i], lengths[i])?,
+                        self.registry,
+                        private,
+                        self.operands,
+                        &mut sequence,
+                    )?;
+                }
+                Ok(())
+            }
+            "mtp_hidden" => {
+                let g = self
+                    .model
+                    .prompt()
+                    .weights()
+                    .geometry()
+                    .map_err(|_| gpu::Error::Invalid)?;
+                let bytes = u64::from(rows)
+                    .checked_mul(u64::from(g.n))
+                    .and_then(|v| v.checked_mul(u64::from(g.hc)))
+                    .and_then(|v| v.checked_mul(4))
+                    .ok_or(gpu::Error::Bounds)?;
+                copy_range(
+                    mtp::view(range(0)?, bytes)?,
+                    mtp::view(range(1)?, bytes)?,
+                    self.registry,
+                    private,
+                    self.operands,
+                    &mut sequence,
+                )
+            }
+            "mtp_rms" => {
+                let groups = scalar(4)?;
+                self.model.mtp_rms_calls(
+                    &mtp::Rms {
+                        input: range(0)?,
+                        weight: range(1)?,
+                        columns: scalar(2)?,
+                        rows: rows.checked_mul(scalar(3)?).ok_or(gpu::Error::Bounds)?,
+                        groups,
+                    },
+                    if groups > 1 {
+                        Some(role(mtp::GROUPED_NORM)?)
+                    } else {
+                        None
+                    },
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "mtp_projection" => {
+                let g = self
+                    .model
+                    .prompt()
+                    .weights()
+                    .geometry()
+                    .map_err(|_| gpu::Error::Invalid)?;
+                let factor = scalar(0)?;
+                if factor != 1 && factor != g.hc {
+                    return Err(gpu::Error::Invalid);
+                }
+                let bounds = range(7)?;
+                let offset = if factor == 1 { 0 } else { 8 };
+                if bounds.bytes() < offset + 8 {
+                    return Err(gpu::Error::Bounds);
+                }
+                let bounds = MappedRange::new(
+                    bounds.mapping(),
+                    bounds.address() - bounds.mapping().virtual_address() + offset,
+                    8,
+                )?;
+                self.model.mtp_projection_calls(
+                    &mtp::Projection {
+                        rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
                         columns: scalar(1)?,
-                        depth: scalar(2)?,
-                        kind: scalar(3)?,
-                        units: scalar(4)?,
+                        units: scalar(2)?,
+                        input: range(4)?,
                         buffers: ProductBuffers {
-                            weights: range(5)?,
+                            weights: range(3)?,
+                            output: range(5)?,
                             quantized: range(6)?,
-                            bounds: range(7)?,
+                            bounds,
                             identity: range(8)?,
-                            output: range(9)?,
-                            fixup: if o.len() > 10 { Some(range(10)?) } else { None },
+                            fixup: Some(range(9)?),
                         },
                     },
                     private,
@@ -379,6 +488,71 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &mut sink,
                 )
             }
+            "mtp_add" => self.model.mtp_add_calls(
+                rows,
+                range(0)?,
+                range(1)?,
+                range(2)?,
+                role(mtp::ADD_STREAMS)?,
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "mtp_hc" => self.model.mtp_hc_calls(
+                &mtp::Hc {
+                    rows,
+                    residual: range(0)?,
+                    norm: range(1)?,
+                    down: range(2)?,
+                    up: range(3)?,
+                    scales: range(4)?,
+                    normalized: range(5)?,
+                    low: range(6)?,
+                    low_bf16: range(7)?,
+                    gated: range(8)?,
+                    mixed: range(9)?,
+                    mixed_f16: range(10)?,
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
+            "mtp_cache" => {
+                if self.batch.len() != 1 || self.model.validate_work(self.batch)? != rows {
+                    return Err(gpu::Error::Invalid);
+                }
+                self.model.mtp_cache_calls(
+                    rows,
+                    self.batch[0].position,
+                    scalar(2)? != 0,
+                    range(0)?,
+                    range(1)?,
+                    self.bank,
+                    private,
+                    self.operands,
+                    &mut sink,
+                )
+            }
+            "dense_mmq" => self.model.dense_calls(
+                &Dense {
+                    rows: rows.checked_mul(scalar(0)?).ok_or(gpu::Error::Bounds)?,
+                    columns: scalar(1)?,
+                    depth: scalar(2)?,
+                    kind: scalar(3)?,
+                    units: scalar(4)?,
+                    buffers: ProductBuffers {
+                        weights: range(5)?,
+                        quantized: range(6)?,
+                        bounds: range(7)?,
+                        identity: range(8)?,
+                        output: range(9)?,
+                        fixup: if o.len() > 10 { Some(range(10)?) } else { None },
+                    },
+                },
+                private,
+                self.operands,
+                &mut sink,
+            ),
             "native_embedding" => {
                 let role = self
                     .model
@@ -984,7 +1158,10 @@ impl<'image> Model<'image> {
         .map(|program| program.with_bank(p.bank))
     }
 
-    fn mtp_bank_ranges<'a>(&self, bank: &'a BankBinding<'a>) -> gpu::Result<[MappedRange<'a>; 5]> {
+    pub(super) fn mtp_bank_ranges<'a>(
+        &self,
+        bank: &'a BankBinding<'a>,
+    ) -> gpu::Result<[MappedRange<'a>; 5]> {
         let raw = self
             .image()
             .part(modelos_core::image::Part::State)

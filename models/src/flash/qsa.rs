@@ -133,7 +133,7 @@ fn rope_args(a: &mut Args, r: &Rotary) {
     a.word(r.max_pos);
     a.word(0);
 }
-fn rms(
+pub(super) fn rms(
     sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     input: u64,
     weight: u64,
@@ -148,7 +148,7 @@ fn rms(
     a.word(eps);
     sink(a.call(33, [rows, 1, 1]))
 }
-fn rope(
+pub(super) fn rope(
     sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     x: u64,
     rows: u32,
@@ -176,7 +176,7 @@ fn rope(
         0,
     ))
 }
-fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
+pub(super) fn fwht(sink: &mut dyn FnMut(Call<'_>) -> Result<()>, x: u64, rows: u32) -> Result<()> {
     let mut a = Args::new();
     a.wide(x);
     a.wide(x);

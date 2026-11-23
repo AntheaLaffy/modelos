@@ -3,6 +3,39 @@
 //! determines which prompt cells enter the drafter's cache.
 use super::{mmq, WeightGeometry};
 use modelos_core::gpu::{Error, Result};
+#[cfg(test)]
+#[path = "mtp_tests.rs"]
+mod kernel_tests;
+#[path = "mtp_kernels.rs"]
+mod kernels;
+pub(super) use kernels::{view, Hc, Projection, Rms};
+
+/// E-9 tensor roles resolved by Places::weight. These are the drafter's
+/// tensors, independently of the main layers' weight roles.
+pub mod tensor {
+    pub const EMBEDDING_NORM: u32 = 0;
+    pub const EMBEDDING: u32 = 1;
+    pub const HIDDEN_NORM: u32 = 2;
+    pub const HIDDEN: u32 = 3;
+    pub const HC_NORM: u32 = 4;
+    pub const HC_DOWN: u32 = 5;
+    pub const HC_UP: u32 = 6;
+    pub const KEY: u32 = 7;
+    pub const VALUE: u32 = 8;
+    pub const KEY_NORM: u32 = 9;
+}
+
+/// Original deployment facts, supplied by the Image/owner, never inferred
+/// from an available captured group or from cache payload contents.
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub hidden_per_stream: bool,
+    pub rotate_cache: bool,
+}
+
+pub const IOTA: &str = "11iota_kernelEPil";
+pub const ADD_STREAMS: &str = "28add_streams_broadcast_kernelEPKfS3_Pfli";
+pub const GROUPED_NORM: &str = "12norm_groupedILi1024EEEvPKfS4_Pfiif";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Batch {

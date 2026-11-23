@@ -91,9 +91,9 @@ commits.
 
 - Inventory: decode window and MTP prompt/draft QMDs, CB0s, copies and fences
   vary by rows/configuration; chunk, context, slots, Live/initializers: `cont.md`.
-- Solo state/prelude committed; E-9 batches/dense MMQ lowered; next: full E-9.
+- E-9 graph/recipes in; graph, original HC ABI and captured add checks pass; next: owner integration.
 - Coordinator: register Q8_0 MMQ rows, E-9/decode kernels and typed MTP weights.
-- E-9 follows the recorded prefill boundary; expose existing raw post-boundary commands for comparison; Role not ready.
+- Role not ready: typed/configuration bindings and full E-9 comparison against existing raw post-boundary commands remain.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -146,6 +146,8 @@ pub mod segment {
     pub const JOIN_ROWS: u32 = 10;
     /// Captured windows use their actual Live routing-key port.
     pub const WINDOW_JOIN: u32 = 11;
+    /// E-9's capacity-sized identity rows, once before its first batch.
+    pub const MTP_SETUP: u32 = 12;
 }
 
 /// Input buffers of the decode graph. Positions retain the Verifier's full
@@ -769,6 +771,261 @@ pub fn prompt_pass(model: &Model<'_>, out: &mut [u8]) -> Result<usize> {
                 index: fact::EXPERTS,
             },
         ],
+    )?;
+    w.finish(out)
+}
+
+/// E-9's reusable prompt-region buffers. Their capacity is independent of
+/// an active batch's rows, including its final partial batch.
+pub mod draft_buffer {
+    pub const TOKENS: u32 = 0;
+    pub const EMBEDDINGS: u32 = 1;
+    pub const EMBEDDED: u32 = 2;
+    pub const HIDDEN: u32 = 3;
+    pub const PROJECTED: u32 = 4;
+    pub const RESIDUAL: u32 = 5;
+    pub const GATED: u32 = 6;
+    pub const NORMALIZED: u32 = 7;
+    pub const LOW: u32 = 8;
+    pub const LOW_BF16: u32 = 9;
+    pub const SCALES: u32 = 10;
+    pub const MIXED: u32 = 11;
+    pub const MIXED_F16: u32 = 12;
+    pub const KEY: u32 = 13;
+    pub const VALUE: u32 = 14;
+    pub const QUANTIZED: u32 = 15;
+    pub const IDENTITY: u32 = 16;
+    pub const BOUNDS: u32 = 17;
+}
+
+/// Strata Prefill::draft_kv's Q8_0 path (E-9). The owner supplies exact
+/// next-token/residual slices for each mtp::Batch, its four bound integers,
+/// the drafter tensors via Places::weight, and retained MMQ fixup storage.
+/// Select MTP_SETUP for the first batch only, MTP for every batch. This is
+/// graph data for the OS composer, not another model-owned graph walker.
+pub fn draft_kv(
+    model: &Model<'_>,
+    capacity: u32,
+    units: u32,
+    options: super::mtp::Options,
+    out: &mut [u8],
+) -> Result<usize> {
+    use super::{mtp::tensor as W, vocabulary as V};
+    use draft_buffer as B;
+    let g = model
+        .prompt()
+        .weights()
+        .geometry()
+        .map_err(|_| Error::Invalid)?;
+    if capacity == 0 || capacity > model.prompt().chunk() || units == 0 {
+        return Err(Error::Invalid);
+    }
+    let wide = g.n.checked_mul(g.hc).ok_or(Error::Invalid)?;
+    let kv = g.kv_heads.checked_mul(g.head_dim).ok_or(Error::Invalid)?;
+    let stream_rows = capacity.checked_mul(g.hc).ok_or(Error::Invalid)?;
+    let quantized = super::mmq::q8_bytes(stream_rows, g.n).map_err(|_| Error::Invalid)?;
+    let mut w = modelos_core::model::graph::Writer::<7, 18, 16, 512>::new([
+        capacity,
+        g.n,
+        g.hc,
+        wide,
+        g.lr,
+        kv,
+        u32::try_from(quantized).map_err(|_| Error::Capacity)?,
+    ]);
+    let one = Term::constant(1);
+    for (index, name, element, width) in [
+        (B::TOKENS, "tokens", 4, one),
+        (B::EMBEDDINGS, "embeddings", 4, Term::fact(1)),
+        (B::EMBEDDED, "embedded", 4, Term::fact(1)),
+        (B::HIDDEN, "hidden", 4, Term::fact(3)),
+        (B::PROJECTED, "projected", 4, Term::fact(3)),
+        (B::RESIDUAL, "residual", 4, Term::fact(3)),
+        (B::GATED, "gated", 4, Term::fact(3)),
+        (B::NORMALIZED, "normalized", 2, Term::fact(3)),
+        (B::LOW, "low", 4, Term::fact(4)),
+        (B::LOW_BF16, "low_bf16", 2, Term::fact(4)),
+        (B::SCALES, "scales", 4, Term::fact(2)),
+        (B::MIXED, "mixed", 4, Term::fact(1)),
+        (B::MIXED_F16, "mixed_f16", 2, Term::fact(1)),
+        (B::KEY, "key", 4, Term::fact(5)),
+        (B::VALUE, "value", 4, Term::fact(5)),
+    ] {
+        w.buffer(index, name, element, [Term::fact(0), width, one])?;
+    }
+    w.buffer(B::QUANTIZED, "quantized", 1, [Term::fact(6), one, one])?;
+    w.buffer(
+        B::IDENTITY,
+        "identity",
+        4,
+        [Term::fact(0), Term::fact(2), one],
+    )?;
+    w.buffer(B::BOUNDS, "bounds", 4, [Term::constant(4), one, one])?;
+    let live = |index| Operand {
+        kind: Operand::LIVE,
+        index,
+    };
+    let weight = |index| Operand {
+        kind: Operand::WEIGHT,
+        index,
+    };
+    w.stage(
+        "mtp_identity",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP_SETUP,
+        &[c(stream_rows), b(B::IDENTITY)],
+    )?;
+    w.stage(
+        "mtp_inputs",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[
+            live(V::MTP_NEXT_TOKENS),
+            live(V::MTP_BOUNDS),
+            b(B::TOKENS),
+            b(B::BOUNDS),
+        ],
+    )?;
+    w.stage(
+        "native_embedding",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::TOKENS), b(B::EMBEDDINGS)],
+    )?;
+    let projection = |factor, columns, tensor, input, output| {
+        [
+            c(factor),
+            c(columns),
+            c(units),
+            weight(tensor),
+            b(input),
+            b(output),
+            b(B::QUANTIZED),
+            b(B::BOUNDS),
+            b(B::IDENTITY),
+            live(V::MTP_MMQ_FIXUP),
+        ]
+    };
+    let rms = |input, tensor, cols, factor, groups| {
+        [b(input), weight(tensor), c(cols), c(factor), c(groups)]
+    };
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::EMBEDDINGS, W::EMBEDDING_NORM, g.n, 1, 1),
+    )?;
+    w.stage(
+        "mtp_projection",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &projection(1, g.n, W::EMBEDDING, B::EMBEDDINGS, B::EMBEDDED),
+    )?;
+    w.stage(
+        "mtp_hidden",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[live(V::MTP_RESIDUAL), b(B::HIDDEN)],
+    )?;
+    let (columns, factor, groups) = if options.hidden_per_stream {
+        (g.n, g.hc, g.hc)
+    } else {
+        (wide, 1, 1)
+    };
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::HIDDEN, W::HIDDEN_NORM, columns, factor, groups),
+    )?;
+    w.stage(
+        "mtp_projection",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &projection(g.hc, g.n, W::HIDDEN, B::HIDDEN, B::PROJECTED),
+    )?;
+    w.stage(
+        "mtp_add",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::PROJECTED), b(B::EMBEDDED), b(B::RESIDUAL)],
+    )?;
+    w.stage(
+        "mtp_hc",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[
+            b(B::RESIDUAL),
+            weight(W::HC_NORM),
+            weight(W::HC_DOWN),
+            weight(W::HC_UP),
+            b(B::SCALES),
+            b(B::NORMALIZED),
+            b(B::LOW),
+            b(B::LOW_BF16),
+            b(B::GATED),
+            b(B::MIXED),
+            b(B::MIXED_F16),
+        ],
+    )?;
+    for (tensor, output) in [(W::KEY, B::KEY), (W::VALUE, B::VALUE)] {
+        w.stage(
+            "mtp_projection",
+            0,
+            0,
+            0,
+            0,
+            segment::MTP,
+            &projection(1, kv, tensor, B::MIXED, output),
+        )?;
+    }
+    w.stage(
+        "mtp_rms",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &rms(B::KEY, W::KEY_NORM, g.head_dim, g.kv_heads, 1),
+    )?;
+    w.stage(
+        "mtp_cache",
+        0,
+        0,
+        0,
+        0,
+        segment::MTP,
+        &[b(B::KEY), b(B::VALUE), c(u32::from(options.rotate_cache))],
     )?;
     w.finish(out)
 }
