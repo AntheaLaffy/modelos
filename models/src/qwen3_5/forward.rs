@@ -395,7 +395,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 3,
                 B::Attention,
-                rows - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
@@ -419,7 +419,7 @@ impl Wave<'_, '_> {
                 m.schema(),
                 super::observation::Geometry::of(m.schema())?.attention_start() + 4,
                 B::Normalized,
-                rows - 1,
+                self.observed_row(),
                 sink,
             )?;
         }
