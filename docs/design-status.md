@@ -60,6 +60,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 - **Code:** `os/memory/tier.rs` and `tier/` (the RAM tier Flash's walk uses, and the prefix tier, with measurement counters written into it), the expert cache loading in `os/image/activation/upload.rs` and `body.rs`, the prefix tier's disk medium (probe and rotation in one file, `os/engine/image_activation/owner/prefix.rs`, since `082be663`). Disk reads take one path: `os/disk/reader.rs` ports, `extents.rs`, then a `SourceDisk` (`os/disk/weights.rs`), each read an `Op::Move` Step on its lanes; the prefix tier's `ObjectMove` posts on the same `DiskDevice`. Since `37504a8e` the Image's own disk (header, directory, native body, graph metadata) and the weight disk are one `SourceDisk` type built by one constructor, and the body polls and posts both through one lane loop; before it, the activation built its own `DiskDevice` and the body kept a second poll/post branch for it.
 - **Gap:** tier logic in two places: the tiers, and the activation's expert cache (`body.rs` chunk layout and fill, `upload.rs` cache upload). Step 5.
 
+- **One RAM budget across models (2026-11-24, coordinator):** an evicted Image's RAM is held back for its wake (`Retained::wake_reserve`, `memory::tier::reserve_for_wakes`), and the RAM tier sizes and grows its pool from what is left. Still open: a live pool cannot shrink yet, since each chunk is mapped for the GPU (the PCIe share), so an Image woken while a neighbour's pool already holds the RAM still waits for that neighbour to idle.
+
 ## 7. Policies produce tables
 
 - **Design:** "Hooks `fill`, `observe`, `plan`, `route`, `batch` run between Steps and write tables the mechanisms read ... Each Instance names its policies."
