@@ -28,10 +28,8 @@ class FlashParts(unittest.TestCase):
         from kernels.capture.image.flash_descriptor import ROOT,LOCATOR,encode as directory
         from kernels.capture.image.initializers import prompt_chunk
         from models.flash.live import encode as live
-        report=paths['build']/'capture/flash-8k/rebuild.json'
-        if not report.is_file():
-            self.skipTest('Workspace Flash initialization metadata unavailable')
-        build=json.loads(report.read_text());data=build['data'];roles=data['live_roles']
+        from tests.support.flash_image import captured_build,captured_initializer
+        build=captured_build();data=build['data'];roles=data['live_roles']
         source_graph=build['graph']['source']
         source=json.loads(Path(data['manifest']).read_text())
         chunk=prompt_chunk(source['source_args'],source_graph)
@@ -48,12 +46,12 @@ class FlashParts(unittest.TestCase):
         native=live(*arguments,templates=graph['templates'])
         self.assertEqual(struct.unpack_from('<I',native,8)[0],5)
         self.assertTrue(roles['draft']['appends'],'source metadata remains unchanged')
-        with Path(build['initializer']).open('rb') as original:
-            original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
-            original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
+        with captured_initializer() as (original,base,size):
+            original.seek(base+size-LOCATOR.size);locator=LOCATOR.unpack(original.read(LOCATOR.size))
+            original.seek(base+locator[1]);root=ROOT.unpack(original.read(ROOT.size))
             payload_bytes=root[3]
-            original.seek(locator[1]+root[20]);self.assertEqual(original.read(root[21]-root[20]),captured)
-            original.seek(locator[1]+root[21]);experts=original.read(root[7]-root[21])
+            original.seek(base+locator[1]+root[20]);self.assertEqual(original.read(root[21]-root[20]),captured)
+            original.seek(base+locator[1]+root[21]);experts=original.read(root[7]-root[21])
             prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
             prompt=dict(offset=prompt_at,bytes=data['prefill']['bytes'])
             # Anonymous sparse host input, never an Image/parts publication.
@@ -62,7 +60,7 @@ class FlashParts(unittest.TestCase):
             # Zero holes emulate unused bytes, with no GPU/math claim.
             with os.fdopen(os.memfd_create('flash-model-admission',os.MFD_CLOEXEC),'w+b') as fixture:
                 for part in (prompt,data['checkpoint'],data['catalog']):
-                    original.seek(part['offset']);fixture.seek(part['offset'])
+                    original.seek(base+part['offset']);fixture.seek(part['offset'])
                     fixture.write(original.read(part['bytes']))
                 def decode(live_bytes,state=None,expert_bytes=experts,controls=data['controls']['source']):
                     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,

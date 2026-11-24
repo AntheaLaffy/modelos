@@ -714,7 +714,7 @@ fn prefix_body_configured(
     if let Some(l) = fresh_layout {
         unsafe {
             let frame = l
-                .bind(
+                .bind_with_rotary(
                     MappedRange::new(fresh_source.as_ref().unwrap(), 0, l.metadata.size() as u64)
                         .unwrap(),
                     core::slice::from_raw_parts(fresh_cpu.unwrap().cast(), l.metadata.size()),
@@ -726,6 +726,7 @@ fn prefix_body_configured(
                     .unwrap(),
                     MappedRange::new(fresh_kv.as_ref().unwrap(), 0, l.device.size() as u64)
                         .unwrap(),
+                    model.prompt().weights().rotary_table().unwrap_or(&[]),
                 )
                 .unwrap();
             model.bind_native_state(frame).unwrap();

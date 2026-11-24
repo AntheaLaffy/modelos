@@ -9,7 +9,7 @@ pub fn load() -> &'static [u8] {
     static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     CATALOGUE.get_or_init(|| build(false))
 }
-/// Same modules and weight facts, expressed as typed source-view references.
+/// Original source weights/native rotary, without captured placement metadata.
 pub fn relative() -> &'static [u8] {
     static CATALOGUE: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     CATALOGUE.get_or_init(|| build(true))
@@ -23,19 +23,22 @@ from models.flash.programs import NATIVE_COMMIT_KERNELS,NATIVE_MMVQ_KERNELS,NATI
 from tools.paths import paths,build_locks
 from kernels.capture.image.metadata import source_arguments
 from models.flash.state import prepare as prepare_state
-from models.flash.weights import prepare as prepare_weights, declaration
+from models.flash.weights import prepare as prepare_weights
 with build_locks(paths['build']):
  raw=Path('/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin').read_bytes()
 h=HEADER.unpack_from(raw)
 # Use the production metadata reader when a newly exposed optional tensor
 # suffix is not yet in the canonical cold catalogue. No weight bytes move.
-recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
-manifest=json.loads(Path(recipe['manifest']).read_text())
-profile=json.loads(Path(recipe['prefill_state']).read_text())
-_,state=prepare_state(recipe['prefill_state'])
-weights,_=prepare_weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,
- execution=state['execution'],arguments=source_arguments(manifest['source_run']),draft_profile=profile.get('draft_qsa'))
-if sys.argv[1]=='1':weights=declaration(weights,[(a['va'],b['backing_bytes']) for b in manifest['banks'] for a in b['aliases']])
+if sys.argv[1]=='1':
+ from tests.support.flash_image import source_weights
+ weights,_=source_weights()
+else:
+ recipe=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
+ manifest=json.loads(Path(recipe['manifest']).read_text())
+ profile=json.loads(Path(recipe['prefill_state']).read_text())
+ _,state=prepare_state(recipe['prefill_state'])
+ weights,_=prepare_weights(manifest['source_pack'],Path(manifest['source_catalog']).with_name('catalog.json'),manifest,
+  execution=state['execution'],arguments=source_arguments(manifest['source_run']),draft_profile=profile.get('draft_qsa'))
 modules=[raw[a:a+n] for a,n in (MODULE.unpack_from(raw,h[8]+i*MODULE.size) for i in range(h[4]))]
 entries=[]
 for i in range(h[5]):

@@ -3,6 +3,31 @@ from pathlib import Path
 import struct,tempfile
 from kernels.capture.image.flash_descriptor import encode as directory,CONTEXT_FIELDS
 
+def captured_build():
+    """Receipt of the retained replay input, independently of the native build."""
+    import json
+    from tools.paths import paths
+    saved=paths['jobs']/'item9-flash-agent-8k-20261123/cold-rebuild.json'
+    return json.loads((saved if saved.is_file() else paths['build']/'capture/flash-8k/rebuild.json').read_text())
+
+
+def captured_initializer():
+    """The raw recording's kind8 subrange; never the new native initializer."""
+    import os
+    from contextlib import contextmanager
+    from tools.paths import paths
+    from kernels.capture.image.flash_parts import HEADER
+    saved=paths['model_disks']/'item9-flash-agent-8k-20261123/flash-parts.raw'
+    path=Path(os.environ['MODELOS_FLASH_PARTS']) if 'MODELOS_FLASH_PARTS' in os.environ else (
+        saved if saved.is_file() else paths['model_disks']/'flash-parts.raw')
+    @contextmanager
+    def opened():
+        with path.open('rb') as stream:
+            header=HEADER.unpack(stream.read(HEADER.size))
+            yield stream,header[7],header[8]
+    return opened()
+
+
 def source_catalog(capacity=1000,physical=0,key=1):
     return struct.pack('<8sII3Q2I2Q64s',b'MOSCAT02',2,128,232,capacity,100,1,1,128,152,bytes(64))+struct.pack('<3Q',0,physical,100)+struct.pack('<16s6Q4I',bytes([key])+bytes(15),0,100,100,0,0,0,0xffffffff,2,1,0)
 def programs():
@@ -16,39 +41,58 @@ def encode(**fields):
         fields.setdefault('graphs',dict(payload=str(path),payload_bytes=path.stat().st_size,context=context,templates=[dict(kind=0,rows=1,qmd_offset=0,qmds=1,counters=[(0x9000,0,16,0)],fences=[(0,1,4,0)],fence_of=[0],waits=[],ranks=[0],publications=[dict(push=[dict(source_offset=392,bytes=20)],completion=dict(va=0x9000,expected=1))])]))
         return directory(**fields)
 
+def source_weights(payload=None):
+    """The deployment producer, with no retained allocation/state discovery."""
+    import json
+    from models.flash.weights import prepare
+    config=json.loads(Path('kernels/capture/image/flash-source.json').read_text())['offload_data']
+    return prepare(config['source_pack'],Path(config['source_catalog']).with_name('catalog.json'),
+        execution={},arguments=config['arguments'],draft_profile=config['draft_qsa'],
+        native_rotary=True,payload=payload)
+
+
 def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None):
     """Real native metadata over the retained initializer's borrowed prefix.
 
     Return a payload length and directory suffix, optionally appending the
     supplied registered-kernel catalogue in host memory. Tensor payloads and
-    disk Images are never copied; no captured control input is read.
+    disk Images are never copied; no captured control input is read. A native
+    catalogue uses original source banks and the actual opaque head payload.
     """
     import json
     from tools.paths import paths
     from models.flash.live import native
     from models.flash.tier import encode as experts
     from kernels.capture.image.flash_descriptor import ROOT,LOCATOR
-    build=json.loads((paths['build']/'capture/flash-8k/rebuild.json').read_text())
+    build=captured_build()
     data=build['data']
     objects=json.loads(Path(data['source_catalog']).with_name('catalog.json').read_text())['objects']
-    with Path(build['initializer']).open('rb') as original:
-        original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
-        original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
+    with captured_initializer() as (original,base,size):
+        original.seek(base+size-LOCATOR.size);locator=LOCATOR.unpack(original.read(LOCATOR.size))
+        original.seek(base+locator[1]);root=ROOT.unpack(original.read(ROOT.size))
     prompt_at=(data['tokenizer']['offset']+data['tokenizer']['bytes']+7)&~7
     arguments=['--max-context','8192','--spec','6','--spec-min-p','0.7']
     if mtp:arguments+=['--mtp','/model/mtp/rt']
     addition=b'';payload_bytes=root[3]
     prompt_source=dict(offset=prompt_at,bytes=data['prefill']['bytes'])
     if prompt is not None:
-        # Only the metadata/kernel catalogue is appended in host memory.
-        # Source Tensor payloads stay in their original borrowed prefix.
-        prompt_at=(payload_bytes+7)&~7
-        addition=bytes(prompt_at-payload_bytes)+prompt
+        import io
+        payload=io.BytesIO()
+        _,report=source_weights(payload)
+        tensor_source=report['source']
+        head_at=(payload_bytes+7)&~7
+        head=payload.getvalue()
+        for span in tensor_source['spans']:
+            if span['kind']==1:span['source']+=head_at
+        prompt_at=(head_at+len(head)+7)&~7
+        addition=bytes(head_at-payload_bytes)+head+bytes(prompt_at-head_at-len(head))+prompt
         payload_bytes+=len(addition)
         prompt_source=dict(offset=prompt_at,bytes=len(prompt))
-        for alias in data['source']['aliases']:alias['va']=0
+        tensor_source['raw_bytes']=payload_bytes
+    else:
+        tensor_source=data['source']
     footer=directory(payload_bytes=payload_bytes,**data['description'],programs=None,
-        data=data['source'],controls=None,graphs=dict(context=build['graph']['source']['context'],templates=[]),
+        data=tensor_source,controls=None,graphs=dict(context=build['graph']['source']['context'],templates=[]),
         text=dict(offset=data['tokenizer']['offset'],bytes=data['tokenizer']['bytes']),
         prompt=prompt_source,catalog=data['catalog'],
         live=native(geometry,arguments,

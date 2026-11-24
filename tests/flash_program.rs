@@ -26,6 +26,8 @@ use std::{
     fs::File,
     io::{Read, Seek, SeekFrom},
 };
+#[path = "support/paths.rs"]
+mod paths;
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::Owner;
@@ -37,11 +39,7 @@ mod flash_registry;
 /// The Flash parts disk to read. `MODELOS_FLASH_PARTS` selects another one;
 /// the default is where this Workspace's build writes it.
 fn parts_path() -> String {
-    std::env::var("MODELOS_FLASH_PARTS").unwrap_or_else(|_| {
-        let default = "/local-nvme/model-disks/flash-parts.raw";
-        eprintln!("MODELOS_FLASH_PARTS unset; reading {default}");
-        default.to_string()
-    })
+    paths::flash_parts().to_string_lossy().into_owned()
 }
 
 fn current() -> Vec<u8> {

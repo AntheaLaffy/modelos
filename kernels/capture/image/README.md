@@ -25,6 +25,12 @@ Context and prompt budget. `modelos capture flash` consumes it without a capture
 manifest, opaque Programs, control banks or saved State. Optional draft-head rows
 are copied unchanged into the initialization payload and loaded in one span.
 `rebuild.json` retains the captured recipe used by the replay host fixtures.
+Those fixtures prefer retained raw parts at
+`{model_disks}/item9-flash-agent-8k-20261123/flash-parts.raw` and their original
+`{jobs}/item9-flash-agent-8k-20261123/cold-rebuild.json` receipt when present.
+They read the parts disk's kind8 subrange, independently of a replacement native
+initializer in the canonical build. `MODELOS_FLASH_PARTS` still overrides the
+replay input.
 
 Entry-library provenance records original paths/module IDs and launch ABI. It
 compares original bytes and decoded entry referents directly; no input, output

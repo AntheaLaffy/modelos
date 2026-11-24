@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `ea6f96a3` initializes native Weight v6 from original sources; static `flash-source.json` needs no capture manifest/Programs/controls/State. Actual extraction passes41modules/527kernels/all48layers/chunk2949. Unchanged gathered head rows load in one span (1083 initialization spans total), preserving Step/cache limits. Python40/OS/Program/FS0warnings pass; models162 plus corrected retained-fixture1/binding3 pass. Next migrate replay/source controller fixtures and publish sole parts/Role with ranks for one joint recorded-agent check, then9b.
+- Source-only Weight v6/54 Tensor banks and original rotary tables now pass all5 owned mapped prefix/E-9/known/spec/no-MTP/Commit/abort controllers. Replay fixtures read the retained raw parts kind8 subrange, independently of replacement native build metadata. Required164models/binding3/OS/program9/Python40/freestanding0warnings pass. Next replace cold inputs in the sole build via flash-source.json; parts/Role publication with ranks and one joint recorded-agent check follow completed native batching, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

@@ -13,7 +13,7 @@ from kernels.capture.source_weights import Compare
 def prepare(recipe, output, *, compare=None):
     recipe, output = Path(recipe), Path(output)
     config = json.loads(recipe.read_text())
-    output.mkdir(parents=True, exist_ok=False)
+    output.mkdir(parents=True, exist_ok=True)
     programs, program = code_banks.prepare(config.get('offload_programs'))
     graph = program_templates.prepare(config['offload_graphs'], output/'graphs.h',
                                  programs=config.get('offload_programs'),
