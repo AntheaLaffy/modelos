@@ -843,3 +843,12 @@ runtime = "one original mixed-trace replay; not measured"
 tolerance = "completion and per-model SLO reported, no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 and RQ3, MPS baseline"
 baseline = "Same two deployments/trace/memory fractions as time slicing, under NVIDIA 615.78.08 MPS with one private controller pipe. No thread cap or priority tuning. Controller and coherent request require a GPU function check."
+
+[experiment.agentx-27b-sglang-mtp-hicache]
+claim = "Single-model floor on long-context agent sessions"
+kind = "perf"
+case = "bench-agentx-27b-sglang-mtp-hicache"
+runtime = "one original AgentX replay; not measured"
+tolerance = "completion and per-job metrics reported; output differences report-only"
+backs = "docs/osdi/experiments.md RQ4, SGLang HiCache for the 27B"
+baseline = "Original AgentX27B corpus, NVFP4 target, trained262144context, NEXTN MTP3/topk1/draft4, HiCache page64 with stock host-memory-aware sizing, no storage backend. Same0.92 static fraction and8 running requests as AgentX MTP. Context capacity and coherent response unverified on GPU."
