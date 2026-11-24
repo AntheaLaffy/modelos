@@ -529,9 +529,43 @@ fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
     };
     let quiet = unsafe { Quiescent::after_work_fence() };
     let before = memory.objects().count();
-    for (tier, base) in [(Tier::Ram, 0x40_0000_1000u64), (Tier::Vram, 0x40_8000_1000)] {
+    let arguments = Acceptance::metadata_layout(
+        ExecutionLayout {
+            staging: StagingLayout {
+                descriptors: 4096,
+                push_words: 64,
+                kernels: 0,
+            },
+            frame: core::alloc::Layout::from_size_align((512 << 20) + 4096, 4096).unwrap(),
+            workspace_bytes: 2 << 20,
+        },
+        55,
+        128,
+    )
+    .unwrap();
+    assert!(arguments.slots < arguments.refs);
+    assert!(arguments.refs < arguments.flights);
+    assert!(arguments.flights < arguments.arguments);
+    assert_eq!(arguments.arguments % 4096, 0);
+    assert_eq!(
+        arguments.allocation.size(),
+        arguments.arguments + (512 << 20) + 4096,
+        "only the original page tail is charged"
+    );
+    // The model's coherent argument frame uses the same original MMU path
+    // as descriptors. Nonempty owner metadata precedes its large payload.
+    for (tier, base, bytes, alignment) in [
+        (Tier::Ram, 0x40_0000_1000u64, descriptor_bytes, alignment),
+        (Tier::Vram, 0x40_8000_1000, descriptor_bytes, alignment),
+        (
+            Tier::Ram,
+            0x40_c000_1000,
+            arguments.allocation.size(),
+            arguments.allocation.align() as u64,
+        ),
+    ] {
         let id = memory
-            .allocate(Kind::Program, tier, descriptor_bytes as u64, alignment)
+            .allocate(Kind::Program, tier, bytes as u64, alignment)
             .unwrap();
         let va = (base + alignment - 1) & !(alignment - 1);
         let pending = tables
@@ -543,13 +577,14 @@ fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
         };
         mmu.ready = true;
         let mapping = pending.finish(&mut tables, &mut mmu).ok().unwrap();
-        assert_eq!(mapping.bytes(), descriptor_bytes as u64);
+        assert_eq!(mapping.bytes(), bytes as u64);
         assert_eq!(mapping.virtual_address(), va);
+        assert_eq!(mapping.granule_bytes(), 2 << 20);
         mmu.ready = false;
         // Keep both mappings pinned, as Acceptance does until model drainage.
     }
     assert!(
-        memory.objects().count() - before <= 12,
+        memory.objects().count() - before <= 16,
         "mapping metadata must follow aligned body plus tail"
     );
     assert!(!tables.uncertain());

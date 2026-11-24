@@ -19,6 +19,7 @@ use crate::{
     Error, Result,
 };
 use core::{
+    alloc::Layout,
     cell::UnsafeCell,
     mem::{align_of, size_of},
     ptr,
@@ -27,6 +28,14 @@ use core::{
 // Format roles: descriptor source, push/signal, model scratch, VRAM
 // descriptors, and the existing model argument frame's coherent RAM alias.
 const MAPS: usize = 5;
+
+struct MetadataLayout {
+    allocation: Layout,
+    slots: usize,
+    refs: usize,
+    flights: usize,
+    arguments: usize,
+}
 
 #[cfg(test)]
 #[path = "acceptance_tests.rs"]
@@ -88,6 +97,33 @@ pub struct Acceptance {
     started: u64,
 }
 impl Acceptance {
+    fn metadata_layout(
+        execution: ExecutionLayout,
+        upstream: usize,
+        depth: usize,
+    ) -> Result<MetadataLayout> {
+        let (slots, end) = place(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (refs, end) = place(
+            end,
+            upstream.checked_add(MAPS).ok_or(Error::Capacity)?,
+            size_of::<&Mapping>(),
+            align_of::<&Mapping>(),
+        )?;
+        let (flights, end) = place(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let (arguments, end) = place(end, 1, execution.frame().size(), execution.frame().align())?;
+        let bytes = pages(end)?;
+        let alignment = descriptor_alignment(bytes)
+            .max(align_of::<Allocation>())
+            .max(align_of::<Flight>())
+            .max(execution.frame().align());
+        Ok(MetadataLayout {
+            allocation: Layout::from_size_align(bytes, alignment).map_err(|_| Error::Capacity)?,
+            slots,
+            refs,
+            flights,
+            arguments,
+        })
+    }
     /// The SAME workspace and descriptor requests prepare makes, before any
     /// command storage, mapping or model channel is consumed.
     fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
@@ -179,45 +215,29 @@ impl Acceptance {
         resources: &Resources<'static>,
         space: &mut Space<'_>,
     ) -> Result<()> {
-        let (slots, end) = place(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
-        let (refs, end) = place(
-            end,
-            self.upstream
-                .len()
-                .checked_add(MAPS)
-                .ok_or(Error::Capacity)?,
-            size_of::<&Mapping>(),
-            align_of::<&Mapping>(),
-        )?;
-        let (flights, end) = place(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let (arguments, end) = place(
-            end,
-            1,
-            self.execution.frame().size(),
-            self.execution.frame().align(),
-        )?;
+        let backing = Self::metadata_layout(self.execution, self.upstream.len(), self.depth)?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
-                pages(end)? as u64,
-                4096usize
-                    .max(align_of::<Allocation>())
-                    .max(align_of::<Flight>())
-                    .max(self.execution.frame().align()) as u64,
+                backing.allocation.size() as u64,
+                backing.allocation.align() as u64,
             )
             .map_err(|_| Error::Capacity)?,
         );
-        self.arguments = arguments;
+        self.arguments = backing.arguments;
         let cpu = self.metadata.as_ref().unwrap().pointer();
-        self.slots = cpu.add(slots).cast();
-        self.refs = cpu.add(refs).cast();
-        self.flights = cpu.add(flights).cast();
+        self.slots = cpu.add(backing.slots).cast();
+        self.refs = cpu.add(backing.refs).cast();
+        self.flights = cpu.add(backing.flights).cast();
         // A zero-sized frame is a model with no argument block of its own
         // (Flash: its views are the Live port's arrays), so nothing to fill.
         if self.execution.frame().size() != 0 {
             resources.model().initialize_arguments(
                 resources.registry()?,
-                core::slice::from_raw_parts_mut(cpu.add(arguments), self.execution.frame().size()),
+                core::slice::from_raw_parts_mut(
+                    cpu.add(backing.arguments),
+                    self.execution.frame().size(),
+                ),
                 resources.kv_range()?,
                 resources.kv_stride(),
             )?;
@@ -297,10 +317,7 @@ impl Acceptance {
             (*self.slots.add(4)).id = Some(metadata.object());
             (*self.slots.add(4)).reservation = Some(
                 space
-                    .reserve_object(
-                        metadata.object(),
-                        self.execution.frame().align().max(4096) as u64,
-                    )
+                    .reserve_object(metadata.object(), backing.allocation.align() as u64)
                     .map_err(|e| {
                         self.mmu_error = Some(e);
                         Error::Capacity
