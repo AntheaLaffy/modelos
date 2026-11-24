@@ -103,6 +103,12 @@ pub(crate) struct Owner {
     graph_residency:
         Option<core::result::Result<image::activation::residency::Residency, crate::Error>>,
     graph_residency_done: bool,
+    /// How many remaining device requests residency found, once an
+    /// activation; they stay in `graph_programs` at the layout's `requests`.
+    /// Finding them parses every program's cubin and lays out Acceptance,
+    /// and residency runs every owner pass while a neighbour parks one map
+    /// Step a pass: recomputed, they slowed each pass (R11's park, 626 s).
+    graph_remaining: Option<usize>,
     /// The VRAM that holds a graph Image's VRAM-tier banks (`vram_groups`).
     graph_vram: [Option<crate::memory::ObjectId>; 16],
     /// The cache's chunks the activation placed in VRAM, in slot order.
@@ -256,6 +262,7 @@ impl Owner {
             graph_code_bindings: 0,
             graph_residency: None,
             graph_residency_done: false,
+            graph_remaining: None,
             graph_vram: [None; 16],
             graph_cache_vram: [None; crate::model::MAX_CACHE_CHUNKS],
             graph_program_vram: None,
@@ -698,6 +705,7 @@ impl Owner {
         self.native_acceptance_done = false;
         self.graph_body = false;
         self.graph_residency_done = false;
+        self.graph_remaining = None;
         self.resident_graph = false;
     }
 

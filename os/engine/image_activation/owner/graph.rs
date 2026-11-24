@@ -279,14 +279,23 @@ impl Owner {
                     Some(Ok(channels)) => channels.compute_units(),
                     _ => None,
                 };
-                let remaining = match remaining_device_requests(
-                    body,
-                    program_list,
-                    self.restore_tokens,
-                    compute_units,
-                    remaining,
-                ) {
-                    Ok(count) => &remaining[..count],
+                // Found once an activation (`graph_remaining`): residency
+                // runs every owner pass while a neighbour parks.
+                let found = match self.graph_remaining {
+                    Some(found) => Ok(found),
+                    None => remaining_device_requests(
+                        body,
+                        program_list,
+                        self.restore_tokens,
+                        compute_units,
+                        remaining,
+                    ),
+                };
+                let remaining = match found {
+                    Ok(found) => {
+                        self.graph_remaining = Some(found);
+                        &remaining[..found]
+                    }
                     Err(code) => {
                         self.graph_residency = Some(Err(code));
                         self.graph_residency_done = true;
