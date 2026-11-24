@@ -1775,7 +1775,7 @@ impl<'a> FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if batch.is_empty() || batch.len() > MAX_SLOTS {
+        if batch.is_empty() || batch.len() > MAX_REQUESTS {
             return Err(Error::Invalid);
         }
         if self.program.is_some() || self.round.is_some() || self.native.is_some() {
@@ -1867,6 +1867,11 @@ impl<'a> FlashSlot<'a> {
                 after: &[],
             };
             return Ok(1);
+        }
+        // Held answers use Request history only. The captured device row
+        // table below still has its original, smaller state-slot bound.
+        if batch.len() > MAX_SLOTS {
+            return Err(Error::Invalid);
         }
         self.native_untracked()?;
         // One live Request runs single-sequence windows on state slot 0;
@@ -2568,16 +2573,18 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // Native token storage is charged for the declared context. Captured
         // Images retain their original inline storage limit.
         let longest = context.saturating_sub(1);
-        // A slot window runs one row of each state slot (`stage_slots`'
-        // own bank array), so an Image naming more slots than that array
-        // holds is refused here rather than served with fewer, as its
-        // context and request count already are.
+        // Captured slot windows retain stage_slots' original bank array.
+        // Native Requests use the activation's actually charged bank table.
         let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
         let capacity = self
             .native_execution
             .as_ref()
             .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
-        if longest > capacity || slots > MAX_REQUESTS || slots > MAX_SLOTS {
+        let banks = self
+            .native_execution
+            .as_ref()
+            .map_or(MAX_SLOTS, |frame| frame.layout().banks as usize);
+        if longest > capacity || slots > MAX_REQUESTS || slots > banks {
             return Err(Error::Capacity);
         }
         self.longest_prompt = longest;

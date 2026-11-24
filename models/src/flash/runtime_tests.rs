@@ -12,6 +12,9 @@ use modelos_core::Handle;
 
 extern crate std;
 
+#[path = "runtime/native_held_tests.rs"]
+mod native_held;
+
 fn geometry() -> Geometry {
     // Two layers, so the planner's stage list has a full-attention layer
     // and a recurrence, which is enough to prove the publication order.

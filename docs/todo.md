@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `45c0cbbd` ends unload views and reborrows retained Tensor/RAM pools; `d74466fd` permits no-Program publication. Installed source-only parts:237,138,432B,48layers/54Tensorbanks/528bindings/1083spans;zero captured Programs/controls/State/templates. Old raw parts/receipt retained by move. Required164models/binding4/OS603+558/Program9/Python40 and warning-free freestanding pass after publication. Remaining banked execution precedes sole Role/joint recorded-agent check, then9b.
+- `bb786bc2` records installed source-only parts:237,138,432B/48layers/54Tensorbanks/528bindings/1083spans,zero captured Programs/controls/State/templates;old raw evidence retained. Native admission now uses charged bank capacity; eight held prompt/decode Works retire on the original CPU/Step without GPU work, preserving captured fresh-row bounds. Required165models/binding4/OS603+558/Program9/Python40 and warning-free freestanding pass. codex next takes native_execution.rs for stable charged BankGroup storage; q27 retains lowering/batch dispatch; sole Role/joint functional check follow complete4c, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
