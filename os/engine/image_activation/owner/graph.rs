@@ -4,11 +4,6 @@ use super::*;
 use crate::image::activation::code::GraphProgramLayout;
 use crate::memory::tier::{bank_groups as vram_groups, place_vram};
 
-/// A graph Image's class arenas, mapped whole after its banks and cache:
-/// tensors, then controls. The model finds each as its arena Object's
-/// mapping from offset 0 (`flash::runtime::staging`).
-const STAGING: usize = 2;
-
 /// Cold activation and retained wake borrow the same directory-ordered views.
 /// The residency owns the reference slice through the model's last reader.
 unsafe fn bind_graph_tensors(
@@ -209,6 +204,11 @@ impl Owner {
                 let directory = body.directory();
                 let classes = [(1usize, &directory.tensors), (2usize, directory.controls())];
                 let arenas = [body.arena(1), body.arena(2)];
+                // Native declarations need no captured controls arena. Map
+                // only class Objects that actually exist; each nonempty bank
+                // below still requires its own original class backing.
+                let staging = [body.arena_bytes(1), body.arena_bytes(2)];
+                let stages = staging.iter().flatten().count();
                 // Program banks first: a template's QMDs address code in them
                 // at their alias VAs, so each is mapped there in place.
                 let programs = directory.program_aliases() as usize;
@@ -216,7 +216,7 @@ impl Owner {
                 // The model's in-place cache, chunk by chunk from the VA its
                 // code reads; then the two class arenas whole, as staging.
                 let wanted_chunks = body.cache_wanted_chunks();
-                let mut count = programs + STAGING;
+                let mut count = programs + stages;
                 for (_, tensors) in classes.iter() {
                     for b in 0..tensors.banks() {
                         count += tensors.bank(b).map_or(0, |bank| bank.aliases as usize);
@@ -361,8 +361,14 @@ impl Owner {
                 let vram = self.graph_vram;
                 self.graph_residency = Some(prepared.and_then(|_| {
                     image::activation::residency::Residency::new(count, |index| {
-                        if index + STAGING >= count {
-                            let class = index + STAGING - count;
+                        if index + stages >= count {
+                            let class = staging
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, bytes)| bytes.is_some())
+                                .nth(index + stages - count)
+                                .map(|(class, _)| class)
+                                .ok_or(crate::Error::State)?;
                             let (object, _) = arenas[class]?;
                             let bytes = body.arena_bytes(class + 1).ok_or(crate::Error::State)?;
                             return Ok(image::activation::residency::Part {
@@ -372,8 +378,8 @@ impl Owner {
                                 va: 0,
                             });
                         }
-                        if index + cache_parts + STAGING >= count {
-                            let part = index + cache_parts + STAGING - count;
+                        if index + cache_parts + stages >= count {
+                            let part = index + cache_parts + stages - count;
                             return body.cache_mapping(part, &cache_vram);
                         }
                         if index < programs {
