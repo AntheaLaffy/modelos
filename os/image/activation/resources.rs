@@ -43,9 +43,62 @@ use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
 
+/// VRAM held by the distinct Objects behind `ids`, each counted once.
+fn held_vram<const O: usize, const R: usize>(
+    memory: &memory::ObjectMemory<O, R>,
+    ids: &[memory::ObjectId],
+) -> u64 {
+    ids.iter()
+        .enumerate()
+        .filter(|&(i, id)| !ids[..i].contains(id))
+        .filter_map(|(_, &id)| memory.get(id).ok())
+        .filter(|object| object.location.tier == Tier::Vram)
+        .fold(0u64, |sum, object| sum.saturating_add(object.bytes))
+}
+
+/// Whether `kv` exceeds what a VRAM share leaves once `others` are placed
+/// (`memory::tier::share_room`: a 0 share sets no cap).
+fn kv_over_room(kv: u64, others: [u64; 3], share: u64) -> bool {
+    let others = others
+        .iter()
+        .fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
+    kv > crate::memory::tier::share_room(share, others)
+}
+
 #[cfg(test)]
 mod pressure_tests {
     use super::*;
+    #[test]
+    fn kv_beyond_the_share_starts_in_ram_while_vram_is_free() {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(99);
+        for tier in [Tier::Vram, Tier::Ram] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let weights = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
+            .unwrap();
+        let rotary = memory
+            .allocate(Kind::Tensor, Tier::Ram, 4 << 20, ZERO_BYTES)
+            .unwrap();
+        // One Object behind two mappings counts once; RAM counts nothing.
+        assert_eq!(held_vram(&memory, &[weights, rotary, weights]), 16 << 20);
+        // A 24 MiB share less 16 MiB held and 2 + 2 MiB still needed: 4 MiB.
+        let others = [16 << 20, 2 << 20, 2 << 20];
+        assert!(kv_over_room(8 << 20, others, 24 << 20));
+        assert!(!kv_over_room(4 << 20, others, 24 << 20));
+        assert!(!kv_over_room(1 << 40, others, 0), "no share, no cap");
+        let kv = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1, Tier::Ram).unwrap();
+        assert_eq!(kv.tier(), Tier::Ram);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 << 20);
+    }
     #[test]
     fn state_growth_uses_ram_when_the_single_device_extent_cannot_hold_it() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
@@ -60,9 +113,9 @@ mod pressure_tests {
                 )
                 .unwrap();
         }
-        let device = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1).unwrap();
+        let device = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1, Tier::Vram).unwrap();
         assert_eq!(device.tier(), Tier::Vram);
-        let ram = Resources::reserve_state(&mut memory, 24 << 20, 262144, 1).unwrap();
+        let ram = Resources::reserve_state(&mut memory, 24 << 20, 262144, 1, Tier::Vram).unwrap();
         assert_eq!(ram.tier(), Tier::Ram);
         let old_id = device.object();
         let new_id = ram.object();
@@ -70,7 +123,7 @@ mod pressure_tests {
         assert_eq!(memory.get(new_id).unwrap().bytes, 24 << 20);
         let before = (memory.stats(Tier::Vram), memory.stats(Tier::Ram));
         assert!(matches!(
-            Resources::reserve_state(&mut memory, 24 << 20, 262144, 1),
+            Resources::reserve_state(&mut memory, 24 << 20, 262144, 1, Tier::Vram),
             Err(memory::Error::NoSpace)
         ));
         assert_eq!((memory.stats(Tier::Vram), memory.stats(Tier::Ram)), before);
@@ -1423,6 +1476,17 @@ impl<'c> Resources<'c> {
         layout: crate::model::StateLayout,
         _diagnostic_instance: Option<u64>,
     ) -> Result<Option<ReservedState>> {
+        Self::reserve_state_layout_in(key, layout, _diagnostic_instance, Tier::Vram)
+    }
+    /// The same reservation starting at `first`: a native activation starts
+    /// at RAM when its Instance's VRAM share cannot hold the KV beside what
+    /// the activation already holds (`kv_over_share`).
+    pub(crate) fn reserve_state_layout_in(
+        key: u64,
+        layout: crate::model::StateLayout,
+        _diagnostic_instance: Option<u64>,
+        first: Tier,
+    ) -> Result<Option<ReservedState>> {
         let bytes = layout
             .kv_bytes
             .checked_add(ZERO_BYTES - 1)
@@ -1431,7 +1495,7 @@ impl<'c> Resources<'c> {
         // Allocation is the budget decision, before changing lifecycle state.
         match unsafe {
             objects::with_memory(|m| {
-                Self::reserve_state(m, bytes, layout.kv_tokens, layout.page_tokens)
+                Self::reserve_state(m, bytes, layout.kv_tokens, layout.page_tokens, first)
             })
         } {
             Ok(backing) => Ok(Some(ReservedState {
@@ -1468,21 +1532,46 @@ impl<'c> Resources<'c> {
             }
         }
     }
-    /// Use the existing single pool and MMU owner in the fastest tier that
-    /// holds the requested state. RAM remains directly GPU-addressable; it
-    /// neither changes KV precision nor adds a swap/copy execution path.
+    /// Use the existing single pool and MMU owner in the fastest tier, from
+    /// `first`, that holds the requested state. RAM remains directly
+    /// GPU-addressable; it neither changes KV precision nor adds a swap/copy
+    /// execution path.
     fn reserve_state<const O: usize, const R: usize>(
         memory: &mut memory::ObjectMemory<O, R>,
         bytes: u64,
         tokens: u32,
         granule: u32,
+        first: Tier,
     ) -> memory::Result<KvBacking> {
-        match KvBacking::reserve(memory, Tier::Vram, bytes, ZERO_BYTES, tokens, granule) {
-            Err(memory::Error::NoSpace) => {
+        match KvBacking::reserve(memory, first, bytes, ZERO_BYTES, tokens, granule) {
+            Err(memory::Error::NoSpace) if first == Tier::Vram => {
                 KvBacking::reserve(memory, Tier::Ram, bytes, ZERO_BYTES, tokens, granule)
             }
             result => result,
         }
+    }
+    /// Whether a native activation's KV of `state` goes straight to RAM: its
+    /// Instance's VRAM share (design.md 6, quote 186), less the VRAM its
+    /// weights, rotary table and code already hold and the local storage and
+    /// metadata it still needs, cannot hold it. No share (0): never.
+    pub(crate) fn kv_over_share(
+        code: &Code<'c>,
+        state: crate::model::StateLayout,
+        share: u64,
+    ) -> Result<bool> {
+        if share == 0 {
+            return Ok(false);
+        }
+        let (_, _, local) = Self::device_layout(code, 0, &None)?;
+        let [kv, local, metadata] = Self::device_bytes(state, local, false)?;
+        let ids: alloc::vec::Vec<memory::ObjectId> = code
+            .mappings()?
+            .iter()
+            .chain(code.tensors())
+            .map(|mapping| mapping.object())
+            .collect();
+        let held = unsafe { objects::with_memory(|m| held_vram(m, &ids)) };
+        Ok(kv_over_room(kv.0, [held, local.0, metadata.0], share))
     }
     /// Usable token capacity of this exact initialized backing.
     pub(crate) fn kv_tokens(&self) -> u32 {

@@ -224,6 +224,20 @@ fn activation_stage(
     }
 }
 
+/// The tier a native activation's KV is reserved in first: RAM when its
+/// Instance's VRAM share (`registry::vram_share`, design.md 6, quote 186),
+/// less what the activation already holds in VRAM, cannot hold it.
+fn native_kv_tier(
+    code: &image::activation::code::Code<'static>,
+    layout: crate::model::StateLayout,
+) -> crate::memory::Tier {
+    let share = unsafe { crate::engine::owner::registry::vram_share(code.instance()) }.unwrap_or(0);
+    match image::activation::resources::Resources::kv_over_share(code, layout, share) {
+        Ok(true) => crate::memory::Tier::Ram,
+        _ => crate::memory::Tier::Vram,
+    }
+}
+
 /// Only a cold Resources construction may choose a different capacity: a
 /// retained state or an already reserved growth extent keeps its own layout.
 fn pending_cold_state(
@@ -1567,10 +1581,15 @@ impl Owner {
                         .map(|layout| (model.facts().key, layout))
                     });
                     let requested = chosen.as_ref().is_ok_and(|(_, layout)| layout.is_some());
+                    // KV the Instance's VRAM share cannot hold starts in RAM.
+                    let first = match &chosen {
+                        Ok((_, Some(layout))) => native_kv_tier(code, *layout),
+                        _ => crate::memory::Tier::Vram,
+                    };
                     let reservation = match chosen {
                         Ok((key, Some(layout))) => {
-                            image::activation::resources::Resources::reserve_state_layout(
-                                key, layout, None,
+                            image::activation::resources::Resources::reserve_state_layout_in(
+                                key, layout, None, first,
                             )
                         }
                         Ok((_, None)) => Ok(None),
@@ -1583,7 +1602,11 @@ impl Owner {
                         }
                         (true, Ok(None)) => {
                             if let Some(images) = self.retained_activations.as_mut() {
-                                images.request_pressure(code.instance());
+                                if first == crate::memory::Tier::Ram {
+                                    images.request_ram_reclaim();
+                                } else {
+                                    images.request_pressure(code.instance());
+                                }
                             }
                             return;
                         }
@@ -1593,6 +1616,46 @@ impl Owner {
                             return;
                         }
                         (false, Ok(None)) => {}
+                    }
+                }
+                // A first activation's KV that the Instance's VRAM share
+                // cannot hold beside its weights, rotary table and code is
+                // reserved in RAM before Resources start (design.md 6).
+                if !self.graph_body
+                    && self.native_resources.is_none()
+                    && self.restore_growth.is_none()
+                {
+                    let tokens = self.restore_tokens;
+                    let chosen = code.model().and_then(|model| {
+                        let layout = if tokens != 0 {
+                            model.state_layout_for_tokens(tokens)?
+                        } else {
+                            model.state_layout()?
+                        };
+                        Ok((model.facts().key, layout))
+                    });
+                    if let Ok((key, layout)) = chosen {
+                        if native_kv_tier(code, layout) == crate::memory::Tier::Ram {
+                            match image::activation::resources::Resources::reserve_state_layout_in(
+                                key,
+                                layout,
+                                None,
+                                crate::memory::Tier::Ram,
+                            ) {
+                                Ok(Some(state)) => self.restore_growth = Some(state),
+                                Ok(None) => {
+                                    if let Some(images) = self.retained_activations.as_mut() {
+                                        images.request_ram_reclaim();
+                                    }
+                                    return;
+                                }
+                                Err(error) => {
+                                    self.native_resources_started = true;
+                                    self.native_resources = Some(Err((error, None)));
+                                    return;
+                                }
+                            }
+                        }
                     }
                 }
                 if image::activation::resources::Resources::needs_room(
