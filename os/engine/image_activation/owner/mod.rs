@@ -1499,27 +1499,6 @@ impl Owner {
                     ) {
                         Ok(true) => {
                             self.native_resources_done = true;
-                            // The activation's Step left the body with
-                            // Resources: a graph Image's weight disk goes to
-                            // the model for its own later reads.
-                            if let Some(Ok(body)) = self.body.as_mut() {
-                                if !body.is_native() {
-                                    match body.hand_over_weights() {
-                                        Ok(adopted) => {
-                                            puts(c"ROLE_GRAPH_WEIGHTS adopted=");
-                                            envelope::role_hex(adopted as u64);
-                                            puts(c"\n");
-                                        }
-                                        Err(code) => {
-                                            self.boot.fail(envelope::role_now_ns());
-                                            puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
-                                            envelope::role_hex(code as u64);
-                                            puts(c"; owners_retained\n");
-                                            return;
-                                        }
-                                    }
-                                }
-                            }
                             let registry = resources.registry().unwrap();
                             let windows = resources.windows().unwrap();
                             puts(c"ROLE_NATIVE_RESOURCES entries_local_fenced instance=");
@@ -1624,6 +1603,35 @@ impl Owner {
                         space,
                         envelope::role_now_ns(),
                     ));
+                    // Mandatory argument/command storage is charged before a
+                    // model sizes its optional RAM expert pool. Resources'
+                    // Step already left Body; the reader still transfers
+                    // before Acceptance can bind execution or publish Ready.
+                    if self.native_acceptance.as_ref().is_some_and(|a| a.is_ok()) {
+                        if let Some(Ok(body)) = self.body.as_mut() {
+                            if !body.is_native() {
+                                match body.hand_over_weights() {
+                                    Ok(adopted) => {
+                                        puts(c"ROLE_GRAPH_WEIGHTS adopted=");
+                                        envelope::role_hex(adopted as u64);
+                                        puts(c"\n");
+                                    }
+                                    Err(code) => {
+                                        if let Some(Ok(acceptance)) = self.native_acceptance.take()
+                                        {
+                                            self.native_acceptance =
+                                                Some(Err((code, Some(acceptance))));
+                                        }
+                                        self.boot.fail(envelope::role_now_ns());
+                                        puts(c"ROLE_GRAPH_WEIGHTS_ERROR code=");
+                                        envelope::role_hex(code as u64);
+                                        puts(c"; owners_retained\n");
+                                        return;
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
