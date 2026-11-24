@@ -19,11 +19,7 @@ optimization runs before all of them exist.
 - Models: Flash (MoE, IQ3_S, offload), the 27B (NVFP4 hybrid, MTP), Qwen3-8B and
   Qwen3-0.6B with public fine-tunes of each, so that "many models" are distinct weights.
 - Traffic: W1 agent sessions (`eval/traces/agent_swesmith.py`: whole SWE-smith
-  sessions up to 262,144 tokens, TraceLab tool times, job metrics); W1b AgentX, the Claude
-  Code traces SemiAnalysis publishes (`cc-traces-weka-062126-256k`, Apache-2.0, 393 traces,
-  68,266 requests up to 256K), prefixes rebuilt from real code by 64-token block hashes,
-  with RSInfer's dev and blind-holdout split, so the 27B's results sit beside RSInfer's
-  published ones for the same model (quote 427); W2 chat (ShareGPT
+  sessions up to 262,144 tokens, TraceLab tool times, job metrics); W2 chat (ShareGPT
   and its 2x-length variants, Poisson, as every baseline paper uses); W3 per-model
   arrivals from LLM traces (Azure LLM inference, BurstGPT; `eval/traces/`).
 
@@ -38,9 +34,7 @@ optimization runs before all of them exist.
   vLLM sleep levels 1 and 2; always-resident processes with fixed memory shares; MPS
   and time slicing.
 - Breakdown: queueing, activation, prefill, decode per request; activation CDF.
-- System needed: one VRAM budget across Instances as a policy table, each pool and Instance
-  proposing its constraint and the policy intersecting them (RSInfer's joint-constraint
-  admission across paged KV, recurrent slots and windows, applied across models) (marginal value of
+- System needed: one VRAM budget across Instances as a policy table (marginal value of
   VRAM per model, park and wake by it); SLO-aware admission across models; KV and state
   of parked models in RAM. In place: park and wake under pressure (0.6B and Flash,
   `q27-dense-peer-agent-functional-r4`), per-Instance budgets. Missing: the cross-model
@@ -76,9 +70,8 @@ figure from "off" to "on", as LithOS's feature breakdown:
 ## RQ4. The single-model floor on real traffic
 
 - Flash on W1 and W2 against Strata (best Linux engine), KTransformers (SOSP'25) and
-  llama.cpp; the 27B on W1, W1b and W2 against vLLM and SGLang with MTP, SGLang with
-  HiCache for long contexts, and RSInfer (HKUST and Alibaba, 2026; Qwen3.8-27B on one GPU)
-  if it runs on this card's SM120.
+  llama.cpp; the 27B on W1 and W2 against vLLM and SGLang with MTP, and SGLang with
+  HiCache for long contexts.
 - Figure: jobs an hour a user against jobs an hour per GPU (concurrency sweep), per-step
   TTFT and time a token P50 and P99; prefix reuse; for W2, SLO attainment against rate.
 - System needed: 9b (Flash decode overlap; today 25.4 ms a token against Strata's
