@@ -63,9 +63,11 @@ def observe(vm, job, kernel, error):
         script.write_text('set pagination off\nset confirm off\nset remotetimeout 5\n'
             + 'file ' + json.dumps(str(kernel)) + '\n'
             + 'target remote ' + str(endpoint) + '\n'
+            # R5's debugger aborted while formatting a CPU backtrace. Keep
+            # the existing retained-state evidence ahead of that formatter.
+            + metadata
             + 'info threads\nthread apply all bt 12\n'
             + 'info registers\nx /32gx $rsp\nx /16i $pc\n'
-            + metadata
             + 'detach\nquit\n')
         with (root / 'gdb.log').open('w') as log:
             result = subprocess.run(['gdb', '-q', '-nx', '-batch', '-x', str(script)],
