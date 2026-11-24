@@ -264,21 +264,22 @@ fn quantize_and_interleave_admit_actual_mappings_and_refuse_aliases() {
 mod catalogue;
 #[test]
 fn shared_down_binds_original_iq4_nl_and_q8_0_at_compiled_depth() {
+    let prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
+    // Observation calls name the retained capture's VAs. Read those views
+    // through the existing fixture/typed reader, rather than interpreting
+    // the native catalogue's relative offsets as recorded addresses.
+    let targets: std::vec::Vec<_> = [0, 47]
+        .into_iter()
+        .map(|layer| {
+            let w = prompt.weights().tensor(layer, 31).unwrap();
+            (w.native, w.kind)
+        })
+        .collect();
     let output=std::process::Command::new("python3").current_dir("/workspaces/repository").arg("-c").arg(r#"
-import json
+import json,sys
 from pathlib import Path
 from kernels.capture.offload.prefill_state import OriginalPrograms
-from models.flash.prompt import HEADER
-from models.flash.weights import BINDING_HEADER,BINDING_WEIGHT
-from tools.paths import paths,build_locks
-with build_locks(paths['build']):
- with (paths['build']/'capture/flash-8k/flash-prompt-modules.bin').open('rb') as f:
-  h=HEADER.unpack(f.read(HEADER.size));f.seek(h[-2]);weights=f.read(h[-1])
-wh=BINDING_HEADER.unpack_from(weights)
-targets={}
-for layer in (0,47):
- w=BINDING_WEIGHT.unpack_from(weights,wh[11]+(layer*wh[5]+31)*BINDING_WEIGHT.size)
- targets[w[1]]=w[4]
+targets=dict(json.loads(sys.argv[1]))
 r=Path('/workspaces/modelos/jobs/item9-flash-agent-8k-20261123')
 c=json.loads(Path('kernels/capture/image/rebuild.json').read_text())['graphs']['/local-nvme/model-disks/flash-parts.json']['offload_data']
 a=OriginalPrograms(c['prefill_executable'],r/'capture-linked',r/'family/programs',r/'family/controls',kernel_modules=c['prefill_kernel_modules'])
@@ -296,7 +297,7 @@ for rows in (1,2,4,5,6):
   seen.add(kind);out.append(dict(rows=rows,kind=kind,name=call['name'],parameters=list(raw),grid=call['grid'],block=call['block']))
   if len(seen)==2:break
 print(json.dumps(out))
-"#).output().unwrap();
+"#).arg(serde_json::to_string(&targets).unwrap()).output().unwrap();
     assert!(
         output.status.success(),
         "{}",

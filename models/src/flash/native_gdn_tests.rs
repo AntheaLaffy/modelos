@@ -3,6 +3,8 @@
 extern crate std;
 use super::*;
 use std::vec::Vec;
+#[path = "../../../tests/support/flash_catalogue.rs"]
+mod catalogue;
 
 #[test]
 fn verifier_gdn_arguments_retain_the_original_groups_tail_and_solo_keep() {
@@ -164,18 +166,12 @@ fn gdn_graph(full: bool) {
         .spawn(move || {
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = crate::flash::Model::parse(&data).unwrap();
-            // Actual canonical producer output, borrowed for the host call
-            // fixture. Parts/Registry admission is checked after repacking.
-            let catalogue = if full {
-                std::fs::read(
-                    "/workspaces/core/mtp-build/capture/flash-8k/flash-prompt-modules.bin",
-                )
-                .unwrap()
-            } else {
-                Vec::new()
-            };
+            // The retained captured State uses its original weight views;
+            // the shared helper pairs those with the current modules. Native
+            // relative-source binding is exercised by the owned fixtures.
+            let catalogue = if full { catalogue::load() } else { &[] };
             if full {
-                model.prompt = crate::flash::Prompt::parse(&catalogue).unwrap();
+                model.prompt = crate::flash::Prompt::parse(catalogue).unwrap();
             }
 
             let mut owner = support::Owner::new();
