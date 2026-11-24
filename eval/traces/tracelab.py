@@ -62,10 +62,14 @@ def main():
     if not seconds:
         raise SystemExit("no shell tool calls with a run time")
     seconds.sort()
+    n = len(seconds)
+    # 1,000 equal-probability quantiles: drawing one uniformly is drawing from the
+    # measured distribution, and the file stays small enough to keep in the tree.
+    quantiles = [seconds[min(n - 1, int((i + 0.5) * n / 1000))] for i in range(1000)]
     a.output.write_text(json.dumps(dict(
-        source=SOURCE, sha256=digest, rounds=rows, tools=names, count=len(seconds),
-        p50_s=seconds[len(seconds) // 2], p99_s=seconds[min(len(seconds) - 1, int(0.99 * len(seconds)))],
-        mean_s=round(sum(seconds) / len(seconds), 3), seconds=seconds)) + "\n")
+        source=SOURCE, sha256=digest, rounds=rows, tools=names, count=n,
+        p50_s=seconds[n // 2], p99_s=seconds[min(n - 1, int(0.99 * n))],
+        mean_s=round(sum(seconds) / n, 3), quantiles=1000, seconds=quantiles)) + "\n")
     print(json.dumps(dict(output=str(a.output), count=len(seconds), tools=names,
                           p50_s=seconds[len(seconds) // 2], mean_s=round(sum(seconds) / len(seconds), 3))))
 
