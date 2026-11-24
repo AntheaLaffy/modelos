@@ -3,7 +3,7 @@
 //! The existing Step owns transfers, fences, pending saves and bank recovery.
 use super::{
     save::{consumed, ConversationCheckpoint, ConversationSave},
-    CachedCheckpoint, CheckpointPolicy, CheckpointResume, ConversationFrame, ConversationLayout,
+    CachedCheckpoint, CheckpointPolicy, CheckpointResume, ConversationFrame,
 };
 use crate::flash::runtime::MAX_REQUESTS;
 use modelos_core::{memory::Version, Error, Result};
@@ -18,7 +18,8 @@ pub struct ConversationCache<'a> {
     frame: ConversationFrame<'a>,
     policy: CheckpointPolicy<'a, ConversationCheckpoint>,
     bank: Option<u32>,
-    spare: usize,
+    slots: [Option<CachedCheckpoint<'a, ConversationCheckpoint>>; MAX_REQUESTS],
+    pending: [Option<ConversationCheckpoint>; MAX_REQUESTS],
     live: [Option<Version>; MAX_REQUESTS],
 }
 impl<'a> ConversationFrame<'a> {
@@ -28,7 +29,8 @@ impl<'a> ConversationFrame<'a> {
             frame: self,
             policy: CheckpointPolicy::new(),
             bank: None,
-            spare: 0,
+            slots: [None; MAX_REQUESTS],
+            pending: [None; MAX_REQUESTS],
             live: [None; MAX_REQUESTS],
         }
     }
@@ -107,16 +109,19 @@ impl<'a> ConversationCache<'a> {
             .iter()
             .flatten()
             .map(|e| e.checkpoint.snapshot)
+            .chain(self.slots.iter().flatten().map(|e| e.snapshot))
     }
-    fn spare(&self) -> usize {
-        // At most six retained entries in seven physical slots. A completed
-        // save is recorded before selecting the evicted/unused slot again.
-        (0..ConversationLayout::SLOTS)
-            .find(|slot| self.retained().all(|key| key.slot != *slot))
-            .unwrap()
+    fn spare(&self) -> Result<usize> {
+        (0..self.frame.layout().slots())
+            .find(|slot| {
+                self.retained()
+                    .chain(self.pending.iter().flatten().copied())
+                    .all(|key| key.slot != *slot)
+            })
+            .ok_or(Error::Capacity)
     }
-    /// Select only within the bank whose positional cells hold this chain.
-    /// The caller separately excludes active writers and pending recovery.
+    /// Select only within the bank whose positional cells hold the key.
+    /// Live wins at equal depth. The caller excludes active writers/recovery.
     pub fn resume(
         &mut self,
         bank: u32,
@@ -126,36 +131,74 @@ impl<'a> ConversationCache<'a> {
             .live_version(bank)
             .and_then(|_| unsafe { self.frame.live_tokens(bank) }.ok());
         if self.bank == Some(bank) {
-            self.policy.resume(prompt, live)
-        } else {
-            live.filter(|tokens| {
-                !tokens.is_empty() && tokens.len() < prompt.len() && prompt.starts_with(tokens)
-            })
-            .map(|tokens| CheckpointResume::Live {
+            return self.policy.resume(prompt, live);
+        }
+        let best = self
+            .slots
+            .get(bank as usize)
+            .copied()
+            .flatten()
+            .filter(|e| e.tokens.len() < prompt.len() && prompt.starts_with(e.tokens));
+        if let Some(tokens) = live.filter(|t| {
+            !t.is_empty()
+                && t.len() < prompt.len()
+                && prompt.starts_with(t)
+                && best.is_none_or(|e| t.len() >= e.tokens.len())
+        }) {
+            return Some(CheckpointResume::Live {
                 position: tokens.len(),
-            })
+            });
+        }
+        best.map(|e| CheckpointResume::Snapshot {
+            position: e.tokens.len(),
+            snapshot: e.snapshot,
+        })
+    }
+    /// Source slot admission hands off ONE deepest matching main key. Its
+    /// immutable payload can be shared until the main chain is replaced.
+    fn handoff(&mut self) {
+        if let Some(bank) = self.bank {
+            let sequence = unsafe { self.frame.live_tokens(bank) }.unwrap_or(&[]);
+            self.slots[bank as usize] = self.policy.best(sequence);
         }
     }
-    /// Withdraw stale keys before any positional rewrite. Switching the
-    /// selected bank starts another chain, as Strata's main session does.
-    /// Earlier transfer/readers remain the Step owner's responsibility;
-    /// this only withdraws metadata and releases no Object or mapping.
-    pub fn rewriting(&mut self, bank: u32, prompt: &[u32], resume: usize) {
+    /// Prune only this slot before its positional writes, without selecting
+    /// it as the main session. No payload or Object is released here.
+    pub fn rewriting_slot(&mut self, bank: u32, prompt: &[u32], resume: usize) {
         self.discard_live(bank);
+        if let Some(entry) = self.slots.get_mut(bank as usize) {
+            if entry.is_some_and(|e| e.tokens.len() > resume || !prompt.starts_with(e.tokens)) {
+                *entry = None;
+            }
+        }
+    }
+    /// Import a returning slot key into the main chain, as Strata's request
+    /// path does. The original bank still owns its positional dependency.
+    /// Earlier readers and pending transfers remain the Step owner's job.
+    pub fn rewriting(&mut self, bank: u32, prompt: &[u32], resume: usize) {
+        self.rewriting_slot(bank, prompt, resume);
         if self.bank != Some(bank) {
+            self.handoff();
             let _ = self.policy.clear();
             self.bank = Some(bank);
-        } else {
-            let _ = self.policy.rewriting(prompt, resume);
+            if let Some(key) = self.slots[bank as usize].take() {
+                let _ = self.policy.record(key);
+            }
         }
-        self.spare = self.spare();
+        let _ = self.policy.rewriting(prompt, resume);
     }
-    /// Stage a save in the sole unretained slot. Existing lengths are LRU
-    /// uses, with no new transfer, exactly as source checkpoint_at does.
+    fn existing(&mut self, bank: u32, position: usize) -> bool {
+        if self.bank == Some(bank) {
+            self.policy.touch(position).is_some()
+        } else {
+            self.slots[bank as usize].is_some_and(|e| e.tokens.len() == position)
+        }
+    }
+    /// Stage one save per bank, retaining its distinct reservation until the
+    /// whole Step drains. Existing lengths are uses, as source checkpoint_at.
     /// # Safety
-    /// As for ConversationFrame::prepare_save. No other save/live writer or
-    /// reader uses the spare until this save drains; the caller keeps its
-    /// pending record and excludes another prepare/rewrite until then.
+    /// As for ConversationFrame::prepare_save. The owner excludes rewrites
+    /// and retains every pending record and its mappings through retirement.
     pub unsafe fn prepare_save(
         &mut self,
         version: Version,
@@ -164,23 +207,70 @@ impl<'a> ConversationCache<'a> {
     ) -> Result<Option<ConversationSave<'a>>> {
         let bank = self.bank.ok_or(Error::State)?;
         let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
-        if position == 0 || self.policy.touch(position).is_some() {
+        if position == 0 || self.existing(bank, position) {
             return Ok(None);
         }
-        let save = self
-            .frame
-            .prepare_save(self.spare, bank, version, sequence, serial)?;
+        let tokens = consumed(version, sequence)?;
+        self.prepare_save_parts(bank, version, tokens, &[], serial)
+    }
+    /// Freeze a grouped cut from the bank's retained prefix and the actual
+    /// accepted window inputs, independently of a reusable Request buffer.
+    /// # Safety
+    /// As for prepare_save; the prefix and window inputs remain immutable.
+    pub(in crate::flash::runtime) unsafe fn prepare_window_save(
+        &mut self,
+        bank: u32,
+        version: Version,
+        inputs: &[u32],
+        serial: u64,
+    ) -> Result<Option<ConversationSave<'a>>> {
+        let prefix = self.frame.live_tokens(bank)?;
+        self.prepare_save_parts(bank, version, prefix, inputs, serial)
+    }
+    unsafe fn prepare_save_parts(
+        &mut self,
+        bank: u32,
+        version: Version,
+        prefix: &[u32],
+        inputs: &[u32],
+        serial: u64,
+    ) -> Result<Option<ConversationSave<'a>>> {
+        if bank >= self.frame.layout().banks {
+            return Err(Error::Invalid);
+        }
+        let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
+        if position == 0 || self.existing(bank, position) {
+            return Ok(None);
+        }
+        if self.pending[bank as usize].is_some() {
+            return Err(Error::State);
+        }
+        let save =
+            self.frame
+                .prepare_save_parts(self.spare()?, bank, version, prefix, inputs, serial)?;
+        self.pending[bank as usize] = Some(save.checkpoint());
         Ok(Some(save))
     }
-    /// Accept only the caller's exact completed save retirement. Its tokens
-    /// stay in the retained slot; the old victim becomes the next spare.
-    /// No payload is moved or released by this metadata publication.
+    /// Only the exact completed save replaces retained metadata. A sibling's
+    /// pending payload and old best key remain reserved independently.
     pub fn saved(&mut self, completed: CachedCheckpoint<'a, ConversationCheckpoint>) -> Result<()> {
-        if completed.snapshot.slot != self.spare || Some(completed.snapshot.bank) != self.bank {
+        self.cancelled(completed.snapshot)?;
+        if self.bank == Some(completed.snapshot.bank) {
+            let _ = self.policy.record(completed);
+        } else {
+            self.slots[completed.snapshot.bank as usize] = Some(completed);
+        }
+        Ok(())
+    }
+    pub fn cancelled(&mut self, key: ConversationCheckpoint) -> Result<()> {
+        let pending = self
+            .pending
+            .get_mut(key.bank as usize)
+            .ok_or(Error::Invalid)?;
+        if *pending != Some(key) {
             return Err(Error::Stale);
         }
-        let _ = self.policy.record(completed);
-        self.spare = self.spare();
+        *pending = None;
         Ok(())
     }
     /// Keep a finished or exactly fenced partial request's consumed key
@@ -206,9 +296,15 @@ impl<'a> ConversationCache<'a> {
     /// Withdrawing metadata is not a completed reset or recovery receipt.
     pub fn invalidate(&mut self, bank: u32) {
         self.discard_live(bank);
+        if let Some(entry) = self.slots.get_mut(bank as usize) {
+            *entry = None;
+        }
         if self.bank == Some(bank) {
             let _ = self.policy.clear();
-            self.spare = 0;
         }
     }
 }
+
+#[cfg(test)]
+#[path = "checkpoint_slots_tests.rs"]
+pub(in crate::flash::runtime) mod tests;

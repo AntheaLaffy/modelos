@@ -14,6 +14,7 @@ pub(super) struct Group {
     pub known: bool,
     pub answer: Option<u32>,
     pub reset: bool,
+    pub checkpoint: bool,
 }
 #[derive(Clone, Copy)]
 pub(in crate::flash::runtime) struct NativeBatch {
@@ -181,6 +182,7 @@ impl<'a> FlashSlot<'a> {
                     None
                 },
                 reset: r.bank.is_none(),
+                checkpoint: (end as usize) < r.count && r.checkpoints.due(end as usize),
             });
             plan.count += 1;
         }

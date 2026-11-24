@@ -47,7 +47,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             let mapped =
                 MappedRange::new(&host, offset as u64, layout.storage.size() as u64).unwrap();
             // Codec sentinels only. No tensor payload is initialized or emulated.
-            for slot in layout.slots {
+            for slot in layout.slots.iter().take(layout.slots()) {
                 unsafe {
                     frame_cpu.add(slot.payload.offset as usize).write(0xa5);
                     frame_cpu
@@ -71,7 +71,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             .unwrap();
             assert_eq!(unsafe { cpu.read() }, 0x7e);
             let mut views = std::vec::Vec::new();
-            for index in 0..ConversationLayout::SLOTS {
+            for index in 0..layout.slots() {
                 let slot = layout.slots[index];
                 assert!(unsafe { frame.tokens(index) }.unwrap().is_empty());
                 assert_eq!(
@@ -104,8 +104,8 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             let oversized = vec![0; layout.capacity as usize + 1];
             assert!(unsafe { frame.stage(0, &oversized) }.is_err());
             assert_eq!(unsafe { frame.tokens(0) }.unwrap().len(), 2048);
-            assert!(frame.payload(ConversationLayout::SLOTS).is_err());
-            assert!(unsafe { frame.tokens(ConversationLayout::SLOTS) }.is_err());
+            assert!(frame.payload(layout.slots()).is_err());
+            assert!(unsafe { frame.tokens(layout.slots()) }.is_err());
             save_metadata_follows_the_exact_step(frame);
             cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(frame);
             drop(views);

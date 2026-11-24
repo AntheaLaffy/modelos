@@ -38,12 +38,17 @@ pub struct ConversationLayout {
     pub banks: u32,
     metadata_bytes: usize,
     region_count: u32,
-    slots: [Slot; Self::SLOTS],
+    slot_count: usize,
+    slots: [Slot; Self::MAX_SLOTS],
     live: [Live; MAX_REQUESTS],
 }
 impl ConversationLayout {
     // Source checkpoint_at saves first, then applies the six-entry policy.
     pub const SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY + 1;
+    const MAX_SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY - 1 + 2 * MAX_REQUESTS;
+    pub fn slots(&self) -> usize {
+        self.slot_count
+    }
 
     pub fn new(model: &Model<'_>) -> Result<Self> {
         let (region_count, payload_bytes) = model.running_space()?;
@@ -53,8 +58,11 @@ impl ConversationLayout {
             return Err(Error::Capacity);
         }
         let mut storage = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut slots = [Slot::default(); Self::SLOTS];
-        for slot in &mut slots {
+        // Six main checkpoints, one best key for every other bank, and a
+        // distinct pending save per bank. One bank keeps the original seven.
+        let slot_count = CheckpointPolicy::<usize>::CAPACITY - 1 + 2 * banks as usize;
+        let mut slots = [Slot::default(); Self::MAX_SLOTS];
+        for slot in &mut slots[..slot_count] {
             slot.count = append(&mut storage, Layout::new::<u64>())?;
             slot.tokens = append(&mut storage, array::<u32>(capacity)?)?;
             slot.regions = append(&mut storage, array::<Region>(u64::from(region_count))?)?;
@@ -68,7 +76,7 @@ impl ConversationLayout {
         }
         storage = storage.pad_to_align();
         let metadata_bytes = storage.size();
-        for slot in &mut slots {
+        for slot in &mut slots[..slot_count] {
             slot.payload = append(&mut storage, array::<u8>(payload_bytes)?)?;
         }
         Ok(Self {
@@ -78,6 +86,7 @@ impl ConversationLayout {
             banks,
             metadata_bytes,
             region_count,
+            slot_count,
             slots,
             live,
         })
@@ -151,10 +160,13 @@ impl<'a> ConversationFrame<'a> {
         self.layout
     }
     pub fn payload(&self, slot: usize) -> Result<MappedRange<'a>> {
-        range(
-            self.mapped,
-            self.layout.slots.get(slot).ok_or(Error::Invalid)?.payload,
-        )
+        range(self.mapped, self.slot(slot)?.payload)
+    }
+    fn slot(&self, index: usize) -> Result<Slot> {
+        self.layout.slots[..self.layout.slot_count]
+            .get(index)
+            .copied()
+            .ok_or(Error::Invalid)
     }
     /// Stage immutable dependency tokens before an actual save. This alone
     /// neither initializes its payload nor makes it eligible for the policy.
@@ -163,8 +175,37 @@ impl<'a> ConversationFrame<'a> {
     /// does not overlap its destination. Retain these records and the frame
     /// through every consuming copy and retained checkpoint/restore.
     pub unsafe fn stage(&self, slot: usize, tokens: &[u32]) -> Result<()> {
-        let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
-        self.stage_tokens(slot.count, slot.tokens, tokens)
+        self.stage_parts(slot, tokens, &[])
+    }
+    /// # Safety
+    /// As for stage: both input spans are disjoint from the unretained slot.
+    pub(super) unsafe fn stage_parts(
+        &self,
+        slot: usize,
+        prefix: &[u32],
+        inputs: &[u32],
+    ) -> Result<()> {
+        let slot = self.slot(slot)?;
+        let count = prefix
+            .len()
+            .checked_add(inputs.len())
+            .ok_or(Error::Capacity)?;
+        if count as u64 > self.layout.capacity {
+            return Err(Error::Invalid);
+        }
+        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        let destination = base.add(slot.tokens.offset as usize).cast::<u32>();
+        core::ptr::copy_nonoverlapping(prefix.as_ptr(), destination, prefix.len());
+        core::ptr::copy_nonoverlapping(
+            inputs.as_ptr(),
+            destination.add(prefix.len()),
+            inputs.len(),
+        );
+        base.add(slot.count.offset as usize)
+            .cast::<u64>()
+            .write(count as u64);
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok(())
     }
     /// # Safety
     /// The bank's earlier live-key readers drained. The source sequence does
@@ -231,7 +272,7 @@ impl<'a> ConversationFrame<'a> {
     /// Metadata publication has fenced and every writer/reset to this slot
     /// remains excluded until the returned borrow ends.
     pub unsafe fn tokens(&self, slot: usize) -> Result<&'a [u32]> {
-        let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
+        let slot = self.slot(slot)?;
         self.token_slice(slot.count, slot.tokens)
     }
     /// # Safety
@@ -270,7 +311,7 @@ impl<'a> ConversationFrame<'a> {
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'p>> {
         let position = self.tokens(slot).map_err(|_| gpu::Error::Invalid)?.len() as u64;
-        let fields = self.layout.slots.get(slot).ok_or(gpu::Error::Invalid)?;
+        let fields = self.slot(slot).map_err(|_| gpu::Error::Invalid)?;
         let regions = core::slice::from_raw_parts_mut(
             self.cpu
                 .as_ptr()

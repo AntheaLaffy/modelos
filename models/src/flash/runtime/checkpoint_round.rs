@@ -8,73 +8,59 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let group = if let Some(plan) = r.banked.as_ref() {
-            let tracked = self.conversation.as_ref().and_then(|c| c.bank());
-            let Some(group) = plan.groups[..plan.count]
-                .iter()
-                .flatten()
-                .find(|g| Some(g.bank as u32) == tracked)
-                .copied()
-            else {
-                return Ok(RoundStage::COMPLETE);
+        let candidates = r.banked.as_ref().map_or(1, |p| p.count);
+        while r.conversation_next < candidates {
+            let index = r.conversation_next;
+            r.conversation_next += 1;
+            let group = r.banked.as_ref().map(|p| p.groups[index].unwrap());
+            let native = self.native_execution.as_ref().ok_or(Error::State)?;
+            let save = if let Some(g) = group {
+                if !g.checkpoint {
+                    continue;
+                }
+                let window = r.window.ok_or(Error::State)?;
+                let version = native_batch::projected(g, &window, native)?;
+                let inputs =
+                    &window.inputs().tokens()[g.first as usize..(g.first + g.rows) as usize];
+                let Some(cache) = self.conversation.as_mut() else {
+                    continue;
+                };
+                unsafe { cache.prepare_window_save(g.bank as u32, version, inputs, self.serial) }?
+            } else {
+                let request = self.requests[r.request].as_ref().ok_or(Error::State)?;
+                let work = r.batch.first().ok_or(Error::State)?;
+                if request.work.handle != work.handle || request.work.request != work.request {
+                    return Err(Error::Stale);
+                }
+                let keep = r.native_tail.as_ref().map_or(r.rows, |t| t.keep);
+                let end = r.position.checked_add(keep).ok_or(Error::Capacity)? as usize;
+                if end >= request.count || !request.checkpoints.due(end) {
+                    continue;
+                }
+                let version = native_state::projected(r, native)?;
+                let Some(cache) = self.conversation.as_mut() else {
+                    continue;
+                };
+                unsafe { cache.prepare_save(version, &request.prompt[..end], self.serial) }?
             };
-            Some(group)
-        } else {
-            None
-        };
-        let request_index = if let Some(g) = group {
-            match self.slot(g.work) {
-                Ok(i) => i,
-                Err(_) => return Ok(RoundStage::COMPLETE),
-            }
-        } else {
-            r.request
-        };
-        let request = self.requests[request_index].as_ref().ok_or(Error::State)?;
-        let work = if let Some(g) = group {
-            &r.batch[g.index]
-        } else {
-            r.batch.first().ok_or(Error::State)?
-        };
-        if request.work.handle != work.handle || request.work.request != work.request {
-            return Err(Error::Stale);
+            let Some(save) = save else {
+                continue;
+            };
+            let bank_index = save.checkpoint().bank as usize;
+            // Retain the reservation even if planning/compilation fails. The
+            // same real Step's cancellation must retire it, not lose its slot.
+            r.conversation_saves[bank_index] = Some(save);
+            let save = r.conversation_saves[bank_index].as_ref().unwrap();
+            let bank = self.state_bank(bank_index).ok_or(Error::State)?;
+            let plan =
+                unsafe { save.plan(self.model(), bank, r.operands) }.map_err(|_| Error::Invalid)?;
+            r.copied = unsafe { native.transfer_copies(&plan, &mut r.copies) }?;
+            drop(plan);
+            r.after_save = Some(r.phase);
+            r.phase = Phase::ConversationSave;
+            return self.prompt_program(r, 0, &[], nodes);
         }
-        let keep = group.map_or_else(
-            || r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep),
-            |g| g.rows,
-        );
-        let position = group.map_or(r.position, |g| g.work.position);
-        let end = position.checked_add(keep).ok_or(Error::Capacity)? as usize;
-        // Strata checkpoints completed prompt chunks; its final input belongs
-        // to the first sampling window and the finished state stays live.
-        if end >= request.count || !request.checkpoints.due(end) {
-            return Ok(RoundStage::COMPLETE);
-        }
-        let native = self.native_execution.as_ref().ok_or(Error::State)?;
-        let version = if let Some(g) = group {
-            native_batch::projected(g, &r.window.ok_or(Error::State)?, native)?
-        } else {
-            native_state::projected(r, native)?
-        };
-        let Some(cache) = self.conversation.as_mut() else {
-            return Ok(RoundStage::COMPLETE);
-        };
-        let Some(save) =
-            (unsafe { cache.prepare_save(version, &request.prompt[..end], self.serial) })?
-        else {
-            return Ok(RoundStage::COMPLETE);
-        };
-        let bank = self
-            .state_bank(group.map_or(r.bank, |g| g.bank))
-            .ok_or(Error::State)?;
-        let plan =
-            unsafe { save.plan(self.model(), bank, r.operands) }.map_err(|_| Error::Invalid)?;
-        r.copied = unsafe { native.transfer_copies(&plan, &mut r.copies) }?;
-        drop(plan);
-        r.conversation_save = Some(save);
-        r.after_save = Some(r.phase);
-        r.phase = Phase::ConversationSave;
-        self.prompt_program(r, 0, &[], nodes)
+        Ok(RoundStage::COMPLETE)
     }
     pub(in crate::flash::runtime) fn retire_conversation_save(
         &mut self,
@@ -82,45 +68,43 @@ impl<'a> FlashSlot<'a> {
         publish: bool,
     ) -> Result<()> {
         let r = self.native.as_mut().ok_or(Error::State)?;
-        if let Some(save) = r.conversation_save.take() {
-            match unsafe { save.retire(step, publish) } {
-                Ok(Some(completed)) => self
-                    .conversation
-                    .as_mut()
-                    .ok_or(Error::State)?
-                    .saved(completed)?,
-                Ok(None) => {}
-                Err((error, save)) => {
-                    r.conversation_save = Some(save);
-                    return Err(error);
-                }
-            }
-        }
-        if publish && r.banked.is_some() {
-            let tracked = self.conversation.as_ref().and_then(|c| c.bank());
-            for g in r
-                .banked
-                .as_ref()
-                .unwrap()
-                .groups
-                .iter()
-                .flatten()
-                .filter(|g| Some(g.bank as u32) == tracked)
-            {
-                if let Some(request) =
-                    self.requests.iter_mut().flatten().find(|q| {
-                        q.work.handle == g.work.handle && q.work.request == g.work.request
-                    })
-                {
-                    if (request.frontier as usize) < request.count {
-                        let _ = request.checkpoints.after_chunk(request.frontier as usize);
+        for pending in &mut r.conversation_saves {
+            if let Some(save) = pending.take() {
+                let key = save.checkpoint();
+                match unsafe { save.retire(step, publish) } {
+                    Ok(Some(completed)) => self
+                        .conversation
+                        .as_mut()
+                        .ok_or(Error::State)?
+                        .saved(completed)?,
+                    Ok(None) => self
+                        .conversation
+                        .as_mut()
+                        .ok_or(Error::State)?
+                        .cancelled(key)?,
+                    Err((error, save)) => {
+                        *pending = Some(save);
+                        return Err(error);
                     }
                 }
             }
-        } else if publish {
-            let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
-            if (request.frontier as usize) < request.count {
-                let _ = request.checkpoints.after_chunk(request.frontier as usize);
+        }
+        if publish {
+            if let Some(plan) = r.banked.as_ref() {
+                for g in plan.groups[..plan.count].iter().flatten() {
+                    if let Some(request) = self.requests.iter_mut().flatten().find(|q| {
+                        q.work.handle == g.work.handle && q.work.request == g.work.request
+                    }) {
+                        if (request.frontier as usize) < request.count {
+                            let _ = request.checkpoints.after_chunk(request.frontier as usize);
+                        }
+                    }
+                }
+            } else {
+                let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
+                if (request.frontier as usize) < request.count {
+                    let _ = request.checkpoints.after_chunk(request.frontier as usize);
+                }
             }
         }
         Ok(())
@@ -237,7 +221,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: work.count,
             first_needed: 0,
             draft,
-            conversation_save: None,
+            conversation_saves: [const { None }; MAX_REQUESTS],
+            conversation_next: 0,
             after_save: None,
         });
         self.serial = serial;

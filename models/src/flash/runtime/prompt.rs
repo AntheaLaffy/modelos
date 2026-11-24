@@ -81,7 +81,8 @@ pub(super) struct PromptRound<'a> {
     first_needed: u64,
     /// Source E-9 batches in the activation's existing charged scratch.
     draft: Option<DraftRound<'a>>,
-    conversation_save: Option<super::checkpoints::save::ConversationSave<'a>>,
+    conversation_saves: [Option<super::checkpoints::save::ConversationSave<'a>>; MAX_REQUESTS],
+    conversation_next: usize,
     after_save: Option<Phase>,
 }
 fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<RoundStage> {
@@ -340,7 +341,8 @@ impl<'a> FlashSlot<'a> {
             mtp_end: 0,
             first_needed: 0,
             draft: None,
-            conversation_save: None,
+            conversation_saves: [const { None }; MAX_REQUESTS],
+            conversation_next: 0,
             after_save: None,
         });
         self.serial = serial;
@@ -1310,7 +1312,11 @@ impl<'a> FlashSlot<'a> {
             }
         })();
         let result = match result {
-            Ok(stage) if stage.sealed && r.owned && r.conversation_save.is_none() => {
+            Ok(stage)
+                if stage.sealed
+                    && r.owned
+                    && r.conversation_next < r.banked.as_ref().map_or(1, |p| p.count) =>
+            {
                 self.conversation_save_round(&mut r, nodes)
             }
             other => other,
@@ -1374,6 +1380,19 @@ impl<'a> FlashSlot<'a> {
             if step.status() != modelos_core::resources::Status::Complete {
                 return Err(Error::State);
             }
+            let pending_key = if let Some(cache) = self.conversation.as_ref() {
+                let frame = self.native_execution.as_ref().ok_or(Error::State)?;
+                let before = frame.saved_for(r.bank as u32).ok_or(Error::State)?.version;
+                let tokens = if let Some(window) = r.window {
+                    let keep = r.native_tail.as_ref().ok_or(Error::State)?.keep;
+                    &window.inputs().tokens()[..keep as usize]
+                } else {
+                    r.inputs.as_ref().ok_or(Error::State)?.tokens
+                };
+                Some(unsafe { cache.consumed_inputs(r.bank as u32, before, tokens) }?)
+            } else {
+                None
+            };
             native_state::publish(
                 r,
                 self.requests[r.request].as_mut().ok_or(Error::State)?,
@@ -1381,6 +1400,9 @@ impl<'a> FlashSlot<'a> {
                 self.model.ok_or(Error::State)?.image().description().vocab,
                 out,
             )?;
+            if let Some(key) = pending_key {
+                self.conversation.as_mut().unwrap().consumed(key);
+            }
             if let Some(tail) = r.native_tail.as_ref().filter(|t| !t.known) {
                 self.draft_outcome = Some(modelos_core::engine::policy::DraftOutcome {
                     lookup: tail.lookup.is_some(),

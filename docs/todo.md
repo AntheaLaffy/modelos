@@ -90,7 +90,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `1baac171` connects grouped execution/recovery/atomic retirement and front-only MTP; `f06aabc2` retains independent per-bank consumed live keys. Both required167models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21/freestanding0warnings pass. Retirement now freezes old prefixes and appends accepted input rows after Commit even through early release/reuse; the refusal fixture and all required hosts/freestanding0warnings pass. q27 owns checkpoint frame/cache/runtime and native_batch; codex owns current prompt.rs/proof test edits. Next source BSlot best turn-checkpoint handoff; sole Role/joint coherent-text check follows complete function.
+- Lane `q27`: grouped native execution/early-release keys (`1baac171`/`f06aabc2`/`ff92c785`) now include source BSlot one-best checkpoint handoff alongside the main six-entry chain. Grouped cuts reserve separate payloads until exact whole-Step retirement; frozen cuts/inputs survive Request replacement. Two-bank rotation, two-save cancellation/retry and bank1 restore-before-input controller checks pass. Required167models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and freestanding0warnings pass. Host checkpoint integration is complete; codex owns the sole Role/joint coherent-text check. q27 takes item11 runtime half.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
@@ -123,7 +123,7 @@ commits.
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
 - Lane `q27`: serving now uses six RAM running-state checkpoints plus a pending slot, replacing `CHECKPOINT_BANK`; live consumed keys survive Request-buffer reuse. Original root/turn cuts and completed-chunk16K saves run on the existing Step/CopyPlan; restore prefixes precede ordinary dispatch on that same Step.
-- Publication follows actual fences/common Commit; cancelled saves retain the old root, and cancelled restores pin their key/mask the bank through retry. Mapped host coverage checks SAVE/RESTORE, retained E-9 views, live reuse, cancellation and retry. `77128413` passes full153/binding3 after final untracked-write cleanup, OS/program9/Python2+6 and freestanding0warnings. F9 row review remains; GPU text is checked once with4c.
+- Source parity: root/last-turn cuts (`generate.cpp`15500–15523), completed-chunk16K saves (10736–10759), root/LRU6 (`conv_cache.hpp`), one-best slot handoff (16958–16999) and return (14200–14229) use the same original running-state CopyPlan and retained positional bank. Grouped cuts and early release/reuse are covered by real Object/Program/Step host fixtures; all required hosts/freestanding0warnings pass. F9 row review remains; codex checks GPU text once with4c.
 
 ### 11. F3: the profile's residency rank.
 

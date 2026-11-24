@@ -49,7 +49,8 @@ fn round<'a>(
         mtp_end: 0,
         first_needed: 0,
         draft: None,
-        conversation_save: None,
+        conversation_saves: [const { None }; MAX_REQUESTS],
+        conversation_next: 0,
         after_save: None,
     }
 }
@@ -62,6 +63,7 @@ pub(in crate::flash::runtime) fn exercise(
     cpu: *mut u8,
     host_va: u64,
 ) {
+    crate::flash::runtime::checkpoints::cache::tests::exercise(native.conversation());
     live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(native.conversation());
     let works = [
         Work {
@@ -379,7 +381,7 @@ pub(in crate::flash::runtime) fn exercise(
 fn live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(
     frame: crate::flash::runtime::checkpoints::ConversationFrame<'_>,
 ) {
-    use crate::flash::runtime::checkpoints::{CheckpointResume, ConversationLayout};
+    use crate::flash::runtime::checkpoints::CheckpointResume;
     use modelos_core::memory::{
         state::{self, Commit},
         Version,
@@ -430,7 +432,7 @@ fn live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(
     );
     assert_eq!(cache.resume(1, &[20, 99, 22]), None);
     // Saving all seven metadata keys must not change either live record.
-    for slot in 0..ConversationLayout::SLOTS {
+    for slot in 0..frame.layout().slots() {
         unsafe { frame.stage(slot, &[42, 43]) }.unwrap();
     }
     assert_eq!(

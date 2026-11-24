@@ -1418,7 +1418,17 @@ with patch.object(flash_image,'directory',configured):
         token: 7 + rows,
         ..batch[0]
     }];
-    let grouped_batches = [
+    let retained_batch = [Work {
+        handle: modelos_core::Handle {
+            slot: 3,
+            generation: 1,
+        },
+        request: 34,
+        position: 1,
+        token: 99,
+        count: 1,
+    }];
+    let mut grouped_batches = [
         [
             Work {
                 handle: modelos_core::Handle {
@@ -1465,12 +1475,24 @@ with patch.object(flash_image,'directory',configured):
         ],
     ];
     if banked {
+        if enable_draft {
+            grouped_batches[1][1].handle.generation = 3;
+            grouped_batches[1][1].request = 35;
+        }
         slot.release(batch[0]).unwrap();
         slot.reserve(grouped_batches[0][0], &[11, 12, 13, 14], 3)
             .unwrap();
         slot.reserve(grouped_batches[0][1], &[21, 22], 3).unwrap();
+        for request in slot.requests.iter_mut().flatten() {
+            request.checkpoints.turn = Some(1);
+        }
         slot.plan_round(modelos_core::engine::policy::StepRound::Slots);
         assert_eq!(slot.shape().slots, 2);
+        let cancel = if slot.model().composed_draft_declared().unwrap() {
+            super::Phase::ConversationSave
+        } else {
+            super::Phase::NativeCommit
+        };
         drive_banked(
             &mut slot,
             &grouped_batches[0],
@@ -1479,7 +1501,7 @@ with patch.object(flash_image,'directory',configured):
             signal,
             cpu,
             host.virtual_address(),
-            Some(super::Phase::NativeCommit),
+            Some(cancel),
             false,
         );
         assert!(slot
@@ -1506,6 +1528,12 @@ with patch.object(flash_image,'directory',configured):
             false,
         );
         assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 1);
+        if enable_draft {
+            let replacement = slot.requests[1].as_ref().unwrap().work;
+            assert_eq!(replacement.request, 33);
+            slot.release(replacement).unwrap();
+            slot.reserve(grouped_batches[1][1], &[21, 22], 3).unwrap();
+        }
         assert_eq!(slot.requests[1].as_ref().unwrap().frontier, 1);
         drive_banked(
             &mut slot,
@@ -1518,6 +1546,7 @@ with patch.object(flash_image,'directory',configured):
             None,
             true,
         );
+        drive_banked_restore(&mut slot, &retained_batch, signal);
     }
     let mut nodes = [Node {
         device: 0,
@@ -2724,6 +2753,21 @@ fn drive_banked<'a>(
     cancel: Option<super::Phase>,
     reuse: bool,
 ) {
+    let early_release = serial == 202 && slot.model().composed_draft_declared().unwrap();
+    let replacement = Work {
+        handle: modelos_core::Handle {
+            slot: 2,
+            generation: if reuse && slot.model().composed_draft_declared().unwrap() {
+                4
+            } else {
+                2
+            },
+        },
+        request: 33,
+        position: 0,
+        token: 91,
+        count: 1,
+    };
     let mut nodes = [Node {
         device: 0,
         op: Op::Gpu {
@@ -2745,13 +2789,17 @@ fn drive_banked<'a>(
     let (mut resets, mut saves, mut restores, mut routes, mut commits) = (0, 0, 0, 0, 0);
     let mut first_write = false;
     let mut fronts = 0;
+    let mut checkpoint_copies = 0;
     loop {
         assert_eq!(
             step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut device]),
             Ok(count)
         );
         let phase = slot.native.as_ref().unwrap().phase;
-        if cancel == Some(phase) {
+        let cancel_now = cancel == Some(phase)
+            && (phase != super::Phase::ConversationSave
+                || slot.native.as_ref().unwrap().conversation_next == 2);
+        if cancel_now {
             step.cancel();
         }
         if nodes[0].device == 1 {
@@ -2763,6 +2811,26 @@ fn drive_banked<'a>(
                 super::Phase::Prelude => {
                     resets += 1;
                     first_write = true;
+                }
+                super::Phase::ConversationSave => {
+                    checkpoint_copies += 1;
+                    assert!(slot.program.as_ref().unwrap().recording().copies >= 38);
+                    let r = slot.native.as_ref().unwrap();
+                    let keys: std::vec::Vec<_> = r
+                        .conversation_saves
+                        .iter()
+                        .flatten()
+                        .map(|s| s.checkpoint())
+                        .collect();
+                    if checkpoint_copies == 2 {
+                        assert_eq!(keys.len(), 2);
+                        assert_ne!(keys[0].slot, keys[1].slot);
+                    }
+                    assert_eq!(
+                        slot.conversation.as_ref().unwrap().retained().count(),
+                        0,
+                        "both cuts remain pending until the whole Step retires"
+                    );
                 }
                 super::Phase::NativeSave => saves += 1,
                 super::Phase::NativeRestore => {
@@ -2855,12 +2923,16 @@ fn drive_banked<'a>(
                 }
                 _ => {}
             }
+            if phase == super::Phase::Head && early_release {
+                slot.release(batch[1]).unwrap();
+                slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
+            }
             unsafe { signal.get().write_volatile(91) };
             step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
                 .unwrap();
         }
         completed += count;
-        if cancel == Some(phase) {
+        if cancel_now {
             assert!(step.is_drained());
             break;
         }
@@ -2898,19 +2970,10 @@ fn drive_banked<'a>(
         );
     }
     if serial == 202 {
+        assert_eq!(checkpoint_copies, 2);
         assert_eq!(restores, 2);
         assert_eq!((resets, saves), (2, 2));
     }
-    let replacement = Work {
-        handle: modelos_core::Handle {
-            slot: 2,
-            generation: 2,
-        },
-        request: 33,
-        position: 0,
-        token: 91,
-        count: 1,
-    };
     if reuse {
         slot.release(batch[1]).unwrap();
         slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
@@ -2918,9 +2981,32 @@ fn drive_banked<'a>(
     let mut output = [0xdeadbeef; 2];
     slot.retire(&step, &mut output, cancel.is_none()).unwrap();
     if cancel.is_some() {
+        assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 0);
+        if cancel == Some(super::Phase::ConversationSave) {
+            assert_eq!(checkpoint_copies, 2);
+        }
         assert_eq!(output, [0xdeadbeef; 2]);
         assert!(slot.requests.iter().flatten().all(|r| r.frontier == 0));
     } else {
+        assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 2);
+        let key = slot
+            .conversation
+            .as_ref()
+            .unwrap()
+            .retained()
+            .find(|k| k.bank == 1)
+            .unwrap();
+        assert_eq!(
+            unsafe {
+                slot.native_execution
+                    .as_ref()
+                    .unwrap()
+                    .conversation()
+                    .tokens(key.slot)
+            }
+            .unwrap(),
+            &[21]
+        );
         assert_eq!(output, if reuse { [12, 777] } else { [12, 22] });
         let frame = slot.native_execution.as_ref().unwrap();
         assert!(frame.saved().is_none());
@@ -2929,7 +3015,7 @@ fn drive_banked<'a>(
             frame.version(1).unwrap().position,
             if reuse { 2 } else { 1 }
         );
-        if reuse {
+        if reuse || early_release {
             let request = slot.requests[slot.slot(replacement).unwrap()]
                 .as_ref()
                 .unwrap();
@@ -2966,4 +3052,100 @@ fn native_banked_round_catches_each_drafter_up_without_enabling_batch_speculatio
         .unwrap()
         .join()
         .unwrap();
+}
+
+// The bank1 turn checkpoint supplies the actual copy-only prefix on the SAME
+// Step. Cancelling and retrying it preserve its key and the other bank.
+fn drive_banked_restore<'a>(
+    slot: &mut FlashSlot<'a>,
+    batch: &'a [Work],
+    signal: &core::cell::UnsafeCell<u32>,
+) {
+    let old: std::vec::Vec<_> = slot.requests.iter().flatten().map(|r| r.work).collect();
+    for work in old {
+        slot.release(work).unwrap();
+    }
+    slot.reserve(batch[0], &[21, 99, 100], 1).unwrap();
+    assert_eq!(slot.resumed(batch[0]), 1);
+    let key = slot.restore_needed.unwrap();
+    assert_eq!((key.bank, key.version.position), (1, 1));
+    let sibling = slot.native_execution.as_ref().unwrap().version(0);
+    let before = unsafe {
+        slot.native_execution
+            .as_ref()
+            .unwrap()
+            .version_record(1)
+            .unwrap()
+            .read()
+    };
+    let mut nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }; 2];
+    for (serial, cancel) in [(205, true), (206, false)] {
+        let n = slot
+            .prepare(modelos_core::Phase::Decode, batch, serial, &mut nodes)
+            .unwrap();
+        assert_eq!(n, 1);
+        assert_eq!(slot.program.as_ref().unwrap().recording().copies, 50);
+        assert!(slot.version(batch[0]).unwrap().valid == 0);
+        let mut step = Step::<8>::open(serial, batch).unwrap();
+        step.append(nodes[0]).unwrap();
+        assert_eq!(
+            step.post_ready(&mut [slot.device.as_mut().unwrap()])
+                .unwrap(),
+            1
+        );
+        assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+        if cancel {
+            step.cancel();
+        }
+        unsafe { signal.get().write_volatile(91) };
+        step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
+            .unwrap();
+        if cancel {
+            assert!(step.is_drained());
+            slot.retire(&step, &mut [0], false).unwrap();
+            assert_eq!(slot.restore_needed, Some(key));
+            assert_eq!(
+                unsafe {
+                    slot.native_execution
+                        .as_ref()
+                        .unwrap()
+                        .version_record(1)
+                        .unwrap()
+                        .read()
+                },
+                before
+            );
+        } else {
+            let stage = slot.continue_round(serial, 1, &mut nodes).unwrap();
+            assert_eq!((stage.nodes, stage.sealed), (1, false));
+            assert_eq!(slot.restore_needed, None);
+            let current = slot.native_execution.as_ref().unwrap().version(1).unwrap();
+            assert_eq!(
+                (current.position, current.history, current.epoch),
+                (1, [-1, 21], before.epoch + 1)
+            );
+            assert_eq!(slot.native.as_ref().unwrap().phase, super::Phase::Inputs);
+            // Stop before the ordinary producer posts any new state writes.
+            step.append(nodes[0]).unwrap();
+            step.cancel();
+            assert!(step.is_drained());
+            slot.retire(&step, &mut [0], false).unwrap();
+        }
+        assert_eq!(slot.native_execution.as_ref().unwrap().version(0), sibling);
+        assert!(slot
+            .conversation
+            .as_ref()
+            .unwrap()
+            .retained()
+            .any(|k| k == key));
+    }
+    slot.release(batch[0]).unwrap();
 }

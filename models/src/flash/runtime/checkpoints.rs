@@ -160,15 +160,7 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
         let live = live.filter(|tokens| {
             !tokens.is_empty() && tokens.len() < prompt.len() && prompt.starts_with(tokens)
         });
-        let best = self
-            .entries
-            .iter()
-            .flatten()
-            .filter(|e| {
-                e.checkpoint.tokens.len() < prompt.len() && prompt.starts_with(e.checkpoint.tokens)
-            })
-            .max_by_key(|e| e.checkpoint.tokens.len())
-            .map(|e| e.checkpoint);
+        let best = self.best(prompt);
         if let Some(tokens) =
             live.filter(|tokens| best.is_none_or(|e| tokens.len() >= e.tokens.len()))
         {
@@ -182,6 +174,19 @@ impl<'a, K: Copy + Eq> CheckpointPolicy<'a, K> {
             position: checkpoint.tokens.len(),
             snapshot: checkpoint.snapshot,
         })
+    }
+    /// Source batch admission keeps one longest matching checkpoint, strictly
+    /// before the consumed live end. This selects a key, not a state copy.
+    pub fn best(&self, sequence: &[u32]) -> Option<CachedCheckpoint<'a, K>> {
+        self.entries
+            .iter()
+            .flatten()
+            .filter(|e| {
+                e.checkpoint.tokens.len() < sequence.len()
+                    && sequence.starts_with(e.checkpoint.tokens)
+            })
+            .max_by_key(|e| e.checkpoint.tokens.len())
+            .map(|e| e.checkpoint)
     }
     /// Before rewriting positions from `resume`, drop snapshots beyond it or
     /// off this prompt's path. Return handles; this is no release/copy fence.

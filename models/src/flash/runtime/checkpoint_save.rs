@@ -43,21 +43,31 @@ pub struct ConversationRestore<'a> {
 }
 
 pub(super) fn consumed(version: Version, sequence: &[u32]) -> Result<&[u32]> {
-    version.checkpoint().map_err(|_| Error::Invalid)?;
     let position = usize::try_from(version.position).map_err(|_| Error::Capacity)?;
     let tokens = sequence.get(..position).ok_or(Error::Invalid)?;
-    if tokens.is_empty()
-        || version.history[1] != i32::try_from(tokens[position - 1]).map_err(|_| Error::Invalid)?
-        || version.history[0]
-            != if position > 1 {
-                i32::try_from(tokens[position - 2]).map_err(|_| Error::Invalid)?
-            } else {
-                -1
-            }
+    consumed_parts(version, tokens, &[])?;
+    Ok(tokens)
+}
+fn consumed_parts(version: Version, prefix: &[u32], inputs: &[u32]) -> Result<()> {
+    version.checkpoint().map_err(|_| Error::Invalid)?;
+    let count = prefix
+        .len()
+        .checked_add(inputs.len())
+        .ok_or(Error::Capacity)?;
+    let mut tail = prefix.iter().chain(inputs).rev().copied();
+    let last = tail.next().ok_or(Error::Invalid)?;
+    let previous = tail
+        .next()
+        .map(i32::try_from)
+        .transpose()
+        .map_err(|_| Error::Invalid)?
+        .unwrap_or(-1);
+    if count as u64 != version.position
+        || version.history != [previous, i32::try_from(last).map_err(|_| Error::Invalid)?]
     {
         return Err(Error::Invalid);
     }
-    Ok(tokens)
+    Ok(())
 }
 
 impl<'a> ConversationFrame<'a> {
@@ -79,8 +89,23 @@ impl<'a> ConversationFrame<'a> {
         serial: u64,
     ) -> Result<ConversationSave<'a>> {
         let tokens = consumed(version, sequence)?;
+        self.prepare_save_parts(slot, bank, version, tokens, &[], serial)
+    }
+    /// # Safety
+    /// As for prepare_save. Both spans are frozen actual consumed inputs and
+    /// disjoint from the exclusively reserved snapshot key.
+    pub(super) unsafe fn prepare_save_parts(
+        &self,
+        slot: usize,
+        bank: u32,
+        version: Version,
+        prefix: &[u32],
+        inputs: &[u32],
+        serial: u64,
+    ) -> Result<ConversationSave<'a>> {
+        consumed_parts(version, prefix, inputs)?;
         // Validate before changing even the slot's metadata.
-        self.stage(slot, tokens)?;
+        self.stage_parts(slot, prefix, inputs)?;
         Ok(ConversationSave {
             frame: *self,
             checkpoint: ConversationCheckpoint {
@@ -114,6 +139,9 @@ impl<'a> ConversationFrame<'a> {
     }
 }
 impl<'a> ConversationSave<'a> {
+    pub fn checkpoint(&self) -> ConversationCheckpoint {
+        self.checkpoint
+    }
     /// Use the same selected-bank/common CopyPlan as the ordinary frame port.
     /// # Safety
     /// The source bank is still frozen at the prepared Version, and this
