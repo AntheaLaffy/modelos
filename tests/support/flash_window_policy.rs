@@ -2,9 +2,11 @@
 //! Functional isolation of the captured Flash round through the existing
 //! policy-object ABI. Every other placement/Join/draft field stays supplied
 //! by the owner. This is not linked into the Role or a benchmark policy.
-#![no_std]
+// Release policy objects abort; host unwinding builds use std's panic runtime.
+#![cfg_attr(panic = "abort", no_std)]
 use modelos_policy_abi::{Context, INVALID, OK, UNSUPPORTED, VERSION};
 
+#[cfg(panic = "abort")]
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {}
