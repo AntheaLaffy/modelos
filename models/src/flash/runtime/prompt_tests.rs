@@ -1584,6 +1584,9 @@ with patch.object(flash_image,'directory',configured):
             Some(super::Phase::Head),
             None
         ];
+        if mixed_native {
+            cancellations.insert(1, Some(super::Phase::GroupStage));
+        }
         if scan_join {
             cancellations = std::vec![Some(super::Phase::ScanStage), None];
         }
@@ -1781,7 +1784,7 @@ with patch.object(flash_image,'directory',configured):
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
         let mut current_nodes = 1;
-        let (mut scan_stages, mut overlaps) = (0, 0);
+        let (mut scan_stages, mut group_stages, mut overlaps) = (0, 0, 0);
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
         let (mut saves, mut restores) = (0, 0);
@@ -1828,12 +1831,23 @@ with patch.object(flash_image,'directory',configured):
             }
             if current_nodes == 2 {
                 overlaps += 1;
-                assert_eq!(phase, super::Phase::ScanCompute);
+                assert!(matches!(
+                    phase,
+                    super::Phase::ScanCompute | super::Phase::GroupGpu
+                ));
+                let round = slot.native.as_ref().unwrap();
+                assert!(round.fill.is_none(), "RAM borrow ends at the copy fence");
+                assert!(
+                    round.source.is_some(),
+                    "next source is retained until both nodes drain"
+                );
                 assert!(worker.run_one(&mut Source(&filler)));
                 step.complete(1, cpu_device.poll().unwrap().unwrap())
                     .unwrap();
                 assert!(!step.is_drained());
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                assert_eq!(slot.native.as_ref().unwrap().phase, phase);
             }
             if nodes[0].device == 1 {
                 assert!(worker.run_one(&mut Source(&filler)));
@@ -1916,6 +1930,20 @@ with patch.object(flash_image,'directory',configured):
                     super::Phase::ScanStage => {
                         scan_stages += 1;
                         assert_eq!(slot.program.as_ref().unwrap().recording().copies, 16);
+                    }
+                    super::Phase::GroupStage => {
+                        group_stages += 1;
+                        let round = slot.native.as_ref().unwrap();
+                        assert!(round.fill.is_some());
+                        assert!(
+                            round.source.is_none(),
+                            "next fill must wait for staging fence"
+                        );
+                        assert_eq!(slot.program.as_ref().unwrap().recording().kernels, 0);
+                        assert_eq!(
+                            slot.program.as_ref().unwrap().recording().copies as usize,
+                            round.missing
+                        );
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => groups += 1,
                     super::Phase::Tail => tails += 1,
@@ -2213,6 +2241,13 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else if native_rows.is_some() {
+            if !scan_join && !resident_join {
+                assert_eq!(groups, g.layers * members.div_ceil(16));
+                assert_eq!(overlaps, g.layers * (members.div_ceil(16) - 1));
+                if mixed_native {
+                    assert_eq!(group_stages, groups);
+                }
+            }
             assert_eq!(routes, g.layers);
             assert_eq!(tails, g.layers);
             assert_eq!(mtp, 0);
@@ -2575,7 +2610,7 @@ fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
 fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(|| prefix_body(false, false, false, true, 0, Some(1)))
+        .spawn(|| prefix_body(false, false, false, true, 0, Some(3)))
         .unwrap()
         .join()
         .unwrap();

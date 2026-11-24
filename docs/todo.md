@@ -95,7 +95,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Flash native GGUF context is262,144; largest retained successful Strata RTX5090 configuration is262,144/INT8 KV/MTP6 (item9-flash-auto-source-48g-20261123), not a tested hardware upper bound; setup also lists experimental524K. Source recipe now selects262,144, and actual cold-producer/Factory target KV, MTP and original rotary metadata agree without capture. Replay fixtures keep their explicit8K context. Required167models/binding4/OS604+558/access+demand/Program9/Python40/freestanding0warnings pass. Replace sole parts in place next; continue9b host overlap, with4c GPU deferred to next Flash run per417.
+- Flash native GGUF context is262,144; largest retained successful Strata RTX5090 configuration is262,144/INT8 KV/MTP6 (item9-flash-auto-source-48g-20261123), not a tested hardware upper bound; setup also lists experimental524K. Source recipe now selects262,144, and actual cold-producer/Factory target KV, MTP and original rotary metadata agree without capture. Replay fixtures keep their explicit8K context. Required167models/binding4/OS604+558/access+demand/Program9/Python40/freestanding0warnings pass. Sole parts now302150144 bytes,262K target/MTP/RoPE metadata and0templates, published in place (full-context-build.json);9b host overlap underway;4c GPU deferred to next Flash run per417.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -115,7 +115,7 @@ commits.
   `89f639a2`). On 11-14 the stages overlapped, as Strata's streamed walk does.
 - Done when: step k+1's fill overlaps step k's device work, as in Strata, and
   a GPU check shows the overlap with coherent text (no timing before step 3).
-- Coordinator 03:30 UTC 11-24: start now, in files `q27` has no uncommitted change in; the 4c GPU check runs first once `q27` commits item 10. A lane does not wait on another lane.
+- Native routed groups now stage Probe weights through the existing copy builder and retain the VRAM ring through compute; the next CPU source fills on the same open Step while current GPU work is pending. Mixed Probe/Resident, copy-fence lifetime and cancellation pass across48 layers; required167models/binding4/OS605+559/access+demand/Program9/Python40/freestanding0warnings pass. This covers adjacent groups; one-group decode overlap is next. GPU function remains with the next Flash run per417, no timing or token matching.
 
 ### 10. F9: conversation checkpoints.
 

@@ -307,7 +307,8 @@ pub fn write_mtp_records(
 pub enum ExpertOp<'plan, 'a, 'image> {
     Quantize(Quantize<'a>),
     Resident(Group<'plan, 'a, 'image>),
-    /// Full contiguous id interval, including unrouted Experts, into a held ring.
+    /// Full contiguous id interval into a held ring. Scan includes unrouted
+    /// Experts; a routed Probe group stages each noncontiguous ID separately.
     ScanStage(ScanBatch<'plan, 'a, 'image>),
     /// Original gather/MMQ reading the ring after ScanStage's actual fence.
     ScanGroup(Group<'plan, 'a, 'image>),
@@ -1767,12 +1768,17 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                             }
                         };
                         match op {
-                            ExpertOp::ScanStage(_) => {
-                                if join.table.strategy != modelos_core::model::join::Strategy::Scan
-                                {
+                            ExpertOp::ScanStage(p) => match join.table.strategy {
+                                modelos_core::model::join::Strategy::Scan => {}
+                                modelos_core::model::join::Strategy::Probe => {
+                                    for b in p.sources {
+                                        target(b.expert(), Target::Probe)?;
+                                    }
+                                }
+                                modelos_core::model::join::Strategy::Resident => {
                                     return Err(gpu::Error::Invalid);
                                 }
-                            }
+                            },
                             ExpertOp::ScanGroup(g) => {
                                 if join.table.strategy != modelos_core::model::join::Strategy::Scan
                                 {

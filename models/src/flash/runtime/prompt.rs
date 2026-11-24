@@ -36,6 +36,7 @@ enum Phase {
     ScanStage,
     ScanCompute,
     GroupSource,
+    GroupStage,
     GroupGpu,
     CpuSource,
     CpuCompute,
@@ -882,6 +883,11 @@ impl<'a> FlashSlot<'a> {
                     modelos_core::model::join::Target::Cpu => return Err(Error::State),
                 }
             }
+            if let Some(source) = round.source {
+                round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
+                round.source = None;
+                return self.native_group_stage(round, nodes);
+            }
             let source = unsafe {
                 filler.prepare_prompt_source(
                     model,
@@ -1181,11 +1187,18 @@ impl<'a> FlashSlot<'a> {
                     r.fill =
                         Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
                     r.source = None;
-                    self.prompt_gpu_group(&mut r, nodes)
+                    if r.window.is_some() {
+                        self.native_group_stage(&mut r, nodes)
+                    } else {
+                        self.prompt_gpu_group(&mut r, nodes)
+                    }
                 }
+                Phase::GroupStage => self.native_group_after_stage(&mut r, nodes),
                 Phase::GroupGpu => {
-                    unsafe { filler.end_prompt(r.fill.ok_or(Error::State)?) }?;
-                    r.fill = None;
+                    if let Some(fill) = r.fill {
+                        unsafe { filler.end_prompt(fill) }?;
+                        r.fill = None;
+                    }
                     r.group += 1;
                     self.prompt_next(&mut r, nodes)
                 }
@@ -1450,6 +1463,9 @@ mod tests;
 
 #[path = "scan.rs"]
 mod scan;
+
+#[path = "group_stream.rs"]
+mod group_stream;
 
 #[path = "window.rs"]
 mod window;
