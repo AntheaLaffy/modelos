@@ -44,6 +44,7 @@ pub struct Owner {
         >,
     >,
     restore_done: bool,
+    schedule_table: crate::engine::policy::schedule::Table,
     images: crate::engine::image_activation::owner::Owner,
     prefix: super::image_activation::PrefixCache,
 }
@@ -65,6 +66,7 @@ impl Owner {
             payloads_done: false,
             restore: None,
             restore_done: false,
+            schedule_table: crate::engine::policy::schedule::Table::DEFAULT,
             images,
             prefix: super::image_activation::PrefixCache::new(),
         }
@@ -107,6 +109,11 @@ impl Owner {
     /// Changes new loans only; accepted work retains its original queue.
     pub fn set_copy_table(&mut self, table: crate::gpu::copy::Table) {
         self.images.set_copy_table(table);
+    }
+    /// Policy is consumed at bootstrap/new bindings; accepted owners keep their queues.
+    pub fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
+        self.schedule_table = table;
+        self.images.set_schedule_table(table);
     }
     fn progress(&self) -> u32 {
         positions(&[self.disk_done, self.payloads_done, self.restore_done])
@@ -249,7 +256,7 @@ impl Owner {
     unsafe fn gpu_restore(&mut self) {
         if !self.restore_done {
             match self.restore.as_mut() {
-                Some(Ok(gpu)) => match gpu.poll() {
+                Some(Ok(gpu)) => match gpu.poll_with_preemption(self.schedule_table.preemption) {
                     Ok(true) => {
                         self.restore_done = true;
                         puts(c"ROLE_GPU_BOOTSTRAP fenced_complete; model_activation_pending\n");

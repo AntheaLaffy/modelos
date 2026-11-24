@@ -286,6 +286,23 @@ pub unsafe fn instance_by_id(
     registry::get(id)
 }
 
+/// Workload intent of this logical Instance, independent of its model name.
+/// # Safety
+/// Serialized registry owner; no borrow crosses an owner pass.
+pub unsafe fn instance_class(id: u64) -> Result<crate::engine::policy::schedule::Class> {
+    registry::workload_class(id)
+}
+/// New channel assignments consume this intent. Accepted Steps and retained
+/// park/wake bindings keep their actual channel; this does not migrate them.
+/// # Safety
+/// Serialized registry owner, as for instance_by_id.
+pub unsafe fn set_instance_class(
+    id: u64,
+    class: crate::engine::policy::schedule::Class,
+) -> Result<()> {
+    registry::set_workload_class(id, class)
+}
+
 /// Sum the free host/device request memory of every live Instance.
 pub unsafe fn request_memory_headroom() -> [u64; 2] {
     let mut total = [0u64; 2];
@@ -331,6 +348,20 @@ pub unsafe fn create_from_image(
     policy: Policy,
 ) -> Result<u64> {
     create_from_image_kind(header, name, weights, policy, false)
+}
+/// Explicit class at registration, before activation can acquire a channel.
+/// # Safety
+/// Same serialized registration/resource ownership as create_from_image.
+pub unsafe fn create_from_image_classified(
+    header: Header<'_>,
+    name: &[u8],
+    weights: u64,
+    policy: Policy,
+    class: crate::engine::policy::schedule::Class,
+) -> Result<u64> {
+    let id = create_from_image(header, name, weights, policy)?;
+    registry::set_workload_class(id, class)?;
+    Ok(id)
 }
 unsafe fn create_from_image_kind(
     header: Header<'_>,

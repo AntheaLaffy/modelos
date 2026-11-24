@@ -176,10 +176,14 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
     /// Advance the SAME original Executor at most once per existing owner pass.
     /// Completion still requires its exact whole nonempty activation Step.
     pub fn poll(&mut self) -> Result<bool> {
+        self.poll_with_preemption(true)
+    }
+    /// Initial schedule policy only; a published schedule is never replaced.
+    pub fn poll_with_preemption(&mut self, preemption: bool) -> Result<bool> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        let result = self.advance();
+        let result = self.advance(preemption);
         if let Err(e) = result {
             if let Some(step) = self.step.as_mut() {
                 if !step.is_drained() {
@@ -190,10 +194,10 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         }
         result
     }
-    fn advance(&mut self) -> Result<bool> {
+    fn advance(&mut self, preemption: bool) -> Result<bool> {
         if let Some(booted) = self.booted.as_mut() {
             return booted
-                .post_schedule(&booted.runlists())
+                .post_initial_schedule(preemption)
                 .map_err(|_| Error::Engine);
         }
         let step = self.step.as_mut().ok_or(Error::State)?;

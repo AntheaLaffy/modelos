@@ -168,14 +168,17 @@ mod kernel_entry {
         // only a real fenced Step implements the activation completion proof.
         if stage
             .engine
-            .install_activation_with_copy(alloc::boxed::Box::new(move |_now, runlists, copy| {
-                activation.set_copy_table(*copy);
-                let moved = activation.poll();
-                if let Some(actual) = activation.runlists() {
-                    *runlists = actual;
-                }
-                moved
-            }))
+            .install_activation_with_scheduling(alloc::boxed::Box::new(
+                move |_now, runlists, copy, schedule| {
+                    activation.set_schedule_table(*schedule);
+                    activation.set_copy_table(*copy);
+                    let moved = activation.poll();
+                    if let Some(actual) = activation.runlists() {
+                        *runlists = actual;
+                    }
+                    moved
+                },
+            ))
             .is_err()
         {
             unreachable!("one activation owner at startup");

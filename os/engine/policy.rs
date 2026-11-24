@@ -24,6 +24,7 @@ pub mod adapt;
 pub mod draft;
 pub mod loaded;
 pub mod pcie;
+pub mod schedule;
 
 /// The interface a run-time policy is built against and this build loads it
 /// through (`loaded`): the tables, the hooks and the one entry.

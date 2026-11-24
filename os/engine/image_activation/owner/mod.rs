@@ -33,6 +33,7 @@ fn positions(flags: &[bool]) -> u32 {
 }
 
 pub(crate) struct Owner {
+    schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
     /// Non-owning view of the driver's one pinned System; no copied catalogue.
@@ -224,6 +225,7 @@ impl Owner {
         models: &'static dyn crate::model::activation::Factory,
     ) -> Self {
         Self {
+            schedule_table: crate::engine::policy::schedule::Table::DEFAULT,
             models,
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
             system_ptr,
@@ -358,6 +360,9 @@ impl Owner {
     }
     pub(crate) fn set_copy_table(&self, table: crate::gpu::copy::Table) {
         self.copies.set_table(table);
+    }
+    pub(crate) fn set_schedule_table(&mut self, table: crate::engine::policy::schedule::Table) {
+        self.schedule_table = table;
     }
 
     /// One original idle copy channel services counter epochs; the prefix
@@ -1150,7 +1155,11 @@ impl Owner {
                 self.native_upload_started = true;
                 let channel = match self.restore_channel.take() {
                     Some(channel) => Ok(channel),
-                    None => channels.take_compute(),
+                    None => super::super::owner::registry::workload_class(body.instance())
+                        .map_err(|_| crate::gpu::Error::Missing)
+                        .and_then(|class| {
+                            channels.take_compute_for(self.schedule_table.priority(class))
+                        }),
                 };
                 match channel {
                     Ok(channel) => {

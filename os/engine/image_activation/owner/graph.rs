@@ -592,7 +592,10 @@ impl Owner {
             None => image::activation::code::CodeChannel::Own(match self.restore_channel.take() {
                 Some(channel) => channel,
                 None => channels
-                    .take_compute()
+                    .take_compute_for(
+                        self.schedule_table
+                            .priority(crate::engine::owner::registry::workload_class(instance)?),
+                    )
                     .map_err(|_| crate::Error::Capacity)?,
             }),
         };

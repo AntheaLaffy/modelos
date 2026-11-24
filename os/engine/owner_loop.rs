@@ -705,10 +705,17 @@ pub struct Live {
     /// RQ3's independent-copy switch and the preceding pass's availability
     /// hint. Queue ownership remains in the boot owner's retained copy pool.
     pub copy_table: crate::gpu::copy::Table,
+    /// Class binding and initial hardware-preemption policy, separate from live runlist facts.
+    pub schedule_table: crate::engine::policy::schedule::Table,
     post_cursor: u64,
     activation: Option<
         alloc::boxed::Box<
-            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
+            dyn FnMut(
+                u64,
+                &mut crate::gpu::runlist::Runlists,
+                &crate::gpu::copy::Table,
+                &crate::engine::policy::schedule::Table,
+            ) -> bool,
         >,
     >,
     /// The training Job this pass drives beside the registry's serving
@@ -728,6 +735,7 @@ impl Live {
             posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::provisioned(),
             copy_table: crate::gpu::copy::Table::DEFAULT,
+            schedule_table: crate::engine::policy::schedule::Table::DEFAULT,
             activation: None,
             post_cursor: 0,
             training: None,
@@ -766,7 +774,7 @@ impl Live {
             return Err(turn);
         }
         let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, _, _| turn(now)));
+        self.activation = Some(alloc::boxed::Box::new(move |now, _, _, _| turn(now)));
         Ok(())
     }
     /// The boot owner supplies the same acknowledged channel schedule to this
@@ -782,7 +790,7 @@ impl Live {
             return Err(turn);
         }
         let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, _| {
+        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, _, _| {
             turn(now, runlists)
         }));
         Ok(())
@@ -798,6 +806,37 @@ impl Live {
         (),
         alloc::boxed::Box<
             dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
+        >,
+    > {
+        if self.activation.is_some() {
+            return Err(turn);
+        }
+        let mut turn = turn;
+        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, copy, _| {
+            turn(now, runlists, copy)
+        }));
+        Ok(())
+    }
+    /// The same activation owner consumes class/preemption policy before any binding.
+    pub fn install_activation_with_scheduling(
+        &mut self,
+        turn: alloc::boxed::Box<
+            dyn FnMut(
+                u64,
+                &mut crate::gpu::runlist::Runlists,
+                &crate::gpu::copy::Table,
+                &crate::engine::policy::schedule::Table,
+            ) -> bool,
+        >,
+    ) -> core::result::Result<
+        (),
+        alloc::boxed::Box<
+            dyn FnMut(
+                u64,
+                &mut crate::gpu::runlist::Runlists,
+                &crate::gpu::copy::Table,
+                &crate::engine::policy::schedule::Table,
+            ) -> bool,
         >,
     > {
         if self.activation.is_some() {
@@ -827,7 +866,12 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
-        Some(turn) => turn(now, &mut live.runlists, &live.copy_table),
+        Some(turn) => turn(
+            now,
+            &mut live.runlists,
+            &live.copy_table,
+            &live.schedule_table,
+        ),
         None => false,
     };
     let mut candidates = [Candidate {

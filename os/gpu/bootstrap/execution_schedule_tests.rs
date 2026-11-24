@@ -368,3 +368,35 @@ fn a_copy_only_set_collects_its_one_global_control_reply() {
     assert_eq!(b.post_schedule(&lists), Ok(true));
     assert_eq!(b.hardware.posted.len(), 1);
 }
+
+#[test]
+fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {
+    let mut b = booted();
+    let handles = b.schedule_handles();
+    // The initial policy is frozen before any new control is accepted.
+    assert_eq!(b.post_initial_schedule(false), Ok(false));
+    for _ in 0..12 {
+        if b.schedule_ready() {
+            break;
+        }
+        if b.posting.as_ref().is_some_and(|p| p.waiting) {
+            acknowledge(&mut b);
+        }
+        // A later policy refresh cannot change the accepted initial plan.
+        b.post_initial_schedule(true).unwrap();
+    }
+    assert!(b.schedule_ready());
+    for i in [2, 4] {
+        let p = Frame::parse(&b.hardware.posted[i]).unwrap();
+        assert_eq!(w32(p.payload(), 84), rm::COMPUTE_WFI);
+        let at = (i - 2) / 2;
+        assert_eq!(
+            b.preemption.mode(handles.channel(at).unwrap()),
+            Some(crate::gpu::runlist::Preemption::Fence)
+        );
+        assert_eq!(
+            b.runlists().get(at).unwrap().preemption,
+            crate::gpu::runlist::Preemption::Fence
+        );
+    }
+}

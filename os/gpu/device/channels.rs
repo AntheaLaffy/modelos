@@ -37,6 +37,7 @@ const VIEWS: usize = 8;
 #[must_use = "Retain original channels and backing through last work or actual reset"]
 pub struct Channels<'a> {
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
+    runlists: crate::gpu::runlist::Runlists,
     metadata: RamBuffer,
     slots: *mut Slot<'a>,
     count: usize,
@@ -76,6 +77,10 @@ impl<'a> Channels<'a> {
         let mut owner = Self {
             metadata,
             compute: restore.booted().and_then(|b| b.compute().ok()),
+            runlists: restore
+                .booted()
+                .ok_or((gpu::Error::Missing, None))?
+                .runlists(),
             slots,
             count,
             failed: None,
@@ -204,6 +209,35 @@ impl<'a> Channels<'a> {
         }
         let at = best.ok_or(gpu::Error::Missing)?;
         unsafe { self.share(at) }
+    }
+    /// Use the actual acknowledged compute runlist of this priority, sharing
+    /// that same context when taken. A one-compute device uses its one list.
+    /// COPY contexts and another queue's idle status cannot change the choice.
+    pub fn take_compute_for(
+        &mut self,
+        priority: crate::gpu::runlist::Priority,
+    ) -> gpu::Result<Taken<'a>> {
+        if let Some(e) = self.failed {
+            return Err(e);
+        }
+        let compute = |at| {
+            self.runlists
+                .get(at)
+                .filter(|l| l.engine == crate::gpu::runlist::Engine::Compute)
+        };
+        let at = (0..self.count)
+            .find(|&at| compute(at).is_some_and(|l| l.priority == priority))
+            .or_else(|| (0..self.count).find(|&at| compute(at).is_some()))
+            .ok_or(gpu::Error::Missing)?;
+        let slot = unsafe { &*self.slots.add(at) };
+        if slot.engine != Some(Engine::Compute) {
+            return Err(gpu::Error::Invalid);
+        }
+        if slot.channel.is_some() {
+            self.take(at as u32)
+        } else {
+            unsafe { self.share(at) }
+        }
     }
     /// First still-owned copy-engine context (`COPY4`, then `COPY5`). A copy
     /// channel never enters a model binding; only copies post on it.
@@ -348,14 +382,21 @@ mod tests {
             }
             let mut channels = Channels {
                 compute: None,
+                runlists: crate::gpu::runlist::Runlists::provisioned(),
                 metadata,
                 slots,
                 count: 4,
                 failed: None,
                 views: [const { None }; VIEWS],
             };
-            let a = channels.take_compute().unwrap();
-            let b = channels.take_compute().unwrap();
+            use crate::engine::policy::schedule::{Class, Table};
+            // Select High first even though the original Low context is idle.
+            let b = channels
+                .take_compute_for(Table::DEFAULT.priority(Class::Latency))
+                .unwrap();
+            let a = channels
+                .take_compute_for(Table::DEFAULT.priority(Class::Batch))
+                .unwrap();
             assert_eq!((a.id, b.id), (0, 1));
             assert!((*slots).channel.is_none() && (*slots.add(1)).channel.is_none());
             let c = channels.take_compute().unwrap();
@@ -372,6 +413,36 @@ mod tests {
             assert_eq!(e.id, 0);
             let f = channels.take_compute().unwrap();
             assert_eq!(f.id, 1);
+            let latency = channels
+                .take_compute_for(Table::DEFAULT.priority(Class::Latency))
+                .unwrap();
+            let batch = channels
+                .take_compute_for(Table::DEFAULT.priority(Class::Batch))
+                .unwrap();
+            assert_eq!((latency.id, latency.rm_handle), (b.id, b.rm_handle));
+            assert_eq!((batch.id, batch.rm_handle), (a.id, a.rm_handle));
+            let off = Table {
+                priority: false,
+                ..Table::DEFAULT
+            };
+            let disabled = channels
+                .take_compute_for(off.priority(Class::Latency))
+                .unwrap();
+            assert_eq!(
+                (disabled.id, disabled.rm_handle),
+                (batch.id, batch.rm_handle)
+            );
+            // Updating intent never moves an already lent High context.
+            assert_eq!((latency.id, latency.rm_handle), (b.id, b.rm_handle));
+            channels.runlists = crate::gpu::runlist::Runlists::of([Engine::Compute].into_iter());
+            let single = channels
+                .take_compute_for(crate::gpu::runlist::Priority::High)
+                .unwrap();
+            assert_eq!(
+                (single.id, single.rm_handle),
+                (a.id, a.rm_handle),
+                "a one-compute boot uses its actual Low context without relabelling it"
+            );
             assert_eq!(
                 (
                     c.channel.engine(),

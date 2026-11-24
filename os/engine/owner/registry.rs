@@ -35,6 +35,7 @@ struct Entry {
     /// A copy is reported as `native-copy-<id>`, which is the row a scene
     /// that asked for one waits on: a copy carries no model name of its own.
     copy: bool,
+    class: crate::engine::policy::schedule::Class,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -123,6 +124,18 @@ pub unsafe fn is_copy(id: u64) -> bool {
         Err(_) => false,
     }
 }
+/// Explicit intent for this logical Instance's next newly assigned channel.
+/// The caller is the same serialized registry owner; no channel is replaced.
+pub unsafe fn workload_class(id: u64) -> Result<crate::engine::policy::schedule::Class> {
+    Ok((*find(id)?).class)
+}
+pub unsafe fn set_workload_class(
+    id: u64,
+    class: crate::engine::policy::schedule::Class,
+) -> Result<()> {
+    (*find(id)?).class = class;
+    Ok(())
+}
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
     let id = allocate(layout.bytes as u64, 8)?;
@@ -184,6 +197,7 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).image).write(image_hint);
     addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).copy).write(copy);
+    addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
     let mut engine = Gpu::new();

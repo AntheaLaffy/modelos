@@ -113,9 +113,11 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         )
         .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
         assert!(live
-            .install_activation_with_copy(Box::new(move |now, runlists, copy| {
+            .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule| {
                 assert_eq!(copy.preferred, if now == 10 { None } else { Some(1) });
                 assert_eq!(copy.independent, now == 10);
+                assert_eq!(schedule.priority, now == 10);
+                assert_eq!(schedule.preemption, now == 10);
                 *runlists = actual;
                 turn(now)
             }))
@@ -145,6 +147,10 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         assert_eq!(live.copy_table.preferred, first.free_copy);
         assert_eq!(first.free_copy, Some(1));
         live.copy_table.independent = false;
+        live.schedule_table = crate::engine::policy::schedule::Table {
+            priority: false,
+            preemption: false,
+        };
         let next = crate::engine::pass_once(&mut live, 20).unwrap();
         assert!(!next.activation && !next.active());
         assert_eq!(&*turns.borrow(), &[10, 20]);
@@ -455,5 +461,41 @@ fn the_control_port_attaches_a_loaded_object_to_the_instance_it_names() {
             next(0).unwrap().is_none(),
             "the typed Instance left nothing behind"
         );
+    }
+}
+
+#[test]
+fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
+    use crate::engine::policy::schedule::Class;
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        assert_eq!(workload_class(id), Ok(Class::Latency));
+        crate::engine::owner::set_instance_class(id, Class::Batch).unwrap();
+        assert_eq!(crate::engine::owner::instance_class(id), Ok(Class::Batch));
+        assert_eq!(
+            get(id).unwrap().engine.channel(),
+            -1,
+            "declaring a class cannot manufacture a bound channel"
+        );
+        let mut live = crate::engine::OwnerLive::new();
+        live.runlists = crate::gpu::runlist::Runlists::empty();
+        crate::engine::pass_once(&mut live, 10).unwrap();
+        assert_eq!(
+            workload_class(id),
+            Ok(Class::Batch),
+            "refreshing live hardware metadata cannot overwrite Instance intent"
+        );
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert_eq!(workload_class(id), Err(Error::Stale));
+        assert_eq!(set_workload_class(id, Class::Latency), Err(Error::Stale));
     }
 }

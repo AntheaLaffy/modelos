@@ -981,6 +981,16 @@ impl<'a, H: Hardware> Booted<'a, H> {
     pub fn next_sequence(&self) -> u32 {
         self.next_sequence
     }
+    /// Disable device preemption by requesting WFI in the original RM controls.
+    /// Once accepted, the retained initial schedule ignores later policy edits.
+    /// runlists() continues reporting only actually acknowledged modes.
+    pub fn post_initial_schedule(&mut self, preemption: bool) -> Result<bool> {
+        let mut lists = self.runlists();
+        if !preemption {
+            lists = lists.with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
+        }
+        self.post_schedule(&lists)
+    }
     /// Advance the initial schedule on the SAME live GSP queue. The first call
     /// freezes all controls using acknowledged allocation handles; later calls
     /// retain that plan through Busy, accepted posts and actual replies. Each
