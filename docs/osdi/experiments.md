@@ -1,0 +1,105 @@
+# Experiments and the system they need (plan of 2026-11-24, quote 424)
+
+The operator: "你自己计划一下所有必须要的实验和系统设计, 和我解释" (quote 424). The
+story is unchanged (`docs/osdi/story.md`): Linux has control without semantics, LLM
+servers have semantics without control, ModelOS has both, so the same policies get
+more actions, cheaper decisions and a global scope (story 3.5). Each question below
+tests one of those, or the two conditions a reviewer checks first: the single model
+is not worse, and the OS costs little. The form follows the OSDI and SOSP papers read
+for quote 423 (`docs/osdi/eval-gaps.md`). This list would replace the Q1 to Q6 of
+`plan.md` section 5 and the ten numbers of `docs/numbers.md`, with the operator's
+consent, since `plan.md` section 5 is under the story rule (quotes 190, 191).
+
+## Machine, models, traffic
+
+- One RTX 5090 (32 GB), g485 (60 GB RAM, local NVMe), KVM guest with the GPU passed
+  through; a second GPU class only if one becomes reachable.
+- Models: Flash (MoE, IQ3_S, offload), the 27B (NVFP4 hybrid, MTP), Qwen3-8B and
+  Qwen3-0.6B with public fine-tunes of each, so that "many models" are distinct weights.
+- Traffic: W1 agent sessions (`eval/traces/agent_swesmith.py`: whole SWE-smith
+  sessions up to 262,144 tokens, TraceLab tool times, job metrics); W2 chat (ShareGPT
+  and its 2x-length variants, Poisson, as every baseline paper uses); W3 per-model
+  arrivals from LLM traces (Azure LLM inference, BurstGPT; `eval/traces/`).
+
+## RQ1. Global scope: how many models does one GPU serve at the SLO?
+
+- Figure: SLO attainment against (a) the number of models at a fixed per-model rate,
+  (b) the per-model rate at a fixed model count, (c) a tightened SLO (0.5x, 0.3x);
+  capacity is the count at 90% attainment, as Aegaeon.
+- Setup: W3 arrivals over W2 and W1 requests; mixes of 0.6B and 8B fine-tunes, then
+  the 27B and Flash; TTFT and time-a-token SLOs per model.
+- Baselines: Prism's kvcached (OSDI'26) on vLLM; ServerlessLLM 0.8 (OSDI'24, installed);
+  vLLM sleep levels 1 and 2; always-resident processes with fixed memory shares; MPS
+  and time slicing.
+- Breakdown: queueing, activation, prefill, decode per request; activation CDF.
+- System needed: one VRAM budget across Instances as a policy table (marginal value of
+  VRAM per model, park and wake by it); SLO-aware admission across models; KV and state
+  of parked models in RAM. In place: park and wake under pressure (0.6B and Flash,
+  `q27-dense-peer-agent-functional-r4`), per-Instance budgets. Missing: the cross-model
+  budget policy. Owner: coordinator (`os/engine/policy*`).
+
+## RQ2. Cheaper decisions: what does a decision cost?
+
+- (a) Activation, park and wake latency, CDF by stage under RQ1's load, against vLLM
+  sleep, ServerlessLLM loading and CRIU restore.
+- (b) Cold start to the first token over five fresh guests, against CRIU, a fresh
+  SGLang process and ServerlessLLM (receipt today: 7.00 s, 28.54 s, 58.67 s, 0.6B).
+- (c) Admission freed from shapes: Flash with N agent sessions at once against Strata,
+  which serves one (rows are data in 4c's native graph; Strata captures a graph a
+  shape): per-step TTFT and jobs an hour against N.
+- System needed: 4c's native Flash on the GPU (code done; its first GPU run comes with
+  this experiment). Owner: `codex`.
+
+## RQ3. More actions: what does each OS-only mechanism give?
+
+One ablation inside the same system per mechanism of story 3.4, each a bar in one
+figure from "off" to "on", as LithOS's feature breakdown:
+
+| Mechanism | Experiment | System state (design-status part 8) | Owner |
+|---|---|---|---|
+| One VRAM budget across models | RQ1's scene, budget policy against fixed shares | cross-model policy missing | coordinator |
+| Runlist priority and compute preemption | a latency-bound chat model beside a batch agent model; P99 TTFT of the first, jobs an hour of the second; against MPS priority and time slicing | priority read, preemption unused | coordinator (`os/gpu/runlist.rs`, policy table) |
+| Several copy engines | Flash decode with expert fills on COPY4/COPY5 beside compute (microbenchmark today: 20.00 against 31.97 ms) | partly used; `free_copy` read by nothing | `codex` (9b) |
+| Access counters | KV hot and cold for long-context agents: which blocks stay in VRAM across tool calls (Continuum's question) | counted, reach no policy table | `q27` (the 27B's KV tier) |
+| GPU replayable faults | first-touch placement of KV and n-gram rows | ring up, never booted with a demand range | `q27` |
+| 2 MiB pages | weight TLB misses, time a token | 2 MiB leaves in use | coordinator |
+| Physical memory owned by the OS | activation without pinned staging | in place | (RQ2) |
+
+## RQ4. The single-model floor on real traffic
+
+- Flash on W1 and W2 against Strata (best Linux engine), KTransformers (SOSP'25) and
+  llama.cpp; the 27B on W1 and W2 against vLLM and SGLang with MTP, and SGLang with
+  HiCache for long contexts.
+- Figure: jobs an hour a user against jobs an hour per GPU (concurrency sweep), per-step
+  TTFT and time a token P50 and P99; prefix reuse; for W2, SLO attainment against rate.
+- System needed: 9b (Flash decode overlap; today 25.4 ms a token against Strata's
+  4.64), F3's activation warm-up, the 27B's MTP and 8192-token steps at full context
+  (function checked). Owners: `codex` (9b), `q27` (F3, 27B).
+
+## RQ5. What the OS costs
+
+- The same Image on ModelOS and on Linux with the vendor stack: time a token, CPU
+  cycles, threads and interrupts while serving, kernel text by subsystem (plan.md Q6).
+- Generality: dense, hybrid and MoE models through one graph composer; lines per model.
+- Owner: coordinator.
+
+## Order and GPU time
+
+1. Close step 2 (now): the shared 27B and Flash run, 9b, F3's warm-up.
+2. The system pieces above marked missing (cross-model budget, preemption in use,
+   access counters to a table, faults with a demand range), each host-tested.
+3. One verification run of every piece (`docs/design-status.md` part 12), coherent text.
+4. Measurements in the order RQ1 (with RQ3's budget bar), RQ3, RQ2, RQ4, RQ5.
+5. Baselines are set up by the coordinator during 1 and 2: kvcached, ServerlessLLM's
+   runner, vLLM sleep, MPS and time slicing, KTransformers, llama.cpp, SGLang HiCache.
+
+GPU time, one GPU in series: RQ1 about 22 h (three sweeps, six points, five systems),
+RQ2 4 h, RQ3 6 h, RQ4 18 h (long-context sessions, concurrency sweeps), RQ5 3 h:
+about 55 GPU-hours, three days without reruns.
+
+## Risks
+
+- 32 GB holds the 27B's weights (20 GB) and little else, so RQ1's counts come mostly
+  from 0.6B and 8B mixes; the 27B and Flash pair shows the large-model end.
+- RQ4 decides whether reviewers accept the rest: every receipt so far trails.
+- Everything runs in a KVM guest: NVMe peer-to-peer is unavailable there.
