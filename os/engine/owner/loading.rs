@@ -31,6 +31,8 @@ pub struct Operation {
     pub status: u32,
     pub copy: bool,
     pub class: crate::engine::policy::schedule::Class,
+    /// None keeps the registry default or a retained Instance's current share.
+    pub vram_share: Option<u64>,
 }
 #[derive(Clone, Copy)]
 struct Image {
@@ -77,13 +79,21 @@ impl Queue {
         source: Option<u64>,
         class: crate::engine::policy::schedule::Class,
     ) -> Result<Operation> {
+        self.copy_configured(source, class, None)
+    }
+    pub fn copy_configured(
+        &mut self,
+        source: Option<u64>,
+        class: crate::engine::policy::schedule::Class,
+        vram_share: Option<u64>,
+    ) -> Result<Operation> {
         let source = match source {
             Some(source) => self.images.iter().find(|row| row.source == source),
             None => self.images.first(),
         }
         .ok_or(Error::Stale)?
         .source;
-        self.post(source, true, class)
+        self.post(source, true, class, vram_share)
     }
     pub fn load(&mut self, select: Select<'_>) -> Result<Operation> {
         let source = self
@@ -105,6 +115,7 @@ impl Queue {
             source,
             false,
             crate::engine::policy::schedule::Class::default(),
+            None,
         )
     }
     fn post(
@@ -112,6 +123,7 @@ impl Queue {
         source: u64,
         copy: bool,
         class: crate::engine::policy::schedule::Class,
+        vram_share: Option<u64>,
     ) -> Result<Operation> {
         let operation = u64::try_from(self.operations.len())
             .map_err(|_| Error::Capacity)?
@@ -125,6 +137,7 @@ impl Queue {
             source,
             copy,
             class,
+            vram_share,
             instance: 0,
             state: State::Queued,
             status: 0,
@@ -187,6 +200,9 @@ impl Queue {
         }
         let instance = super::create_from_image_kind(header, name, weights, policy, op.copy)?;
         registry::set_workload_class(instance, op.class)?;
+        if let Some(bytes) = op.vram_share {
+            registry::set_vram_share(instance, bytes)?;
+        }
         self.operations[at].instance = instance;
         Ok(instance)
     }
@@ -221,6 +237,15 @@ pub fn post_image_copy_classified(
     class: crate::engine::policy::schedule::Class,
 ) -> Result<Operation> {
     unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_classified(source, class) }
+}
+pub fn post_image_copy_configured(
+    source: Option<u64>,
+    class: crate::engine::policy::schedule::Class,
+    vram_share: u64,
+) -> Result<Operation> {
+    unsafe {
+        (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(source, class, Some(vram_share))
+    }
 }
 pub fn load_image(select: Select<'_>) -> Result<Operation> {
     unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).load(select) }

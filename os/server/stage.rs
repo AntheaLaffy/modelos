@@ -114,6 +114,7 @@ pub struct PolicyReply {
 pub struct ClassReply {
     pub instance: u64,
     pub class: Option<crate::engine::policy::schedule::Class>,
+    pub vram_share: Option<u64>,
     pub channel: i32,
     pub accepted: bool,
     pub error: u32,

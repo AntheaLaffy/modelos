@@ -66,6 +66,11 @@ pub enum Route {
         source: Option<u64>,
         class: crate::engine::policy::schedule::Class,
     },
+    CopyConfigured {
+        source: Option<u64>,
+        class: crate::engine::policy::schedule::Class,
+        vram_share: u64,
+    },
     /// Inspect a previously accepted creation, never drive it from HTTP.
     LoadOperation(u64),
     /// `POST /modelos/control/unload/<instance or name>`: quiesce, retire and
@@ -97,6 +102,11 @@ pub enum Route {
     Class {
         instance: u64,
         class: Option<crate::engine::policy::schedule::Class>,
+    },
+    /// The existing placement share table, in bytes; zero removes the cap.
+    VramShare {
+        instance: u64,
+        bytes: Option<u64>,
     },
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
     /// harness posts before every measured batch. The C server ran the
@@ -137,6 +147,7 @@ impl Route {
             | Route::Load(_)
             | Route::Copy(_)
             | Route::CopyClass { .. }
+            | Route::CopyConfigured { .. }
             | Route::LoadOperation(_)
             | Route::Unload(_)
             | Route::Stats
@@ -144,6 +155,7 @@ impl Route {
             | Route::GpuPath(_)
             | Route::Policy { .. }
             | Route::Class { .. }
+            | Route::VramShare { .. }
             | Route::PolicyObject { .. }
             | Route::FlushCache
             | Route::CopyProbe
@@ -272,6 +284,27 @@ fn post_route(path: &str) -> Route {
         return Route::Copy(None);
     }
     if let Some(rest) = path.strip_prefix("/modelos/control/copies/post/") {
+        if let Some((selection, bytes)) = rest.rsplit_once('/') {
+            if let Some(vram_share) = ordinal(bytes.as_bytes()) {
+                let selected = if let Some(name) = selection.strip_prefix("class/") {
+                    crate::engine::policy::schedule::Class::named(name).map(|class| (None, class))
+                } else if let Some((source, name)) = selection.split_once('/') {
+                    ordinal(source.as_bytes())
+                        .filter(|id| *id != 0)
+                        .zip(crate::engine::policy::schedule::Class::named(name))
+                        .map(|(source, class)| (Some(source), class))
+                } else {
+                    None
+                };
+                if let Some((source, class)) = selected {
+                    return Route::CopyConfigured {
+                        source,
+                        class,
+                        vram_share,
+                    };
+                }
+            }
+        }
         if let Some(name) = rest.strip_prefix("class/") {
             return crate::engine::policy::schedule::Class::named(name).map_or(
                 Route::Unknown,
@@ -349,6 +382,21 @@ fn post_route(path: &str) -> Route {
             None => Route::Unknown,
         };
     }
+    if let Some(rest) = path.strip_prefix("/modelos/control/vram-share/") {
+        return match rest.split_once('/') {
+            Some((id, bytes)) => match (
+                ordinal(id.as_bytes()).filter(|id| *id != 0),
+                ordinal(bytes.as_bytes()),
+            ) {
+                (Some(instance), Some(bytes)) => Route::VramShare {
+                    instance,
+                    bytes: Some(bytes),
+                },
+                _ => Route::Unknown,
+            },
+            None => Route::Unknown,
+        };
+    }
     if let Some(rest) = path.strip_prefix("/modelos/control/policy/") {
         let Some((instance, name)) = rest.split_once('/') else {
             return Route::Unknown;
@@ -390,6 +438,14 @@ fn post_route(path: &str) -> Route {
 }
 
 fn get_route(path: &str) -> Route {
+    if let Some(rest) = path.strip_prefix("/modelos/control/vram-share/") {
+        return ordinal(rest.as_bytes())
+            .filter(|id| *id != 0)
+            .map_or(Route::Unknown, |instance| Route::VramShare {
+                instance,
+                bytes: None,
+            });
+    }
     if let Some(rest) = path.strip_prefix("/modelos/control/class/") {
         return ordinal(rest.as_bytes())
             .filter(|id| *id != 0)

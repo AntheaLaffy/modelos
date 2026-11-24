@@ -583,6 +583,47 @@ pub use crate::net::transport::Flush;
 #[path = "serve_tests.rs"]
 mod tests;
 
+fn instance_class_reply(
+    instance: u64,
+    class: Option<crate::engine::policy::schedule::Class>,
+    vram_share: Option<u64>,
+) -> super::stage::ClassReply {
+    // The same serialized control owner freezes these facts once, before any
+    // short transport write. Neither update reassigns a retained channel.
+    let result: Result<(crate::engine::policy::schedule::Class, u64, i32)> = (|| unsafe {
+        let channel = crate::engine::instance_by_id(instance)?.engine.channel();
+        if let Some(class) = class {
+            crate::engine::set_instance_class(instance, class)?;
+        }
+        if let Some(bytes) = vram_share {
+            crate::engine::set_instance_vram_share(instance, bytes)?;
+        }
+        Ok((
+            crate::engine::instance_class(instance)?,
+            crate::engine::instance_vram_share(instance)?,
+            channel,
+        ))
+    })();
+    match result {
+        Ok((class, bytes, channel)) => super::stage::ClassReply {
+            instance,
+            class: Some(class),
+            vram_share: Some(bytes),
+            channel,
+            accepted: true,
+            error: 0,
+        },
+        Err(error) => super::stage::ClassReply {
+            instance,
+            class: None,
+            vram_share: None,
+            channel: -1,
+            accepted: false,
+            error: error as u32,
+        },
+    }
+}
+
 /// Answer the existing stats route even before a model is activated. This
 /// reports only the actual control plane; it never fabricates model counters,
 /// tokens, initialized resources or Ready. One bounded write per connection.
@@ -674,6 +715,13 @@ pub fn control_reply(
                 http::Route::CopyClass { source, class } => {
                     Some(crate::engine::post_image_copy_classified(source, class))
                 }
+                http::Route::CopyConfigured {
+                    source,
+                    class,
+                    vram_share,
+                } => Some(crate::engine::post_image_copy_configured(
+                    source, class, vram_share,
+                )),
                 http::Route::LoadOperation(id) => Some(crate::engine::load_operation(id)),
                 http::Route::Load(slot)
                     if named(slot)
@@ -839,30 +887,9 @@ pub fn control_reply(
                     None => Err(Error::Invalid),
                 });
             } else if let http::Route::Class { instance, class } = c.route {
-                let result: Result<(crate::engine::policy::schedule::Class, i32)> = (|| unsafe {
-                    let channel = crate::engine::instance_by_id(instance)?.engine.channel();
-                    if let Some(class) = class {
-                        crate::engine::set_instance_class(instance, class)?;
-                    }
-                    Ok((crate::engine::instance_class(instance)?, channel))
-                })(
-                );
-                c.class_reply = Some(match result {
-                    Ok((class, channel)) => super::stage::ClassReply {
-                        instance,
-                        class: Some(class),
-                        channel,
-                        accepted: true,
-                        error: 0,
-                    },
-                    Err(error) => super::stage::ClassReply {
-                        instance,
-                        class: None,
-                        channel: -1,
-                        accepted: false,
-                        error: error as u32,
-                    },
-                });
+                c.class_reply = Some(instance_class_reply(instance, class, None));
+            } else if let http::Route::VramShare { instance, bytes } = c.route {
+                c.class_reply = Some(instance_class_reply(instance, None, bytes));
             } else if let http::Route::Policy { instance, policy } = c.route {
                 // Between Steps only, which is where the control plane answers.
                 // The reply is the Instance's own table after the change, so a
@@ -979,10 +1006,22 @@ pub fn control_reply(
                 None => write!(&mut writer, "null"),
             }
             .map_err(|_| Error::Capacity)?;
+            write!(&mut writer, ",\"vram_share\":").map_err(|_| Error::Capacity)?;
+            match reply.vram_share {
+                Some(bytes) => write!(&mut writer, "{}", bytes),
+                None => write!(&mut writer, "null"),
+            }
+            .map_err(|_| Error::Capacity)?;
             write!(
                 &mut writer,
-                ",\"channel\":{},\"applies\":\"new-channel\",\"error\":{}}}",
-                reply.channel, reply.error
+                ",\"channel\":{},\"applies\":\"{}\",\"error\":{}}}",
+                reply.channel,
+                if matches!(c.route, http::Route::VramShare { .. }) {
+                    "placement"
+                } else {
+                    "new-channel"
+                },
+                reply.error
             )
             .map_err(|_| Error::Capacity)?;
             let used = writer.used;
@@ -1007,8 +1046,10 @@ pub fn control_reply(
                 used: 0,
             };
             match reply {
-                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{},\"class\":\"{}\"}}",
-                    op.operation,op.source,op.instance,op.state.name(),op.status,op.class.name()),
+                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{},\"class\":\"{}\",\"vram_share\":",
+                    op.operation,op.source,op.instance,op.state.name(),op.status,op.class.name())
+                    .and_then(|_| match op.vram_share { Some(bytes) => write!(&mut writer,"{}",bytes), None => write!(&mut writer,"null") })
+                    .and_then(|_| write!(&mut writer,"}}")),
                 Err(error)=>write!(&mut writer,"{{\"accepted\":false,\"state\":\"failed\",\"status\":{}}}",error as u32),
             }.map_err(|_|Error::Capacity)?;
             let used = writer.used;

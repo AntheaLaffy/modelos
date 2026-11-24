@@ -3,6 +3,7 @@
 import json
 from contextlib import closing
 import os
+import operator
 from pathlib import Path
 import subprocess
 import sys
@@ -235,6 +236,30 @@ def _copy_model_ids(corpus, copies):
     if len(ids) != copies + 1:
         raise ValueError('Scene requires one traffic-bearing logical model per private copy plus the default')
     return ids[1:]
+
+
+def _copy_path(source, model, shares):
+    """Carry an optional scene share before the new Instance's activation."""
+    path = '/modelos/control/copies/post'
+    if source is not None:
+        path += '/' + str(source)
+    if model in shares:
+        path += ('/latency/' if source is not None else '/class/latency/') + str(operator.index(shares[model]))
+    return path
+
+
+def _model_vram_shares(control, shares, names):
+    """Write existing Instance placement intent and retain its frozen reply."""
+    if not shares:
+        return []
+    instances = {row['id']: row['instance'] for row in control('GET', '/modelos/control/stats')['models']}
+    replies = []
+    for model, value in shares.items():
+        instance = instances[names.get(model, model)]
+        value = operator.index(value)
+        reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
+        replies.append(dict(model=model, instance=instance, bytes=value, reply=reply))
+    return replies
 
 
 def _source_copies(control, wanted, job, timeout=0, poll_seconds=.1):
@@ -518,9 +543,14 @@ def scene(job, inputs, cfg):
         # hardcoding a number that moves with the segment layout. `native-images` reports
         # {source, slot, device, bytes} per Image, where `source` is slot+1 (image.c:268).
         wanted = cfg['scene'].get('source_copies') or {}
+        shares = cfg['scene'].get('vram_shares') or {}
+        existing_shares = {model: value for model, value in shares.items() if model not in wanted and model not in copy_ids}
+        share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {})
+        if share_replies:
+            save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
         source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
         for index, (source, model, row) in enumerate(source_copies):
-            op = control('POST', '/modelos/control/copies/post/%d' % source)
+            op = control('POST', _copy_path(source, model, shares))
             started = time.monotonic()
             while True:
                 op = control('GET', '/modelos/control/loads/%d' % op['operation'])
@@ -543,7 +573,7 @@ def scene(job, inputs, cfg):
                                          last=dict(operation=op['operation'], state=op['state'],
                                                    instance=op['instance'], source=source)))
         for n in range(copies):
-            op = control('POST', '/modelos/control/copies/post')
+            op = control('POST', _copy_path(None, copy_ids[n], shares))
             started = time.monotonic()
             while True:
                 op = control('GET', '/modelos/control/loads/%d' % op['operation'])

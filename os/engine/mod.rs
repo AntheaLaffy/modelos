@@ -29,7 +29,7 @@ pub use objects::{
 };
 pub use owner::loading::{
     load_image, load_operation, post_image_copy, post_image_copy_classified,
-    Operation as LoadOperation, Select as ImageSelect,
+    post_image_copy_configured, Operation as LoadOperation, Select as ImageSelect,
 };
 pub use owner::ModelGpu;
 /// The serving owner's pass and the registered Instances it advances, as the
@@ -37,8 +37,9 @@ pub use owner::ModelGpu;
 /// own code, and a caller outside the engine names these, not their paths.
 pub use owner::{
     ack_for, attach_policy, cancel_session_for, first_instance, flush_all_prefixes, instance_by_id,
-    instance_class, instance_destroy, instance_id_by_name, instance_name, instance_next, manage,
-    set_instance_class, sources, stop_for, Management, SourceRow, SOURCE_ROWS,
+    instance_class, instance_destroy, instance_id_by_name, instance_name, instance_next,
+    instance_vram_share, manage, set_instance_class, set_instance_vram_share, sources, stop_for,
+    Management, SourceRow, SOURCE_ROWS,
 };
 pub use owner_loop::{admit, pass_once, Live as OwnerLive, EVENTS as OWNER_EVENTS};
 

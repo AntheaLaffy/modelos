@@ -426,3 +426,55 @@ fn workload_class_routes_keep_creation_sources_and_instance_ids_distinct() {
         assert_eq!(http::route(line), http::Route::Unknown);
     }
 }
+
+#[test]
+fn vram_shares_use_u64_bytes_and_creation_keeps_class_with_share() {
+    use crate::engine::policy::schedule::Class;
+    for bytes in [0, 2147483648, u64::MAX] {
+        let line = std::format!("POST /modelos/control/vram-share/17/{bytes} HTTP/1.1");
+        assert_eq!(
+            http::route(line.as_bytes()),
+            http::Route::VramShare {
+                instance: 17,
+                bytes: Some(bytes)
+            }
+        );
+        let line = std::format!("POST /modelos/control/copies/post/9/batch/{bytes} HTTP/1.1");
+        assert_eq!(
+            http::route(line.as_bytes()),
+            http::Route::CopyConfigured {
+                source: Some(9),
+                class: Class::Batch,
+                vram_share: bytes
+            }
+        );
+        let line = std::format!("POST /modelos/control/copies/post/class/latency/{bytes} HTTP/1.1");
+        assert_eq!(
+            http::route(line.as_bytes()),
+            http::Route::CopyConfigured {
+                source: None,
+                class: Class::Latency,
+                vram_share: bytes
+            }
+        );
+    }
+    assert_eq!(
+        http::route(b"GET /modelos/control/vram-share/17 HTTP/1.1"),
+        http::Route::VramShare {
+            instance: 17,
+            bytes: None
+        }
+    );
+    for line in [
+        b"POST /modelos/control/vram-share/0/0 HTTP/1.1".as_slice(),
+        b"POST /modelos/control/vram-share/17/-1 HTTP/1.1",
+        b"POST /modelos/control/vram-share/17/18446744073709551616 HTTP/1.1",
+        b"POST /modelos/control/vram-share/17/0/2 HTTP/1.1",
+        b"GET /modelos/control/vram-share/17/0 HTTP/1.1",
+        b"POST /modelos/control/copies/post/9/high/1 HTTP/1.1",
+        b"POST /modelos/control/copies/post/0/batch/1 HTTP/1.1",
+        b"POST /modelos/control/copies/post/9/batch/18446744073709551616 HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), http::Route::Unknown);
+    }
+}

@@ -215,7 +215,11 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             assert!(next(0).unwrap().is_none());
             let op = if copy {
                 queue
-                    .copy_classified(None, crate::engine::policy::schedule::Class::Batch)
+                    .copy_configured(
+                        None,
+                        crate::engine::policy::schedule::Class::Batch,
+                        Some(u64::MAX),
+                    )
                     .unwrap()
             } else {
                 queue.load(Select::Name(b"runtime-image")).unwrap()
@@ -242,6 +246,8 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             assert_eq!(image_key(id).unwrap(), 17);
             assert_eq!(is_copy(id), copy);
             assert_eq!(workload_class(id), Ok(op.class));
+            assert_eq!(op.vram_share, copy.then_some(u64::MAX));
+            assert_eq!(vram_share(id), Ok(if copy { u64::MAX } else { 0 }));
             assert_eq!(
                 op.class,
                 if copy {
@@ -540,6 +546,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let mut c = [crate::server::stage::Connection::EMPTY];
         c[0].used = true;
         c[0].phase = crate::server::stage::Phase::Body;
+        crate::engine::set_instance_vram_share(id, 9 << 30).unwrap();
         let line = std::format!("POST /modelos/control/class/{id}/batch HTTP/1.1");
         c[0].route = crate::server::http::route(line.as_bytes());
         let mut t = Short {
@@ -553,6 +560,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             Ok(0)
         );
         assert_eq!(c[0].class_reply.unwrap().class, Some(Class::Batch));
+        assert_eq!(c[0].class_reply.unwrap().vram_share, Some(9 << 30));
+        crate::engine::set_instance_vram_share(id, 8 << 30).unwrap();
         crate::engine::owner::set_instance_class(id, Class::Latency).unwrap();
         for _ in 0..200 {
             crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
@@ -564,6 +573,8 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         assert!(text.contains("\"class\":\"batch\""));
         assert!(text.contains("\"channel\":-1"));
         assert!(text.contains("\"applies\":\"new-channel\""));
+        assert!(text.contains("\"vram_share\":9663676416"));
+        assert_eq!(crate::engine::instance_vram_share(id), Ok(8 << 30));
         assert_eq!(
             workload_class(id),
             Ok(Class::Latency),
@@ -587,6 +598,60 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         let text = std::string::String::from_utf8(read.bytes).unwrap();
         assert!(text.contains("\"class\":\"latency\""));
         assert_eq!(workload_class(id), Ok(Class::Latency));
+        assert!(text.contains("\"vram_share\":8589934592"));
+        // Share updates freeze the same class/share snapshot across blocked
+        // writes, without applying old control data again on a later pass.
+        c[0] = crate::server::stage::Connection::EMPTY;
+        c[0].used = true;
+        c[0].phase = crate::server::stage::Phase::Body;
+        c[0].route = crate::server::http::route(
+            std::format!("POST /modelos/control/vram-share/{id}/2147483648 HTTP/1.1").as_bytes(),
+        );
+        let mut share = Short {
+            bytes: std::vec::Vec::new(),
+            again: true,
+        };
+        assert_eq!(
+            crate::server::serve::control_reply(&mut share, &mut c, &mut input, &mut out),
+            Ok(0)
+        );
+        assert_eq!(crate::engine::instance_vram_share(id), Ok(2 << 30));
+        crate::engine::set_instance_vram_share(id, 1 << 30).unwrap();
+        for _ in 0..200 {
+            crate::server::serve::control_reply(&mut share, &mut c, &mut input, &mut out).unwrap();
+            if c[0].phase == crate::server::stage::Phase::Head {
+                break;
+            }
+        }
+        let text = std::string::String::from_utf8(share.bytes).unwrap();
+        assert!(text.contains("\"vram_share\":2147483648"));
+        assert!(text.contains("\"class\":\"latency\""));
+        assert!(text.contains("\"applies\":\"placement\""));
+        assert_eq!(crate::engine::instance_vram_share(id), Ok(1 << 30));
+        for (verb, expected) in [("GET", 1 << 30), ("POST", 0)] {
+            c[0] = crate::server::stage::Connection::EMPTY;
+            c[0].used = true;
+            c[0].phase = crate::server::stage::Phase::Body;
+            let suffix = if verb == "POST" { "/0" } else { "" };
+            c[0].route = crate::server::http::route(
+                std::format!("{verb} /modelos/control/vram-share/{id}{suffix} HTTP/1.1").as_bytes(),
+            );
+            let mut reply = Short {
+                bytes: std::vec::Vec::new(),
+                again: false,
+            };
+            for _ in 0..200 {
+                crate::server::serve::control_reply(&mut reply, &mut c, &mut input, &mut out)
+                    .unwrap();
+                if c[0].phase == crate::server::stage::Phase::Head {
+                    break;
+                }
+            }
+            let text = std::string::String::from_utf8(reply.bytes).unwrap();
+            assert!(text.contains(&std::format!("\"vram_share\":{expected}")));
+            assert_eq!(crate::engine::instance_vram_share(id), Ok(expected));
+            assert_eq!(workload_class(id), Ok(Class::Latency));
+        }
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();

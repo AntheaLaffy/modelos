@@ -389,9 +389,10 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::CopyClass {
+    c[0].route = crate::server::http::Route::CopyConfigured {
         source: Some(71),
         class: crate::engine::policy::schedule::Class::Batch,
+        vram_share: u64::MAX,
     };
     let mut t = Short {
         bytes: std::vec::Vec::new(),
@@ -401,6 +402,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     let op = c[0].activation_reply.unwrap().unwrap();
     assert_eq!(op.class, crate::engine::policy::schedule::Class::Batch);
+    assert_eq!(op.vram_share, Some(u64::MAX));
     unsafe {
         crate::engine::owner::loading::begin(op.operation).unwrap();
     }
@@ -433,6 +435,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     c[0].name[..name.len()].copy_from_slice(name);
     c[0].named = name.len();
     assert!(response.contains("\"class\":\"batch\""));
+    assert!(response.contains("\"vram_share\":18446744073709551615"));
     let mut load = wired(b"");
     control_reply(&mut load, &mut c, &mut input, &mut out).unwrap();
     let loaded = crate::engine::load_operation(op.operation + 1).unwrap();
@@ -1785,19 +1788,32 @@ fn workload_class_unknown_instance_is_an_explicit_refusal() {
     let _serial = crate::platform::objects::SERIAL
         .lock()
         .unwrap_or_else(|e| e.into_inner());
-    let mut c = [Connection::EMPTY];
-    c[0].used = true;
-    c[0].phase = Phase::Body;
-    c[0].route = http::Route::Class {
-        instance: u64::MAX,
-        class: Some(crate::engine::policy::schedule::Class::Batch),
-    };
-    let mut t = wired(b"");
-    let mut input = [0; 1];
-    let mut out = [0; 512];
-    control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
-    let text = std::string::String::from_utf8(t.written).unwrap();
-    assert!(text.contains("\"accepted\":false"));
-    assert!(text.contains("\"class\":null"));
-    assert!(text.contains(&std::format!("\"error\":{}", Error::Stale as u32)));
+    for route in [
+        http::Route::Class {
+            instance: u64::MAX,
+            class: Some(crate::engine::policy::schedule::Class::Batch),
+        },
+        http::Route::VramShare {
+            instance: u64::MAX,
+            bytes: Some(u64::MAX),
+        },
+        http::Route::VramShare {
+            instance: u64::MAX,
+            bytes: None,
+        },
+    ] {
+        let mut c = [Connection::EMPTY];
+        c[0].used = true;
+        c[0].phase = Phase::Body;
+        c[0].route = route;
+        let mut t = wired(b"");
+        let mut input = [0; 1];
+        let mut out = [0; 512];
+        control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+        let text = std::string::String::from_utf8(t.written).unwrap();
+        assert!(text.contains("\"accepted\":false"));
+        assert!(text.contains("\"class\":null"));
+        assert!(text.contains(&std::format!("\"error\":{}", Error::Stale as u32)));
+        assert!(text.contains("\"vram_share\":null"));
+    }
 }
