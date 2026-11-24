@@ -65,6 +65,7 @@ How work is done:
 - Stop: captures (the 8K one is the last); step 3 and 4 preparation; the 0.6B;
   multi-GB writes while g485's root is above 90% (it evicted us at 10:38 UTC).
 - Quotes 410 to 412 (11:48 UTC): no token-by-token comparison with Strata, ordinary decode or any reference; a GPU check reads only whether the text is coherent, once an item's function is complete, on a recorded agent session. No more tests on the 125-token MTP case. Items 9 and 12 are done on coherent text.
+- Quotes 417, 418 (03:40 UTC 11-24): the 4c GPU run waits; what the paper needs comes first. Order of the remaining step 2 work: (1) `q27`, after item 10: the scene `agent-27b-flash-modelos` runs as function, the 27B and Flash in one guest under one VRAM budget, both answering coherent text on recorded agent sessions at the same time (numbers 1, 7 and 9, story 3.5 "global scope"); (2) `codex`: 9b (the single-model floor); (3) item 11's warm-up; (4) the 4c GPU run, with the next Flash run.
 
 ## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8). Done.
 
