@@ -342,6 +342,17 @@ impl Owner {
                         return;
                     }
                 }
+                // A neighbour's park still under way returns its VRAM only
+                // once it finishes: residency waits, so the groups and the
+                // cache are sized from everything the park frees (R7 and R10
+                // placed while 12 of the 26 GB had come back: 3 of 50 chunks).
+                if self
+                    .retained_activations
+                    .as_ref()
+                    .is_some_and(|images| images.pressure_in_progress(body.instance()))
+                {
+                    return;
+                }
                 let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
                     let mut placed = 0usize;
                     let mut bytes_placed = 0u64;
