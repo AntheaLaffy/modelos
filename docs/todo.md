@@ -190,6 +190,7 @@ measurement.
 | 5 | First token and time a token | 10 | Free VRAM before a model loads |
 
 - 17. `./modelos bench report numbers` builds this table from the receipts.
+- Form of step 3 (quote 423, `docs/osdi/eval-gaps.md`): curves, not points (SLO attainment against model count, rate and a tightened SLO, as Aegaeon); same-kind baselines run, not simulated (Prism's kvcached and ServerlessLLM for many models; time slicing and MPS for one GPU shared; KTransformers and llama.cpp beside Strata for Flash); one ablation per OS mechanism of story 3.5 (as LithOS); switch and activation CDFs by stage; ShareGPT beside the agent sessions; the OS's own cost against Linux. Coordinator sets up the baselines while step 2 closes.
 
 ## Step 4: optimization
 
