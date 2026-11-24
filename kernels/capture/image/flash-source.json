@@ -34,21 +34,6 @@
   },
   "offload_graphs": {
     "templates": [],
-    "chunk": 2949,
-    "context": {
-      "local_window": 140548258136064,
-      "shared_window": 140548509794304,
-      "local_bytes": 480247808,
-      "valid_bytes": 4177920,
-      "pool_bytes": 2097152,
-      "local_size_hi": 0,
-      "local_size_lo": 5636096,
-      "local_count": 85,
-      "qmd_version": 65616,
-      "spa_version": 2564,
-      "texture_version": 1,
-      "header_limit": 1048575,
-      "sampler_limit": 0
-    }
+    "chunk": 2949
   }
 }

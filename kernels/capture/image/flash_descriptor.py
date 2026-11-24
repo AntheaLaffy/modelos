@@ -64,13 +64,15 @@ def _waits(waits, controls, initialization, payload_bytes):
 
 
 def _graphs(source, at, controls, initialization, payload_bytes):
-    """Retain declared Context and any optional original opaque templates."""
+    """Retain replay Context, or let the owner bind registered entry windows."""
     from pathlib import Path
     templates = source['templates']
     context_at = at + GRAPH_HEADER.size
     templates_at = context_at + GRAPH_CONTEXT.size
     blob = bytearray(GRAPH_HEADER.pack(len(templates),templates_at,context_at,0))
-    blob += GRAPH_CONTEXT.pack(*(source['context'][key] for key in CONTEXT_FIELDS))
+    context = source.get('context')
+    blob += (bytes(GRAPH_CONTEXT.size) if context is None and not templates else
+             GRAPH_CONTEXT.pack(*(context[key] for key in CONTEXT_FIELDS)))
     blob += bytes(len(templates)*GRAPH.size)
     if not templates:
         return blob

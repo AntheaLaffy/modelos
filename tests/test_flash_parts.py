@@ -83,6 +83,7 @@ class FlashParts(unittest.TestCase):
                 self.assertEqual(out['prompt']['chunk'],chunk)
                 self.assertIsNotNone(out['prompt']['draft'])
                 self.assertGreater(out['factory_context_bytes'],0)
+                self.assertTrue(out['driver_windows'])
                 self.assertEqual(out['state_bytes'],0)
                 self.assertGreater(out['state_device_bytes'],0)
                 self.assertGreater(out['state_metadata_bytes'],0)
@@ -196,6 +197,7 @@ class FlashParts(unittest.TestCase):
             self.assertEqual(decoded['prompt']['chunk'],graph['chunk'])
             self.assertEqual(decoded['prompt']['state']['ple_conv'],0)
             self.assertGreater(decoded['factory_context_bytes'],0)
+            self.assertFalse(decoded['driver_windows'])
             self.assertEqual(decoded['kernel_bindings'],
                 len(dict.fromkeys(name for name in decoded['prompt']['names'] if name is not None))+3)
             self.assertGreater(decoded['kernel_bindings'],512)
@@ -230,6 +232,14 @@ class FlashParts(unittest.TestCase):
             struct.pack_into('<I',changed,72,0);struct.pack_into('<I',changed,72,zlib.crc32(changed[:512]))
             Path(parts['path']).write_bytes(changed)
             self.assertEqual(subprocess.check_output([str(self.decoder),'--loads',parts['path']],text=True),out)
+            # Registered entries may leave both driver windows to the owner.
+            # The existing directory and load path carry no captured Context.
+            init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Flash',context=8192,vocab=100,
+                programs=None,graphs=dict(templates=[]),data=tensors(0x100000),
+                controls=None,catalog=dict(offset=8,bytes=len(prefix)-8)))
+            prepare(pack,None,init,root/'parts')
+            leased=json.loads(subprocess.check_output([str(self.decoder),'--loads',parts['path']],text=True))
+            self.assertEqual(leased,dict(templates=0,program_banks=0,program_bytes=0,loads=[0,1,0],local_window=0))
             # The same common decoder continues to admit the captured producer.
             pack,code,captured=inputs(root)
             old=prepare(pack,code,captured,root/'captured-parts')

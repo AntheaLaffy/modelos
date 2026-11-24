@@ -46,15 +46,16 @@ def prepare(config, header, programs=None, state=None):
         header.write_text('#define MOS_STRATA_DRAFT_HEAD 0U\n#define MOS_STRATA_LIVE_RESIDENCY 0U\n')
         return None
     if config.get('templates') == []:
-        # Registered graph entries need only their actual driver Context;
-        # no opaque Program, capture directory or recorded slot binding.
-        source = dict(context=config['context'], templates=[],
+        # The activation leases windows and builds entry constants when no
+        # captured Context is retained. No recording is needed for this path.
+        source = dict(templates=[],
+                      **(dict(context=config['context']) if 'context' in config else {}),
                       **(dict(chunk=config['chunk']) if 'chunk' in config else {}))
         header.write_text('#define MOS_STRATA_DRAFT_HEAD 0U\n#define MOS_STRATA_LIVE_RESIDENCY 0U\n')
         return dict(directory=None, producer_commit=None, templates=[], source=source,
                     live_bindings=None, source_run=None, source_pack=None,
-                    context=config['context'], draft_head=None,
-                    boundary='Declared driver Context and registered graph; no captured Programs or live bindings')
+                    context=config.get('context'), draft_head=None,
+                    boundary='Registered graph with optional replay Context; no captured Programs or live bindings')
     directory = Path(config['directory'])
     m = json.loads((directory/'image.json').read_text())
     if m.get('format') != 'modelos-strata-program-templates-v1':

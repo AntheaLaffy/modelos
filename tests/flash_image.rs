@@ -225,10 +225,10 @@ fn decode() -> Result<(), Box<dyn std::error::Error>> {
                 LoadBank::Control(_) => 2,
             }] += 1;
         }
-        let context = directory.graphs.context().map_err(|_| "invalid context")?;
+        let local_window = directory.graphs.context().map_or(0, |c| c.local_window);
         println!("{{\"templates\":{},\"program_banks\":{},\"program_bytes\":{},\"loads\":[{},{},{}],\"local_window\":{}}}",
             directory.graphs.count(), directory.program_banks(), directory.program_bytes(),
-            counts[0],counts[1],counts[2],context.local_window);
+            counts[0],counts[1],counts[2],local_window);
         return Ok(());
     }
     model(&input)
@@ -311,14 +311,15 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
     assert_eq!(programs.len(), binding_count);
     let state_layout = bound.state_layout().map_err(|_| "state layout")?;
     let cache_slots = bound.cache().map_or(0, |cache| cache.slots);
+    let driver_windows = bound.driver_windows().is_some();
     assert_eq!(
         (facts.layers, facts.batch),
         (g.layers, model.live().slots.count)
     );
     drop(unsafe { context.assume_init() });
-    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"control_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"kernel_bindings\":{},\"draft_appends\":{},\"prompt\":{}}}",
+    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"control_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"kernel_bindings\":{},\"driver_windows\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),image.controls().banks(),
-        image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,
+        image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,driver_windows,
         model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }

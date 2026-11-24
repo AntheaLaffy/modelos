@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Image-owned Program templates and patch points, independent of model shape.
 //! Opaque original QMD/PB bytes are borrowed, never synthesized here. An Image
-//! using registered kernels alone retains Context but has no template rows.
+//! using registered kernels alone may leave Context to the activation owner.
 use super::record;
 use super::{Error, Result};
 use core::mem::size_of;
@@ -43,7 +43,7 @@ struct WirePush {
     value: u32,
 }
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
 pub struct Context {
     pub local_window: u64,
     pub shared_window: u64,
@@ -141,12 +141,13 @@ impl<'a> Graphs<'a> {
             return Err(Error::Invalid);
         }
         let ctx: Context = record(data, h.context as usize)?;
-        if !address(ctx.local_window, 1, 4096)
-            || !address(ctx.shared_window, 1 << 32, 4096)
-            || ctx.local_window >= ctx.shared_window
-            || [ctx.local_bytes, ctx.valid_bytes, ctx.pool_bytes]
-                .iter()
-                .any(|&n| n == 0 || n > 1 << 57)
+        if (h.count != 0 || ctx != Context::default())
+            && (!address(ctx.local_window, 1, 4096)
+                || !address(ctx.shared_window, 1 << 32, 4096)
+                || ctx.local_window >= ctx.shared_window
+                || [ctx.local_bytes, ctx.valid_bytes, ctx.pool_bytes]
+                    .iter()
+                    .any(|&n| n == 0 || n > 1 << 57))
         {
             return Err(Error::Invalid);
         }
@@ -325,8 +326,13 @@ impl<'a> Graphs<'a> {
     pub fn count(&self) -> u32 {
         self.header.count
     }
+    /// Original replay Context, or Missing when the activation leases windows.
     pub fn context(&self) -> Result<Context> {
-        record(self.data, self.header.context as usize)
+        let context = record(self.data, self.header.context as usize)?;
+        if context == Context::default() {
+            return Err(Error::Missing);
+        }
+        Ok(context)
     }
     pub fn get(&self, index: u32) -> Result<Template<'a>> {
         Ok(Template {
