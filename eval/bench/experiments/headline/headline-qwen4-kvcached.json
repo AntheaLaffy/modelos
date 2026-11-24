@@ -182,13 +182,13 @@
  "oracle_provenance": {
   "engine": "kvcached 0.1.6 on vLLM 0.32.0",
   "diagnostic": true,
-  "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. No GPU smoke or measurement yet."
+  "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. One function attempt refused startup before a request: kvcached0.1.6 has no runner adapter for required vLLM0.32.0 (supported MRV2 window>=0.29,<0.31). No engine substitution, guard bypass or measurement."
  },
  "port": 8001,
  "python": "{data:venv_sglang}/bin/python",
  "ready_timeout_s": 2400,
  "served_model": "perf",
  "warmup_duration": 5,
- "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. No GPU smoke or measurement yet.",
+ "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. One function attempt refused startup before a request: kvcached0.1.6 has no runner adapter for required vLLM0.32.0 (supported MRV2 window>=0.29,<0.31). No engine substitution, guard bypass or measurement.",
  "disk": "{data:strata_pack}"
 }

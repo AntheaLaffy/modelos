@@ -378,7 +378,7 @@
  "oracle_provenance": {
   "engine": "kvcached/vLLM dense models beside original Strata Flash",
   "diagnostic": true,
-  "boundary": "Existing Azure6 corpus and sixfold arrivals unchanged. Four dense vLLM processes use kvcached elastic KV; two Flash processes remain original Strata because kvcached/vLLM cannot load their Strata GGUF architecture. This mixed-engine control is not a six-model Prism result. Resident weights may exceed 32 GiB even with elastic KV; setup refusal remains setup refusal, never zero SLO or a measured maximum. Same-weight copies are not fine-tunes. No GPU smoke or measurement yet."
+  "boundary": "Existing Azure6 corpus and sixfold arrivals unchanged. Four dense vLLM processes use kvcached elastic KV; two Flash processes remain original Strata because kvcached/vLLM cannot load their Strata GGUF architecture. This mixed-engine control is not a six-model Prism result. Resident weights may exceed 32 GiB even with elastic KV; setup refusal remains setup refusal, never zero SLO or a measured maximum. Same-weight copies are not fine-tunes. One function attempt refused startup before a request: kvcached0.1.6 has no runner adapter for required vLLM0.32.0 (supported MRV2 window>=0.29,<0.31). No engine substitution, guard bypass or measurement."
  },
  "port": 8001,
  "python": "{data:venv_sglang}/bin/python",
