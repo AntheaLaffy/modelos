@@ -1412,6 +1412,17 @@ impl<'c> Resources<'c> {
             }
             Err(error) => return Err(error),
         };
+        Self::reserve_state_layout(self.model.facts().key, layout, Some(self.instance))
+    }
+    /// Charge the existing replacement-state capability from a layout the
+    /// original model queried. A cold wake has no old pool to retain or copy.
+    /// This reserves backing only; initialization and MMU fences stay with
+    /// the same Resources construction below.
+    pub(crate) fn reserve_state_layout(
+        key: u64,
+        layout: crate::model::StateLayout,
+        _diagnostic_instance: Option<u64>,
+    ) -> Result<Option<ReservedState>> {
         let bytes = layout
             .kv_bytes
             .checked_add(ZERO_BYTES - 1)
@@ -1424,15 +1435,15 @@ impl<'c> Resources<'c> {
             })
         } {
             Ok(backing) => Ok(Some(ReservedState {
-                key: self.model.facts().key,
+                key,
                 layout,
                 backing: Some(backing),
             })),
             Err(memory::Error::NoSpace | memory::Error::Capacity) => {
                 #[cfg(target_os = "none")]
-                {
+                if let Some(instance) = _diagnostic_instance {
                     crate::log::puts(c"ROLE_STATE_GROWTH backing_wait instance=");
-                    unsafe { crate::log::role_hex(self.instance) };
+                    unsafe { crate::log::role_hex(instance) };
                     crate::log::puts(c" tokens=");
                     unsafe { crate::log::role_hex(u64::from(layout.kv_tokens)) };
                     crate::log::puts(c" bytes=");

@@ -224,6 +224,73 @@ fn activation_stage(
     }
 }
 
+/// Only a cold Resources construction may choose a different capacity: a
+/// retained state or an already reserved growth extent keeps its own layout.
+fn pending_cold_state(
+    previous: u32,
+    pending: u64,
+    query: impl FnOnce(u32) -> crate::Result<crate::model::StateLayout>,
+) -> crate::Result<Option<crate::model::StateLayout>> {
+    let wanted = pending.min(u64::from(u32::MAX)) as u32;
+    if wanted <= previous {
+        return Ok(None);
+    }
+    match query(wanted) {
+        Ok(layout) if layout.kv_tokens > previous => Ok(Some(layout)),
+        Ok(_) | Err(crate::Error::Capacity) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(test)]
+mod pending_state_tests {
+    use super::pending_cold_state;
+    use crate::{model::StateLayout, Error};
+
+    #[test]
+    fn cold_capacity_uses_buffered_demand_before_allocating_the_first_pool() {
+        let selected = pending_cold_state(8192, 34793, |tokens| {
+            assert_eq!(tokens, 34793);
+            Ok(StateLayout {
+                kv_tokens: tokens,
+                kv_stride: 4096,
+                kv_bytes: 2 << 20,
+                input_bytes: 4096,
+                metadata_bytes: 4096,
+                page_tokens: 1,
+            })
+        })
+        .unwrap()
+        .unwrap();
+        assert_eq!(selected.kv_tokens, 34793);
+        assert_eq!(selected.kv_bytes, 2 << 20);
+        for pending in [0, 8191, 8192] {
+            assert!(
+                pending_cold_state(8192, pending, |_| panic!("no new layout needed"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+    }
+
+    #[test]
+    fn cold_query_preserves_fixed_models_and_reports_actual_layout_errors() {
+        assert!(pending_cold_state(8192, 34793, |_| Err(Error::Capacity))
+            .unwrap()
+            .is_none());
+        assert!(matches!(
+            pending_cold_state(8192, 34793, |_| Err(Error::Invalid)),
+            Err(Error::Invalid)
+        ));
+        assert!(pending_cold_state(8192, u64::MAX, |tokens| {
+            assert_eq!(tokens, u32::MAX);
+            Err(Error::Capacity)
+        })
+        .unwrap()
+        .is_none());
+    }
+}
+
 impl Owner {
     /// The one Image pipeline, fed by startup and runtime catalogue requests.
     pub(crate) unsafe fn new(
@@ -1475,6 +1542,49 @@ impl Owner {
             if let (Some(Ok(code)), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
+                if self.restoring.is_some()
+                    && !self.graph_body
+                    && self.native_resources.is_none()
+                    && self.restore_growth.is_none()
+                {
+                    let pending = crate::engine::owner::registry::get(code.instance())
+                        .map(|instance| instance.pending_state_tokens())
+                        .unwrap_or(0);
+                    let chosen = code.model().and_then(|model| {
+                        pending_cold_state(self.restore_tokens, pending, |tokens| {
+                            model.state_layout_for_tokens(tokens)
+                        })
+                        .map(|layout| (model.facts().key, layout))
+                    });
+                    let requested = chosen.as_ref().is_ok_and(|(_, layout)| layout.is_some());
+                    let reservation = match chosen {
+                        Ok((key, Some(layout))) => {
+                            image::activation::resources::Resources::reserve_state_layout(
+                                key, layout, None,
+                            )
+                        }
+                        Ok((_, None)) => Ok(None),
+                        Err(error) => Err(error),
+                    };
+                    match (requested, reservation) {
+                        (_, Ok(Some(state))) => {
+                            self.restore_tokens = state.tokens();
+                            self.restore_growth = Some(state);
+                        }
+                        (true, Ok(None)) => {
+                            if let Some(images) = self.retained_activations.as_mut() {
+                                images.request_pressure(code.instance());
+                            }
+                            return;
+                        }
+                        (_, Err(error)) => {
+                            self.native_resources_started = true;
+                            self.native_resources = Some(Err((error, None)));
+                            return;
+                        }
+                        (false, Ok(None)) => {}
+                    }
+                }
                 if image::activation::resources::Resources::needs_room(
                     code,
                     self.restore_tokens,
