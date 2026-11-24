@@ -10,6 +10,8 @@ use modelos_models::{
     qwen3::native::metadata::KvAssignment,
     qwen3_5::{image::Schema, state::Layout},
 };
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
 #[path = "support/gpu_program.rs"]
 mod support;
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
@@ -21,6 +23,28 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
         std::fs::read(p.join("directory.bin")).unwrap(),
         std::fs::read(p.join("schema.bin")).unwrap(),
     )
+}
+
+#[test]
+#[ignore = "reads the sole published hybrid Image metadata; no GPU or payload copy"]
+fn published_hybrid_geometry_covers_recorded_agent_growth() {
+    let (page, directory, data) = hybrid_input::input();
+    let header =
+        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
+    let initial = Layout::for_tokens(&schema, 8192).unwrap();
+    // R12's original recorded prompt plus output reservation, before admission.
+    let grown = Layout::for_tokens(&schema, 34793).unwrap();
+    let metadata = modelos_models::qwen3_5::metadata::Layout::for_model(&schema, 34793).unwrap();
+    assert!(grown.has_mtp());
+    assert_eq!(grown.kv_tokens(), 34793);
+    assert!(grown.kv_tokens() <= schema.facts().sequence);
+    assert_eq!(initial.gdn_prefix_bytes(), grown.gdn_prefix_bytes());
+    assert!(grown.bytes() > initial.bytes());
+    println!(
+        "recorded_growth_tokens={} initial_state_bytes={} grown_state_bytes={} metadata_bytes={}; geometry only, no allocation or GPU readiness",
+        grown.kv_tokens(), initial.bytes(), grown.bytes(), metadata.bytes()
+    );
 }
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW; run with --include-ignored"]

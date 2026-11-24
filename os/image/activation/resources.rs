@@ -1397,7 +1397,19 @@ impl<'c> Resources<'c> {
             .min(u64::from(u32::MAX)) as u32;
         let layout = match self.model.state_layout_for_tokens(target) {
             Ok(layout) if layout.kv_tokens > self.kv_tokens => layout,
-            Ok(_) | Err(Error::Capacity) => return Ok(None),
+            Ok(_) | Err(Error::Capacity) => {
+                #[cfg(target_os = "none")]
+                {
+                    crate::log::puts(c"ROLE_STATE_GROWTH layout_wait instance=");
+                    unsafe { crate::log::role_hex(self.instance) };
+                    crate::log::puts(c" tokens=");
+                    unsafe { crate::log::role_hex(u64::from(target)) };
+                    crate::log::puts(c" current=");
+                    unsafe { crate::log::role_hex(u64::from(self.kv_tokens)) };
+                    crate::log::puts(c"\n");
+                }
+                return Ok(None);
+            }
             Err(error) => return Err(error),
         };
         let bytes = layout
@@ -1416,7 +1428,29 @@ impl<'c> Resources<'c> {
                 layout,
                 backing: Some(backing),
             })),
-            Err(memory::Error::NoSpace | memory::Error::Capacity) => Ok(None),
+            Err(memory::Error::NoSpace | memory::Error::Capacity) => {
+                #[cfg(target_os = "none")]
+                {
+                    crate::log::puts(c"ROLE_STATE_GROWTH backing_wait instance=");
+                    unsafe { crate::log::role_hex(self.instance) };
+                    crate::log::puts(c" tokens=");
+                    unsafe { crate::log::role_hex(u64::from(layout.kv_tokens)) };
+                    crate::log::puts(c" bytes=");
+                    unsafe { crate::log::role_hex(bytes) };
+                    for (tier, free, largest) in [
+                        (Tier::Vram, c" vram_free=", c" vram_largest="),
+                        (Tier::Ram, c" ram_free=", c" ram_largest="),
+                    ] {
+                        let stats = unsafe { objects::with_memory(|m| m.stats(tier)) };
+                        crate::log::puts(free);
+                        unsafe { crate::log::role_hex(stats.free_bytes) };
+                        crate::log::puts(largest);
+                        unsafe { crate::log::role_hex(stats.largest_free) };
+                    }
+                    crate::log::puts(c"\n");
+                }
+                Ok(None)
+            }
             Err(error) => {
                 let _ = error;
                 Err(Error::Engine)
