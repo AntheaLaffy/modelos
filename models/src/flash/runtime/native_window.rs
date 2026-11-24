@@ -13,14 +13,6 @@ use modelos_core::{
     model::graph::{Graph, Places, MAX_BUFFERS},
     Error, Result,
 };
-const HEAD_WORDS: usize = 16;
-const HEAD_PLANES: usize = 3;
-/// Layer 0's buffers read back after the per-layer FFN outputs (`probe`):
-/// R1 found NaN from layer 0's FFN output onward, so these say which of its
-/// earlier writes turns first (attention injection, route weights, GDN QKV,
-/// GDN gate).
-const PROBE_PLANES: usize = 4;
-
 #[derive(Clone, Copy)]
 pub struct NativeWindowLayout {
     pub capacity: u32,
@@ -40,7 +32,6 @@ pub struct NativeWindowLayout {
     commit_host: Span,
     commit_device: Span,
     target_host: Span,
-    head_host: Span,
 }
 impl NativeWindowLayout {
     pub fn new(model: &Model<'_>, capacity: u32) -> Result<Self> {
@@ -82,12 +73,6 @@ impl NativeWindowLayout {
         let commit_host = append(&mut host, array::<i32>(records)?)?;
         let commit_device = append(&mut device, array::<i32>(records)?)?;
         let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
-        let head_host = append(
-            &mut host,
-            array::<u32>(
-                HEAD_WORDS as u64 * (HEAD_PLANES as u64 + u64::from(layers) + PROBE_PLANES as u64),
-            )?,
-        )?;
         Ok(Self {
             capacity,
             banks,
@@ -106,7 +91,6 @@ impl NativeWindowLayout {
             commit_host,
             commit_device,
             target_host,
-            head_host,
         })
     }
 }
@@ -142,8 +126,6 @@ pub struct NativeWindowFrame<'a> {
     self_commit: bool,
     targets: &'a [core::cell::UnsafeCell<i32>],
     target_host: MappedRange<'a>,
-    head_words: &'a [core::cell::UnsafeCell<u32>],
-    head_host: MappedRange<'a>,
 }
 impl<'a> NativeWindowFrame<'a> {
     /// # Safety
@@ -314,26 +296,6 @@ impl<'a> NativeWindowFrame<'a> {
                 },
             ],
         )?;
-        for plane in 0..HEAD_PLANES as u32 + layout.layers + PROBE_PLANES as u32 {
-            writer.stage(
-                "mapped_i32",
-                0,
-                0,
-                0,
-                0,
-                arch::segment::HEAD,
-                &[
-                    modelos_core::model::graph::Operand {
-                        kind: modelos_core::model::graph::Operand::LIVE,
-                        index: crate::flash::vocabulary::NATIVE_HEAD_SOURCE + plane,
-                    },
-                    modelos_core::model::graph::Operand {
-                        kind: modelos_core::model::graph::Operand::LIVE,
-                        index: crate::flash::vocabulary::NATIVE_HEAD_HOST + plane,
-                    },
-                ],
-            )?;
-        }
         let n = writer.finish(bytes)?;
         let head = Graph::parse(&bytes[..n])?;
         let consumed = layout.head_graph.offset + layout.head_graph.bytes;
@@ -348,15 +310,9 @@ impl<'a> NativeWindowFrame<'a> {
         let commit_cpu = core::slice::from_raw_parts(records.as_ptr().cast(), records.len() / 4);
         let consumed = layout.commit_host.offset + layout.commit_host.bytes;
         let (_, cpu) = cpu.split_at_mut((layout.target_host.offset - consumed) as usize);
-        let (targets, cpu) = cpu.split_at_mut(layout.target_host.bytes as usize);
+        let (targets, _) = cpu.split_at_mut(layout.target_host.bytes as usize);
         core::ptr::write_bytes(targets.as_mut_ptr(), 0xff, targets.len());
         let targets = core::slice::from_raw_parts(targets.as_ptr().cast(), targets.len() / 4);
-        let consumed = layout.target_host.offset + layout.target_host.bytes;
-        let (_, cpu) = cpu.split_at_mut((layout.head_host.offset - consumed) as usize);
-        let (head_words, _) = cpu.split_at_mut(layout.head_host.bytes as usize);
-        core::ptr::write_bytes(head_words.as_mut_ptr(), 0xff, head_words.len());
-        let head_words =
-            core::slice::from_raw_parts(head_words.as_ptr().cast(), head_words.len() / 4);
         Ok(Self {
             layout,
             inputs,
@@ -372,8 +328,6 @@ impl<'a> NativeWindowFrame<'a> {
             self_commit,
             targets,
             target_host: range(host, layout.target_host)?,
-            head_words,
-            head_host: range(host, layout.head_host)?,
         })
     }
     pub fn self_commits(&self) -> bool {
@@ -482,23 +436,6 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn layer(&self, layer: u32) -> Result<&NativeLayerFrame<'a>> {
         self.layers.get(layer as usize).ok_or(Error::Invalid)
     }
-    /// Layer 0's probed buffer `index` (`PROBE_PLANES`), as its address and
-    /// bytes: the attention injection, the route weights, then the GDN QKV
-    /// and gate (the FFN output where layer 0 commits no GDN state).
-    pub(super) fn probe(&self, index: u32) -> Result<(u64, u64)> {
-        let frame = self.layer(0)?;
-        let ports = frame.layout().ports;
-        let buffer = match (index, ports.gdn_commit) {
-            (0, _) => ports.injection,
-            (1, _) => ports.route_weights,
-            (2, Some(gdn)) => gdn[0],
-            (3, Some(gdn)) => gdn[2],
-            (2 | 3, None) => ports.combined,
-            _ => return Err(Error::Invalid),
-        };
-        let range = frame.buffer(buffer)?;
-        Ok((range.address(), range.bytes()))
-    }
     pub fn ple(&self) -> &Graph<'a> {
         &self.ple
     }
@@ -575,24 +512,6 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn head_places<'p>(&'p self, base: &'p dyn Places) -> impl Places + 'p {
         NativeHeadPlaces { window: self, base }
     }
-    /// Raw FP32 bits from the last row, never reference tokens or a readiness proof.
-    /// # Safety
-    /// The exact head/readback Program fenced, and all writers remain excluded.
-    pub(super) unsafe fn head_words(&self, plane: usize) -> Result<[u32; HEAD_WORDS]> {
-        if plane >= HEAD_PLANES + self.layout.layers as usize + PROBE_PLANES {
-            return Err(Error::Invalid);
-        }
-        let start = plane.checked_mul(HEAD_WORDS).ok_or(Error::Invalid)?;
-        let words = self
-            .head_words
-            .get(start..start + HEAD_WORDS)
-            .ok_or(Error::Invalid)?;
-        let mut out = [0; HEAD_WORDS];
-        for (dst, src) in out.iter_mut().zip(words) {
-            *dst = src.get().read_volatile();
-        }
-        Ok(out)
-    }
     /// # Safety
     /// The exact head/readback Program and its system fences completed, with
     /// every writer/reset excluded until this returned CPU borrow ends. Token
@@ -664,45 +583,7 @@ impl Places for NativeHeadPlaces<'_, '_> {
     }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use crate::flash::vocabulary as V;
-        let planes = HEAD_PLANES as u32 + self.window.layout.layers + PROBE_PLANES as u32;
-        if (V::NATIVE_HEAD_SOURCE..V::NATIVE_HEAD_SOURCE + planes).contains(&role) {
-            let plane = role - V::NATIVE_HEAD_SOURCE;
-            let first_probe = HEAD_PLANES as u32 + self.window.layout.layers;
-            if plane >= first_probe {
-                // The last row's words, kept inside the probed buffer: a
-                // route-weight row is narrower than the 64 bytes copied.
-                let (address, bytes) = self.window.probe(plane - first_probe)?;
-                let rows = u64::from(self.window.inputs.rows());
-                let width = (HEAD_WORDS * 4) as u64;
-                let last = address + bytes / rows * (rows - 1);
-                let start = last
-                    .min((address + bytes).saturating_sub(width))
-                    .max(address);
-                return Ok((start, width));
-            }
-            let source = match plane {
-                0 => self.window.inputs.residual()?,
-                1 => self.window.head_buffer(arch::decode_head_buffer::MIXED)?,
-                2 => self.window.head_buffer(arch::decode_head_buffer::LOGITS)?,
-                plane => {
-                    let frame = self.window.layer(plane - HEAD_PLANES as u32)?;
-                    frame.buffer(frame.layout().ports.combined)?
-                }
-            };
-            let rows = u64::from(self.window.inputs.rows());
-            return Ok((
-                source.address() + source.bytes() / rows * (rows - 1),
-                (HEAD_WORDS * 4) as u64,
-            ));
-        }
-        if (V::NATIVE_HEAD_HOST..V::NATIVE_HEAD_HOST + planes).contains(&role) {
-            return Ok((
-                self.window.head_host.address()
-                    + u64::from(role - V::NATIVE_HEAD_HOST) * (HEAD_WORDS * 4) as u64,
-                (HEAD_WORDS * 4) as u64,
-            ));
-        }
-        if role == crate::flash::vocabulary::NATIVE_TARGET_IDS {
+        if role == V::NATIVE_TARGET_IDS {
             Ok((
                 self.window.target_host.address(),
                 u64::from(self.window.inputs.rows()) * 4,

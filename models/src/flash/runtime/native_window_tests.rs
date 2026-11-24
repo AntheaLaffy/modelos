@@ -260,7 +260,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         )
                         .unwrap();
                         let calls = trace.0.borrow();
-                        assert_eq!(calls.len(), 9 + layout.layers as usize + PROBE_PLANES);
+                        assert_eq!(calls.len(), 6);
                         assert_eq!(calls[5].0, "mapped_i32");
                         assert_eq!(
                             calls[5].1[0].value,
@@ -275,85 +275,6 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             .unwrap();
                         assert_eq!((calls[5].1[1].value, calls[5].1[1].bytes), readback);
                         assert_eq!(readback.1, u64::from(rows) * 4);
-                        for (plane, source) in [
-                            residual,
-                            window.head_buffer(arch::decode_head_buffer::MIXED).unwrap(),
-                            window
-                                .head_buffer(arch::decode_head_buffer::LOGITS)
-                                .unwrap(),
-                        ]
-                        .into_iter()
-                        .chain((0..layout.layers).map(|layer| {
-                            let frame = window.layer(layer).unwrap();
-                            frame.buffer(frame.layout().ports.combined).unwrap()
-                        }))
-                        .enumerate()
-                        {
-                            let call = &calls[6 + plane];
-                            assert_eq!(call.0, "mapped_i32");
-                            assert_eq!(
-                                call.1[0].value,
-                                source.address()
-                                    + source.bytes() / u64::from(rows) * u64::from(rows - 1)
-                            );
-                            assert_eq!(call.1[0].bytes, (HEAD_WORDS * 4) as u64);
-                            let destination = &call.1[1];
-                            assert_eq!(destination.bytes, (HEAD_WORDS * 4) as u64);
-                            assert!(destination.value >= readback.0 + readback.1);
-                            assert!(
-                                destination.value + destination.bytes
-                                    <= host.virtual_address() + host.bytes()
-                            );
-                            assert_eq!(
-                                unsafe { window.head_words(plane) }.unwrap(),
-                                [u32::MAX; HEAD_WORDS]
-                            );
-                            // Frozen device readback bits, without simulating head math.
-                            let words = unsafe {
-                                core::slice::from_raw_parts_mut(
-                                    cpu.add((destination.value - host.virtual_address()) as usize)
-                                        .cast::<u32>(),
-                                    HEAD_WORDS,
-                                )
-                            };
-                            words.fill(0x3f800000 + plane as u32);
-                            assert_eq!(
-                                unsafe { window.head_words(plane) }.unwrap(),
-                                [0x3f800000 + plane as u32; HEAD_WORDS]
-                            );
-                        }
-                        let width = (HEAD_WORDS * 4) as u64;
-                        for probe in 0..PROBE_PLANES {
-                            let plane = HEAD_PLANES + layout.layers as usize + probe;
-                            let call = &calls[6 + plane];
-                            assert_eq!(call.0, "mapped_i32");
-                            let (address, bytes) = window.probe(probe as u32).unwrap();
-                            let last = address + bytes / u64::from(rows) * u64::from(rows - 1);
-                            assert_eq!(
-                                call.1[0].value,
-                                last.min((address + bytes).saturating_sub(width))
-                                    .max(address)
-                            );
-                            assert!(call.1[0].value >= address);
-                            assert_eq!(call.1[0].bytes, width);
-                            assert_eq!(call.1[1].bytes, width);
-                            assert!(
-                                call.1[1].value + call.1[1].bytes
-                                    <= host.virtual_address() + host.bytes()
-                            );
-                            assert_eq!(
-                                unsafe { window.head_words(plane) }.unwrap(),
-                                [u32::MAX; HEAD_WORDS]
-                            );
-                        }
-                        assert_eq!(window.probe(PROBE_PLANES as u32), Err(Error::Invalid));
-                        assert_eq!(
-                            unsafe {
-                                window
-                                    .head_words(HEAD_PLANES + layout.layers as usize + PROBE_PLANES)
-                            },
-                            Err(Error::Invalid)
-                        );
                         assert!(
                             host.virtual_address() <= readback.0
                                 && readback.0 + readback.1 <= host.virtual_address() + host.bytes()
