@@ -94,6 +94,26 @@ impl crate::memory::tier::resident::StreamIo for ResidentTransfer<'_> {
 /// each one it copied up in a table this long.
 pub(crate) const MAX_PROGRAM_BANKS: usize = 64;
 
+/// Where a graph Image's tensor parts start in its residency mappings:
+/// after the program aliases and, when the program arena went to VRAM, that
+/// arena's staging part. Each bank's aliases follow in class order
+/// (`graph_residency`), the order `bind_graph_tensors` binds them in.
+unsafe fn first_tensor_part(body: &Placed, mappings: &[&Mapping]) -> usize {
+    let programs = body.directory().program_aliases() as usize;
+    let staged = body.arena(0).ok().is_some_and(|(object, _)| {
+        mappings
+            .get(programs)
+            .is_some_and(|m| m.object() == object && m.object_offset() == 0)
+    });
+    programs + usize::from(staged)
+}
+
+/// A mapping onto VRAM.
+unsafe fn maps_vram(m: &Mapping) -> bool {
+    crate::platform::objects::with_memory(|memory| memory.get(m.object()))
+        .is_ok_and(|object| object.location.tier == Tier::Vram)
+}
+
 unsafe fn bank_copy(
     body: &Placed,
     mappings: &[&Mapping],
@@ -141,21 +161,31 @@ unsafe fn bank_copy(
         }
         seen += 1;
     }
+    // A tensor bank's mapping is found by its position, not by VA: a native
+    // Image declares no VA for its banks (alias VA 0, the broker placed
+    // them), so the VA lookup found none of its 54 tier-1 banks (R3's census)
+    // and the dense groups residency placed in VRAM were never filled from
+    // their staging: layer 0 read zero weights and its QKV went NaN.
+    let mut at = first_tensor_part(body, mappings);
     for (class, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
         for b in 0..tensors.banks() {
             let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
-            if bank.tier != 1 {
+            let first = at;
+            at += bank.aliases as usize;
+            if bank.tier != 1 || bank.aliases == 0 {
                 continue;
             }
-            let va = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
-            if !in_vram(va) {
+            let Some(&m) = mappings.get(first) else {
+                continue;
+            };
+            if !maps_vram(m) {
                 continue;
             }
             if seen == index {
                 let base = crate::image::bank_base(tensors, b).map_err(|_| Error::Invalid)?;
                 return Ok(Some((
                     staging(class)?.checked_add(base).ok_or(Error::Capacity)?,
-                    va,
+                    m.virtual_address(),
                     bank.bytes,
                 )));
             }
@@ -641,32 +671,31 @@ impl<'c> Upload<'c> {
         self.cache.as_ref().map_or(0, |cache| cache.bank)
     }
     /// The graph Image's VRAM-tier banks against this upload's residency
-    /// mappings, as `bank_copy` reads them: how many banks there are, how
-    /// many have a mapping at their first alias, how many of those map VRAM,
-    /// and the first bank's alias VA. Every run so far copied no bank
-    /// (`banks_copied` 0) while residency placed all dense groups in VRAM.
+    /// mappings, as `bank_copy` reads them (by position): how many banks
+    /// there are, how many have their first alias's mapping, how many of
+    /// those map VRAM, and the first such mapping's VA.
     /// # Safety
     /// The residency's mappings stay retained, as for `bank_copy`.
     pub(crate) unsafe fn bank_census(&self, body: &Placed) -> Result<[u64; 4]> {
         let mappings = self.cache.as_ref().ok_or(Error::State)?.mappings;
         let directory = body.directory();
         let mut census = [0u64; 4];
+        let mut at = first_tensor_part(body, mappings);
         for (_, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
             for b in 0..tensors.banks() {
                 let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+                let first = at;
+                at += bank.aliases as usize;
                 if bank.tier != 1 {
                     continue;
                 }
                 census[0] += 1;
-                let va = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
-                if census[3] == 0 {
-                    census[3] = va;
-                }
-                if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
+                if let Some(&m) = mappings.get(first).filter(|_| bank.aliases != 0) {
                     census[1] += 1;
-                    if crate::platform::objects::with_memory(|memory| memory.get(m.object()))
-                        .is_ok_and(|object| object.location.tier == Tier::Vram)
-                    {
+                    if census[3] == 0 {
+                        census[3] = m.virtual_address();
+                    }
+                    if maps_vram(m) {
                         census[2] += 1;
                     }
                 }

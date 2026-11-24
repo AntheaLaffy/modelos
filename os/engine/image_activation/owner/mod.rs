@@ -1300,11 +1300,11 @@ impl Owner {
                                 if let Ok([tier1, mapped, vram, va]) = upload.bank_census(body) {
                                     puts(c" tier1_banks=");
                                     envelope::role_hex(tier1);
-                                    puts(c" mapped_at_alias=");
+                                    puts(c" mapped=");
                                     envelope::role_hex(mapped);
                                     puts(c" in_vram=");
                                     envelope::role_hex(vram);
-                                    puts(c" first_alias_va=");
+                                    puts(c" first_va=");
                                     envelope::role_hex(va);
                                 }
                                 puts(c"; one_reused_staging_original_channel\n");
