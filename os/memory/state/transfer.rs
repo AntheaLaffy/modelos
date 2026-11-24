@@ -310,6 +310,46 @@ impl<'a> CopyPlan<'a> {
     }
 }
 
+/// Command storage for the existing checked transfer encoder. The destination
+/// payload already has an owner; this layout charges only descriptors, commands
+/// and their release word. It neither allocates nor grants a completion fence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommandLayout {
+    pub commands: u64,
+    pub release: u64,
+    pub bytes: u64,
+    pub copy_capacity: u32,
+    pub command_capacity: u32,
+}
+impl CommandLayout {
+    /// The checkpoint encoder's original bound, shared with transfers into an
+    /// already retained destination. `largest` bounds bytes in either pass;
+    /// restoration may write each region and its mirror.
+    pub fn for_regions(regions: u32, largest: u64) -> Result<Self> {
+        if regions == 0 || largest == 0 {
+            return Err(Error::Invalid);
+        }
+        let add = |a: u64, b: u64| a.checked_add(b).ok_or(Error::Bounds);
+        let mul = |a: u64, b: u64| a.checked_mul(b).ok_or(Error::Bounds);
+        let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
+        // Every region can cross 1GiB boundaries; RESTORE may also write its
+        // mirror. A GPFIFO entry carries fewer than 2^21 words. The actual
+        // CopyPlan still checks its coalesced region count before encoding.
+        let worst_copies = mul(2, add(u64::from(regions), (largest - 1) / (1 << 30))?)?;
+        let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
+        let words = add(mul(copies, 11)?, 6)?;
+        let commands = align(mul(copies, core::mem::size_of::<DmaCopy>() as u64)?, 8)?;
+        let release = align(add(commands, mul(words, 4)?)?, 8)?;
+        Ok(Self {
+            commands,
+            release,
+            bytes: add(release, 4)?,
+            copy_capacity: copies as u32,
+            command_capacity: words as u32,
+        })
+    }
+}
+
 /// All private staging and payload for one committed version, in one charged
 /// mapped RAM Object. No maximum-context allocation or initial-map assumption.
 pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout> {
@@ -331,26 +371,16 @@ pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout
     {
         return Err(Error::Invalid);
     }
-    // Every region can cross 1GiB boundaries. RESTORE may also copy each
-    // region to its mirror; this bound covers both the payload and map pass.
-    let regions = (space.region_capacity as u64).max(space.map_capacity as u64);
-    let largest = space.payload_bytes.max(space.map_bytes);
-    let worst_copies = mul(2, add(regions, (largest - 1) / (1 << 30))?)?;
-    // Metadata covers the whole prefix. A real native GPFIFO entry carries
-    // at most 21 bits of words; capacity is bounded by that existing transport
-    // limit, not a claim that every possible physical fragmentation fits one
-    // post. The actual CopyPlan checks its coalesced region count.
-    let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
-    let words = add(mul(copies, 11)?, 6)?;
-    if words >= 1 << 21 {
-        return Err(Error::Bounds);
-    }
+    let command = CommandLayout::for_regions(
+        space.region_capacity.max(space.map_capacity),
+        space.payload_bytes.max(space.map_bytes),
+    )?;
     let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
     let maps = align(space.bytes, 8)?;
     let copy_at = align(add(maps, space.map_bytes)?, 8)?;
-    let commands = align(add(copy_at, mul(copies, size_of::<DmaCopy>() as u64)?)?, 8)?;
-    let release = align(add(commands, mul(words, 4)?)?, 8)?;
-    let payload = align(add(release, 4)?, 4096)?;
+    let commands = add(copy_at, command.commands)?;
+    let release = add(copy_at, command.release)?;
+    let payload = align(add(copy_at, command.bytes)?, 4096)?;
     let bytes = align(add(payload, space.payload_bytes)?, 4096)?;
     if bytes > isize::MAX as u64 {
         return Err(Error::Invalid);
@@ -363,8 +393,8 @@ pub fn frame_layout(space: crate::memory::SchemaWorkspace) -> Result<FrameLayout
         release,
         payload,
         bytes,
-        copy_capacity: copies as u32,
-        command_capacity: words as u32,
+        copy_capacity: command.copy_capacity,
+        command_capacity: command.command_capacity,
     })
 }
 

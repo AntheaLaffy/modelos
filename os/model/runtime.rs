@@ -24,6 +24,16 @@ pub trait DrainedStep {
     fn is_drained(&self) -> bool;
     fn status(&self) -> Status;
 }
+/// Read-only owner view of the current round. A completed node has its actual
+/// Device ticket collected; another node may still own live device readers.
+/// This view neither posts work nor lets a runtime reclaim those readers.
+pub trait RoundStep: DrainedStep {
+    /// Global indices of the descriptors still retained in this Step.
+    fn node_range(&self) -> core::ops::Range<usize>;
+    /// Refuse pending, in-flight or reclaimed descriptors. Success describes
+    /// a collected Op; check the Step's status before discovering more work.
+    fn completed_node(&self, index: u16) -> Result<Node<'_>>;
+}
 impl<const N: usize, const B: usize> DrainedStep for crate::Step<'_, N, B> {
     fn step_id(&self) -> u64 {
         self.id()
@@ -156,7 +166,12 @@ pub trait Runtime<'a> {
     /// Owner-pass work a round in flight depends on (Flash's missed Expert
     /// blobs, read from the weight source disk while its walk waits), run
     /// once a pass before the round's devices are posted and polled.
-    fn service(&mut self) -> Result<()> {
+    /// The owner calls before posting this pass. The view exposes collected
+    /// source completions even while compute is live, so separately backed
+    /// dependent work can be prepared without rebuilding that compute Program.
+    /// Cancelled/failed Steps still need their already accepted I/O serviced;
+    /// their status does not authorize discovering or posting new work.
+    fn service(&mut self, _step: &dyn RoundStep) -> Result<()> {
         Ok(())
     }
     /// # Safety
@@ -381,8 +396,8 @@ impl<'a> Native<'a> {
     ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         self.port.devices_mut()
     }
-    pub(crate) fn service(&mut self) -> Result<()> {
-        self.port.service()
+    pub(crate) fn service(&mut self, step: &dyn RoundStep) -> Result<()> {
+        self.port.service(step)
     }
     pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
         self.port.queue(round)

@@ -93,6 +93,93 @@ struct CopyFence<'a> {
     ready: &'a Cell<bool>,
     ticket: Option<Ticket>,
 }
+#[test]
+fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
+    let mut world = World::new();
+    let sizes = [4096, 8192, 4096];
+    let live: Vec<_> = sizes
+        .into_iter()
+        .enumerate()
+        .map(|(i, bytes)| world.map(i as u64, bytes, Tier::Ram))
+        .collect();
+    let refs: Vec<_> = live.iter().collect();
+    let destination = world.map(3, 16384, Tier::Vram);
+    let mirror = world.map(5, 4096, Tier::Ram);
+    let mut refs = refs;
+    refs.push(&mirror);
+    let regions = [
+        Region {
+            address: live[0].virtual_address(),
+            bytes: 4096,
+            mirror: mirror.virtual_address(),
+            ..Default::default()
+        },
+        Region {
+            address: live[1].virtual_address(),
+            bytes: 8192,
+            offset: 4096,
+            ..Default::default()
+        },
+        Region {
+            address: live[2].virtual_address(),
+            bytes: 4096,
+            offset: 12288,
+            ..Default::default()
+        },
+    ];
+    let layout = CommandLayout::for_regions(regions.len() as u32, 16384).unwrap();
+    assert!(
+        layout.bytes < destination.bytes(),
+        "no redundant payload is charged in the command frame"
+    );
+    let frame = world.map(4, layout.bytes.next_multiple_of(4096), Tier::Ram);
+    let push = MappedRange::new(
+        &frame,
+        layout.commands,
+        u64::from(layout.command_capacity) * 4,
+    )
+    .unwrap();
+    let signal = MappedRange::new(&frame, layout.release, 4).unwrap();
+    assert!(!crate::gpu::program::overlap(push, signal));
+    for direction in [Direction::Save, Direction::Restore] {
+        let plan = CopyPlan::new(
+            &regions,
+            &refs,
+            MappedRange::new(&destination, 0, 16384).unwrap(),
+            direction,
+        )
+        .unwrap();
+        let mut copies = (0..layout.copy_capacity)
+            .map(|_| DmaCopy {
+                source: 0,
+                destination: 0,
+                release: 0,
+                value: 0,
+                bytes: 0,
+            })
+            .collect::<Vec<_>>();
+        let mut commands = vec![0; layout.command_capacity as usize];
+        let encoded = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
+        assert_eq!(encoded.payload_bytes, destination.bytes());
+        assert!(encoded.words <= commands.len());
+        if direction == Direction::Save {
+            assert_eq!(plan.copy_count(), 3);
+            for (copy, region) in copies.iter().zip(&regions) {
+                assert_eq!(copy.source, region.address);
+                assert_eq!(
+                    copy.destination,
+                    destination.virtual_address() + region.offset
+                );
+                assert_eq!(u64::from(copy.bytes), region.bytes);
+            }
+        } else {
+            assert_eq!(plan.copy_count(), 4, "restore includes the declared mirror");
+            assert_eq!(copies[0].source, destination.virtual_address());
+            assert_eq!(copies[0].destination, live[0].virtual_address());
+            assert_eq!(copies[1].destination, mirror.virtual_address());
+        }
+    }
+}
 impl Device for CopyFence<'_> {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, batch: &[crate::Work]) -> crate::Result<Posted> {
         assert!(batch.is_empty());

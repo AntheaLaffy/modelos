@@ -416,6 +416,15 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     }
 }
 
+impl<const N: usize, const B: usize> crate::model::runtime::RoundStep for Step<'_, N, B> {
+    fn node_range(&self) -> core::ops::Range<usize> {
+        self.first..self.first + self.count
+    }
+    fn completed_node(&self, index: u16) -> Result<Node<'_>> {
+        Step::completed_node(self, index)
+    }
+}
+
 impl<const N: usize, const B: usize> crate::ActivationStep for Step<'_, N, B> {
     fn activation_id(&self) -> u64 {
         self.id
@@ -878,7 +887,7 @@ impl<'a> Gpu<'a> {
             }
         };
         // Owner-pass work the round depends on, before its devices.
-        if let Err(_error) = native.service() {
+        if let Err(_error) = native.service(task) {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
                 use crate::log::{put, put_hex};

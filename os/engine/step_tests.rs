@@ -7,6 +7,133 @@ struct Queue {
     busy: bool,
     fail: bool,
 }
+#[test]
+fn round_service_view_exposes_a_fenced_source_beside_live_compute() {
+    use crate::model::runtime::RoundStep;
+    // Queue emulates completion routing only, with no GPU packet or payload.
+    for copy_first in [false, true] {
+        let mut step = Step::<3>::open(82, &[]).unwrap();
+        step.append(Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 1,
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[],
+        })
+        .unwrap();
+        step.append(Node {
+            device: 1,
+            op: Op::Cpu {
+                kernel: 2,
+                args: 7,
+                rows: Rows { first: 0, count: 1 },
+                producer: Producer::NONE,
+                release: Release::NONE,
+            },
+            after: &[],
+        })
+        .unwrap();
+        step.append(Node {
+            device: 2,
+            op: Op::Gpu {
+                program: 3,
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[1],
+        })
+        .unwrap();
+        let mut compute = Queue::default();
+        let mut cpu = Queue::default();
+        let mut copy = Queue::default();
+        assert_eq!(
+            step.post_ready(&mut [&mut compute, &mut cpu, &mut copy]),
+            Ok(2)
+        );
+        let view: &dyn RoundStep = &step;
+        assert_eq!(view.step_id(), 82);
+        assert_eq!(view.node_range(), 0..3);
+        assert_eq!(view.completed_node(1).err(), Some(Error::State));
+        step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
+        let view: &dyn RoundStep = &step;
+        assert_eq!(view.status(), Status::Running);
+        assert!(!view.is_drained());
+        assert!(matches!(
+            view.completed_node(1).unwrap().op,
+            Op::Cpu { args: 7, .. }
+        ));
+        assert_eq!(view.completed_node(0).err(), Some(Error::State));
+        assert_eq!(view.completed_node(2).err(), Some(Error::State));
+        assert_eq!(
+            step.post_ready(&mut [&mut compute, &mut cpu, &mut copy]),
+            Ok(1)
+        );
+        assert!(
+            compute.ticket.is_some(),
+            "original compute still owns its ticket"
+        );
+        assert!(
+            copy.ticket.is_some(),
+            "dependent copy posts after the source fence"
+        );
+        // These are graph/device tickets, not simulated GPU DMA or payloads.
+        step.cancel();
+        assert_eq!(step.status(), Status::Draining);
+        if copy_first {
+            step.complete(2, copy.poll().unwrap().unwrap()).unwrap();
+        } else {
+            step.complete(0, compute.poll().unwrap().unwrap()).unwrap();
+        }
+        assert_eq!(step.status(), Status::Draining);
+        if copy_first {
+            step.complete(0, compute.poll().unwrap().unwrap()).unwrap();
+        } else {
+            step.complete(2, copy.poll().unwrap().unwrap()).unwrap();
+        }
+        assert_eq!(step.status(), Status::Cancelled);
+        assert!(step.is_drained());
+    }
+}
+
+#[test]
+fn round_service_view_refuses_reclaimed_descriptor_indices() {
+    use crate::model::runtime::{RoundStage, RoundStep};
+    let node = Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    };
+    let mut step = Step::<1>::open(83, &[]).unwrap();
+    step.append(node).unwrap();
+    let mut device = Queue::default();
+    step.post_ready(&mut [&mut device]).unwrap();
+    step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert!(RoundStep::completed_node(&step, 0).is_ok());
+    step.continue_round(|serial, next, nodes| {
+        assert_eq!((serial, next), (83, 1));
+        nodes[0] = Node {
+            after: &[0],
+            ..node
+        };
+        Ok(RoundStage {
+            nodes: 1,
+            sealed: false,
+        })
+    })
+    .unwrap();
+    let view: &dyn RoundStep = &step;
+    assert_eq!(view.node_range(), 1..2);
+    assert_eq!(view.completed_node(0).err(), Some(Error::Stale));
+    assert_eq!(view.completed_node(1).err(), Some(Error::State));
+    step.cancel();
+    assert!(step.is_drained());
+}
 impl Device for Queue {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
         if self.fail {
@@ -633,6 +760,8 @@ mod continuation {
         retired: Cell<usize>,
         published: Cell<bool>,
         status: Cell<Option<Status>>,
+        services: Cell<usize>,
+        serviced_sources: Cell<usize>,
     }
     struct Cpu {
         ticket: Option<Ticket>,
@@ -750,6 +879,23 @@ mod continuation {
         }
         fn round_open(&self) -> bool {
             self.dynamic
+        }
+        fn service(&mut self, step: &dyn crate::model::runtime::RoundStep) -> Result<()> {
+            assert_eq!(step.step_id(), self.serial);
+            let counts = self.cpu.counts;
+            counts.services.set(counts.services.get() + 1);
+            if matches!(step.status(), Status::Ready | Status::Running) {
+                let fenced = step
+                    .node_range()
+                    .filter(|&i| {
+                        step.completed_node(i as u16).is_ok_and(|node| {
+                            node.device == 1 && matches!(node.op, Op::Cpu { kernel: 1, .. })
+                        })
+                    })
+                    .count();
+                counts.serviced_sources.set(fenced);
+            }
+            Ok(())
         }
         fn continue_round(
             &mut self,
@@ -1027,6 +1173,38 @@ mod continuation {
         assert!(c.published.get());
         assert_eq!(c.status.get(), Some(Status::Complete));
         assert!(gpu.task.is_none());
+    }
+    #[test]
+    fn owner_services_only_collected_sources_in_its_actual_open_step() {
+        let (mut gpu, c) = fixture(true);
+        gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(c.services.get(), 1);
+        assert_eq!(c.serviced_sources.get(), 0);
+        c.ready.set(true);
+        c.pending.set(true);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(
+            c.serviced_sources.get(),
+            0,
+            "service precedes this pass's poll"
+        );
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(
+            c.serviced_sources.get(),
+            1,
+            "the owner collected the CPU ticket"
+        );
+        assert_eq!(c.retired.get(), 0);
+        gpu.cancel_step().unwrap();
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert_eq!(
+            c.services.get(),
+            4,
+            "cancellation still services accepted I/O"
+        );
+        assert_eq!(c.status.get(), Some(Status::Cancelled));
+        assert!(!c.published.get());
     }
     #[test]
     fn owner_runs_more_nodes_than_its_descriptor_capacity_in_one_step() {
