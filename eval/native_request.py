@@ -6,6 +6,7 @@ shape files supply completion budgets without inventing a numerical reference.
 """
 import http.client
 import json
+import socket
 import time
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -152,6 +153,8 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
     owns_progress = False
     raw = bytearray()
     events = []
+    deadline_timer = None
+    expired = threading.Event()
     result['connect_attempts'] = []
     try:
         # Establish TCP before handing http.client any POST bytes. A busy boot
@@ -178,6 +181,23 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
                 result['connect_attempts'].append(attempt)
         if barrier is not None:
             barrier.wait(timeout=max(.001, deadline-time.monotonic()))
+        remaining = deadline-time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('Original request deadline before POST')
+        # Socket timeouts bound individual reads, so arriving SSE bytes can
+        # extend them past the original overall deadline. Retain this exact
+        # connected socket even if getresponse transfers it to the response.
+        connected_socket = getattr(connection, 'sock', None)
+        def expire():
+            expired.set()
+            if connected_socket is not None:
+                try:
+                    connected_socket.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+        deadline_timer = threading.Timer(remaining, expire)
+        deadline_timer.daemon = True
+        deadline_timer.start()
         # Once POST begins its outcome can be uncertain even if send raises.
         # Never retry that logical Request or misreport it as never attempted.
         result['request_submitted'] = True
@@ -205,6 +225,8 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
             while True:
                 line = response.readline()
                 if not line:
+                    if expired.is_set():
+                        raise TimeoutError('Original request deadline during HTTP response')
                     break
                 if owner_progress is not None and line.startswith(b'data: '):
                     owner_progress.event()
@@ -220,6 +242,8 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
                 events.append(dict(host_ns=arrived - opened, received_monotonic_ns=arrived,
                                    bytes=len(line), serial_bytes=serial_bytes,
                                    kind='event' if line.startswith(b'data: ') else 'other'))
+                if expired.is_set():
+                    raise TimeoutError('Original request deadline during HTTP response')
                 if len(raw)>16<<20:
                     raise ValueError('Response exceeds the retained functional request budget')
         result['sse_events'] = events
@@ -228,6 +252,9 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
         # Reference observations never decide functional completion.
         result['pass_'] = bool(response.status==200 and result['complete'])
     except BaseException as error:
+        if expired.is_set():
+            result['deadline_transport_error'] = repr(error)
+            error = TimeoutError('Original request deadline during HTTP response')
         result['error'] = repr(error)
         if raw:
             try:
@@ -239,6 +266,8 @@ def _request(vm, job, config, deadline, *, serial_job=None, barrier=None, progre
         if barrier is not None and not result['request_submitted']:
             barrier.abort()
     finally:
+        if deadline_timer is not None:
+            deadline_timer.cancel()
         result['sse_events'] = events
         if owns_progress:
             try:

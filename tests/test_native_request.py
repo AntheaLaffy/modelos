@@ -167,6 +167,55 @@ class RequestConnection(unittest.TestCase):
         refused.request.assert_not_called();self.assertFalse(result['request_submitted'])
         self.assertFalse(result['complete']);self.assertEqual(len(result['connect_attempts']),1)
 
+    def test_overall_deadline_interrupts_an_http_stream_still_receiving_bytes(self):
+        import socket
+        import tempfile
+        import threading
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from eval import native_request
+        stop=threading.Event()
+        listener=socket.socket()
+        listener.bind(('127.0.0.1',0));listener.listen(1);listener.settimeout(3)
+        port=listener.getsockname()[1]
+        raw=b'data: '+json.dumps(dict(text='retained prefix',output_ids=[5005],
+            meta_info=dict(completion_tokens=1))).encode()+b'\n\n'
+        def serve():
+            try:
+                connection,_=listener.accept()
+                with connection:
+                    connection.recv(4096)
+                    connection.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\n'
+                        b'Content-Type: text/event-stream\r\n\r\n'+raw)
+                    # A never-finished SSE comment keeps each individual read
+                    # alive. Only the original overall deadline may end it.
+                    until=time.monotonic()+3
+                    while time.monotonic()<until and not stop.wait(.02):
+                        connection.sendall(b':')
+            except OSError:
+                pass
+        server=threading.Thread(target=serve,daemon=True);server.start()
+        original=native_request.http.client.HTTPConnection
+        try:
+            with tempfile.TemporaryDirectory() as temporary:
+                job=Path(temporary);(job/'guest').mkdir()
+                (job/'guest/eval-boot.log').write_text('original guest')
+                config=dict(model='original',reference=None,case=dict(case_id='stream',
+                    input_ids=[1,2,3],output_tokens=2),boundary='CPU HTTP deadline',endpoint='/generate/17')
+                with patch.object(native_request.http.client,'HTTPConnection',
+                        side_effect=lambda host,unused,**kw:original(host,port,**kw)):
+                    result=native_request.run(SimpleNamespace(host='127.0.0.1'),job,
+                        config,time.monotonic()+.35)
+                self.assertFalse(result['pass_']);self.assertFalse(result['complete'])
+                self.assertIn('Original request deadline',result['error'])
+                self.assertTrue(result['request_submitted'])
+                self.assertEqual(result['completion_tokens'],1)
+                self.assertEqual(result['output_text'],'retained prefix')
+                self.assertIn(raw,(job/'native-request.sse').read_bytes())
+        finally:
+            stop.set();listener.close();server.join(3)
+
 class RequestCohort(unittest.TestCase):
     def cases(self):
         return [dict(case_id='short', input_ids=[1]*3, output_ids=[3]*2, output_text='short reference'),
