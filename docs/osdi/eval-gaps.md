@@ -14,6 +14,7 @@ is about the evaluation's form. Sources were read on the date above.
 | ServerlessLLM, OSDI'24 | numbers 2 and 3 | GPU servers | real traces | load and startup latency; 10x to 200x | Safetensors and PyTorch loaders, Ray Serve with and without cache | microbenchmarks of loading |
 | KTransformers, SOSP'25 | Flash, MoE offload | one GPU and CPUs | prompt lengths | prefill and decode tokens a second | llama.cpp, Fiddler | per phase |
 | DistServe, Sarathi-Serve, OSDI'24; vLLM, SOSP'23 | numbers 4 and 5 | GPUs | ShareGPT, code, summarization; Poisson | SLO attainment or normalized latency against rate; capacity at a P99 limit | vLLM, Orca, DeepSpeed-MII | ablation of each technique |
+| RSInfer, HKUST and Alibaba tech report 2026 | the 27B (same Qwen3.8-27B), agent traffic, live change | one SM100 for the 27B; four for a 552B MoE | AgentX Claude Code traces (131K validation, 256K blind holdout), official prefill and decode sweeps | output tokens a second per GPU against concurrency; TTFT and TPOT P50, P90, P99; reload latency by change kind | SGLang 0.5.23, vLLM, DeepInfer | reload by rung of its action ladder; TLA+ checked commit and rollback |
 | Agent serving: TensorRT-LLM trace replay, TraceLab, Continuum | the agent traffic | GPUs | recorded agent sessions with tool times | job completion time, jobs an hour a user and per GPU, per-step TTFT | vLLM, SGLang, Autellix | prefix reuse, KV retention |
 
 ## Gaps in this plan
