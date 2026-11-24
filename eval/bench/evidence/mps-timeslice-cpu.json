@@ -1,0 +1,86 @@
+{
+ "scope": "CPU-only wrapper and scene preparation; no cargo, CUDA process, guest, GPU request or measurement",
+ "scenes": [
+  "shared-gpu-vllm-timeslice",
+  "shared-gpu-vllm-mps"
+ ],
+ "checks": [
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/vllm-shared-timeslice.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/vllm-shared-mps.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "./modelos",
+    "bench",
+    "run",
+    "shared-gpu-vllm-timeslice",
+    "--dry"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "./modelos",
+    "bench",
+    "run",
+    "shared-gpu-vllm-mps",
+    "--dry"
+   ],
+   "exit_code": 0
+  }
+ ],
+ "common_deployment": {
+  "engine": "vLLM 0.32.0",
+  "models": [
+   "Qwen3-0.6B BF16",
+   "Qwen3-8B BF16"
+  ],
+  "ports": [
+   8001,
+   8101
+  ],
+  "gpu_memory_fractions": [
+   0.2,
+   0.7
+  ],
+  "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+  "arrival_scale": "original gaps divided by 6"
+ },
+ "mps_evidence": [
+  {
+   "file": "eval/bench/scripts/vllm-shared-mps.sh",
+   "line": 8,
+   "finding": "Uses existing driver615.78.08 controller/server; no second driver install."
+  },
+  {
+   "file": "eval/bench/scripts/vllm-shared-mps.sh",
+   "line": 9,
+   "finding": "Both backend processes inherit one private CUDA_MPS_PIPE_DIRECTORY."
+  },
+  {
+   "file": "eval/bench/scripts/vllm-shared-mps.sh",
+   "line": 13,
+   "finding": "Only backend zero has MPS_START_DAEMON=1 and starts the daemon; backend one connects to that pipe."
+  },
+  {
+   "file": "eval/bench/scripts/vllm-shared-mps.sh",
+   "line": 22,
+   "finding": "Launches the original vLLM server; scene supplies the same two models, ports and memory fractions as time slicing."
+  }
+ ],
+ "gpu_function": "Unverified. No MPS attachment or coherent-response success is inferred from these CPU checks.",
+ "raw_function_recipe": "/workspaces/.agent-state/lanes/ws/base/shared-gpu-function-r1.py"
+}
