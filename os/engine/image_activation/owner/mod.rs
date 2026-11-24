@@ -1350,7 +1350,9 @@ impl Owner {
 
     /// Poll code to its fence, or its error.
     unsafe fn native_code(&mut self) {
-        if !self.native_code_done {
+        // Retained modules still carry their old completion. The current
+        // wake must rebind them after its new tensor upload before polling.
+        if self.native_code_started && !self.native_code_done {
             if let (Some(code), Some(Ok(space))) =
                 (self.native_code.as_mut(), self.gpu_space.as_mut())
             {
@@ -1481,7 +1483,8 @@ impl Owner {
 
     /// Poll resources to their fence, or their error.
     unsafe fn native_resources(&mut self) {
-        if !self.native_resources_done {
+        // Parked Resources also remain owned here before resume_state starts.
+        if self.native_resources_started && !self.native_resources_done {
             if let (Some(resources), Some(Ok(space))) =
                 (self.native_resources.as_mut(), self.gpu_space.as_mut())
             {
