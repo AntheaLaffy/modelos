@@ -154,7 +154,9 @@ impl CompositionLayout {
             bytes(&[u64::from(entries), u64::from(g.ff), 4])?,
             mmq::q8_bytes(entries, g.ff).map_err(|_| Error::Capacity)?,
             fixup,
-            blob.checked_mul(16).ok_or(Error::Capacity)?,
+            // Original grouped staged walk: two sixteen-Expert intervals.
+            // The next copies never overwrite the interval compute still reads.
+            bytes(&[blob, super::super::walk::prompt::GROUP as u64, 2])?,
             join.device_bytes,
             u64::from(g.experts) * 4,
             u64::from(entries) * 4,
@@ -683,6 +685,15 @@ impl<'a> Composition<'a> {
             span.bytes,
         )
         .map_err(|_| Error::Invalid)
+    }
+    /// One original grouped interval; its reader's fence precedes its next fill.
+    pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {
+        if interval > 1 {
+            return Err(Error::Invalid);
+        }
+        let ring = self.device(DeviceBuffer::StreamRing)?;
+        let bytes = ring.bytes() / 2;
+        subrange(ring, interval as u64 * bytes, bytes)
     }
     /// Record an independently backed transfer through the original OS copy
     /// planner. The same Device retains its commands beside the primary bank.

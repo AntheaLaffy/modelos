@@ -37,6 +37,9 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
+        if round.staged.is_some() {
+            return self.prompt_scan_after_stage(round, nodes);
+        }
         let filler = self.filler.ok_or(Error::State)?;
         let fill = unsafe { filler.claim_prompt_source(round.source.ok_or(Error::State)?) }?;
         round.source = None;
@@ -56,7 +59,7 @@ impl<'a> FlashSlot<'a> {
             layer: round.layer,
             first: round.scan_first,
             sources,
-            ring: c.device(DeviceBuffer::StreamRing)?,
+            ring: c.stream_ring(round.ring)?,
         })];
         let plans = [GroupPlan {
             layer: round.layer,
@@ -79,13 +82,6 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        // The copy Program really fenced; no subsequent kernel reads RAM.
-        unsafe {
-            self.filler
-                .ok_or(Error::State)?
-                .end_prompt(round.fill.ok_or(Error::State)?)
-        }?;
-        round.fill = None;
         let model = self.model();
         let g = model
             .prompt()
@@ -93,6 +89,20 @@ impl<'a> FlashSlot<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let count = (g.experts - round.scan_first).min(GROUP as u32);
+        // Either the original copy Program or the independent transfer
+        // fenced. No subsequent kernel reads this RAM source.
+        if let Some(staged) = round.staged.take() {
+            if staged != count as usize {
+                return Err(Error::State);
+            }
+        } else {
+            unsafe {
+                self.filler
+                    .ok_or(Error::State)?
+                    .end_prompt(round.fill.ok_or(Error::State)?)
+            }?;
+            round.fill = None;
+        }
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let (_, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         let group = tables.scan_group(round.summary, round.scan_first, count)?;
@@ -115,7 +125,7 @@ impl<'a> FlashSlot<'a> {
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
         round.members[..group.experts]
             .copy_from_slice(&tables.order[group.first..group.first + group.experts]);
-        let ring = c.device(DeviceBuffer::StreamRing)?;
+        let ring = c.stream_ring(round.ring)?;
         let f = model
             .experts()
             .format(round.layer)

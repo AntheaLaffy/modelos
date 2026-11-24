@@ -45,6 +45,11 @@ enum Phase {
     Done,
     NativeReset,
 }
+#[derive(Clone, Copy)]
+struct Transfer {
+    ring: usize,
+    count: usize,
+}
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
     banked: Option<native_batch::NativeBatch>,
@@ -76,6 +81,10 @@ pub(super) struct PromptRound<'a> {
     group_rows: Option<GroupRows>,
     source: Option<PromptSource>,
     fill: Option<PromptFill>,
+    ring: usize,
+    next_missing: usize,
+    transfer: Option<Transfer>,
+    staged: Option<usize>,
     compute: Option<PromptCompute>,
     sequence: u32,
     scan_first: u32,
@@ -341,6 +350,10 @@ impl<'a> FlashSlot<'a> {
             group_rows: None,
             source: Some(source),
             fill: None,
+            ring: 0,
+            next_missing: 0,
+            transfer: None,
+            staged: None,
             compute: None,
             sequence: 0,
             scan_first: 0,
@@ -900,6 +913,9 @@ impl<'a> FlashSlot<'a> {
                     modelos_core::model::join::Target::Cpu => return Err(Error::State),
                 }
             }
+            if round.staged.is_some() {
+                return self.native_group_stage(round, nodes);
+            }
             if let Some(source) = round.source {
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
                 round.source = None;
@@ -1147,6 +1163,30 @@ impl<'a> FlashSlot<'a> {
         round.phase = Phase::GroupGpu;
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
     }
+    pub(super) fn service_prompt(
+        &mut self,
+        step: &dyn os_model::RoundStep,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        if nodes.is_empty()
+            || !matches!(
+                step.status(),
+                modelos_core::resources::Status::Ready | modelos_core::resources::Status::Running
+            )
+            || self.native.is_none()
+        {
+            return Ok(0);
+        }
+        if step.step_id() != self.serial {
+            return Err(Error::Stale);
+        }
+        let mut round = self.native.take().ok_or(Error::State)?;
+        let result = self.service_transfer(&mut round, step, nodes);
+        // A refused copy still owns its claimed source until the same Step
+        // drains. Retain it for the owner's existing abort/quarantine path.
+        self.native = Some(round);
+        result
+    }
     pub(super) fn continue_prompt(
         &mut self,
         serial: u64,
@@ -1159,6 +1199,9 @@ impl<'a> FlashSlot<'a> {
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         let result = (|| {
+            if !self.finish_transfer(&mut r)? {
+                return Ok(RoundStage::PENDING);
+            }
             let filler = self.filler.ok_or(Error::State)?;
             match r.phase {
                 Phase::Inputs => {
@@ -1273,7 +1316,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
                 Phase::ScanStage => self.prompt_scan_after_stage(&mut r, nodes),
                 Phase::ScanCompute => {
-                    if r.source.is_some() {
+                    if r.staged.is_some() || r.source.is_some() {
                         r.scan_first += GROUP as u32;
                         self.prompt_scan_stage(&mut r, nodes)
                     } else {
@@ -1281,9 +1324,12 @@ impl<'a> FlashSlot<'a> {
                     }
                 }
                 Phase::GroupSource => {
-                    r.fill =
-                        Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
-                    r.source = None;
+                    if r.staged.is_none() {
+                        r.fill = Some(unsafe {
+                            filler.claim_prompt_source(r.source.ok_or(Error::State)?)
+                        }?);
+                        r.source = None;
+                    }
                     if r.window.is_some() {
                         self.native_group_stage(&mut r, nodes)
                     } else {
@@ -1433,6 +1479,12 @@ impl<'a> FlashSlot<'a> {
         }
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
+        // Abort uses the same Step drain as success. Only now may the copy
+        // bank or its RAM source be returned, even when compute failed first.
+        if r.transfer.is_some() {
+            self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
+            r.transfer = None;
+        }
         let filler = self.filler.ok_or(Error::State)?;
         if let Some(task) = r.compute {
             unsafe { filler.retire_prompt_compute(task) }?;

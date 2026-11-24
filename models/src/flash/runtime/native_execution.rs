@@ -348,7 +348,7 @@ impl<'a> NativeExecutionFrame<'a> {
         let original = model.live();
         let plan = ports.plan(
             cache,
-            composition.device(super::composition::DeviceBuffer::StreamRing)?,
+            composition.stream_ring(0)?,
             original.plan.pcie_mode,
             original.plan.pcie_num,
         )?;

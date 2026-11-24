@@ -126,7 +126,9 @@ impl<'a> Composition<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let region = self.device(DeviceBuffer::StreamRing)?;
+        // E-9 retains its original scratch capacity. The second interval
+        // belongs to the streamed Expert copy, not a larger draft batch.
+        let region = self.stream_ring(0)?;
         let mut batches = mtp::Batches::for_composition(
             &g,
             original.count,

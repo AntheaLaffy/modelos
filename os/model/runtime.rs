@@ -171,8 +171,11 @@ pub trait Runtime<'a> {
     /// dependent work can be prepared without rebuilding that compute Program.
     /// Cancelled/failed Steps still need their already accepted I/O serviced;
     /// their status does not authorize discovering or posting new work.
-    fn service(&mut self, _step: &dyn RoundStep) -> Result<()> {
-        Ok(())
+    /// The output slice is the owner's available descriptor capacity. Return
+    /// only initialized nodes, without sealing the round. A zero-length slice
+    /// still calls the existing I/O service while live readers hold capacity.
+    fn service(&mut self, _step: &dyn RoundStep, _nodes: &mut [Node<'static>]) -> Result<usize> {
+        Ok(0)
     }
     /// # Safety
     /// Arguments refer to this model's initialized retained operands. No target
@@ -396,8 +399,12 @@ impl<'a> Native<'a> {
     ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
         self.port.devices_mut()
     }
-    pub(crate) fn service(&mut self, step: &dyn RoundStep) -> Result<()> {
-        self.port.service(step)
+    pub(crate) fn service(
+        &mut self,
+        step: &dyn RoundStep,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
+        self.port.service(step, nodes)
     }
     pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
         self.port.queue(round)

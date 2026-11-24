@@ -8,6 +8,18 @@ use crate::flash;
 use test_owner::Owner;
 #[path = "../../../../tests/support/flash_registry.rs"]
 mod flash_registry;
+use modelos_core::gpu::{
+    bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
+    channel::Pending,
+    copy,
+};
+mod boot_paths {
+    extern crate std;
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../tests/support/paths.rs"
+    ));
+}
 use modelos_core::{
     engine::{CpuKernels, CpuQueue},
     memory::{Kind, Range, Tier},
@@ -15,6 +27,125 @@ use modelos_core::{
     step::{Device, Rows, Status, Step},
 };
 use std::alloc::{alloc_zeroed, dealloc, Layout};
+
+struct CopyRegisters {
+    context: Context,
+    memory: modelos_core::memory::ObjectMemory<64, 128>,
+    leases: std::vec::Vec<modelos_core::memory::Lease>,
+    ram: std::vec::Vec<std::vec::Vec<core::cell::UnsafeCell<u64>>>,
+    bell: std::vec::Vec<u32>,
+    pending: std::vec::Vec<Pending>,
+}
+impl CopyRegisters {
+    fn new(context: Context) -> Self {
+        let ranges: std::vec::Vec<_> = (0..16)
+            .filter(|&i| i != 1)
+            .map(|i| Range {
+                address: context.page(i).unwrap(),
+                bytes: if i == 0 { 8192 } else { 4096 },
+            })
+            .chain([Range {
+                address: context.error_page(),
+                bytes: 4096,
+            }])
+            .collect();
+        let after = ranges.iter().map(|r| r.address + r.bytes).max().unwrap();
+        let mut memory = modelos_core::memory::ObjectMemory::new(u64::from(context.channel()));
+        let pending_bytes = ((context.fifo_entries() - 1) * core::mem::size_of::<Pending>()) as u64;
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: after + 65536,
+                    bytes: pending_bytes,
+                },
+            )
+            .unwrap();
+        let pending_object = memory
+            .allocate(Kind::Program, Tier::Ram, pending_bytes, 64)
+            .unwrap();
+        let mut leases = std::vec::Vec::new();
+        let mut ram = std::vec::Vec::new();
+        for range in ranges {
+            memory.add_range(Tier::Ram, range).unwrap();
+            let object = memory.import(Kind::Program, Tier::Ram, range).unwrap();
+            leases.push(memory.pin(object).unwrap());
+            ram.push(
+                (0..range.bytes / 8)
+                    .map(|_| core::cell::UnsafeCell::new(0))
+                    .collect(),
+            );
+        }
+        leases.push(memory.pin(pending_object).unwrap());
+        Self {
+            context,
+            memory,
+            leases,
+            ram,
+            bell: std::vec![0; 16384],
+            pending: std::vec![Pending::FREE; context.fifo_entries()-1],
+        }
+    }
+    unsafe fn inherit(&mut self) -> Channel<'_> {
+        let ram: std::vec::Vec<_> = self
+            .ram
+            .iter()
+            .zip(&self.leases)
+            .map(|(cells, lease)| {
+                let bytes = core::slice::from_raw_parts(
+                    cells.as_ptr().cast::<core::cell::UnsafeCell<u8>>(),
+                    cells.len() * 8,
+                );
+                Ram::after_mapping(&self.memory, lease, bytes).unwrap()
+            })
+            .collect();
+        let bell =
+            Doorbell::after_mapping(self.context.doorbell().address, &mut self.bell).unwrap();
+        let pending = PendingStorage::after_mapping(
+            &self.memory,
+            self.leases.last().unwrap(),
+            &mut self.pending,
+        )
+        .unwrap();
+        self.context.inherit(&ram, bell, pending).ok().unwrap()
+    }
+}
+
+// Same pool adapter as the owner. These aliases emulate only the inherited
+// copy channels' hardware release stores; no GPU payload is computed.
+struct CopyPort<'a> {
+    pool: &'a copy::Pool<'a>,
+    loan: Option<copy::Loan<'a>>,
+    pending: [*mut Pending; 2],
+}
+impl<'a> CopyPort<'a> {
+    fn device<'b, 'op>(&'b mut self, gpu: &'b mut GpuDevice<'op, 'a>) -> copy::Device<'b, 'op, 'a> {
+        unsafe { copy::Device::new(gpu, Some(self.pool), &mut self.loan) }
+    }
+    fn complete<const N: usize>(&mut self, slot: &mut FlashSlot<'a>, step: &mut Step<'_, N>) {
+        if let Some(loan) = self.loan.as_ref() {
+            let pending = self.pending[(loan.id() - 2) as usize];
+            let active = (0..7)
+                .map(|i| unsafe { pending.add(i).read_volatile() })
+                .find(|p| p.ticket != 0)
+                .expect("the original copy channel holds an accepted ticket");
+            unsafe { active.release.write_volatile(active.value) };
+        } else {
+            let (word, value) = slot.device.as_ref().unwrap().release_word();
+            unsafe { word.write_volatile(value) };
+        }
+        let done = self
+            .device(slot.device.as_mut().unwrap())
+            .poll()
+            .unwrap()
+            .unwrap();
+        step.complete(0, done).unwrap();
+        assert!(
+            self.loan.is_none(),
+            "the collected copy returns its own lease"
+        );
+    }
+}
 struct Source<'a>(&'a crate::flash::walk::Filler);
 std::thread_local! {
     static JOIN_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -93,6 +224,117 @@ impl CpuKernels for Source<'_> {
         // arithmetic or GPU result is supplied by this control fixture.
         unsafe { self.0.test_run_prompt_source(args) }
     }
+}
+
+// Drive the same service boundary as the owner, with real collected source
+// tickets. Only FIFO consumption and release stores are emulated here.
+fn append_prompt_copy<'a, const N: usize>(
+    slot: &mut FlashSlot<'a>,
+    step: &mut Step<'_, N>,
+    cpu: &mut dyn Device,
+    copy: &mut CopyPort<'a>,
+) -> usize {
+    let mut nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }];
+    let primary = slot.device.as_ref().unwrap().prepared().map(|s| s.key());
+    let ring = slot.native.as_ref().unwrap().ring;
+    let n = Runtime::service(slot, step, &mut nodes).unwrap();
+    assert_eq!(
+        slot.device.as_ref().unwrap().prepared().map(|s| s.key()),
+        primary
+    );
+    if n == 0 {
+        return 0;
+    }
+    assert_eq!(n, 1);
+    let round = slot.native.as_ref().unwrap();
+    assert!(round.transfer.is_some());
+    assert!(round.source.is_none());
+    assert!(
+        round.fill.is_some(),
+        "the copy still owns its actual RAM source"
+    );
+    assert_eq!(
+        round.ring, ring,
+        "recording does not publish a new interval"
+    );
+    assert!(round.staged.is_none());
+    let composition = slot.composition.as_ref().unwrap();
+    let first = composition.stream_ring(0).unwrap();
+    let second = composition.stream_ring(1).unwrap();
+    assert_eq!(first.bytes(), second.bytes());
+    assert!(first.address() + first.bytes() <= second.address());
+    if matches!(
+        round.phase,
+        super::Phase::GroupGpu | super::Phase::ScanCompute
+    ) {
+        assert_ne!(
+            round.transfer.unwrap().ring,
+            ring,
+            "compute keeps its own interval"
+        );
+    }
+    assert!(!slot
+        .device
+        .as_ref()
+        .unwrap()
+        .copy_prepared()
+        .unwrap()
+        .requires_compute());
+    step.append(nodes[0]).unwrap();
+    let put = slot.device.as_ref().unwrap().channel().put();
+    assert_eq!(
+        step.post_ready(&mut [&mut copy.device(slot.device.as_mut().unwrap()), cpu]),
+        Ok(1)
+    );
+    if copy.pool.table().independent {
+        assert_eq!(
+            copy.loan.as_ref().unwrap().id() as usize,
+            copy.pool.table().preferred.unwrap()
+        );
+        assert_eq!(
+            slot.device.as_ref().unwrap().channel().put(),
+            put,
+            "the native copy uses COPY4/5 beside the retained compute FIFO"
+        );
+    } else {
+        assert!(copy.loan.is_none());
+        assert_ne!(
+            slot.device.as_ref().unwrap().channel().put(),
+            put,
+            "the ablation posts this native copy on the compute FIFO"
+        );
+    }
+    n
+}
+
+fn collect_prompt_copy<'a, const N: usize>(
+    slot: &mut FlashSlot<'a>,
+    step: &mut Step<'_, N>,
+    copy: &mut CopyPort<'a>,
+) {
+    if slot.native.as_ref().unwrap().transfer.is_none()
+        || slot.device.as_ref().unwrap().in_flight() == 0
+    {
+        return;
+    }
+    let ring = slot.native.as_ref().unwrap().ring;
+    assert_eq!(slot.device.as_ref().unwrap().in_flight(), 1);
+    copy.complete(slot, step);
+    let round = slot.native.as_ref().unwrap();
+    assert_eq!(round.ring, ring);
+    assert!(
+        round.staged.is_none(),
+        "only continuation publishes the fenced interval"
+    );
+    assert!(round.fill.is_some());
 }
 #[test]
 fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late() {
@@ -1613,6 +1855,42 @@ with patch.object(flash_image,'directory',configured):
     let resident =
         unsafe { ResidentSources::after_activation(&model, &table, &offsets, slots, &mappings) }
             .unwrap();
+    let tape = std::fs::read(boot_paths::boot_asset("compiled/plan.bin")).unwrap();
+    let contexts = Contexts::parse(&tape).unwrap();
+    let copies: std::vec::Vec<_> = (0..contexts.len())
+        .map(|i| contexts.get(i).unwrap())
+        .filter(|c| c.role() == Role::Copy)
+        .collect();
+    assert_eq!(copies.len(), 2);
+    let mut copy_registers = [CopyRegisters::new(copies[0]), CopyRegisters::new(copies[1])];
+    let copy_pool = copy::Pool::new();
+    let mut copy_pending = [core::ptr::null_mut(); 2];
+    for (i, registers) in copy_registers.iter_mut().enumerate() {
+        copy_pending[i] = registers.pending.as_mut_ptr();
+        let rm_handle = registers.context.channel();
+        // Real Memory pins and the original typed Context handoff; only
+        // bootstrap/MMU/coherence/hardware execution are CPU-emulated here.
+        let channel = unsafe { registers.inherit() };
+        unsafe {
+            copy_pool.install(copy::Taken {
+                id: 2 + i as u32,
+                rm_handle,
+                compute: None,
+                channel,
+            })
+        }
+        .ok()
+        .unwrap();
+    }
+    let mut copy_port = CopyPort {
+        pool: &copy_pool,
+        loan: None,
+        pending: copy_pending,
+    };
+    copy_pool.set_table(copy::Table {
+        independent: true,
+        preferred: Some(2),
+    });
     let mut fifo = [0; 8];
     let mut userd = [0; 36];
     let mut bell = [0; 37];
@@ -1892,6 +2170,7 @@ with patch.object(flash_image,'directory',configured):
             &grouped_batches[0],
             201,
             &filler,
+            &mut copy_port,
             signal,
             cpu,
             host.virtual_address(),
@@ -1915,6 +2194,7 @@ with patch.object(flash_image,'directory',configured):
             &grouped_batches[0],
             202,
             &filler,
+            &mut copy_port,
             signal,
             cpu,
             host.virtual_address(),
@@ -1934,6 +2214,7 @@ with patch.object(flash_image,'directory',configured):
             &grouped_batches[1],
             203,
             &filler,
+            &mut copy_port,
             signal,
             cpu,
             host.virtual_address(),
@@ -1981,9 +2262,14 @@ with patch.object(flash_image,'directory',configured):
         ];
         if mixed_native {
             cancellations.insert(1, Some(super::Phase::GroupStage));
+            cancellations.insert(2, Some(super::Phase::GroupStage));
         }
         if scan_join {
-            cancellations = std::vec![Some(super::Phase::ScanStage), None];
+            cancellations = std::vec![
+                Some(super::Phase::ScanStage),
+                Some(super::Phase::ScanStage),
+                None
+            ];
         }
         if resident_join {
             cancellations = std::vec![Some(super::Phase::JoinRows), None];
@@ -2065,6 +2351,13 @@ with patch.object(flash_image,'directory',configured):
         scenarios.clear();
     }
     for (mode, (tail_case, mut cancel_at)) in scenarios.into_iter().enumerate() {
+        copy_pool.set_table(copy::Table {
+            independent: matches!(
+                cancel_at,
+                Some(super::Phase::GroupStage | super::Phase::ScanStage)
+            ) || mode % 3 != 1,
+            preferred: Some(2 + mode % 2),
+        });
         if let Some(tail) = tail_case {
             slot.requests[0].as_mut().unwrap().count = if tail.known {
                 (start + rows) as usize
@@ -2191,11 +2484,14 @@ with patch.object(flash_image,'directory',configured):
         let mut completed = 0;
         let mut current_nodes = 1;
         let (mut scan_stages, mut group_stages, mut overlaps, mut shared_sources) = (0, 0, 0, 0);
+        let mut copy_stages = 0;
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
         let (mut saves, mut restores) = (0, 0);
         let mut output = [0xdeadbeef];
         loop {
+            let mut copies = 0;
+            let mut cancel_copy = false;
             if let Some(submission) = slot.device.as_ref().unwrap().prepared() {
                 match slot.native.as_ref().unwrap().phase {
                     super::Phase::GroupStage
@@ -2258,6 +2554,11 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
             }
             let cpu_first = sources == SourceCase::Default || mode != 1;
+            assert_eq!(
+                append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                0,
+                "a posted source without its collected ticket cannot publish a copy"
+            );
             if cpu_tail && phase == super::Phase::GroupGpu {
                 assert_eq!(
                     current_nodes, 2,
@@ -2282,12 +2583,57 @@ with patch.object(flash_image,'directory',configured):
                 );
                 if cpu_first {
                     assert!(worker.run_one(&mut Source(&filler)));
+                    assert_eq!(
+                        append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                        0,
+                        "a finished mailbox without its collected Step ticket grants no copy"
+                    );
                     step.complete(1, cpu_device.poll().unwrap().unwrap())
                         .unwrap();
                     assert!(!step.is_drained());
                     assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                     assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
                     assert_eq!(slot.native.as_ref().unwrap().phase, phase);
+                    copies +=
+                        append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                    cancel_copy = copies != 0
+                        && matches!(
+                            cancel_at,
+                            Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                        );
+                    if cancel_copy {
+                        step.cancel();
+                        assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                    }
+                    if copies != 0 && copy_port.loan.is_some() && mode % 2 == 0 {
+                        let ring = slot.native.as_ref().unwrap().ring;
+                        let borrowed = copy_port.loan.as_ref().unwrap().id();
+                        copy_pool.set_table(copy::Table {
+                            independent: false,
+                            preferred: None,
+                        });
+                        assert_eq!(
+                            copy_port.loan.as_ref().unwrap().id(),
+                            borrowed,
+                            "a table change cannot revoke the accepted native copy"
+                        );
+                        assert_eq!(slot.device.as_ref().unwrap().in_flight(), 2);
+                        copy_port.complete(&mut slot, &mut step);
+                        copy_pool.set_table(copy::Table {
+                            independent: true,
+                            preferred: Some(borrowed as usize),
+                        });
+                        assert_eq!(slot.device.as_ref().unwrap().in_flight(), 1);
+                        let round = slot.native.as_ref().unwrap();
+                        assert_eq!(round.ring, ring);
+                        assert!(
+                            round.staged.is_none(),
+                            "copy-first completion cannot publish over a live reader"
+                        );
+                        assert!(round.fill.is_some());
+                        assert!(!step.is_drained());
+                        assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                    }
                     if mixed_native {
                         assert!(
                             filler.state().count > 0,
@@ -2298,8 +2644,21 @@ with patch.object(flash_image,'directory',configured):
             }
             if nodes[0].device == 1 {
                 assert!(worker.run_one(&mut Source(&filler)));
+                assert_eq!(
+                    append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                    0
+                );
                 step.complete(1, cpu_device.poll().unwrap().unwrap())
                     .unwrap();
+                copies += append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                cancel_copy = copies != 0
+                    && matches!(
+                        cancel_at,
+                        Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                    );
+                if cancel_copy {
+                    step.cancel();
+                }
             } else {
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,
@@ -2526,11 +2885,26 @@ with patch.object(flash_image,'directory',configured):
                 assert!(cpu_device.poll().unwrap().is_none());
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
                 assert!(worker.run_one(&mut Source(&filler)));
+                assert_eq!(
+                    append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
+                    0
+                );
                 step.complete(1, cpu_device.poll().unwrap().unwrap())
                     .unwrap();
+                copies += append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
+                cancel_copy = copies != 0
+                    && matches!(
+                        cancel_at,
+                        Some(super::Phase::GroupStage | super::Phase::ScanStage)
+                    );
+                if cancel_copy {
+                    step.cancel();
+                }
             }
-            completed += current_nodes;
-            if cancel_at == Some(phase) {
+            collect_prompt_copy(&mut slot, &mut step, &mut copy_port);
+            copy_stages += copies;
+            completed += current_nodes + copies;
+            if cancel_at == Some(phase) || cancel_copy {
                 assert!(step.is_drained());
                 break;
             }
@@ -2636,7 +3010,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(round.summary.cpu_rows, 1);
             assert_eq!(
                 (routes, shared_sources, overlaps, groups, group_stages),
-                (1, 1, 2, 1, 1)
+                (1, 1, 2, 1, 0)
             );
             assert_eq!(filler.state().count, 1);
         }
@@ -2763,7 +3137,8 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(groups, g.layers * members.div_ceil(16));
                 assert_eq!(overlaps, g.layers * members.div_ceil(16));
                 if mixed_native {
-                    assert_eq!(group_stages, groups);
+                    assert_eq!(group_stages, 0);
+                    assert_eq!(copy_stages, groups as usize);
                 }
             }
             assert_eq!(routes, g.layers);
@@ -2794,7 +3169,8 @@ with patch.object(flash_image,'directory',configured):
                 );
             }
             if scan_join {
-                assert_eq!(scan_stages, g.layers * g.experts.div_ceil(16));
+                assert_eq!(scan_stages, 0);
+                assert_eq!(copy_stages, (g.layers * g.experts.div_ceil(16)) as usize);
                 assert_eq!(
                     overlaps, groups,
                     "next source fills behind every active ring group in this fixture"
@@ -3357,6 +3733,7 @@ fn drive_banked<'a>(
     batch: &'a [Work],
     serial: u64,
     filler: &crate::flash::walk::Filler,
+    copy_port: &mut CopyPort<'a>,
     signal: &core::cell::UnsafeCell<u32>,
     cpu: *mut u8,
     host_va: u64,
@@ -3401,6 +3778,7 @@ fn drive_banked<'a>(
     let mut fronts = 0;
     let mut checkpoint_copies = 0;
     loop {
+        let mut copies = 0;
         assert_eq!(
             step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut device]),
             Ok(count)
@@ -3417,10 +3795,12 @@ fn drive_banked<'a>(
             step.complete(1, device.poll().unwrap().unwrap()).unwrap();
             assert!(!step.is_drained());
             assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+            copies += append_prompt_copy(slot, &mut step, &mut device, copy_port);
         }
         if nodes[0].device == 1 {
             assert!(worker.run_one(&mut Source(filler)));
             step.complete(1, device.poll().unwrap().unwrap()).unwrap();
+            copies += append_prompt_copy(slot, &mut step, &mut device, copy_port);
         } else {
             assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
             match phase {
@@ -3547,7 +3927,8 @@ fn drive_banked<'a>(
             step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
                 .unwrap();
         }
-        completed += count;
+        collect_prompt_copy(slot, &mut step, copy_port);
+        completed += count + copies;
         if cancel_now {
             assert!(step.is_drained());
             break;

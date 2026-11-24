@@ -2603,14 +2603,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// that, asking for it is a state error the caller cannot express through
     /// this signature, so the message names what is missing.
     /// The walk's missed Expert blobs, read while it waits.
-    fn service(&mut self, _step: &dyn os_model::RoundStep) -> Result<()> {
+    fn service(
+        &mut self,
+        step: &dyn os_model::RoundStep,
+        nodes: &mut [Node<'static>],
+    ) -> Result<usize> {
         if self.program.is_some() {
             self.decide()?;
         }
         match (self.filler, self.model) {
             (Some(filler), Some(model)) => unsafe { filler.serve(model) },
             _ => Ok(()),
-        }
+        }?;
+        self.service_prompt(step, nodes)
     }
     fn devices_mut(
         &mut self,

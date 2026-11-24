@@ -242,6 +242,59 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         self.sealed = true;
         Ok(())
     }
+    /// Append new work while retaining every accepted reader's descriptors.
+    /// Only a fully fenced prefix can surrender its descriptor storage.
+    fn append_nodes(&mut self, nodes: &[Node<'static>]) -> Result<()> {
+        if nodes.len() > N {
+            return Err(Error::Capacity);
+        }
+        if nodes.len() > N - self.count {
+            if self.done != self.count {
+                return Err(Error::Capacity);
+            }
+            self.nodes[..self.count].fill(None);
+            self.states[..self.count].fill(State::Pending);
+            self.first += self.count;
+            self.count = 0;
+            self.done = 0;
+        }
+        for node in nodes {
+            self.append(*node)?;
+        }
+        Ok(())
+    }
+    /// Owner I/O service may append independent work after its actual source
+    /// ticket completes. Full live prefixes expose no recording capacity.
+    fn service_round(
+        &mut self,
+        service: impl FnOnce(
+            &dyn crate::model::runtime::RoundStep,
+            &mut [Node<'static>],
+        ) -> Result<usize>,
+    ) -> Result<()> {
+        let mut nodes = [Node {
+            device: 0,
+            op: Op::Gpu {
+                program: 0,
+                segment: 0,
+                bindings: 0,
+            },
+            after: &[],
+        }; N];
+        let capacity =
+            if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
+                0
+            } else if self.done == self.count {
+                N
+            } else {
+                N - self.count
+            };
+        let count = service(self, &mut nodes[..capacity])?;
+        if count > capacity {
+            return Err(Error::Capacity);
+        }
+        self.append_nodes(&nodes[..count])
+    }
     /// Ask the model for more work only at a successful frontier of an open
     /// Step. Failed/cancelled Steps drain their existing readers without
     /// building another Program. The callback has no device-posting role.
@@ -266,19 +319,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             if stage.nodes > N {
                 return Err(Error::Capacity);
             }
-            if stage.nodes > N - self.count {
-                // This entire prefix succeeded and has no accepted reader.
-                // Retire only descriptors; ticket indices never repeat, and
-                // a predecessor in this prefix is already satisfied.
-                self.nodes[..self.count].fill(None);
-                self.states[..self.count].fill(State::Pending);
-                self.first += self.count;
-                self.count = 0;
-                self.done = 0;
-            }
-            for node in &nodes[..stage.nodes] {
-                self.append(*node)?;
-            }
+            self.append_nodes(&nodes[..stage.nodes])?;
             if stage.sealed {
                 self.seal()?;
             }
@@ -887,7 +928,7 @@ impl<'a> Gpu<'a> {
             }
         };
         // Owner-pass work the round depends on, before its devices.
-        if let Err(_error) = native.service(task) {
+        if let Err(_error) = task.service_round(|step, nodes| native.service(step, nodes)) {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
                 use crate::log::{put, put_hex};
