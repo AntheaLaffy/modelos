@@ -530,5 +530,6 @@ pub mod hardware;
 /// Live acknowledged native channel INST descriptors.
 pub mod identity;
 mod preemption;
+pub mod schedule;
 /// Live acknowledged GPU compute geometry for original Program recipes.
 pub mod topology;

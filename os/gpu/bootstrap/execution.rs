@@ -488,6 +488,7 @@ pub struct Executor<'a, H: Hardware> {
     topology: super::topology::Trace,
     preemption: super::preemption::Trace,
     identities: super::identity::Trace,
+    scheduling: super::schedule::Trace,
     next_sequence: u32,
 }
 impl<'a, H: Hardware> Executor<'a, H> {
@@ -547,6 +548,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             topology: super::topology::Trace::default(),
             preemption: super::preemption::Trace::default(),
             identities: super::identity::Trace::default(),
+            scheduling: super::schedule::Trace::default(),
             next_sequence: 1,
         })
     }
@@ -653,6 +655,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                     self.topology.request(frame)?;
                     self.preemption.request(frame);
                     self.identities.request(frame, &self.program.contexts);
+                    self.scheduling.request(frame, &self.program.contexts);
                     if payload_len >= 32 {
                         self.next_sequence = self.next_sequence.max(
                             w32(frame.payload(), 24)
@@ -688,6 +691,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
                 self.topology.reply(&self.rx[..received.bytes])?;
                 self.preemption.reply(&self.rx[..received.bytes]);
                 self.identities.reply(&self.rx[..received.bytes]);
+                self.scheduling.reply(&self.rx[..received.bytes]);
                 self.reply = None;
                 true
             }
@@ -848,6 +852,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             compute: self.topology.compute(),
             preemption: self.preemption,
             identities: self.identities,
+            scheduling: self.scheduling,
         })
     }
     /// Recover original resources only after actual firmware/GPU DMA quiescence.
@@ -915,6 +920,7 @@ impl<H: Hardware> Device for Executor<'_, H> {
 pub struct Booted<'a, H: Hardware> {
     preemption: super::preemption::Trace,
     identities: super::identity::Trace,
+    scheduling: super::schedule::Trace,
     compute: Option<super::topology::Compute>,
     hardware: H,
     program: Program<'a>,
@@ -950,6 +956,11 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// This observes identity/flags, not model initialization or a clear fence.
     pub fn channel_allocation(&self, index: usize) -> Option<super::identity::Allocation> {
         self.identities.get(index)
+    }
+    /// Original RM channel/TSG/subdevice allocations with collected live
+    /// success replies, in this bootstrap's actual channel namespace.
+    pub fn schedule_handles(&self) -> super::schedule::Handles {
+        self.scheduling.handles()
     }
 
     /// Live acknowledged private domain that matched the original expectation.
@@ -1124,6 +1135,7 @@ mod schedule_tests {
             compute: None,
             preemption: super::super::preemption::Trace::default(),
             identities: super::super::identity::Trace::default(),
+            scheduling: super::super::schedule::Trace::default(),
             program: Program {
                 tape: &[],
                 contexts: Contexts {

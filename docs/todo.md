@@ -122,7 +122,7 @@ commits.
 
 - Quote424: `ef1f8ecb` bounds reset; `a96e16cd` publishes transfer-only Programs; `9efd46e9` adds the shared pool/Step/table (OS608+561/models171/binding4/Program9/freestanding0warnings pass). Startup now takes the original COPY4/COPY5 contexts only with actual RM/INST/PDB root facts, binds the same pool before dispatch, and shares idle originals with prefix migration, the existing probe and privileged counter work. Counter epochs retain their frame/maps while returning idle contexts; the actual owner callback consumes `Pass::free_copy` and the independent-copy ablation switch. Transfer/selection subset24 and required OS611+563/access+demand/boot8/models171/binding4/Program9/freestanding0warnings pass. GPU coherent text/overlap remains for the next verification; no tuning or timing comparison (425).
 
-- Next (426): post the original RM runlist schedule once after Booted, then an Instance-class table assigning latency or batch to the high/low compute runlist, with the ablation switch; host first, GPU with verification.
+- Next (426): the original RM channel/TSG/subdevice handles are now observed in the existing Executor after posted allocation/matching success replies and exposed by Booted; the actual tape and failed/unrelated-reply hosts pass. Required OS613+565/access+demand/boot8/bootstrap13/models171/binding4/Program9/freestanding0warnings pass. Then post the schedule once with bounded GSP acceptance/reply handling, and an Instance-class high/low table with the ablation switch; GPU with verification.
 
 ### 10. F9: conversation checkpoints.
 
