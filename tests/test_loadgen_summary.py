@@ -51,6 +51,40 @@ class SummaryTest(unittest.TestCase):
         json.dumps(all_missing, allow_nan=False)
 
 
+class JobsTest(unittest.TestCase):
+    def test_a_job_is_a_session_with_its_tool_delays(self):
+        def turn(session, index, due, done, complete=True, tool=None):
+            row = dict(case_id=f"{session}-{index}", text="t", shape="4/2", arrival_ns=0,
+                       input_tokens=4, output_tokens=2, prefix_group=session)
+            if tool is not None:
+                row["tool_s"] = tool
+            case = Case(row, reference_engine="sglang", final_text_gate=False, url="http://local", model="m")
+            case.replay_fields(row)
+            r = Request(case, 0)
+            r.due, r.first, r.last, r.done = due, due + 1_000_000, due + 2_000_000, done
+            r.complete, r.output_count = complete, 2
+            return r
+        second = turn("a", 1, 7_000_000_000, 9_000_000_000, tool=3.5)
+        self.assertEqual(second.case.tool_ns, 3_500_000_000)
+        self.assertEqual(turn("a", 0, 0, 1, tool=None).case.tool_ns, -1)
+        requests = [turn("a", 0, 1_000_000_000, 3_000_000_000), second,
+                    turn("b", 0, 1_000_000_000, 2_000_000_000),
+                    turn("b", 1, 4_000_000_000, 5_000_000_000, complete=False)]
+        jobs = summarize(requests, 10, None, 1, final_text_gate=False, replay=True, gpus=1)["jobs"]
+        self.assertEqual((jobs["offered"], jobs["complete"], jobs["turns"]), (2, 1, 4))
+        self.assertEqual(jobs["latency_p50_s"], 8.0)
+        self.assertEqual(jobs["jobs_per_hour_per_user"], 450.0)
+        self.assertEqual(jobs["jobs_per_hour_per_gpu"], 450.0)
+        with self.assertRaises(ValueError):
+            row = dict(case_id="x", text="t", shape="4/2", arrival_ns=0, input_tokens=4,
+                       output_tokens=2, tool_s=-1)
+            Case(row, reference_engine="sglang", final_text_gate=False, url="u", model="m").replay_fields(row)
+        plain = Case(dict(case_id="p", text="t", shape="1/2"), reference_engine="sglang",
+                     final_text_gate=False, url="u", model="m")
+        self.assertIsNone(summarize([Request(plain, 0)], 1, None, 1, final_text_gate=False,
+                                    replay=False)["jobs"])
+
+
 class MixedReplayTest(unittest.TestCase):
     def test_chat_usage_does_not_move_content_timestamps(self):
         case = Case(dict(case_id="chat", text="hello", shape="1/2"),

@@ -15,14 +15,39 @@ The receipts below were taken on 11-22 before the order was corrected
 (`docs/design-status.md`). They stand as records. The next ones come in step 3
 of `docs/todo.md`, after the design gaps and the algorithms.
 
-**Traffic:**
-- Recorded SWE-smith agent sessions (MIT), rendered by Strata's own chat
-  template; each turn's prompt is the session so far
-  (`eval/traces/agent_swesmith.py`).
-- Flash: 8 sessions, 61 turns, one closed-loop client, Strata's serve
-  defaults.
-- 27B: the same sessions on four closed-loop clients, with each engine's
-  prefix cache and documented MTP setting.
+**Traffic (method of 2026-11-24, quotes 420 and 421):** every number is a real
+run. The agent replay follows the agentic-serving benchmarks: TensorRT-LLM's
+trace replay with job-level metrics [1], TraceLab's coding-agent trace [2] and
+Continuum's SWE-bench and BFCL replay [3].
+- Sessions: recorded SWE-smith agent sessions (MIT), rendered by each engine's
+  own chat template; a turn's prompt is the session so far, and a session runs
+  whole up to the model's trained context, 262,144 tokens for both models
+  (`eval/traces/agent_swesmith.py`). Real coding-agent turns sit on 32K to 256K
+  prefixes [2]. The text stays real, unlike [1]'s random token IDs, because a
+  MoE's expert routing, MTP acceptance and n-gram drafts read the tokens.
+- Each turn's output length is the recorded message's length, capped at 2,048.
+- Before each turn after the first, the run time of the tool call the previous
+  turn issued, drawn with a fixed seed from TraceLab's measured shell-call times
+  (`eval/traces/tracelab.py`, dataset CC BY 4.0).
+- Closed loop: a session sends its next turn after its last answer and that
+  tool time; N sessions run at once, started on a jittered ramp so copies do not
+  stay in phase [1]; the shared system prompt is warmed first.
+- Metrics: per turn, first token and time a token (P50, P99); per job (one
+  session, tool time included), completion time, jobs an hour a user (3600 s
+  over the mean job time) and completed jobs an hour per GPU [1]; the number of
+  concurrent agents held at the SLO; prefix reuse as the share of prompt tokens
+  served from cache [2] (`eval/loadgen/client.py` `jobs_row`).
+- Configuration: every engine at its model's full context with MTP where the
+  model has it: the 27B at 262,144 on ModelOS, vLLM and SGLang; Flash at the
+  context Strata serves on this GPU, the same for ModelOS. The receipts of 11-22
+  ran at 8,192 tokens with turns cut at 8,049, so they stand as records only.
+
+[1] NVIDIA TensorRT-LLM team, "Evaluating Agentic Serving with Trace Replay and
+Job-Level Metrics", TensorRT-LLM tech blog 27.
+[2] K. Zhu et al., "TraceLab: Characterizing Coding Agent Workloads for LLM
+Serving", arXiv 2606.30560, 2026.
+[3] "Continuum: Efficient and Robust Multi-Turn LLM Agent Scheduling with KV
+Cache Time-to-Live", arXiv 2511.02230.
 
 | # | Number | Flash: ModelOS | Flash: Strata | 27B: ModelOS | 27B: vLLM, SGLang |
 |---|---|---|---|---|---|

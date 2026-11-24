@@ -61,7 +61,7 @@ class Case:
     """One corpus or replay row: what to send, and what it should return."""
 
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
-                 "prefix_group", "client", "input_tokens", "url", "model",
+                 "prefix_group", "client", "input_tokens", "tool_ns", "url", "model",
                  "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
@@ -78,6 +78,9 @@ class Case:
         self.prefix_group = ""
         self.client = ""
         self.input_tokens = 0
+        # A recorded agent's turn follows its previous tool call; -1 when the
+        # row records no tool time (the run's think time applies).
+        self.tool_ns = -1
         self.url = url
         self.model = model
         self.protocol = self.engine = ""
@@ -102,6 +105,9 @@ class Case:
         # The client that sends it: a recorded agent's turns are one client's.
         self.client = str(row.get("client", "") or self.prefix_group)
         self.input_tokens = int(row.get("input_tokens", 0))
+        tool = row.get("tool_s")
+        self.tool_ns = -1 if tool is None else int(float(tool) * 1e9)
+        require(tool is None or self.tool_ns >= 0, "Nonnegative tool_s required")
         require(
             self.input_tokens > 0
             and int(row.get("output_tokens", -1)) == self.budget
@@ -386,8 +392,42 @@ def models_rows(requests, seconds):
     return rows
 
 
+def jobs_row(requests, gpus):
+    """Agent jobs, as the agentic-serving benchmarks report them (TensorRT-LLM's
+    trace-replay methodology): a job is one recorded session, its turns and
+    their tool delays, from its first turn's due time to its last answer. A
+    job counts only when every turn completed. Interactivity is jobs an hour
+    a user (3600 s over the mean job latency); throughput is completed jobs an
+    hour per GPU over the measured span."""
+    sessions = {}
+    for request in requests:
+        if request.case.prefix_group:
+            sessions.setdefault(request.case.prefix_group, []).append(request)
+    if not sessions:
+        return None
+    done = [members for members in sessions.values() if all(r.complete for r in members)]
+    seconds = [(max(r.done for r in m) - min(r.due for r in m)) / 1e9 for m in done]
+    span = (max(r.done for r in requests) - min(r.due for r in requests)) / 1e9
+    mean = sum(seconds) / len(seconds) if seconds else None
+    return dict(
+        boundary=("one job is one recorded agent session (prefix_group): first turn due to "
+                  "last answer, recorded tool delays included; a job counts only when all "
+                  "its turns completed"),
+        offered=len(sessions),
+        complete=len(done),
+        turns=sum(len(m) for m in sessions.values()),
+        latency_p50_s=quantile(seconds, 0.5),
+        latency_p99_s=quantile(seconds, 0.99),
+        latency_mean_s=mean,
+        jobs_per_hour_per_user=3600 / mean if mean else None,
+        jobs_per_hour_per_gpu=(len(done) * 3600 / span / gpus) if span > 0 and gpus > 0 else None,
+        measured_span_s=span,
+        gpus=gpus,
+    )
+
+
 def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
-              replay):
+              replay, gpus=1):
     """Every field the closed measurements read, with None for unmeasured."""
     offered = {request.case.text for request in requests}
     dispatch, producer, queue, add = [], [], [], []
@@ -476,6 +516,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
                 None if offered_unavailable else slo_exact[index] >= 0.99 * total),
         )
     summary["models"] = models_rows(requests, seconds)
+    summary["jobs"] = jobs_row(requests, gpus)
     return summary
 
 
@@ -650,7 +691,8 @@ def main(argv=None):
     threads = []
     if config.get("closed_clients"):
         # A recorded agent sends its next turn once its last answer arrived
-        # and its think time passed; clients run beside each other. A
+        # and its tool call ran for its recorded time (the run's think time
+        # when the row records none); clients run beside each other. A
         # client's first request keeps its recorded arrival.
         think = int(float(config.get("think_s", 0)) * 1e9)
         lanes = {}
@@ -660,7 +702,8 @@ def main(argv=None):
         def lane(members):
             for index, request in enumerate(members):
                 if index:
-                    request.due = max(members[index - 1].done, base) + think
+                    delay = request.case.tool_ns if request.case.tool_ns >= 0 else think
+                    request.due = max(members[index - 1].done, base) + delay
                     request.offset = request.due - base
                 request.enqueued = now_ns()
                 while now_ns() < request.due:
@@ -686,7 +729,8 @@ def main(argv=None):
 
     summary = summarize(
         requests, duration, (guest_after - guest_before) if guest_after is not None else None,
-        client_after - client_before, final_text_gate=final_text_gate, replay=replay)
+        client_after - client_before, final_text_gate=final_text_gate, replay=replay,
+        gpus=int(config.get("gpus", 1)))
     summary["config"] = config
     summary["replay_time_scale"] = float(config.get("replay_time_scale", 1))
     # A unit fixture runs on the host's own cores, so its affinity is a

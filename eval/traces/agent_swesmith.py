@@ -10,10 +10,20 @@ output count is that recorded message's length (capped). The recorded answers, n
 model's own, continue the session, so every engine reads the same text; Strata itself
 can be sent the same messages through its chat API and renders the same tokens.
 
+The replay follows the agentic-serving method of TensorRT-LLM's trace replay and
+TraceLab: whole sessions up to the model's trained context, each turn's recorded
+output length, the wait before a turn as the run time of the tool call before it
+(TraceLab's measured shell-call times, `tracelab.py`), clients started on a jittered
+ramp, and job-level metrics in the client (`eval/loadgen/client.py` `jobs_row`). The
+text stays real: a MoE's expert routing, MTP acceptance and n-gram drafts read the
+tokens, so random token IDs would change what is measured.
+
 Run with the same tokenizers environment as build.py:
 
-    /workspaces/venvs/perf-sglang/bin/python eval/traces/agent_swesmith.py --model flash
-    /workspaces/venvs/perf-sglang/bin/python eval/traces/agent_swesmith.py --model 27b --clients 4
+    /workspaces/venvs/perf-sglang/bin/python eval/traces/agent_swesmith.py --model flash \
+        --tool-delays eval/traces/tool-delays-tracelab.json --ramp-s 60
+    /workspaces/venvs/perf-sglang/bin/python eval/traces/agent_swesmith.py --model 27b --clients 4 \
+        --tool-delays eval/traces/tool-delays-tracelab.json --ramp-s 60
 """
 import argparse
 import json
@@ -56,12 +66,24 @@ def main():
     p.add_argument("--model", choices=("flash", "27b"), required=True)
     p.add_argument("--sessions", type=int, default=8)
     p.add_argument("--min-turns", type=int, default=4)
-    p.add_argument("--context", type=int, default=8192)
-    p.add_argument("--max-output", type=int, default=256)
+    # Both models' trained context: the 27B's `max_position_embeddings`, and Flash's
+    # (Strata's `--yarn-orig-ctx` default). Real coding-agent turns sit on 32K to 256K
+    # prefixes (TraceLab), so a session is cut only where the model itself ends.
+    p.add_argument("--context", type=int, default=262144)
+    p.add_argument("--max-output", type=int, default=2048, help="cap on a turn's recorded output length")
     p.add_argument("--clients", type=int, default=1, help="sessions in flight at once")
-    p.add_argument("--gap-s", type=float, default=30.0, help="a session's next turn after its previous one")
+    p.add_argument("--gap-s", type=float, default=30.0,
+                   help="without --tool-delays: a session's next turn after its previous one")
+    p.add_argument("--tool-delays", type=Path,
+                   help="tool run times (tracelab.py's output): each turn after the first waits one, drawn with --seed")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--ramp-s", type=float, default=0.0,
+                   help="first turns of the clients spread over this many seconds, jittered, so copies do not run in phase")
     p.add_argument("--output", type=Path)
     a = p.parse_args()
+    import random
+    rng = random.Random(a.seed)
+    delays = json.loads(a.tool_delays.read_text())["seconds"] if a.tool_delays else None
     import pyarrow.parquet as pq
     render, count = strata_frontend(
         Path("/local-nvme/models/qwen3.8-27b-nvfp4/chat_template.jinja") if a.model == "27b" else None)
@@ -94,23 +116,35 @@ def main():
             sessions.append((row, traj, instance, turns))
         if len(sessions) == a.sessions:
             break
-    rows, clocks = [], [0.0] * max(1, a.clients)
+    clients = max(1, a.clients)
+    # Staggered, jittered starts (TensorRT-LLM's agentic replay): client i starts near
+    # i/clients of the ramp, so identical work does not stay phase-aligned.
+    clocks = [(i + rng.random()) * a.ramp_s / clients if a.ramp_s else 0.0 for i in range(clients)]
+    rows = []
     for s, (row, traj, instance, turns) in enumerate(sessions):
         lane = min(range(len(clocks)), key=lambda i: clocks[i])
         at = clocks[lane]
         for t, (prompt, n_in, n_out, history) in enumerate(turns):
-            rows.append(dict(case_id=f"swe-{s}-{t}", model_id=model_id, input_tokens=n_in, output_tokens=n_out,
-                             shape=f"{n_in}/{n_out}", text=prompt, messages=history, arrival_ns=int(at * 1e9),
-                             references={}, source=SOURCE, source_row=row, source_id=traj, instance_id=instance,
-                             prefix_group=f"swe-{s}", client=f"c{lane}"))
-            at += a.gap_s
+            # The wait before this turn: the tool call the previous turn issued. A
+            # session's first turn follows no tool call of its own session.
+            tool = None if delays is None else (0.0 if t == 0 else rng.choice(delays))
+            record = dict(case_id=f"swe-{s}-{t}", model_id=model_id, input_tokens=n_in, output_tokens=n_out,
+                          shape=f"{n_in}/{n_out}", text=prompt, messages=history, arrival_ns=int(at * 1e9),
+                          references={}, source=SOURCE, source_row=row, source_id=traj, instance_id=instance,
+                          prefix_group=f"swe-{s}", client=f"c{lane}")
+            if tool is not None:
+                record["tool_s"] = tool
+            rows.append(record)
+            at += a.gap_s if tool is None else tool
         clocks[lane] = at
     rows.sort(key=lambda r: (r["arrival_ns"], r["case_id"]))
     out = a.output or Path(__file__).resolve().parents[1] / "bench/corpora" / f"agent-swesmith-{a.model}.jsonl"
     out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows))
+    lengths = sorted(r["input_tokens"] for r in rows)
     print(json.dumps(dict(output=str(out), sessions=len(sessions), requests=len(rows),
                           turns_whose_prompt_extends_the_last=f"{prefix_kept}/{prefix_total}",
-                          input_tokens=[r["input_tokens"] for r in rows][:12],
+                          input_tokens_median=lengths[len(lengths) // 2], input_tokens_max=lengths[-1],
+                          tool_delays=str(a.tool_delays) if a.tool_delays else None, seed=a.seed,
                           span_s=max(r["arrival_ns"] for r in rows) / 1e9)))
 
 
