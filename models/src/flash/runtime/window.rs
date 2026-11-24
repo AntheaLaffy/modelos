@@ -253,6 +253,47 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         let window = r.window.ok_or(Error::State)?;
         let tail = r.native_tail.as_mut().ok_or(Error::State)?;
+        if tail.known {
+            for (plane, name) in [
+                &b"ROLE_GRAPH_HEAD residual"[..],
+                &b"ROLE_GRAPH_HEAD mixed"[..],
+                &b"ROLE_GRAPH_HEAD logits"[..],
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let words = unsafe { window.head_words(plane) }?;
+                for (part, words) in words.chunks_exact(4).enumerate() {
+                    note(
+                        name,
+                        &[
+                            (b"position", u64::from(r.position + r.rows - 1)),
+                            (b"part", part as u64),
+                            (b"a", u64::from(words[0])),
+                            (b"b", u64::from(words[1])),
+                            (b"c", u64::from(words[2])),
+                            (b"d", u64::from(words[3])),
+                        ],
+                    );
+                }
+            }
+        }
+        if tail.known {
+            for layer in 0..self.model().experts().layers() {
+                let words = unsafe { window.head_words(3 + layer as usize) }?;
+                note(
+                    b"ROLE_GRAPH_HEAD layer_output",
+                    &[
+                        (b"position", u64::from(r.position + r.rows - 1)),
+                        (b"layer", u64::from(layer)),
+                        (b"a", u64::from(words[0])),
+                        (b"b", u64::from(words[1])),
+                        (b"c", u64::from(words[2])),
+                        (b"d", u64::from(words[3])),
+                    ],
+                );
+            }
+        }
         tail.keep = if tail.known {
             r.rows
         } else {

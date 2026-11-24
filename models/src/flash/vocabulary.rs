@@ -196,6 +196,9 @@ pub const NATIVE_COMMIT_SNAPSHOT: u32 = 69;
 pub const NATIVE_COMMIT_PLE: u32 = 70;
 /// Charged coherent readback of the native target head's row IDs.
 pub const NATIVE_TARGET_IDS: u32 = 71;
+/// Fenced native-head inspection: final-row prefixes, copied without arithmetic.
+pub const NATIVE_HEAD_SOURCE: u32 = 72;
+pub const NATIVE_HEAD_HOST: u32 = 128;
 
 /// An already-published policy table and its actual coherent GPU aliases.
 /// This view is recording metadata; source Mappings remain retained separately.
