@@ -8,6 +8,12 @@ use super::{
 use crate::flash::runtime::MAX_REQUESTS;
 use modelos_core::{memory::Version, Error, Result};
 
+pub(in crate::flash::runtime) struct ConsumedInputs<'a> {
+    append: super::frame::LiveAppend<'a>,
+    bank: u32,
+    version: Version,
+}
+
 pub struct ConversationCache<'a> {
     frame: ConversationFrame<'a>,
     policy: CheckpointPolicy<'a, ConversationCheckpoint>,
@@ -40,6 +46,60 @@ impl<'a> ConversationCache<'a> {
         if let Some(live) = self.live.get_mut(bank as usize) {
             *live = None;
         }
+    }
+    /// Freeze only the already committed prefix before the bank is written.
+    /// It stays ineligible until the whole actual Step publishes its Version.
+    /// # Safety
+    /// As for record_live; all prior key readers/writers drained. The caller
+    /// validated this Request's frontier against the actual bank owner.
+    pub unsafe fn begin_inputs(&mut self, bank: u32, prefix: &[u32]) -> Result<()> {
+        self.frame.stage_live(bank, prefix)?;
+        self.discard_live(bank);
+        Ok(())
+    }
+    /// Check key bounds/history and project the same Memory Commit before
+    /// any canonical bank is advanced. The original frozen window owns inputs.
+    /// # Safety
+    /// As for ConversationFrame::append_live; bank plans are disjoint and the
+    /// owner retains them across its synchronous all-record Commit only.
+    pub(in crate::flash::runtime) unsafe fn consumed_inputs(
+        &self,
+        bank: u32,
+        before: Version,
+        inputs: &'a [u32],
+    ) -> Result<ConsumedInputs<'a>> {
+        use modelos_core::memory::state::{self, Commit};
+        let prefix = self.frame.live_tokens(bank)?;
+        if prefix.len() as u64 != before.position {
+            return Err(Error::Stale);
+        }
+        if !prefix.is_empty() {
+            consumed(before, prefix)?;
+        }
+        let mut version = before;
+        let rows = u32::try_from(inputs.len()).map_err(|_| Error::Capacity)?;
+        let commit = Commit {
+            version: &mut version,
+            tokens: inputs.as_ptr().cast(),
+            rows,
+            keep: rows,
+            position: before.position,
+        };
+        if state::commit_batch(&commit, 1) != 0 {
+            return Err(Error::Invalid);
+        }
+        let append = self.frame.append_live(bank, prefix.len(), inputs)?;
+        Ok(ConsumedInputs {
+            append,
+            bank,
+            version,
+        })
+    }
+    /// Only after the original complete Step's canonical Commit succeeded.
+    /// Every fallible key operation was checked before that all-record write.
+    pub(in crate::flash::runtime) fn consumed(&mut self, pending: ConsumedInputs<'a>) {
+        pending.append.publish();
+        self.live[pending.bank as usize] = Some(pending.version);
     }
     pub fn retained(&self) -> impl Iterator<Item = ConversationCheckpoint> + '_ {
         self.policy

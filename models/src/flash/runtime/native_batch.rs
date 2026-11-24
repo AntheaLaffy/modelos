@@ -205,13 +205,13 @@ impl<'a> FlashSlot<'a> {
                     .copied()
             })
             .or_else(|| tracked.is_none().then_some(plan.first()));
-        if let Some(cache) = self.conversation.as_mut() {
-            for group in plan.groups[..plan.count].iter().flatten() {
-                cache.discard_live(group.bank as u32);
-            }
-        }
         if let Some(g) = selected {
             self.conversation_writing(g.request, g.bank, g.work.position)?;
+        }
+        for g in plan.groups[..plan.count].iter().flatten() {
+            if selected.is_none_or(|selected| selected.bank != g.bank) {
+                self.conversation_inputs(g.request, g.bank, g.work.position)?;
+            }
         }
         let frame = self.native_execution.as_ref().ok_or(Error::State)?;
         let window = unsafe {
@@ -359,6 +359,7 @@ impl<'a> FlashSlot<'a> {
             keep: 0,
             position: 0,
         }; MAX_REQUESTS];
+        let mut keys = [const { None }; MAX_REQUESTS];
         // Validate every destination and live Request before Memory's single
         // all-record validation/write. Released Requests still consume inputs.
         for (index, group) in plan.groups[..plan.count].iter().flatten().enumerate() {
@@ -389,9 +390,23 @@ impl<'a> FlashSlot<'a> {
                 keep: group.rows,
                 position: u64::from(group.work.position),
             };
+            if let Some(cache) = self.conversation.as_ref() {
+                keys[index] = Some(unsafe {
+                    cache.consumed_inputs(
+                        group.bank as u32,
+                        saved.version,
+                        &tokens[group.first as usize..(group.first + group.rows) as usize],
+                    )
+                }?);
+            }
         }
         if unsafe { state::commit_batch(commits.as_ptr(), plan.count as u32) } != 0 {
             return Err(Error::Invalid);
+        }
+        if let Some(cache) = self.conversation.as_mut() {
+            for key in keys.into_iter().flatten() {
+                cache.consumed(key);
+            }
         }
         for group in plan.groups[..plan.count].iter().flatten() {
             if let Ok(index) = self.slot(group.work) {

@@ -118,6 +118,21 @@ impl<'a> FlashSlot<'a> {
         if let Some(cache) = self.conversation.as_mut() {
             cache.rewriting(bank as u32, &r.prompt[..r.count], position as usize);
         }
+        self.conversation_inputs(request, bank, position)
+    }
+    pub(super) fn conversation_inputs(
+        &mut self,
+        request: usize,
+        bank: usize,
+        position: u32,
+    ) -> Result<()> {
+        let r = self.requests[request].as_ref().ok_or(Error::State)?;
+        let prefix = r.prompt.get(..position as usize).ok_or(Error::State)?;
+        if let Some(cache) = self.conversation.as_mut() {
+            // Same drained owner and disjoint charged key as release. The
+            // key is frozen, not eligible live state during the new writes.
+            unsafe { cache.begin_inputs(bank as u32, prefix) }?;
+        }
         Ok(())
     }
     pub(super) fn prepare_conversation_restore(

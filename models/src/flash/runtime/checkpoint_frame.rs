@@ -102,6 +102,21 @@ pub struct ConversationFrame<'a> {
     cpu: &'a [UnsafeCell<u8>],
     mapped: MappedRange<'a>,
 }
+/// A checked CPU key append, retained only across Memory's synchronous
+/// Commit. This is metadata, with no state/transfer completion authority.
+pub(super) struct LiveAppend<'a> {
+    destination: &'a mut [u32],
+    inputs: &'a [u32],
+    count: &'a mut u64,
+    end: u64,
+}
+impl LiveAppend<'_> {
+    pub(super) fn publish(self) {
+        self.destination.copy_from_slice(self.inputs);
+        *self.count = self.end;
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+    }
+}
 impl<'a> ConversationFrame<'a> {
     /// # Safety
     /// CPU storage and mapped RAM are the same exclusive charged allocation,
@@ -157,6 +172,37 @@ impl<'a> ConversationFrame<'a> {
     pub(super) unsafe fn stage_live(&self, bank: u32, tokens: &[u32]) -> Result<()> {
         let key = self.live_slot(bank)?;
         self.stage_tokens(key.count, key.tokens, tokens)
+    }
+    /// # Safety
+    /// The bank's frozen prefix has no outstanding readers/writers. Inputs
+    /// are a disjoint retained frame slice through this append's publication.
+    /// Only the exact successful Memory Commit authorizes publishing it.
+    pub(super) unsafe fn append_live(
+        &self,
+        bank: u32,
+        position: usize,
+        inputs: &'a [u32],
+    ) -> Result<LiveAppend<'a>> {
+        let key = self.live_slot(bank)?;
+        if self.live_tokens(bank)?.len() != position {
+            return Err(Error::Stale);
+        }
+        let end = position.checked_add(inputs.len()).ok_or(Error::Capacity)?;
+        if end as u64 > self.layout.capacity {
+            return Err(Error::Capacity);
+        }
+        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        Ok(LiveAppend {
+            destination: core::slice::from_raw_parts_mut(
+                base.add(key.tokens.offset as usize)
+                    .cast::<u32>()
+                    .add(position),
+                inputs.len(),
+            ),
+            inputs,
+            count: &mut *base.add(key.count.offset as usize).cast::<u64>(),
+            end: end as u64,
+        })
     }
     fn live_slot(&self, bank: u32) -> Result<Live> {
         if bank >= self.layout.banks {

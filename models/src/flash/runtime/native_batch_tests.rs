@@ -107,6 +107,8 @@ pub(in crate::flash::runtime) fn exercise(
         .iter()
         .flatten()
         .all(|r| r.bank.is_none() && r.frontier == 0));
+    slot.conversation_writing(0, 0, 0).unwrap();
+    slot.conversation_inputs(1, 1, 0).unwrap();
     let frame = slot.native_execution.as_ref().unwrap();
     let window =
         unsafe { frame.window_rows(model, &plan.tokens[..3], &plan.positions[..3], false, false) }
@@ -162,6 +164,8 @@ pub(in crate::flash::runtime) fn exercise(
     let mut output = [0xdeadbeef; 2];
     assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Invalid));
     assert_eq!(output, [0xdeadbeef; 2]);
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(0), None);
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
     let frame = slot.native_execution.as_ref().unwrap();
     assert_eq!(unsafe { frame.version_record(0).unwrap().read() }, first);
     assert!(frame.saved_for(0).is_some() && frame.saved_for(1).is_some());
@@ -169,6 +173,22 @@ pub(in crate::flash::runtime) fn exercise(
         frame.version_record(1).unwrap().write(second);
     }
     frame.remember(1, second).unwrap();
+    // A corrupt second key cannot advance the first canonical Version either.
+    unsafe { slot.conversation.as_mut().unwrap().begin_inputs(1, &[999]) }.unwrap();
+    assert_eq!(slot.publish_native_batch(&mut output), Err(Error::Stale));
+    assert_eq!(output, [0xdeadbeef; 2]);
+    assert_eq!(
+        unsafe {
+            slot.native_execution
+                .as_ref()
+                .unwrap()
+                .version_record(0)
+                .unwrap()
+                .read()
+        },
+        first
+    );
+    unsafe { slot.conversation.as_mut().unwrap().begin_inputs(1, &[]) }.unwrap();
     slot.publish_native_batch(&mut output).unwrap();
     assert_eq!(output, [13, 22]);
     assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 2);
@@ -181,7 +201,6 @@ pub(in crate::flash::runtime) fn exercise(
 
     // Both idle slots keep consumed keys, independently of Request reuse and
     // the main session's selected checkpoint bank. No snapshot is copied.
-    slot.conversation_writing(0, 0, 0).unwrap();
     slot.release(works[0]).unwrap();
     slot.release(works[1]).unwrap();
     let cache = slot.conversation.as_ref().unwrap();
@@ -230,6 +249,7 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!((plan.count, plan.rows), (1, 1));
     assert_eq!(plan.groups[0].unwrap().bank, 1);
     assert_eq!(plan.groups[0].unwrap().index, 1);
+    slot.conversation_inputs(1, 1, 1).unwrap();
     let frame = slot.native_execution.as_ref().unwrap();
     let unchanged = frame.version(0).unwrap();
     let window =
@@ -257,6 +277,10 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(frame.version(0), Some(unchanged));
     assert_eq!(frame.version(1).unwrap().position, 2);
     assert_eq!(frame.version(1).unwrap().history, [21, 22]);
+    assert_eq!(
+        slot.conversation.as_ref().unwrap().live_version(1),
+        frame.version(1)
+    );
     let new = slot.requests[slot.slot(replacement).unwrap()]
         .as_ref()
         .unwrap();
@@ -268,6 +292,25 @@ pub(in crate::flash::runtime) fn exercise(
 
     slot.release(works[0]).unwrap();
     slot.release(replacement).unwrap();
+    let continued = Work {
+        request: 4,
+        token: 21,
+        ..replacement
+    };
+    slot.reserve(continued, &[21, 22, 999], 1).unwrap();
+    assert_eq!(
+        slot.resumed(continued),
+        2,
+        "the released old Request's consumed inputs survived its replacement"
+    );
+    assert_eq!(
+        slot.requests[slot.slot(continued).unwrap()]
+            .as_ref()
+            .unwrap()
+            .bank,
+        Some(1)
+    );
+    slot.release(continued).unwrap();
     let sequence = [11u32, 12, 13, 14, 15];
     let frame = slot.native_execution.as_ref().unwrap();
     let record = unsafe { frame.version_record(1) }.unwrap();
@@ -303,7 +346,7 @@ pub(in crate::flash::runtime) fn exercise(
     }
     .unwrap();
     let next = Work {
-        request: 4,
+        request: 5,
         token: 11,
         ..replacement
     };
@@ -316,7 +359,7 @@ pub(in crate::flash::runtime) fn exercise(
             .bank,
         Some(1)
     );
-    let sibling = Work { request: 5, ..next };
+    let sibling = Work { request: 6, ..next };
     slot.reserve(sibling, &sequence, 1).unwrap();
     assert_eq!(
         slot.resumed(sibling),
