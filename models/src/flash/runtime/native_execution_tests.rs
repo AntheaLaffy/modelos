@@ -109,8 +109,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt.as_ptr(),a);
         assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],0);
         assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
-        let frame=slot.native_execution().unwrap();
-        assert!(unsafe { frame.conversation().tokens(0) }.unwrap()==expected);
+        assert_eq!(slot.conversation.as_ref().unwrap().live_version(0).unwrap().position,16384);
         slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();
         assert!(slot.reserve(work(4),&vec![1;32768],1).is_err());
         let mut continuation=expected.clone();continuation.push(31);
@@ -863,7 +862,7 @@ fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
     request.bank = Some(0);
     slot.release(first).unwrap();
     assert_eq!(
-        slot.conversation.as_ref().unwrap().live_version(),
+        slot.conversation.as_ref().unwrap().live_version(0),
         Some(version)
     );
     let next = work(2, 4);
@@ -899,7 +898,7 @@ fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
     );
     slot.release(branch).unwrap();
     slot.native_untracked().unwrap();
-    assert_eq!(slot.conversation.as_ref().unwrap().live_version(), None);
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(0), None);
     assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 0);
     let stale = work(6, 4);
     slot.reserve(stale, &prompt, 2).unwrap();

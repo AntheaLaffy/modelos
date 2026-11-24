@@ -338,14 +338,14 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
     }];
     let mut cache = frame.cache();
     assert_eq!(cache.bank(), None);
-    assert_eq!(cache.live_version(), None);
+    assert_eq!(cache.live_version(0), None);
     cache.rewriting(0, &tokens, 0);
     assert_eq!(cache.bank(), Some(0));
     for n in [2, 4, 6, 8, 10, 12, 16] {
         if n == 16 {
-            // The spare also holds a finished request's independent live key.
-            unsafe { cache.record_live(version(14), &tokens) }.unwrap();
-            assert_eq!(cache.live_version(), Some(version(14)));
+            // Each bank keeps its live key outside the snapshot spare.
+            unsafe { cache.record_live(0, version(14), &tokens) }.unwrap();
+            assert_eq!(cache.live_version(0), Some(version(14)));
             assert_eq!(
                 cache.resume(0, &tokens),
                 Some(super::super::CheckpointResume::Live { position: 14 })
@@ -373,7 +373,7 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
     let mut kept: std::vec::Vec<_> = cache.retained().map(|key| key.version.position).collect();
     kept.sort_unstable();
     assert_eq!(kept, [2, 6, 8, 10, 12, 16]);
-    unsafe { cache.record_live(version(18), &tokens) }.unwrap();
+    unsafe { cache.record_live(0, version(18), &tokens) }.unwrap();
     for key in cache.retained() {
         assert_eq!(
             unsafe { frame.tokens(key.slot) }.unwrap().len() as u64,
@@ -393,14 +393,14 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
     ));
     cache.invalidate(0);
     assert_eq!(cache.resume(0, &branch), None);
-    cache.rewriting(1, &tokens, 0);
+    cache.rewriting(0, &tokens, 0);
     let mut request = tokens.clone();
-    unsafe { cache.record_live(version(3), &request) }.unwrap();
+    unsafe { cache.record_live(0, version(3), &request) }.unwrap();
     request.fill(99);
     assert_eq!(
-        cache.resume(1, &tokens),
+        cache.resume(0, &tokens),
         Some(super::super::CheckpointResume::Live { position: 3 })
     );
-    assert_eq!(cache.resume(0, &tokens), None);
-    assert_eq!(cache.resume(1, &tokens[..3]), None);
+    assert_eq!(cache.resume(1, &tokens), None);
+    assert_eq!(cache.resume(0, &tokens[..3]), None);
 }

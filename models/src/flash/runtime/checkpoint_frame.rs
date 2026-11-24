@@ -5,6 +5,7 @@ use super::{CheckpointPolicy, Model};
 use crate::flash::runtime::{
     composition::Span,
     native_frame::{append, array, range},
+    MAX_REQUESTS,
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
@@ -24,14 +25,21 @@ struct Slot {
     regions: Span,
     payload: Span,
 }
+#[derive(Clone, Copy, Default)]
+struct Live {
+    count: Span,
+    tokens: Span,
+}
 #[derive(Clone, Copy)]
 pub struct ConversationLayout {
     pub storage: Layout,
     pub capacity: u64,
     pub payload_bytes: u64,
+    pub banks: u32,
     metadata_bytes: usize,
     region_count: u32,
     slots: [Slot; Self::SLOTS],
+    live: [Live; MAX_REQUESTS],
 }
 impl ConversationLayout {
     // Source checkpoint_at saves first, then applies the six-entry policy.
@@ -40,12 +48,23 @@ impl ConversationLayout {
     pub fn new(model: &Model<'_>) -> Result<Self> {
         let (region_count, payload_bytes) = model.running_space()?;
         let capacity = model.image().description().context;
+        let banks = model.live().slots.count;
+        if banks == 0 || banks as usize > MAX_REQUESTS {
+            return Err(Error::Capacity);
+        }
         let mut storage = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut slots = [Slot::default(); Self::SLOTS];
         for slot in &mut slots {
             slot.count = append(&mut storage, Layout::new::<u64>())?;
             slot.tokens = append(&mut storage, array::<u32>(capacity)?)?;
             slot.regions = append(&mut storage, array::<Region>(u64::from(region_count))?)?;
+        }
+        // BSlot::ids is independent of the reusable Request and the main
+        // session's checkpoint vectors. These keys have no snapshot payload.
+        let mut live = [Live::default(); MAX_REQUESTS];
+        for key in &mut live[..banks as usize] {
+            key.count = append(&mut storage, Layout::new::<u64>())?;
+            key.tokens = append(&mut storage, array::<u32>(capacity)?)?;
         }
         storage = storage.pad_to_align();
         let metadata_bytes = storage.size();
@@ -56,9 +75,11 @@ impl ConversationLayout {
             storage: storage.pad_to_align(),
             capacity,
             payload_bytes,
+            banks,
             metadata_bytes,
             region_count,
             slots,
+            live,
         })
     }
     /// # Safety
@@ -128,16 +149,32 @@ impl<'a> ConversationFrame<'a> {
     /// through every consuming copy and retained checkpoint/restore.
     pub unsafe fn stage(&self, slot: usize, tokens: &[u32]) -> Result<()> {
         let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
+        self.stage_tokens(slot.count, slot.tokens, tokens)
+    }
+    /// # Safety
+    /// The bank's earlier live-key readers drained. The source sequence does
+    /// not overlap this independent token record; retain the charged frame.
+    pub(super) unsafe fn stage_live(&self, bank: u32, tokens: &[u32]) -> Result<()> {
+        let key = self.live_slot(bank)?;
+        self.stage_tokens(key.count, key.tokens, tokens)
+    }
+    fn live_slot(&self, bank: u32) -> Result<Live> {
+        if bank >= self.layout.banks {
+            return Err(Error::Invalid);
+        }
+        Ok(self.layout.live[bank as usize])
+    }
+    unsafe fn stage_tokens(&self, count: Span, cells: Span, tokens: &[u32]) -> Result<()> {
         if tokens.len() as u64 > self.layout.capacity {
             return Err(Error::Invalid);
         }
         let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
         core::ptr::copy_nonoverlapping(
             tokens.as_ptr(),
-            base.add(slot.tokens.offset as usize).cast(),
+            base.add(cells.offset as usize).cast(),
             tokens.len(),
         );
-        base.add(slot.count.offset as usize)
+        base.add(count.offset as usize)
             .cast::<u64>()
             .write(tokens.len() as u64);
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
@@ -149,16 +186,25 @@ impl<'a> ConversationFrame<'a> {
     /// remains excluded until the returned borrow ends.
     pub unsafe fn tokens(&self, slot: usize) -> Result<&'a [u32]> {
         let slot = self.layout.slots.get(slot).ok_or(Error::Invalid)?;
+        self.token_slice(slot.count, slot.tokens)
+    }
+    /// # Safety
+    /// As for tokens: no live-key rewrite while this borrow is retained.
+    pub(super) unsafe fn live_tokens(&self, bank: u32) -> Result<&'a [u32]> {
+        let key = self.live_slot(bank)?;
+        self.token_slice(key.count, key.tokens)
+    }
+    unsafe fn token_slice(&self, count: Span, cells: Span) -> Result<&'a [u32]> {
         let base = self.cpu.as_ptr().cast::<u8>();
         let count = base
-            .add(slot.count.offset as usize)
+            .add(count.offset as usize)
             .cast::<u64>()
             .read_volatile();
         if count > self.layout.capacity {
             return Err(Error::Invalid);
         }
         Ok(core::slice::from_raw_parts(
-            base.add(slot.tokens.offset as usize).cast(),
+            base.add(cells.offset as usize).cast(),
             count as usize,
         ))
     }

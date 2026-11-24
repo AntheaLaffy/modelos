@@ -205,6 +205,11 @@ impl<'a> FlashSlot<'a> {
                     .copied()
             })
             .or_else(|| tracked.is_none().then_some(plan.first()));
+        if let Some(cache) = self.conversation.as_mut() {
+            for group in plan.groups[..plan.count].iter().flatten() {
+                cache.discard_live(group.bank as u32);
+            }
+        }
         if let Some(g) = selected {
             self.conversation_writing(g.request, g.bank, g.work.position)?;
         }

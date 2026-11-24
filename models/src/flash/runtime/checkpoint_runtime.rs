@@ -28,28 +28,46 @@ impl<'a> FlashSlot<'a> {
         if !self.conversation_idle() || self.restore_needed.is_some() {
             return None;
         }
+        let native = self.native_execution.as_ref()?;
         let cache = self.conversation.as_mut()?;
-        let bank = cache.bank()?;
-        if self
-            .requests
-            .iter()
-            .flatten()
-            .any(|r| r.bank == Some(bank as usize))
-        {
-            return None;
-        }
-        if cache.live_version() != self.native_execution.as_ref()?.version(bank) {
-            cache.discard_live();
-        }
-        match cache.resume(bank, prompt)? {
-            CheckpointResume::Live { position } => {
-                let current = self.native_execution.as_ref()?.version(bank)?;
-                (cache.live_version() == Some(current)).then_some((bank, position, None))
+        let mut best = None;
+        for bank in 0..native.layout().banks {
+            if self
+                .requests
+                .iter()
+                .flatten()
+                .any(|r| r.bank == Some(bank as usize))
+            {
+                continue;
             }
-            CheckpointResume::Snapshot { position, snapshot } => (self.registry.is_some()
-                && self.composition.is_some())
-            .then_some((bank, position, Some(snapshot))),
+            if cache.live_version(bank) != native.version(bank) {
+                cache.discard_live(bank);
+            }
+            let candidate = match cache.resume(bank, prompt) {
+                Some(CheckpointResume::Live { position }) => Some((bank, position, None)),
+                Some(CheckpointResume::Snapshot { position, snapshot })
+                    if self.registry.is_some() && self.composition.is_some() =>
+                {
+                    Some((bank, position, Some(snapshot)))
+                }
+                _ => None,
+            };
+            if let Some(candidate) = candidate {
+                // As in the source's slot_source scan, deepest wins; a live
+                // session at equal depth avoids a restore.
+                if best.is_none_or(
+                    |(_, position, snapshot): (_, usize, Option<ConversationCheckpoint>)| {
+                        candidate.1 > position
+                            || candidate.1 == position
+                                && snapshot.is_some()
+                                && candidate.2.is_none()
+                    },
+                ) {
+                    best = Some(candidate);
+                }
+            }
         }
+        best
     }
     /// Capture a stable consumed key before the Request buffer is reusable.
     /// An in-flight or recovery-masked bank supplies no live state receipt.
@@ -73,16 +91,19 @@ impl<'a> FlashSlot<'a> {
         }
         let tokens = r.prompt.get(..r.frontier as usize).ok_or(Error::State)?;
         if let Some(cache) = self.conversation.as_mut() {
-            cache.rewriting(bank as u32, tokens, tokens.len());
             // Whole-Step publication is the only source of the Version above;
-            // all Programs/readers drained, and Request/spare are disjoint.
-            unsafe { cache.record_live(version, tokens) }?;
+            // all Programs/readers drained, and Request/live key are disjoint.
+            unsafe { cache.record_live(bank as u32, version, tokens) }?;
         }
         Ok(())
     }
     pub(super) fn invalidate_conversation(&mut self) {
         if let Some(cache) = self.conversation.as_mut() {
-            if let Some(bank) = cache.bank() {
+            for bank in 0..self
+                .native_execution
+                .as_ref()
+                .map_or(0, |f| f.layout().banks)
+            {
                 cache.invalidate(bank);
             }
         }

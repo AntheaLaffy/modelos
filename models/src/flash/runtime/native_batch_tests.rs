@@ -62,6 +62,7 @@ pub(in crate::flash::runtime) fn exercise(
     cpu: *mut u8,
     host_va: u64,
 ) {
+    live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(native.conversation());
     let works = [
         Work {
             handle: modelos_core::Handle {
@@ -178,6 +179,44 @@ pub(in crate::flash::runtime) fn exercise(
     assert!(frame.saved().is_none());
     slot.native = None;
 
+    // Both idle slots keep consumed keys, independently of Request reuse and
+    // the main session's selected checkpoint bank. No snapshot is copied.
+    slot.conversation_writing(0, 0, 0).unwrap();
+    slot.release(works[0]).unwrap();
+    slot.release(works[1]).unwrap();
+    let cache = slot.conversation.as_ref().unwrap();
+    assert_eq!(cache.bank(), Some(0));
+    assert_eq!(cache.live_version(0).unwrap().position, 2);
+    assert_eq!(cache.live_version(1).unwrap().position, 1);
+    slot.reserve(works[0], &[11, 12, 13, 14], 3).unwrap();
+    assert_eq!(slot.resumed(works[0]), 2);
+    assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(0));
+    assert!(
+        slot.conversation_resume(&[11, 12, 13, 14]).is_none(),
+        "an active bank is not a reuse source"
+    );
+    let frame = slot.native_execution.as_ref().unwrap();
+    frame.remember(1, frame.version(1).unwrap()).unwrap();
+    assert!(
+        slot.conversation_resume(&[21, 22]).is_none(),
+        "a pending recovery is not live state"
+    );
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
+    let frame = slot.native_execution.as_ref().unwrap();
+    frame.release_saved(1);
+    frame.published(1);
+    let version = frame.version(1).unwrap();
+    unsafe {
+        slot.conversation
+            .as_mut()
+            .unwrap()
+            .record_live(1, version, &[21, 22])
+    }
+    .unwrap();
+    slot.reserve(works[1], &[21, 22], 3).unwrap();
+    assert_eq!(slot.resumed(works[1]), 1);
+    assert_eq!(slot.requests[1].as_ref().unwrap().bank, Some(1));
+
     // A held sibling needs no physical row. Release/reuse after planning may
     // drop its answer, while the old bank must still publish consumed inputs.
     let mixed = [
@@ -226,4 +265,162 @@ pub(in crate::flash::runtime) fn exercise(
     assert_eq!(&new.prompt[..3], &[91, 92, 93]);
     assert!(frame.saved().is_none());
     slot.native = None;
+
+    slot.release(works[0]).unwrap();
+    slot.release(replacement).unwrap();
+    let sequence = [11u32, 12, 13, 14, 15];
+    let frame = slot.native_execution.as_ref().unwrap();
+    let record = unsafe { frame.version_record(1) }.unwrap();
+    assert_eq!(unsafe { state::initialize(record) }, 0);
+    let commit = state::Commit {
+        version: record,
+        tokens: sequence.as_ptr().cast(),
+        rows: 3,
+        keep: 3,
+        position: 0,
+    };
+    assert_eq!(unsafe { state::commit_batch(&commit, 1) }, 0);
+    frame.published(1);
+    let version = frame.version(1).unwrap();
+    unsafe {
+        slot.conversation
+            .as_mut()
+            .unwrap()
+            .record_live(1, version, &sequence)
+    }
+    .unwrap();
+    // Equal positions alone are insufficient: the actual Memory epoch must
+    // still be the recorded publication. A stale sibling falls back to bank0.
+    assert_eq!(unsafe { state::copy_version(record, &version) }, 0);
+    assert_eq!(slot.conversation_resume(&sequence).unwrap().0, 0);
+    assert_eq!(slot.conversation.as_ref().unwrap().live_version(1), None);
+    let version = slot.native_execution.as_ref().unwrap().version(1).unwrap();
+    unsafe {
+        slot.conversation
+            .as_mut()
+            .unwrap()
+            .record_live(1, version, &sequence)
+    }
+    .unwrap();
+    let next = Work {
+        request: 4,
+        token: 11,
+        ..replacement
+    };
+    slot.reserve(next, &sequence, 1).unwrap();
+    assert_eq!(slot.resumed(next), 3, "the deepest matching idle bank wins");
+    assert_eq!(
+        slot.requests[slot.slot(next).unwrap()]
+            .as_ref()
+            .unwrap()
+            .bank,
+        Some(1)
+    );
+    let sibling = Work { request: 5, ..next };
+    slot.reserve(sibling, &sequence, 1).unwrap();
+    assert_eq!(
+        slot.resumed(sibling),
+        2,
+        "an active deeper bank leaves the idle shorter prefix available"
+    );
+    assert_eq!(
+        slot.requests[slot.slot(sibling).unwrap()]
+            .as_ref()
+            .unwrap()
+            .bank,
+        Some(0)
+    );
+    assert!(slot.conversation_resume(&sequence).is_none());
+}
+
+fn live_bank_keys_are_independent_of_snapshot_spares_and_request_buffers(
+    frame: crate::flash::runtime::checkpoints::ConversationFrame<'_>,
+) {
+    use crate::flash::runtime::checkpoints::{CheckpointResume, ConversationLayout};
+    use modelos_core::memory::{
+        state::{self, Commit},
+        Version,
+    };
+    assert!(frame.layout().banks >= 2);
+    let version = |tokens: &[u32]| {
+        let mut v = Version::default();
+        assert_eq!(unsafe { state::initialize(&mut v) }, 0);
+        let c = Commit {
+            version: &mut v,
+            tokens: tokens.as_ptr().cast(),
+            rows: tokens.len() as u32,
+            keep: tokens.len() as u32,
+            position: 0,
+        };
+        assert_eq!(unsafe { state::commit_batch(&c, 1) }, 0);
+        v
+    };
+    let mut cache = frame.cache();
+    let mut a = [10, 11, 12, 99];
+    let mut b = [20, 21, 88];
+    let av = version(&a[..3]);
+    let bv = version(&b[..2]);
+    cache.rewriting(0, &a, 0);
+    unsafe { cache.record_live(0, av, &a) }.unwrap();
+    unsafe { cache.record_live(1, bv, &b) }.unwrap();
+    a.fill(77);
+    b.fill(66);
+    assert_eq!(
+        cache.bank(),
+        Some(0),
+        "a finished sibling does not clear the main chain"
+    );
+    assert_eq!(cache.live_version(0), Some(av));
+    assert_eq!(cache.live_version(1), Some(bv));
+    assert_eq!(
+        cache.resume(0, &[10, 11, 12, 13]),
+        Some(CheckpointResume::Live { position: 3 })
+    );
+    assert_eq!(
+        cache.resume(1, &[20, 21, 22]),
+        Some(CheckpointResume::Live { position: 2 })
+    );
+    assert_eq!(
+        cache.resume(0, &[10, 11, 12]),
+        None,
+        "leave the final sampling input"
+    );
+    assert_eq!(cache.resume(1, &[20, 99, 22]), None);
+    // Saving all seven metadata keys must not change either live record.
+    for slot in 0..ConversationLayout::SLOTS {
+        unsafe { frame.stage(slot, &[42, 43]) }.unwrap();
+    }
+    assert_eq!(
+        cache.resume(0, &[10, 11, 12, 13]),
+        Some(CheckpointResume::Live { position: 3 })
+    );
+    assert_eq!(
+        cache.resume(1, &[20, 21, 22]),
+        Some(CheckpointResume::Live { position: 2 })
+    );
+    let bad = Version {
+        history: [21, 99],
+        ..bv
+    };
+    assert_eq!(
+        unsafe { cache.record_live(1, bad, &[20, 21]) },
+        Err(Error::Invalid)
+    );
+    assert_eq!(cache.live_version(1), Some(bv));
+    assert_eq!(
+        cache.resume(1, &[20, 21, 22]),
+        Some(CheckpointResume::Live { position: 2 })
+    );
+    assert_eq!(
+        unsafe { cache.record_live(frame.layout().banks, bv, &[20, 21]) },
+        Err(Error::Invalid)
+    );
+    cache.invalidate(0);
+    assert_eq!(cache.live_version(0), None);
+    assert_eq!(
+        cache.resume(1, &[20, 21, 22]),
+        Some(CheckpointResume::Live { position: 2 })
+    );
+    cache.rewriting(1, &[20, 99], 1);
+    assert_eq!(cache.live_version(1), None);
 }
