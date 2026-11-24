@@ -853,6 +853,7 @@ impl<'a, H: Hardware> Executor<'a, H> {
             preemption: self.preemption,
             identities: self.identities,
             scheduling: self.scheduling,
+            posting: None,
         })
     }
     /// Recover original resources only after actual firmware/GPU DMA quiescence.
@@ -921,6 +922,7 @@ pub struct Booted<'a, H: Hardware> {
     preemption: super::preemption::Trace,
     identities: super::identity::Trace,
     scheduling: super::schedule::Trace,
+    posting: Option<super::posting::Posting>,
     compute: Option<super::topology::Compute>,
     hardware: H,
     program: Program<'a>,
@@ -979,61 +981,63 @@ impl<'a, H: Hardware> Booted<'a, H> {
     pub fn next_sequence(&self) -> u32 {
         self.next_sequence
     }
-    /// Post the RM controls that make a provisioned channel set's schedule the
-    /// device's own, over the SAME ring the bootstrap used.
-    ///
-    /// `handles` answers the RM channel handle for a runlist index and the
-    /// group handles, so the controls name the objects the owner was given
-    /// rather than ordinals. Nothing is posted until every control encodes:
-    /// a set that cannot be stated whole is refused whole, because half a
-    /// schedule is a different one. Each control is charged one sequence from
-    /// this owner's own count.
-    ///
-    /// The frame is the message header the bootstrap already publishes
-    /// (`gsp::Frame::encode`), so the firmware sees one kind of message.
-    pub fn post_schedule(
-        &mut self,
-        lists: &crate::gpu::runlist::Runlists,
-        channel: impl Fn(usize) -> Option<u32>,
-        group: impl Fn(usize) -> Option<u32>,
-        subdevice: u32,
-    ) -> Result<()> {
-        use crate::gpu::rm;
+    /// Advance the initial schedule on the SAME live GSP queue. The first call
+    /// freezes all controls using acknowledged allocation handles; later calls
+    /// retain that plan through Busy, accepted posts and actual replies. Each
+    /// call performs at most one post or receive. Completion is idempotent.
+    pub fn post_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
         if self.ring == 0 {
             return Err(Error::Missing);
         }
-        let (controls, count) = lists.controls(channel);
-        let mut frames = [[0u8; 128]; crate::gpu::runlist::Runlists::MAX];
-        let mut lens = [0usize; crate::gpu::runlist::Runlists::MAX];
-        // Encode every control first: a set that cannot be stated whole must
-        // not leave half of its schedule posted.
-        // hClient is the private domain's own client identity; the object is
-        // whatever the control acts on - the subdevice for the two device-wide
-        // controls, the channel's group for its interleave level.
-        let client = self.program.domain.identity().0;
-        if client == 0 {
-            return Err(Error::Missing);
+        if self.posting.is_none() {
+            let handles = self.schedule_handles();
+            self.posting = Some(super::posting::Posting::prepare(
+                lists,
+                handles.client().ok_or(Error::Missing)?,
+                |at| handles.channel(at),
+                |at| handles.group(at),
+                handles.subdevice().ok_or(Error::Missing)?,
+                self.next_sequence,
+            )?);
         }
-        let sequence = self.next_sequence;
-        for (slot, control) in controls[..count].iter().enumerate() {
-            let object = match *control {
-                rm::Control::RunlistPolicy => subdevice,
-                rm::Control::Interleave { at, .. } => group(at).ok_or(Error::Missing)?,
-                rm::Control::Preemption { .. } => subdevice,
+        let result = self.poll_schedule();
+        if let Err(error) = result {
+            self.posting.as_mut().unwrap().failed = Some(error);
+        }
+        result
+    }
+    fn poll_schedule(&mut self) -> Result<bool> {
+        let posting = self.posting.as_mut().ok_or(Error::Missing)?;
+        if let Some(error) = posting.failed {
+            return Err(error);
+        }
+        if posting.complete() {
+            return Ok(true);
+        }
+        if posting.waiting {
+            let Some(received) = self.hardware.gsp_receive(self.ring, self.rx)? else {
+                return Ok(false);
             };
-            let sequence = sequence.checked_add(slot as u32).ok_or(Error::Bounds)?;
-            lens[slot] = unsafe {
-                rm::control_params(client, object, *control, sequence, 0, &mut frames[slot])?
-            };
+            let payload = self.rx.get(..received.bytes).ok_or(Error::Bounds)?;
+            if posting.reply(received, payload)? {
+                self.preemption.reply(payload);
+            }
+            return Ok(posting.complete());
         }
-        // Only now is the whole schedule known to encode, so the owner's
-        // sequence count moves once, by the number actually posted.
-        self.next_sequence = sequence.checked_add(count as u32).ok_or(Error::Bounds)?;
-        for slot in 0..count {
-            let frame = Frame::encode(0x25, &frames[slot][..lens[slot]], self.tx)?;
-            self.hardware.gsp_post(self.ring, frame)?;
+        let frame = Frame::encode(0x25, posting.payload(), self.tx)?;
+        match self.hardware.gsp_post(self.ring, frame) {
+            Err(Error::Busy) => return Ok(false),
+            other => other?,
         }
-        Ok(())
+        self.preemption.request(frame);
+        self.next_sequence += 1; // prepare checked the entire range before publication.
+        posting.waiting = true;
+        Ok(false)
+    }
+    /// All initial controls have their actual successful replies collected.
+    /// This is GSP handoff readiness, not a model initialization grant.
+    pub fn schedule_ready(&self) -> bool {
+        self.posting.as_ref().is_some_and(|p| p.complete())
     }
     /// Borrow the SAME fenced hardware for a serialized resource handoff.
     /// This does not release original GSP/RAM/BAR owners or grant model Ready.
@@ -1048,208 +1052,8 @@ impl<'a, H: Hardware> Booted<'a, H> {
 }
 
 #[cfg(test)]
-mod schedule_tests {
-    //! What `post_schedule` actually publishes, and what it refuses to.
-    extern crate std;
-    use super::*;
-    use crate::gpu::bootstrap::domain::Domain;
-    use crate::gpu::rm;
-    use crate::gpu::runlist::Runlists;
-    use std::boxed::Box;
-    use std::vec::Vec;
-
-    /// A Hardware that records the frames posted and answers nothing else.
-    #[derive(Default)]
-    struct Recorder {
-        posted: Vec<Vec<u8>>,
-    }
-    unsafe impl Hardware for Recorder {
-        fn admit(&self, _: Access) -> Result<()> {
-            Ok(())
-        }
-        fn read32(&mut self, _: u64) -> Result<u32> {
-            Ok(0)
-        }
-        fn write32(&mut self, _: u64, _: u32) -> Result<()> {
-            Ok(())
-        }
-        fn read(&mut self, _: Space, _: u64, _: &mut [u8]) -> Result<()> {
-            Ok(())
-        }
-        fn write(&mut self, _: Space, _: u64, _: &[u8]) -> Result<()> {
-            Ok(())
-        }
-        fn flush(&mut self, _: u64, _: u64) -> Result<()> {
-            Ok(())
-        }
-        fn pci_write(&mut self, _: u64, _: u64, _: u64, _: u64) -> Result<()> {
-            Ok(())
-        }
-        fn realtime_ns(&mut self) -> Result<u64> {
-            Ok(0)
-        }
-        fn gsp_post(&mut self, _: u64, frame: Frame<'_>) -> Result<()> {
-            self.posted.push(frame.bytes().to_vec());
-            Ok(())
-        }
-        fn gsp_receive(&mut self, _: u64, _: &mut [u8]) -> Result<Option<Received>> {
-            Ok(None)
-        }
-    }
-
-    fn booted(
-        hardware: Recorder,
-        scratch: &'static mut [[u8; 8192]; 3],
-    ) -> Booted<'static, Recorder> {
-        let mut words = [0u8; 72];
-        let put = |words: &mut [u8], at: usize, value: u64| {
-            words[at..at + 8].copy_from_slice(&value.to_le_bytes())
-        };
-        put(&mut words, 0, 1);
-        put(&mut words, 8, 0x1d);
-        put(&mut words, 16, 0x2e);
-        put(&mut words, 24, 0x400000);
-        put(&mut words, 32, 0);
-        put(&mut words, 40, 4096);
-        put(&mut words, 48, (1 << 47) - 4096);
-        put(&mut words, 56, 0x100000);
-        put(&mut words, 64, 4096);
-        let domain = Domain::parse(&words).unwrap();
-        let mut owner = [0u8; 64];
-        let put64 = |owner: &mut [u8], at: usize, value: u64| {
-            owner[at..at + 8].copy_from_slice(&value.to_le_bytes())
-        };
-        // The owner's own words: a whole placement where every range is a
-        // page multiple, and the handle words are real small integers.
-        put64(&mut owner, 0, 1);
-        put64(&mut owner, 8, 0x100000);
-        put64(&mut owner, 16, 0x100000);
-        put64(&mut owner, 24, 0x200000);
-        put64(&mut owner, 32, 0x100000);
-        put64(&mut owner, 40, 1);
-        put64(&mut owner, 48, 1);
-        put64(&mut owner, 56, 1);
-        let [tx, rx, copy] = &mut *scratch;
-        Booted {
-            hardware,
-            compute: None,
-            preemption: super::super::preemption::Trace::default(),
-            identities: super::super::identity::Trace::default(),
-            scheduling: super::super::schedule::Trace::default(),
-            program: Program {
-                tape: &[],
-                contexts: Contexts {
-                    tape: &[],
-                    count: 0,
-                },
-                tx: 4096,
-                rx: 4096,
-                owner: Owner::parse(&owner).unwrap(),
-                domain,
-                root: (0x400000, 0),
-                hardware: None,
-            },
-            tx,
-            rx,
-            copy,
-            ring: 0x400000,
-            next_sequence: 1,
-        }
-    }
-
-    #[test]
-    fn a_provisioned_set_posts_one_frame_per_control_with_the_clients_identity() {
-        let scratch = [[0u8; 8192]; 3];
-        // Leaked so the Booted can borrow it for the whole test.
-        let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new(scratch));
-        let mut booted = booted(Recorder::default(), scratch);
-        let lists = Runlists::provisioned();
-        booted
-            .post_schedule(
-                &lists,
-                |at| Some(0x10 + at as u32),
-                |at| Some(0x20 + at as u32),
-                0x99,
-            )
-            .unwrap();
-        let posted = &booted.hardware.posted;
-        // Runlist policy, two levels, two preemptions.
-        assert_eq!(posted.len(), 5);
-        let word = |frame: &[u8], at: usize| {
-            u32::from_le_bytes(frame[24 + at..24 + at + 4].try_into().unwrap())
-        };
-        assert_eq!(word(&posted[0], 12), rm::FUNCTION_RM_CONTROL);
-        assert_eq!(
-            word(&posted[0], 32),
-            0x1d,
-            "the domain's own client identity"
-        );
-        assert_eq!(word(&posted[0], 40), rm::CMD_FIFO_RUNLIST_SET_SCHED_POLICY);
-        assert_eq!(word(&posted[0], 24), 1, "the first sequence this owner had");
-        assert_eq!(word(&posted[4], 24), 5, "each control is charged one");
-        assert_eq!(booted.next_sequence(), 6);
-        // The interleave control names the group, not the device.
-        assert_eq!(word(&posted[1], 36), 0x20);
-        assert_eq!(word(&posted[1], 40), rm::CMD_SET_INTERLEAVE_LEVEL);
-        // The preemption control names the subdevice and its channel.
-        assert_eq!(word(&posted[2], 36), 0x99);
-        assert_eq!(
-            u32::from_le_bytes(
-                posted[2][24 + rm::CONTROL_HEAD + 4..24 + rm::CONTROL_HEAD + 8]
-                    .try_into()
-                    .unwrap()
-            ),
-            0x10,
-            "the channel handle its runlist names"
-        );
-    }
-
-    #[test]
-    fn a_set_that_cannot_be_stated_whole_posts_nothing() {
-        let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new([[0u8; 8192]; 3]));
-        let mut booted = booted(Recorder::default(), scratch);
-        let lists = Runlists::provisioned();
-        // No group handle for any index: the first interleave cannot be
-        // encoded, and a half-posted schedule would be a different one.
-        assert_eq!(
-            booted.post_schedule(&lists, |_| Some(1), |_| None, 0x99),
-            Err(Error::Missing)
-        );
-        assert!(booted.hardware.posted.is_empty());
-        assert_eq!(booted.next_sequence(), 1, "a refusal charges no sequence");
-    }
-
-    #[test]
-    fn a_copy_only_set_posts_just_the_runlist_policy() {
-        let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new([[0u8; 8192]; 3]));
-        let mut booted = booted(Recorder::default(), scratch);
-        let lists = Runlists::of(
-            [
-                crate::gpu::channel::Engine::Copy,
-                crate::gpu::channel::Engine::Copy,
-            ]
-            .into_iter(),
-        );
-        booted
-            .post_schedule(&lists, |_| Some(1), |_| Some(2), 0x99)
-            .unwrap();
-        assert_eq!(booted.hardware.posted.len(), 1);
-    }
-
-    #[test]
-    fn a_booted_owner_with_no_ring_refuses_before_encoding() {
-        let scratch: &'static mut [[u8; 8192]; 3] = Box::leak(Box::new([[0u8; 8192]; 3]));
-        let mut booted = booted(Recorder::default(), scratch);
-        booted.ring = 0;
-        assert_eq!(
-            booted.post_schedule(&Runlists::provisioned(), |_| Some(1), |_| Some(2), 0x99),
-            Err(Error::Missing)
-        );
-    }
-}
-
-/// One persistent MMU owner can be issued only by completed bootstrap, never
-/// by Program/domain metadata or an uncompleted Executor.
+#[path = "execution_schedule_tests.rs"]
+mod schedule_tests;
 impl<'a> Booted<'a, super::ports::Mapped<'a>> {
     /// Keep the same BAR/GSP/RAM ownership and single invalidation sequence.
     /// Repeated/uncertain/busy handoff refuses without granting another owner.

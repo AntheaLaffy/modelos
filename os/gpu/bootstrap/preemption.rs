@@ -121,6 +121,9 @@ mod tests {
             )
         }
         .unwrap();
+        // Emulated successful firmware reply in this metadata-only fixture.
+        put(&mut p, 16, 0);
+        put(&mut p, 20, 0);
         p
     }
     fn request(t: &mut Trace, p: &[u8]) {

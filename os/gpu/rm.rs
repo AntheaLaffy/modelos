@@ -219,7 +219,14 @@ pub unsafe fn control_params(
     let put = |out: &mut [u8], at: usize, value: u32| {
         out[at..at + 4].copy_from_slice(&value.to_le_bytes());
     };
+    // rpc_message_header_v03_00 / rpc_headers.h in the pinned RM source.
+    // The transport only supplies MCTP framing; it does not fill this header.
+    put(out, 0, 0x0300_0000);
+    put(out, 4, 0x4350_5256);
+    put(out, 8, bytes as u32);
     put(out, 12, FUNCTION_RM_CONTROL);
+    put(out, 16, u32::MAX);
+    put(out, 20, u32::MAX);
     put(out, 24, sequence);
     put(out, 28, 0);
     put(out, 32, client);

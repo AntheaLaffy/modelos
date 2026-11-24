@@ -179,9 +179,6 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         if let Some(e) = self.failed {
             return Err(e);
         }
-        if self.booted.is_some() {
-            return Ok(true);
-        }
         let result = self.advance();
         if let Err(e) = result {
             if let Some(step) = self.step.as_mut() {
@@ -194,6 +191,11 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         result
     }
     fn advance(&mut self) -> Result<bool> {
+        if let Some(booted) = self.booted.as_mut() {
+            return booted
+                .post_schedule(&booted.runlists())
+                .map_err(|_| Error::Engine);
+        }
         let step = self.step.as_mut().ok_or(Error::State)?;
         let executor = self.executor.as_mut().ok_or(Error::State)?;
         if let Some(completion) = executor.poll()? {
@@ -204,7 +206,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             match executor.finish(step, 0, 0) {
                 Ok(booted) => {
                     self.booted = Some(booted);
-                    return Ok(true);
+                    return Ok(false);
                 }
                 Err(executor) => {
                     self.executor = Some(executor);
@@ -245,6 +247,9 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
             crate::gpu::bootstrap::ports::Shared<'a>,
         >,
     > {
+        if !self.ready() {
+            return Err(crate::gpu::Error::Busy);
+        }
         self.booted
             .as_mut()
             .ok_or(crate::gpu::Error::Missing)?
@@ -265,7 +270,7 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
         if self.channels_taken {
             return Err((crate::gpu::Error::Busy, None));
         }
-        if self.booted.is_none() {
+        if !self.ready() {
             return Err((crate::gpu::Error::Missing, None));
         }
         self.channels_taken = true;
@@ -315,5 +320,10 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
     /// Neither its presence nor domain metadata means model weights/KV ready.
     pub fn booted(&self) -> Option<&Booted<'a, Mapped<'a>>> {
         self.booted.as_ref()
+    }
+    /// Firmware queue ownership stays here until the initial schedule replies
+    /// are collected. A failed schedule cannot hand pending RPCs to the MMU.
+    pub fn ready(&self) -> bool {
+        self.failed.is_none() && self.booted.as_ref().is_some_and(|b| b.schedule_ready())
     }
 }

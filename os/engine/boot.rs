@@ -83,7 +83,7 @@ impl Owner {
             stage(self);
         }
         let settled = match self.restore.as_ref() {
-            Some(Ok(owner)) => owner.booted().is_some(),
+            Some(Ok(owner)) => owner.ready(),
             Some(Err((_, owner))) => owner.gpu_absent(),
             None => false,
         };
