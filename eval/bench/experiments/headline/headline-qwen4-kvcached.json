@@ -1,0 +1,197 @@
+{
+ "artifacts": [
+  {
+   "immutable": true,
+   "path": "bench/corpora/qwen4-trace-hour.jsonl"
+  },
+  {
+   "immutable": true,
+   "path": "{data:qwen3-0_6b_hf}"
+  },
+  {
+   "immutable": true,
+   "path": "{data:venv_sglang}"
+  },
+  {
+   "immutable": false,
+   "path": "{data:venv_sglang}/bin/python"
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_kvcached}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_kvcached}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/scripts/kvcached-vllm.sh",
+   "immutable": true
+  }
+ ],
+ "client_environment": "{data:venv_sglang}",
+ "closed_repeats": 5,
+ "closed_shapes": [],
+ "component_profiles": false,
+ "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "engine": "vllm",
+ "lifecycle": {
+  "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+  "disk_mount": true,
+  "engine": "vllm",
+  "models": [
+   {
+    "api": "completions",
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "engine": "vllm",
+    "env": {
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8001",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache"
+    },
+    "model_id": "qwen3-0.6b-copy0",
+    "name": "Qwen3-0.6B-copy0",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8001,
+    "served_model": "perf",
+    "argv": [
+     "bash",
+     "bench/scripts/kvcached-vllm.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8001"
+    ]
+   },
+   {
+    "api": "completions",
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "engine": "vllm",
+    "env": {
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8101",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache"
+    },
+    "model_id": "qwen3-0.6b-copy1",
+    "name": "Qwen3-0.6B-copy1",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8101,
+    "served_model": "perf",
+    "argv": [
+     "bash",
+     "bench/scripts/kvcached-vllm.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8101"
+    ]
+   },
+   {
+    "api": "completions",
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "engine": "vllm",
+    "env": {
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "VLLM_PORT": "9201",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8201",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache"
+    },
+    "model_id": "qwen3-0.6b-copy2",
+    "name": "Qwen3-0.6B-copy2",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8201,
+    "served_model": "perf",
+    "argv": [
+     "bash",
+     "bench/scripts/kvcached-vllm.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8201"
+    ]
+   },
+   {
+    "api": "completions",
+    "cold_files": [
+     "{data:qwen3-0_6b_hf}/model.safetensors"
+    ],
+    "corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+    "engine": "vllm",
+    "env": {
+     "FLASHINFER_CUBIN_DIR": "/run/vllm-shared-cache/flashinfer/cubins",
+     "FLASHINFER_DISABLE_VERSION_CHECK": "1",
+     "FLASHINFER_WORKSPACE_BASE": "/run/vllm-shared-cache/flashinfer",
+     "TRITON_CACHE_DIR": "/run/vllm-shared-cache/triton",
+     "VLLM_PORT": "9301",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-copy-8301",
+     "XDG_CACHE_HOME": "/run/vllm-shared-cache"
+    },
+    "model_id": "qwen3-0.6b-copy3",
+    "name": "Qwen3-0.6B-copy3",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8301,
+    "served_model": "perf",
+    "argv": [
+     "bash",
+     "bench/scripts/kvcached-vllm.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8301"
+    ]
+   }
+  ],
+  "samples": 5,
+  "together": true,
+  "recorded_replay": true,
+  "replay_time_scale": 0.16666666666666666
+ },
+ "loadgen_provenance": {
+  "boundary": "host client only; carrier Image retains the build's commit",
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py"
+ },
+ "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
+ "measurement_policy": "the four vLLM copies enable sleep mode (level 1) and are parked/woken; every request's output is checked against the original worker",
+ "open_duration": 20,
+ "open_rates": [
+  32
+ ],
+ "open_repeats": 1,
+ "oracle_provenance": {
+  "engine": "kvcached 0.1.6 on vLLM 0.32.0",
+  "diagnostic": true,
+  "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. No GPU smoke or measurement yet."
+ },
+ "port": 8001,
+ "python": "{data:venv_sglang}/bin/python",
+ "ready_timeout_s": 2400,
+ "served_model": "perf",
+ "warmup_duration": 5,
+ "boundary": "The SAME four Qwen3-0.6B vLLM 0.32.0 copies as the resident control (`bench-headline-qwen4-vllm-sleep1`), each its own process, static 0.20 GPU share and CUDA context in one 32 GiB UEFI guest, but with `--enable-sleep-mode` and sleep level 1 (the resident control sets `together: true`, which omits the flag: lifecycle.py:75). Same corpus, same 178 requests, so the two differ only in whether the copies ever sleep. This is item 2's like-for-like sleep baseline; it is NOT a capacity search and not a simultaneous-serving SLO.",
+ "disk": "{data:strata_pack}"
+}

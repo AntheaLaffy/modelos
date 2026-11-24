@@ -807,3 +807,21 @@ runtime = "one fixed six-process scene"
 tolerance = "completion and capacity refusals reported; no timing or output gate"
 backs = "Number1 same Azure6 trace, always-resident baseline"
 baseline = "Original vLLM lifecycle and original Strata processes; same246arrivals/lengths,6xcompression"
+
+[experiment.headline-qwen4-kvcached]
+claim = "Many-model elastic KV control"
+kind = "perf"
+case = "bench-headline-qwen4-kvcached"
+runtime = "one recorded-arrival replay; not measured"
+tolerance = "completion and per-model SLO fractions reported, no output or timing gate"
+backs = "docs/osdi/experiments.md RQ1, Prism kvcached baseline preparation"
+baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native install and GPU function pending."
+
+[experiment.headline-azure6-kvcached]
+claim = "Many-model heterogeneous elastic KV control"
+kind = "perf"
+case = "bench-headline-azure6-kvcached"
+runtime = "one recorded-arrival replay; not measured"
+tolerance = "report setup refusal separately from replay completion and SLO"
+backs = "docs/osdi/experiments.md RQ1, existing Azure6 resident control"
+baseline = "Four dense kvcached/vLLM processes and two original Strata Flash processes on unchanged Azure6 traffic. Mixed-engine control, not a six-model Prism implementation. Fixed resident weights may not fit; no GPU success claim."

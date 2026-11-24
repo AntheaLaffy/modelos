@@ -144,3 +144,19 @@ kind = "model"
 source = "huggingface:RadixArk/Qwen3.8-27B-NVFP4"
 size_gib = 18.6
 note = "Qwen3.8-27B (qwen3_5: 48 Gated DeltaNet and 16 full-attention layers, dense MLP) in a ModelOpt NVFP4 W4A4 build with FP8 attention; downloaded 2026-11-16 for operator quote 332."
+
+[data.venv_kvcached]
+path = "/workspaces/venvs/perf-kvcached"
+kind = "environment"
+source = "https://github.com/ovg-project/kvcached/releases/tag/v0.1.6 (Apache-2.0); source archive https://api.github.com/repos/ovg-project/kvcached/tarball/v0.1.6"
+revision = "kvcached 0.1.6; source archive sha256 2b93e1b1a532acaddb07d0bfe69dc92ca2a77c65bff13e5c1de76096345b86e0"
+size_gib = 0.1
+note = "Separate Python 3.12 environment, zz_base.pth loads the existing data.venv_vllm site-packages (vLLM 0.32.0/Torch 2.13.0), no Torch copy or upstream environment modification. posix-ipc 1.3.2 and wrapt 2.5.2 installed; native extension installation queued under /workspaces/gpu.lock, receipt /workspaces/.agent-state/lanes/ws/base/install-kvcached.exit. Build recipe install-kvcached.sh in that lane directory. No GPU smoke yet; baseline is not validated until native build and real request succeed."
+
+[data.nvidia_mps]
+path = "/workspaces/downloads/nvidia-615.78.08"
+kind = "engine"
+source = "https://download.nvidia.com/XFree86/Linux-x86_64/615.78.08/NVIDIA-Linux-x86_64-615.78.08.run"
+revision = "NVIDIA 615.78.08, same extracted driver package as the stock guest's libcuda and kernel module"
+size_gib = 0.001
+note = "Existing nvidia-cuda-mps-control and nvidia-cuda-mps-server reused in place; no second driver or toolkit. Both are supplied by the pre-existing driver download. No controller started on host; guest MPS function remains unverified."

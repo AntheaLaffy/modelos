@@ -219,6 +219,7 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-24: kvcached 0.1.6 overlay and server, qwen4/Azure6 control scenes prepared; both dry runs pass. Native install queued behind GPU lease; Python suite and GPU function pending. Azure6 retains Strata for Flash; not a six-model Prism result.
 - Every hour: read both lanes' commits and notes, check each claim against
   the code and tests, correct a lane through its `resume-msg.md`, report the
   design's gaps, and add a line to `C:\Users\10678\modelos-control\supervise.md`.
