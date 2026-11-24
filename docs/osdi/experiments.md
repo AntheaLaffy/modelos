@@ -18,8 +18,11 @@ optimization runs before all of them exist.
   through; a second GPU class only if one becomes reachable.
 - Models: Flash (MoE, IQ3_S, offload), the 27B (NVFP4 hybrid, MTP), Qwen3-8B and
   Qwen3-0.6B with public fine-tunes of each, so that "many models" are distinct weights.
-- Traffic: W1 agent sessions (`eval/traces/agent_swesmith.py`: whole SWE-smith
-  sessions up to 262,144 tokens, TraceLab tool times, job metrics); W2 chat (ShareGPT
+- Traffic: W1 agent sessions, AgentX (quote 431, in place of SWE-smith): the Claude
+  Code traces SemiAnalysis publishes (`cc-traces-weka-062126-256k`, Apache-2.0; 393
+  traces, 68,266 requests of up to 256K tokens, 58% inside subagents), prefixes rebuilt
+  from real code by their 64-token block hashes as RSInfer prepares them, each turn after
+  its recorded gap, job metrics; W2 chat (ShareGPT
   and its 2x-length variants, Poisson, as every baseline paper uses); W3 per-model
   arrivals from LLM traces (Azure LLM inference, BurstGPT; `eval/traces/`).
 

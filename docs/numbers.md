@@ -23,16 +23,16 @@ of `docs/todo.md`, after the design gaps and the algorithms.
 run. The agent replay follows the agentic-serving benchmarks: TensorRT-LLM's
 trace replay with job-level metrics [1], TraceLab's coding-agent trace [2] and
 Continuum's SWE-bench and BFCL replay [3].
-- Sessions: recorded SWE-smith agent sessions (MIT), rendered by each engine's
-  own chat template; a turn's prompt is the session so far, and a session runs
-  whole up to the model's trained context, 262,144 tokens for both models
-  (`eval/traces/agent_swesmith.py`). Real coding-agent turns sit on 32K to 256K
+- Sessions: AgentX (quote 431, in place of SWE-smith), real Claude Code traces
+  (SemiAnalysis `cc-traces-weka-062126-256k`, Apache-2.0): 393 traces, 68,266
+  requests of up to 256K tokens, main agents and subagents; each request's prompt
+  is rebuilt from real code by its 64-token block hashes, so shared prefixes stay
+  shared (RSInfer's AgentX preparation). Real coding-agent turns sit on 32K to 256K
   prefixes [2]. The text stays real, unlike [1]'s random token IDs, because a
   MoE's expert routing, MTP acceptance and n-gram drafts read the tokens.
 - Each turn's output length is the recorded message's length, capped at 2,048.
-- Before each turn after the first, the run time of the tool call the previous
-  turn issued, drawn with a fixed seed from TraceLab's measured shell-call times
-  (`eval/traces/tracelab.py`, dataset CC BY 4.0).
+- Before each turn after the first, the gap the trace recorded between the
+  previous answer and this request (its tool calls and subagents).
 - Closed loop: a session sends its next turn after its last answer and that
   tool time; N sessions run at once, started on a jittered ramp so copies do not
   stay in phase [1]; the shared system prompt is warmed first.
