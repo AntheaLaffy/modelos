@@ -6,9 +6,11 @@ servers have semantics without control, ModelOS has both, so the same policies g
 more actions, cheaper decisions and a global scope (story 3.5). Each question below
 tests one of those, or the two conditions a reviewer checks first: the single model
 is not worse, and the OS costs little. The form follows the OSDI and SOSP papers read
-for quote 423 (`docs/osdi/eval-gaps.md`). This list would replace the Q1 to Q6 of
-`plan.md` section 5 and the ten numbers of `docs/numbers.md`, with the operator's
-consent, since `plan.md` section 5 is under the story rule (quotes 190, 191).
+for quote 423 (`docs/osdi/eval-gaps.md`). These questions replace the Q1 to Q6 of `plan.md` section 5
+(quote 425: "把这个实验写进去"), and the ten numbers of `docs/numbers.md` are
+grouped under them. Quote 425 also sets the order: "先确保符合设计, 能跑出所有数据,
+然后在考虑优化; 现在先不做优化". Every figure is produced as the system stands; no
+optimization runs before all of them exist.
 
 ## Machine, models, traffic
 

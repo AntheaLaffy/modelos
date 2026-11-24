@@ -1,5 +1,9 @@
 # The ten numbers, on Flash and the 27B, with receipts
 
+The ten numbers are grouped under the five questions of `docs/osdi/experiments.md`
+(quote 425): RQ1 numbers 1 and 7, RQ2 numbers 2, 3 and 10, RQ3 number 9, RQ4
+numbers 4, 5, 6 and 8; RQ5 adds the OS's cost against Linux.
+
 Every number has a receipt (quote 388): the job directory under
 `/workspaces/modelos/jobs/` that produced it. A number with no receipt says so.
 `./modelos bench report numbers` renders this table from those receipts
