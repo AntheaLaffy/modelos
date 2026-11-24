@@ -176,6 +176,20 @@ class BuildReuseReview(unittest.TestCase):
             self.assertEqual(row['output'],str(root))
             self.assertEqual(row['models'],['existing-model.raw'])
 
+    def test_role_build_respects_cargo_job_limit(self):
+        from tools import build
+        from unittest.mock import patch
+        for setting, expected in [(None, '4'), ('2', '2')]:
+            with self.subTest(setting=setting), patch.dict(os.environ):
+                if setting is None:
+                    os.environ.pop('CARGO_BUILD_JOBS', None)
+                else:
+                    os.environ['CARGO_BUILD_JOBS'] = setting
+                command = build.commands(Path('/unused'), ['no-copy-engines'])
+                self.assertIn('--jobs='+expected, command)
+                self.assertEqual(sum(arg.startswith('--jobs') for arg in command), 1)
+                self.assertEqual(command[command.index('--features')+1], 'no-copy-engines')
+
     def test_stock_boot_payload_preserves_explicit_kernel_arguments(self):
         from eval import stock
         with tempfile.TemporaryDirectory() as folder:

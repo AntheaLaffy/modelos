@@ -23,7 +23,7 @@ HOST = "x86_64-unknown-linux-gnu"
 
 
 def commands(build, cargo_features=()):
-    return ["cargo", "build", "--jobs=4", "--release", "--target="+TARGET,
+    return ["cargo", "build", "--jobs="+os.environ.get("CARGO_BUILD_JOBS", "4"), "--release", "--target="+TARGET,
         "-Zbuild-std=core,alloc,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem",
         "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")] + (
             ["--features", ",".join(cargo_features)] if cargo_features else [])
