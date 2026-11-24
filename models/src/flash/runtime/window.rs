@@ -43,6 +43,17 @@ impl<'a> FlashSlot<'a> {
         nodes: &mut [Node<'static>],
         owned: bool,
     ) -> Result<usize> {
+        self.prepare_native_body_grouped(frame, batch, serial, nodes, owned, None)
+    }
+    pub(super) unsafe fn prepare_native_body_grouped(
+        &mut self,
+        frame: NativeWindowFrame<'a>,
+        batch: &'a [Work],
+        serial: u64,
+        nodes: &mut [Node<'static>],
+        owned: bool,
+        banked: Option<native_batch::NativeBatch>,
+    ) -> Result<usize> {
         if nodes.is_empty()
             || self.program.is_some()
             || self.native.is_some()
@@ -53,10 +64,14 @@ impl<'a> FlashSlot<'a> {
         if !owned {
             self.native_untracked()?;
         }
-        let work = *batch
-            .first()
-            .filter(|_| batch.len() == 1)
-            .ok_or(Error::Invalid)?;
+        let work = if let Some(plan) = banked.as_ref() {
+            plan.first().work
+        } else {
+            *batch
+                .first()
+                .filter(|_| batch.len() == 1)
+                .ok_or(Error::Invalid)?
+        };
         if (!owned && frame.inputs().rows() != work.count)
             || frame.inputs().position() != work.position
             || frame.inputs().tokens().first().copied() != Some(work.token)
@@ -68,8 +83,12 @@ impl<'a> FlashSlot<'a> {
         if work.position != r.frontier || r.packet_cursor != 0 {
             return Err(Error::State);
         }
-        let reset = r.bank.is_none();
-        let bank = r.bank.unwrap_or(0);
+        let reset = banked
+            .as_ref()
+            .map_or(r.bank.is_none(), |p| p.first().reset);
+        let bank = banked
+            .as_ref()
+            .map_or(r.bank.unwrap_or(0), |p| p.first().bank);
         if reset && r.frontier != 0 {
             return Err(Error::State);
         }
@@ -85,7 +104,13 @@ impl<'a> FlashSlot<'a> {
                 .checked_sub(2 - i as u32)
                 .map_or(-1, |at| r.prompt[at as usize] as i32)
         });
-        let inputs = frame.inputs().prepare_ple(self.model(), previous)?;
+        let inputs = if let Some(plan) = banked.as_ref() {
+            frame
+                .inputs()
+                .prepare_ple_rows(self.model(), &plan.previous[..plan.rows as usize])?
+        } else {
+            frame.inputs().prepare_ple(self.model(), previous)?
+        };
         let mut copies = [(0, 0, 0); MAX_COPIES];
         let copied = if reset && !owned {
             self.round_copies(None, &[0], &mut copies)?
@@ -98,6 +123,7 @@ impl<'a> FlashSlot<'a> {
             filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)?;
         self.native = Some(PromptRound {
             batch,
+            banked,
             operands,
             request,
             bank,

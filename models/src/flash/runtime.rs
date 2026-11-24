@@ -2802,7 +2802,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             } else {
                 0
             },
-            slots: MAX_SLOTS as u32,
+            slots: self
+                .native_execution
+                .as_ref()
+                .map_or(MAX_SLOTS as u32, |f| f.layout().banks),
         }
     }
     /// The round the `batch` hook planned for the next Step.
@@ -2960,6 +2963,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             // template rounds have got. Reading the position made a 158-token
             // prompt run one row a round after its first eight.
             let left = prompt.saturating_sub(request.frontier);
+            if self.model().native_state().is_some()
+                && self.planned == modelos_core::engine::policy::StepRound::Slots
+            {
+                return Ok(1);
+            }
             Ok(if left > 0 {
                 // `quantum` is the engine's per-round token budget (the
                 // Image's own prefill width); a round is also no wider than
@@ -3041,6 +3049,9 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             if let Some(plan) = self.native_window_plan(batch)? {
                 return self.prepare_native_plan(plan, batch, serial, nodes);
+            }
+            if let Some(plan) = self.native_batch_plan(batch)? {
+                return self.prepare_native_batch(plan, batch, serial, nodes);
             }
             return self.prepare_template(batch, serial, nodes);
         }

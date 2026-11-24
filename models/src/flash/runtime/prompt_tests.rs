@@ -574,6 +574,7 @@ fn prefix_body_with_tail(
         tail_case,
         owned,
         true,
+        false,
     );
 }
 fn prefix_body_configured(
@@ -586,6 +587,7 @@ fn prefix_body_configured(
     tail_case: Option<TailCase>,
     owned: bool,
     enable_draft: bool,
+    banked: bool,
 ) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
@@ -624,8 +626,19 @@ fn prefix_body_configured(
             .max()
             .unwrap();
         let mut child = std::process::Command::new("python3").arg("-c").arg(
-            "import json,sys; from tests.support.flash_image import registered_footer; sys.stdout.buffer.write(registered_footer(json.loads(sys.argv[1]),int(sys.argv[2]),mtp=sys.argv[3]=='1',prompt=sys.stdin.buffer.read()))"
-        ).arg(geometry.to_string()).arg(blob.to_string()).arg(if declares_mtp {"1"} else {"0"})
+            r#"
+import json,sys
+from unittest.mock import patch
+from tests.support import flash_image
+from models.flash.live import native
+g=json.loads(sys.argv[1]);blob=int(sys.argv[2]);prompt=sys.stdin.buffer.read();encode=flash_image.directory
+def configured(**fields):
+ if sys.argv[4]=='1':fields['live']=native(g,['--max-context','8192','--batch','2']+(['--mtp','/model/mtp/rt','--spec','6'] if sys.argv[3]=='1' else []),cache_blob=blob)
+ return encode(**fields)
+with patch.object(flash_image,'directory',configured):
+ sys.stdout.buffer.write(flash_image.registered_footer(g,blob,mtp=sys.argv[3]=='1',prompt=prompt))
+"#
+        ).arg(geometry.to_string()).arg(blob.to_string()).arg(if declares_mtp {"1"} else {"0"}).arg(if banked {"1"}else{"0"})
         .current_dir(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap())
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).spawn().unwrap();
         {
@@ -1317,8 +1330,20 @@ fn prefix_body_configured(
         });
         JOIN_WRITES.with(|n| n.set(0));
     }
+    let second_bank = banked.then(|| {
+        unsafe {
+            modelos_core::image::BankBinding::after_activation(
+                model.slot_schema(1).unwrap(),
+                &mappings,
+            )
+        }
+        .unwrap()
+    });
     let mut banks = [None; MAX_REQUESTS];
     banks[selected] = Some(&bank);
+    if let Some(second) = second_bank.as_ref() {
+        banks[1] = Some(second);
+    }
     slot.bind_state_banks(banks);
     let start = u32::from(other_bank);
     let prior_bank = other_bank.then_some(selected);
@@ -1386,6 +1411,113 @@ fn prefix_body_configured(
             assert_eq!(normalized, batch);
             assert!(slot.composed_prefix(&batch).unwrap());
         }
+    }
+    let mut boundary = [Work {
+        position: rows,
+        count: 3,
+        token: 7 + rows,
+        ..batch[0]
+    }];
+    let grouped_batches = [
+        [
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 1,
+                    generation: 1,
+                },
+                request: 31,
+                position: 0,
+                token: 11,
+                count: 1,
+            },
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 2,
+                    generation: 1,
+                },
+                request: 32,
+                position: 0,
+                token: 21,
+                count: 1,
+            },
+        ],
+        [
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 1,
+                    generation: 1,
+                },
+                request: 31,
+                position: 0,
+                token: 11,
+                count: 1,
+            },
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 2,
+                    generation: 1,
+                },
+                request: 32,
+                position: 1,
+                token: 22,
+                count: 1,
+            },
+        ],
+    ];
+    if banked {
+        slot.release(batch[0]).unwrap();
+        slot.reserve(grouped_batches[0][0], &[11, 12, 13, 14], 3)
+            .unwrap();
+        slot.reserve(grouped_batches[0][1], &[21, 22], 3).unwrap();
+        slot.plan_round(modelos_core::engine::policy::StepRound::Slots);
+        assert_eq!(slot.shape().slots, 2);
+        drive_banked(
+            &mut slot,
+            &grouped_batches[0],
+            201,
+            &filler,
+            signal,
+            cpu,
+            host.virtual_address(),
+            Some(super::Phase::NativeCommit),
+            false,
+        );
+        assert!(slot
+            .native_execution
+            .as_ref()
+            .unwrap()
+            .saved_for(0)
+            .is_some());
+        assert!(slot
+            .native_execution
+            .as_ref()
+            .unwrap()
+            .saved_for(1)
+            .is_some());
+        drive_banked(
+            &mut slot,
+            &grouped_batches[0],
+            202,
+            &filler,
+            signal,
+            cpu,
+            host.virtual_address(),
+            None,
+            false,
+        );
+        assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 1);
+        assert_eq!(slot.requests[1].as_ref().unwrap().frontier, 1);
+        drive_banked(
+            &mut slot,
+            &grouped_batches[1],
+            203,
+            &filler,
+            signal,
+            cpu,
+            host.virtual_address(),
+            None,
+            true,
+        );
     }
     let mut nodes = [Node {
         device: 0,
@@ -1490,6 +1622,9 @@ fn prefix_body_configured(
             }),
             None,
         ));
+    }
+    if banked {
+        scenarios.clear();
     }
     for (mode, (tail_case, cancel_at)) in scenarios.into_iter().enumerate() {
         if let Some(tail) = tail_case {
@@ -1602,8 +1737,8 @@ fn prefix_body_configured(
             slot.prepare_prompt(&batch, serial, &mut nodes)
         };
         prepared.unwrap_or_else(|error| {
-            panic!("prepare prefix: prior={other_bank}, resident={resident_join}, scan={scan_join}, mode={mode}: {error:?}")
-        });
+        panic!("prepare prefix: prior={other_bank}, resident={resident_join}, scan={scan_join}, mode={mode}: {error:?}")
+    });
         if owned && tail_case.is_some() {
             assert!(slot.native.as_ref().unwrap().owned);
             assert!(slot.round.is_none());
@@ -1881,9 +2016,9 @@ fn prefix_body_configured(
             }
             assert!(!step.is_drained());
             let stage = slot.continue_round(serial, completed, &mut nodes).unwrap_or_else(|e| {
-                let r=slot.native.as_ref().unwrap();
-                panic!("continuation {phase:?} layer{} scan{} nodes{current_nodes}: {e:?}, fill {:?}, claimed {:?} source {:?}",r.layer,r.scan_first,filler.state(),r.fill,r.source);
-            });
+            let r=slot.native.as_ref().unwrap();
+            panic!("continuation {phase:?} layer{} scan{} nodes{current_nodes}: {e:?}, fill {:?}, claimed {:?} source {:?}",r.layer,r.scan_first,filler.state(),r.fill,r.source);
+        });
             if stage.sealed {
                 step.seal().unwrap();
                 break;
@@ -2170,12 +2305,6 @@ fn prefix_body_configured(
             assert_eq!(JOIN_WRITES.with(|n| n.get()) - before, expected);
         }
     }
-    let mut boundary = [Work {
-        position: rows,
-        count: 3,
-        token: 7 + rows,
-        ..batch[0]
-    }];
     if owned && !declares_mtp && tail_case.is_none() {
         slot.plan_round(modelos_core::engine::policy::StepRound::Window);
         slot.normalize(&mut boundary, 8).unwrap();
@@ -2306,6 +2435,7 @@ fn prefix_body_configured(
         assert_eq!(unsafe { rebound.read() }, -1);
         assert_eq!(unsafe { rebound.add(g.experts as usize - 1).read() }, 0);
     }
+    drop(second_bank);
     drop(bank);
     drop(mappings);
     let immutable_address = model.prompt().weights().global(0).unwrap().native;
@@ -2521,7 +2651,9 @@ fn native_owned_prefix_without_mtp_keeps_running_versions_and_final_sampling_row
     std::thread::Builder::new()
         .stack_size(32 << 20)
         .spawn(|| {
-            prefix_body_configured(false, false, false, false, 0, None, None, true, false);
+            prefix_body_configured(
+                false, false, false, false, 0, None, None, true, false, false,
+            );
         })
         .unwrap()
         .join()
@@ -2534,6 +2666,292 @@ fn native_owned_prefix_publishes_lineage_only_after_e9_and_preserves_held_answer
         .stack_size(32 << 20)
         .spawn(|| {
             prefix_body_with_tail(false, false, false, false, 0, None, None, true);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_banked_round_restores_all_banks_and_retires_mixed_held_work_after_release() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_configured(
+                false,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: true,
+                    drafts: 0,
+                    keep: 3,
+                    mtp: false,
+                }),
+                true,
+                false,
+                true,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+// Actual queues/Programs/Step continuation; only integer route and head
+// readbacks/completions are supplied. No device arithmetic is emulated.
+#[allow(clippy::too_many_arguments)]
+fn drive_banked<'a>(
+    slot: &mut FlashSlot<'a>,
+    batch: &'a [Work],
+    serial: u64,
+    filler: &crate::flash::walk::Filler,
+    signal: &core::cell::UnsafeCell<u32>,
+    cpu: *mut u8,
+    host_va: u64,
+    cancel: Option<super::Phase>,
+    reuse: bool,
+) {
+    let mut nodes = [Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 0,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    }; 2];
+    Runtime::prepare(slot, modelos_core::Phase::Decode, batch, serial, &mut nodes).unwrap();
+    let expected_rows = slot.native.as_ref().unwrap().rows;
+    assert_eq!(expected_rows, if reuse { 1 } else { 2 });
+    let mut step = Step::<8192>::open(serial, batch).unwrap();
+    step.append(nodes[0]).unwrap();
+    let mut queue = CpuQueue::<1>::new();
+    let (mut device, mut worker) = queue.split().unwrap();
+    let mut completed = 0;
+    let mut count = 1;
+    let (mut resets, mut saves, mut restores, mut routes, mut commits) = (0, 0, 0, 0, 0);
+    let mut first_write = false;
+    let mut fronts = 0;
+    loop {
+        assert_eq!(
+            step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut device]),
+            Ok(count)
+        );
+        let phase = slot.native.as_ref().unwrap().phase;
+        if cancel == Some(phase) {
+            step.cancel();
+        }
+        if nodes[0].device == 1 {
+            assert!(worker.run_one(&mut Source(filler)));
+            step.complete(1, device.poll().unwrap().unwrap()).unwrap();
+        } else {
+            assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+            match phase {
+                super::Phase::Prelude => {
+                    resets += 1;
+                    first_write = true;
+                }
+                super::Phase::NativeSave => saves += 1,
+                super::Phase::NativeRestore => {
+                    assert!(!first_write);
+                    restores += 1;
+                }
+                super::Phase::Route => {
+                    routes += 1;
+                    let c = slot.composition.as_ref().unwrap();
+                    let experts = slot.model().experts().experts() as usize;
+                    unsafe {
+                        for i in 0..experts {
+                            c.host_pointer(HostBuffer::Counts)
+                                .cast::<u32>()
+                                .add(i)
+                                .write(0);
+                            c.host_pointer(HostBuffer::Order)
+                                .cast::<u32>()
+                                .add(i)
+                                .write(experts as u32);
+                            c.host_pointer(HostBuffer::Bounds)
+                                .cast::<i32>()
+                                .add(i)
+                                .write(0);
+                        }
+                        c.host_pointer(HostBuffer::Bounds)
+                            .cast::<i32>()
+                            .add(experts)
+                            .write(0);
+                        for i in 0..3 {
+                            c.host_pointer(HostBuffer::Order)
+                                .cast::<u32>()
+                                .add(experts + i)
+                                .write(0);
+                        }
+                    }
+                }
+                super::Phase::Head => {
+                    let r = slot.native.as_ref().unwrap();
+                    let window = r.window.unwrap();
+                    let (address, bytes) = window
+                        .head_places(slot.composition.as_ref().unwrap())
+                        .live(0, crate::flash::vocabulary::NATIVE_TARGET_IDS)
+                        .unwrap();
+                    assert_eq!(bytes, u64::from(expected_rows) * 4);
+                    for row in 0..expected_rows {
+                        unsafe {
+                            cpu.add((address - host_va) as usize)
+                                .cast::<i32>()
+                                .add(row as usize)
+                                .write(777);
+                        }
+                    }
+                }
+                super::Phase::NativeFront => {
+                    fronts += 1;
+                    let r = slot.native.as_ref().unwrap();
+                    let p = r.banked.as_ref().unwrap();
+                    let g = p.groups[p.cursor].unwrap();
+                    assert_eq!(
+                        r.native_tail
+                            .as_ref()
+                            .unwrap()
+                            .frame
+                            .as_ref()
+                            .unwrap()
+                            .work()[0]
+                            .position,
+                        g.work.position + p.front
+                    );
+                    assert_eq!(
+                        slot.program
+                            .as_ref()
+                            .unwrap()
+                            .step(serial, 0)
+                            .unwrap()
+                            .batch(),
+                        batch
+                    );
+                }
+                super::Phase::NativeDraft => {
+                    panic!("ordinary batch did not request speculative proposals")
+                }
+                super::Phase::NativeCommit => {
+                    commits += 1;
+                    assert_eq!(
+                        slot.program.as_ref().unwrap().recording().kernels,
+                        if reuse { 86 } else { 171 }
+                    );
+                }
+                _ => {}
+            }
+            unsafe { signal.get().write_volatile(91) };
+            step.complete(0, slot.device.as_mut().unwrap().poll().unwrap().unwrap())
+                .unwrap();
+        }
+        completed += count;
+        if cancel == Some(phase) {
+            assert!(step.is_drained());
+            break;
+        }
+        let stage = slot
+            .continue_round(serial, completed, &mut nodes)
+            .unwrap_or_else(|e| {
+                panic!(
+                    "group phase{phase:?} layer{}: {e:?}",
+                    slot.native.as_ref().unwrap().layer
+                )
+            });
+        if stage.sealed {
+            step.seal().unwrap();
+            break;
+        }
+        count = stage.nodes;
+        assert!(count > 0);
+        for &node in &nodes[..count] {
+            step.append(node).unwrap();
+        }
+    }
+    assert!(step.is_drained());
+    if cancel.is_none() {
+        assert_eq!(routes, slot.model().experts().layers());
+        assert_eq!(commits, 1);
+    }
+    if cancel.is_none() {
+        assert_eq!(
+            fronts,
+            if slot.model().composed_draft_declared().unwrap() {
+                expected_rows
+            } else {
+                0
+            }
+        );
+    }
+    if serial == 202 {
+        assert_eq!(restores, 2);
+        assert_eq!((resets, saves), (2, 2));
+    }
+    let replacement = Work {
+        handle: modelos_core::Handle {
+            slot: 2,
+            generation: 2,
+        },
+        request: 33,
+        position: 0,
+        token: 91,
+        count: 1,
+    };
+    if reuse {
+        slot.release(batch[1]).unwrap();
+        slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
+    }
+    let mut output = [0xdeadbeef; 2];
+    slot.retire(&step, &mut output, cancel.is_none()).unwrap();
+    if cancel.is_some() {
+        assert_eq!(output, [0xdeadbeef; 2]);
+        assert!(slot.requests.iter().flatten().all(|r| r.frontier == 0));
+    } else {
+        assert_eq!(output, if reuse { [12, 777] } else { [12, 22] });
+        let frame = slot.native_execution.as_ref().unwrap();
+        assert!(frame.saved().is_none());
+        assert_eq!(frame.version(0).unwrap().position, 1);
+        assert_eq!(
+            frame.version(1).unwrap().position,
+            if reuse { 2 } else { 1 }
+        );
+        if reuse {
+            let request = slot.requests[slot.slot(replacement).unwrap()]
+                .as_ref()
+                .unwrap();
+            assert_eq!(request.frontier, 0);
+            assert_eq!(request.bank, None);
+            assert_eq!(&request.prompt[..3], &[91, 92, 93]);
+        }
+    }
+}
+
+#[test]
+fn native_banked_round_catches_each_drafter_up_without_enabling_batch_speculation() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_configured(
+                false,
+                false,
+                false,
+                false,
+                0,
+                Some(3),
+                Some(TailCase {
+                    known: true,
+                    drafts: 0,
+                    keep: 3,
+                    mtp: true,
+                }),
+                true,
+                true,
+                true,
+            );
         })
         .unwrap()
         .join()

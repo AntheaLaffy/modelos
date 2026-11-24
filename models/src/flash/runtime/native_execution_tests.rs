@@ -183,10 +183,11 @@ with patch.object(flash_image,'directory',configured):
         banked_gdn(&mut owner,&model,&banks,&maps);
         banked_qsa(&mut owner,&model,&banks,&maps);
         banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
+        crate::flash::runtime::prompt::native_batch::tests::exercise(&model,native,&banks,&maps,cpu,host.virtual_address());
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }
-        drop(native);owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
+        owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
     }).unwrap().join().unwrap();
 }
 

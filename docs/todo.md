@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `d2d9ba9d` retains per-bank recovery; `54a1e636`/`bdd40dfc` lower grouped GDN/QSA; `b101a43f` adds grouped PLE and per-bank CB=capacity+2 accepted-prefix Commit records. Reversed banks2+1-row ABI and29-PLE/171-Commit Programs pass. Recording now borrows temporary row tables separately from retained bank leases, proven by Program use after table drop. Required165models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and freestanding0warnings pass. Next fresh batch dispatch/retirement and slot checkpoint/MTP integration; sole Role/joint coherent-text check follows complete function.
+- Lane `q27`: grouped GDN/QSA/PLE and per-bank Commit now run through the existing native controller. Immutable rows retain complete Work identity; both banks reset/save/restore independently, Memory publishes all records atomically, and held+fresh/released/reused Requests retire correctly. Front-only MTP catch-up retains per-bank positions without enabling batch speculation. Required167models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and freestanding0warnings pass. Next source BSlot consumed keys/turn-checkpoint handoff; sole Role/joint coherent-text check follows complete function.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

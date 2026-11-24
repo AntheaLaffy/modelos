@@ -45,6 +45,7 @@ enum Phase {
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
+    banked: Option<native_batch::NativeBatch>,
     operands: &'a [&'a Mapping],
     request: usize,
     bank: usize,
@@ -302,6 +303,7 @@ impl<'a> FlashSlot<'a> {
         }?;
         self.native = Some(PromptRound {
             batch,
+            banked: None,
             operands,
             request,
             bank,
@@ -419,7 +421,18 @@ impl<'a> FlashSlot<'a> {
                     .as_ref()
                     .ok_or(modelos_core::gpu::Error::Invalid)?;
                 let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
-                if round.phase == Phase::NativeFront {
+                if round.phase == Phase::NativeFront && round.banked.is_some() {
+                    frame.compile_front_for_batch(
+                        self.model(),
+                        input,
+                        bank,
+                        registry,
+                        storage,
+                        key,
+                        round.batch,
+                        round.operands,
+                    )
+                } else if round.phase == Phase::NativeFront {
                     frame.compile_front(
                         self.model(),
                         input,
@@ -442,8 +455,72 @@ impl<'a> FlashSlot<'a> {
                 }
             })()
         } else if let Some(window) = round.window {
+            let first_bank = self.state_bank(round.bank).ok_or(Error::State)?;
+            let mut group_table = [crate::flash::vocabulary::BankGroup {
+                bank: first_bank,
+                first: 0,
+                rows: 0,
+            }; MAX_REQUESTS];
+            let groups = if let Some(plan) = round.banked.as_ref() {
+                for (slot, group) in group_table
+                    .iter_mut()
+                    .zip(plan.groups[..plan.count].iter().flatten())
+                {
+                    *slot = crate::flash::vocabulary::BankGroup {
+                        bank: self.state_bank(group.bank).ok_or(Error::State)?,
+                        first: group.first,
+                        rows: group.rows,
+                    };
+                }
+                Some(
+                    crate::flash::vocabulary::BankGroups::new(
+                        &group_table[..plan.count],
+                        round.rows,
+                    )
+                    .map_err(|_| Error::Invalid)?,
+                )
+            } else {
+                None
+            };
             let compile =
                 |graph, layers, arena, places: &dyn modelos_core::model::graph::Places| {
+                    if let Some(groups) = groups {
+                        let groups = if round.phase == Phase::NativeCommit {
+                            groups.for_commit(window.layout().capacity)?
+                        } else {
+                            groups
+                        };
+                        return self.model().compile_graph_banked_with_copies(
+                            graph,
+                            layers,
+                            segments,
+                            round.rows,
+                            arena,
+                            places,
+                            plans,
+                            &[],
+                            groups,
+                            None,
+                            registry,
+                            storage,
+                            key,
+                            round.batch,
+                            round.operands,
+                            if segments & (1 << S::PRELUDE) != 0
+                                || matches!(
+                                    round.phase,
+                                    Phase::NativeSave
+                                        | Phase::NativeRestore
+                                        | Phase::ConversationSave
+                                )
+                            {
+                                &round.copies[..round.copied]
+                            } else {
+                                &[]
+                            },
+                            MtpRows::all(round.rows),
+                        );
+                    }
                     self.model().compile_graph_with_copies(
                         graph,
                         layers,
@@ -493,6 +570,22 @@ impl<'a> FlashSlot<'a> {
                     &window.head_places(c),
                 ),
                 Phase::NativeCommit => (|| {
+                    if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
+                        let mut keeps = [0; MAX_REQUESTS];
+                        for (n, g) in plan.groups[..plan.count].iter().flatten().enumerate() {
+                            keeps[n] = g.rows;
+                        }
+                        let (places, _) = unsafe {
+                            window.prepare_banked_commit(groups, &keeps[..plan.count], c)
+                        }
+                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        return compile(
+                            window.commit(),
+                            0..self.model().experts().layers(),
+                            window.inputs().arena().address(),
+                            &places,
+                        );
+                    }
                     let keep = round
                         .native_tail
                         .as_ref()
@@ -1013,12 +1106,21 @@ impl<'a> FlashSlot<'a> {
                         nodes,
                     )
                 }
+                Phase::Head if r.banked.is_some() => {
+                    r.phase = Phase::NativeCommit;
+                    self.prompt_program(&mut r, 1 << S::COMMIT, &[], nodes)
+                }
                 Phase::Head if r.native_tail.is_some() => self.native_after_head(&mut r, nodes),
                 Phase::Head => {
                     r.phase = Phase::BodyComplete;
                     Ok(RoundStage::COMPLETE)
                 }
+                Phase::NativeCommit if r.banked.is_some() => self.native_batch_front(&mut r, nodes),
                 Phase::NativeCommit => self.native_next_mtp(&mut r, nodes),
+                Phase::NativeFront if r.banked.is_some() => {
+                    r.banked.as_mut().unwrap().front += 1;
+                    self.native_batch_front(&mut r, nodes)
+                }
                 Phase::NativeFront => {
                     r.native_tail.as_mut().ok_or(Error::State)?.caught += 1;
                     self.native_next_mtp(&mut r, nodes)
@@ -1270,7 +1372,12 @@ impl<'a> FlashSlot<'a> {
         {
             return Err(Error::State);
         }
-        if publish && r.owned {
+        if publish && r.owned && r.banked.is_some() {
+            if step.status() != modelos_core::resources::Status::Complete {
+                return Err(Error::State);
+            }
+            self.publish_native_batch(out)?;
+        } else if publish && r.owned {
             if step.status() != modelos_core::resources::Status::Complete {
                 return Err(Error::State);
             }
@@ -1303,7 +1410,11 @@ impl<'a> FlashSlot<'a> {
             request.drafts_at = end;
             out[0] = request.prompt[end as usize];
         }
-        let decode = r.native_tail.as_ref().is_some_and(|t| !t.known);
+        let r = self.native.as_ref().ok_or(Error::State)?;
+        let decode = r.banked.as_ref().map_or_else(
+            || r.native_tail.as_ref().is_some_and(|t| !t.known),
+            |p| p.groups[..p.count].iter().flatten().any(|g| !g.known),
+        );
         self.retire_conversation_save(step, publish)?;
         self.native = None;
         note(
@@ -1330,5 +1441,7 @@ mod window;
 
 #[path = "checkpoint_round.rs"]
 mod checkpoint_round;
+#[path = "native_batch.rs"]
+pub(super) mod native_batch;
 #[path = "native_state.rs"]
 mod native_state;

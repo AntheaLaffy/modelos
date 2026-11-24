@@ -8,20 +8,54 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let request = self.requests[r.request].as_ref().ok_or(Error::State)?;
-        let work = r.batch.first().ok_or(Error::State)?;
+        let group = if let Some(plan) = r.banked.as_ref() {
+            let tracked = self.conversation.as_ref().and_then(|c| c.bank());
+            let Some(group) = plan.groups[..plan.count]
+                .iter()
+                .flatten()
+                .find(|g| Some(g.bank as u32) == tracked)
+                .copied()
+            else {
+                return Ok(RoundStage::COMPLETE);
+            };
+            Some(group)
+        } else {
+            None
+        };
+        let request_index = if let Some(g) = group {
+            match self.slot(g.work) {
+                Ok(i) => i,
+                Err(_) => return Ok(RoundStage::COMPLETE),
+            }
+        } else {
+            r.request
+        };
+        let request = self.requests[request_index].as_ref().ok_or(Error::State)?;
+        let work = if let Some(g) = group {
+            &r.batch[g.index]
+        } else {
+            r.batch.first().ok_or(Error::State)?
+        };
         if request.work.handle != work.handle || request.work.request != work.request {
             return Err(Error::Stale);
         }
-        let keep = r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep);
-        let end = r.position.checked_add(keep).ok_or(Error::Capacity)? as usize;
+        let keep = group.map_or_else(
+            || r.native_tail.as_ref().map_or(r.rows, |tail| tail.keep),
+            |g| g.rows,
+        );
+        let position = group.map_or(r.position, |g| g.work.position);
+        let end = position.checked_add(keep).ok_or(Error::Capacity)? as usize;
         // Strata checkpoints completed prompt chunks; its final input belongs
         // to the first sampling window and the finished state stays live.
         if end >= request.count || !request.checkpoints.due(end) {
             return Ok(RoundStage::COMPLETE);
         }
         let native = self.native_execution.as_ref().ok_or(Error::State)?;
-        let version = native_state::projected(r, native)?;
+        let version = if let Some(g) = group {
+            native_batch::projected(g, &r.window.ok_or(Error::State)?, native)?
+        } else {
+            native_state::projected(r, native)?
+        };
         let Some(cache) = self.conversation.as_mut() else {
             return Ok(RoundStage::COMPLETE);
         };
@@ -30,7 +64,9 @@ impl<'a> FlashSlot<'a> {
         else {
             return Ok(RoundStage::COMPLETE);
         };
-        let bank = self.state_bank(r.bank).ok_or(Error::State)?;
+        let bank = self
+            .state_bank(group.map_or(r.bank, |g| g.bank))
+            .ok_or(Error::State)?;
         let plan =
             unsafe { save.plan(self.model(), bank, r.operands) }.map_err(|_| Error::Invalid)?;
         r.copied = unsafe { native.transfer_copies(&plan, &mut r.copies) }?;
@@ -60,7 +96,28 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
-        if publish {
+        if publish && r.banked.is_some() {
+            let tracked = self.conversation.as_ref().and_then(|c| c.bank());
+            for g in r
+                .banked
+                .as_ref()
+                .unwrap()
+                .groups
+                .iter()
+                .flatten()
+                .filter(|g| Some(g.bank as u32) == tracked)
+            {
+                if let Some(request) =
+                    self.requests.iter_mut().flatten().find(|q| {
+                        q.work.handle == g.work.handle && q.work.request == g.work.request
+                    })
+                {
+                    if (request.frontier as usize) < request.count {
+                        let _ = request.checkpoints.after_chunk(request.frontier as usize);
+                    }
+                }
+            }
+        } else if publish {
             let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
             if (request.frontier as usize) < request.count {
                 let _ = request.checkpoints.after_chunk(request.frontier as usize);
@@ -129,6 +186,7 @@ impl<'a> FlashSlot<'a> {
         };
         self.native = Some(PromptRound {
             batch,
+            banked: None,
             operands: self.mappings,
             request,
             bank,

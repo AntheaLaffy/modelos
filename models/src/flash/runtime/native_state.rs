@@ -236,7 +236,7 @@ impl<'a> FlashSlot<'a> {
         }
         self.native_state_prelude(r, nodes)
     }
-    fn native_state_prelude(
+    pub(super) fn native_state_prelude(
         &mut self,
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
@@ -300,6 +300,9 @@ impl<'a> FlashSlot<'a> {
         r: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
+        if r.banked.is_some() {
+            return self.native_batch_saved(r, nodes);
+        }
         let frame = self.native_execution.as_ref().ok_or(Error::State)?;
         let version = unsafe { frame.version_record(r.bank as u32)?.read() };
         version.checkpoint().map_err(|_| Error::State)?;
