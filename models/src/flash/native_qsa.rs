@@ -469,6 +469,57 @@ fn view<'a>(
     )
 }
 impl super::Model<'_> {
+    /// The original per-slot index recipe, retaining each group's first tail
+    /// snapshot separately until that bank's accepted-prefix Commit.
+    pub(in crate::flash) fn native_qsa_banked_index_calls(
+        &self,
+        p: &IndexInput<'_, '_>,
+        groups: super::vocabulary::BankGroups<'_>,
+        roles: [u32; 5],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let ordinal = p
+            .layer
+            .checked_div(g.attention_interval)
+            .ok_or(Error::Invalid)?;
+        let (block, width, pooled) = self.index_shape(ordinal).map_err(|_| Error::Invalid)?;
+        let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
+        for group in groups.groups() {
+            self.native_qsa_index_calls(
+                &IndexInput {
+                    layer: p.layer,
+                    rows: group.rows,
+                    bank: group.bank,
+                    key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
+                    query: group
+                        .slice(p.query, u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4)?,
+                    steps: group.slice(p.steps, 16)?,
+                    positions: group.slice(p.positions, u64::from(g.idx_heads) * 4)?,
+                    snapshot: group.slice(p.snapshot, tail)?,
+                    scores: group.slice(p.scores, u64::from(pooled) * 4)?,
+                    ids: group.slice(
+                        p.ids,
+                        u64::from(g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?) * 4,
+                    )?,
+                },
+                roles,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
     pub(in crate::flash) fn native_qsa_index_calls(
         &self,
         p: &IndexInput<'_, '_>,
@@ -660,6 +711,43 @@ pub(in crate::flash) struct QueryInput<'a> {
     pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
 impl super::Model<'_> {
+    pub(in crate::flash) fn native_qsa_banked_kv_calls(
+        &self,
+        p: &KvInput<'_, '_>,
+        groups: super::vocabulary::BankGroups<'_>,
+        roles: [u32; 3],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let width = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
+        for group in groups.groups() {
+            self.native_qsa_kv_calls(
+                &KvInput {
+                    layer: p.layer,
+                    rows: group.rows,
+                    bank: group.bank,
+                    key: group.slice(p.key, width)?,
+                    value: group.slice(p.value, width)?,
+                    steps: group.slice(p.steps, 16)?,
+                    positions: group.slice(p.positions, u64::from(g.kv_heads) * 4)?,
+                },
+                roles,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
     /// Retained typed gamma and rotary inputs for the original text RoPE ABI.
     fn native_qsa_norm<'a>(
         &self,
@@ -901,6 +989,50 @@ pub(in crate::flash) struct AttentionInput<'a, 'b> {
     pub output: modelos_core::memory::state::transfer::MappedRange<'a>,
 }
 impl super::Model<'_> {
+    pub(in crate::flash) fn native_qsa_banked_attention_calls(
+        &self,
+        p: &AttentionInput<'_, '_>,
+        groups: super::vocabulary::BankGroups<'_>,
+        roles: [u32; 4],
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Bounds)?;
+        let width = u64::from(g.heads) * u64::from(g.head_dim) * 4;
+        let scratch = attention_scratch_floats(g.heads, g.head_dim, capacity)?
+            .checked_mul(4)
+            .ok_or(Error::Bounds)?;
+        for group in groups.groups() {
+            self.native_qsa_attention_calls(
+                &AttentionInput {
+                    layer: p.layer,
+                    rows: group.rows,
+                    bank: group.bank,
+                    query: group.slice(p.query, width)?,
+                    query_gate: group.slice(p.query_gate, width * 2)?,
+                    steps: group.slice(p.steps, 16)?,
+                    ids: group.slice(p.ids, u64::from(capacity) * 4)?,
+                    scratch: group.slice(p.scratch, scratch)?,
+                    attention: group.slice(p.attention, width)?,
+                    output: group.slice(p.output, width)?,
+                },
+                roles,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
     pub(in crate::flash) fn native_qsa_attention_calls(
         &self,
         p: &AttentionInput<'_, '_>,

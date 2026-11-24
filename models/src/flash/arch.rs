@@ -474,7 +474,12 @@ pub fn decode_qsa_index(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result
     let capacity = g.idx_top_k.checked_add(3).ok_or(Error::Capacity)?;
     let mut w = modelos_core::model::graph::Writer::<3, 3, 1, 128>::new([tail, pooled, capacity]);
     let one = Term::constant(1);
-    w.buffer(0, "index_tail_snapshot", 4, [one, Term::fact(0), one])?;
+    w.buffer(
+        0,
+        "index_tail_snapshot",
+        4,
+        [Term::rows(), Term::fact(0), one],
+    )?;
     w.buffer(1, "index_scores", 4, [Term::rows(), Term::fact(1), one])?;
     w.buffer(2, "index_ids", 4, [Term::rows(), Term::fact(2), one])?;
     let live = |index| Operand {
@@ -1610,7 +1615,7 @@ pub fn decode_qsa(model: &Model<'_>, layer: u32, out: &mut [u8]) -> Result<usize
             SNAPSHOT,
             "index_tail_snapshot",
             4,
-            [one, Term::fact(6), one],
+            [Term::rows(), Term::fact(6), one],
         ),
         (SCORES, "scores", 4, [Term::rows(), Term::fact(7), one]),
         (IDS, "ids", 4, [Term::rows(), Term::fact(8), one]),

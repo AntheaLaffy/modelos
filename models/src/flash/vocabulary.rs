@@ -949,51 +949,75 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             ),
             "native_qsa_attention" => {
                 use super::native_qsa as qsa;
-                self.model.native_qsa_attention_calls(
-                    &qsa::AttentionInput {
-                        layer,
-                        rows,
-                        bank: self.banks.one()?,
-                        query: range(0)?,
-                        query_gate: range(1)?,
-                        steps: range(2)?,
-                        ids: range(3)?,
-                        scratch: range(4)?,
-                        attention: range(5)?,
-                        output: range(6)?,
-                    },
-                    [
-                        role(qsa::chunks_key(1)?)?,
-                        role(qsa::MERGE_KEY)?,
-                        role(qsa::FWHT_KEY)?,
-                        role(qsa::GATE_KEY)?,
-                    ],
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = qsa::AttentionInput {
+                    layer,
+                    rows,
+                    bank: self.banks.primary(),
+                    query: range(0)?,
+                    query_gate: range(1)?,
+                    steps: range(2)?,
+                    ids: range(3)?,
+                    scratch: range(4)?,
+                    attention: range(5)?,
+                    output: range(6)?,
+                };
+                let roles = [
+                    role(qsa::chunks_key(1)?)?,
+                    role(qsa::MERGE_KEY)?,
+                    role(qsa::FWHT_KEY)?,
+                    role(qsa::GATE_KEY)?,
+                ];
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_qsa_attention_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_qsa_banked_attention_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_qsa_kv" => {
                 use super::native_qsa as qsa;
-                self.model.native_qsa_kv_calls(
-                    &qsa::KvInput {
-                        layer,
-                        rows,
-                        bank: self.banks.one()?,
-                        key: range(0)?,
-                        value: range(1)?,
-                        steps: range(2)?,
-                        positions: range(3)?,
-                    },
-                    [
-                        role(qsa::norm_rope_key(true))?,
-                        role(qsa::FWHT_KEY)?,
-                        role(qsa::kv_append_key(true))?,
-                    ],
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = qsa::KvInput {
+                    layer,
+                    rows,
+                    bank: self.banks.primary(),
+                    key: range(0)?,
+                    value: range(1)?,
+                    steps: range(2)?,
+                    positions: range(3)?,
+                };
+                let roles = [
+                    role(qsa::norm_rope_key(true))?,
+                    role(qsa::FWHT_KEY)?,
+                    role(qsa::kv_append_key(true))?,
+                ];
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_qsa_kv_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_qsa_banked_kv_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_qsa_query" => {
                 use super::native_qsa as qsa;
@@ -1013,30 +1037,42 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             }
             "native_qsa_index" => {
                 use super::native_qsa as qsa;
-                self.model.native_qsa_index_calls(
-                    &qsa::IndexInput {
-                        layer,
-                        rows,
-                        bank: self.banks.one()?,
-                        key: range(0)?,
-                        query: range(1)?,
-                        steps: range(2)?,
-                        positions: range(3)?,
-                        snapshot: range(4)?,
-                        scores: range(5)?,
-                        ids: range(6)?,
-                    },
-                    [
-                        role(qsa::SNAPSHOT_KEY)?,
-                        role(qsa::index_append_key(true))?,
-                        role(qsa::norm_rope_key(true))?,
-                        role(qsa::SCORES_KEY)?,
-                        role(qsa::TOPK_KEY)?,
-                    ],
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = qsa::IndexInput {
+                    layer,
+                    rows,
+                    bank: self.banks.primary(),
+                    key: range(0)?,
+                    query: range(1)?,
+                    steps: range(2)?,
+                    positions: range(3)?,
+                    snapshot: range(4)?,
+                    scores: range(5)?,
+                    ids: range(6)?,
+                };
+                let roles = [
+                    role(qsa::SNAPSHOT_KEY)?,
+                    role(qsa::index_append_key(true))?,
+                    role(qsa::norm_rope_key(true))?,
+                    role(qsa::SCORES_KEY)?,
+                    role(qsa::TOPK_KEY)?,
+                ];
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_qsa_index_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_qsa_banked_index_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_gdn_commit" => {
                 use super::native_commit as c;

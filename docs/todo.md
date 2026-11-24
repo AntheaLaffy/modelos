@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `362edc12` charges context-sized Request tokens; `981314c7` supplies per-row positions/PLE inputs; `d2d9ba9d` retains independent bank recovery and drains pending restores. Immutable bank groups now lower GDN through original per-slot convolution/recurrence and shared gates; real two-bank 1+2-row ABI and five-kernel Program/complete Work proof pass. Required164models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and warning-free freestanding pass. Next banked QSA/PLE/Commit storage and lowering, then batch dispatch/retirement; sole parts/Role and the joint coherent-text check follow the complete function.
+- Lane `q27`: `362edc12` charges context-sized Request tokens; `981314c7` supplies independent positions/PLE inputs; `d2d9ba9d` retains per-bank recovery. `54a1e636` lowers grouped GDN through original per-slot convolution/recurrence and shared gates. QSA now selects each group's indexer/KV/attention state and retains separate tail snapshots; real two-bank1+2-row ABI and common Program/complete Work proofs pass. Required164models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and warning-free freestanding pass. Next PLE/final Commit and grouped dispatch/retirement; sole parts/Role and joint coherent-text check follow complete function.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

@@ -179,6 +179,7 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(native.version(1),Some(Version {epoch:second.epoch+1,..second}));
         assert!(native.saved().is_none());
         banked_gdn(&mut owner,&model,&banks,&maps);
+        banked_qsa(&mut owner,&model,&banks,&maps);
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }
@@ -907,3 +908,457 @@ fn finished_request_live_key_resumes_only_the_same_idle_committed_bank<'a>(
 #[path = "checkpoint_serving_tests.rs"]
 mod checkpoint_serving_fixture;
 use checkpoint_serving_fixture::checkpoint_serving;
+
+// Original QSA recipes over the same real two-bank State allocation above.
+fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], state: &[&Mapping]) {
+    use crate::flash::{
+        arch, native_qsa as qsa,
+        vocabulary::{self as v, BankGroup, BankGroups},
+    };
+    use core::cell::{RefCell, UnsafeCell};
+    use modelos_core::{
+        gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage},
+        model::graph::{self, Places, Resolved},
+    };
+    let g = model.prompt().weights().geometry().unwrap();
+    let layer = g.attention_interval - 1;
+    let groups = [
+        BankGroup {
+            bank: &banks[0],
+            first: 0,
+            rows: 1,
+        },
+        BankGroup {
+            bank: &banks[1],
+            first: 1,
+            rows: 2,
+        },
+    ];
+    let groups = BankGroups::new(&groups, 3).unwrap();
+    let mut spans = Vec::new();
+    for role in [22, 25, 26] {
+        let w = model.prompt().weights().tensor(layer, role).unwrap();
+        spans.push((
+            w.data & !4095,
+            (w.data + u64::from(w.ne0) * 4).next_multiple_of(4096),
+        ));
+    }
+    let rot = model.rotary().unwrap();
+    let bytes = u64::from(rot.max_pos) * u64::from(g.rope_dims / 2) * 4;
+    for a in [rot.cos, rot.sin] {
+        spans.push((a & !4095, (a + bytes).next_multiple_of(4096)));
+    }
+    spans.sort();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in spans {
+        if let Some(last) = merged.last_mut().filter(|last| a <= last.1) {
+            last.1 = last.1.max(b);
+        } else {
+            merged.push((a, b));
+        }
+    }
+    let weights: Vec<_> = merged
+        .into_iter()
+        .map(|(a, b)| owner.map(a, b - a))
+        .collect();
+    let input = owner.map_in(Tier::Ram, 0xb800000000, 16 << 20);
+    let q = u64::from(g.heads) * u64::from(g.head_dim) * 4;
+    let kv = u64::from(g.kv_heads) * u64::from(g.head_dim) * 4;
+    let cap = u64::from(g.idx_top_k + 3);
+    struct Ports<'a> {
+        mapping: &'a Mapping,
+        widths: [u64; 11],
+    }
+    impl Places for Ports<'_> {
+        fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+            unreachable!()
+        }
+        fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+            unreachable!()
+        }
+        fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+            let i = (role - v::QSA_INDEX_KEY) as usize;
+            Ok((
+                self.mapping.virtual_address() + ((i as u64) << 20),
+                self.widths[i] * 8,
+            ))
+        }
+    }
+    let ports = Ports {
+        mapping: &input,
+        widths: [
+            u64::from(g.idx_dim) * 4,
+            u64::from(g.idx_heads) * u64::from(g.idx_dim) * 4,
+            16,
+            u64::from(g.idx_heads) * 4,
+            kv,
+            kv,
+            q * 2,
+            u64::from(g.kv_heads) * 4,
+            u64::from(g.heads) * 4,
+            q,
+            cap * 4,
+        ],
+    };
+    struct Trace<'m, 'a, 'image> {
+        model: &'m Model<'image>,
+        groups: BankGroups<'a>,
+        maps: &'m [&'a Mapping],
+        calls: RefCell<Vec<(Vec<u8>, [u32; 3])>>,
+    }
+    impl graph::Vocabulary for Trace<'_, '_, '_> {
+        fn emit(
+            &self,
+            op: &str,
+            layer: u32,
+            rows: u32,
+            o: &[Resolved],
+        ) -> modelos_core::Result<()> {
+            let range = |i: usize| {
+                crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
+            };
+            let role = |name| self.model.prompt().kernel_role(name).unwrap().unwrap();
+            let mut sink = |c: crate::flash::program::Call<'_>| {
+                self.calls
+                    .borrow_mut()
+                    .push((c.parameters.to_vec(), c.grid));
+                Ok(())
+            };
+            let bank = self.groups.groups()[0].bank;
+            match op {
+                "native_qsa_index" => self.model.native_qsa_banked_index_calls(
+                    &qsa::IndexInput {
+                        layer,
+                        rows,
+                        bank,
+                        key: range(0),
+                        query: range(1),
+                        steps: range(2),
+                        positions: range(3),
+                        snapshot: range(4),
+                        scores: range(5),
+                        ids: range(6),
+                    },
+                    self.groups,
+                    [
+                        role(qsa::SNAPSHOT_KEY),
+                        role(qsa::index_append_key(true)),
+                        role(qsa::norm_rope_key(true)),
+                        role(qsa::SCORES_KEY),
+                        role(qsa::TOPK_KEY),
+                    ],
+                    &[],
+                    self.maps,
+                    &mut sink,
+                ),
+                "native_qsa_kv" => self.model.native_qsa_banked_kv_calls(
+                    &qsa::KvInput {
+                        layer,
+                        rows,
+                        bank,
+                        key: range(0),
+                        value: range(1),
+                        steps: range(2),
+                        positions: range(3),
+                    },
+                    self.groups,
+                    [
+                        role(qsa::norm_rope_key(true)),
+                        role(qsa::FWHT_KEY),
+                        role(qsa::kv_append_key(true)),
+                    ],
+                    &[],
+                    self.maps,
+                    &mut sink,
+                ),
+                "native_qsa_query" => self.model.native_qsa_query_calls(
+                    &qsa::QueryInput {
+                        layer,
+                        rows,
+                        query_gate: range(0),
+                        positions: range(1),
+                        output: range(2),
+                    },
+                    [role(qsa::norm_rope_key(true)), role(qsa::FWHT_KEY)],
+                    &[],
+                    self.maps,
+                    &mut sink,
+                ),
+                "native_qsa_attention" => self.model.native_qsa_banked_attention_calls(
+                    &qsa::AttentionInput {
+                        layer,
+                        rows,
+                        bank,
+                        query: range(0),
+                        query_gate: range(1),
+                        steps: range(2),
+                        ids: range(3),
+                        scratch: range(4),
+                        attention: range(5),
+                        output: range(6),
+                    },
+                    self.groups,
+                    [
+                        role(qsa::chunks_key(1).unwrap()),
+                        role(qsa::MERGE_KEY),
+                        role(qsa::FWHT_KEY),
+                        role(qsa::GATE_KEY),
+                    ],
+                    &[],
+                    self.maps,
+                    &mut sink,
+                ),
+                _ => unreachable!(),
+            }
+            .map_err(|_| modelos_core::Error::Invalid)
+        }
+    }
+    let roles = [
+        qsa::SNAPSHOT_KEY,
+        qsa::index_append_key(true),
+        qsa::norm_rope_key(true),
+        qsa::SCORES_KEY,
+        qsa::TOPK_KEY,
+        qsa::FWHT_KEY,
+        qsa::kv_append_key(true),
+        qsa::chunks_key(1).unwrap(),
+        qsa::MERGE_KEY,
+        qsa::GATE_KEY,
+    ]
+    .map(|name| model.prompt().kernel_role(name).unwrap().unwrap());
+    let registry::Modules {
+        modules,
+        code,
+        indices,
+        mut templates,
+        max_local,
+    } = registry::modules_with(model, owner, &roles);
+    let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let (entries, functions) = registry::register(
+        model,
+        &indices,
+        &modules,
+        &code,
+        &mut templates,
+        command.virtual_address(),
+        &windows,
+    );
+    let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+    let local = owner.map(0x6000000000, local_bytes);
+    let current =
+        crate::flash::state::qsa_layer(model.state().unwrap(), layer / g.attention_interval)
+            .unwrap();
+    let tail = u64::from(current.index_block - 1) * u64::from(current.index_width) * 4;
+    let scratch = qsa::attention_scratch_floats(g.heads, g.head_dim, g.idx_top_k + 3).unwrap() * 4;
+    for phase in 0..3 {
+        let mut raw = vec![0; arch::GRAPH_BYTES];
+        let n = match phase {
+            0 => arch::decode_qsa_index(model, layer, &mut raw),
+            1 => arch::decode_qsa_prepare(model, layer, &mut raw),
+            _ => arch::decode_qsa_attention(model, layer, &mut raw),
+        }
+        .unwrap();
+        let graph = Graph::parse(&raw[..n]).unwrap();
+        let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+        let bytes = graph.layout(3, &mut offsets).unwrap();
+        let arena = owner.map(0xa000000000, bytes);
+        {
+            let mut maps = state.to_vec();
+            maps.extend(weights.iter());
+            maps.extend(code.iter());
+            maps.extend([&input, &arena, &command, &local]);
+            let trace = Trace {
+                model,
+                groups,
+                maps: &maps,
+                calls: RefCell::new(Vec::new()),
+            };
+            graph::compose(
+                &graph,
+                &trace,
+                &ports,
+                layer..layer + 1,
+                1 << arch::segment::ATTENTION,
+                3,
+                arena.virtual_address(),
+            )
+            .unwrap();
+            let calls = trace.calls.borrow();
+            assert_eq!(calls.len(), [10, 10, 8][phase]);
+            fn args<T: Copy>(data: &[u8]) -> T {
+                let mut padded = [0; 1024];
+                padded[..data.len()].copy_from_slice(data);
+                crate::flash::record::<T>(&padded, 0).unwrap()
+            }
+            for (i, group) in groups.groups().iter().enumerate() {
+                let first = u64::from(group.first);
+                let selected = |a, n| model.bank_operand(group.bank, a, n).unwrap().address();
+                if phase == 0 {
+                    let snapshot = args::<qsa::Snapshot>(&calls[i * 5].0);
+                    let append = args::<qsa::IndexAppend>(&calls[i * 5 + 1].0);
+                    assert_eq!(snapshot.input, selected(current.running.tail, tail));
+                    assert_eq!(
+                        snapshot.output,
+                        arena.virtual_address() + offsets[0] + first * tail
+                    );
+                    assert_eq!(append.tail, snapshot.input);
+                    assert_eq!(
+                        append.pooled,
+                        selected(
+                            current.running.pooled,
+                            u64::from(current.running.pooled_rows) * u64::from(g.idx_dim) * 4
+                        )
+                    );
+                    assert_eq!(
+                        append.input,
+                        input.virtual_address() + first * u64::from(g.idx_dim) * 4
+                    );
+                    assert_eq!(
+                        (append.positions, append.steps),
+                        (
+                            ports.live(layer, v::QSA_INDEX_STEPS).unwrap().0 + first * 16,
+                            group.rows
+                        )
+                    );
+                    assert_eq!(calls[i * 5 + 4].1, [8, group.rows, 1]);
+                } else if phase == 1 {
+                    let append = args::<qsa::KvAppend>(&calls[i * 4 + 3].0);
+                    let pool = current.pool;
+                    let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * kv / 4;
+                    assert_eq!(append.key, selected(pool.key, bytes));
+                    assert_eq!(append.value, selected(pool.value, bytes));
+                    assert_eq!(append.key_scale, selected(pool.key_scale, bytes / 32));
+                    assert_eq!(
+                        append.page_table,
+                        selected(pool.page_table_va, u64::from(pool.logical_pages) * 4)
+                    );
+                    assert_eq!(
+                        append.current_key,
+                        ports.live(layer, v::QSA_KEY).unwrap().0 + first * kv
+                    );
+                    assert_eq!(
+                        append.steps,
+                        ports.live(layer, v::QSA_INDEX_STEPS).unwrap().0 + first * 16
+                    );
+                    assert_eq!(
+                        calls[i * 4 + 3].1,
+                        [g.kv_heads, g.head_dim / 64, 2 * group.rows]
+                    );
+                } else {
+                    let chunk = args::<qsa::Chunks>(&calls[i * 4].0);
+                    let pool = current.pool;
+                    let bytes = u64::from(pool.physical_slots) * u64::from(pool.page_size) * kv / 4;
+                    assert_eq!(chunk.pools.storage.key_q8, selected(pool.key, bytes));
+                    assert_eq!(chunk.pools.storage.value_q8, selected(pool.value, bytes));
+                    assert_eq!(
+                        chunk.pools.page_table,
+                        selected(pool.page_table_va, u64::from(pool.logical_pages) * 4)
+                    );
+                    assert_eq!(
+                        chunk.query,
+                        ports.live(layer, v::QSA_QUERY).unwrap().0 + first * q
+                    );
+                    assert_eq!(
+                        chunk.ids,
+                        ports.live(layer, v::QSA_IDS).unwrap().0 + first * cap * 4
+                    );
+                    assert_eq!(
+                        chunk.accumulators,
+                        arena.virtual_address() + offsets[0] + first * scratch
+                    );
+                    assert_eq!(calls[i * 4].1[2], group.rows);
+                }
+            }
+            let works = [
+                Work {
+                    handle: modelos_core::Handle {
+                        slot: 1,
+                        generation: 1,
+                    },
+                    request: 1,
+                    position: 3,
+                    token: 17,
+                    count: 1,
+                },
+                Work {
+                    handle: modelos_core::Handle {
+                        slot: 2,
+                        generation: 1,
+                    },
+                    request: 2,
+                    position: 19,
+                    token: 29,
+                    count: 2,
+                },
+            ];
+            let mut stage = vec![0; 1 << 20];
+            let mut push = vec![0; 1024];
+            let signal = UnsafeCell::new(0);
+            let program = model
+                .compile_graph_banked_with_copies(
+                    &graph,
+                    layer..layer + 1,
+                    1 << arch::segment::ATTENTION,
+                    3,
+                    arena.virtual_address(),
+                    &ports,
+                    &[],
+                    &[],
+                    groups,
+                    None,
+                    crate::flash::program::Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    },
+                    Storage {
+                        descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
+                        descriptor_source: None,
+                        descriptor_bytes: &mut stage,
+                        push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
+                        push_words: &mut push,
+                        signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
+                        signal_cpu: &signal,
+                        value: 91,
+                        windows: DriverWindows {
+                            shared: windows.shared,
+                            local: windows.local,
+                        },
+                        local: LocalStorage {
+                            address: local.virtual_address(),
+                            bytes: local.bytes(),
+                            bytes_per_thread: max_local,
+                            tpc_slots: 512,
+                        },
+                        timing: None,
+                        initialize_context: true,
+                    },
+                    Key {
+                        program: 1,
+                        segment: 1,
+                        bindings: 1,
+                    },
+                    &works,
+                    &maps,
+                    &[],
+                    v::MtpRows::all(3),
+                )
+                .unwrap();
+            assert_eq!(program.recording().kernels, [10, 10, 8][phase] as u32);
+            assert_eq!(program.step(7, 0).unwrap().batch(), &works);
+        }
+        owner.retire(arena);
+    }
+    owner.retire(local);
+    owner.retire(command);
+    for m in code {
+        owner.retire(m);
+    }
+    owner.retire(input);
+    for m in weights {
+        owner.retire(m);
+    }
+}
