@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `bb786bc2` records installed source-only parts:237,138,432B/48layers/54Tensorbanks/528bindings/1083spans,zero captured Programs/controls/State/templates;old evidence retained. `d61dc3c6` admits charged native banks and retires eight held Works without GPU work. Positioned-window delegation now uses the same charged spans, no added storage; mapped3-row test/fresh freestanding0warnings pass after the full165models/binding4/OS/Program9/Python40 confirmation. q27 owns recording/bank lifetime split and fresh dispatch/retirement; sole Role/joint functional check follow complete4c, then9b.
+- Installed source-only parts remain237,138,432B/48layers/54Tensorbanks/528bindings,zero captured Programs/controls/State/templates;old evidence retained. MTP target adapters now use each row's actual position; full/front-only compiler ports record one-row input metadata while retaining the complete engine Work proof, with identical commands and no retag/storage/Step addition. Required165models/binding4/OS603+558/Program9/Python40 pass; freestanding compiles with q27 native_batch WIP warnings. q27 can use compile_for_batch/compile_front_for_batch with round.batch while completing fresh control/retirement; sole Role/joint functional check follow complete4c, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

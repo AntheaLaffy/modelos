@@ -728,6 +728,8 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert!(unsafe { p.submission(&maps) }.is_ok());
             assert!(unsafe { p.submission(&maps[..maps.len() - 1]) }.is_err());
             assert!(unsafe { p.submission(&maps[state_refs.len()..]) }.is_err());
+            let full_descriptors = p.descriptor_bytes().to_vec();
+            let full_push = p.push_words().to_vec();
             let suffix = if w.draft_options().unwrap().rotate_cache {
                 35
             } else {
@@ -755,7 +757,100 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
             assert_eq!(front.recording().copies, 3); // inputs only; no head counter reader
             assert!(unsafe { front.submission(&maps) }.is_ok());
             assert!(unsafe { front.submission(&maps[..maps.len() - 1]) }.is_err());
-            drop(front);
+            let front_descriptors = front.descriptor_bytes().to_vec();
+            let front_push = front.push_words().to_vec();
+            // The unrelated held Work deliberately comes first at cell30;
+            // this frame still records its own one-row input at cell7.
+            let batch = [
+                Work {
+                    handle: Handle {
+                        slot: 2,
+                        generation: 1,
+                    },
+                    request: 2,
+                    position: 30,
+                    token: 17,
+                    count: 1,
+                },
+                work,
+            ];
+            let mut storage = front.into_storage();
+            for complete in [true, false] {
+                let registry = Registry {
+                    entries: &entries,
+                    functions: &functions,
+                };
+                let key = Key {
+                    program: 1,
+                    segment: 2,
+                    bindings: 1,
+                };
+                let program = if complete {
+                    mtp.compile_for_batch(
+                        &model, input, &bank, registry, storage, key, &batch, &maps,
+                    )
+                } else {
+                    mtp.compile_front_for_batch(
+                        &model, input, &bank, registry, storage, key, &batch, &maps,
+                    )
+                }
+                .unwrap();
+                assert_eq!(program.step(92, 0).unwrap().batch(), batch);
+                assert_eq!(mtp.work()[0].position, 7);
+                assert_eq!(
+                    program.descriptor_bytes(),
+                    if complete {
+                        &full_descriptors
+                    } else {
+                        &front_descriptors
+                    }
+                );
+                assert_eq!(
+                    program.push_words(),
+                    if complete { &full_push } else { &front_push }
+                );
+                assert!(unsafe { program.submission(&maps) }.is_ok());
+                storage = program.into_storage();
+            }
+            // The input Work loan ends with recording. Only the full engine
+            // batch and the original mapped leases outlive this local table.
+            let program = {
+                let selected = [work];
+                let places = mtp.places(&model, &maps, input).unwrap();
+                model
+                    .compile_graph_with_input_work(
+                        mtp.graph(),
+                        0..1,
+                        u32::MAX,
+                        1,
+                        mtp.arena().unwrap().address(),
+                        &places,
+                        &[],
+                        &[],
+                        &bank,
+                        None,
+                        Registry {
+                            entries: &entries,
+                            functions: &functions,
+                        },
+                        storage,
+                        Key {
+                            program: 1,
+                            segment: 3,
+                            bindings: 1,
+                        },
+                        &batch,
+                        &selected,
+                        &maps,
+                        &mtp.counter_copy().unwrap(),
+                        V::MtpRows::all(1),
+                    )
+                    .unwrap()
+            };
+            assert_eq!(program.step(93, 0).unwrap().batch(), batch);
+            assert_eq!(program.descriptor_bytes(), full_descriptors);
+            assert_eq!(program.push_words(), full_push);
+            drop(program);
             drop(mtp);
             drop(maps);
             owner.retire(mtp_device);

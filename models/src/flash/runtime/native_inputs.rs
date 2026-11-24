@@ -257,6 +257,21 @@ impl<'a> NativeInputFrame<'a> {
                 .read()
         }
     }
+    /// One row's immutable CPU metadata; this grants no device readiness.
+    pub fn position_at(&self, row: u32) -> Result<u32> {
+        let records = unsafe {
+            core::slice::from_raw_parts(
+                self.cpu
+                    .as_ptr()
+                    .cast::<u8>()
+                    .add(self.layout.steps.offset as usize)
+                    .cast::<[i32; 4]>(),
+                self.rows as usize,
+            )
+        };
+        let record = records.get(row as usize).ok_or(Error::Invalid)?;
+        u32::try_from(record[0]).map_err(|_| Error::Invalid)
+    }
     pub fn rows(&self) -> u32 {
         self.rows
     }

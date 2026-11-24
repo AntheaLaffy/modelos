@@ -131,11 +131,7 @@ impl<'a> NativeMtpInput<'a> {
         if row >= rows {
             return Err(Error::Invalid);
         }
-        let position = window
-            .inputs()
-            .position()
-            .checked_add(row)
-            .ok_or(Error::Capacity)?;
+        let position = window.inputs().position_at(row)?;
         let residual = window.inputs().residual()?;
         let stride = residual.bytes() / u64::from(rows);
         let residual = range(
@@ -409,7 +405,17 @@ impl<'a> NativeMtpFrame<'a> {
         key: Key,
         operands: &'a [&'a Mapping],
     ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(model, input, bank, registry, storage, key, operands, true)
+        self.compile_scope(
+            model,
+            input,
+            bank,
+            registry,
+            storage,
+            key,
+            self.work(),
+            operands,
+            true,
+        )
     }
     /// Catch up one accepted target row's own K/V before drafting at the
     /// selected last row. No head, proposal publication or state Commit runs.
@@ -424,7 +430,53 @@ impl<'a> NativeMtpFrame<'a> {
         key: Key,
         operands: &'a [&'a Mapping],
     ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_scope(model, input, bank, registry, storage, key, operands, false)
+        self.compile_scope(
+            model,
+            input,
+            bank,
+            registry,
+            storage,
+            key,
+            self.work(),
+            operands,
+            false,
+        )
+    }
+    /// Full drafter graph over this frame's one-row inputs, retaining the
+    /// original enclosing Step batch, including Works with no device row.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_for_batch<'image>(
+        &self,
+        model: &'a Model<'image>,
+        input: NativeMtpInput<'a>,
+        bank: &'a BankBinding<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_scope(
+            model, input, bank, registry, storage, key, batch, operands, true,
+        )
+    }
+    /// Front-only catch-up with the complete enclosing Step's Work proof;
+    /// this neither creates a Step nor enables speculative batch drafting.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_front_for_batch<'image>(
+        &self,
+        model: &'a Model<'image>,
+        input: NativeMtpInput<'a>,
+        bank: &'a BankBinding<'a>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+    ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_scope(
+            model, input, bank, registry, storage, key, batch, operands, false,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     fn compile_scope<'image>(
@@ -435,6 +487,7 @@ impl<'a> NativeMtpFrame<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         key: Key,
+        batch: &'a [Work],
         operands: &'a [&'a Mapping],
         complete: bool,
     ) -> gpu::Result<Program<'a, 'image>> {
@@ -442,7 +495,7 @@ impl<'a> NativeMtpFrame<'a> {
             .places(model, operands, input)
             .map_err(|_| gpu::Error::Invalid)?;
         let copies = self.counter_copy().map_err(|_| gpu::Error::Invalid)?;
-        model.compile_graph_with_copies(
+        model.compile_graph_with_input_work(
             &self.graph,
             0..1,
             if complete {
@@ -460,6 +513,7 @@ impl<'a> NativeMtpFrame<'a> {
             registry,
             storage,
             key,
+            batch,
             self.work(),
             operands,
             if complete { &copies } else { &[] },

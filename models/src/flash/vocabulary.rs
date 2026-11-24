@@ -526,7 +526,8 @@ impl<'plan, 'a> StateBanks<'plan, 'a> {
 struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     model: &'a Model<'image>,
     banks: StateBanks<'plan, 'a>,
-    batch: &'a [Work],
+    /// Kernel input metadata consumed only while the common recorder runs.
+    batch: &'plan [Work],
     operands: &'a [&'a Mapping],
     private: [MappedRange<'a>; 3],
     sequence: RefCell<&'s mut Sequence<'record>>,
@@ -2371,6 +2372,7 @@ impl<'image> Model<'image> {
             storage,
             key,
             batch,
+            batch,
             operands,
             copies,
             mtp,
@@ -2417,6 +2419,54 @@ impl<'image> Model<'image> {
             storage,
             key,
             batch,
+            batch,
+            operands,
+            copies,
+            mtp,
+        )
+    }
+    /// Record kernels from explicit input Work metadata while retaining the
+    /// complete enclosing Step batch as the Program's retirement proof.
+    /// Input Work is consumed during recording; its mapped data and every bank
+    /// remain in the retained operands. No completed Program is retagged.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_graph_with_input_work<'a>(
+        &'a self,
+        graph: &Graph<'_>,
+        layers: core::ops::Range<u32>,
+        segments: u32,
+        rows: u32,
+        arena: u64,
+        places: &dyn Places,
+        plans: &[GroupPlan<'_, 'a, 'image>],
+        tokens: &[u32],
+        bank: &'a BankBinding<'a>,
+        positions: Option<PositionRows<'a>>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        input_work: &[Work],
+        operands: &'a [&'a Mapping],
+        copies: &[(u64, u64, u64)],
+        mtp: MtpRows,
+    ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_graph_banks(
+            graph,
+            layers,
+            segments,
+            rows,
+            arena,
+            places,
+            plans,
+            tokens,
+            StateBanks::One(bank),
+            positions,
+            registry,
+            storage,
+            key,
+            batch,
+            input_work,
             operands,
             copies,
             mtp,
@@ -2439,6 +2489,7 @@ impl<'image> Model<'image> {
         storage: Storage<'a>,
         key: Key,
         batch: &'a [Work],
+        input_work: &[Work],
         operands: &'a [&'a Mapping],
         copies: &[(u64, u64, u64)],
         mtp: MtpRows,
@@ -2454,7 +2505,7 @@ impl<'image> Model<'image> {
                 let vocabulary = Vocabulary {
                     model: self,
                     banks,
-                    batch,
+                    batch: input_work,
                     operands,
                     private,
                     sequence: RefCell::new(sequence),

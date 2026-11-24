@@ -301,7 +301,9 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
             let mut model = Model::parse(&data).unwrap();
             model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
-            for (capacity, rows) in [(1, 1), (8, 3), (8, 8)] {
+            for (capacity, rows, positioned) in
+                [(1, 1, false), (8, 3, false), (8, 8, false), (8, 3, true)]
+            {
                 let target_layout = NativeWindowLayout::new(&model, capacity).unwrap();
                 let mtp_layout = NativeMtpLayout::new(&model, 80, 8192, 4).unwrap();
                 let (host_layout, host_offset) =
@@ -340,18 +342,38 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                 .unwrap();
                 let tokens: Vec<_> = (0..rows).map(|i| 17 + i).collect();
                 let position = 7;
+                let positions: Vec<_> = if positioned {
+                    std::vec![30, 31, 7]
+                } else {
+                    (position..position + rows).collect()
+                };
                 let target = unsafe {
-                    NativeWindowFrame::initialize(
-                        target_layout,
-                        &model,
-                        &tokens,
-                        position,
-                        false,
-                        false,
-                        core::slice::from_raw_parts_mut(cpu, target_layout.host.size()),
-                        target_host,
-                        target_device,
-                    )
+                    let cpu = core::slice::from_raw_parts_mut(cpu, target_layout.host.size());
+                    if positioned {
+                        NativeWindowFrame::initialize_rows(
+                            target_layout,
+                            &model,
+                            &tokens,
+                            &positions,
+                            false,
+                            false,
+                            cpu,
+                            target_host,
+                            target_device,
+                        )
+                    } else {
+                        NativeWindowFrame::initialize(
+                            target_layout,
+                            &model,
+                            &tokens,
+                            position,
+                            false,
+                            false,
+                            cpu,
+                            target_host,
+                            target_device,
+                        )
+                    }
                 }
                 .unwrap();
                 let w = model.prompt().weights();
@@ -373,7 +395,8 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                 let mixed = target.head_buffer(arch::decode_head_buffer::MIXED).unwrap();
                 for row in 0..rows {
                     let (cell, input) = NativeMtpInput::from_target(&target, row).unwrap();
-                    assert_eq!(cell, position + row);
+                    assert_eq!(cell, positions[row as usize]);
+                    assert_eq!(target.inputs().position_at(row).unwrap(), cell);
                     assert_eq!(
                         input.residual.address(),
                         raw.address() + u64::from(row) * wide
@@ -410,6 +433,7 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                     }
                     .unwrap();
                     let places = mtp.places(&model, &maps, input).unwrap();
+                    assert_eq!(mtp.work()[0].position, cell);
                     assert_eq!(
                         places.live(0, V::MTP_RESIDUAL).unwrap(),
                         (input.residual.address(), wide)
@@ -440,7 +464,7 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                 }
                 assert!(NativeMtpInput::from_target(&target, rows).is_err());
                 assert!(NativeMtpInput::from_target(&target, u32::MAX).is_err());
-                drop(target);
+                assert!(target.inputs().position_at(rows).is_err());
                 owner.retire(weights);
                 owner.retire(device);
                 owner.retire(host);
