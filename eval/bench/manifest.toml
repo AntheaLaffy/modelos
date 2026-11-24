@@ -171,6 +171,36 @@ backs = "docs/algorithms.md (the one configuration a model runs): the 27B on vLL
 baseline = "the other two agent-swesmith-27b scenes on the same turns"
 note = "Eight SWE-smith agent sessions (MIT) on four closed-loop clients, a turn 2 s after the client's last answer: eval/traces/agent_swesmith.py --model 27b --clients 4"
 
+[experiment.agentx-27b-modelos]
+claim = "RQ4, the single-model floor on AgentX (quote 431)"
+kind = "perf"
+case = "agentx-27b-modelos"
+runtime = "~60 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/experiments.md RQ4: the 27B on ModelOS"
+baseline = "the other two agentx-27b scenes on the same requests"
+note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s: eval/traces/agentx.py --model 27b --split eval --clients 8"
+
+[experiment.agentx-27b-sglang-mtp]
+claim = "RQ4, the single-model floor on AgentX (quote 431)"
+kind = "perf"
+case = "agentx-27b-sglang-mtp"
+runtime = "~60 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/experiments.md RQ4: the 27B on SGLang with its MTP setting"
+baseline = "the other two agentx-27b scenes on the same requests"
+note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s: eval/traces/agentx.py --model 27b --split eval --clients 8"
+
+[experiment.agentx-27b-vllm-mtp]
+claim = "RQ4, the single-model floor on AgentX (quote 431)"
+kind = "perf"
+case = "agentx-27b-vllm-mtp"
+runtime = "~60 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/experiments.md RQ4: the 27B on vLLM with its MTP setting"
+baseline = "the other two agentx-27b scenes on the same requests"
+note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s: eval/traces/agentx.py --model 27b --split eval --clients 8"
+
 [experiment.activation-modelos-flash]
 claim = "Activation to ready (number 3)"
 kind = "perf"
