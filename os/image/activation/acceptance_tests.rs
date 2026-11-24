@@ -12,6 +12,86 @@ use crate::{
 extern crate std;
 use std::{boxed::Box, cell::Cell, vec};
 
+fn preparation_fixture(started: u64) -> Acceptance {
+    let layout = StagingLayout {
+        descriptors: 0,
+        push_words: 0,
+        kernels: 0,
+    };
+    // Only the source-preparation gate is exercised. These empty storage
+    // fields grant no MMU/device capability and are never dereferenced.
+    Acceptance {
+        metadata: None,
+        arguments: 0,
+        arenas: [const { None }; MAPS],
+        slots: ptr::null_mut(),
+        refs: ptr::null_mut(),
+        flights: ptr::null_mut(),
+        depth: 0,
+        compute_units: 0,
+        mapped: 0,
+        upstream: &[],
+        layout,
+        execution: ExecutionLayout {
+            staging: layout,
+            frame: core::alloc::Layout::new::<()>(),
+            workspace_bytes: 0,
+        },
+        binding: None,
+        refused_channel: None,
+        failed: None,
+        mmu_error: None,
+        instance: 1,
+        image_key: 1,
+        done: false,
+        started,
+        weights_done: false,
+        weights_waited: false,
+    }
+}
+
+#[test]
+fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watchdog() {
+    let mut stage = preparation_fixture(7);
+    let now = 240_000_000_000;
+    for at in [now, now + 1] {
+        assert_eq!(stage.prepare_weights(at, || Ok(false)), Ok(false));
+        assert_eq!(stage.mapped, 0);
+        assert!(!stage.is_prepared());
+        assert!(matches!(stage.take_binding(), Err(Error::State)));
+        assert_eq!(stage.started, 7, "no acceptance device work has begun");
+    }
+    assert_eq!(stage.prepare_weights(now + 2, || Ok(true)), Ok(true));
+    assert_eq!(stage.started, now + 2);
+    assert!(
+        !stage.is_prepared(),
+        "source completion is not a model binding"
+    );
+    // Once MMU progression may start, the source is not polled again and
+    // its original watchdog cannot slide with subsequent owner passes.
+    stage.mapped = 1;
+    assert_eq!(
+        stage.prepare_weights(now + 3, || panic!("source already fenced")),
+        Ok(true)
+    );
+    assert_eq!(stage.started, now + 2);
+}
+
+#[test]
+fn immediate_weight_defaults_and_refusals_keep_the_existing_acceptance_origin() {
+    let mut immediate = preparation_fixture(7);
+    assert_eq!(immediate.prepare_weights(100, || Ok(true)), Ok(true));
+    assert_eq!(immediate.started, 7);
+    let mut refused = preparation_fixture(7);
+    assert_eq!(
+        refused.prepare_weights(100, || Err(Error::Engine)),
+        Err(Error::Engine)
+    );
+    assert_eq!(refused.started, 7);
+    assert!(!refused.weights_done);
+    assert!(!refused.is_prepared());
+}
+
 #[test]
 fn fragmented_acceptance_workspace_waits_for_idle_reclamation_before_any_owner_is_created() {
     // The runtime copy reached Acceptance with enough total free VRAM but
@@ -268,6 +348,8 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         image_key: 1,
         done: true,
         started: 0,
+        weights_done: true,
+        weights_waited: false,
     };
     let identity = Identity {
         weights: [1; 32],

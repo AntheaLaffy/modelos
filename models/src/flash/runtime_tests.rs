@@ -337,11 +337,15 @@ mod paths {
 }
 
 pub(crate) fn physical_parts() -> Option<std::vec::Vec<u8>> {
-    use std::io::{Read, Seek, SeekFrom};
     // `MODELOS_FLASH_PARTS` selects another disk, as the integration tests
     // do; the default is the one `paths.toml` names.
     let path = std::env::var("MODELOS_FLASH_PARTS")
         .unwrap_or_else(|_| paths::flash_parts().to_string_lossy().into_owned());
+    physical_parts_from(path)
+}
+
+pub(crate) fn physical_parts_from(path: impl AsRef<std::path::Path>) -> Option<std::vec::Vec<u8>> {
+    use std::io::{Read, Seek, SeekFrom};
     let mut file = std::fs::File::open(path).ok()?;
     let capacity = file.metadata().ok()?.len();
     let mut header = [0u8; 512];

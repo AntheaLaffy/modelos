@@ -307,6 +307,19 @@ pub trait Model<'a> {
     fn adopt_weights(&self, reader: crate::WeightReader) -> Option<crate::WeightReader> {
         Some(reader)
     }
+    /// Progress preparation through an adopted weight reader before the
+    /// execution binding is created. True means those source reads fenced;
+    /// it is not a model/GPU Ready publication. Retain every accepted owner
+    /// on error. Once complete, remain complete until drainage/retirement.
+    fn poll_weights(&self) -> Result<bool> {
+        Ok(true)
+    }
+    /// Stop preparation and drain its accepted source reads before returning
+    /// the weight reader or freeing its targets. False retains all owners
+    /// for the next existing activation-owner pass, without a new I/O loop.
+    fn drain_weights(&self) -> Result<bool> {
+        Ok(true)
+    }
     /// The RAM tier's chunk `index`, which the model allocated when it
     /// adopted the weights: its Object and bytes, for the activation to map
     /// for the GPU in place. `None` past the last, or for a model with none.

@@ -526,7 +526,23 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         &self,
         reader: modelos_core::image::activation::body::WeightReader,
     ) -> Option<modelos_core::image::activation::body::WeightReader> {
-        unsafe { self.filler.adopt(&self.model, reader).err() }
+        unsafe {
+            self.filler
+                .adopt(
+                    &self.model,
+                    reader,
+                    &(&*self.cache_index.get())[..self.cache_filled.get() as usize],
+                )
+                .err()
+        }
+    }
+    #[cfg(feature = "kernel")]
+    fn poll_weights(&self) -> Result<bool> {
+        unsafe { self.filler.poll_weights(&self.model) }
+    }
+    #[cfg(feature = "kernel")]
+    fn drain_weights(&self) -> Result<bool> {
+        unsafe { self.filler.drain_weights() }
     }
     #[cfg(feature = "kernel")]
     fn release_weights(&self) -> Result<Option<modelos_core::WeightReader>> {

@@ -81,6 +81,18 @@ impl Filler {
         &'a self,
         model: &super::super::Model<'_>,
     ) -> Pool<'a> {
+        self.test_pool(model, 16, 16, 4 << 20)
+    }
+    pub(super) unsafe fn test_seed_pool<'a>(&'a self, model: &super::super::Model<'_>) -> Pool<'a> {
+        self.test_pool(model, 3, 1, modelos_core::memory::tier::POOL_RESERVE)
+    }
+    unsafe fn test_pool<'a>(
+        &'a self,
+        model: &super::super::Model<'_>,
+        slots: u64,
+        minimum_slots: u32,
+        reserve: u64,
+    ) -> Pool<'a> {
         let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
         let stride = (0..model.experts().layers())
             .map(|l| model.experts().format(l).unwrap().bytes)
@@ -88,7 +100,7 @@ impl Filler {
             .unwrap()
             .next_multiple_of(4096);
         let allocation =
-            Layout::from_size_align((stride * 16 + (4 << 20)) as usize, 2 << 20).unwrap();
+            Layout::from_size_align((stride * slots + reserve) as usize, 2 << 20).unwrap();
         let pointer = alloc_zeroed(allocation);
         assert!(!pointer.is_null());
         let prior =
@@ -104,7 +116,7 @@ impl Filler {
                     stride,
                     layers: model.experts().layers(),
                     experts: model.experts().experts(),
-                    minimum_slots: 16,
+                    minimum_slots,
                 },
                 &self.addresses(),
             )

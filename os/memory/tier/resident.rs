@@ -39,6 +39,28 @@ pub struct CachePart {
     pub destination: u64,
 }
 
+/// What fills a chunk's slots: tagged reads of the original weight source
+/// disk (`disk::weights::StepReader` in the activation).
+pub trait SlotReads {
+    /// The tag of a read whose payload is at its destination, if any.
+    /// # Safety
+    /// Owner core.
+    unsafe fn landed(&mut self) -> crate::Result<Option<u32>>;
+    /// Whether a lane can take another read.
+    fn free(&self) -> bool;
+    /// Whether any read is in flight.
+    fn busy(&self) -> bool;
+    /// Begin reading `source` to `to`; false when no lane is free.
+    /// # Safety
+    /// `to` holds `source.bytes` and nothing reads them until landed.
+    unsafe fn read(
+        &mut self,
+        source: crate::image::FileRange,
+        to: *mut u8,
+        tag: u32,
+    ) -> crate::Result<bool>;
+}
+
 #[cfg(feature = "kernel")]
 #[path = "resident/copy.rs"]
 mod copy;
@@ -48,10 +70,10 @@ mod stream;
 #[cfg(feature = "kernel")]
 pub use stream::{Stream, StreamIo};
 #[cfg(feature = "kernel")]
-pub use tier::{Resident, SlotReads};
+pub use tier::Resident;
 #[cfg(feature = "kernel")]
 mod tier {
-    use super::{CacheChunk, CachePart, MAX_CACHE_CHUNKS};
+    use super::{CacheChunk, CachePart, SlotReads, MAX_CACHE_CHUNKS};
     use crate::{
         image::FileRange,
         memory::Tier,
@@ -60,24 +82,6 @@ mod tier {
     };
 
     const LARGE: u64 = 2 << 20;
-
-    /// What fills a chunk's slots: reads of the weight source disk that come
-    /// back by tag (the activation's, nodes of its one Step:
-    /// `disk::weights::StepReader`).
-    pub trait SlotReads {
-        /// The tag of a read whose payload is at its destination, if any.
-        /// # Safety
-        /// Owner core.
-        unsafe fn landed(&mut self) -> Result<Option<u32>>;
-        /// Whether a lane can take another read.
-        fn free(&self) -> bool;
-        /// Whether any read is in flight.
-        fn busy(&self) -> bool;
-        /// Begin reading `source` to `to`; false when no lane is free.
-        /// # Safety
-        /// `to` holds `source.bytes` and nothing reads them until landed.
-        unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool>;
-    }
 
     /// The resident Experts of one activation.
     pub struct Resident {

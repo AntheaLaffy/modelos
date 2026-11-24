@@ -16,7 +16,6 @@ mod migration;
 mod placement;
 mod prefix;
 pub mod resident;
-#[cfg(feature = "kernel")]
 pub mod seed;
 pub use migration::Migration;
 #[cfg(feature = "kernel")]

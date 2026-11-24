@@ -95,6 +95,8 @@ pub struct Acceptance {
     image_key: u64,
     done: bool,
     started: u64,
+    weights_done: bool,
+    weights_waited: bool,
 }
 impl Acceptance {
     fn metadata_layout(
@@ -201,6 +203,8 @@ impl Acceptance {
             image_key: resources.model().facts().key,
             done: false,
             started: now,
+            weights_done: false,
+            weights_waited: false,
         };
         match this.prepare(resources, space) {
             Ok(()) => Ok(this),
@@ -356,11 +360,36 @@ impl Acceptance {
         if self.done {
             return Ok(true);
         }
-        let result = self.advance(resources, space, now);
+        let result = (|| {
+            if resources.instance() != self.instance {
+                return Err(Error::Stale);
+            }
+            if !self.prepare_weights(now, || resources.model().poll_weights())? {
+                return Ok(false);
+            }
+            self.advance(resources, space, now)
+        })();
         if let Err(e) = result {
             self.failed = Some(e);
         }
         result
+    }
+    fn prepare_weights(&mut self, now: u64, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        if self.weights_done {
+            return Ok(true);
+        }
+        if !poll()? {
+            self.weights_waited = true;
+            return Ok(false);
+        }
+        self.weights_done = true;
+        if self.weights_waited {
+            // No Acceptance map was posted while preparation waited. Start
+            // its original device watchdog once, at the first MMU phase;
+            // immediate-ready models keep their original deadline unchanged.
+            self.started = now;
+        }
+        Ok(true)
     }
     unsafe fn advance(
         &mut self,
@@ -370,9 +399,6 @@ impl Acceptance {
     ) -> Result<bool> {
         if now.saturating_sub(self.started) > 120_000_000_000 {
             return Err(Error::Quarantined);
-        }
-        if resources.instance() != self.instance {
-            return Err(Error::Stale);
         }
         while self.mapped < self.map_count() {
             let slot = &mut *self.slots.add(self.mapped);

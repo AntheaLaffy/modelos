@@ -325,6 +325,14 @@ struct FillTiming {
     disk: modelos_core::disk::weights::ReadTiming,
 }
 
+#[cfg(any(feature = "kernel", test))]
+struct Seeding {
+    metadata: Option<RamBuffer>,
+    // The slice points into the retained Object, never into this movable
+    // handle. Drop the cursor before retiring that Object.
+    cursor: Option<modelos_core::memory::tier::seed::Seed<'static>>,
+}
+
 pub struct Filler {
     fills: Fills,
     /// A composed prompt keeps this source request until its CPU/GPU readers
@@ -335,6 +343,10 @@ pub struct Filler {
     /// The reused reader's immutable activation preload is outside service.
     #[cfg(feature = "kernel")]
     read_base: Cell<u64>,
+    #[cfg(any(feature = "kernel", test))]
+    seed: UnsafeCell<Option<Seeding>>,
+    #[cfg(any(feature = "kernel", test))]
+    seed_error: Cell<Option<Error>>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
@@ -438,6 +450,10 @@ impl Filler {
             reader: UnsafeCell::new(None),
             #[cfg(feature = "kernel")]
             read_base: Cell::new(0),
+            #[cfg(any(feature = "kernel", test))]
+            seed: UnsafeCell::new(None),
+            #[cfg(any(feature = "kernel", test))]
+            seed_error: Cell::new(None),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
@@ -514,7 +530,11 @@ impl Filler {
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
     pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
-        if self.prompt.get().is_some() || !self.fills.source.idle() || !self.fills.compute.idle() {
+        if (*self.seed.get()).is_some()
+            || self.prompt.get().is_some()
+            || !self.fills.source.idle()
+            || !self.fills.compute.idle()
+        {
             return Err(Error::State);
         }
         if (*self.reader.get())
@@ -533,6 +553,7 @@ impl Filler {
         &self,
         model: &super::Model<'_>,
         reader: WeightReader,
+        resident: &[u32],
     ) -> core::result::Result<(), WeightReader> {
         let mut stride = 0u64;
         for layer in 0..model.live().residency.layers {
@@ -573,7 +594,123 @@ impl Filler {
             self.ple_base.set(ple.logical);
             self.probe_pending.set(true);
         }
+        self.seed_error
+            .set(self.prepare_seed(model, resident).err());
         Ok(())
+    }
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn prepare_seed(&self, model: &super::Model<'_>, resident: &[u32]) -> Result<()> {
+        let experts = model.experts();
+        let keys = (experts.layers() as usize)
+            .checked_mul(experts.experts() as usize)
+            .ok_or(Error::Capacity)?;
+        let layout = core::alloc::Layout::array::<u32>(keys).map_err(|_| Error::Capacity)?;
+        let metadata = match RamBuffer::allocate(2, layout.size() as u64, 4096) {
+            Ok(metadata) => metadata,
+            // As Strata's what-fits fallback, unavailable optional rank
+            // storage leaves ordinary source reads in the existing pool.
+            Err(modelos_core::memory::Error::NoSpace | modelos_core::memory::Error::Capacity) => {
+                super::runtime::note(b"ROLE_GRAPH_RAM_SEED metadata_unavailable=", &[(b"", 1)]);
+                return Ok(());
+            }
+            Err(_) => return Err(Error::Engine),
+        };
+        let state = (*self.seed.get()).insert(Seeding {
+            metadata: Some(metadata),
+            cursor: None,
+        });
+        let metadata = state.metadata.as_ref().ok_or(Error::State)?;
+        let ranked = core::slice::from_raw_parts_mut(metadata.pointer().cast::<u32>(), keys);
+        let count = experts.profile_complement(resident, ranked)? as usize;
+        // The charged Object remains stationary through all Seed calls. No
+        // read borrows metadata after its cursor has been dropped.
+        let ranked = core::slice::from_raw_parts(ranked.as_ptr(), count);
+        state.cursor = Some(modelos_core::memory::tier::seed::Seed::new(
+            &self.tier, ranked,
+        )?);
+        Ok(())
+    }
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn poll_seed(
+        &self,
+        model: &super::Model<'_>,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+    ) -> Result<bool> {
+        let Some(state) = (*self.seed.get()).as_mut() else {
+            return Ok(true);
+        };
+        if let Some(seed) = state.cursor.as_mut() {
+            if !seed.poll(&self.tier, &self.addresses(), reader, |layer, expert| {
+                Ok(model
+                    .expert_parts(layer, expert)?
+                    .map(|part| modelos_core::model::CachePart {
+                        logical: part.logical,
+                        bytes: part.bytes,
+                        destination: part.destination,
+                    }))
+            })? {
+                return Ok(false);
+            }
+            super::runtime::note(
+                b"ROLE_GRAPH_RAM_SEED kept=",
+                &[(b"", u64::from(seed.kept()))],
+            );
+            state.cursor = None;
+        }
+        modelos_core::platform::objects::retire_buffer(&mut state.metadata)
+            .map_err(|_| Error::State)?;
+        *self.seed.get() = None;
+        Ok(true)
+    }
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn drain_seed(
+        &self,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+    ) -> Result<bool> {
+        let Some(state) = (*self.seed.get()).as_mut() else {
+            return Ok(true);
+        };
+        if let Some(seed) = state.cursor.as_mut() {
+            if !seed.cancel(&self.tier, reader)? {
+                return Ok(false);
+            }
+            state.cursor = None;
+        }
+        modelos_core::platform::objects::retire_buffer(&mut state.metadata)
+            .map_err(|_| Error::State)?;
+        *self.seed.get() = None;
+        self.seed_error.set(None);
+        Ok(true)
+    }
+    /// Progress the adopted reader before any serving walk or probe posts.
+    /// # Safety
+    /// Activation owner, before binding execution. Retain the Filler through
+    /// accepted reads; its ordinary serve path is inactive until completion.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn poll_weights(&self, model: &super::Model<'_>) -> Result<bool> {
+        if let Some(error) = self.seed_error.get() {
+            return Err(error);
+        }
+        if (*self.seed.get()).is_none() {
+            return Ok(true);
+        }
+        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
+        if !self.poll_seed(model, reader)? {
+            return Ok(false);
+        }
+        self.read_base.set(reader.reads());
+        Ok(true)
+    }
+    /// Drain preparation before Body returns the same reader or pool backing.
+    /// # Safety
+    /// Same exclusive retained owners as poll_weights; no serving reader.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn drain_weights(&self) -> Result<bool> {
+        if (*self.seed.get()).is_none() {
+            return Ok(true);
+        }
+        let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
+        self.drain_seed(reader)
     }
     pub fn ready(&self) -> bool {
         self.tier.ready()
@@ -2374,3 +2511,6 @@ mod prompt_fill_tests {
 
 #[cfg(test)]
 mod test_sources;
+
+#[cfg(all(test, not(feature = "kernel")))]
+mod seed_tests;

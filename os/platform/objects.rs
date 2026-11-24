@@ -317,7 +317,7 @@ impl RamBuffer {
 /// A refusal restores the same owner, pin and address for recovery.
 /// # Safety
 /// No CPU/device/Move or mapping can still use the backing.
-pub(crate) unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Result<()> {
+pub unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Result<()> {
     if let Some(owner) = slot.take() {
         if let Err((error, owner)) = owner.retire() {
             *slot = Some(owner);

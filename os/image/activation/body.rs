@@ -773,6 +773,9 @@ impl Body {
                 self.retained = None;
             }
             if let Some(model) = self.model {
+                if !model.drain_weights()? {
+                    return Ok(false);
+                }
                 self.retained = model.release_weights()?;
                 self.model = None;
                 if self.retained.is_some() {
