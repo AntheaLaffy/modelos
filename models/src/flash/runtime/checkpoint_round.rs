@@ -193,6 +193,7 @@ impl<'a> FlashSlot<'a> {
             reset: false,
             copies: [(0, 0, 0); MAX_COPIES],
             copied: 0,
+            reset_at: 0,
             phase: if window {
                 Phase::NativeComplete
             } else {

@@ -136,6 +136,7 @@ impl<'a> FlashSlot<'a> {
             reset,
             copies,
             copied,
+            reset_at: 0,
             phase: Phase::Inputs,
             layer: 0,
             shared_issued: false,

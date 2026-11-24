@@ -25,6 +25,7 @@ fn round<'a>(
         reset: g.reset,
         copies: [(0, 0, 0); MAX_COPIES],
         copied: 0,
+        reset_at: 0,
         phase: Phase::NativeComplete,
         layer: 0,
         shared_issued: false,

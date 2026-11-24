@@ -55,6 +55,7 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 (19, 2, false),
                 (8192, 1, true),
                 (8192, 1, false),
+                (262144, 1, true),
             ] {
                 let enabled = StateLayout::new(geometry, context, banks, block, page).unwrap();
                 let layout =
@@ -90,7 +91,12 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 let destination = owner.map(0xe200000000, layout.metadata.size() as u64);
                 let kv_id = owner
                     .memory
-                    .allocate(Kind::KvBlock, Tier::Vram, layout.device.size() as u64, 4096)
+                    .allocate(
+                        Kind::KvBlock,
+                        Tier::Vram,
+                        layout.device.size() as u64,
+                        2 << 20,
+                    )
                     .unwrap();
                 let kv = owner.map_object(kv_id, 0xe300000000);
                 let cpu = unsafe {
@@ -239,9 +245,33 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                         .object(),
                         destination.object()
                     );
-                    let mut copies = [(9, 9, 9); 512];
+                    let mut copies = vec![(9, 9, 9); state.reset_copy_count()];
                     let n = state.reset_copies(selected, &mut copies).unwrap();
                     assert!(state.reset_copies(selected, &mut copies[..n - 1]).is_err());
+                    if context == 262144 {
+                        assert!(n > crate::flash::runtime::MAX_COPIES);
+                        assert!(state.reset_copies(selected, &mut copies[..512]).is_err());
+                    }
+                    let mut first = 0;
+                    while first < n {
+                        let mut chunk = [(9, 9, 9); 17];
+                        let copied = state
+                            .reset_copies_from(selected, first, &mut chunk)
+                            .unwrap();
+                        assert!(copied > 0);
+                        assert_eq!(&chunk[..copied], &copies[first..first + copied]);
+                        assert!(chunk[copied..].iter().all(|copy| *copy == (9, 9, 9)));
+                        first += copied;
+                    }
+                    assert_eq!(state.reset_copies_from(selected, n, &mut []).unwrap(), 0);
+                    assert_eq!(
+                        state.reset_copies_from(selected, n + 1, &mut []),
+                        Err(Error::Invalid)
+                    );
+                    assert_eq!(
+                        state.reset_copies_from(selected, 0, &mut []),
+                        Err(Error::Capacity)
+                    );
                     assert!(copies[..n - 1]
                         .iter()
                         .all(|copy| copy.0 == source.virtual_address() + layout.zero.at as u64));

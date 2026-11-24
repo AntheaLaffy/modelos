@@ -513,33 +513,58 @@ impl<'a> StateFrame<'a> {
         if bank >= self.layout.banks {
             return Err(Error::Invalid);
         }
-        let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
-        let table = usize::from(self.layout.rotary.bytes != 0);
-        if out.len() < n + 1 + table {
+        if out.len() < self.reset_copy_count() {
             return Err(Error::Capacity);
         }
-        for (index, copy) in out[..n].iter_mut().enumerate() {
-            let at = index * ZERO_BYTES;
-            *copy = (
-                self.source.address() + self.layout.zero.at as u64,
-                self.kv.address() + (bank as usize * self.layout.bank_bytes + at) as u64,
-                (self.layout.bank_bytes - at).min(ZERO_BYTES) as u64,
-            );
+        self.reset_copies_from(bank, 0, out)
+    }
+    pub fn reset_copy_count(&self) -> usize {
+        self.layout.bank_bytes.div_ceil(ZERO_BYTES) + 1 + usize::from(self.layout.rotary.bytes != 0)
+    }
+    /// One bounded prefix of the original reset recipe, in its original order.
+    /// The caller requests the next prefix only after this prefix's real fence.
+    pub fn reset_copies_from(
+        &self,
+        bank: u32,
+        first: usize,
+        out: &mut [(u64, u64, u64)],
+    ) -> Result<usize> {
+        if bank >= self.layout.banks {
+            return Err(Error::Invalid);
         }
-        out[n] = (
-            self.source.address() + (self.layout.schema.at + self.layout.maps_at) as u64,
-            self.destination.address()
-                + (self.layout.tables.at + bank as usize * self.layout.table_stride) as u64,
-            self.layout.map_bytes as u64,
-        );
-        if table != 0 {
-            out[n + 1] = (
-                self.source.address() + self.layout.rotary.at as u64,
-                self.destination.address() + self.layout.rotary.at as u64,
-                self.layout.rotary.bytes as u64,
-            );
+        let n = self.layout.bank_bytes.div_ceil(ZERO_BYTES);
+        let total = self.reset_copy_count();
+        if first > total {
+            return Err(Error::Invalid);
         }
-        Ok(n + 1 + table)
+        if first < total && out.is_empty() {
+            return Err(Error::Capacity);
+        }
+        let count = out.len().min(total - first);
+        for (index, copy) in (first..total).zip(&mut out[..count]) {
+            *copy = if index < n {
+                let at = index * ZERO_BYTES;
+                (
+                    self.source.address() + self.layout.zero.at as u64,
+                    self.kv.address() + (bank as usize * self.layout.bank_bytes + at) as u64,
+                    (self.layout.bank_bytes - at).min(ZERO_BYTES) as u64,
+                )
+            } else if index == n {
+                (
+                    self.source.address() + (self.layout.schema.at + self.layout.maps_at) as u64,
+                    self.destination.address()
+                        + (self.layout.tables.at + bank as usize * self.layout.table_stride) as u64,
+                    self.layout.map_bytes as u64,
+                )
+            } else {
+                (
+                    self.source.address() + self.layout.rotary.at as u64,
+                    self.destination.address() + self.layout.rotary.at as u64,
+                    self.layout.rotary.bytes as u64,
+                )
+            };
+        }
+        Ok(count)
     }
 }
 impl Model<'_> {

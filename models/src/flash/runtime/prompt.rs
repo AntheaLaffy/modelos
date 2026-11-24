@@ -43,6 +43,7 @@ enum Phase {
     Tail,
     Mtp,
     Done,
+    NativeReset,
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
@@ -59,6 +60,8 @@ pub(super) struct PromptRound<'a> {
     reset: bool,
     copies: [(u64, u64, u64); MAX_COPIES],
     copied: usize,
+    /// Next reset descriptor to record; readiness still comes from the Step.
+    reset_at: usize,
     phase: Phase,
     layer: u32,
     /// Submitted for this layer; only the Step's actual GPU completion grants readiness.
@@ -320,6 +323,7 @@ impl<'a> FlashSlot<'a> {
             reset,
             copies,
             copied,
+            reset_at: 0,
             phase: Phase::Inputs,
             layer: 0,
             shared_issued: false,
@@ -509,6 +513,7 @@ impl<'a> FlashSlot<'a> {
                                 || matches!(
                                     round.phase,
                                     Phase::NativeSave
+                                        | Phase::NativeReset
                                         | Phase::NativeRestore
                                         | Phase::ConversationSave
                                 )
@@ -539,7 +544,10 @@ impl<'a> FlashSlot<'a> {
                         if segments & (1 << S::PRELUDE) != 0
                             || matches!(
                                 round.phase,
-                                Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave
+                                Phase::NativeSave
+                                    | Phase::NativeRestore
+                                    | Phase::ConversationSave
+                                    | Phase::NativeReset
                             )
                         {
                             &round.copies[..round.copied]
@@ -550,7 +558,10 @@ impl<'a> FlashSlot<'a> {
                     )
                 };
             match round.phase {
-                Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave => compile(
+                Phase::NativeSave
+                | Phase::NativeRestore
+                | Phase::ConversationSave
+                | Phase::NativeReset => compile(
                     window.inputs().graph(),
                     0..1,
                     window.inputs().arena().address(),
@@ -697,7 +708,10 @@ impl<'a> FlashSlot<'a> {
                     if segments & (1 << S::PRELUDE) != 0
                         || matches!(
                             round.phase,
-                            Phase::NativeSave | Phase::NativeRestore | Phase::ConversationSave
+                            Phase::NativeSave
+                                | Phase::NativeRestore
+                                | Phase::ConversationSave
+                                | Phase::NativeReset
                         )
                     {
                         &round.copies[..round.copied]
@@ -1171,6 +1185,7 @@ impl<'a> FlashSlot<'a> {
                     )
                 }
                 Phase::NativeRestore => self.native_restored(&mut r, nodes),
+                Phase::NativeReset => self.native_reset(&mut r, nodes),
                 Phase::NativeSave => self.native_saved(&mut r, nodes),
                 Phase::ConversationSave => {
                     r.phase = r.after_save.take().ok_or(Error::State)?;

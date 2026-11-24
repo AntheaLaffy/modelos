@@ -247,12 +247,32 @@ impl<'a> FlashSlot<'a> {
                 .as_ref()
                 .ok_or(Error::State)?
                 .resetting(r.bank as u32);
+            if self.model().native_state().is_some() {
+                r.reset_at = 0;
+                return self.native_reset(r, nodes);
+            }
             self.round_copies(None, &[r.bank], &mut r.copies)?
         } else {
             0
         };
         r.phase = Phase::Prelude;
         self.prompt_program(r, 1 << S::PRELUDE, &[], nodes)
+    }
+    pub(super) fn native_reset(
+        &mut self,
+        r: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let state = self.model().native_state().ok_or(Error::State)?;
+        r.copied = state.reset_copies_from(r.bank as u32, r.reset_at, &mut r.copies)?;
+        r.reset_at += r.copied;
+        if r.reset_at < state.reset_copy_count() {
+            r.phase = Phase::NativeReset;
+            self.prompt_program(r, 0, &[], nodes)
+        } else {
+            r.phase = Phase::Prelude;
+            self.prompt_program(r, 1 << S::PRELUDE, &[], nodes)
+        }
     }
     pub(in crate::flash::runtime) fn native_restored(
         &mut self,
