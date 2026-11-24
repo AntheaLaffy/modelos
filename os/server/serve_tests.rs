@@ -57,6 +57,94 @@ fn wired(head: &[u8]) -> Wired {
 }
 
 #[test]
+fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flush() {
+    use core::cell::Cell;
+    let mut t = wired(b"");
+    let mut connections = [Connection::EMPTY];
+    let c = &mut connections[0];
+    c.used = true;
+    c.phase = Phase::Stream;
+    c.session = 7;
+    c.instance = 9;
+    c.text_id = 101;
+    c.count = 1;
+    c.live = 1;
+    let event = Event {
+        handle: Handle {
+            slot: 0,
+            generation: 1,
+        },
+        request: 101,
+        session: 7,
+        token: 42,
+        sequence: 1,
+        terminal: true,
+        cancelled: false,
+    };
+    let token = std::format!("data: {{\"text\":\"{}\"}}\n\n", "x".repeat(10000));
+    let finish = std::format!(
+        "data: {{\"text\":\"{}\",\"finish\":true}}\n\n",
+        "x".repeat(12000)
+    );
+    let fed = Cell::new(0);
+    let ended = Cell::new(0);
+    let released = Cell::new(0);
+    let dropped = Cell::new(0);
+    let mut output = std::vec![0u8; 8192];
+    drain_with_decoder(
+        &mut t,
+        &mut connections,
+        &[Some(event)],
+        &mut output,
+        |_, _| None,
+        |instance, observed| {
+            assert_eq!((instance, observed.handle), (9, event.handle));
+            released.set(released.get() + 1);
+            Ok(())
+        },
+        |id, op, sequence, value, out| {
+            assert_eq!((id, sequence), (101, 1));
+            let payload = match op {
+                16 => {
+                    assert_eq!(value, 42);
+                    fed.set(fed.get() + 1);
+                    token.as_bytes()
+                }
+                18 => token.as_bytes(),
+                17 => {
+                    assert_eq!(value, 0);
+                    ended.set(ended.get() + 1);
+                    finish.as_bytes()
+                }
+                19 => finish.as_bytes(),
+                _ => panic!("unexpected decoder operation"),
+            };
+            if payload.len() <= out.len() {
+                out[..payload.len()].copy_from_slice(payload);
+            }
+            Ok(Some(payload.len()))
+        },
+        |id| {
+            assert_eq!(id, 101);
+            assert_eq!(released.get(), 1);
+            dropped.set(dropped.get() + 1);
+        },
+    )
+    .unwrap();
+    assert!(output.len() > 8192);
+    assert_eq!(
+        (fed.get(), ended.get(), released.get(), dropped.get()),
+        (1, 1, 1, 1)
+    );
+    assert!(t
+        .written
+        .windows(finish.len())
+        .any(|bytes| bytes == finish.as_bytes()));
+    assert!(t.written.ends_with(b"0\r\n\r\n"));
+    assert_eq!(connections[0].phase, Phase::Head);
+}
+
+#[test]
 fn a_complete_head_moves_the_connection_to_its_body() {
     let mut input = [0u8; 4096];
     let mut connections = [Connection::EMPTY; 2];
@@ -129,7 +217,7 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
             cancelled: false,
         });
     }
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     let mut t = Wired {
         streams: std::vec::Vec::new(),
         accepted: std::vec::Vec::new(),
@@ -200,7 +288,7 @@ fn a_hook_that_yields_nothing_writes_no_event() {
         terminal: false,
         cancelled: false,
     });
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     let mut t = Wired {
         streams: std::vec::Vec::new(),
         accepted: std::vec::Vec::new(),
@@ -222,7 +310,7 @@ fn a_hook_that_yields_nothing_writes_no_event() {
 
 #[test]
 fn a_terminal_event_frames_as_the_stream_s_end() {
-    let mut out = [0u8; 64];
+    let mut out = std::vec![0u8; 64];
     let event = Event {
         handle: Handle {
             slot: 0,
@@ -332,7 +420,7 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
         bytes: std::vec::Vec::new(),
         again: true,
     };
-    let mut out = [0u8; 256];
+    let mut out = std::vec![0u8; 256];
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     assert_eq!(c[0].tx_sent, 0);
     for _ in 0..100 {
@@ -398,7 +486,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
         bytes: std::vec::Vec::new(),
         again: true,
     };
-    let mut out = [0u8; 512];
+    let mut out = std::vec![0u8; 512];
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     let op = c[0].activation_reply.unwrap().unwrap();
     assert_eq!(op.class, crate::engine::policy::schedule::Class::Batch);
@@ -465,7 +553,7 @@ fn an_unhandled_control_path_answers_404_and_no_receipt() {
         c[0].phase = Phase::Body;
         c[0].route = route;
         let mut t = wired(b"");
-        let mut out = [0u8; 256];
+        let mut out = std::vec![0u8; 256];
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         assert_eq!(c[0].phase, Phase::Head, "the answer completed: {route:?}");
         assert_eq!(t.written, b"HTTP/1.1 404 Not Found\r\nContent-Type: application/json\r\nContent-Length: 0\r\nConnection: keep-alive\r\n\r\n", "{route:?}");
@@ -488,7 +576,7 @@ fn the_native_images_route_lists_what_the_boot_published() {
     c[0].route =
         crate::server::http::Route::Control(crate::server::http::ControlPath::NativeImages);
     let mut t = wired(b"");
-    let mut out = [0u8; 512];
+    let mut out = std::vec![0u8; 512];
     for _ in 0..100 {
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
@@ -514,7 +602,7 @@ fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
     c[0].phase = Phase::Body;
     c[0].route = crate::server::http::Route::Generate(0);
     let mut t = wired(b"");
-    let mut out = [0u8; 256];
+    let mut out = std::vec![0u8; 256];
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     assert!(t.written.is_empty());
     assert_eq!(c[0].phase, Phase::Body);
@@ -621,7 +709,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     connections[0].live = 1;
     let mut t = wired(b"");
     t.fail_flush = true;
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     let mut attempts = 0;
     assert_eq!(
         drain(
@@ -745,7 +833,7 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     connections[0].count = 1;
     connections[0].live = 1;
     let mut t = wired(b"");
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     drain(
         &mut t,
         &mut connections,
@@ -984,7 +1072,7 @@ fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot() {
 fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity() {
     let mut connections = [Connection::EMPTY];
     let mut input = [0u8; 512];
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     let mut closed = std::vec::Vec::new();
     for session in 1..=crate::server::stage::MIN_CONNECTIONS * 3 {
         let mut t = wired(b"GET /server_info HTTP/1.1\r\n\r\n");
@@ -1123,26 +1211,27 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     c.text_id = 101;
     let mut connections = [c];
     let mut t = wired(b"");
-    let mut output = [0u8; 4096];
+    let mut output = std::vec![0u8; 4096];
     let seen = RefCell::new([0u32; 16]);
     let finished = RefCell::new([false; 16]);
     let released = RefCell::new(std::vec::Vec::new());
     let dropped = RefCell::new(std::vec::Vec::new());
-    let decode = |id: u32, op: u32, value: u32, out: &mut [u8]| -> Result<Option<usize>> {
-        let at = (id - 101) as usize;
-        assert!(at < 16);
-        if op == 16 {
-            seen.borrow_mut()[at] += 1;
-            assert!(seen.borrow()[at] <= 128);
-            assert_eq!(value, at as u32);
-        } else {
-            assert_eq!(op, 17);
-            assert!(!finished.borrow()[at]);
-            finished.borrow_mut()[at] = true;
-        }
-        out[..10].copy_from_slice(b"data: {}\n\n");
-        Ok(Some(10))
-    };
+    let decode =
+        |id: u32, op: u32, _sequence: u32, value: u32, out: &mut [u8]| -> Result<Option<usize>> {
+            let at = (id - 101) as usize;
+            assert!(at < 16);
+            if op == 16 {
+                seen.borrow_mut()[at] += 1;
+                assert!(seen.borrow()[at] <= 128);
+                assert_eq!(value, at as u32);
+            } else {
+                assert_eq!(op, 17);
+                assert!(!finished.borrow()[at]);
+                finished.borrow_mut()[at] = true;
+            }
+            out[..10].copy_from_slice(b"data: {}\n\n");
+            Ok(Some(10))
+        };
     let drop_row = |id| {
         assert!(released.borrow().contains(&id));
         assert!(!dropped.borrow().contains(&id));
@@ -1437,7 +1526,7 @@ fn a_policy_object_body_waits_for_its_whole_object_then_attaches() {
     c[0].have = 52;
     let mut input = [0u8; 4096];
     input[48..52].copy_from_slice(b"junk");
-    let mut out = [0u8; 512];
+    let mut out = std::vec![0u8; 512];
     let mut t = wired(b"");
     control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
     // Answered, not left waiting: the reply's own bytes, then the slot back
@@ -1525,7 +1614,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     let mut t = wired(&wire);
     let mut connections = [Connection::EMPTY; 1];
     let mut input = [0u8; 8 << 10];
-    let mut out = [0u8; 4096];
+    let mut out = std::vec![0u8; 4096];
     accept(&mut t, &mut connections, 1, 100).unwrap();
     read(&mut t, &mut connections, &mut input, 101).unwrap();
     assert_eq!(
@@ -1573,7 +1662,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
     }));
     let mut input = [0u8; 1];
     let mut t = wired(b"");
-    let mut out = [0u8; 1024];
+    let mut out = std::vec![0u8; 1024];
     for _ in 0..100 {
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
@@ -1641,7 +1730,7 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
         error: 0,
     });
     let mut t = wired(b"");
-    let mut out = [0u8; 1024];
+    let mut out = std::vec![0u8; 1024];
     for _ in 0..100 {
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         if c[0].phase == Phase::Head {
@@ -1760,7 +1849,7 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
     };
     let mut connections = [streaming(7)];
     let mut t = Reset;
-    let mut output = [0u8; 1024];
+    let mut output = std::vec![0u8; 1024];
     let mut released = 0;
     assert_eq!(
         drain(
@@ -1808,7 +1897,7 @@ fn workload_class_unknown_instance_is_an_explicit_refusal() {
         c[0].route = route;
         let mut t = wired(b"");
         let mut input = [0; 1];
-        let mut out = [0; 512];
+        let mut out = std::vec![0; 512];
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         let text = std::string::String::from_utf8(t.written).unwrap();
         assert!(text.contains("\"accepted\":false"));

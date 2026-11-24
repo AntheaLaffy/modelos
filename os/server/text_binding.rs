@@ -42,7 +42,14 @@ extern "C" {
     fn mos_text_http_adopt(wire: *mut u8, bytes: usize, binding: usize) -> i32;
     /// One decoder slot's next frame: `op` 16 is a token, 17 the terminator
     /// with `value` 0 for length and 1 for an abort.
-    fn mos_text_http_event(id: u32, op: u32, value: u32, output: *mut u8, capacity: usize) -> i32;
+    fn mos_text_http_event(
+        id: u32,
+        op: u32,
+        sequence: u32,
+        value: u32,
+        output: *mut u8,
+        capacity: usize,
+    ) -> i32;
     /// Grow decoder credit with the same serving table, preserving live IDs.
     fn mos_text_http_reserve(slots: usize) -> i32;
     /// Slots a request can still be given.
@@ -51,14 +58,16 @@ extern "C" {
     fn mos_text_http_drop(id: u32);
 }
 
-/// The frame a token is written as, into `out`.
+/// The frame a token is written as, into `out`. A length greater than `out`
+/// reports required storage; ops 18/19 retry rendering without feeding a token.
 ///
 /// `Ok(None)` when the component has nothing to say about the token, which
 /// happens only if the slot was released under the event.
-pub fn event(id: u32, op: u32, value: u32, out: &mut [u8]) -> Result<Option<usize>> {
+pub fn event(id: u32, op: u32, sequence: u32, value: u32, out: &mut [u8]) -> Result<Option<usize>> {
     // Safety: `out` is the caller's writable slice and `capacity` is its
     // length, which is the contract the entry states.
-    let bytes = unsafe { mos_text_http_event(id, op, value, out.as_mut_ptr(), out.len()) };
+    let bytes =
+        unsafe { mos_text_http_event(id, op, sequence, value, out.as_mut_ptr(), out.len()) };
     if bytes >= 0 {
         return Ok(Some(bytes as usize));
     }

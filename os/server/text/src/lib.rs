@@ -535,12 +535,15 @@ struct SseEvent<'a> {
     text: &'a str,
 }
 
+/// Counts above capacity report required bytes, not copied bytes. Ops 18/19
+/// render current state without consuming another token.
 /// # Safety
 /// `output` must be writable for `capacity` bytes during this serialized call.
 #[no_mangle]
 pub unsafe extern "C" fn mos_text_http_event(
     id: u32,
     op: u32,
+    sequence: u32,
     value: u32,
     output: *mut u8,
     capacity: usize,
@@ -555,29 +558,33 @@ pub unsafe extern "C" fn mos_text_http_event(
         None => return -7,
     };
     if op == 16 {
-        if request.ids.len() >= request.budget {
+        let sequence = sequence as usize;
+        if sequence == request.ids.len() && request.ids.last() == Some(&value) {
+            // Same publication retried after an allocation/framing refusal.
+        } else if sequence == request.ids.len() + 1 && request.ids.len() < request.budget {
+            let start = clock();
+            request.ids.push(value);
+            match request.stream.step(value) {
+                Ok(Some(chunk)) => request.text.push_str(&chunk),
+                Ok(None) => (),
+                Err(_) => return -6,
+            }
+            if request.ids.len() == request.budget {
+                let complete = match request.tokenizer.decode(&request.ids, true) {
+                    Ok(value) => value,
+                    Err(_) => return -6,
+                };
+                request.text = complete;
+            }
+            account(1, start);
+        } else {
             return -6;
         }
-        let start = clock();
-        request.ids.push(value);
-        match request.stream.step(value) {
-            Ok(Some(chunk)) => request.text.push_str(&chunk),
-            Ok(None) => (),
-            Err(_) => return -6,
-        }
-        if request.ids.len() == request.budget {
-            let complete = match request.tokenizer.decode(&request.ids, true) {
-                Ok(value) => value,
-                Err(_) => return -6,
-            };
-            request.text = complete;
-        }
-        account(1, start);
-    } else if op != 17 {
+    } else if !matches!(op, 17 | 18 | 19) {
         return -6;
     }
     let start = clock();
-    let finish_reason = if op == 17 {
+    let finish_reason = if matches!(op, 17 | 19) {
         Some(SseFinish {
             length: (value == 0).then_some(request.ids.len()),
             kind: if value == 0 { "length" } else { "abort" },
@@ -594,23 +601,26 @@ pub unsafe extern "C" fn mos_text_http_event(
         output_ids: &request.ids,
         text: &request.text,
     };
-    if capacity < 8 {
-        return -5;
-    }
     // Serialize borrowed state straight into the bridge's reusable buffer.
-    // Cursor over a slice cannot grow it or allocate a second JSON buffer.
+    // The normal path needs no intermediate JSON allocation. On a size
+    // refusal serde_json measures the actual frame for the owner's growth;
+    // the subsequent render-only call keeps this exact decoder state.
     let mut writer = Cursor::new(std::slice::from_raw_parts_mut(output, capacity));
     if writer.write_all(b"data: ").is_err()
         || serde_json::to_writer(&mut writer, &data).is_err()
         || writer.write_all(b"\n\n").is_err()
     {
-        return -5;
+        return serde_json::to_vec(&data)
+            .ok()
+            .and_then(|bytes| bytes.len().checked_add(8))
+            .and_then(|bytes| i32::try_from(bytes).ok())
+            .unwrap_or(-5);
     }
     let bytes = writer.position() as i32;
     // The HTTP owner still has to publish this terminal event and run cleanup.
     // Releasing here lets another owner reuse the ID before the old owner's
     // drop call, which would erase the new request. Only http_drop releases it.
-    if op == 17 && PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
+    if matches!(op, 17 | 19) && PROFILE_ENABLED.load(std::sync::atomic::Ordering::Relaxed) {
         PROFILE.lock().unwrap()[3] += 1;
     }
     account(2, start);

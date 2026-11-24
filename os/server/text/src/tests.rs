@@ -95,8 +95,55 @@ fn serving_growth_preserves_live_decoders_and_exposes_the_entire_cohort_demand()
     // Old slots decode through their exact retained tokenizer after growth.
     let mut output=[0u8;1024];
     for index in [0,128,168] {
-        assert!(unsafe{mos_text_http_event(wires[index][4],16,1,output.as_mut_ptr(),output.len())}>0);
+        assert!(unsafe{mos_text_http_event(wires[index][4],16,1,1,output.as_mut_ptr(),output.len())}>0);
     }
     for wire in wires {mos_text_http_drop(wire[4]);}
     assert_eq!(mos_text_http_available(),289);
+}
+
+#[test]
+fn cumulative_frames_report_actual_size_and_retries_keep_one_publication() {
+    let _guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    bind(&input("same"), 1, 4);
+    assert_eq!(mos_text_reset(0, 1), 0);
+    REQUESTS.lock().unwrap()[0].as_mut().unwrap().budget = 1148;
+    let mut output = vec![0u8; 4096];
+    let mut grew = false;
+    for sequence in 1..=1148 {
+        let mut bytes = unsafe {
+            mos_text_http_event(1, 16, sequence, 1, output.as_mut_ptr(), output.len())
+        };
+        assert!(bytes > 0);
+        if bytes as usize > output.len() {
+            grew = true;
+            output.resize(bytes as usize, 0);
+            bytes = unsafe {
+                mos_text_http_event(1, 18, sequence, 1, output.as_mut_ptr(), output.len())
+            };
+            // Retry after a physical allocation refusal also names the same
+            // engine sequence; even the token op must not append it twice.
+            assert_eq!(unsafe {
+                mos_text_http_event(1, 16, sequence, 1, output.as_mut_ptr(), output.len())
+            }, bytes);
+        }
+        let row: serde_json::Value =
+            serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap();
+        assert_eq!(row["meta_info"]["completion_tokens"], sequence);
+        assert_eq!(row["output_ids"].as_array().unwrap().len(), sequence as usize);
+    }
+    assert!(grew);
+    let required = unsafe {
+        mos_text_http_event(1, 17, 1148, 0, output.as_mut_ptr(), output.len())
+    };
+    assert!(required > 0);
+    output.resize(required as usize, 0);
+    let bytes = unsafe {
+        mos_text_http_event(1, 19, 1148, 0, output.as_mut_ptr(), output.len())
+    };
+    assert_eq!(bytes, required);
+    let row: serde_json::Value =
+        serde_json::from_slice(&output[6..bytes as usize - 2]).unwrap();
+    assert_eq!(row["meta_info"]["finish_reason"]["length"], 1148);
+    assert_eq!(row["output_ids"].as_array().unwrap().len(), 1148);
+    mos_text_http_drop(1);
 }

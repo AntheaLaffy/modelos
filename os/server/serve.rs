@@ -14,6 +14,7 @@ use crate::server::event;
 use crate::server::http::{self, Progress};
 use crate::server::stage::{Connection, Phase};
 use crate::{Error, Result};
+use alloc::vec::Vec;
 
 /// Read what arrived, and parse a head when it is complete.
 ///
@@ -386,7 +387,7 @@ pub fn drain(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
     events: &[Option<Event>],
-    output: &mut [u8],
+    output: &mut Vec<u8>,
     text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
     release: impl FnMut(u64, &Event) -> Result<()>,
 ) -> Result<usize> {
@@ -397,14 +398,14 @@ pub fn drain(
         output,
         text,
         release,
-        |id, op, value, out| {
+        |id, op, sequence, value, out| {
             #[cfg(feature = "kernel")]
             {
-                crate::server::text_binding::event(id, op, value, out)
+                crate::server::text_binding::event(id, op, sequence, value, out)
             }
             #[cfg(not(feature = "kernel"))]
             {
-                let _ = (id, op, value, out);
+                let _ = (id, op, sequence, value, out);
                 Ok(None)
             }
         },
@@ -418,14 +419,49 @@ pub fn drain(
 }
 
 // The same row decoder and terminal ownership path, injectable for host tests.
+fn decode_frame(
+    request: u32,
+    op: u32,
+    sequence: u32,
+    value: u32,
+    output: &mut Vec<u8>,
+    decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
+) -> Result<Option<usize>> {
+    let mut render = op;
+    loop {
+        let half = output.len() / 2;
+        let Some(bytes) = decode(request, render, sequence, value, &mut output[..half])? else {
+            return Ok(None);
+        };
+        // Both regions must hold the actual payload; the framing region also
+        // owes the largest usize chunk header and the existing terminal pair.
+        let terminal = event::terminal(&mut [0u8; 64]).ok_or(Error::Capacity)?;
+        let required = bytes
+            .checked_add(2 * core::mem::size_of::<usize>() + 4)
+            .and_then(|n| n.checked_add(terminal))
+            .and_then(|n| n.checked_mul(2))
+            .ok_or(Error::Capacity)?;
+        if required > output.len() {
+            output
+                .try_reserve(required - output.len())
+                .map_err(|_| Error::Capacity)?;
+            output.resize(required, 0);
+        }
+        if bytes <= half {
+            return Ok(Some(bytes));
+        }
+        render = if op == 16 { 18 } else { 19 };
+    }
+}
+
 fn drain_with_decoder(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
     events: &[Option<Event>],
-    output: &mut [u8],
+    output: &mut Vec<u8>,
     mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
     mut release: impl FnMut(u64, &Event) -> Result<()>,
-    mut decode: impl FnMut(u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
+    mut decode: impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
     mut drop_decoder: impl FnMut(u32),
 ) -> Result<usize> {
     let mut written = 0;
@@ -447,7 +483,6 @@ fn drain_with_decoder(
         }
         // The token's text and the whole frame are separate regions of the
         // caller's buffer, so framing never reads what it is writing.
-        let (piece_at, frame_at) = output.split_at_mut(output.len() / 2);
         for event in events.iter().flatten() {
             if event.session != connection.session
                 || connection
@@ -469,12 +504,28 @@ fn drain_with_decoder(
                 // The terminal successful Event includes its last token.
                 // Feed it once, then serialize the completed cumulative IDs.
                 if !event.cancelled {
-                    payload = decode(event.request, 16, event.token, piece_at)?;
+                    payload = decode_frame(
+                        event.request,
+                        16,
+                        event.sequence,
+                        event.token,
+                        output,
+                        &mut decode,
+                    )?;
                 }
                 if event.terminal {
-                    payload = decode(event.request, 17, u32::from(event.cancelled), piece_at)?;
+                    payload = decode_frame(
+                        event.request,
+                        17,
+                        event.sequence,
+                        u32::from(event.cancelled),
+                        output,
+                        &mut decode,
+                    )?;
                 }
                 if let Some(n) = payload {
+                    let half = output.len() / 2;
+                    let (piece_at, frame_at) = output.split_at_mut(half);
                     bytes = http::chunk(&piece_at[..n], frame_at).ok_or(Error::Capacity)?;
                     if last {
                         bytes += event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
@@ -482,6 +533,8 @@ fn drain_with_decoder(
                 }
             }
             if bytes == 0 {
+                let half = output.len() / 2;
+                let (piece_at, frame_at) = output.split_at_mut(half);
                 let Some(n) = text(event, piece_at) else {
                     continue;
                 };
@@ -493,7 +546,7 @@ fn drain_with_decoder(
                 }
             }
             if !connection.gone {
-                match t.write(index as u32, &frame_at[..bytes]) {
+                match t.write(index as u32, &output[output.len() / 2..][..bytes]) {
                     Ok(sent) => {
                         written += sent;
                         if sent != bytes {

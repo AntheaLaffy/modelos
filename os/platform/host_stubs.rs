@@ -62,6 +62,7 @@ pub extern "C" fn mos_text_http_adopt(_wire: *mut u8, _bytes: usize, _binding: u
 pub extern "C" fn mos_text_http_event(
     _id: u32,
     _op: u32,
+    _sequence: u32,
     _value: u32,
     _output: *mut u8,
     _capacity: usize,

@@ -18,7 +18,7 @@ use alloc::{vec, vec::Vec};
 pub fn drain(
     connections: &mut [Connection],
     events: &[Option<crate::Event>],
-    output: &mut [u8],
+    output: &mut Vec<u8>,
     now: u64,
 ) -> bool {
     #[cfg(all(feature = "kernel", not(test)))]
@@ -358,7 +358,7 @@ pub struct Live {
     /// it cannot be read as words in place.
     words: Vec<u32>,
     handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
-    output: [u8; OUTPUT_BYTES],
+    output: Vec<u8>,
     /// The next session number, so two connections never share one.
     session: u64,
     last_engine_error: Option<crate::Error>,
@@ -383,7 +383,7 @@ impl Live {
                 slot: 0,
                 generation: 0,
             }; crate::server::body::MAX_REQUESTS],
-            output: [0; OUTPUT_BYTES],
+            output: vec![0; OUTPUT_BYTES],
             session: 1,
             last_engine_error: None,
         }
