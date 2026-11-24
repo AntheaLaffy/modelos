@@ -1,0 +1,87 @@
+{
+ "scope": "CPU-only shell-chain and scene dry checks; no SGLang/CUDA process, cargo, guest, GPU request or measurement",
+ "scene": "agentx-27b-sglang-mtp-hicache",
+ "checks": [
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/sglang-27b-nvfp4-mtp-agent.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/sglang-27b-nvfp4-mtp.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "bash",
+    "-n",
+    "eval/bench/scripts/sglang-27b-nvfp4.sh"
+   ],
+   "exit_code": 0
+  },
+  {
+   "command": [
+    "./modelos",
+    "bench",
+    "run",
+    "agentx-27b-sglang-mtp-hicache",
+    "--dry"
+   ],
+   "exit_code": 0
+  }
+ ],
+ "checkpoint": "data.qwen38-27b-nvfp4",
+ "corpus": "bench/corpora/agentx-eval-27b.jsonl",
+ "effective_declared_settings": {
+  "context_length": 262144,
+  "speculative_algorithm": "NEXTN",
+  "speculative_num_steps": 3,
+  "speculative_eagle_topk": 1,
+  "speculative_num_draft_tokens": 4,
+  "mem_fraction_static": 0.92,
+  "max_running_requests": 8,
+  "enable_hierarchical_cache": true,
+  "page_size": 64,
+  "enable_cache_report": true,
+  "host_pool": "installed memory-aware defaults",
+  "storage_backend": null
+ },
+ "wrapper_evidence": [
+  {
+   "file": "eval/bench/scripts/sglang-27b-nvfp4-mtp-hicache-agent.sh",
+   "line": 7,
+   "finding": "Invokes the original full-context MTP agent wrapper, forwarding HiCache/page64/cache-report flags."
+  },
+  {
+   "file": "eval/bench/scripts/sglang-27b-nvfp4-mtp-agent.sh",
+   "line": 13,
+   "finding": "Appends context262144, static memory0.92 and max-running8 before forwarded HiCache flags."
+  },
+  {
+   "file": "eval/bench/scripts/sglang-27b-nvfp4-mtp.sh",
+   "line": 4,
+   "finding": "Appends NEXTN/steps3/topk1/draft4 then forwards agent/HiCache arguments."
+  },
+  {
+   "file": "eval/bench/scripts/sglang-27b-nvfp4.sh",
+   "line": 42,
+   "finding": "Forwards all wrapper arguments after its older context8192/memory0.85/max128 defaults, so the agent values win."
+  }
+ ],
+ "limits": "GPU function, HiCache/MTP runtime compatibility, and active262144-token capacity remain unverified. The context flag alone is not capacity evidence; no context truncation, precision change, MTP disable or fallback was introduced."
+}
