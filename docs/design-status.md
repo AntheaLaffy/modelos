@@ -61,6 +61,7 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 - **Gap:** tier logic in two places: the tiers, and the activation's expert cache (`body.rs` chunk layout and fill, `upload.rs` cache upload). Step 5.
 
 - **One RAM budget across models (2026-11-24, coordinator):** an evicted Image's RAM is held back for its wake (`Retained::wake_reserve`, `memory::tier::reserve_for_wakes`), and the RAM tier sizes and grows its pool from what is left. Still open: a live pool cannot shrink yet, since each chunk is mapped for the GPU (the PCIe share), so an Image woken while a neighbour's pool already holds the RAM still waits for that neighbour to idle.
+- **One VRAM budget across models, measured gap (R6, 2026-11-24, coordinator):** the device has 31.4 GiB; the resident 27B holds 30.4 GB and Flash's Resources ask 6.9 GB. Flash's graph residency, decided once beside the resident 27B, put 0 of 6 groups and 0 of 50 cache chunks in VRAM; its Resources then parked the idle 27B, whose wake waits at Upload until Flash idles. The design's per-Instance VRAM budget (each Instance's share as a policy table read by residency, KV backing and Upload; groups moved up when a neighbour parks) is the next step.
 
 ## 7. Policies produce tables
 
