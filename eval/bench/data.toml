@@ -160,3 +160,40 @@ source = "https://download.nvidia.com/XFree86/Linux-x86_64/615.78.08/NVIDIA-Linu
 revision = "NVIDIA 615.78.08, same extracted driver package as the stock guest's libcuda and kernel module"
 size_gib = 0.001
 note = "Existing nvidia-cuda-mps-control and nvidia-cuda-mps-server reused in place; no second driver or toolkit. Both are supplied by the pre-existing driver download. No controller started on host; guest MPS function remains unverified."
+
+[data.venv_ktransformers]
+path = "/workspaces/venvs/perf-ktransformers"
+kind = "environment"
+source = "https://pypi.org/project/ktransformers/0.7.2/ ; https://pypi.org/project/kt-kernel/0.7.2/ ; https://pypi.org/project/sglang-kt/0.7.2/"
+revision = "ktransformers 0.7.2, kt-kernel 0.7.2 and sglang-kt 0.7.2 binary wheels, Python3.12; inherited Torch2.9.1+cu130 via data.venv_trtllm"
+size_gib = 0.8
+note = "Installed wheels in a separate venv; zz_base.pth reuses perf-trtllm dependencies without copying or modifying its packages. This is NOT a ready Flash baseline: no qwen4_exp implementation in the 0.7.2 SGLang fork or archived GGUF server. https://github.com/kvcache-ai/ktransformers/issues/2179 is open (checked2026-11-24). Original qwen3-next is a different architecture. No fabricated launcher/scene or fallback checkpoint; no Flash GPU job or timing. Full serving dependencies are not claimed validated."
+
+[data.ktransformers_source]
+path = "/workspaces/modelos/assets/ktransformers/source"
+kind = "source"
+source = "https://api.github.com/repos/kvcache-ai/ktransformers/tarball/v0.7.2"
+revision = "v0.7.2 archive sha256 9aff45c21b9da4f8520212f7c91ac67f4ee82a3191f779466b4ebd3257f87676"
+size_gib = 0.25
+note = "One extracted public source tree. Legacy GGUF server lives in archive/ktransformers/server/main.py, with Qwen3Next-serve.yaml, not Flash qwen4_exp; current sglang-kt wheel likewise has no qwen4_exp/qwen4exp/Qwen4Exp implementation. Upstream issue2179 snapshot retained beside this tree."
+
+[data.ktransformers_wheel]
+path = "/workspaces/modelos/assets/ktransformers/ktransformers-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
+kind = "package"
+source = "https://files.pythonhosted.org/packages/0d/23/8cd56a2e82324609cc879315549ee1cd62066e91fc0fa02934d6d1cfd3b2/ktransformers-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
+revision = "0.7.2 wheel sha256 49cbf76f3f8bf32034771f8b32671a20e286064debdeb3a565f9e4f378a7f756"
+size_gib = 0.096
+
+[data.kt_kernel_wheel]
+path = "/workspaces/modelos/assets/ktransformers/kt_kernel-0.7.2-cp312-cp312-manylinux_2_35_x86_64.whl"
+kind = "package"
+source = "https://files.pythonhosted.org/packages/c5/c3/ceaed912d4b1870b3e79ef11d349cb32c9186d09d59cfa0760ba5ebf2a43/kt_kernel-0.7.2-cp312-cp312-manylinux_2_35_x86_64.whl"
+revision = "0.7.2 wheel sha256 6345965091e3e562e21871ace08bd1d1228672ea433ad74ceafd4ae8a633eb80"
+size_gib = 0.095
+
+[data.sglang_kt_wheel]
+path = "/workspaces/modelos/assets/ktransformers/sglang_kt-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
+kind = "package"
+source = "https://pypi.org/project/sglang-kt/0.7.2/#files"
+revision = "0.7.2 wheel sha256 f24dfb7c555d3d678e4fa12fc7d03edee332b41141bb42086d0af44412f38f2c"
+size_gib = 0.095
