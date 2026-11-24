@@ -511,6 +511,30 @@ impl<'a> NativeExecutionFrame<'a> {
             range(self.workspace, self.layout.window_device)?,
         )
     }
+    /// Original per-row positions for a batch of retained Request banks.
+    /// # Safety
+    /// Same drained-user and retained-Object contract as window. Row/bank
+    /// selection and eventual Version publication remain with the Step owner.
+    pub unsafe fn window_rows(
+        &self,
+        model: &Model<'_>,
+        tokens: &[u32],
+        positions: &[u32],
+        self_commit: bool,
+        hits: bool,
+    ) -> Result<NativeWindowFrame<'a>> {
+        NativeWindowFrame::initialize_rows(
+            self.layout.window,
+            model,
+            tokens,
+            positions,
+            self_commit,
+            hits,
+            self.cpu(self.layout.window_host),
+            range(self.host, self.layout.window_host)?,
+            range(self.workspace, self.layout.window_device)?,
+        )
+    }
     /// # Safety
     /// All prior MTP readers drained, including borrowed Work/graph views.
     pub unsafe fn mtp(&self, model: &Model<'_>, work: Work) -> Result<Option<NativeMtpFrame<'a>>> {

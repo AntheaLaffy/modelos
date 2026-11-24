@@ -70,6 +70,15 @@ with patch.object(flash_image,'directory',configured):
         let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(MappedRange::new(&host,0,layout.frame.size() as u64).unwrap()) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
+        // The same charged window stages independent Request positions;
+        // this writes metadata only, with no state or kernel completion.
+        {
+            let tokens=[17,18,19];let positions=[30,31,7];
+            let window=unsafe {frame.window_rows(&model,&tokens,&positions,false,false)}.unwrap();
+            assert_eq!(window.inputs().tokens(),tokens);
+            assert_eq!(unsafe {window.inputs().positions()}.unwrap().words().iter().step_by(4).copied().collect::<Vec<_>>(),positions.map(|p|p as i32));
+            assert!(!window.self_commits());
+        }
         let mut slot=FlashSlot::device_less(6,&model);
         assert_eq!(slot.load(&Image::graph(&model.facts(),0).unwrap()),Err(Error::Capacity));
         slot.bind_native_execution(frame);
