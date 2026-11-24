@@ -825,3 +825,21 @@ runtime = "one recorded-arrival replay; not measured"
 tolerance = "report setup refusal separately from replay completion and SLO"
 backs = "docs/osdi/experiments.md RQ1, existing Azure6 resident control"
 baseline = "Four dense kvcached/vLLM processes and two original Strata Flash processes on unchanged Azure6 traffic. Mixed-engine control, not a six-model Prism implementation. Fixed resident weights may not fit; no GPU success claim."
+
+[experiment.shared-gpu-vllm-timeslice]
+claim = "One GPU shared by two resident model servers"
+kind = "perf"
+case = "bench-shared-gpu-vllm-timeslice"
+runtime = "one original mixed-trace replay; not measured"
+tolerance = "completion and per-model SLO reported, no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1 and RQ3, time slicing baseline"
+baseline = "Two stock vLLM 0.32.0 servers, 0.6B and 8B BF16, fixed0.20/0.70 memory fractions on GPU0; original mixed two-model trace. GPU function pending."
+
+[experiment.shared-gpu-vllm-mps]
+claim = "One GPU shared by two resident model servers"
+kind = "perf"
+case = "bench-shared-gpu-vllm-mps"
+runtime = "one original mixed-trace replay; not measured"
+tolerance = "completion and per-model SLO reported, no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1 and RQ3, MPS baseline"
+baseline = "Same two deployments/trace/memory fractions as time slicing, under NVIDIA 615.78.08 MPS with one private controller pipe. No thread cap or priority tuning. Controller and coherent request require a GPU function check."

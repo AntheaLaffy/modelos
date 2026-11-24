@@ -1,0 +1,106 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "{data:venv_vllm}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "port": 8001,
+ "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1200,
+ "request_timeout_ms": 120000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "Completion and per-model SLO fractions reported; text differences report-only.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+  "replay_time_scale": 0.16666666666666666,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "qwen3-0.6b-half",
+    "model_id": "qwen3-0.6b-half",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8001,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-timeslice.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8001",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8001"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "qwen3-8b-half",
+    "model_id": "qwen3-8b-half",
+    "path": "{data:qwen3-8b-hf}",
+    "port": 8101,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-timeslice.sh",
+     "--model",
+     "{data:qwen3-8b-hf}",
+     "--port",
+     "8101",
+     "--gpu-memory-utilization",
+     "0.7"
+    ],
+    "env": {
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8101"
+    },
+    "gpu_memory_utilization": 0.7
+   }
+  ]
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-timeslice.sh",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "vLLM 0.32.0 timeslice",
+  "diagnostic": true,
+  "boundary": "Two independent resident servers share GPU0, Qwen3-0.6B and Qwen3-8B BF16, fixed memory fractions 0.20/0.70. Existing mixed trace, original lengths and arrivals at sixfold compression, same recorded-arrival client. Ordinary CUDA context time slicing; no MPS controller. No GPU smoke or measurement yet."
+ }
+}

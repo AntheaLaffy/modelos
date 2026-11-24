@@ -219,6 +219,7 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-24: two vLLM sharing controls (ordinary time slicing / driver-matched MPS) use the unchanged mixed 0.6B/8B trace and fixed0.20/0.70 fractions; both dry runs and script syntax pass. No GPU check or measurements; full Python confirmation queued after preparation.
 - Baselines, 11-24: kvcached 0.1.6 overlay and server, qwen4/Azure6 control scenes prepared; both dry runs pass. Native install queued behind GPU lease; Python suite and GPU function pending. Azure6 retains Strata for Flash; not a six-model Prism result.
 - Every hour: read both lanes' commits and notes, check each claim against
   the code and tests, correct a lane through its `resume-msg.md`, report the
