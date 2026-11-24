@@ -18,6 +18,105 @@ fn full(mapping: &Mapping) -> MappedRange<'_> {
 }
 
 #[test]
+fn native_context_sized_requests_keep_disjoint_tokens_past_16k_and_reuse_storage() {
+    std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
+        use modelos_core::model::Runtime as _;
+        let mut data=crate::flash::runtime::tests::physical_parts().unwrap();
+        let original=Model::parse(&data).unwrap();
+        let g=original.prompt().weights().geometry().unwrap();
+        let geometry=serde_json::json!({"n":g.n,"hc":g.hc,"layers":g.layers,"experts":g.experts,"top_k":g.top_k,"ff":g.ff,
+            "heads":g.heads,"kv_heads":g.kv_heads,"head_dim":g.head_dim,"rope_dims":g.rope_dims,
+            "idx_heads":g.idx_heads,"idx_dim":g.idx_dim,"idx_top_k":g.idx_top_k});
+        // Existing directory/Live producers declare 32K and two requests.
+        // Borrowed immutable modules/weights are not executed by this test.
+        let output=std::process::Command::new("python3")
+            .current_dir(concat!(env!("CARGO_MANIFEST_DIR"),"/.."))
+            .arg("-c").arg(r#"
+import json,sys
+from unittest.mock import patch
+from tests.support import flash_image
+from models.flash.live import native
+geometry=json.loads(sys.argv[1]);encode=flash_image.directory
+def configured(**fields):
+ fields['context']=32768
+ fields['live']=native(geometry,['--max-context','32768','--batch','2'],cache_blob=int(sys.argv[2]))
+ return encode(**fields)
+with patch.object(flash_image,'directory',configured):
+ sys.stdout.buffer.write(flash_image.registered_footer(geometry,int(sys.argv[2]),mtp=False))
+"#).arg(geometry.to_string()).arg(original.live().plan.cache_blob.to_string()).output().unwrap();
+        assert!(output.status.success(),"{}",std::string::String::from_utf8_lossy(&output.stderr));
+        let payload=u64::from_le_bytes(output.stdout[..8].try_into().unwrap()) as usize;
+        drop(original);
+        data.truncate(payload);data.extend_from_slice(&output.stdout[8..]);
+        let model=Model::parse(&data).unwrap();
+        assert_eq!(model.image().description().context,32768);
+        assert_eq!(model.live().slots.count,2);
+        let mut raw=vec![0;crate::flash::arch::GRAPH_BYTES];
+        let n=crate::flash::arch::prompt_pass(&model,&mut raw).unwrap();
+        let graph=Graph::parse(&raw[..n]).unwrap();
+        let composition=CompositionLayout::new(&model,&graph,170,2048).unwrap();
+        let layout=NativeExecutionLayout::new(&model,composition).unwrap();
+        assert_eq!((layout.sequence_capacity,layout.sequences.bytes),(32768,2*32768*4));
+        assert!(layout.sequences.offset>=layout.ports_host.offset+layout.ports_host.bytes);
+        let allocation=Layout::from_size_align(layout.frame.size().next_multiple_of(4096),layout.frame.align()).unwrap();
+        let cpu=unsafe { alloc(allocation) };assert!(!cpu.is_null());
+        let mut owner=support::Owner::new();
+        let physical=Range { address:cpu as u64,bytes:allocation.size() as u64 };
+        owner.memory.add_range(Tier::Ram,physical).unwrap();
+        let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
+        let host=owner.map_object(object,0xb300000000);
+        let device=owner.map(0xb400000000,layout.workspace.size() as u64);
+        let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
+        unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
+        let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
+        let mut slot=super::super::FlashSlot::device_less(6,&model);
+        slot.bind_native_execution(frame);
+        slot.load(&modelos_core::Image::graph(&model.facts(),0).unwrap()).unwrap();
+        let work=|id| Work { handle:modelos_core::resources::Handle {slot:id,generation:1},request:id,position:0,token:17,count:1 };
+        let mut first:Vec<_>=(0..32767).map(|i|17+i%97).collect();
+        slot.reserve(work(1),&first,1).unwrap();
+        let a=slot.requests[0].as_ref().unwrap().prompt.as_ptr();
+        assert_eq!(a as usize,unsafe { cpu.add(layout.sequences.offset as usize) } as usize);
+        first.fill(29);
+        slot.reserve(work(2),&first,1).unwrap();
+        let b=slot.requests[1].as_ref().unwrap().prompt.as_ptr();
+        assert_eq!(unsafe { a.add(32768) },b);
+        assert_eq!(slot.prompt(work(1)).unwrap()[16384],17+16384%97);
+        assert_eq!(slot.prompt(work(2)).unwrap()[16384],29);
+        assert!(slot.reserve(work(3),&first,1).is_err());
+        // A committed consumed prefix and its retained key extend beyond the
+        // old inline limit. No state tensor or GPU completion is emulated.
+        let record=unsafe { slot.native_execution().unwrap().version_record(0) }.unwrap();
+        assert_eq!(unsafe { modelos_core::memory::state::initialize(record) },0);
+        let inputs:Vec<_>=slot.prompt(work(1)).unwrap()[..16384].iter().map(|&t|t as i32).collect();
+        let commit=modelos_core::memory::state::Commit {version:record,tokens:inputs.as_ptr(),rows:16384,keep:16384,position:0};
+        assert_eq!(unsafe { modelos_core::memory::state::commit_batch(&commit,1) },0);
+        slot.native_execution().unwrap().published(0);
+        let request=slot.requests[0].as_mut().unwrap();
+        request.bank=Some(0);request.frontier=16384;
+        assert!(!request.checkpoints.after_chunk(16383));
+        assert!(request.checkpoints.after_chunk(16384));
+        let expected=slot.consumed(work(1)).unwrap().to_vec();
+        assert_eq!(expected.len(),16384);
+        slot.release(work(1)).unwrap();
+        slot.reserve(work(3),&[17,18],3).unwrap();
+        assert_eq!(slot.requests[0].as_ref().unwrap().prompt.as_ptr(),a);
+        assert_eq!(slot.requests[0].as_ref().unwrap().prompt[16384],0);
+        assert_eq!(slot.prompt(work(2)).unwrap()[32766],29);
+        let frame=slot.native_execution().unwrap();
+        assert!(unsafe { frame.conversation().tokens(0) }.unwrap()==expected);
+        slot.release(work(3)).unwrap();slot.release(work(2)).unwrap();
+        assert!(slot.reserve(work(4),&vec![1;32768],1).is_err());
+        let mut continuation=expected.clone();continuation.push(31);
+        slot.reserve(work(4),&continuation,1).unwrap();
+        assert_eq!(slot.resumed(work(4)),16384);
+        assert_eq!(slot.consumed(work(4)).unwrap(),expected);
+        slot.release(work(4)).unwrap();
+        drop(slot);owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
+    }).unwrap().join().unwrap();
+}
+
+#[test]
 fn native_activation_without_a_drafter_charges_no_mtp_frame() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         use std::process::Command;

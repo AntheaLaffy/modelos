@@ -54,9 +54,9 @@ pub use resident::ResidentSources;
 /// The prompt is copied at admission, so the scheduler's reusable buffer is
 /// not retained, and the budget is what `sample` bounds. Both live here
 /// because Flash commits per token, with no KV page to reserve.
-struct Request {
+struct Request<'a> {
     work: Work,
-    prompt: [u32; MAX_PROMPT],
+    prompt: RequestTokens<'a>,
     count: usize,
     budget: u32,
     /// The rows this Request's state holds: positions below `frontier` are
@@ -79,6 +79,30 @@ struct Request {
     /// that advances `frontier`.
     packet_cursor: u32,
     checkpoints: CheckpointBoundaries,
+}
+
+/// Native sequences borrow their own part of the charged argument Object.
+/// Captured and device-less runtimes retain the existing inline storage.
+enum RequestTokens<'a> {
+    Inline([u32; MAX_PROMPT]),
+    Charged(&'a mut [u32]),
+}
+impl core::ops::Deref for RequestTokens<'_> {
+    type Target = [u32];
+    fn deref(&self) -> &[u32] {
+        match self {
+            Self::Inline(tokens) => tokens,
+            Self::Charged(tokens) => tokens,
+        }
+    }
+}
+impl core::ops::DerefMut for RequestTokens<'_> {
+    fn deref_mut(&mut self) -> &mut [u32] {
+        match self {
+            Self::Inline(tokens) => tokens,
+            Self::Charged(tokens) => tokens,
+        }
+    }
 }
 
 /// The most rows a window runs (the Live port's own token count is 8).
@@ -193,11 +217,8 @@ struct Lookup {
     matched: usize,
 }
 
-/// Storage for one request's prompt. This is an array's length, not a
-/// policy: the admitted limit is the Image's own context, read at `load`.
-/// Both Images shipped so far declare context 8192, so the array must hold
-/// that much; a slot in a fixed frame has no allocator to grow into, and
-/// `load` refuses an Image whose context the array cannot hold.
+/// Inline storage for captured/device-less requests. Native requests use
+/// context-sized slices in the activation's charged argument Object.
 pub const MAX_PROMPT: usize = 8192;
 /// The policy owner registers this writer between rounds. The mechanism
 /// supplies source eligibility and only consumes the returned split table.
@@ -232,9 +253,9 @@ pub struct FlashSlot<'a> {
     /// program banks but no channel; the owner binds one at activation, so
     /// this is `None` until then and `device_mut` says so.
     device: Option<GpuDevice<'a, 'a>>,
-    requests: [Option<Request>; MAX_REQUESTS],
+    requests: [Option<Request<'a>>; MAX_REQUESTS],
     /// The longest prompt and the request count this slot admits. They come
-    /// from the Image (its context, `plan.cap`) at `load`; before a model is
+    /// from the Image (its context, `slots.count`) at `load`; before a model is
     /// bound they are the storage's own, which is what a device-less slot can
     /// honestly promise.
     longest_prompt: usize,
@@ -664,7 +685,8 @@ impl<'a> FlashSlot<'a> {
     pub fn bind_composition(&mut self, composition: Composition<'a>) {
         self.composition = Some(composition);
     }
-    /// Retain the activation's charged native views before preparing a Step.
+    /// Retain the activation's charged native views before native Request
+    /// admission and Step preparation.
     /// Binding storage does not select native serving or initialize state.
     pub fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
         self.conversation = Some(frame.conversation().cache());
@@ -1007,7 +1029,7 @@ impl<'a> FlashSlot<'a> {
             use super::{ple, walk::MAX_ROWS};
             let position = u64::from(start);
             let token_at = |q: i64| -> i32 {
-                if q < 0 || q as usize >= MAX_PROMPT {
+                if q < 0 || q as usize >= request.prompt.len() {
                     -1
                 } else if (q as u64) >= position && (q as u64) < position + rows {
                     tokens[(q as u64 - position) as usize] as i32
@@ -1361,7 +1383,7 @@ impl<'a> FlashSlot<'a> {
                     Some((r, position, token)) => {
                         let request = self.requests[*r].as_ref().ok_or(Error::State)?;
                         let at = |q: i64| -> i32 {
-                            if q < 0 || q as usize >= MAX_PROMPT {
+                            if q < 0 || q as usize >= request.prompt.len() {
                                 -1
                             } else {
                                 request.prompt[q as usize] as i32
@@ -1736,7 +1758,7 @@ impl<'a> FlashSlot<'a> {
                     k
                 }
             };
-            let limit = (request.count + request.budget as usize).min(MAX_PROMPT - 1);
+            let limit = (request.count + request.budget as usize).min(request.prompt.len() - 1);
             if (request.frontier as usize) < limit {
                 let at = request.frontier;
                 banks[bank] = Some((r, at, request.prompt[at as usize]));
@@ -2487,7 +2509,7 @@ impl modelos_core::engine::policy::DraftTable for FlashSlot<'_> {
         let start = request.frontier as usize;
         let context = self.model().image().description().context;
         if start < request.count
-            || start >= MAX_PROMPT
+            || start >= request.prompt.len()
             || start as u64 + 2 * MAX_WINDOW as u64 > context
         {
             return None;
@@ -2543,16 +2565,19 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let live = self.model().live();
         let context = usize::try_from(self.model().image().description().context)
             .map_err(|_| Error::Invalid)?;
-        // The array is this slot's storage, so an Image whose context it
-        // cannot hold is refused here rather than silently shortened: a
-        // prompt the Image admits must be one this runtime can store.
+        // Native token storage is charged for the declared context. Captured
+        // Images retain their original inline storage limit.
         let longest = context.saturating_sub(1);
         // A slot window runs one row of each state slot (`stage_slots`'
         // own bank array), so an Image naming more slots than that array
         // holds is refused here rather than served with fewer, as its
         // context and request count already are.
         let slots = usize::try_from(live.slots.count).map_or(usize::MAX, |n| n);
-        if longest > MAX_PROMPT || slots > MAX_REQUESTS || slots > MAX_SLOTS {
+        let capacity = self
+            .native_execution
+            .as_ref()
+            .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
+        if longest > capacity || slots > MAX_REQUESTS || slots > MAX_SLOTS {
             return Err(Error::Capacity);
         }
         self.longest_prompt = longest;
@@ -2630,11 +2655,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         // The limit was read from the Image at `load`: its context is the
         // positions it declares, one of which the next token needs, which is
         // the same rule `Envelope::declared` applies to a native Image.
-        // `MAX_PROMPT` is not a second policy beside it but the length of the
-        // array the copy below writes into, which a device-less slot's field
-        // may name past.
+        // The bound is the actual retained sequence's storage, whether a
+        // native charged slice or the captured/device-less inline fallback.
+        let capacity = self
+            .native_execution
+            .as_ref()
+            .map_or(MAX_PROMPT, NativeExecutionFrame::sequence_capacity);
         if prompt.is_empty()
-            || prompt.len() > MAX_PROMPT
+            || prompt.len() > capacity
             || prompt.len() > self.longest_prompt
             || budget == 0
         {
@@ -2665,14 +2693,23 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 &[(b"", len as u64), (b" prompt=", prompt.len() as u64)],
             );
         }
-        let mut copy = [0u32; MAX_PROMPT];
-        copy[..prompt.len()].copy_from_slice(prompt);
-        let slot = self
+        let index = self
             .requests
-            .iter_mut()
-            .find(|request| request.is_none())
+            .iter()
+            .position(Option::is_none)
             .ok_or(Error::Capacity)?;
-        *slot = Some(Request {
+        // The entry is vacant; every other retained Request owns a disjoint
+        // sequence. Release drops that borrow before this entry is reused.
+        let mut copy = match self.native_execution.as_ref() {
+            Some(frame) => match unsafe { frame.request_sequence(index) }? {
+                Some(tokens) => RequestTokens::Charged(tokens),
+                None => RequestTokens::Inline([0; MAX_PROMPT]),
+            },
+            None => RequestTokens::Inline([0; MAX_PROMPT]),
+        };
+        copy.fill(0);
+        copy[..prompt.len()].copy_from_slice(prompt);
+        self.requests[index] = Some(Request {
             work,
             prompt: copy,
             count: prompt.len(),
@@ -3167,7 +3204,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         }
                         let request = self.requests[*r].as_mut().ok_or(Error::State)?;
                         let next = *at as usize + 1;
-                        if next >= request.count && next < MAX_PROMPT {
+                        if next >= request.count && next < request.prompt.len() {
                             request.prompt[next] = pick as u32;
                         }
                         request.frontier = at + 1;
@@ -3303,14 +3340,14 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 }
                 if round.prompt {
                     request.packet_cursor = 0;
-                    if round.last && request.count < MAX_PROMPT {
+                    if round.last && request.count < request.prompt.len() {
                         request.prompt[request.count] = round.emitted[0];
                     }
                     request.frontier = round.position + round.rows as u32;
                 } else {
                     for (t, &token) in round.emitted[..round.emitted_count].iter().enumerate() {
                         let at = round.position as usize + 1 + t;
-                        if at < MAX_PROMPT {
+                        if at < request.prompt.len() {
                             request.prompt[at] = token;
                         }
                     }
@@ -3391,7 +3428,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         ],
                     );
                 }
-                if request.frontier < at || at as usize >= MAX_PROMPT {
+                if request.frontier < at || at as usize >= request.prompt.len() {
                     note(
                         b"ROLE_GRAPH_ANSWER serial=",
                         &[

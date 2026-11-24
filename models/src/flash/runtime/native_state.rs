@@ -322,7 +322,7 @@ impl<'a> FlashSlot<'a> {
 
 pub(super) fn publish(
     r: &PromptRound<'_>,
-    request: &mut Request,
+    request: &mut Request<'_>,
     frame: &NativeExecutionFrame<'_>,
     vocab: u32,
     out: &mut [u32],
@@ -342,7 +342,7 @@ pub(super) fn publish(
         || saved.version.position != u64::from(r.position)
         || tail.keep == 0
         || tail.keep > r.rows
-        || end >= MAX_PROMPT
+        || end >= request.prompt.len()
         || tail.generated as usize > MAX_WINDOW
         || out.len() != 1
     {
@@ -393,7 +393,7 @@ pub(super) fn publish(
 
 fn publish_prefix(
     r: &PromptRound<'_>,
-    request: &mut Request,
+    request: &mut Request<'_>,
     frame: &NativeExecutionFrame<'_>,
     out: &mut [u32],
 ) -> Result<()> {
