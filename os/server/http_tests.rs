@@ -384,3 +384,45 @@ fn the_copy_probe_is_a_served_control_route() {
         http::Route::Control(http::ControlPath::Other)
     );
 }
+
+#[test]
+fn workload_class_routes_keep_creation_sources_and_instance_ids_distinct() {
+    use crate::engine::policy::schedule::Class;
+    assert_eq!(
+        http::route(b"POST /modelos/control/class/17/batch HTTP/1.1"),
+        http::Route::Class {
+            instance: 17,
+            class: Some(Class::Batch)
+        }
+    );
+    assert_eq!(
+        http::route(b"GET /modelos/control/class/17 HTTP/1.1"),
+        http::Route::Class {
+            instance: 17,
+            class: None
+        }
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/copies/post/7/batch HTTP/1.1"),
+        http::Route::CopyClass {
+            source: Some(7),
+            class: Class::Batch
+        }
+    );
+    assert_eq!(
+        http::route(b"POST /modelos/control/copies/post/class/latency HTTP/1.1"),
+        http::Route::CopyClass {
+            source: None,
+            class: Class::Latency
+        }
+    );
+    for line in [
+        b"POST /modelos/control/class/0/batch HTTP/1.1".as_slice(),
+        b"POST /modelos/control/class/17/high HTTP/1.1",
+        b"POST /modelos/control/copies/post/0/batch HTTP/1.1",
+        b"POST /modelos/control/copies/post/7/batch/more HTTP/1.1",
+        b"GET /modelos/control/class/17/batch HTTP/1.1",
+    ] {
+        assert_eq!(http::route(line), http::Route::Unknown);
+    }
+}

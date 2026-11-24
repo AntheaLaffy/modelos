@@ -109,6 +109,15 @@ pub struct PolicyReply {
     pub accepted: bool,
     pub error: u32,
 }
+/// Desired class and actual queue are separate frozen facts on the wire.
+#[derive(Clone, Copy, Debug)]
+pub struct ClassReply {
+    pub instance: u64,
+    pub class: Option<crate::engine::policy::schedule::Class>,
+    pub channel: i32,
+    pub accepted: bool,
+    pub error: u32,
+}
 /// Owner-private connection state. Storage lives in the owner, not here.
 #[derive(Clone, Copy)]
 pub struct Connection {
@@ -171,6 +180,7 @@ pub struct Connection {
     /// and the table a scene records, which `ControlReply` does not, and it is
     /// a copy so a later pass cannot change a body already on the wire.
     pub policy_reply: Option<PolicyReply>,
+    pub class_reply: Option<ClassReply>,
     /// The answer to a policy object's attachment (`policy-object`): the
     /// Instance, the object's bytes and ABI version, and the table its
     /// mechanism reads afterwards. Frozen for the same reason.
@@ -217,6 +227,7 @@ impl Connection {
         held: 0,
         control_reply: None,
         policy_reply: None,
+        class_reply: None,
         attach_reply: None,
         activation_reply: None,
         retiring: None,

@@ -205,7 +205,9 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             // No registry Instance holds this published Image at entry.
             assert!(next(0).unwrap().is_none());
             let op = if copy {
-                queue.copy(None).unwrap()
+                queue
+                    .copy_classified(None, crate::engine::policy::schedule::Class::Batch)
+                    .unwrap()
             } else {
                 queue.load(Select::Name(b"runtime-image")).unwrap()
             };
@@ -230,6 +232,15 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
                 .unwrap();
             assert_eq!(image_key(id).unwrap(), 17);
             assert_eq!(is_copy(id), copy);
+            assert_eq!(workload_class(id), Ok(op.class));
+            assert_eq!(
+                op.class,
+                if copy {
+                    crate::engine::policy::schedule::Class::Batch
+                } else {
+                    crate::engine::policy::schedule::Class::Latency
+                }
+            );
             assert_eq!(get(id).unwrap().state(), InstanceState::Activating);
             assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
             assert_eq!(queue.complete(op.operation), Err(Error::State));
@@ -492,6 +503,81 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             Ok(Class::Batch),
             "refreshing live hardware metadata cannot overwrite Instance intent"
         );
+        // The same management path freezes intent plus the actual queue even
+        // if transport blocks and another owner turn updates the policy.
+        struct Short {
+            bytes: std::vec::Vec<u8>,
+            again: bool,
+        }
+        impl crate::net::Transport for Short {
+            fn accept(&mut self) -> Option<u32> {
+                None
+            }
+            fn read(&mut self, _: u32, _: &mut [u8]) -> crate::Result<usize> {
+                Err(Error::State)
+            }
+            fn write(&mut self, _: u32, bytes: &[u8]) -> crate::Result<usize> {
+                if core::mem::take(&mut self.again) {
+                    return Err(Error::State);
+                }
+                let n = bytes.len().min(7);
+                self.bytes.extend_from_slice(&bytes[..n]);
+                Ok(n)
+            }
+            fn eof(&mut self, _: u32) -> bool {
+                false
+            }
+        }
+        let mut c = [crate::server::stage::Connection::EMPTY];
+        c[0].used = true;
+        c[0].phase = crate::server::stage::Phase::Body;
+        let line = std::format!("POST /modelos/control/class/{id}/batch HTTP/1.1");
+        c[0].route = crate::server::http::route(line.as_bytes());
+        let mut t = Short {
+            bytes: std::vec::Vec::new(),
+            again: true,
+        };
+        let mut input = [0; 1];
+        let mut out = [0; 512];
+        assert_eq!(
+            crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out),
+            Ok(0)
+        );
+        assert_eq!(c[0].class_reply.unwrap().class, Some(Class::Batch));
+        crate::engine::owner::set_instance_class(id, Class::Latency).unwrap();
+        for _ in 0..200 {
+            crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+            if c[0].phase == crate::server::stage::Phase::Head {
+                break;
+            }
+        }
+        let text = std::string::String::from_utf8(t.bytes).unwrap();
+        assert!(text.contains("\"class\":\"batch\""));
+        assert!(text.contains("\"channel\":-1"));
+        assert!(text.contains("\"applies\":\"new-channel\""));
+        assert_eq!(
+            workload_class(id),
+            Ok(Class::Latency),
+            "a partial reply must not apply its old intent again"
+        );
+        c[0] = crate::server::stage::Connection::EMPTY;
+        c[0].used = true;
+        c[0].phase = crate::server::stage::Phase::Body;
+        let line = std::format!("GET /modelos/control/class/{id} HTTP/1.1");
+        c[0].route = crate::server::http::route(line.as_bytes());
+        let mut read = Short {
+            bytes: std::vec::Vec::new(),
+            again: false,
+        };
+        for _ in 0..200 {
+            crate::server::serve::control_reply(&mut read, &mut c, &mut input, &mut out).unwrap();
+            if c[0].phase == crate::server::stage::Phase::Head {
+                break;
+            }
+        }
+        let text = std::string::String::from_utf8(read.bytes).unwrap();
+        assert!(text.contains("\"class\":\"latency\""));
+        assert_eq!(workload_class(id), Ok(Class::Latency));
         get(id).unwrap().quiesce().unwrap();
         get(id).unwrap().retire().unwrap();
         destroy(id).unwrap();

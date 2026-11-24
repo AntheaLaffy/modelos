@@ -389,7 +389,10 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
-    c[0].route = crate::server::http::Route::Copy(Some(71));
+    c[0].route = crate::server::http::Route::CopyClass {
+        source: Some(71),
+        class: crate::engine::policy::schedule::Class::Batch,
+    };
     let mut t = Short {
         bytes: std::vec::Vec::new(),
         again: true,
@@ -397,6 +400,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     let mut out = [0u8; 512];
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
     let op = c[0].activation_reply.unwrap().unwrap();
+    assert_eq!(op.class, crate::engine::policy::schedule::Class::Batch);
     unsafe {
         crate::engine::owner::loading::begin(op.operation).unwrap();
     }
@@ -428,6 +432,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     let name = b"http-created-image";
     c[0].name[..name.len()].copy_from_slice(name);
     c[0].named = name.len();
+    assert!(response.contains("\"class\":\"batch\""));
     let mut load = wired(b"");
     control_reply(&mut load, &mut c, &mut input, &mut out).unwrap();
     let loaded = crate::engine::load_operation(op.operation + 1).unwrap();
@@ -1773,4 +1778,26 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
     assert_eq!(released, 1);
     assert_eq!(connections[0].live, 0);
     assert_eq!(connections[0].phase, Phase::Head, "ready to be retired");
+}
+
+#[test]
+fn workload_class_unknown_instance_is_an_explicit_refusal() {
+    let _serial = crate::platform::objects::SERIAL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
+    let mut c = [Connection::EMPTY];
+    c[0].used = true;
+    c[0].phase = Phase::Body;
+    c[0].route = http::Route::Class {
+        instance: u64::MAX,
+        class: Some(crate::engine::policy::schedule::Class::Batch),
+    };
+    let mut t = wired(b"");
+    let mut input = [0; 1];
+    let mut out = [0; 512];
+    control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
+    let text = std::string::String::from_utf8(t.written).unwrap();
+    assert!(text.contains("\"accepted\":false"));
+    assert!(text.contains("\"class\":null"));
+    assert!(text.contains(&std::format!("\"error\":{}", Error::Stale as u32)));
 }

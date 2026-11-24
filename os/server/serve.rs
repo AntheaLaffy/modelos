@@ -671,6 +671,9 @@ pub fn control_reply(
         if c.activation_reply.is_none() {
             c.activation_reply = match c.route {
                 http::Route::Copy(source) => Some(crate::engine::post_image_copy(source)),
+                http::Route::CopyClass { source, class } => {
+                    Some(crate::engine::post_image_copy_classified(source, class))
+                }
                 http::Route::LoadOperation(id) => Some(crate::engine::load_operation(id)),
                 http::Route::Load(slot)
                     if named(slot)
@@ -689,6 +692,7 @@ pub fn control_reply(
         if c.control_reply.is_none()
             && c.activation_reply.is_none()
             && c.policy_reply.is_none()
+            && c.class_reply.is_none()
             && c.attach_reply.is_none()
         {
             if let Some(id) = spill.flatten() {
@@ -834,6 +838,31 @@ pub fn control_reply(
                     Some(bytes) => unsafe { crate::engine::attach_policy(instance, bytes) },
                     None => Err(Error::Invalid),
                 });
+            } else if let http::Route::Class { instance, class } = c.route {
+                let result: Result<(crate::engine::policy::schedule::Class, i32)> = (|| unsafe {
+                    let channel = crate::engine::instance_by_id(instance)?.engine.channel();
+                    if let Some(class) = class {
+                        crate::engine::set_instance_class(instance, class)?;
+                    }
+                    Ok((crate::engine::instance_class(instance)?, channel))
+                })(
+                );
+                c.class_reply = Some(match result {
+                    Ok((class, channel)) => super::stage::ClassReply {
+                        instance,
+                        class: Some(class),
+                        channel,
+                        accepted: true,
+                        error: 0,
+                    },
+                    Err(error) => super::stage::ClassReply {
+                        instance,
+                        class: None,
+                        channel: -1,
+                        accepted: false,
+                        error: error as u32,
+                    },
+                });
             } else if let http::Route::Policy { instance, policy } = c.route {
                 // Between Steps only, which is where the control plane answers.
                 // The reply is the Instance's own table after the change, so a
@@ -934,6 +963,30 @@ pub fn control_reply(
             .map_err(|_| Error::Capacity)?;
             let used = writer.used;
             &json[..used]
+        } else if let Some(reply) = c.class_reply {
+            let mut writer = Json {
+                bytes: &mut json,
+                used: 0,
+            };
+            write!(
+                &mut writer,
+                "{{\"accepted\":{},\"instance\":{},\"class\":",
+                reply.accepted, reply.instance
+            )
+            .map_err(|_| Error::Capacity)?;
+            match reply.class {
+                Some(class) => write!(&mut writer, "\"{}\"", class.name()),
+                None => write!(&mut writer, "null"),
+            }
+            .map_err(|_| Error::Capacity)?;
+            write!(
+                &mut writer,
+                ",\"channel\":{},\"applies\":\"new-channel\",\"error\":{}}}",
+                reply.channel, reply.error
+            )
+            .map_err(|_| Error::Capacity)?;
+            let used = writer.used;
+            &json[..used]
         } else if let Some(reply) = c.policy_reply {
             // The Instance's own table after the change: the name it runs and
             // the placement table its mechanism reads. A scene records this.
@@ -954,8 +1007,8 @@ pub fn control_reply(
                 used: 0,
             };
             match reply {
-                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{}}}",
-                    op.operation,op.source,op.instance,op.state.name(),op.status),
+                Ok(op)=>write!(&mut writer,"{{\"operation\":{},\"source\":{},\"instance\":{},\"state\":\"{}\",\"status\":{},\"class\":\"{}\"}}",
+                    op.operation,op.source,op.instance,op.state.name(),op.status,op.class.name()),
                 Err(error)=>write!(&mut writer,"{{\"accepted\":false,\"state\":\"failed\",\"status\":{}}}",error as u32),
             }.map_err(|_|Error::Capacity)?;
             let used = writer.used;

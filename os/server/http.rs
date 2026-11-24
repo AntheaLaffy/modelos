@@ -61,6 +61,11 @@ pub enum Route {
     Load(Name),
     /// Create a new Instance from the first or explicitly selected Image source.
     Copy(Option<u64>),
+    /// Explicit class is queued with creation before a channel is assigned.
+    CopyClass {
+        source: Option<u64>,
+        class: crate::engine::policy::schedule::Class,
+    },
     /// Inspect a previously accepted creation, never drive it from HTTP.
     LoadOperation(u64),
     /// `POST /modelos/control/unload/<instance or name>`: quiesce, retire and
@@ -87,6 +92,11 @@ pub enum Route {
     Policy {
         instance: u64,
         policy: crate::engine::Policy,
+    },
+    /// Intent for newly assigned channels; a retained binding keeps affinity.
+    Class {
+        instance: u64,
+        class: Option<crate::engine::policy::schedule::Class>,
     },
     /// `POST /flush_cache`: the SGLang dialect's cache reset, which the
     /// harness posts before every measured batch. The C server ran the
@@ -126,12 +136,14 @@ impl Route {
             | Route::PrefixSpill(_)
             | Route::Load(_)
             | Route::Copy(_)
+            | Route::CopyClass { .. }
             | Route::LoadOperation(_)
             | Route::Unload(_)
             | Route::Stats
             | Route::ProfileReset { .. }
             | Route::GpuPath(_)
             | Route::Policy { .. }
+            | Route::Class { .. }
             | Route::PolicyObject { .. }
             | Route::FlushCache
             | Route::CopyProbe
@@ -260,6 +272,27 @@ fn post_route(path: &str) -> Route {
         return Route::Copy(None);
     }
     if let Some(rest) = path.strip_prefix("/modelos/control/copies/post/") {
+        if let Some(name) = rest.strip_prefix("class/") {
+            return crate::engine::policy::schedule::Class::named(name).map_or(
+                Route::Unknown,
+                |class| Route::CopyClass {
+                    source: None,
+                    class,
+                },
+            );
+        }
+        if let Some((source, name)) = rest.split_once('/') {
+            return match (
+                ordinal(source.as_bytes()).filter(|id| *id != 0),
+                crate::engine::policy::schedule::Class::named(name),
+            ) {
+                (Some(source), Some(class)) => Route::CopyClass {
+                    source: Some(source),
+                    class,
+                },
+                _ => Route::Unknown,
+            };
+        }
         return ordinal(rest.as_bytes())
             .filter(|id| *id != 0)
             .map_or(Route::Unknown, |id| Route::Copy(Some(id)));
@@ -300,6 +333,21 @@ fn post_route(path: &str) -> Route {
         return ordinal(rest.as_bytes())
             .filter(|id| *id != 0)
             .map_or(Route::Unknown, |instance| Route::PolicyObject { instance });
+    }
+    if let Some(rest) = path.strip_prefix("/modelos/control/class/") {
+        return match rest.split_once('/') {
+            Some((id, name)) => match (
+                ordinal(id.as_bytes()).filter(|id| *id != 0),
+                crate::engine::policy::schedule::Class::named(name),
+            ) {
+                (Some(instance), Some(class)) => Route::Class {
+                    instance,
+                    class: Some(class),
+                },
+                _ => Route::Unknown,
+            },
+            None => Route::Unknown,
+        };
     }
     if let Some(rest) = path.strip_prefix("/modelos/control/policy/") {
         let Some((instance, name)) = rest.split_once('/') else {
@@ -342,6 +390,14 @@ fn post_route(path: &str) -> Route {
 }
 
 fn get_route(path: &str) -> Route {
+    if let Some(rest) = path.strip_prefix("/modelos/control/class/") {
+        return ordinal(rest.as_bytes())
+            .filter(|id| *id != 0)
+            .map_or(Route::Unknown, |instance| Route::Class {
+                instance,
+                class: None,
+            });
+    }
     if let Some(rest) = path.strip_prefix("/modelos/control/loads/") {
         return ordinal(rest.as_bytes())
             .filter(|id| *id != 0)

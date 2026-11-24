@@ -30,6 +30,7 @@ pub struct Operation {
     pub state: State,
     pub status: u32,
     pub copy: bool,
+    pub class: crate::engine::policy::schedule::Class,
 }
 #[derive(Clone, Copy)]
 struct Image {
@@ -69,13 +70,20 @@ impl Queue {
         Ok(())
     }
     pub fn copy(&mut self, source: Option<u64>) -> Result<Operation> {
+        self.copy_classified(source, crate::engine::policy::schedule::Class::default())
+    }
+    pub fn copy_classified(
+        &mut self,
+        source: Option<u64>,
+        class: crate::engine::policy::schedule::Class,
+    ) -> Result<Operation> {
         let source = match source {
             Some(source) => self.images.iter().find(|row| row.source == source),
             None => self.images.first(),
         }
         .ok_or(Error::Stale)?
         .source;
-        self.post(source, true)
+        self.post(source, true, class)
     }
     pub fn load(&mut self, select: Select<'_>) -> Result<Operation> {
         let source = self
@@ -93,9 +101,18 @@ impl Queue {
         }) {
             return Ok(*old);
         }
-        self.post(source, false)
+        self.post(
+            source,
+            false,
+            crate::engine::policy::schedule::Class::default(),
+        )
     }
-    fn post(&mut self, source: u64, copy: bool) -> Result<Operation> {
+    fn post(
+        &mut self,
+        source: u64,
+        copy: bool,
+        class: crate::engine::policy::schedule::Class,
+    ) -> Result<Operation> {
         let operation = u64::try_from(self.operations.len())
             .map_err(|_| Error::Capacity)?
             .checked_add(1)
@@ -107,6 +124,7 @@ impl Queue {
             operation,
             source,
             copy,
+            class,
             instance: 0,
             state: State::Queued,
             status: 0,
@@ -168,6 +186,7 @@ impl Queue {
             return Err(Error::Stale);
         }
         let instance = super::create_from_image_kind(header, name, weights, policy, op.copy)?;
+        registry::set_workload_class(instance, op.class)?;
         self.operations[at].instance = instance;
         Ok(instance)
     }
@@ -196,6 +215,12 @@ pub(crate) unsafe fn publish(source: u64, key: u64, name: &'static [u8]) -> Resu
 }
 pub fn post_image_copy(source: Option<u64>) -> Result<Operation> {
     unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy(source) }
+}
+pub fn post_image_copy_classified(
+    source: Option<u64>,
+    class: crate::engine::policy::schedule::Class,
+) -> Result<Operation> {
+    unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_classified(source, class) }
 }
 pub fn load_image(select: Select<'_>) -> Result<Operation> {
     unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).load(select) }

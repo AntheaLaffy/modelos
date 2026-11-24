@@ -10,6 +10,22 @@ pub enum Class {
     Latency,
     Batch,
 }
+impl Class {
+    /// Registered management names; HTTP framing/ordinals use httparse/atoi.
+    pub fn named(name: &str) -> Option<Self> {
+        match name {
+            "latency" => Some(Self::Latency),
+            "batch" => Some(Self::Batch),
+            _ => None,
+        }
+    }
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Latency => "latency",
+            Self::Batch => "batch",
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Table {
