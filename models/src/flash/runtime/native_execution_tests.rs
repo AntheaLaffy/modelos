@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::flash;
 use crate::flash::state;
 use modelos_core::image::Part;
 use modelos_core::memory::{Kind, Range, Tier};
@@ -10,6 +11,9 @@ use std::{
     vec,
     vec::Vec,
 };
+use support::Owner;
+#[path = "../../../../tests/support/flash_registry.rs"]
+mod registry;
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
@@ -174,11 +178,341 @@ with patch.object(flash_image,'directory',configured):
         unsafe { native.restore_version_after_fence(1) }.unwrap();
         assert_eq!(native.version(1),Some(Version {epoch:second.epoch+1,..second}));
         assert!(native.saved().is_none());
+        banked_gdn(&mut owner,&model,&banks,&maps);
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }
         drop(native);owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
     }).unwrap().join().unwrap();
+}
+
+// The same real two-bank allocation above also supplies the selected state
+// mappings to the original per-slot GDN recipe. This records ABI/ownership;
+// it does not execute device arithmetic or simulate completion.
+fn banked_gdn(
+    owner: &mut support::Owner,
+    model: &Model<'_>,
+    banks: &[BankBinding<'_>],
+    state: &[&Mapping],
+) {
+    use crate::flash::{
+        arch, native_gdn as gdn,
+        vocabulary::{self as v, BankGroup, BankGroups},
+    };
+    use core::cell::{RefCell, UnsafeCell};
+    use modelos_core::model::graph::Places;
+    use modelos_core::{
+        gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage},
+        model::graph::{self, Resolved},
+    };
+    let geometry = model.prompt().weights().geometry().unwrap();
+    let groups = [
+        BankGroup {
+            bank: &banks[0],
+            first: 0,
+            rows: 1,
+        },
+        BankGroup {
+            bank: &banks[1],
+            first: 1,
+            rows: 2,
+        },
+    ];
+    let groups = BankGroups::new(&groups, 3).unwrap();
+    let mut spans = Vec::new();
+    for role in 11..=16 {
+        let w = model.prompt().weights().tensor(0, role).unwrap();
+        let bytes = u64::from(w.ne0) * u64::from(w.ne1.max(1)) * if w.kind == 0 { 4 } else { 2 };
+        spans.push((w.data & !4095, (w.data + bytes).next_multiple_of(4096)));
+    }
+    spans.sort();
+    let mut merged: Vec<(u64, u64)> = Vec::new();
+    for (a, b) in spans {
+        if let Some(last) = merged.last_mut().filter(|last| a <= last.1) {
+            last.1 = last.1.max(b);
+        } else {
+            merged.push((a, b));
+        }
+    }
+    let weights: Vec<_> = merged
+        .into_iter()
+        .map(|(a, b)| owner.map(a, b - a))
+        .collect();
+    let inputs = owner.map_in(Tier::Ram, 0xb800000000, 4 << 20);
+    struct Ports<'a>(&'a Mapping);
+    impl Places for Ports<'_> {
+        fn weight(&self, _: u32, _: u32) -> modelos_core::Result<(u64, u64)> {
+            unreachable!()
+        }
+        fn state(&self, _: u32) -> modelos_core::Result<(u64, u64)> {
+            unreachable!()
+        }
+        fn live(&self, _: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
+            let (at, n) = match role {
+                v::GDN_MIXED => (0, 8 * 2560 * 4),
+                v::GDN_QKV => (1 << 20, 8 * 10240 * 4),
+                v::GDN_Z => (2 << 20, 8 * 6144 * 4),
+                _ => unreachable!(),
+            };
+            Ok((self.0.virtual_address() + at, n))
+        }
+    }
+    let mut raw = vec![0; arch::GRAPH_BYTES];
+    let n = arch::decode_gdn_suffix(model, 0, false, &mut raw).unwrap();
+    let graph = Graph::parse(&raw[..n]).unwrap();
+    let mut offsets = [0; modelos_core::model::graph::MAX_BUFFERS];
+    let bytes = graph.layout(3, &mut offsets).unwrap();
+    let arena = owner.map(0xa000000000, bytes);
+    struct Trace<'m, 'a, 'image> {
+        model: &'m Model<'image>,
+        groups: BankGroups<'a>,
+        maps: &'m [&'a Mapping],
+        calls: RefCell<Vec<(u32, Vec<u8>, [u32; 3], [u32; 3])>>,
+    }
+    impl graph::Vocabulary for Trace<'_, '_, '_> {
+        fn emit(
+            &self,
+            op: &str,
+            layer: u32,
+            rows: u32,
+            o: &[Resolved],
+        ) -> modelos_core::Result<()> {
+            assert_eq!(op, "native_gdn");
+            let range = |i: usize| {
+                crate::flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap()
+            };
+            let role = |name| self.model.prompt().kernel_role(name).unwrap().unwrap();
+            self.model
+                .native_gdn_banked_phase_calls(
+                    &gdn::Read {
+                        layer,
+                        rows,
+                        bank: self.groups.groups()[0].bank,
+                        mixed: range(0),
+                        qkv: range(1),
+                        z: range(2),
+                        keep: None,
+                        convolved: range(4),
+                        gate: range(5),
+                        beta: range(6),
+                        output: range(7),
+                    },
+                    self.groups,
+                    [
+                        role(gdn::ab_key(rows).unwrap()),
+                        role(gdn::CONV_KEY),
+                        role(gdn::step_key(true, false)),
+                    ],
+                    gdn::Phase::All,
+                    &[],
+                    self.maps,
+                    &mut |c| {
+                        self.calls.borrow_mut().push((
+                            c.index,
+                            c.parameters.to_vec(),
+                            c.grid,
+                            c.block,
+                        ));
+                        Ok(())
+                    },
+                )
+                .map_err(|_| modelos_core::Error::Invalid)
+        }
+    }
+    {
+        let mut maps = state.to_vec();
+        maps.extend(weights.iter());
+        maps.extend([&inputs, &arena]);
+        let trace = Trace {
+            model,
+            groups,
+            maps: &maps,
+            calls: RefCell::new(Vec::new()),
+        };
+        graph::compose(
+            &graph,
+            &trace,
+            &Ports(&inputs),
+            0..1,
+            1 << arch::segment::ATTENTION,
+            3,
+            arena.virtual_address(),
+        )
+        .unwrap();
+        let calls = trace.calls.borrow();
+        assert_eq!(calls.len(), 5);
+        let mut padded = vec![0; gdn::STEP_BYTES];
+        padded[..calls[2].1.len()].copy_from_slice(&calls[2].1);
+        let ab = crate::flash::record::<gdn::Ab>(&padded, 0).unwrap();
+        assert_eq!(
+            (ab.mixed, ab.rows, ab.hidden, ab.heads),
+            (inputs.virtual_address(), 3, geometry.n, geometry.hv)
+        );
+        assert_eq!(calls[2].2, [geometry.hv, 1, 1]);
+        let (address, bytes) = crate::flash::state::gdn_layer(model.state().unwrap(), 0).unwrap();
+        let conv_at = model.prompt().weights().state().unwrap().gdn_conv_offset;
+        for (index, group) in groups.groups().iter().enumerate() {
+            padded.fill(0);
+            padded[..calls[index].1.len()].copy_from_slice(&calls[index].1);
+            let conv = crate::flash::record::<gdn::Conv>(&padded, 0).unwrap();
+            padded.fill(0);
+            padded[..calls[index + 3].1.len()].copy_from_slice(&calls[index + 3].1);
+            let step = crate::flash::record::<gdn::Step>(&padded, 0).unwrap();
+            let bank = model.bank_operand(group.bank, address, bytes).unwrap();
+            let first = u64::from(group.first);
+            assert_eq!(conv.history, bank.address() + conv_at);
+            assert_eq!(
+                conv.qkv,
+                inputs.virtual_address() + (1 << 20) + first * 10240 * 4
+            );
+            assert_eq!(
+                conv.output,
+                arena.virtual_address() + offsets[0] + first * 10240 * 4
+            );
+            assert!(!conv.commit);
+            assert_eq!(
+                (calls[index].2, calls[index].3),
+                ([80, group.rows, 1], [128, 1, 1])
+            );
+            assert_eq!(step.state, bank.address());
+            assert_eq!(step.convolved, conv.output);
+            assert_eq!(step.gate, ab.gate + first * u64::from(geometry.hv) * 4);
+            assert_eq!(step.beta, ab.beta + first * u64::from(geometry.hv) * 4);
+            assert_eq!(
+                step.z,
+                inputs.virtual_address() + (2 << 20) + first * u64::from(geometry.zv) * 4
+            );
+            assert_eq!(
+                step.output,
+                arena.virtual_address() + offsets[3] + first * u64::from(geometry.zv) * 4
+            );
+            assert_eq!(
+                (step.rows, step.keep, step.first_output, step.groups.count),
+                (group.rows, 0, 0, 0)
+            );
+        }
+    }
+    let roles = [
+        gdn::ab_key(3).unwrap(),
+        gdn::CONV_KEY,
+        gdn::step_key(true, false),
+    ]
+    .map(|name| model.prompt().kernel_role(name).unwrap().unwrap());
+    let registry::Modules {
+        modules,
+        code,
+        indices,
+        mut templates,
+        max_local,
+    } = registry::modules_with(model, owner, &roles);
+    let command = owner.map_in(Tier::Ram, 0x4000000000, (1 << 20) + 8192);
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let (entries, functions) = registry::register(
+        model,
+        &indices,
+        &modules,
+        &code,
+        &mut templates,
+        command.virtual_address(),
+        &windows,
+    );
+    let (_, local_bytes) = LocalStorage::requirements(max_local, 512).unwrap();
+    let local_map = owner.map(0x6000000000, local_bytes);
+    {
+        let mut maps = state.to_vec();
+        maps.extend(weights.iter());
+        maps.extend(code.iter());
+        maps.extend([&inputs, &arena, &command, &local_map]);
+        let works = [
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 1,
+                    generation: 1,
+                },
+                request: 1,
+                position: 3,
+                token: 17,
+                count: 1,
+            },
+            Work {
+                handle: modelos_core::Handle {
+                    slot: 2,
+                    generation: 1,
+                },
+                request: 2,
+                position: 19,
+                token: 29,
+                count: 2,
+            },
+        ];
+        let mut stage = vec![0; 1 << 20];
+        let mut push = vec![0; 1024];
+        let signal = UnsafeCell::new(0);
+        let program = model
+            .compile_graph_banked_with_copies(
+                &graph,
+                0..1,
+                1 << arch::segment::ATTENTION,
+                3,
+                arena.virtual_address(),
+                &Ports(&inputs),
+                &[],
+                &[],
+                groups,
+                None,
+                crate::flash::program::Registry {
+                    entries: &entries,
+                    functions: &functions,
+                },
+                Storage {
+                    descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
+                    descriptor_source: None,
+                    descriptor_bytes: &mut stage,
+                    push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
+                    push_words: &mut push,
+                    signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
+                    signal_cpu: &signal,
+                    value: 91,
+                    windows: DriverWindows {
+                        shared: windows.shared,
+                        local: windows.local,
+                    },
+                    local: LocalStorage {
+                        address: local_map.virtual_address(),
+                        bytes: local_map.bytes(),
+                        bytes_per_thread: max_local,
+                        tpc_slots: 512,
+                    },
+                    timing: None,
+                    initialize_context: true,
+                },
+                Key {
+                    program: 1,
+                    segment: 1,
+                    bindings: 1,
+                },
+                &works,
+                &maps,
+                &[],
+                v::MtpRows::all(3),
+            )
+            .unwrap();
+        assert_eq!(program.recording().kernels, 5);
+        assert_eq!(program.step(7, 0).unwrap().batch(), &works);
+    }
+    owner.retire(local_map);
+    owner.retire(command);
+    for mapping in code {
+        owner.retire(mapping);
+    }
+    owner.retire(arena);
+    owner.retire(inputs);
+    for mapping in weights {
+        owner.retire(mapping);
+    }
 }
 
 #[test]

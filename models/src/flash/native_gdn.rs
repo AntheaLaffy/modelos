@@ -179,6 +179,7 @@ pub fn step_key(all_output: bool, q8_output: bool) -> &'static str {
 /// One sequence's original GDN suffix, after its actual QKV and Z projections.
 /// `keep`, when present, is a retained device word initialized to one before
 /// the solo self-commit launch. Verification supplies no keep word.
+#[derive(Clone, Copy)]
 pub(in crate::flash) struct Read<'a, 'b> {
     pub layer: u32,
     pub rows: u32,
@@ -200,6 +201,69 @@ pub(in crate::flash) enum Phase {
     Recurrence,
 }
 impl super::Model<'_> {
+    pub(in crate::flash) fn native_gdn_banked_phase_calls(
+        &self,
+        p: &Read<'_, '_>,
+        groups: super::vocabulary::BankGroups<'_>,
+        roles: [u32; 3],
+        phase: Phase,
+        private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
+        operands: &[&modelos_core::gpu::page_tables::Mapping],
+        sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        if p.keep.is_some() && groups.groups().iter().any(|g| g.rows != 1) {
+            return Err(Error::Unsupported);
+        }
+        let geometry = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let channels = geometry
+            .hk
+            .checked_mul(geometry.s)
+            .and_then(|n| n.checked_mul(2))
+            .and_then(|n| n.checked_add(geometry.zv))
+            .ok_or(Error::Bounds)?;
+        // Same per-slot slices as Verifier::record_window's batch_rec_ path.
+        // Gates share the whole row matrix; state/history never crosses slots.
+        for part in [Phase::Convolution, Phase::Gates, Phase::Recurrence] {
+            if phase != Phase::All && phase != part {
+                continue;
+            }
+            if part == Phase::Gates {
+                self.native_gdn_phase_calls(
+                    &Read { keep: None, ..*p },
+                    roles,
+                    part,
+                    private,
+                    operands,
+                    sink,
+                )?;
+            } else {
+                for group in groups.groups() {
+                    let input = Read {
+                        layer: p.layer,
+                        rows: group.rows,
+                        bank: group.bank,
+                        mixed: group.slice(p.mixed, u64::from(geometry.n) * 4)?,
+                        qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
+                        z: group.slice(p.z, u64::from(geometry.zv) * 4)?,
+                        keep: p.keep,
+                        convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
+                        gate: group.slice(p.gate, u64::from(geometry.hv) * 4)?,
+                        beta: group.slice(p.beta, u64::from(geometry.hv) * 4)?,
+                        output: group.slice(p.output, u64::from(geometry.zv) * 4)?,
+                    };
+                    self.native_gdn_phase_calls(&input, roles, part, private, operands, sink)?;
+                }
+            }
+        }
+        Ok(())
+    }
     pub(in crate::flash) fn native_gdn_calls(
         &self,
         p: &Read<'_, '_>,

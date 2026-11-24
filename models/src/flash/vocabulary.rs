@@ -402,9 +402,96 @@ impl Places for PlanPlaces<'_, '_, '_> {
     }
 }
 
+/// Contiguous rows belonging to one retained state bank, as in Strata's
+/// batch row layout. The owner retains every binding through the Program.
+#[derive(Clone, Copy)]
+pub struct BankGroup<'a> {
+    pub bank: &'a BankBinding<'a>,
+    pub first: u32,
+    pub rows: u32,
+}
+impl BankGroup<'_> {
+    pub(super) fn slice<'a>(
+        &self,
+        range: MappedRange<'a>,
+        row_bytes: u64,
+    ) -> gpu::Result<MappedRange<'a>> {
+        let offset = u64::from(self.first)
+            .checked_mul(row_bytes)
+            .ok_or(gpu::Error::Bounds)?;
+        let bytes = u64::from(self.rows)
+            .checked_mul(row_bytes)
+            .ok_or(gpu::Error::Bounds)?;
+        if offset > range.bytes() || bytes > range.bytes() - offset {
+            return Err(gpu::Error::Bounds);
+        }
+        MappedRange::new(
+            range.mapping(),
+            range.address() - range.mapping().virtual_address() + offset,
+            bytes,
+        )
+    }
+}
+#[derive(Clone, Copy)]
+pub struct BankGroups<'a> {
+    groups: &'a [BankGroup<'a>],
+    rows: u32,
+}
+impl<'a> BankGroups<'a> {
+    /// Each slot owns exactly one contiguous group; together they cover the
+    /// active device rows. Held engine Works need no group of device rows.
+    pub fn new(groups: &'a [BankGroup<'a>], rows: u32) -> gpu::Result<Self> {
+        if groups.is_empty() || rows == 0 {
+            return Err(gpu::Error::Invalid);
+        }
+        let mut next = 0;
+        for (index, group) in groups.iter().enumerate() {
+            if group.first != next
+                || group.rows == 0
+                || groups[..index]
+                    .iter()
+                    .any(|old| old.bank.selected() == group.bank.selected())
+            {
+                return Err(gpu::Error::Invalid);
+            }
+            next = next.checked_add(group.rows).ok_or(gpu::Error::Bounds)?;
+        }
+        if next != rows {
+            return Err(gpu::Error::Invalid);
+        }
+        Ok(Self { groups, rows })
+    }
+    pub fn groups(&self) -> &'a [BankGroup<'a>] {
+        self.groups
+    }
+    pub fn rows(&self) -> u32 {
+        self.rows
+    }
+}
+#[derive(Clone, Copy)]
+enum StateBanks<'a> {
+    One(&'a BankBinding<'a>),
+    Groups(BankGroups<'a>),
+}
+impl<'a> StateBanks<'a> {
+    fn primary(self) -> &'a BankBinding<'a> {
+        match self {
+            Self::One(bank) => bank,
+            Self::Groups(g) => g.groups[0].bank,
+        }
+    }
+    fn one(self) -> gpu::Result<&'a BankBinding<'a>> {
+        match self {
+            Self::One(bank) => Ok(bank),
+            Self::Groups(g) if g.groups.len() == 1 => Ok(g.groups[0].bank),
+            Self::Groups(_) => Err(gpu::Error::Unsupported),
+        }
+    }
+}
+
 struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     model: &'a Model<'image>,
-    bank: &'a BankBinding<'a>,
+    banks: StateBanks<'a>,
     batch: &'a [Work],
     operands: &'a [&'a Mapping],
     private: [MappedRange<'a>; 3],
@@ -510,7 +597,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.model.native_mtp_attention_calls(
                     &super::native_mtp_qsa::Buffers {
                         capacity: scalar(0)?,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         query_gate: range(1)?,
                         positions: range(2)?,
                         query: range(3)?,
@@ -866,7 +953,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &qsa::AttentionInput {
                         layer,
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         query: range(0)?,
                         query_gate: range(1)?,
                         steps: range(2)?,
@@ -892,7 +979,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &qsa::KvInput {
                         layer,
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         key: range(0)?,
                         value: range(1)?,
                         steps: range(2)?,
@@ -930,7 +1017,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &qsa::IndexInput {
                         layer,
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         key: range(0)?,
                         query: range(1)?,
                         steps: range(2)?,
@@ -957,7 +1044,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &c::GdnInput {
                         layer,
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         records: range(0)?,
                         qkv: range(1)?,
                         convolved: range(2)?,
@@ -976,7 +1063,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     &c::IndexInput {
                         layer,
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         records: range(0)?,
                         key: range(1)?,
                         snapshot: range(2)?,
@@ -992,7 +1079,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.model.native_ple_commit_calls(
                     &c::PleInput {
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         records: range(0)?,
                         snapshots: range(1)?,
                     },
@@ -1016,7 +1103,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 let input = super::native_gdn::Read {
                     layer,
                     rows,
-                    bank: self.bank,
+                    bank: self.banks.primary(),
                     mixed: range(0)?,
                     qkv: range(1)?,
                     z: range(2)?,
@@ -1026,25 +1113,38 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     beta: range(6)?,
                     output: range(7)?,
                 };
-                if op == "native_gdn" {
-                    self.model
-                        .native_gdn_calls(&input, roles, private, self.operands, &mut sink)
+                let phase = if op == "native_gdn" {
+                    super::native_gdn::Phase::All
                 } else {
                     use super::native_gdn::Phase;
-                    let phase = match scalar(8)? {
+                    match scalar(8)? {
                         0 => Phase::Convolution,
                         1 => Phase::Gates,
                         2 => Phase::Recurrence,
                         _ => return Err(gpu::Error::Invalid),
-                    };
-                    self.model.native_gdn_phase_calls(
+                    }
+                };
+                match self.banks {
+                    StateBanks::One(_) if phase == super::native_gdn::Phase::All => self
+                        .model
+                        .native_gdn_calls(&input, roles, private, self.operands, &mut sink),
+                    StateBanks::One(_) => self.model.native_gdn_phase_calls(
                         &input,
                         roles,
                         phase,
                         private,
                         self.operands,
                         &mut sink,
-                    )
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_gdn_banked_phase_calls(
+                        &input,
+                        groups,
+                        roles,
+                        phase,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
                 }
             }
             "mtp_projection" => {
@@ -1127,7 +1227,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     scalar(2)? != 0,
                     range(0)?,
                     range(1)?,
-                    self.bank,
+                    self.banks.one()?,
                     private,
                     self.operands,
                     &mut sink,
@@ -1237,7 +1337,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.model.native_ple_calls(
                     &super::native_ple::Buffers {
                         rows,
-                        bank: self.bank,
+                        bank: self.banks.one()?,
                         input: range(0)?,
                         residual: range(1)?,
                         key: range(2)?,
@@ -1257,7 +1357,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             "ple" => {
                 let p = Ple {
                     rows,
-                    bank: self.bank,
+                    bank: self.banks.one()?,
                     input: range(0)?,
                     residual: range(1)?,
                     buffers: PleBuffers {
@@ -1276,7 +1376,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             "mtp_prompt" => self.model.mtp_prompt_sequence(
                 &MtpPrompt {
                     rows,
-                    bank: self.bank,
+                    bank: self.banks.one()?,
                     residual: range(0)?,
                     input: range(1)?,
                     records: range(2)?,
@@ -1337,7 +1437,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 let p = Gdn {
                     layer,
                     rows,
-                    bank: self.bank,
+                    bank: self.banks.one()?,
                     buffers: GdnBuffers {
                         mixed_bf16: range(0)?,
                         mixed_low: Some(range(1)?),
@@ -1363,7 +1463,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     layer,
                     rows,
                     position: self.batch.first().ok_or(gpu::Error::Invalid)?.position,
-                    bank: self.bank,
+                    bank: self.banks.one()?,
                     positions: self.positions.ok_or(gpu::Error::Missing)?,
                     buffers: QsaBuffers {
                         mixed_f16: range(0)?,
@@ -2142,6 +2242,93 @@ impl<'image> Model<'image> {
         copies: &[(u64, u64, u64)],
         mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
+        self.compile_graph_banks(
+            graph,
+            layers,
+            segments,
+            rows,
+            arena,
+            places,
+            plans,
+            tokens,
+            StateBanks::One(bank),
+            positions,
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            copies,
+            mtp,
+        )
+    }
+    /// Same architecture graph and recorder, with an immutable bank-group row
+    /// table. The complete engine batch remains the Program's retirement proof.
+    #[allow(clippy::too_many_arguments)]
+    pub fn compile_graph_banked_with_copies<'a>(
+        &'a self,
+        graph: &Graph<'_>,
+        layers: core::ops::Range<u32>,
+        segments: u32,
+        rows: u32,
+        arena: u64,
+        places: &dyn Places,
+        plans: &[GroupPlan<'_, 'a, 'image>],
+        tokens: &[u32],
+        banks: BankGroups<'a>,
+        positions: Option<PositionRows<'a>>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        copies: &[(u64, u64, u64)],
+        mtp: MtpRows,
+    ) -> gpu::Result<Program<'a, 'image>> {
+        if banks.rows() != rows {
+            return Err(gpu::Error::Invalid);
+        }
+        self.compile_graph_banks(
+            graph,
+            layers,
+            segments,
+            rows,
+            arena,
+            places,
+            plans,
+            tokens,
+            StateBanks::Groups(banks),
+            positions,
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            copies,
+            mtp,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn compile_graph_banks<'a>(
+        &'a self,
+        graph: &Graph<'_>,
+        layers: core::ops::Range<u32>,
+        segments: u32,
+        rows: u32,
+        arena: u64,
+        places: &dyn Places,
+        plans: &[GroupPlan<'_, 'a, 'image>],
+        tokens: &[u32],
+        banks: StateBanks<'a>,
+        positions: Option<PositionRows<'a>>,
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        copies: &[(u64, u64, u64)],
+        mtp: MtpRows,
+    ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
             .record_sequence(registry, storage, key, batch, operands, false, |sequence| {
@@ -2152,7 +2339,7 @@ impl<'image> Model<'image> {
                 }
                 let vocabulary = Vocabulary {
                     model: self,
-                    bank,
+                    banks,
                     batch,
                     operands,
                     private,
@@ -2181,7 +2368,7 @@ impl<'image> Model<'image> {
                     Err(_) => Err(vocabulary.failure.take().unwrap_or(gpu::Error::Invalid)),
                 }
             })?
-            .with_bank(bank);
+            .with_bank(banks.primary());
         // The plan borrows its coherent flags for the Program's entire lifetime;
         // their mappings are also among the retained operands checked above.
         let program = if let Some(cpu) = plans.iter().find_map(|p| p.exchange) {
