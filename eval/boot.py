@@ -173,8 +173,8 @@ FAILURES['graph-image-strata-offload'] = FAILURES['graph-image']
 def inputs(mode='control', case_id=None, reference=None, observe_owner=False, requests=None, request_file=None, reactivated_case=None, policy_object=None):
     if observe_owner and mode not in ('native-request','native-placement'):
         raise ValueError('Owner observation requires a native request or placement')
-    if request_file is not None and mode not in ('native-request','native-placement'):
-        raise ValueError('--request-file requires a native request boot mode')
+    if request_file is not None and mode not in ('native-request','native-placement','graph-prefill'):
+        raise ValueError('--request-file requires a native request or graph-prefill boot mode')
     if reference is not None and mode not in ('native-request','native-placement','graph-prefill'):
         raise ValueError('--reference requires a native request or graph-prefill boot mode')
     if case_id is not None and mode not in ('native-request','native-placement'):
@@ -210,7 +210,13 @@ def inputs(mode='control', case_id=None, reference=None, observe_owner=False, re
     if mode.get('native_placement'):result['native_placement']=True
     if mode.get('flash_request'):
         result['flash_request']=dict(mode['flash_request'])
-        if mode['name']=='graph-prefill' and reference is not None:
+        if mode['name']=='graph-prefill' and request_file is not None:
+            original=Path(request_file).resolve()
+            selected=json.loads(original.read_text())
+            result['flash_request'].update(prompt=selected['input_ids'],
+                budget=selected['output_tokens'],request_path=str(original),case_id=selected.get('case_id'))
+            result['flash_request'].pop('reference',None)
+        elif mode['name']=='graph-prefill' and reference is not None:
             original=Path(reference).resolve()
             selected=json.loads(original.read_text())
             result['flash_request'].update(prompt=selected['input_ids'],reference=selected['output_ids'],

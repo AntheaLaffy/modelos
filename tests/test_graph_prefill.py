@@ -1,4 +1,4 @@
-"""The focused graph check consumes the complete original source request."""
+"""The focused graph check retains original functional and reference inputs."""
 import json
 from pathlib import Path
 import tempfile
@@ -21,9 +21,13 @@ class GraphPrefill(unittest.TestCase):
             source=dict(input_ids=list(range(34291)),output_ids=list(range(64)))
             reference=root/'request.json'
             reference.write_text(json.dumps(source))
+            functional=root/'functional.json'
+            functional.write_text(json.dumps(dict(case_id='agent-turn',
+                input_ids=source['input_ids'],output_tokens=75)))
             with patch.dict(boot.paths,build=root):
                 selected=boot.inputs('graph-prefill',reference=reference)
                 default=boot.inputs('graph-prefill')
+                recorded=boot.inputs('graph-prefill',request_file=functional,reference=reference)
             request=selected['flash_request']
             self.assertEqual(request['prompt'],source['input_ids'])
             self.assertEqual(request['reference'],source['output_ids'])
@@ -33,6 +37,13 @@ class GraphPrefill(unittest.TestCase):
             self.assertNotIn('native_request',selected)
             self.assertNotIn('flash_placement',selected)
             self.assertEqual(default['flash_request'],boot.MODES['graph-prefill']['flash_request'])
+            request=recorded['flash_request']
+            self.assertEqual(request['prompt'],source['input_ids'])
+            self.assertEqual(request['budget'],75)
+            self.assertEqual(request['request_path'],str(functional))
+            self.assertEqual(request['case_id'],'agent-turn')
+            self.assertNotIn('reference',request)
+            self.assertNotIn('reference_path',request)
 
 
 if __name__=='__main__':

@@ -71,7 +71,7 @@ def main(argv):
     parser.add_argument("--case", dest="case_id", action="append",
                         help="For native-request/placement: original reference case_id; repeat to cycle cases across a cohort")
     parser.add_argument("--request-file",type=Path,
-                        help="Functional native requests: model and requests with input_ids/output_tokens; no numerical reference")
+                        help="Functional input_ids/output_tokens: a graph-prefill case, or native model/requests; no numerical reference")
     parser.add_argument("--requests", type=int, help="Native-request cohort size; defaults to one per selected original case")
     parser.add_argument('--reactivated-case',
                         help='For native-placement: after the pressure cohort and real park/reactivate, flush cached lookup and run this unchanged original case once at B1')
@@ -86,8 +86,8 @@ def main(argv):
         parser.error('--policy-object selects the policy for a graph-prefill functional request')
     if args.observe_owner and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
         parser.error('--observe-owner requires test boot --mode native-request or native-placement')
-    if args.request_file is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement')):
-        parser.error('--request-file selects functional native requests in the boot suite')
+    if args.request_file is not None and (args.suite!='boot' or args.mode not in ('native-request','native-placement','graph-prefill')):
+        parser.error('--request-file selects functional native requests or graph-prefill in the boot suite')
     if args.reference is not None and (args.suite!="boot" or args.mode not in ("native-request","native-placement","graph-prefill")):
         parser.error("--reference requires test boot --mode native-request, native-placement or graph-prefill")
     if args.case_id is not None and (args.suite != "boot" or args.mode not in ("native-request", "native-placement")):
