@@ -381,12 +381,15 @@ impl<'a> NativeWindowFrame<'a> {
     /// # Safety
     /// Same drained-producer, exclusive records and retained-bank contract as
     /// prepare_commit. Versions publish only after the actual Commit fence.
-    pub unsafe fn prepare_banked_commit<'p>(
+    pub unsafe fn prepare_banked_commit<'p, 'plan>(
         &'p self,
-        groups: crate::flash::vocabulary::BankGroups<'a>,
+        groups: crate::flash::vocabulary::BankGroups<'plan, 'a>,
         keeps: &[u32],
         base: &'p dyn Places,
-    ) -> Result<(impl Places + 'p, crate::flash::vocabulary::BankGroups<'a>)> {
+    ) -> Result<(
+        impl Places + 'p,
+        crate::flash::vocabulary::BankGroups<'plan, 'a>,
+    )> {
         if self.self_commit
             || groups.rows() != self.inputs.rows()
             || keeps.len() != groups.groups().len()

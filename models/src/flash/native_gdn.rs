@@ -204,7 +204,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_gdn_banked_phase_calls(
         &self,
         p: &Read<'_, '_>,
-        groups: super::vocabulary::BankGroups<'_>,
+        groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 3],
         phase: Phase,
         private: &[modelos_core::memory::state::transfer::MappedRange<'_>],

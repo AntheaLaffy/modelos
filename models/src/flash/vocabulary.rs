@@ -433,16 +433,18 @@ impl BankGroup<'_> {
     }
 }
 #[derive(Clone, Copy)]
-pub struct BankGroups<'a> {
-    groups: &'a [BankGroup<'a>],
+pub struct BankGroups<'plan, 'a> {
+    groups: &'plan [BankGroup<'a>],
     rows: u32,
     // Source CB=2+max_t, supplied by the charged window at Commit preparation.
     commit_stride: Option<u32>,
 }
-impl<'a> BankGroups<'a> {
+impl<'plan, 'a> BankGroups<'plan, 'a> {
     /// Each slot owns exactly one contiguous group; together they cover the
     /// active device rows. Held engine Works need no group of device rows.
-    pub fn new(groups: &'a [BankGroup<'a>], rows: u32) -> gpu::Result<Self> {
+    /// The row table is borrowed only for recording; its bank leases remain
+    /// retained for the Program lifetime, like the existing GroupPlan inputs.
+    pub fn new(groups: &'plan [BankGroup<'a>], rows: u32) -> gpu::Result<Self> {
         if groups.is_empty() || rows == 0 {
             return Err(gpu::Error::Invalid);
         }
@@ -467,7 +469,7 @@ impl<'a> BankGroups<'a> {
             commit_stride: None,
         })
     }
-    pub fn groups(&self) -> &'a [BankGroup<'a>] {
+    pub fn groups(&self) -> &'plan [BankGroup<'a>] {
         self.groups
     }
     pub fn rows(&self) -> u32 {
@@ -501,11 +503,11 @@ impl<'a> BankGroups<'a> {
     }
 }
 #[derive(Clone, Copy)]
-enum StateBanks<'a> {
+enum StateBanks<'plan, 'a> {
     One(&'a BankBinding<'a>),
-    Groups(BankGroups<'a>),
+    Groups(BankGroups<'plan, 'a>),
 }
-impl<'a> StateBanks<'a> {
+impl<'plan, 'a> StateBanks<'plan, 'a> {
     fn primary(self) -> &'a BankBinding<'a> {
         match self {
             Self::One(bank) => bank,
@@ -523,7 +525,7 @@ impl<'a> StateBanks<'a> {
 
 struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     model: &'a Model<'image>,
-    banks: StateBanks<'a>,
+    banks: StateBanks<'plan, 'a>,
     batch: &'a [Work],
     operands: &'a [&'a Mapping],
     private: [MappedRange<'a>; 3],
@@ -2387,7 +2389,7 @@ impl<'image> Model<'image> {
         places: &dyn Places,
         plans: &[GroupPlan<'_, 'a, 'image>],
         tokens: &[u32],
-        banks: BankGroups<'a>,
+        banks: BankGroups<'_, 'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
         storage: Storage<'a>,
@@ -2431,7 +2433,7 @@ impl<'image> Model<'image> {
         places: &dyn Places,
         plans: &[GroupPlan<'_, 'a, 'image>],
         tokens: &[u32],
-        banks: StateBanks<'a>,
+        banks: StateBanks<'_, 'a>,
         positions: Option<PositionRows<'a>>,
         registry: Registry<'a>,
         storage: Storage<'a>,

@@ -52,7 +52,7 @@ impl Model<'_> {
     pub(in crate::flash) fn native_gdn_banked_commit_calls(
         &self,
         p: &GdnInput<'_, '_>,
-        groups: crate::flash::vocabulary::BankGroups<'_>,
+        groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 2],
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
@@ -94,7 +94,7 @@ impl Model<'_> {
     pub(in crate::flash) fn native_qsa_banked_commit_calls(
         &self,
         p: &IndexInput<'_, '_>,
-        groups: crate::flash::vocabulary::BankGroups<'_>,
+        groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
@@ -135,7 +135,7 @@ impl Model<'_> {
     pub(in crate::flash) fn native_ple_banked_commit_calls(
         &self,
         p: &PleInput<'_, '_>,
-        groups: crate::flash::vocabulary::BankGroups<'_>,
+        groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         role: u32,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],

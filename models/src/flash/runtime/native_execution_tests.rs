@@ -269,7 +269,7 @@ fn banked_gdn(
     let arena = owner.map(0xa000000000, bytes);
     struct Trace<'m, 'a, 'image> {
         model: &'m Model<'image>,
-        groups: BankGroups<'a>,
+        groups: BankGroups<'m, 'a>,
         maps: &'m [&'a Mapping],
         calls: RefCell<Vec<(u32, Vec<u8>, [u32; 3], [u32; 3])>>,
     }
@@ -455,55 +455,58 @@ fn banked_gdn(
         let mut stage = vec![0; 1 << 20];
         let mut push = vec![0; 1024];
         let signal = UnsafeCell::new(0);
-        let program = model
-            .compile_graph_banked_with_copies(
-                &graph,
-                0..1,
-                1 << arch::segment::ATTENTION,
-                3,
-                arena.virtual_address(),
-                &Ports(&inputs),
-                &[],
-                &[],
-                groups,
-                None,
-                crate::flash::program::Registry {
-                    entries: &entries,
-                    functions: &functions,
-                },
-                Storage {
-                    descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
-                    descriptor_source: None,
-                    descriptor_bytes: &mut stage,
-                    push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
-                    push_words: &mut push,
-                    signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
-                    signal_cpu: &signal,
-                    value: 91,
-                    windows: DriverWindows {
-                        shared: windows.shared,
-                        local: windows.local,
+        let program = {
+            let table = groups.groups().to_vec();
+            model
+                .compile_graph_banked_with_copies(
+                    &graph,
+                    0..1,
+                    1 << arch::segment::ATTENTION,
+                    3,
+                    arena.virtual_address(),
+                    &Ports(&inputs),
+                    &[],
+                    &[],
+                    BankGroups::new(&table, 3).unwrap(),
+                    None,
+                    crate::flash::program::Registry {
+                        entries: &entries,
+                        functions: &functions,
                     },
-                    local: LocalStorage {
-                        address: local_map.virtual_address(),
-                        bytes: local_map.bytes(),
-                        bytes_per_thread: max_local,
-                        tpc_slots: 512,
+                    Storage {
+                        descriptors: MappedRange::new(&command, 0, 1 << 20).unwrap(),
+                        descriptor_source: None,
+                        descriptor_bytes: &mut stage,
+                        push: MappedRange::new(&command, 1 << 20, 4096).unwrap(),
+                        push_words: &mut push,
+                        signal: MappedRange::new(&command, (1 << 20) + 4096, 4).unwrap(),
+                        signal_cpu: &signal,
+                        value: 91,
+                        windows: DriverWindows {
+                            shared: windows.shared,
+                            local: windows.local,
+                        },
+                        local: LocalStorage {
+                            address: local_map.virtual_address(),
+                            bytes: local_map.bytes(),
+                            bytes_per_thread: max_local,
+                            tpc_slots: 512,
+                        },
+                        timing: None,
+                        initialize_context: true,
                     },
-                    timing: None,
-                    initialize_context: true,
-                },
-                Key {
-                    program: 1,
-                    segment: 1,
-                    bindings: 1,
-                },
-                &works,
-                &maps,
-                &[],
-                v::MtpRows::all(3),
-            )
-            .unwrap();
+                    Key {
+                        program: 1,
+                        segment: 1,
+                        bindings: 1,
+                    },
+                    &works,
+                    &maps,
+                    &[],
+                    v::MtpRows::all(3),
+                )
+                .unwrap()
+        };
         assert_eq!(program.recording().kernels, 5);
         assert_eq!(program.step(7, 0).unwrap().batch(), &works);
     }
@@ -1005,7 +1008,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
     };
     struct Trace<'m, 'a, 'image> {
         model: &'m Model<'image>,
-        groups: BankGroups<'a>,
+        groups: BankGroups<'m, 'a>,
         maps: &'m [&'a Mapping],
         calls: RefCell<Vec<(Vec<u8>, [u32; 3])>>,
     }

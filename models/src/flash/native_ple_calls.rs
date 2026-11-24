@@ -48,7 +48,7 @@ impl<'image> Model<'image> {
     pub(in crate::flash) fn native_ple_banked_calls(
         &self,
         p: &Buffers<'_, '_>,
-        groups: crate::flash::vocabulary::BankGroups<'_>,
+        groups: crate::flash::vocabulary::BankGroups<'_, '_>,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,

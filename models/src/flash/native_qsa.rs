@@ -474,7 +474,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_banked_index_calls(
         &self,
         p: &IndexInput<'_, '_>,
-        groups: super::vocabulary::BankGroups<'_>,
+        groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 5],
         private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
@@ -714,7 +714,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_banked_kv_calls(
         &self,
         p: &KvInput<'_, '_>,
-        groups: super::vocabulary::BankGroups<'_>,
+        groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 3],
         private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
@@ -992,7 +992,7 @@ impl super::Model<'_> {
     pub(in crate::flash) fn native_qsa_banked_attention_calls(
         &self,
         p: &AttentionInput<'_, '_>,
-        groups: super::vocabulary::BankGroups<'_>,
+        groups: super::vocabulary::BankGroups<'_, '_>,
         roles: [u32; 4],
         private: &[modelos_core::memory::state::transfer::MappedRange<'_>],
         operands: &[&modelos_core::gpu::page_tables::Mapping],
