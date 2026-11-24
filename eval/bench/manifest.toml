@@ -201,6 +201,26 @@ backs = "docs/osdi/experiments.md RQ4: the 27B on vLLM with its MTP setting"
 baseline = "the other two agentx-27b scenes on the same requests"
 note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s: eval/traces/agentx.py --model 27b --split eval --clients 8"
 
+[experiment.agentx-flash-modelos]
+claim = "RQ4, the single-model floor on AgentX (quote 431)"
+kind = "perf"
+case = "agentx-flash-modelos"
+runtime = "~60 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/experiments.md RQ4: Flash on ModelOS"
+baseline = "agentx-flash-strata: Strata on the same requests"
+note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s, each prompt sent as one user message: eval/traces/agentx.py --model flash --split eval --clients 8"
+
+[experiment.agentx-flash-strata]
+claim = "RQ4, the single-model floor on AgentX (quote 431)"
+kind = "perf"
+case = "agentx-flash-strata"
+runtime = "~60 min"
+tolerance = "first token and tpot within 15%"
+backs = "docs/osdi/experiments.md RQ4: Flash on Strata 0.1.45.3 at its serve defaults, one slot, at 262,144 context"
+baseline = "agentx-flash-modelos: ModelOS on the same requests"
+note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s, each prompt sent as one user message: eval/traces/agentx.py --model flash --split eval --clients 8"
+
 [experiment.activation-modelos-flash]
 claim = "Activation to ready (number 3)"
 kind = "perf"

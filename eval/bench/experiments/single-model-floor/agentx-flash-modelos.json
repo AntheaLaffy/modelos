@@ -1,0 +1,30 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 2
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agentx-eval-flash.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 1800000,
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash.jsonl"
+  }
+ ],
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json"
+}
