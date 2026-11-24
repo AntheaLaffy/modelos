@@ -4,6 +4,9 @@
 #![no_std]
 // The role already has one GlobalAlloc over original ObjectMemory-backed RAM.
 extern crate alloc;
+// Share the actual ObjectMemory/PageTables fixture with integration tests.
+#[cfg(test)]
+extern crate self as modelos_core;
 pub mod engine;
 pub mod image;
 /// The shared owner-core diagnostic output and deferred log interface.

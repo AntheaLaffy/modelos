@@ -46,14 +46,7 @@ pub struct Channels<'a> {
 }
 /// An owner-assigned queue ID and the actual inherited channel. The ID is a
 /// registry slot, not the RM handle, model ordinal, role or doorbell token.
-#[must_use = "Keep this exclusive channel through accepted work drainage"]
-pub struct Taken<'a> {
-    pub id: u32,
-    pub rm_handle: u32,
-    /// Live geometry of the same boot device, absent if no static control replied.
-    pub compute: Option<crate::gpu::bootstrap::topology::Compute>,
-    pub channel: Channel<'a>,
-}
+pub use crate::gpu::copy::Taken;
 impl<'a> Channels<'a> {
     pub(super) unsafe fn new<S: BlockQueue>(
         restore: &Restore<'a, S>,

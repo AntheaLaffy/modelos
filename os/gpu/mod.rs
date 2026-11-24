@@ -3,6 +3,7 @@
 //! No model, request, placement policy or device program is defined here.
 pub use entry::DriverWindows;
 pub mod channel;
+pub mod copy;
 pub mod dma;
 pub mod execution;
 pub mod launch;

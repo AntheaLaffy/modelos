@@ -451,6 +451,8 @@ struct Placement {
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
     pub(crate) native: Option<Native<'a>>,
+    copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
+    pub(crate) copy_loan: Option<crate::gpu::copy::Loan<'a>>,
     pub(crate) prefix: crate::memory::tier::Store,
     placement: Option<Placement>,
     /// The table the Instance's policy wrote last; the owner reads its
@@ -490,6 +492,8 @@ impl<'a> Gpu<'a> {
     pub const fn new() -> Self {
         Self {
             native: None,
+            copy_pool: None,
+            copy_loan: None,
             prefix: crate::memory::tier::Store::new(),
             placement: None,
             table: crate::engine::policy::Placement {
@@ -522,6 +526,25 @@ impl<'a> Gpu<'a> {
         let mut gpu = Self::new();
         gpu.pending = Some(binding.into());
         gpu
+    }
+    /// Bind the one owner's original copy contexts before this Instance posts
+    /// work. Repeating the SAME binding leaves accepted work untouched.
+    /// # Safety
+    /// Pool and native Device address the same private Space and are driven
+    /// by the same serialized owner. Pool/channel backing outlives the Instance.
+    pub unsafe fn bind_copy_pool(&mut self, pool: &'a crate::gpu::copy::Pool<'a>) -> Result<()> {
+        if let Some(old) = self.copy_pool {
+            return if core::ptr::eq(old, pool) {
+                Ok(())
+            } else {
+                Err(Error::State)
+            };
+        }
+        if self.task.is_some() || self.copy_loan.is_some() {
+            return Err(Error::State);
+        }
+        self.copy_pool = Some(pool);
+        Ok(())
     }
     /// Take the pending binding, if any, and check it against `image`.
     pub(crate) fn load_model(&mut self, image: &crate::Image) -> Result<()> {
@@ -782,7 +805,10 @@ impl<'a> Gpu<'a> {
         let task = self.task.as_mut().unwrap();
         match native.devices_mut() {
             (gpu, Some(cpu)) => {
-                if let Err(error) = task.post_ready(&mut [gpu, cpu]) {
+                let mut gpu = unsafe {
+                    crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan)
+                };
+                if let Err(error) = task.post_ready(&mut [&mut gpu, cpu]) {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
                         use crate::log::{put, put_hex};
@@ -796,7 +822,10 @@ impl<'a> Gpu<'a> {
                 }
             }
             (gpu, None) => {
-                if let Err(error) = task.post_ready(&mut [gpu]) {
+                let mut gpu = unsafe {
+                    crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan)
+                };
+                if let Err(error) = task.post_ready(&mut [&mut gpu]) {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
                         use crate::log::{put, put_hex};
@@ -865,9 +894,11 @@ impl<'a> Gpu<'a> {
         // The GPU is device 0 and a CPU ring, when the runtime has one, is
         // device 1: the indices its round's nodes name.
         let (gpu, mut cpu) = native.devices_mut();
+        let mut gpu =
+            unsafe { crate::gpu::copy::Device::new(gpu, self.copy_pool, &mut self.copy_loan) };
         match cpu.as_mut() {
-            Some(cpu) => task.post_ready(&mut [&mut *gpu, &mut **cpu])?,
-            None => task.post_ready(&mut [&mut *gpu])?,
+            Some(cpu) => task.post_ready(&mut [&mut gpu, &mut **cpu])?,
+            None => task.post_ready(&mut [&mut gpu])?,
         };
         if !task.is_drained() {
             match gpu.poll() {

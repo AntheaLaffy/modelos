@@ -113,7 +113,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         )
         .with_preemption(|_| Some(crate::gpu::runlist::Preemption::Fence));
         assert!(live
-            .install_activation_with_runlists(Box::new(move |now, runlists| {
+            .install_activation_with_copy(Box::new(move |now, runlists, copy| {
+                assert_eq!(copy.preferred, if now == 10 { None } else { Some(1) });
+                assert_eq!(copy.independent, now == 10);
                 *runlists = actual;
                 turn(now)
             }))
@@ -140,6 +142,9 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         );
         assert_eq!((first.events, first.posted, first.lost), (0, 0, 0));
         assert!(live.published(&first).is_empty());
+        assert_eq!(live.copy_table.preferred, first.free_copy);
+        assert_eq!(first.free_copy, Some(1));
+        live.copy_table.independent = false;
         let next = crate::engine::pass_once(&mut live, 20).unwrap();
         assert!(!next.activation && !next.active());
         assert_eq!(&*turns.borrow(), &[10, 20]);

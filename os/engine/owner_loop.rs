@@ -702,9 +702,15 @@ pub struct Live {
     pub events: Vec<Option<Event>>,
     pub posted_at: [u64; MAX_INSTANCES],
     pub runlists: crate::gpu::runlist::Runlists,
+    /// RQ3's independent-copy switch and the preceding pass's availability
+    /// hint. Queue ownership remains in the boot owner's retained copy pool.
+    pub copy_table: crate::gpu::copy::Table,
     post_cursor: u64,
-    activation:
-        Option<alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>>,
+    activation: Option<
+        alloc::boxed::Box<
+            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
+        >,
+    >,
     /// The training Job this pass drives beside the registry's serving
     /// Instances (`engine::training::Training`), under the id `TRAINING`.
     training: Option<alloc::boxed::Box<dyn Instance>>,
@@ -721,6 +727,7 @@ impl Live {
             events: vec![None; EVENTS],
             posted_at: [0; MAX_INSTANCES],
             runlists: crate::gpu::runlist::Runlists::provisioned(),
+            copy_table: crate::gpu::copy::Table::DEFAULT,
             activation: None,
             post_cursor: 0,
             training: None,
@@ -759,7 +766,7 @@ impl Live {
             return Err(turn);
         }
         let mut turn = turn;
-        self.activation = Some(alloc::boxed::Box::new(move |now, _| turn(now)));
+        self.activation = Some(alloc::boxed::Box::new(move |now, _, _| turn(now)));
         Ok(())
     }
     /// The boot owner supplies the same acknowledged channel schedule to this
@@ -770,6 +777,28 @@ impl Live {
     ) -> core::result::Result<
         (),
         alloc::boxed::Box<dyn FnMut(u64, &mut crate::gpu::runlist::Runlists) -> bool>,
+    > {
+        if self.activation.is_some() {
+            return Err(turn);
+        }
+        let mut turn = turn;
+        self.activation = Some(alloc::boxed::Box::new(move |now, runlists, _| {
+            turn(now, runlists)
+        }));
+        Ok(())
+    }
+    /// The same boot owner also consumes the copy table before dispatch. The
+    /// table can disable new data-copy loans without revoking accepted work.
+    pub fn install_activation_with_copy(
+        &mut self,
+        turn: alloc::boxed::Box<
+            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
+        >,
+    ) -> core::result::Result<
+        (),
+        alloc::boxed::Box<
+            dyn FnMut(u64, &mut crate::gpu::runlist::Runlists, &crate::gpu::copy::Table) -> bool,
+        >,
     > {
         if self.activation.is_some() {
             return Err(turn);
@@ -798,7 +827,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     // Startup and later Image activation share this turn with every Ready
     // Instance. Never interpret activation progress as a model event.
     let activation = match live.activation.as_mut() {
-        Some(turn) => turn(now, &mut live.runlists),
+        Some(turn) => turn(now, &mut live.runlists, &live.copy_table),
         None => false,
     };
     let mut candidates = [Candidate {
@@ -840,6 +869,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     }
     if count == 0 {
         live.events.fill(None);
+        live.copy_table.preferred = None;
         return Ok(Pass {
             activation,
             ..Pass::default()
@@ -880,5 +910,6 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     }
     let mut result = result?;
     result.activation = activation;
+    live.copy_table.preferred = result.free_copy;
     Ok(result)
 }
