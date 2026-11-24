@@ -505,6 +505,10 @@ class Guest:
             self.tap_created = True
             subprocess.run(["ip", "addr", "add", self.tap_host, "dev", self.tap], check=True)
             subprocess.run(["ip", "link", "set", self.tap, "up"], check=True)
+            # A container OOM can leave an older TAP's connected subnet route.
+            # Target this guest through its own TAP; deleting it retires the route.
+            subprocess.run(["ip", "route", "replace", self.host + "/32", "dev", self.tap,
+                            "src", str(ipaddress.IPv4Interface(self.tap_host).ip)], check=True)
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
             qmp = self.run_dir / "eval-qmp.sock"
             qmp.unlink(missing_ok=True)
