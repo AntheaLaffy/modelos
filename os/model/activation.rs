@@ -17,6 +17,13 @@ use crate::{
 };
 use core::{alloc::Layout, cell::UnsafeCell};
 
+/// Original source-staging and command aliases beside admitted modules.
+pub const CODE_STAGING_MAPS: usize = 2;
+/// Original private state/local/input aliases beside code and tensor views.
+pub const RESOURCE_MAPS: usize = 9;
+/// Original descriptor, command, workspace and argument aliases at binding.
+pub const ACCEPTANCE_MAPS: usize = 5;
+
 /// Required state extents. The Image owner applies its real device granules.
 #[derive(Clone, Copy)]
 pub struct StateLayout {

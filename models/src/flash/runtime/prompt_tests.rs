@@ -95,6 +95,130 @@ impl CpuKernels for Source<'_> {
     }
 }
 #[test]
+fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            use modelos_core::model::activation::{
+                ACCEPTANCE_MAPS, CODE_STAGING_MAPS, RESOURCE_MAPS,
+            };
+            let data =
+                super::super::tests::physical_parts_from("/local-nvme/model-disks/flash-parts.raw")
+                    .unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut raw = std::vec![0; crate::flash::arch::GRAPH_BYTES];
+            let n = crate::flash::arch::prompt_pass(&model, &mut raw).unwrap();
+            let graph = Graph::parse(&raw[..n]).unwrap();
+            let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc_zeroed(allocation) };
+            assert!(!cpu.is_null());
+            let mut owner = Owner::new();
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xa400000000);
+            let arena = owner.map(0xa800000000, layout.arena_bytes);
+            let mut frame = unsafe {
+                CompositionFrame::initialize(
+                    layout,
+                    core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+                )
+            }
+            .unwrap();
+            unsafe {
+                frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
+            }
+            .unwrap();
+            let composition = frame
+                .finish(
+                    graph,
+                    MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                )
+                .unwrap();
+            // The original publishers keep distinct mappings alive; Code may
+            // additionally repeat references to a shared module. No GPU payload
+            // or completion is emulated by this metadata/lease fixture.
+            let bindings: std::vec::Vec<_> = (0..model.prompt().kernels())
+                .filter_map(|i| model.kernel_binding(i).unwrap())
+                .collect();
+            let mut modules: std::collections::BTreeSet<_> =
+                bindings.iter().map(|b| b.bank).collect();
+            let (printf, asm) = model.prompt().symbol_modules();
+            modules.extend([printf, asm]);
+            let module_index: std::collections::BTreeMap<_, _> = modules
+                .iter()
+                .enumerate()
+                .map(|(i, &bank)| (bank, i))
+                .collect();
+            let base_count = model.image().program_aliases() as usize
+                + model.image().tensors.maps() as usize
+                + model.image().controls().maps() as usize
+                + modules.len()
+                + CODE_STAGING_MAPS
+                + RESOURCE_MAPS
+                + ACCEPTANCE_MAPS
+                + modelos_core::model::MAX_CACHE_CHUNKS;
+            let ram_count = modelos_core::memory::tier::POOL_CHUNKS;
+            let maps: std::vec::Vec<_> = (0..base_count + ram_count)
+                .map(|i| owner.map(0xb000000000 + i as u64 * 4096, 4096))
+                .collect();
+            let base: std::vec::Vec<_> = maps[..base_count].iter().collect();
+            let pool: std::vec::Vec<_> = maps[base_count..].iter().collect();
+            let mut published = base.clone();
+            published.extend(
+                bindings
+                    .iter()
+                    .map(|binding| base[module_index[&binding.bank]]),
+            );
+            std::eprintln!(
+                "native mapping publishers: modules={} base={} pool_limit={} charged_slots={}",
+                modules.len(),
+                base_count,
+                ram_count,
+                layout.host(HostBuffer::OperandMappings).bytes as usize
+                    / core::mem::size_of::<&Mapping>()
+            );
+            for count in [0, 51, ram_count] {
+                let snapshot = unsafe { composition.retain_mappings(&published, &pool[..count]) }
+                    .unwrap_or_else(|e| panic!("snapshot after {count} RAM aliases: {e:?}"));
+                assert_eq!(snapshot.len(), base_count + count);
+                for (actual, expected) in
+                    snapshot.iter().zip(base.iter().chain(pool[..count].iter()))
+                {
+                    assert!(core::ptr::eq(*actual, *expected));
+                }
+                let duplicate = [base[0], pool[0]];
+                if count != 0 {
+                    let again =
+                        unsafe { composition.retain_mappings(snapshot, &duplicate) }.unwrap();
+                    assert_eq!(again.len(), base_count + count);
+                }
+            }
+            drop(composition);
+            for map in maps {
+                owner.retire(map);
+            }
+            owner.retire(arena);
+            owner.retire(host);
+            unsafe {
+                dealloc(cpu, allocation);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix() {
     std::thread::Builder::new()
         .stack_size(16 << 20)

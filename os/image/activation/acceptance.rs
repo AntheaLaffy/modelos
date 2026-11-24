@@ -27,7 +27,7 @@ use core::{
 
 // Format roles: descriptor source, push/signal, model scratch, VRAM
 // descriptors, and the existing model argument frame's coherent RAM alias.
-const MAPS: usize = 5;
+use crate::model::activation::ACCEPTANCE_MAPS as MAPS;
 
 struct MetadataLayout {
     allocation: Layout,

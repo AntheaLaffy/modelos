@@ -26,6 +26,8 @@ use core::{
     ptr,
 };
 
+use crate::model::activation::CODE_STAGING_MAPS as STAGING_MAPS;
+
 fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(usize, usize)> {
     let start = at
         .checked_add(alignment - 1)
@@ -372,7 +374,11 @@ impl<'c> Code<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
-        let count = self.layout.modules.checked_add(2).ok_or(Error::Capacity)?;
+        let count = self
+            .layout
+            .modules
+            .checked_add(STAGING_MAPS)
+            .ok_or(Error::Capacity)?;
         // A graph Image's model was bound by its body; only a native one is
         // bound here, into this frame.
         let model_layout = match self.native {
@@ -682,7 +688,7 @@ impl<'c> Code<'c> {
         unsafe {
             Ok(core::slice::from_raw_parts(
                 self.refs,
-                self.layout.modules + 2,
+                self.layout.modules + STAGING_MAPS,
             ))
         }
     }
@@ -852,7 +858,7 @@ impl Code<'static> {
         mut body: Option<&mut Placed>,
         space: &mut Space<'_>,
     ) -> Result<bool> {
-        let count = self.layout.modules + 2;
+        let count = self.layout.modules + STAGING_MAPS;
         while self.mapped < count {
             let slot = &mut *self.slots.add(self.mapped);
             // A shared module's slot holds nothing: it maps through its first
@@ -932,7 +938,7 @@ impl Code<'static> {
         }
     }
     unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
-        let count = self.layout.modules + 2;
+        let count = self.layout.modules + STAGING_MAPS;
         let programs = self.programs;
         for i in 0..count {
             let first = if i < self.layout.modules {

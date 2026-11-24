@@ -179,14 +179,18 @@ impl CompositionLayout {
             (u64::from(g.experts) + 1) * 4,
             (u64::from(g.experts) + 3) * 4,
             row * super::super::ple::HEADS as u64 * 4,
-            // Declared aliases, the existing cache-chunk bound and the five
-            // execution views, plus all RAM-tier aliases. No extra mappings.
+            // Retain every publisher's aliases, including admitted module,
+            // state/local and command views. RAM-pool aliases may first
+            // appear after an earlier prompt chunk has already completed.
             bytes(&[
                 (model.image().program_aliases() as usize
                     + model.image().tensors.maps() as usize
                     + model.image().controls().maps() as usize
+                    + model.prompt().modules() as usize
+                    + modelos_core::model::activation::CODE_STAGING_MAPS
+                    + modelos_core::model::activation::RESOURCE_MAPS
+                    + modelos_core::model::activation::ACCEPTANCE_MAPS
                     + modelos_core::model::MAX_CACHE_CHUNKS
-                    + 5
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,
                 core::mem::size_of::<&Mapping>() as u64,
             ])?,

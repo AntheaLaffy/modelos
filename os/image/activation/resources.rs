@@ -36,7 +36,7 @@ use core::{
 };
 // Format roles: templates, local, zero, commands, KV, owned prompt arena,
 // native causal metadata source, output cells and metadata destination.
-const MAPS: usize = 9;
+use crate::model::activation::RESOURCE_MAPS as MAPS;
 type Pool = KvPool<{ objects::RANGES }>;
 mod retained;
 use retained::Phase as StatePhase;
