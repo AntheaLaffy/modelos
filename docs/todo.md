@@ -113,6 +113,7 @@ commits.
   `89f639a2`). On 11-14 the stages overlapped, as Strata's streamed walk does.
 - Done when: step k+1's fill overlaps step k's device work, as in Strata, and
   a GPU check shows the overlap with coherent text (no timing before step 3).
+- Coordinator 03:30 UTC 11-24: start now, in files `q27` has no uncommitted change in; the 4c GPU check runs first once `q27` commits item 10. A lane does not wait on another lane.
 
 ### 10. F9: conversation checkpoints.
 
@@ -131,6 +132,7 @@ commits.
 - Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
 - Coordinator 19:35 UTC: the parts disk is 941 MB, so its rebuild is allowed at 92%; it goes into `codex`'s next parts build for the 4c GPU check, with `6707ce00`'s ranks, once for both items.
 - The installed context-free parts include all24,576 profile ranks with disk-only initial records and0rank metadata mismatches; source-context-build.json/source-context-profile.json retain actual publication/read receipts. Required post-publication hosts and freestanding0warnings pass, including corrected167models/binding4. No separate parts build is needed for11; F3 row review remains.
+- Remaining (`q27`, after item 10): seed the RAM pool at activation with the hottest experts by rank that the VRAM cache does not hold, keep them with a kept bit beside the clock's three classes (Strata `kResidentWhatFits`, `src/program/generate.cpp` 3015-3050); then F3 reads same.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
