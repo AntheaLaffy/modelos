@@ -34,6 +34,13 @@ impl Table {
         independent: true,
         preferred: None,
     };
+    /// Initial data-copy policy; accepted loans and control work keep ownership.
+    pub const fn configured() -> Self {
+        Self {
+            independent: !cfg!(feature = "no-copy-engines"),
+            preferred: None,
+        }
+    }
 }
 struct Slot<'a> {
     id: u32,

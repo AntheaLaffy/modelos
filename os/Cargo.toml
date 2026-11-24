@@ -27,6 +27,9 @@ modelos-policy-abi = { path = "policy-abi" }
 [features]
 role-block = []
 kernel = []
+no-copy-engines = []
+no-runlist-priority = []
+no-compute-preemption = []
 [package.metadata.modelos]
 unit-features = ["role-block"]
 

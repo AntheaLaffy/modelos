@@ -66,7 +66,7 @@ impl Owner {
             payloads_done: false,
             restore: None,
             restore_done: false,
-            schedule_table: crate::engine::policy::schedule::Table::DEFAULT,
+            schedule_table: crate::engine::policy::schedule::Table::configured(),
             images,
             prefix: super::image_activation::PrefixCache::new(),
         }

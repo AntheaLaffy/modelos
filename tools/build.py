@@ -22,10 +22,11 @@ TARGET = "x86_64-unknown-none"
 HOST = "x86_64-unknown-linux-gnu"
 
 
-def commands(build):
+def commands(build, cargo_features=()):
     return ["cargo", "build", "--jobs=4", "--release", "--target="+TARGET,
         "-Zbuild-std=core,alloc,compiler_builtins", "-Zbuild-std-features=compiler-builtins-mem",
-        "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")]
+        "--manifest-path", str(ROOT/"kernel/role/Cargo.toml")] + (
+            ["--features", ",".join(cargo_features)] if cargo_features else [])
 
 
 def untracked_diff(root):
@@ -139,7 +140,14 @@ def main():
     p.add_argument("--dry-run",action="store_true")
     p.add_argument("--debug-info",action="store_true",help="Keep DWARF in the same canonical runtime/kernel for debugger observations")
     p.add_argument("--observe-stages",action="store_true",help="Diagnostic native27B layer copies in its original scratch/Step; implies DWARF, no timing qualification")
+    p.add_argument("--disable-copy-engines",action="store_true",help="Use compute contexts for data copies; retain control-copy ownership")
+    p.add_argument("--disable-runlist-priority",action="store_true",help="Assign new latency and batch Instances to the original Low compute context")
+    p.add_argument("--disable-compute-preemption",action="store_true",help="Request WFI instead of CTA in the initial live GSP schedule")
     a=p.parse_args();build=a.out.resolve()
+    cargo_features=[name for name,disabled in [
+        ("no-copy-engines",a.disable_copy_engines),
+        ("no-runlist-priority",a.disable_runlist_priority),
+        ("no-compute-preemption",a.disable_compute_preemption)] if disabled]
     if a.observe_stages:
         a.debug_info=True
     if build!=paths["build"].resolve():
@@ -153,7 +161,7 @@ def main():
         if receipt.exists():
             current=state(ROOT,a.inputs,linux_source=paths["sources"]/"linux")
             prior=json.loads(receipt.read_text())
-            if reusable(prior,current) and prior.get('runtime',{}).get('debug_info',False)==a.debug_info and prior.get('runtime',{}).get('observe_stages',False)==a.observe_stages:
+            if reusable(prior,current) and prior.get('runtime',{}).get('debug_info',False)==a.debug_info and prior.get('runtime',{}).get('observe_stages',False)==a.observe_stages and prior.get('runtime',{}).get('cargo_features',[])==cargo_features:
                 print(json.dumps(dict(build_reused=True,output=str(build),
                     receipt=str(receipt),scope="system"),indent=2))
                 raise SystemExit(0)
@@ -166,7 +174,7 @@ def main():
         graphs=graph_images(spec,rows)
         if a.dry_run:
             print(json.dumps(dict(scope="runtime-archive" if a.runtime_only else "system",
-                output=str(build),command=commands(build),debug_info=a.debug_info,observe_stages=a.observe_stages,
+                output=str(build),command=commands(build,cargo_features),cargo_features=cargo_features,debug_info=a.debug_info,observe_stages=a.observe_stages,
                 production_math_command=[sys.executable,str(ROOT/"kernels/capture/cpu.py")],
                 production_math_output=str(build/"offload/cpu-production/production.o"),
                 models=[r["disk"] for r in rows],graphs=graphs),indent=2))
@@ -213,7 +221,7 @@ def main():
         if a.observe_stages:
             env['RUSTFLAGS'] += ' --cfg=modelos_observe_stages'
         record=dict(pass_=False,scope="runtime-archive",source_identity=identity,inputs=str(a.inputs.resolve()),
-            debug_info=a.debug_info,observe_stages=a.observe_stages,rustflags=env['RUSTFLAGS'],
+            debug_info=a.debug_info,observe_stages=a.observe_stages,cargo_features=cargo_features,rustflags=env['RUSTFLAGS'],
             source_status=subprocess.check_output(["git","status","--porcelain"],cwd=ROOT,text=True),
             # Both EX leases are held: retain the exact tracked WIP that the
             # compiler consumes, not just a list of dirty filenames.
@@ -222,12 +230,12 @@ def main():
             source_diff_base=identity["commit"],
             source_diff=subprocess.check_output(["git","diff","--no-ext-diff","--binary",identity["commit"],"--"],cwd=ROOT,text=True),
             source_untracked_diff=untracked_diff(ROOT),
-            compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build))
+            compiler=subprocess.check_output(["rustc","-Vv"],text=True),command=commands(build,cargo_features))
         publish(receipt,record)
         # These are retired Cargo outputs, never jobs, recordings or results.
         shutil.rmtree(build/"role-runtime/target",ignore_errors=True)
         shutil.rmtree(build/"core-target",ignore_errors=True)
-        subprocess.run(commands(build),cwd=ROOT,env=env,check=True)
+        subprocess.run(commands(build,cargo_features),cwd=ROOT,env=env,check=True)
         archive=build/"cargo"/TARGET/"release/libmodelos_role_runtime.a"
         out=build/"init/modelos_role/role-runtime.o";out.parent.mkdir(parents=True,exist_ok=True)
         tc=paths["toolchain"]/"usr"

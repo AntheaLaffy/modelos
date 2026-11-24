@@ -40,6 +40,14 @@ impl Table {
         priority: true,
         preemption: true,
     };
+    /// Initial build selection, consumed before the first GSP post/binding.
+    /// DEFAULT remains the explicit enabled policy for callers and fixtures.
+    pub const fn configured() -> Self {
+        Self {
+            priority: !cfg!(feature = "no-runlist-priority"),
+            preemption: !cfg!(feature = "no-compute-preemption"),
+        }
+    }
     pub fn priority(self, class: Class) -> Priority {
         match (self.priority, class) {
             (true, Class::Latency) => Priority::High,

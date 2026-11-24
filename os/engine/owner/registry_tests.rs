@@ -115,9 +115,18 @@ fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
         assert!(live
             .install_activation_with_scheduling(Box::new(move |now, runlists, copy, schedule| {
                 assert_eq!(copy.preferred, if now == 10 { None } else { Some(1) });
-                assert_eq!(copy.independent, now == 10);
-                assert_eq!(schedule.priority, now == 10);
-                assert_eq!(schedule.preemption, now == 10);
+                assert_eq!(
+                    schedule.priority,
+                    now == 10 && !cfg!(feature = "no-runlist-priority")
+                );
+                assert_eq!(
+                    schedule.preemption,
+                    now == 10 && !cfg!(feature = "no-compute-preemption")
+                );
+                assert_eq!(
+                    copy.independent,
+                    now == 10 && !cfg!(feature = "no-copy-engines")
+                );
                 *runlists = actual;
                 turn(now)
             }))

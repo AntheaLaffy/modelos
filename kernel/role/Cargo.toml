@@ -9,6 +9,10 @@ crate-type = ["staticlib"]
 [dependencies]
 modelos-core = { path = "../../os", features = ["kernel"] }
 modelos-models = { path = "../../models", features = ["kernel"] }
+[features]
+no-copy-engines = ["modelos-core/no-copy-engines"]
+no-runlist-priority = ["modelos-core/no-runlist-priority"]
+no-compute-preemption = ["modelos-core/no-compute-preemption"]
 [profile.release]
 opt-level = 2
 panic = "abort"

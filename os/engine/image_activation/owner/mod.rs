@@ -225,7 +225,7 @@ impl Owner {
         models: &'static dyn crate::model::activation::Factory,
     ) -> Self {
         Self {
-            schedule_table: crate::engine::policy::schedule::Table::DEFAULT,
+            schedule_table: crate::engine::policy::schedule::Table::configured(),
             models,
             boot: crate::platform::boot::Boot::new(envelope::role_now_ns()),
             system_ptr,

@@ -105,12 +105,76 @@ class BuildReuseReview(unittest.TestCase):
             # The builder insists on this Workspace's one canonical build
             # directory, so the fixture's temporary directory is made to be
             # it rather than the rule being relaxed for the test.
-            with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs)]),patch('tools.paths.paths',dict(paths, sources=root/'sources', build=root)),patch('os.sched_setaffinity'),patch('eval.build.state',return_value={'unchanged':True}),patch('eval.memory.Admission.acquire',side_effect=AssertionError('cache hit reserved memory')),contextlib.redirect_stdout(stdout):
+            with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs)]),patch('tools.paths.paths',dict(paths, sources=root/'sources', build=root)),patch('os.sched_setaffinity'),patch('eval.build.state',return_value={'unchanged':True}),patch('tools.paths.build_locks',side_effect=AssertionError('cache hit acquired build ownership')),contextlib.redirect_stdout(stdout):
                 with self.assertRaises(SystemExit) as exit:
                     runpy.run_module('tools.build',run_name='__main__')
             self.assertEqual(exit.exception.code,0)
             self.assertTrue(json.loads(stdout.getvalue())['build_reused'])
             self.assertEqual(receipt.stat().st_mtime_ns,before)
+
+    def test_mechanism_build_options_distinguish_cached_roles(self):
+        import contextlib, io, runpy
+        from eval.build import metadata
+        from tools.paths import paths
+        from unittest.mock import patch
+        cases = [([], []),
+            (["--disable-copy-engines"], ["no-copy-engines"]),
+            (["--disable-runlist-priority"], ["no-runlist-priority"]),
+            (["--disable-compute-preemption"], ["no-compute-preemption"]),
+            (["--disable-copy-engines", "--disable-runlist-priority", "--disable-compute-preemption"],
+             ["no-copy-engines", "no-runlist-priority", "no-compute-preemption"])]
+        class NeedsBuild(Exception): pass
+        for flags, features in cases:
+            for same in [True, False]:
+                with self.subTest(flags=flags, same=same), tempfile.TemporaryDirectory() as folder:
+                    root=Path(folder); inputs=root/'inputs.json'; inputs.write_text('{}')
+                    output=root/'kernel'; output.write_bytes(b'compiled')
+                    prior_features=features if same else ([] if features else ['no-copy-engines'])
+                    receipt=root/'build-done.json'
+                    receipt.write_text(json.dumps(dict(pass_=True,reuse_state={'unchanged':True},
+                        reuse_outputs=[metadata(output)],runtime={'cargo_features':prior_features})))
+                    before=receipt.read_bytes()
+                    stdout=io.StringIO()
+                    with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs),*flags]), \
+                        patch('tools.paths.paths',dict(paths, sources=root/'sources', build=root)), \
+                        patch('eval.build.state',return_value={'unchanged':True}), \
+                        patch('tools.paths.build_locks',side_effect=NeedsBuild) as locks, \
+                        contextlib.redirect_stdout(stdout):
+                        if same:
+                            with self.assertRaises(SystemExit) as exit:
+                                runpy.run_module('tools.build',run_name='__main__')
+                            self.assertEqual(exit.exception.code,0)
+                            self.assertTrue(json.loads(stdout.getvalue())['build_reused'])
+                            locks.assert_not_called()
+                        else:
+                            with self.assertRaises(NeedsBuild):
+                                runpy.run_module('tools.build',run_name='__main__')
+                            locks.assert_called_once()
+                    self.assertEqual(receipt.read_bytes(),before)
+
+    def test_build_dry_run_records_the_same_mechanism_features_as_its_command(self):
+        import contextlib, io
+        from tools import build
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as folder:
+            root=Path(folder); inputs=root/'inputs.json'; inputs.write_text('{}')
+            flags=['--disable-copy-engines','--disable-runlist-priority','--disable-compute-preemption']
+            features=['no-copy-engines','no-runlist-priority','no-compute-preemption']
+            stdout=io.StringIO()
+            with patch.object(sys,'argv',['tools/build.py','--out',str(root),'--inputs',str(inputs),'--dry-run',*flags]), \
+                patch.object(build,'paths',dict(build.paths,build=root)), \
+                patch.object(build,'build_locks',return_value=contextlib.nullcontext()), \
+                patch.object(build,'native_images',return_value=([{'disk':'existing-model.raw'}],None,None)), \
+                patch.object(build,'graph_images',return_value=[]), \
+                patch.object(build.subprocess,'run',side_effect=AssertionError('dry run compiled')), \
+                contextlib.redirect_stdout(stdout):
+                build.main()
+            row=json.loads(stdout.getvalue())
+            self.assertEqual(row['cargo_features'],features)
+            at=row['command'].index('--features')
+            self.assertEqual(row['command'][at+1],','.join(features))
+            self.assertEqual(row['output'],str(root))
+            self.assertEqual(row['models'],['existing-model.raw'])
 
     def test_stock_boot_payload_preserves_explicit_kernel_arguments(self):
         from eval import stock
