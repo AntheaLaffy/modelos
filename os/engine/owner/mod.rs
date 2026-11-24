@@ -302,6 +302,19 @@ pub unsafe fn set_instance_class(
 ) -> Result<()> {
     registry::set_workload_class(id, class)
 }
+/// This Instance's VRAM share (0: none), as a policy or management wrote it.
+/// # Safety
+/// Serialized registry owner, as for instance_by_id.
+pub unsafe fn instance_vram_share(id: u64) -> Result<u64> {
+    registry::vram_share(id)
+}
+/// The share a later activation's placements beyond its demand stay inside;
+/// what an activation already placed stays where it is.
+/// # Safety
+/// Serialized registry owner, as for instance_by_id.
+pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
+    registry::set_vram_share(id, bytes)
+}
 
 /// Sum the free host/device request memory of every live Instance.
 pub unsafe fn request_memory_headroom() -> [u64; 2] {

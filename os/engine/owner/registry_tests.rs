@@ -594,3 +594,29 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
         assert_eq!(set_workload_class(id, Class::Latency), Err(Error::Stale));
     }
 }
+
+#[test]
+fn vram_share_belongs_to_the_logical_instance() {
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        assert_eq!(vram_share(id), Ok(0), "no share until a policy writes one");
+        crate::engine::owner::set_instance_vram_share(id, 3 << 30).unwrap();
+        assert_eq!(crate::engine::owner::instance_vram_share(id), Ok(3 << 30));
+        let mut live = crate::engine::OwnerLive::new();
+        live.runlists = crate::gpu::runlist::Runlists::empty();
+        crate::engine::pass_once(&mut live, 10).unwrap();
+        assert_eq!(vram_share(id), Ok(3 << 30), "an owner pass keeps the table");
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert_eq!(vram_share(id), Err(Error::Stale));
+        assert_eq!(set_vram_share(id, 1), Err(Error::Stale));
+    }
+}

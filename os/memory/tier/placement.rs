@@ -116,6 +116,51 @@ fn holds_all_in<const O: usize, const R: usize>(
         ) == Ok(false)
 }
 
+/// What one activation may still place in VRAM under its Instance's share
+/// (design.md 6, quote 186: each Instance has its own VRAM budget): the share
+/// a policy wrote less the activation's remaining demand, or no cap when the
+/// table names no share (0).
+pub(crate) fn share_room(share: u64, reserve: u64) -> u64 {
+    if share == 0 {
+        u64::MAX
+    } else {
+        share.saturating_sub(reserve)
+    }
+}
+
+/// How many of `groups`, in order, fit together in `room`.
+pub(crate) fn within_room(groups: &[u64], room: u64) -> usize {
+    let mut left = room;
+    groups
+        .iter()
+        .take_while(|&&bytes| {
+            let fits = bytes <= left;
+            if fits {
+                left -= bytes;
+            }
+            fits
+        })
+        .count()
+}
+
+/// `place_vram` charged against what is left of the share: a group beyond
+/// it stays in RAM, mapped in place, as one VRAM itself refuses.
+/// Callers hold the owner, which alone touches the memory table.
+pub(crate) unsafe fn place_in_share(
+    space: &mut crate::gpu::device::space::Space<'_>,
+    bytes: u64,
+    reserve: u64,
+    remaining: &[(u64, u64)],
+    room: &core::cell::Cell<u64>,
+) -> Option<crate::memory::ObjectId> {
+    if bytes > room.get() {
+        return None;
+    }
+    let id = place_vram(space, bytes, reserve, remaining)?;
+    room.set(room.get() - bytes);
+    Some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -197,5 +242,21 @@ mod tests {
             &[(8 * M, 2 * M)]
         ));
         assert_eq!(memory.objects().count(), 0);
+    }
+
+    #[test]
+    fn a_share_caps_what_one_activation_places_beyond_its_demand() {
+        assert_eq!(share_room(0, 5), u64::MAX, "no share, no cap");
+        assert_eq!(share_room(12, 5), 7);
+        assert_eq!(
+            share_room(4, 5),
+            0,
+            "demand beyond the share leaves no room"
+        );
+        assert_eq!(within_room(&[4, 4, 4], 7), 1);
+        assert_eq!(within_room(&[4, 4, 4], 8), 2);
+        assert_eq!(within_room(&[4, 4, 4], u64::MAX), 3);
+        assert_eq!(within_room(&[4, 4, 4], 0), 0);
+        assert_eq!(within_room(&[8, 2], 4), 0, "groups go in order");
     }
 }

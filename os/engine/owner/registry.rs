@@ -36,6 +36,8 @@ struct Entry {
     /// that asked for one waits on: a copy carries no model name of its own.
     copy: bool,
     class: crate::engine::policy::schedule::Class,
+    /// This Instance's VRAM share, the table a policy writes (0: none).
+    vram_share: u64,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -136,6 +138,16 @@ pub unsafe fn set_workload_class(
     (*find(id)?).class = class;
     Ok(())
 }
+/// This Instance's VRAM share (design.md 6, quote 186: each Instance has its
+/// own VRAM budget), the table a policy writes; 0 names none. Graph
+/// residency reads it before each placement beyond the activation's demand.
+pub unsafe fn vram_share(id: u64) -> Result<u64> {
+    Ok((*find(id)?).vram_share)
+}
+pub unsafe fn set_vram_share(id: u64, bytes: u64) -> Result<()> {
+    (*find(id)?).vram_share = bytes;
+    Ok(())
+}
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
     let id = allocate(layout.bytes as u64, 8)?;
@@ -198,6 +210,7 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).next).write(*addr_of!(HEAD));
     addr_of_mut!((*p).copy).write(copy);
     addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
+    addr_of_mut!((*p).vram_share).write(0);
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
     let mut engine = Gpu::new();

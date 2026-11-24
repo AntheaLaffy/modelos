@@ -19,7 +19,7 @@ pub mod resident;
 pub mod seed;
 pub use migration::Migration;
 #[cfg(feature = "kernel")]
-pub(crate) use placement::{bank_groups, holds_all, place_vram};
+pub(crate) use placement::{bank_groups, holds_all, place_in_share, share_room, within_room};
 #[cfg(feature = "kernel")]
 pub(crate) use prefix::CopyEngine;
 pub(crate) use prefix::{Medium, Store};

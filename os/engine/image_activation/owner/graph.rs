@@ -2,7 +2,9 @@
 //! Graph Image body/residency/code stages in the same activation owner.
 use super::*;
 use crate::image::activation::code::GraphProgramLayout;
-use crate::memory::tier::{bank_groups as vram_groups, holds_all, place_vram};
+use crate::memory::tier::{
+    bank_groups as vram_groups, holds_all, place_in_share, share_room, within_room,
+};
 
 /// Cold activation and retained wake borrow the same directory-ordered views.
 /// The residency owns the reference slice through the model's last reader.
@@ -272,13 +274,22 @@ impl Owner {
                     }
                 };
                 // Each Instance has its own VRAM budget (design.md 6, quote
-                // 186), and an idle neighbour's VRAM is reclaimable: before
-                // any dense group settles in RAM for this activation, an idle
+                // 186): what this activation places beyond its remaining
+                // demand stays inside the share a policy wrote for it
+                // (`registry::vram_share`, 0 for none), and a neighbour keeps
+                // the rest. An idle neighbour's VRAM is reclaimable: before
+                // any dense group within the share settles in RAM, an idle
                 // neighbour parks (the pressure the native Upload asks) and
                 // residency waits for it. With no idle neighbour left, the
                 // groups go as far as VRAM reaches now.
+                let room = core::cell::Cell::new(share_room(
+                    crate::engine::owner::registry::vram_share(body.instance()).unwrap_or(0),
+                    reserve,
+                ));
+                let share_bytes = room.get();
                 if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {
-                    if !holds_all(&sizes[..groups], reserve, remaining)
+                    let wanted = within_room(&sizes[..groups], room.get());
+                    if !holds_all(&sizes[..wanted], reserve, remaining)
                         && self
                             .retained_activations
                             .as_mut()
@@ -291,7 +302,8 @@ impl Owner {
                     let mut placed = 0usize;
                     let mut bytes_placed = 0u64;
                     for (g, &bytes) in sizes.iter().enumerate().take(groups) {
-                        let Some(id) = place_vram(space, bytes, reserve, remaining) else {
+                        let Some(id) = place_in_share(space, bytes, reserve, remaining, &room)
+                        else {
                             break;
                         };
                         self.graph_vram[g] = Some(id);
@@ -306,6 +318,8 @@ impl Owner {
                     envelope::role_hex(bytes_placed);
                     puts(c" reserve=");
                     envelope::role_hex(reserve);
+                    puts(c" share_room=");
+                    envelope::role_hex(share_bytes);
                     puts(c"\n");
                     groups
                 });
@@ -328,7 +342,7 @@ impl Owner {
                 {
                     if let Some(bytes) = body.arena_bytes(0) {
                         let bytes = (bytes + (2 << 20) - 1) & !((2 << 20) - 1);
-                        if let Some(id) = place_vram(space, bytes, reserve, remaining) {
+                        if let Some(id) = place_in_share(space, bytes, reserve, remaining, &room) {
                             self.graph_program_vram = Some(id);
                             program_bytes = bytes;
                         }
@@ -351,7 +365,7 @@ impl Owner {
                 let mut cache_vram = [None; crate::model::MAX_CACHE_CHUNKS];
                 let placed = if groups.is_ok() {
                     body.place_cache(&mut cache_vram, |bytes| {
-                        place_vram(space, bytes, reserve, remaining)
+                        place_in_share(space, bytes, reserve, remaining, &room)
                     })
                 } else {
                     Ok((0, 0))
