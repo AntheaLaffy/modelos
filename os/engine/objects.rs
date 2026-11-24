@@ -882,6 +882,9 @@ pub struct Instance<E: Engine> {
     generations: Table<u32>,
     cursor: usize,
     last_phase: Option<Phase>,
+    /// When this Instance last had ready work, for the VRAM budget's park
+    /// order (`policy::budget`); 0 until it has had any.
+    last_active_ns: u64,
     flight: Option<Flight>,
     gather_since: Option<u64>,
     budget: StepBudget,
@@ -966,6 +969,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).generations).write(workspace.generations);
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
+        core::ptr::addr_of_mut!((*storage).last_active_ns).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
         core::ptr::addr_of_mut!((*storage).gather_since).write(None);
         core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
@@ -1363,6 +1367,11 @@ impl<E: Engine> Instance<E> {
     /// Pressure closes admission only on an already idle Ready Instance.
     /// A refused engine placement leaves it Ready; an accepted one still
     /// needs the original empty-batch placement fence before becoming Retained.
+    /// When this Instance last had ready work (0: never), for the VRAM
+    /// budget's park order.
+    pub fn last_active_ns(&self) -> u64 {
+        self.last_active_ns
+    }
     pub(crate) fn park_idle(&mut self) -> Result<bool> {
         if self.state != InstanceState::Ready
             || self.accounting.live != 0
@@ -2791,6 +2800,9 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
         })
     }
     fn gather(&mut self, ready: crate::engine::owner_loop::Ready, now: u64) -> bool {
+        if !ready.idle() {
+            self.last_active_ns = now;
+        }
         self.gather_ready(
             ReadyWork {
                 prefill: ready.prefill,

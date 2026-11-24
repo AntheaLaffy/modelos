@@ -988,6 +988,11 @@ impl Retained {
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
     pub unsafe fn request_pressure(&mut self, exclude: u64) -> bool {
+        let mut idle = [crate::engine::policy::budget::Candidate {
+            slot: 0,
+            last_active_ns: 0,
+        }; 32];
+        let mut found = 0usize;
         for index in 0..self.slots.len() {
             let owner = &*self.slots.as_ptr().add(index);
             if owner.instance != exclude && (owner.evicting_ram || owner.pressure) {
@@ -1024,6 +1029,23 @@ impl Retained {
                 owner.evicting_ram = true;
                 return true;
             }
+            if let Some(c) = idle.get_mut(found) {
+                *c = crate::engine::policy::budget::Candidate {
+                    slot: index,
+                    last_active_ns: instance.last_active_ns(),
+                };
+                found += 1;
+            }
+        }
+        // The VRAM budget's park order: the least recently active idle
+        // Instance yields first (`policy::budget`), not the first slot.
+        let idle = &mut idle[..found];
+        crate::engine::policy::budget::park_order(idle);
+        for c in idle.iter() {
+            let owner = &mut *self.slots.as_mut_ptr().add(c.slot);
+            let Ok(instance) = crate::engine::owner::registry::get(owner.instance) else {
+                continue;
+            };
             if instance.park_idle().unwrap_or(false) {
                 owner.pressure = true;
                 return true;

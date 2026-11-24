@@ -21,6 +21,7 @@
 //! ran and writes the next window's drafts into the model's draft table.
 
 pub mod adapt;
+pub mod budget;
 pub mod draft;
 pub mod loaded;
 pub mod pcie;
