@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Installed source-only parts remain237,138,432B/48layers/54Tensorbanks/528bindings; old raw evidence retained. `418d6950` fixes MTP row positions and complete engine Work proofs. The source recipe now omits captured driver Context: the existing owner leases windows and binds entry constants; actual cold-producer/Factory and retained replay fixtures pass. Required167models/binding4/OS603+558/access+demand/Program9/Python40 and freestanding0warnings pass. Next replace sole canonical cold inputs/parts with this producer; q27 completes fresh control/retirement and slot checkpoints before sole Role/joint functional check, then9b.
+- `15c287b5` is installed in the sole237,138,432B parts disk:48layers/54Tensorbanks/528bindings, no captured Programs/controls/State/templates/driver Context; owner-leased windows, ImageLoads[0,1083,0]. Raw recorded parts and receipts remain intact. `418d6950` supplies MTP row positions/full Work proofs. Post-publication Python40/OS603+558/access+demand/Program9 and corrected167models/binding4/freestanding0warnings pass. q27 continues early-release key publication and slot checkpoint handoff; sole committed Role/joint coherent-text check follows complete4c, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -130,7 +130,7 @@ commits.
 - Done when: the F3 row reads "same".
 - Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
 - Coordinator 19:35 UTC: the parts disk is 941 MB, so its rebuild is allowed at 92%; it goes into `codex`'s next parts build for the 4c GPU check, with `6707ce00`'s ranks, once for both items.
-- Installed source-only parts now include all24,576 profile ranks, with disk-only initial records; source-parts-publish.json and source-profile-canonical.json retain receipts. Post-publication required hosts and warning-free freestanding pass; F3 row review remains.
+- The installed context-free parts include all24,576 profile ranks with disk-only initial records and0rank metadata mismatches; source-context-build.json/source-context-profile.json retain actual publication/read receipts. Required post-publication hosts and freestanding0warnings pass, including corrected167models/binding4. No separate parts build is needed for11; F3 row review remains.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
