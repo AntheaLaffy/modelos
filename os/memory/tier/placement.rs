@@ -83,6 +83,39 @@ fn fits<const O: usize, const R: usize>(
         ) == Ok(false)
 }
 
+/// Whether VRAM holds every one of a graph Image's `groups` at once, each a
+/// 2 MiB-aligned extent, with `reserve` and the `remaining` allocations after
+/// them. Graph residency asks this before it settles any group in RAM: while
+/// it is false, an idle neighbour parks first (design.md 6, quote 186: each
+/// Instance has its own VRAM budget, and an idle one's VRAM is reclaimable).
+/// Callers hold the owner, which alone touches the memory table.
+pub(crate) unsafe fn holds_all(groups: &[u64], reserve: u64, remaining: &[(u64, u64)]) -> bool {
+    crate::platform::objects::with_memory(|memory| holds_all_in(memory, groups, reserve, remaining))
+}
+
+fn holds_all_in<const O: usize, const R: usize>(
+    memory: &crate::memory::ObjectMemory<O, R>,
+    groups: &[u64],
+    reserve: u64,
+    remaining: &[(u64, u64)],
+) -> bool {
+    use crate::memory::Tier;
+    let Some(total) = groups
+        .iter()
+        .try_fold(0u64, |sum, &bytes| sum.checked_add(bytes))
+    else {
+        return false;
+    };
+    memory.stats(Tier::Vram).free_bytes >= total.saturating_add(reserve)
+        && memory.needs_room_for(
+            Tier::Vram,
+            groups
+                .iter()
+                .map(|&bytes| Ok((bytes, 2 << 20)))
+                .chain(remaining.iter().copied().map(Ok)),
+        ) == Ok(false)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +154,48 @@ mod tests {
         assert!(fits(&memory, 8 * M, 0, &[(8 * M, 2 * M)]));
         assert!(!fits(&memory, 8 * M, 0, &[(10 * M, 2 * M)]));
         assert_eq!(memory.objects().count(), 2);
+    }
+
+    #[test]
+    fn every_group_at_once_or_an_idle_neighbour_parks_first() {
+        const M: u64 = 1 << 20;
+        let mut memory = ObjectMemory::<8, 16>::new(91);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 * M,
+                    bytes: 32 * M,
+                },
+            )
+            .unwrap();
+        let neighbour = memory
+            .allocate(Kind::Tensor, Tier::Vram, 20 * M, 2 * M)
+            .unwrap();
+        // 12 MiB free: one 8 MiB group fits alone, the two together do not.
+        assert!(fits(&memory, 8 * M, 0, &[]));
+        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 0, &[]));
+        assert!(holds_all_in(
+            &memory,
+            &[4 * M, 4 * M],
+            2 * M,
+            &[(2 * M, 2 * M)]
+        ));
+        assert!(!holds_all_in(&memory, &[4 * M, 4 * M], 6 * M, &[]));
+        assert!(!holds_all_in(
+            &memory,
+            &[4 * M, 4 * M],
+            0,
+            &[(6 * M, 2 * M)]
+        ));
+        // The neighbour parked: the same groups, reserve and demand fit.
+        memory.free(neighbour).unwrap();
+        assert!(holds_all_in(
+            &memory,
+            &[8 * M, 8 * M],
+            8 * M,
+            &[(8 * M, 2 * M)]
+        ));
+        assert_eq!(memory.objects().count(), 0);
     }
 }

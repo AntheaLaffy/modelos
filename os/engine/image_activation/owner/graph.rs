@@ -2,7 +2,7 @@
 //! Graph Image body/residency/code stages in the same activation owner.
 use super::*;
 use crate::image::activation::code::GraphProgramLayout;
-use crate::memory::tier::{bank_groups as vram_groups, place_vram};
+use crate::memory::tier::{bank_groups as vram_groups, holds_all, place_vram};
 
 /// Cold activation and retained wake borrow the same directory-ordered views.
 /// The residency owns the reference slice through the model's last reader.
@@ -271,6 +271,22 @@ impl Owner {
                         return;
                     }
                 };
+                // Each Instance has its own VRAM budget (design.md 6, quote
+                // 186), and an idle neighbour's VRAM is reclaimable: before
+                // any dense group settles in RAM for this activation, an idle
+                // neighbour parks (the pressure the native Upload asks) and
+                // residency waits for it. With no idle neighbour left, the
+                // groups go as far as VRAM reaches now.
+                if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {
+                    if !holds_all(&sizes[..groups], reserve, remaining)
+                        && self
+                            .retained_activations
+                            .as_mut()
+                            .is_some_and(|images| images.request_pressure(body.instance()))
+                    {
+                        return;
+                    }
+                }
                 let groups = vram_groups(&classes, |_, _, _, _| {}).map(|(sizes, groups)| {
                     let mut placed = 0usize;
                     let mut bytes_placed = 0u64;
