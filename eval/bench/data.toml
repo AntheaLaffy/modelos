@@ -167,7 +167,7 @@ kind = "environment"
 source = "https://pypi.org/project/ktransformers/0.7.2/ ; https://pypi.org/project/kt-kernel/0.7.2/ ; https://pypi.org/project/sglang-kt/0.7.2/"
 revision = "ktransformers 0.7.2, kt-kernel 0.7.2 and sglang-kt 0.7.2 binary wheels, Python3.12; inherited Torch2.9.1+cu130 via data.venv_trtllm"
 size_gib = 0.8
-note = "Installed wheels in a separate venv; zz_base.pth reuses perf-trtllm dependencies without copying or modifying its packages. This is NOT a ready Flash baseline: no qwen4_exp implementation in the 0.7.2 SGLang fork or archived GGUF server. https://github.com/kvcache-ai/ktransformers/issues/2179 is open (checked2026-11-24). Original qwen3-next is a different architecture. No fabricated launcher/scene or fallback checkpoint; no Flash GPU job or timing. Full serving dependencies are not claimed validated."
+note = "Installed wheels in a separate venv; zz_base.pth reuses perf-trtllm dependencies without copying or modifying its packages. This is NOT a ready Flash baseline: no qwen4_exp implementation in the 0.7.2 SGLang fork or archived GGUF server. https://github.com/kvcache-ai/ktransformers/issues/2179 is open (checked2026-11-24). Original qwen3-next is a different architecture. No fabricated launcher/scene or fallback checkpoint; no Flash GPU job or timing. gguf0.19.0 added; kt_kernel import succeeds with the prebuilt avx2 extension against inherited Torch2.9.1+cu130. First import failure (missing gguf) and successful retry retained in the lane logs. Full serving dependencies are not claimed validated."
 
 [data.ktransformers_source]
 path = "/workspaces/modelos/assets/ktransformers/source"

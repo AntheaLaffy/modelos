@@ -165,7 +165,6 @@
     ]
    }
   ],
-  "samples": 5,
   "together": true,
   "recorded_replay": true,
   "replay_time_scale": 0.16666666666666666
@@ -176,11 +175,9 @@
   "source": "eval/loadgen/client.py"
  },
  "long_corpus": "bench/corpora/qwen4-trace-hour.jsonl",
- "measurement_policy": "the four vLLM copies enable sleep mode (level 1) and are parked/woken; every request's output is checked against the original worker",
+ "measurement_policy": "Completion and per-model SLO fractions reported; text differences report-only.",
  "open_duration": 20,
- "open_rates": [
-  32
- ],
+ "open_rates": [],
  "open_repeats": 1,
  "oracle_provenance": {
   "engine": "kvcached 0.1.6 on vLLM 0.32.0",
@@ -192,6 +189,6 @@
  "ready_timeout_s": 2400,
  "served_model": "perf",
  "warmup_duration": 5,
- "boundary": "The SAME four Qwen3-0.6B vLLM 0.32.0 copies as the resident control (`bench-headline-qwen4-vllm-sleep1`), each its own process, static 0.20 GPU share and CUDA context in one 32 GiB UEFI guest, but with `--enable-sleep-mode` and sleep level 1 (the resident control sets `together: true`, which omits the flag: lifecycle.py:75). Same corpus, same 178 requests, so the two differ only in whether the copies ever sleep. This is item 2's like-for-like sleep baseline; it is NOT a capacity search and not a simultaneous-serving SLO.",
+ "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. No GPU smoke or measurement yet.",
  "disk": "{data:strata_pack}"
 }

@@ -222,7 +222,7 @@ against their floors) are in the lane log as input for this step.
 - Baselines, 11-24: AgentX27B SGLang HiCache scene/wrapper prepared at trained262144 context with original NEXTN MTP and memory settings; dry run/syntax pass. Host-tier default sizing, no disk backend. Python confirmation pending guest lease; GPU coherence and full active-context capacity unverified.
 - Baselines, 11-24: KTransformers/kt-kernel/sglang-kt0.7.2 installed in a separate layered venv; source/wheel provenance in data.toml. Flash unavailable: upstream issue2179 open, current/archived servers lack qwen4_exp; no substitute model, invented scene or GPU measurement.
 - Baselines, 11-24: two vLLM sharing controls (ordinary time slicing / driver-matched MPS) use the unchanged mixed 0.6B/8B trace and fixed0.20/0.70 fractions; both dry runs and script syntax pass. No GPU check or measurements; full Python confirmation queued after preparation.
-- Baselines, 11-24: kvcached 0.1.6 overlay and server, qwen4/Azure6 control scenes prepared; both dry runs pass. Native install queued behind GPU lease; Python suite and GPU function pending. Azure6 retains Strata for Flash; not a six-model Prism result.
+- Baselines, 11-24: kvcached 0.1.6 overlay and server, qwen4/Azure6 control scenes prepared; both dry runs pass; copy-control metadata describes elastic KV with no sleep/static shares. Native install queued behind GPU lease; Python suite and GPU function pending. Azure6 retains Strata for Flash; not a six-model Prism result.
 - Every hour: read both lanes' commits and notes, check each claim against
   the code and tests, correct a lane through its `resume-msg.md`, report the
   design's gaps, and add a line to `C:\Users\10678\modelos-control\supervise.md`.
