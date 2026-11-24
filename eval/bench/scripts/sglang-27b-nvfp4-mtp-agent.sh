@@ -7,5 +7,7 @@
 # (mamba/linear-attention) state cache ... Try: (1) reduce
 # --max-running-requests, (2) increase --mem-fraction-static"
 # (bench-agent-swesmith-27b-sglang-mtp-1795336082039741057). Both, as it
-# says: 8 running requests, 0.92 static.
-exec bash /workspaces/repository/eval/bench/scripts/sglang-27b-nvfp4-mtp.sh --mem-fraction-static 0.92 --max-running-requests 8 "$@"
+# says: 8 running requests, 0.92 static. The context is the model's trained
+# 262,144 tokens (max_position_embeddings), as real coding-agent turns sit on
+# 32K to 256K prefixes (TraceLab; docs/numbers.md); the last flag wins.
+exec bash /workspaces/repository/eval/bench/scripts/sglang-27b-nvfp4-mtp.sh --mem-fraction-static 0.92 --max-running-requests 8 --context-length 262144 "$@"
