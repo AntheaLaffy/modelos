@@ -24,7 +24,7 @@
       "--spec", "6",
       "--spec-min-p", "0.7",
       "--mtp", "/model/mtp/rt",
-      "--max-context", "8192",
+      "--max-context", "262144",
       "--kv", "int8",
       "--no-low-ram",
       "--resident-experts",

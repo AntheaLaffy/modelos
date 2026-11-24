@@ -95,7 +95,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `15c287b5` is installed in the sole237,138,432B parts disk:48layers/54Tensorbanks/528bindings, no captured Programs/controls/State/templates/driver Context; ImageLoads[0,1083,0], raw evidence retained. All native MTP fronts/drafts now use the existing full engine Work port while preserving one-row input metadata; the actual controller exposes the old count1-for-count3 substitution and passes after the fix. Required167models/binding4/OS603+558/access+demand/Program9/Python40 and freestanding0warnings pass. `graph-prefill --request-file` now accepts original agent IDs/budget without references (Python47/CLI dry run). q27 continues slot checkpoint handoff before sole Role/joint text check, then9b.
+- Flash native GGUF context is262,144; largest retained successful Strata RTX5090 configuration is262,144/INT8 KV/MTP6 (item9-flash-auto-source-48g-20261123), not a tested hardware upper bound; setup also lists experimental524K. Source recipe now selects262,144, and actual cold-producer/Factory target KV, MTP and original rotary metadata agree without capture. Replay fixtures keep their explicit8K context. Required167models/binding4/OS604+558/access+demand/Program9/Python40/freestanding0warnings pass. Replace sole parts in place next; continue9b host overlap, with4c GPU deferred to next Flash run per417.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

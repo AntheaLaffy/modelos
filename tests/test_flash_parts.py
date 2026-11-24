@@ -198,6 +198,13 @@ class FlashParts(unittest.TestCase):
             self.assertEqual(decoded['prompt']['state']['ple_conv'],0)
             self.assertGreater(decoded['factory_context_bytes'],0)
             self.assertFalse(decoded['driver_windows'])
+            # The real producer and Factory carry the selected full context
+            # into target KV, draft KV and the original rotary table.
+            arguments=config['arguments']
+            context=int(arguments[arguments.index('--max-context')+1])
+            self.assertEqual((decoded['context'],decoded['state_tokens'],
+                              decoded['draft_context'],decoded['rotary_context']),
+                             (context,context,context,context))
             self.assertEqual(decoded['kernel_bindings'],
                 len(dict.fromkeys(name for name in decoded['prompt']['names'] if name is not None))+3)
             self.assertGreater(decoded['kernel_bindings'],512)

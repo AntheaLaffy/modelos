@@ -20,8 +20,9 @@ The explicit `rebuild.json` recipe drives full byte reconstruction without
 publishing another Image; its receipt grants no inference or performance result.
 
 `flash-source.json` declares Flash's source-only cold inputs for the existing
-8K, one-slot configuration: original pack/catalogue, registered kernels and
-prompt budget. The activation leases driver windows and binds them into the
+262,144-token, one-slot configuration, matching the checkpoint's native GGUF
+context and the retained Strata configuration: original pack/catalogue,
+registered kernels and prompt budget. The activation leases driver windows and binds them into the
 entry constants; captured Images retain their original Context for replay.
 `modelos capture flash` consumes the source recipe without a capture
 manifest, opaque Programs, control banks or saved State. Optional draft-head rows

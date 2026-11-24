@@ -41,13 +41,15 @@ def encode(**fields):
         fields.setdefault('graphs',dict(payload=str(path),payload_bytes=path.stat().st_size,context=context,templates=[dict(kind=0,rows=1,qmd_offset=0,qmds=1,counters=[(0x9000,0,16,0)],fences=[(0,1,4,0)],fence_of=[0],waits=[],ranks=[0],publications=[dict(push=[dict(source_offset=392,bytes=20)],completion=dict(va=0x9000,expected=1))])]))
         return directory(**fields)
 
-def source_weights(payload=None):
-    """The deployment producer, with no retained allocation/state discovery."""
+def source_weights(payload=None, *, context=8192):
+    """Source weights at the replay fixture's explicit context, not deployment's."""
     import json
     from models.flash.weights import prepare
     config=json.loads(Path('kernels/capture/image/flash-source.json').read_text())['offload_data']
+    arguments=list(config['arguments'])
+    arguments[arguments.index('--max-context')+1]=str(context)
     return prepare(config['source_pack'],Path(config['source_catalog']).with_name('catalog.json'),
-        execution={},arguments=config['arguments'],draft_profile=config['draft_qsa'],
+        execution={},arguments=arguments,draft_profile=config['draft_qsa'],
         native_rotary=True,payload=payload)
 
 
@@ -78,7 +80,7 @@ def registered_footer(geometry, cache_blob, *, mtp=True, prompt=None):
     if prompt is not None:
         import io
         payload=io.BytesIO()
-        _,report=source_weights(payload)
+        _,report=source_weights(payload,context=int(arguments[arguments.index('--max-context')+1]))
         tensor_source=report['source']
         head_at=(payload_bytes+7)&~7
         head=payload.getvalue()

@@ -317,9 +317,10 @@ fn model(input: &[u8]) -> Result<(), Box<dyn std::error::Error>> {
         (g.layers, model.live().slots.count)
     );
     drop(unsafe { context.assume_init() });
-    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"control_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"kernel_bindings\":{},\"driver_windows\":{},\"draft_appends\":{},\"prompt\":{}}}",
+    println!("{{\"layers\":{},\"hidden\":{},\"experts\":{},\"slots\":{},\"templates\":{},\"program_banks\":{},\"tensor_banks\":{},\"control_banks\":{},\"state_bytes\":{},\"state_device_bytes\":{},\"state_metadata_bytes\":{},\"factory_context_bytes\":{},\"cache_slots\":{},\"expert_source_parts\":{},\"kernel_bindings\":{},\"driver_windows\":{},\"context\":{},\"state_tokens\":{},\"draft_context\":{},\"rotary_context\":{},\"draft_appends\":{},\"prompt\":{}}}",
         g.layers,g.n,g.experts,model.live().slots.count,image.graphs.count(),image.program_banks(),image.tensors.banks(),image.controls().banks(),
         image.part(image::Part::State).map_err(|_|"state")?.map_or(0,|s|s.len()),state_layout.kv_bytes,state_layout.metadata_bytes,context_layout.size(),cache_slots,expert_source_parts,binding_count,driver_windows,
+        image.description().context,state_layout.kv_tokens,model.live().draft.context,model.prompt().weights().state().map_err(|_|"weight state")?.rotary.max_pos,
         model.live().draft_appends(image.part(image::Part::Live)?.ok_or("missing live")?).map_err(|_|"draft appends")?.count(),prompt(model.prompt()).map_err(|_|"prompt")?);
     Ok(())
 }
