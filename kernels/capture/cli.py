@@ -73,7 +73,7 @@ def parser():
     code.add_argument('--output', type=Path, required=True)
     parts = commands.add_parser('parts', help='Assemble cold programs and initializers beside one original pack')
     parts.add_argument('--weights', type=Path, required=True)
-    parts.add_argument('--programs', type=Path, required=True)
+    parts.add_argument('--programs', type=Path, help='Optional opaque Program payload for retained captured Images')
     parts.add_argument('--initializer', type=Path, required=True)
     parts.add_argument('--output', type=Path, required=True)
     reference = commands.add_parser('reference', help='Record outputs from the original running worker')

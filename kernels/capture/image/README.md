@@ -24,6 +24,9 @@ publishing another Image; its receipt grants no inference or performance result.
 Context and prompt budget. `modelos capture flash` consumes it without a capture
 manifest, opaque Programs, control banks or saved State. Optional draft-head rows
 are copied unchanged into the initialization payload and loaded in one span.
+Publish those cold inputs with `modelos capture parts --weights PACK
+--initializer INITIALIZER --output DIRECTORY`. Omit `--programs` for a native
+graph; retained captured Images can still supply their opaque Program payload.
 `rebuild.json` retains the captured recipe used by the replay host fixtures.
 Those fixtures prefer retained raw parts at
 `{model_disks}/item9-flash-agent-8k-20261123/flash-parts.raw` and their original

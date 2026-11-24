@@ -210,7 +210,16 @@ class FlashParts(unittest.TestCase):
             init.write_bytes(prefix+encode(payload_bytes=len(prefix),name='Flash',context=8192,vocab=100,
                 programs=None,graphs=dict(context=context,templates=[]),data=tensors(0x100000),
                 controls=None,catalog=dict(offset=8,bytes=len(prefix)-8)))
-            parts=prepare(pack,None,init,root/'parts')
+            from contextlib import redirect_stdout
+            from io import StringIO
+            from kernels.capture.cli import main
+            output=StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(main(['parts','--weights',str(pack),'--initializer',str(init),
+                                       '--output',str(root/'parts')]),0)
+            # The public command publishes the same original initializer,
+            # without a recorded Program path or an empty placeholder file.
+            parts=json.loads((root/'parts/flash-parts.json').read_text())
             raw=Path(parts['path']).read_bytes();h=HEADER.unpack_from(raw)
             self.assertEqual((h[5],h[6],h[7],h[8]),(512,0,512,init.stat().st_size))
             self.assertEqual((h[9],raw[512:]),(0,init.read_bytes()))

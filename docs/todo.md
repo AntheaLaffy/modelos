@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Source-only cold input:237MB/48layers/54Tensorbanks,zero captured Programs/controls/State; activation sizes528 bindings. Unload ends model views once before backing retirement; wake reborrows retained Tensor/RAM-pool mappings. Actual Factory rebinds same State/output/Tensors; host164models/binding4/OS603558/program9/Python40 pass. Freestanding compiles; q27's in-flight native_gdn_calls has one unused-method warning. Sole parts/Role and joint recorded-agent check follow remaining banked execution, then9b.
+- Source-only cold input:237MB/48layers/54Tensorbanks,zero captured Programs/controls/State;528 activation bindings. Unload ends model views before retirement; wake reborrows retained Tensor/RAM-pool mappings. Public parts command now admits initializer-only publication with no captured Program path; Python40 and required hosts pass (binding4); freestanding compiles with q27's transient unused-method warning. Canonical input has all24,576 ranks; sole parts/Role and joint functional check follow remaining banked execution, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 
@@ -130,6 +130,7 @@ commits.
 - Done when: the F3 row reads "same".
 - Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
 - Coordinator 19:35 UTC: the parts disk is 941 MB, so its rebuild is allowed at 92%; it goes into `codex`'s next parts build for the 4c GPU check, with `6707ce00`'s ranks, once for both items.
+- Native canonical initializer includes all24,576 profile ranks with disk-only initial records (source-profile-canonical.json); installed parts remain the captured disk until the joint4c publication.
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 
