@@ -85,6 +85,79 @@ class JobsTest(unittest.TestCase):
                                     replay=False)["jobs"])
 
 
+class FollowReplayTest(unittest.TestCase):
+    def test_subagents_fan_out_after_a_turn_and_the_next_turn_joins_them(self):
+        import subprocess, sys, threading
+        from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+        seen, lock = [], threading.Lock()
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers['Content-Length'])))
+                with lock:
+                    seen.append(body['prompt'])
+                frames = [dict(choices=[dict(text='a', token_ids=[10])], usage=dict(completion_tokens=1)),
+                          dict(choices=[dict(text='b', token_ids=[11], finish_reason='length')],
+                               usage=dict(completion_tokens=2))]
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/event-stream')
+                self.end_headers()
+                for frame in frames:
+                    self.wfile.write(('data: ' + json.dumps(frame) + '\n\n').encode())
+                    self.wfile.flush()
+                self.wfile.write(b'data: [DONE]\n\n')
+                self.wfile.flush()
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                url = f'http://127.0.0.1:{server.server_port}/v1/completions'
+
+                def row(name, after, tool):
+                    return dict(case_id=name, model_id='m', text=name, shape='1/2', arrival_ns=0,
+                                input_tokens=1, output_tokens=2, prefix_group='ax-0', client='c0',
+                                after=after, tool_s=tool)
+                rows = [row('a', [], 0.0), row('b', ['a'], 0.05), row('c', ['a'], 0.05),
+                        row('d', ['b', 'c'], 0.0)]
+                replay = root / 'trace.jsonl'
+                replay.write_text(''.join(json.dumps(x) + '\n' for x in rows))
+                config = dict(engine='vllm', protocol='openai', model='m', url=url, replay=str(replay),
+                              closed_clients=True, allow_missing_reference=True, diagnostic=True,
+                              unit_fixture=True, timeout_ms=2000, output=str(root / 'result.json'),
+                              raw_output=str(root / 'raw.jsonl'))
+                path = root / 'config.json'
+                path.write_text(json.dumps(config))
+                run = subprocess.run([sys.executable, str(Path('eval/loadgen/client.py').resolve()), str(path)],
+                                     capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr[-2000:])
+                result = json.loads((root / 'result.json').read_text())
+                self.assertEqual((result['requests'], result['complete']), (4, 4))
+                self.assertEqual((result['jobs']['offered'], result['jobs']['complete']), (1, 1))
+            self.assertEqual(seen[0], 'a')
+            self.assertEqual(sorted(seen[1:3]), ['b', 'c'])
+            self.assertEqual(seen[3], 'd')
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join()
+
+    def test_after_must_list_case_ids(self):
+        row = dict(case_id='x', text='t', shape='4/2', arrival_ns=0, input_tokens=4, output_tokens=2,
+                   after='a')
+        with self.assertRaises(ValueError):
+            Case(row, reference_engine='sglang', final_text_gate=False, url='u', model='m').replay_fields(row)
+        row['after'] = ['a', 'b']
+        case = Case(row, reference_engine='sglang', final_text_gate=False, url='u', model='m')
+        case.replay_fields(row)
+        self.assertEqual(case.after, ('a', 'b'))
+
+
 class MixedReplayTest(unittest.TestCase):
     def test_chat_usage_does_not_move_content_timestamps(self):
         case = Case(dict(case_id="chat", text="hello", shape="1/2"),

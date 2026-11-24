@@ -61,7 +61,7 @@ class Case:
     """One corpus or replay row: what to send, and what it should return."""
 
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
-                 "prefix_group", "client", "input_tokens", "tool_ns", "url", "model",
+                 "prefix_group", "client", "input_tokens", "tool_ns", "after", "url", "model",
                  "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
@@ -81,6 +81,9 @@ class Case:
         # A recorded agent's turn follows its previous tool call; -1 when the
         # row records no tool time (the run's think time applies).
         self.tool_ns = -1
+        # The requests whose answers this one waits for (an agent's subagent
+        # fan-out and join); empty for a client's plain sequence.
+        self.after = ()
         self.url = url
         self.model = model
         self.protocol = self.engine = ""
@@ -108,6 +111,10 @@ class Case:
         tool = row.get("tool_s")
         self.tool_ns = -1 if tool is None else int(float(tool) * 1e9)
         require(tool is None or self.tool_ns >= 0, "Nonnegative tool_s required")
+        after = row.get("after") or ()
+        require(isinstance(after, (list, tuple)) and all(isinstance(x, str) and x for x in after),
+                "after lists case ids")
+        self.after = tuple(after)
         require(
             self.input_tokens > 0
             and int(row.get("output_tokens", -1)) == self.budget
@@ -122,11 +129,12 @@ class Request:
     __slots__ = ("case", "due", "offset", "dispatched", "enqueued", "text",
                  "tokens", "events", "first", "last", "done", "output_count",
                  "known_count", "token_ids", "terminal", "done_marker",
-                 "single_events", "complete", "exact", "error", "status")
+                 "single_events", "complete", "exact", "error", "status", "finished")
 
     def __init__(self, case, offset):
         self.case = case
         self.offset = offset
+        self.finished = threading.Event()
         self.due = 0
         self.dispatched = 0
         self.enqueued = 0
@@ -695,26 +703,58 @@ def main(argv=None):
         # when the row records none); clients run beside each other. A
         # client's first request keeps its recorded arrival.
         think = int(float(config.get("think_s", 0)) * 1e9)
-        lanes = {}
-        for request in requests:
-            lanes.setdefault(request.case.client, []).append(request)
+        if any(request.case.after for request in requests):
+            # Recorded agents with subagents (AgentX): a request starts once
+            # every request it follows has answered and its recorded gap has
+            # passed, so a subagent fan-out runs at once and the next main
+            # turn joins it. A request that follows none keeps its arrival.
+            by_id = {request.case.id: request for request in requests}
+            require(all(name in by_id for request in requests for name in request.case.after),
+                    "after names a case of this run")
 
-        def lane(members):
-            for index, request in enumerate(members):
-                if index:
-                    delay = request.case.tool_ns if request.case.tool_ns >= 0 else think
-                    request.due = max(members[index - 1].done, base) + delay
-                    request.offset = request.due - base
-                request.enqueued = now_ns()
-                while now_ns() < request.due:
-                    time.sleep(max(0.0, (request.due - now_ns()) / 1e9 - 0.001))
-                request.dispatched = now_ns()
-                dispatch(request, protocol, engine, headers, timeout)
+            def follow(request):
+                try:
+                    before = [by_id[name] for name in request.case.after]
+                    for prior in before:
+                        prior.finished.wait()
+                    if before:
+                        delay = request.case.tool_ns if request.case.tool_ns >= 0 else think
+                        answered = max(prior.done or now_ns() for prior in before)
+                        request.due = max(answered, base) + delay
+                        request.offset = request.due - base
+                    request.enqueued = now_ns()
+                    while now_ns() < request.due:
+                        time.sleep(max(0.0, (request.due - now_ns()) / 1e9 - 0.001))
+                    request.dispatched = now_ns()
+                    dispatch(request, protocol, engine, headers, timeout)
+                finally:
+                    request.finished.set()
 
-        for members in lanes.values():
-            thread = threading.Thread(target=lane, args=(members,))
-            thread.start()
-            threads.append(thread)
+            for request in requests:
+                thread = threading.Thread(target=follow, args=(request,))
+                thread.start()
+                threads.append(thread)
+        else:
+            lanes = {}
+            for request in requests:
+                lanes.setdefault(request.case.client, []).append(request)
+
+            def lane(members):
+                for index, request in enumerate(members):
+                    if index:
+                        delay = request.case.tool_ns if request.case.tool_ns >= 0 else think
+                        request.due = max(members[index - 1].done, base) + delay
+                        request.offset = request.due - base
+                    request.enqueued = now_ns()
+                    while now_ns() < request.due:
+                        time.sleep(max(0.0, (request.due - now_ns()) / 1e9 - 0.001))
+                    request.dispatched = now_ns()
+                    dispatch(request, protocol, engine, headers, timeout)
+
+            for members in lanes.values():
+                thread = threading.Thread(target=lane, args=(members,))
+                thread.start()
+                threads.append(thread)
     for request in requests if not config.get("closed_clients") else ():
         request.enqueued = now_ns()
         while now_ns() < request.due:
