@@ -849,6 +849,22 @@ impl Retained {
             .iter()
             .fold(evicted, |sum, &(_, bytes)| sum.saturating_add(bytes))
     }
+    /// Whether a neighbour's pressure park or its RAM eviction is still
+    /// under way. Its VRAM and RAM come back only once it finishes, so a
+    /// placement decided before then sees a part of what it frees.
+    pub fn pressure_in_progress(&self, exclude: u64) -> bool {
+        neighbour_settling(
+            self.slots.iter().map(|owner| {
+                (
+                    owner.instance,
+                    owner.pressure,
+                    owner.evicting_ram,
+                    owner.failed.is_some(),
+                )
+            }),
+            exclude,
+        )
+    }
     #[cfg(test)]
     pub(crate) fn evicted_fixture(wakes: Vec<Wake>) -> Self {
         Self {
@@ -1151,5 +1167,47 @@ impl Retained {
     }
     pub fn len(&self) -> usize {
         self.slots.len()
+    }
+}
+
+/// `Retained::pressure_in_progress` over (instance, pressure, RAM eviction,
+/// failed) rows: a failed owner settles nothing further.
+fn neighbour_settling(owners: impl Iterator<Item = (u64, bool, bool, bool)>, exclude: u64) -> bool {
+    owners
+        .into_iter()
+        .any(|(instance, pressure, evicting, failed)| {
+            instance != exclude && !failed && (pressure || evicting)
+        })
+}
+
+#[cfg(test)]
+mod settling_tests {
+    use super::neighbour_settling;
+    #[test]
+    fn residency_waits_while_a_neighbour_still_parks_or_evicts() {
+        assert!(!neighbour_settling(core::iter::empty(), 2));
+        assert!(
+            neighbour_settling([(1, true, false, false)].into_iter(), 2),
+            "a park under way"
+        );
+        assert!(
+            neighbour_settling([(1, false, true, false)].into_iter(), 2),
+            "its RAM eviction under way"
+        );
+        assert!(
+            !neighbour_settling([(2, true, true, false)].into_iter(), 2),
+            "the asking Instance itself"
+        );
+        assert!(
+            !neighbour_settling([(1, true, true, true)].into_iter(), 2),
+            "a failed owner settles nothing"
+        );
+        assert!(
+            !neighbour_settling(
+                [(1, false, false, false), (3, false, false, false)].into_iter(),
+                2
+            ),
+            "every neighbour settled"
+        );
     }
 }
