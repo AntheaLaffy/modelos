@@ -640,6 +640,40 @@ impl<'c> Upload<'c> {
     pub(crate) fn banks_copied(&self) -> usize {
         self.cache.as_ref().map_or(0, |cache| cache.bank)
     }
+    /// The graph Image's VRAM-tier banks against this upload's residency
+    /// mappings, as `bank_copy` reads them: how many banks there are, how
+    /// many have a mapping at their first alias, how many of those map VRAM,
+    /// and the first bank's alias VA. Every run so far copied no bank
+    /// (`banks_copied` 0) while residency placed all dense groups in VRAM.
+    /// # Safety
+    /// The residency's mappings stay retained, as for `bank_copy`.
+    pub(crate) unsafe fn bank_census(&self, body: &Placed) -> Result<[u64; 4]> {
+        let mappings = self.cache.as_ref().ok_or(Error::State)?.mappings;
+        let directory = body.directory();
+        let mut census = [0u64; 4];
+        for (_, tensors) in [(1usize, &directory.tensors), (2usize, directory.controls())] {
+            for b in 0..tensors.banks() {
+                let bank = tensors.bank(b).map_err(|_| Error::Invalid)?;
+                if bank.tier != 1 {
+                    continue;
+                }
+                census[0] += 1;
+                let va = tensors.alias(bank.alias).map_err(|_| Error::Invalid)?.va;
+                if census[3] == 0 {
+                    census[3] = va;
+                }
+                if let Some(m) = mappings.iter().find(|m| m.virtual_address() == va) {
+                    census[1] += 1;
+                    if crate::platform::objects::with_memory(|memory| memory.get(m.object()))
+                        .is_ok_and(|object| object.location.tier == Tier::Vram)
+                    {
+                        census[2] += 1;
+                    }
+                }
+            }
+        }
+        Ok(census)
+    }
     /// The command mapping, then the residency's mappings.
     unsafe fn maps(&self) -> Result<&'static [&'static Mapping]> {
         Ok(core::slice::from_raw_parts(

@@ -1297,6 +1297,16 @@ impl Owner {
                                 envelope::role_hex(upload.banks_copied() as u64);
                                 puts(c" vram_chunks=");
                                 envelope::role_hex(body.cache_vram_chunks() as u64);
+                                if let Ok([tier1, mapped, vram, va]) = upload.bank_census(body) {
+                                    puts(c" tier1_banks=");
+                                    envelope::role_hex(tier1);
+                                    puts(c" mapped_at_alias=");
+                                    envelope::role_hex(mapped);
+                                    puts(c" in_vram=");
+                                    envelope::role_hex(vram);
+                                    puts(c" first_alias_va=");
+                                    envelope::role_hex(va);
+                                }
                                 puts(c"; one_reused_staging_original_channel\n");
                                 return;
                             }
