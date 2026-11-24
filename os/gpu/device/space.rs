@@ -119,6 +119,102 @@ mod tests {
         }
     }
     #[test]
+    fn ram_graph_bank_tails_keep_large_leaves_beside_a_live_instance() {
+        use crate::image::activation::residency::Part;
+        let mut memory = memory::ObjectMemory::<128, 256>::new(97);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 4 << 30,
+                },
+            )
+            .unwrap();
+        let arena = memory
+            .allocate(Kind::Tensor, Tier::Ram, 2 << 30, 2 << 20)
+            .unwrap();
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 4 << 30,
+        };
+        let mut addresses = AddressReservations::<128>::new(managed).unwrap();
+        let mut tables = PageTables::<128>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            managed,
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let neighbor = memory
+            .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+            .unwrap();
+        let neighbor_va = addresses.reserve(4096, 4096).unwrap();
+        let neighbor_map = tables
+            .map(
+                &mut memory,
+                &mut hw,
+                neighbor,
+                neighbor_va.range.address,
+                &quiet,
+            )
+            .unwrap()
+            .finish(&mut tables, &mut hw)
+            .ok()
+            .unwrap();
+        let charged = memory.stats(Tier::Ram).free_bytes;
+        // Actual native bank lengths, including tails smaller than 2 MiB.
+        // Each is a view into the original aligned class arena, not a copy.
+        for (i, bytes) in [75_726_848, 142_041_088, 350_863_360, 521_474_048]
+            .into_iter()
+            .enumerate()
+        {
+            let part = Part {
+                object: arena,
+                offset: (i as u64 * 512 + 2) << 20,
+                bytes,
+                va: 0,
+            };
+            let mut object = memory.get(arena).unwrap();
+            object.location.address += part.offset;
+            object.bytes = part.bytes;
+            let lease = reserve_mapping(
+                &mut addresses,
+                &mut tables,
+                &mut memory,
+                &mut hw,
+                object,
+                part.alignment(),
+            )
+            .unwrap();
+            let mapped = tables
+                .map_part(
+                    &mut memory,
+                    &mut hw,
+                    arena,
+                    part.offset,
+                    part.bytes,
+                    lease.range.address,
+                    &quiet,
+                )
+                .unwrap()
+                .finish(&mut tables, &mut hw)
+                .ok()
+                .unwrap();
+            assert_eq!(mapped.granule_bytes(), 2 << 20);
+            assert_eq!(mapped.bytes(), bytes, "the payload tail is not rounded");
+        }
+        assert!(memory.objects().count() < 24);
+        assert!(charged - memory.stats(Tier::Ram).free_bytes < 24 * 4096);
+        assert_eq!(neighbor_map.virtual_address(), neighbor_va.range.address);
+        assert_eq!(memory.free(neighbor), Err(memory::Error::Busy));
+        assert_eq!(memory.free(arena), Err(memory::Error::Busy));
+    }
+    #[test]
     fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata() {
         pressure_reuse(128 << 20, 1 << 30);
         pressure_reuse(16 << 30, 32 << 30);

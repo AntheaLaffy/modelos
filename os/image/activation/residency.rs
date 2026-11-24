@@ -25,6 +25,18 @@ pub struct Part {
     pub bytes: u64,
     pub va: u64,
 }
+impl Part {
+    /// Large aligned backing can keep its original small tail. In particular,
+    /// a broker-placed bank must request an aligned VA for its large body;
+    /// its byte length need not be a multiple of the large leaf size.
+    pub(crate) fn alignment(self) -> u64 {
+        if self.va & ((2 << 20) - 1) == 0 && self.bytes >= 2 << 20 {
+            2 << 20
+        } else {
+            4096
+        }
+    }
+}
 
 #[must_use = "Retain the mappings through every reader, then retire them"]
 pub struct Residency {
@@ -146,11 +158,7 @@ impl Residency {
             }
             // The part appears at the VA the Image declares, not one the broker
             // picks: its launches address it there. A staging part has none.
-            let align = if part.va & ((2 << 20) - 1) == 0 && part.bytes & ((2 << 20) - 1) == 0 {
-                2 << 20
-            } else {
-                4096
-            };
+            let align = part.alignment();
             let reserved = if part.va == 0 {
                 space.reserve_part(part.object, part.offset, part.bytes, align)
             } else {
