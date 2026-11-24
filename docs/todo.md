@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Canonical source-only cold build passes:237MB/48layers/54Tensorbanks/1083spans,zero captured Programs/controls/State. Activation now sizes binding/Program/demand tables from528 unique entries, retaining527 role IDs and callable imports; parked weights reborrow retained fenced mappings on wake. Required164models/binding3/OS603558/program9/Python40/freestanding0warnings pass; latest wake/layout tests pass. Parts/Role and joint recorded-agent check follow remaining banked execution, then9b.
+- Source-only cold input:237MB/48layers/54Tensorbanks,zero captured Programs/controls/State; activation sizes528 bindings. Unload ends model views once before backing retirement; wake reborrows retained Tensor/RAM-pool mappings. Actual Factory rebinds same State/output/Tensors; host164models/binding4/OS603558/program9/Python40 pass. Freestanding compiles; q27's in-flight native_gdn_calls has one unused-method warning. Sole parts/Role and joint recorded-agent check follow remaining banked execution, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

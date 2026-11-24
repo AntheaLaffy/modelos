@@ -660,3 +660,136 @@ fn installed_parts_admit_native_commit_and_mtp_without_catalogue_override() {
         assert!(address != 0 && weight.ne0 != 0, "draft tensor {role}");
     }
 }
+
+#[path = "support/gpu_program.rs"]
+mod activation_owner;
+
+#[test]
+fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            use modelos_core::image::{Directory, TensorBinding};
+            use modelos_core::memory::state::transfer::MappedRange;
+            use modelos_core::model::activation::Factory as _;
+            use modelos_models::activation::{FlashContext, FACTORY};
+            use std::{
+                alloc::{alloc_zeroed, dealloc, Layout},
+                cell::UnsafeCell,
+            };
+            let path =
+                paths::root("build").join("capture/flash-8k/strata-model-initialization.bin");
+            let input = std::fs::read(path).unwrap();
+            let directory = Directory::parse(&input).unwrap();
+            let parsed = flash::Model::parse(&input).unwrap();
+            assert_eq!(parsed.image().graphs.count(), 0);
+            assert!(parsed.prompt().weights().is_relative());
+            let state = flash::state::allocation::StateLayout::for_model(&parsed).unwrap();
+            let mut owner = activation_owner::Owner::new();
+            let mut tensors = Vec::new();
+            for i in 0..directory.tensors.maps() {
+                let alias = directory.tensors.alias(i).unwrap();
+                let bank = directory.tensors.bank(alias.bank).unwrap();
+                let object = owner
+                    .memory
+                    .allocate(Kind::Tensor, Tier::Vram, bank.bytes, 2 << 20)
+                    .unwrap();
+                tensors
+                    .push(owner.map_object(object, 0x200000000000 + u64::from(i) * 0x1000000000));
+            }
+            let views: Vec<_> = tensors.iter().collect();
+            let cpu = unsafe { alloc_zeroed(state.metadata) };
+            assert!(!cpu.is_null());
+            let physical = Range {
+                address: cpu as u64,
+                bytes: state.metadata.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let source = owner.map_object(object, 0xf100000000);
+            let destination = owner.map(0xf200000000, state.metadata.size() as u64);
+            let object = owner
+                .memory
+                .allocate(
+                    Kind::KvBlock,
+                    Tier::Vram,
+                    state.device.size() as u64,
+                    2 << 20,
+                )
+                .unwrap();
+            let kv = owner.map_object(object, 0xf300000000);
+            let output_layout = Layout::from_size_align(4096, 4096).unwrap();
+            let output_cpu = unsafe { alloc_zeroed(output_layout) };
+            assert!(!output_cpu.is_null());
+            let physical = Range {
+                address: output_cpu as u64,
+                bytes: 4096,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let output = owner.map_object(object, 0xf400000000);
+            let layout = FACTORY.graph_layout(&directory).unwrap();
+            let mut context = Box::<FlashContext<'_>>::new_uninit();
+            let model = unsafe {
+                FACTORY.bind_graph(
+                    &directory,
+                    core::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), layout.size()),
+                )
+            }
+            .unwrap();
+            for _ in 0..2 {
+                let bind_tensors = || unsafe {
+                    model.bind_tensors(
+                        TensorBinding::after_residency(directory.tensors, &views).unwrap(),
+                    )
+                };
+                bind_tensors().unwrap();
+                assert_eq!(bind_tensors(), Err(modelos_core::Error::State));
+                let initialize = || unsafe {
+                    model.initialize_metadata(
+                        MappedRange::new(&source, 0, state.metadata.size() as u64).unwrap(),
+                        core::slice::from_raw_parts(
+                            cpu.cast::<UnsafeCell<u8>>(),
+                            state.metadata.size(),
+                        ),
+                        MappedRange::new(&destination, 0, state.metadata.size() as u64).unwrap(),
+                        &kv,
+                    )
+                };
+                initialize().unwrap();
+                assert_eq!(initialize(), Err(modelos_core::Error::State));
+                let initialize_output = || unsafe {
+                    model.initialize_output(
+                        MappedRange::new(&output, 0, u64::from(model.facts().batch) * 8).unwrap(),
+                        core::slice::from_raw_parts(
+                            output_cpu.cast::<UnsafeCell<i64>>(),
+                            model.facts().batch as usize,
+                        ),
+                    )
+                };
+                initialize_output().unwrap();
+                assert_eq!(initialize_output(), Err(modelos_core::Error::State));
+                // The actual activation callback clears all three typed views.
+                // No resource Object or MMU mapping has been retired between cycles.
+                unsafe { model.retire() };
+            }
+            drop(unsafe { context.assume_init() });
+            drop(views);
+            for mapping in tensors.into_iter().chain([source, destination, kv, output]) {
+                owner.retire(mapping);
+            }
+            unsafe {
+                dealloc(cpu, state.metadata);
+                dealloc(output_cpu, output_layout);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

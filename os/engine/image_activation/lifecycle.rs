@@ -144,6 +144,14 @@ impl Completed {
     ) -> bool {
         engine.native.is_none() && acceptance.is_prepared() && !acceptance.has_binding()
     }
+    /// End model-private borrows once before the original asynchronous stage
+    /// retirement. Later passes can run after Code has already been retired.
+    pub(crate) fn begin_retirement(retiring: &mut bool, retire_views: impl FnOnce()) {
+        if !*retiring {
+            retire_views();
+            *retiring = true;
+        }
+    }
     /// Retain the same original owners, without copying or reconstructing
     /// them. A native Image retains its tensor Upload; a graph Image retains
     /// its residency, programs and optional deferred cache Upload.
@@ -360,7 +368,13 @@ impl Completed {
             // own, and this pass runs before the scene's `load`. Build on
             // the engine's own last serial, which every earlier activation
             // used, so no retirement step reuses a submitted id.
-            self.retiring = true;
+            Self::begin_retirement(&mut self.retiring, || {
+                // Parked Code already ended these views. A live Code must
+                // release them before Resources unmaps their actual backing.
+                if let Some(model) = self.code.as_ref().and_then(|code| code.model().ok()) {
+                    model.retire();
+                }
+            });
             // The four stages know this Instance's queue id, RM handle and
             // compute geometry; the engine's own detached channel does not.
             // Capture them here, while the stages are still whole, for the

@@ -381,6 +381,25 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
             "a completed growth reactivation must keep its newly mapped command stages"
         );
     }
+    // A resource owner keeps the real Object/lease while a model borrows its
+    // metadata. Clearing that private view must precede physical retirement.
+    let mut objects = crate::memory::ObjectMemory::<4, 8>::new(119);
+    objects
+        .add_range(
+            Tier::Ram,
+            crate::memory::Range {
+                address: 0x100000,
+                bytes: 4096,
+            },
+        )
+        .unwrap();
+    let backing = objects
+        .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+        .unwrap();
+    let pin = objects.pin(backing).unwrap();
+    let model_view = Cell::new(Some(backing));
+    let retire_calls = Cell::new(0);
+    let mut retiring = false;
     instance.quiesce().unwrap();
     instance.retire().unwrap();
     assert_eq!(instance.state(), InstanceState::Retired);
@@ -388,6 +407,13 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     assert!(
         crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine)
     );
+    crate::engine::image_activation::Completed::begin_retirement(&mut retiring, || {
+        assert_eq!(model_view.take(), Some(backing));
+        retire_calls.set(retire_calls.get() + 1);
+    });
+    assert!(retiring);
+    assert_eq!(model_view.get(), None);
+    assert_eq!(objects.free(backing), Err(crate::memory::Error::Busy));
     instance.activate().unwrap();
     assert_eq!(instance.state(), InstanceState::Restoring);
     assert!(instance.placement_request().unwrap().resident);
@@ -395,6 +421,19 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::engine::image_activation::Completed::recycled_acceptance(&stage, &instance.engine),
         "load after unload must rebuild the handed-off stages"
     );
+    // Retirement of an earlier stage may clear Acceptance::done while a new
+    // load has already changed Instance state. The latched pass must not use
+    // the model pointer that Code retirement removed, or retire it twice.
+    stage.done = false;
+    for _ in 0..3 {
+        crate::engine::image_activation::Completed::begin_retirement(&mut retiring, || {
+            panic!("retirement retry must not consult an already retired model");
+        });
+    }
+    assert_eq!(retire_calls.get(), 1);
+    objects.unpin(pin).unwrap();
+    objects.free(backing).unwrap();
+    assert_eq!(model_view.get(), None);
     // A stale placement reply must return the SAME original Binding and its
     // channel to Acceptance; no extra runtime load or Ready transition occurs.
     let ticket = instance.placement_request().unwrap().ticket;

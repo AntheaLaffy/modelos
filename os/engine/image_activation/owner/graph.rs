@@ -512,6 +512,17 @@ impl Owner {
             residency.bind(|mappings| {
                 bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
             })?;
+            // The settled RAM pool also stayed mapped, while retire ended
+            // its model view. Restore that view before execution binds it.
+            if self.graph_pool_published {
+                self.graph_pool
+                    .as_mut()
+                    .ok_or(crate::Error::State)?
+                    .bind(|mappings| {
+                        body.publish_ram_tier_mappings(mappings);
+                        Ok(())
+                    })?;
+            }
         }
         let input = body.input();
         let payload = image::ProgramPayload::new(
