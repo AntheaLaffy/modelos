@@ -582,19 +582,32 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// pairs are the prompt's, in the prompt's order.
     fn kernel_bindings(
         &self,
-        out: &mut [modelos_core::image::KernelBinding<'a>],
+        mut out: Option<&mut [modelos_core::image::KernelBinding<'a>]>,
     ) -> modelos_core::Result<usize> {
         let prompt = self.model.prompt();
         let mut count = 0;
+        let mut append = |binding| -> Result<()> {
+            if let Some(out) = out.as_deref_mut() {
+                *out.get_mut(count).ok_or(Error::Capacity)? = binding;
+            }
+            count += 1;
+            Ok(())
+        };
         // The prompt names only dispatchable kernels, so each binds as an
         // `Entry`; its slots are the prompt's, in the prompt's order.
         for index in 0..prompt.kernels() {
             let Some(binding) = self.model.kernel_binding(index)? else {
                 continue;
             };
-            let slot = out.get_mut(count).ok_or(modelos_core::Error::Capacity)?;
-            *slot = binding;
-            count += 1;
+            // Several operation roles can name the same original entry. The
+            // registry admits that source once; role indices stay in Prompt.
+            let seen = (0..index).try_fold(false, |seen, previous| -> Result<bool> {
+                Ok(seen || self.model.kernel_binding(previous)? == Some(binding))
+            })?;
+            if seen {
+                continue;
+            }
+            append(binding)?;
         }
         // The prompt header names the two modules that define the Image's
         // undefined imports: `vprintf` and `__assertfail` in the first,
@@ -608,9 +621,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             (printf_module, "__assertfail"),
             (asm_module, "__cuda_syscall_asmFuncs"),
         ] {
-            let slot = out.get_mut(count).ok_or(modelos_core::Error::Capacity)?;
-            *slot = self.model.import_binding(module, name)?;
-            count += 1;
+            append(self.model.import_binding(module, name)?)?;
         }
         Ok(count)
     }

@@ -196,6 +196,9 @@ class FlashParts(unittest.TestCase):
             self.assertEqual(decoded['prompt']['chunk'],graph['chunk'])
             self.assertEqual(decoded['prompt']['state']['ple_conv'],0)
             self.assertGreater(decoded['factory_context_bytes'],0)
+            self.assertEqual(decoded['kernel_bindings'],
+                len(dict.fromkeys(name for name in decoded['prompt']['names'] if name is not None))+3)
+            self.assertGreater(decoded['kernel_bindings'],512)
 
     def test_registered_only_image_has_no_opaque_code_payload_or_load(self):
         with tempfile.TemporaryDirectory() as directory:

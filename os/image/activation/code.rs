@@ -44,6 +44,36 @@ fn large(bytes: u64) -> Result<u64> {
         .map(|n| n & !((2 << 20) - 1))
         .ok_or(Error::Capacity)
 }
+/// The graph owner's one charged binding/Program/demand table. Its size follows
+/// the immutable model declaration, including callable imports, not a shape cap.
+pub(crate) struct GraphProgramLayout {
+    pub layout: core::alloc::Layout,
+    pub programs: usize,
+    pub requests: usize,
+    pub request_count: usize,
+}
+impl GraphProgramLayout {
+    pub fn new(count: usize) -> Result<Self> {
+        use core::alloc::Layout;
+        let bindings =
+            Layout::array::<crate::image::KernelBinding<'_>>(count).map_err(|_| Error::Capacity)?;
+        let (layout, programs) = bindings
+            .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
+            .map_err(|_| Error::Capacity)?;
+        // Resources::device_requests supplies the same three state/local
+        // allocations after at most one code allocation per declared Program.
+        let request_count = count.checked_add(3).ok_or(Error::Capacity)?;
+        let (layout, requests) = layout
+            .extend(Layout::array::<(u64, u64)>(request_count).map_err(|_| Error::Capacity)?)
+            .map_err(|_| Error::Capacity)?;
+        Ok(Self {
+            layout: layout.pad_to_align(),
+            programs,
+            requests,
+            request_count,
+        })
+    }
+}
 /// Retains charged model/module metadata, original relocated source, code
 /// Objects, MMU tickets, channel and accepted work. No Drop frees or resets.
 #[must_use = "Keep original code and every accepted reader through actual drainage or reset"]

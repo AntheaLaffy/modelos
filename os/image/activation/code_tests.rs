@@ -131,6 +131,46 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
         memory.free(object).unwrap();
     }
 }
+
+#[test]
+fn declared_graph_programs_keep_binding_program_and_demand_storage_disjoint() {
+    extern crate std;
+    use crate::image::{KernelBinding, Program};
+    // The source catalogue's 527 kernel entries and three callable imports
+    // exceed the former owner-stack array, independently of module sharing.
+    let count = 530;
+    let layout = GraphProgramLayout::new(count).unwrap();
+    let mut bytes = std::vec![0u8;layout.layout.size()+layout.layout.align()];
+    let offset = bytes.as_mut_ptr().align_offset(layout.layout.align());
+    let base = unsafe { bytes.as_mut_ptr().add(offset) };
+    unsafe {
+        let bindings = base.cast::<KernelBinding<'_>>();
+        let programs = base.add(layout.programs).cast::<Program<'_>>();
+        let requests = base.add(layout.requests).cast::<(u64, u64)>();
+        for i in 0..count {
+            bindings.add(i).write(KernelBinding {
+                bank: i as u32,
+                offset: i as u64 * 4096,
+                bytes: 4096,
+                function_only: i >= count - 3,
+                symbol: b"original-entry",
+            });
+            programs.add(i).write((*bindings.add(i)).program());
+        }
+        for i in 0..layout.request_count {
+            requests.add(i).write((i as u64 * 8192, 4096));
+        }
+        assert_eq!(layout.request_count, count + 3);
+        assert!(layout.programs >= count * size_of::<KernelBinding<'_>>());
+        assert!(layout.requests >= layout.programs + count * size_of::<Program<'_>>());
+        for i in 0..count {
+            assert_eq!((*bindings.add(i)).bank, i as u32);
+            assert_eq!((*programs.add(i)), (*bindings.add(i)).program());
+        }
+        assert_eq!(*requests.add(count + 2), ((count + 2) as u64 * 8192, 4096));
+    }
+    assert!(GraphProgramLayout::new(usize::MAX).is_err());
+}
 struct FactoryNeverCalled;
 impl Factory for FactoryNeverCalled {
     fn native_layout(&self, _: &NativeDirectory<'_>) -> Result<core::alloc::Layout> {

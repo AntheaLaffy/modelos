@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Graph Image body/residency/code stages in the same activation owner.
 use super::*;
+use crate::image::activation::code::GraphProgramLayout;
 use crate::memory::tier::{bank_groups as vram_groups, place_vram};
 
 /// A graph Image's class arenas, mapped whole after its banks and cache:
@@ -8,8 +9,23 @@ use crate::memory::tier::{bank_groups as vram_groups, place_vram};
 /// mapping from offset 0 (`flash::runtime::staging`).
 const STAGING: usize = 2;
 
-/// The existing graph Code list bound is shared with the demand preview.
-const GRAPH_PROGRAMS: usize = 512;
+/// Cold activation and retained wake borrow the same directory-ordered views.
+/// The residency owns the reference slice through the model's last reader.
+unsafe fn bind_graph_tensors(
+    body: &image::activation::body::Body,
+    mappings: &'static [&'static crate::gpu::page_tables::Mapping],
+    program_vram: bool,
+) -> crate::Result<()> {
+    let directory = body.directory();
+    let first = directory.program_aliases() as usize + usize::from(program_vram);
+    let end = first + directory.tensors.maps() as usize;
+    body.model()
+        .bind_tensors(image::TensorBinding::after_residency(
+            directory.tensors,
+            mappings.get(first..end).ok_or(crate::Error::Invalid)?,
+        )?)
+}
+
 /// Actual Code/State/metadata/local allocations still to come. Dense/program
 /// backing and already admitted native Images are charged in Memory already.
 unsafe fn remaining_device_requests(
@@ -60,21 +76,21 @@ impl Owner {
             .as_ref()
             .and_then(|body| body.as_ref().ok())
             .ok_or(crate::Error::State)?;
-        let bindings_bytes = GRAPH_PROGRAMS * core::mem::size_of::<image::KernelBinding<'static>>();
-        let programs_bytes = GRAPH_PROGRAMS * core::mem::size_of::<image::Program<'static>>();
+        let count = body.model().kernel_bindings(None)?;
+        let layout = GraphProgramLayout::new(count)?;
         self.graph_code_site = 1;
         self.graph_programs = Some(
             crate::platform::objects::RamBuffer::allocate(
                 4,
-                (bindings_bytes + programs_bytes) as u64,
-                16,
+                layout.layout.size() as u64,
+                layout.layout.align() as u64,
             )
             .map_err(|_| crate::Error::Capacity)?,
         );
         self.graph_code_site = 2;
         let base = self.graph_programs.as_ref().unwrap().pointer();
         let target = base.cast::<image::KernelBinding<'static>>();
-        for i in 0..GRAPH_PROGRAMS {
+        for i in 0..count {
             target.add(i).write(image::KernelBinding {
                 bank: 0,
                 offset: 0,
@@ -83,11 +99,15 @@ impl Owner {
                 symbol: b"",
             });
         }
-        let bindings = core::slice::from_raw_parts_mut(target, GRAPH_PROGRAMS);
-        let count = body.model().kernel_bindings(bindings)?;
-        let programs = base.add(bindings_bytes).cast::<image::Program<'static>>();
+        let bindings = core::slice::from_raw_parts_mut(target, count);
+        body.model().kernel_bindings(Some(bindings))?;
+        let programs = base.add(layout.programs).cast::<image::Program<'static>>();
         for (i, binding) in bindings[..count].iter().enumerate() {
             programs.add(i).write(binding.program());
+        }
+        let requests = base.add(layout.requests).cast::<(u64, u64)>();
+        for i in 0..layout.request_count {
+            requests.add(i).write((0, 4096));
         }
         self.graph_code_bindings = count;
         Ok(())
@@ -98,7 +118,7 @@ impl Owner {
             return Err(crate::Error::State);
         }
         let frame = self.graph_programs.as_ref().ok_or(crate::Error::State)?;
-        let at = GRAPH_PROGRAMS * core::mem::size_of::<image::KernelBinding<'static>>();
+        let at = GraphProgramLayout::new(self.graph_code_bindings)?.programs;
         Ok(core::slice::from_raw_parts(
             frame.pointer().add(at).cast(),
             self.graph_code_bindings,
@@ -212,12 +232,22 @@ impl Owner {
                 // arenas stay whole as the VRAM banks' initial content: the
                 // activation's Upload copies it up, and the model puts its
                 // session state back from it at each Request's start.
-                let mut remaining = [(0u64, 4096u64); GRAPH_PROGRAMS + 3];
+                let layout = GraphProgramLayout::new(self.graph_code_bindings)
+                    .expect("prepared graph table");
+                let remaining = core::slice::from_raw_parts_mut(
+                    self.graph_programs
+                        .as_ref()
+                        .unwrap()
+                        .pointer()
+                        .add(layout.requests)
+                        .cast(),
+                    layout.request_count,
+                );
                 let remaining = match remaining_device_requests(
                     body,
                     program_list,
                     self.restore_tokens,
-                    &mut remaining,
+                    remaining,
                 ) {
                     Ok(count) => &remaining[..count],
                     Err(code) => {
@@ -425,15 +455,7 @@ impl Owner {
                 Ok(true) => {
                     if let Err(code) = residency.bind(|mappings| {
                         body.bind_cache(&self.graph_cache_vram, mappings)?;
-                        let directory = body.directory();
-                        let first = directory.program_aliases() as usize
-                            + usize::from(self.graph_program_vram.is_some());
-                        let end = first + directory.tensors.maps() as usize;
-                        body.model()
-                            .bind_tensors(image::TensorBinding::after_residency(
-                                directory.tensors,
-                                mappings.get(first..end).ok_or(crate::Error::Invalid)?,
-                            )?)
+                        bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
                     }) {
                         self.graph_residency_done = true;
                         self.boot.fail(envelope::role_now_ns());
@@ -474,8 +496,9 @@ impl Owner {
     /// bytes, its arenas as the tensor parts, a compute channel from the
     /// same pool. Resources and Acceptance follow it unchanged.
     pub(super) unsafe fn graph_code_start(&mut self) -> crate::Result<()> {
+        let programs = self.graph_program_list()?;
         let (Some(Ok(body)), Some(Ok(residency))) =
-            (self.body.as_ref(), self.graph_residency.as_ref())
+            (self.body.as_ref(), self.graph_residency.as_mut())
         else {
             return Err(crate::Error::State);
         };
@@ -483,7 +506,13 @@ impl Owner {
             return Err(crate::Error::State);
         }
         let model = body.model();
-        let programs = self.graph_program_list()?;
+        if self.resident_graph {
+            // Park ended the model's operand borrows; these exact aliases
+            // stayed mapped. Reborrow only after their original MMU fences.
+            residency.bind(|mappings| {
+                bind_graph_tensors(body, mappings, self.graph_program_vram.is_some())
+            })?;
+        }
         let input = body.input();
         let payload = image::ProgramPayload::new(
             image::FileRange {

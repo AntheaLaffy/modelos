@@ -226,9 +226,10 @@ pub trait Model<'a> {
     /// list comes from the Image. A graph Image's directory names banks and
     /// the model's own prompt names which kernel inside which bank, so the
     /// model supplies this list and `os` parses no prompt format. Fills
-    /// `out` in the model's own order and returns how many it wrote; a model
+    /// `out` in the model's own order and returns how many it wrote. `None`
+    /// queries that immutable count before the owner charges its storage; a model
     /// whose Image directory already names its entries writes none.
-    fn kernel_bindings(&self, out: &mut [crate::KernelBinding<'a>]) -> Result<usize> {
+    fn kernel_bindings(&self, out: Option<&mut [crate::KernelBinding<'a>]>) -> Result<usize> {
         let _ = out;
         Ok(0)
     }

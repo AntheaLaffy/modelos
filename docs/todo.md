@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- Source-only Weight v6/54 Tensor banks and original rotary tables now pass all5 owned mapped prefix/E-9/known/spec/no-MTP/Commit/abort controllers. Replay fixtures read the retained raw parts kind8 subrange, independently of replacement native build metadata. Required164models/binding3/OS/program9/Python40/freestanding0warnings pass. Next replace cold inputs in the sole build via flash-source.json; parts/Role publication with ranks and one joint recorded-agent check follow completed native batching, then9b.
+- Canonical source-only cold build passes:237MB/48layers/54Tensorbanks/1083spans,zero captured Programs/controls/State. Activation now sizes binding/Program/demand tables from528 unique entries, retaining527 role IDs and callable imports; parked weights reborrow retained fenced mappings on wake. Required164models/binding3/OS603558/program9/Python40/freestanding0warnings pass; latest wake/layout tests pass. Parts/Role and joint recorded-agent check follow remaining banked execution, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

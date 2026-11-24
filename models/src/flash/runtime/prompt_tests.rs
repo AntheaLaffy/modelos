@@ -2308,10 +2308,27 @@ fn prefix_body_configured(
     }
     drop(bank);
     drop(mappings);
+    let immutable_address = model.prompt().weights().global(0).unwrap().native;
     unsafe {
         model.release_native_live();
         model.release_native_state();
         model.prompt().weights().release();
+    }
+    if owned {
+        let weights = model.prompt().weights();
+        assert_eq!(weights.global(0).unwrap().native, 0);
+        // A retained wake reborrows the same fenced mappings after park
+        // cleared the runtime, without remapping or fabricating addresses.
+        let binding = unsafe {
+            modelos_core::image::TensorBinding::after_residency(
+                model.image().tensors,
+                &tensor_views,
+            )
+        }
+        .unwrap();
+        unsafe { weights.bind(binding) }.unwrap();
+        assert_eq!(weights.global(0).unwrap().native, immutable_address);
+        unsafe { weights.release() };
     }
     assert!(!model.has_native_live());
     assert_eq!(model.live().roles.tok.va, original_live_tokens);
