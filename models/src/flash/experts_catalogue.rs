@@ -184,6 +184,26 @@ impl<'a> Experts<'a> {
         }
         Ok(out.iter().take_while(|&&entry| entry != u32::MAX).count() as u32)
     }
+    /// Strata's ranked RAM complement excludes the cache's actually filled
+    /// keys, independently of the candidate placement in `Initial`.
+    /// The caller provides the whole grid so a GPU candidate limit cannot
+    /// truncate the colder ranked entries. This selects keys only: their
+    /// byte budget, reads and landed/kept state remain with the tier owner.
+    pub fn profile_complement(&self, resident: &[u32], out: &mut [u32]) -> Result<u32> {
+        let keys = usize::try_from(u64::from(self.layers()) * u64::from(self.experts()))
+            .map_err(|_| Error::Capacity)?;
+        let ranked = self.profile_slots(out.get_mut(..keys).ok_or(Error::Capacity)?)? as usize;
+        let mut kept = 0;
+        for index in 0..ranked {
+            let key = out[index];
+            if !resident.contains(&key) {
+                out[kept] = key;
+                kept += 1;
+            }
+        }
+        out[kept..].fill(u32::MAX);
+        Ok(kept as u32)
+    }
     pub fn ple_key(&self) -> [u8; 16] {
         self.header.ple
     }

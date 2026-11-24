@@ -175,3 +175,94 @@ fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
     assert_eq!(unprofiled.profile_slots(&mut slots).unwrap(), 0);
     assert_eq!(slots, [u32::MAX; 6]);
 }
+
+fn ranked_bytes(ranks: &[u32]) -> std::vec::Vec<u8> {
+    let mut data = std::vec![0u8; ranks.len() * size_of::<Initial>()];
+    for (index, &rank) in ranks.iter().enumerate() {
+        let mut initial: Initial = unsafe { core::mem::zeroed() };
+        initial.slot = -1;
+        initial.preferred = rank;
+        unsafe {
+            data.as_mut_ptr()
+                .add(index * size_of::<Initial>())
+                .cast::<Initial>()
+                .write_unaligned(initial);
+        }
+    }
+    data
+}
+
+fn ranked_catalogue(data: &[u8], layers: u32, experts: u32) -> Experts<'_> {
+    Experts {
+        data,
+        header: Header {
+            magic: *b"MOSEXPR1",
+            version: 2,
+            header: 0,
+            bytes: data.len() as u64,
+            layers,
+            experts,
+            formats: 0,
+            pcie: 0,
+            initial: 0,
+            keys: 0,
+            ple: [0; 16],
+        },
+    }
+}
+
+#[test]
+fn ram_complement_preserves_rank_and_excludes_only_filled_keys() {
+    let data = ranked_bytes(&[6, 4, 2, 5, 1, 3]);
+    let experts = ranked_catalogue(&data, 2, 3);
+    let mut out = [99; 9];
+    // Initial records remain disk-only. Actual fills, not candidate slots,
+    // remove keys; duplicates and unused sentinels name no extra expert.
+    assert_eq!(
+        experts.profile_complement(&[4, 4, 2, u32::MAX], &mut out),
+        Ok(4)
+    );
+    assert_eq!(
+        out,
+        [5, 1, 3, 0, u32::MAX, u32::MAX, u32::MAX, u32::MAX, u32::MAX]
+    );
+    assert_eq!(experts.profile_complement(&[], &mut out), Ok(6));
+    assert_eq!(&out[..6], &[4, 2, 5, 1, 3, 0]);
+    assert_eq!(
+        experts.profile_complement(&[0, 1, 2, 3, 4, 5], &mut out),
+        Ok(0)
+    );
+    assert!(out.iter().all(|&key| key == u32::MAX));
+    let mut short = [99; 5];
+    assert_eq!(
+        experts.profile_complement(&[], &mut short),
+        Err(Error::Capacity)
+    );
+    assert_eq!(
+        short, [99; 5],
+        "short metadata never truncates the ranked complement"
+    );
+    let empty = ranked_bytes(&[0; 6]);
+    assert_eq!(
+        ranked_catalogue(&empty, 2, 3).profile_complement(&[], &mut out),
+        Ok(0)
+    );
+    assert!(out.iter().all(|&key| key == u32::MAX));
+}
+
+#[test]
+fn ram_complement_includes_ranks_past_the_gpu_candidate_table() {
+    let keys = 48 * 512;
+    let ranks: std::vec::Vec<_> = (1..=keys).rev().collect();
+    let data = ranked_bytes(&ranks);
+    let experts = ranked_catalogue(&data, 48, 512);
+    let resident: std::vec::Vec<_> = (keys - crate::activation::MAX_CACHE_SLOTS as u32..keys)
+        .rev()
+        .collect();
+    let mut out = std::vec![99; keys as usize];
+    let count = experts.profile_complement(&resident, &mut out).unwrap();
+    assert_eq!(count, keys - resident.len() as u32);
+    let expected: std::vec::Vec<_> = (0..count).rev().collect();
+    assert_eq!(&out[..count as usize], expected);
+    assert!(out[count as usize..].iter().all(|&key| key == u32::MAX));
+}
