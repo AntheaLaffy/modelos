@@ -589,6 +589,33 @@ fn prefix_body_configured(
     enable_draft: bool,
     banked: bool,
 ) {
+    prefix_body_sources(
+        other_bank,
+        resident_join,
+        scan_join,
+        prepublished,
+        draft_rows,
+        native_rows,
+        tail_case,
+        owned,
+        enable_draft,
+        banked,
+        false,
+    );
+}
+fn prefix_body_sources(
+    other_bank: bool,
+    resident_join: bool,
+    scan_join: bool,
+    prepublished: bool,
+    draft_rows: u32,
+    native_rows: Option<u32>,
+    tail_case: Option<TailCase>,
+    owned: bool,
+    enable_draft: bool,
+    banked: bool,
+    cpu_only: bool,
+) {
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -1298,6 +1325,9 @@ with patch.object(flash_image,'directory',configured):
                         return Ok(Strategy::Scan);
                     }
                     targets.fill(Target::Cpu as u32);
+                    if cpu_only {
+                        return Ok(Strategy::Probe);
+                    }
                     for (e, target) in targets.iter_mut().enumerate() {
                         let source = Runtime::join_source(&slot, layer, e as u32)?;
                         *target = if mixed_native && e % 2 != 0 && source.resident {
@@ -1633,6 +1663,11 @@ with patch.object(flash_image,'directory',configured):
         }
         cancellations.push(None);
     }
+    if cpu_only {
+        // Stop before CPU arithmetic: this fixture proves the source/shared
+        // frontier and cancellation in both device completion orders.
+        cancellations = std::vec![Some(super::Phase::CpuSource); 2];
+    }
     let mut scenarios: Vec<_> = cancellations.into_iter().map(|p| (tail_case, p)).collect();
     if tail_case.is_some() && !owned {
         // Reuse the same actual bindings/storage for a known prompt catch-up
@@ -1830,6 +1865,7 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(step.status(), Status::Draining);
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
             }
+            let cpu_first = !cpu_only || mode == 0;
             if current_nodes == 2 {
                 overlaps += 1;
                 assert!(matches!(
@@ -1846,18 +1882,20 @@ with patch.object(flash_image,'directory',configured):
                     round.source.is_some(),
                     "next source is retained until both nodes drain"
                 );
-                assert!(worker.run_one(&mut Source(&filler)));
-                step.complete(1, cpu_device.poll().unwrap().unwrap())
-                    .unwrap();
-                assert!(!step.is_drained());
-                assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
-                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
-                assert_eq!(slot.native.as_ref().unwrap().phase, phase);
-                if mixed_native {
-                    assert!(
-                        filler.state().count > 0,
-                        "the concurrent fill has real Probe sources"
-                    );
+                if cpu_first {
+                    assert!(worker.run_one(&mut Source(&filler)));
+                    step.complete(1, cpu_device.poll().unwrap().unwrap())
+                        .unwrap();
+                    assert!(!step.is_drained());
+                    assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
+                    assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                    assert_eq!(slot.native.as_ref().unwrap().phase, phase);
+                    if mixed_native {
+                        assert!(
+                            filler.state().count > 0,
+                            "the concurrent fill has real sources"
+                        );
+                    }
                 }
             }
             if nodes[0].device == 1 {
@@ -2083,6 +2121,16 @@ with patch.object(flash_image,'directory',configured):
                     _ => panic!("unexpected GPU phase {phase:?}"),
                 }
             }
+            if current_nodes == 2 && !cpu_first {
+                // The shared GPU Program fenced, but the accepted CPU source
+                // still owns the cancelled Step and must actually complete.
+                assert!(!step.is_drained());
+                assert!(cpu_device.poll().unwrap().is_none());
+                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                assert!(worker.run_one(&mut Source(&filler)));
+                step.complete(1, cpu_device.poll().unwrap().unwrap())
+                    .unwrap();
+            }
             completed += current_nodes;
             if cancel_at == Some(phase) {
                 assert!(step.is_drained());
@@ -2151,6 +2199,19 @@ with patch.object(flash_image,'directory',configured):
                 v
             );
             slot.requests[0].as_mut().unwrap().work = work;
+        }
+        if cpu_only {
+            let round = slot.native.as_ref().unwrap();
+            assert_eq!(round.summary.experts, 0);
+            assert_eq!(round.summary.cpu_rows, rows * g.top_k);
+            assert!(round.group_rows.is_none());
+            assert!(round.fill.is_none());
+            assert!(round.source.is_some());
+            assert_eq!(
+                (routes, shared_sources, overlaps, groups, group_stages),
+                (1, 1, 1, 0, 0)
+            );
+            assert_eq!(filler.state().count, 1);
         }
         if cancel_at.is_some() {
             assert_eq!(step.status(), Status::Cancelled);
@@ -2346,7 +2407,9 @@ with patch.object(flash_image,'directory',configured):
                 for e in 0..g.experts {
                     assert_eq!(
                         policy.table.target(e),
-                        Ok(if scan_join {
+                        Ok(if cpu_only {
+                            Target::Cpu
+                        } else if scan_join {
                             Target::Probe
                         } else if e < members && mixed_native && e % 2 != 0 {
                             Target::Probe
@@ -2645,6 +2708,30 @@ fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
             // must already overlap shared work, without a following group.
             prefix_body(false, false, false, true, 0, Some(1));
             prefix_body(false, false, false, true, 0, Some(3));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_cpu_only_sources_overlap_shared_work_and_drain_in_either_order() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_sources(
+                false,
+                false,
+                false,
+                true,
+                0,
+                Some(1),
+                None,
+                false,
+                true,
+                false,
+                true,
+            )
         })
         .unwrap()
         .join()
