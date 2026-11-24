@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `895a6a0f`, `71e64efd`, `ceb103a9` cover cache and optional MTP state/prefixes; `5d7382f3` repairs source-catalogue observation fixtures. Native Request tokens now follow the declared context in the existing argument Object; a32K host case proves separate admitted sequences and live16K continuation after reuse. Required hosts:162 passed plus2 repaired focused cases, binding3/program9/snapshot5/Python21/freestanding0warnings. Native batch dispatch, sole parts integration and the joint GPU check remain.
+- Lane `q27`: `362edc12` charges Request tokens by context;32K/16K-continuation and original48-layer no-MTP source admission pass. Native input metadata now carries independent QSA/RoPE positions and per-Request PLE history through the existing charged frame/copy Program; contiguous callers share the writer. Required164models/binding3/OS/program9/snapshot5/Python21/freestanding0warnings pass. Next per-bank recovery/Version masks, then banked execution; sole parts integration and the joint GPU check remain.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

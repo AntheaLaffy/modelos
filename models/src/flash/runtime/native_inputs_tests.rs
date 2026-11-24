@@ -335,28 +335,98 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                 .unwrap();
             let host = owner.map_object(object, 0xd300000000);
             let device = owner.map(0xd400000000, layout.device.size() as u64);
-            {
+            for batch in [false, true] {
                 fn full(m: &modelos_core::gpu::page_tables::Mapping) -> MappedRange<'_> {
                     MappedRange::new(m, 0, m.bytes()).unwrap()
                 }
                 let input = unsafe {
-                    NativeInputFrame::initialize(
-                        layout,
-                        &model,
-                        &[17, 18, 19],
-                        29,
-                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
-                        full(&host),
-                        full(&device),
-                    )
+                    let backing = core::slice::from_raw_parts_mut(cpu, layout.host.size());
+                    if batch {
+                        NativeInputFrame::initialize_rows(
+                            layout,
+                            &model,
+                            &[17, 18, 19],
+                            &[29, 8, 0],
+                            backing,
+                            full(&host),
+                            full(&device),
+                        )
+                    } else {
+                        NativeInputFrame::initialize(
+                            layout,
+                            &model,
+                            &[17, 18, 19],
+                            29,
+                            backing,
+                            full(&host),
+                            full(&device),
+                        )
+                    }
                 }
                 .unwrap();
+                if batch {
+                    // Three independent conversations, including a fresh
+                    // one. Only the prelude publication is emulated here.
+                    let steps = unsafe { input.positions() }.unwrap();
+                    let row_positions: Vec<_> = steps
+                        .words()
+                        .chunks_exact(4)
+                        .map(|s| (s[0], s[1]))
+                        .collect();
+                    assert_eq!(row_positions, [(29, 30), (8, 9), (0, 1)]);
+                    let mut rejected = [-7; 12];
+                    assert!(PositionRows::write_positions(
+                        &mut rejected,
+                        &[29, 8, u32::MAX],
+                        layout.top_k,
+                        layout.block
+                    )
+                    .is_err());
+                    assert_eq!(
+                        rejected, [-7; 12],
+                        "an invalid final row publishes no partial query table"
+                    );
+                    for (plane, heads) in layout.planes.iter().zip(layout.heads) {
+                        let words = unsafe {
+                            core::slice::from_raw_parts(
+                                cpu.add((layout.positions.offset + plane.offset) as usize)
+                                    .cast::<i32>(),
+                                plane.bytes as usize / 4,
+                            )
+                        };
+                        for (row, position) in words.chunks_exact(heads as usize).zip([29, 8, 0]) {
+                            assert!(row.iter().all(|&p| p == position));
+                        }
+                    }
+                    let previous = [[27, 28], [123, 124], [-1, -1]];
+                    let ple = unsafe { input.prepare_ple_rows(&model, &previous) }.unwrap();
+                    let mut expected = [0; crate::flash::ple::HEADS];
+                    crate::flash::ple::rows(18, [123, 124], &mut expected);
+                    assert_eq!(
+                        &ple.ple_rows[crate::flash::ple::HEADS..2 * crate::flash::ple::HEADS],
+                        expected
+                    );
+                    crate::flash::ple::rows(18, [28, 17], &mut expected);
+                    assert_ne!(
+                        &ple.ple_rows[crate::flash::ple::HEADS..2 * crate::flash::ple::HEADS],
+                        expected
+                    );
+                    crate::flash::ple::rows(19, [-1, -1], &mut expected);
+                    assert_eq!(&ple.ple_rows[2 * crate::flash::ple::HEADS..], expected);
+                    let stable = ple.ple_rows.to_vec();
+                    assert!(unsafe { input.prepare_ple_rows(&model, &previous[..2]) }.is_err());
+                    assert!(unsafe {
+                        input.prepare_ple_rows(&model, &[[27, 28], [123, 124], [-2, -1]])
+                    }
+                    .is_err());
+                    assert_eq!(ple.ple_rows, stable);
+                }
                 let places = input.places(&Base);
                 let mut bytes = std::vec![0;arch::GRAPH_BYTES];
                 let n = arch::decode_inputs(&model, 8, &mut bytes).unwrap();
                 let graph = Graph::parse(&bytes[..n]).unwrap();
                 let bank = BankBinding::new(modelos_core::memory::Bank::identity(), &[]).unwrap();
-                let work = [Work {
+                let work = Work {
                     handle: Handle {
                         slot: 0,
                         generation: 1,
@@ -365,7 +435,26 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                     position: 29,
                     token: 17,
                     count: 3,
-                }];
+                };
+                let works: Vec<_> = if batch {
+                    [29, 8, 0]
+                        .into_iter()
+                        .enumerate()
+                        .map(|(i, position)| Work {
+                            handle: Handle {
+                                slot: i as u32,
+                                generation: 1,
+                            },
+                            request: i as u32 + 1,
+                            position,
+                            token: 17 + i as u32,
+                            count: 1,
+                            ..work
+                        })
+                        .collect()
+                } else {
+                    std::vec![work]
+                };
                 let mut maps: Vec<_> = code.iter().collect();
                 maps.extend([&command, &local_map, &host, &device]);
                 let mut stage = std::vec![0;1<<20];
@@ -409,7 +498,7 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                             segment: 1,
                             bindings: 1,
                         },
-                        &work,
+                        &works,
                         &maps,
                     )
                     .unwrap();

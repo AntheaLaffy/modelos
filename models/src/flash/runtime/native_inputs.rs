@@ -121,8 +121,46 @@ impl<'a> NativeInputFrame<'a> {
         device: MappedRange<'a>,
     ) -> Result<Self> {
         let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
+        let end = position.checked_add(rows).ok_or(Error::Invalid)?;
+        Self::initialize_positioned(layout, model, tokens, position..end, cpu, host, device)
+    }
+    /// Original stage_batch token/position records, including contiguous
+    /// speculative groups from different Requests. Bank ownership and Commit
+    /// remain the batch state owner's responsibility.
+    /// # Safety
+    /// Same exclusive, fenced storage and retention contract as initialize.
+    pub unsafe fn initialize_rows(
+        layout: NativeInputLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        positions: &[u32],
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        Self::initialize_positioned(
+            layout,
+            model,
+            tokens,
+            positions.iter().copied(),
+            cpu,
+            host,
+            device,
+        )
+    }
+    unsafe fn initialize_positioned(
+        layout: NativeInputLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        positions: impl ExactSizeIterator<Item = u32> + Clone,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
         if rows == 0
             || rows > layout.capacity
+            || positions.len() != tokens.len()
             || tokens
                 .iter()
                 .any(|&t| i32::try_from(t).is_err() || t >= model.image().description().vocab)
@@ -152,7 +190,7 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<i32>(),
             rows as usize * 4,
         );
-        PositionRows::write(words, position, rows, layout.top_k, layout.block)
+        PositionRows::write_iter(words, positions, layout.top_k, layout.block)
             .map_err(|_| Error::Invalid)?;
         let ids = core::slice::from_raw_parts_mut(
             cpu.as_mut_ptr()
@@ -208,6 +246,7 @@ impl<'a> NativeInputFrame<'a> {
             )
         }
     }
+    /// First row's position. A batch's independent positions are in positions().
     pub fn position(&self) -> u32 {
         unsafe {
             self.cpu
@@ -268,13 +307,39 @@ impl<'a> NativeInputFrame<'a> {
     pub unsafe fn prepare_ple(
         &self,
         model: &Model<'_>,
-        mut previous: [i32; 2],
+        previous: [i32; 2],
+    ) -> Result<NativePleInputs<'a>> {
+        let history = self.tokens().iter().scan(previous, |previous, &token| {
+            let row = *previous;
+            *previous = [previous[1], token as i32];
+            Some(row)
+        });
+        self.prepare_ple_with(model, history)
+    }
+    /// Strata's per-slot predecessors, oldest first, for each active row.
+    /// A Request boundary never inherits the preceding Request's tokens.
+    /// Each pair includes earlier proposal rows from that same Request.
+    /// # Safety
+    /// Same exclusive source/Program retention contract as prepare_ple.
+    pub unsafe fn prepare_ple_rows(
+        &self,
+        model: &Model<'_>,
+        previous: &[[i32; 2]],
+    ) -> Result<NativePleInputs<'a>> {
+        self.prepare_ple_with(model, previous.iter().copied())
+    }
+    unsafe fn prepare_ple_with(
+        &self,
+        model: &Model<'_>,
+        previous: impl Iterator<Item = [i32; 2]> + Clone,
     ) -> Result<NativePleInputs<'a>> {
         use crate::flash::ple;
         let vocab = model.image().description().vocab;
-        if previous
-            .iter()
-            .any(|&t| t < -1 || t >= 0 && t as u32 >= vocab)
+        if previous.clone().count() != self.rows as usize
+            || previous
+                .clone()
+                .flatten()
+                .any(|t| t < -1 || t >= 0 && t as u32 >= vocab)
         {
             return Err(Error::Invalid);
         }
@@ -292,10 +357,13 @@ impl<'a> NativeInputFrame<'a> {
                 .cast::<u32>(),
             self.rows as usize * ple::HEADS,
         );
-        for (&token, out) in tokens.iter().zip(rows.chunks_exact_mut(ple::HEADS)) {
+        for ((&token, out), previous) in tokens
+            .iter()
+            .zip(rows.chunks_exact_mut(ple::HEADS))
+            .zip(previous)
+        {
             let out: &mut [u32; ple::HEADS] = out.try_into().map_err(|_| Error::Invalid)?;
             ple::rows(token as i32, previous, out);
-            previous = [previous[1], token as i32];
         }
         Ok(NativePleInputs {
             ple_rows: rows,

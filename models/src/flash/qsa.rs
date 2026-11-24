@@ -47,25 +47,39 @@ impl<'a> PositionRows<'a> {
     }
     /// Original four integers per query. Full validation precedes any write.
     pub fn write(out: &mut [i32], position: u32, rows: u32, top_k: u32, block: u32) -> Result<()> {
-        let count = usize::try_from(rows)
-            .ok()
-            .and_then(|n| n.checked_mul(4))
-            .ok_or(gpu::Error::Bounds)?;
         let end = position.checked_add(rows).ok_or(gpu::Error::Bounds)?;
+        Self::write_iter(out, position..end, top_k, block)
+    }
+    /// Strata stage_batch supplies each query's own position; neighboring
+    /// rows need not belong to the same Request or advance one another.
+    pub fn write_positions(
+        out: &mut [i32],
+        positions: &[u32],
+        top_k: u32,
+        block: u32,
+    ) -> Result<()> {
+        Self::write_iter(out, positions.iter().copied(), top_k, block)
+    }
+    pub(super) fn write_iter(
+        out: &mut [i32],
+        positions: impl ExactSizeIterator<Item = u32> + Clone,
+        top_k: u32,
+        block: u32,
+    ) -> Result<()> {
+        let count = positions.len().checked_mul(4).ok_or(gpu::Error::Bounds)?;
         let cap = top_k
             .checked_add(block.checked_sub(1).ok_or(gpu::Error::Invalid)?)
             .ok_or(gpu::Error::Bounds)?;
         if top_k == 0
-            || rows == 0
+            || positions.len() == 0
             || out.len() != count
             || block < 2
-            || end > i32::MAX as u32
+            || positions.clone().any(|p| p >= i32::MAX as u32)
             || cap > i32::MAX as u32
         {
             return Err(gpu::Error::Invalid);
         }
-        for (t, word) in out.chunks_exact_mut(4).enumerate() {
-            let pos = position + t as u32;
+        for (word, pos) in out.chunks_exact_mut(4).zip(positions) {
             word.copy_from_slice(&[
                 pos as i32,
                 (pos + 1) as i32,
