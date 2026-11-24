@@ -1,0 +1,54 @@
+{
+  "offload_data": {
+    "source_pack": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+    "source_catalog": "/local-nvme/assets/qwen38-iq3s-source-catalog-r2/catalog.bin",
+    "prefill_executable": "/workspaces/build/core-strata/annotated-build/strata",
+    "prefill_gemm_modules": [
+      "/workspaces/core/prefill-gemm-modules-r1/bf16.cubin",
+      "/workspaces/core/prefill-gemm-modules-r1/f16.cubin",
+      "/workspaces/modelos/jobs/bench-strata-matched-clock-r1/strata-baseline/module-350-691.cubin"
+    ],
+    "prefill_kernel_modules": [
+      "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-58.cubin",
+      "/workspaces/build/core-strata/runs/20261111T074843Z-matrix/kernels/module-352-57.cubin"
+    ],
+    "native_mmvq_device_class": 1201,
+    "tokenizer_directory": "/workspaces/core/flash-tokenizer-r1",
+    "draft_qsa": {"key_transforms": []},
+    "arguments": [
+      "--pack", "/model/pack",
+      "--native", "/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+      "--expert-profile", "/workspaces/build/core-strata/source/data/expert-profile.bin",
+      "--expert-cache", "auto",
+      "--prefill", "auto",
+      "--spec", "6",
+      "--spec-min-p", "0.7",
+      "--mtp", "/model/mtp/rt",
+      "--max-context", "8192",
+      "--kv", "int8",
+      "--no-low-ram",
+      "--resident-experts",
+      "--eos-ids", "2147483647",
+      "--ple-gguf", "/model/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf"
+    ]
+  },
+  "offload_graphs": {
+    "templates": [],
+    "chunk": 2949,
+    "context": {
+      "local_window": 140548258136064,
+      "shared_window": 140548509794304,
+      "local_bytes": 480247808,
+      "valid_bytes": 4177920,
+      "pool_bytes": 2097152,
+      "local_size_hi": 0,
+      "local_size_lo": 5636096,
+      "local_count": 85,
+      "qmd_version": 65616,
+      "spa_version": 2564,
+      "texture_version": 1,
+      "header_limit": 1048575,
+      "sampler_limit": 0
+    }
+  }
+}

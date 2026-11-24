@@ -136,30 +136,21 @@ class FlashParts(unittest.TestCase):
                     self.assertNotEqual(result.returncode,0)
 
     def test_source_initializer_uses_original_pack_without_capture_inputs(self):
-        from tools.paths import paths
+        from tools.paths import paths,build_locks
         from kernels.capture.image import initializers
-        from kernels.capture.image.flash_descriptor import ROOT,LOCATOR,TEXT
         from models.flash import weights
         from models.flash.prompt import HEADER as PH
-        report=paths['build']/'capture/flash-8k/rebuild.json'
-        if not report.is_file():
-            self.skipTest('Workspace Flash source catalogue unavailable')
-        build=json.loads(report.read_text());old=build['data']
-        # Use only original source paths/arguments from the retained receipt.
-        inputs=json.loads(Path(old['manifest']).read_text())
-        config=dict(source_pack=inputs['source_pack'],source_catalog=inputs['source_catalog'],
-            arguments=inputs['source_args'],draft_qsa=dict(key_transforms=[]),
-            tokenizer_directory=old['tokenizer']['directory'],prefill_executable='registered-modules',
+        catalogue=paths['build']/'capture/flash-8k/flash-prompt-modules.bin'
+        if not catalogue.is_file():
+            self.skipTest('Workspace Flash registered catalogue unavailable')
+        selected=json.loads(Path('kernels/capture/image/flash-source.json').read_text())
+        config=dict(selected['offload_data'],prefill_executable='registered-modules',
             prefill_state='/absent-captured-state',control_directory='/absent-captured-controls')
-        graph=dict(context=build['graph']['source']['context'],templates=[],
-            chunk=initializers.prompt_chunk(config['arguments'],build['graph']['source']))
+        graph=selected['offload_graphs']
         # Reuse only the registered module catalogue. This host fixture does
         # not compile CUDA, import opaque launches or copy captured tensors.
-        with Path(build['initializer']).open('rb') as original:
-            original.seek(-LOCATOR.size,2);locator=LOCATOR.unpack(original.read(LOCATOR.size))
-            original.seek(locator[1]);root=ROOT.unpack(original.read(ROOT.size))
-            original.seek(locator[1]+root[18]);at,size=TEXT.unpack(original.read(TEXT.size))
-            original.seek(at);registered=original.read(size)
+        with build_locks(paths['build']):
+            registered=catalogue.read_bytes()
         with tempfile.TemporaryDirectory() as temporary:
             directory=Path(temporary)
             def modules(executable,output,*args,**kwargs):
@@ -195,7 +186,11 @@ class FlashParts(unittest.TestCase):
             self.assertEqual(produced['model_raw_bytes'],0)
             source=produced['source']
             self.assertTrue(all(a['va']==0 for a in source['aliases']))
-            self.assertTrue(all(s['kind']==2 for s in source['spans']))
+            gathered=[s for s in source['spans'] if s['kind']==1]
+            self.assertEqual(len(gathered),1)
+            self.assertEqual(gathered[0]['offset'],0)
+            self.assertEqual(gathered[0]['source'],0)
+            self.assertTrue(all(s['kind'] in (1,2) for s in source['spans']))
             self.assertGreater(produced['initialized_bytes'],payload.stat().st_size)
             decoded=json.loads(subprocess.check_output([str(self.decoder),'--initializer',str(payload)],text=True))
             self.assertEqual((decoded['templates'],decoded['program_banks'],decoded['control_banks'],decoded['state_bytes']),

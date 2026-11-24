@@ -242,6 +242,7 @@ class Prompt(unittest.TestCase):
             self.assertEqual(decoded['rotary_table_bytes'],context*8*4*2)
 
     def test_source_head_gather_preserves_opaque_rows_and_vocabulary(self):
+        import io
         from models.flash.weights import Source,Reference,head_weights
         rows=[3,4,1,1,7,8,9]
         ids=struct.pack('<7i',*rows)
@@ -270,6 +271,17 @@ class Prompt(unittest.TestCase):
             at,size,start=(span[k] for k in ('offset','bytes','source'))
             gathered[at:at+size]=original[start:start+size]
         self.assertEqual(gathered,b''.join(original[1024+r*34:1024+(r+1)*34] for r in rows))
+        # The actual initializer stores the same opaque rows once. Its one
+        # payload span preserves bank/reference numbering and row ordering.
+        payload=io.BytesIO(b'prefix')
+        payload.seek(0,2)
+        compact=Source(4096,payload)
+        reference=compact.gather(full,ids,lambda at,n:original[at:at+n])
+        view=compact.description()
+        self.assertEqual(view['spans'],[dict(offset=0,bytes=len(gathered),source=4096,kind=1)])
+        self.assertEqual(payload.getvalue()[4096:],gathered)
+        self.assertEqual(view['raw_bytes'],4096+len(gathered))
+        self.assertEqual(reference.offset,0)
         with self.assertRaisesRegex(ValueError,'outside full output head'):
             Source(4096).gather(full,struct.pack('<i',10))
 

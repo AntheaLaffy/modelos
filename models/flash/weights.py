@@ -187,8 +187,9 @@ class Reference:
 class Source:
     """Compact immutable banks filled by the existing SourceLogical Move path."""
 
-    def __init__(self, capacity):
+    def __init__(self, capacity, payload=None):
         self.capacity = capacity
+        self.payload = payload
         self.groups = {}
         self.views = {}
 
@@ -209,7 +210,7 @@ class Source:
     def logical(self, at, n=1):
         return self.add(at, n, ('asset', at))
 
-    def gather(self, tensor, ids):
+    def gather(self, tensor, ids, read=None):
         """Copy original quantized head rows; contiguous IDs share one Move."""
         row_bytes = tensor_bytes(tensor['dtype'], tensor['shape'][:1])
         rows = [row for row, in struct.iter_unpack('<i', ids)]
@@ -217,11 +218,20 @@ class Source:
             raise ValueError('Draft vocabulary outside full output head')
         bank = dict(alias=len(self.groups), bytes=len(rows)*row_bytes, spans=[])
         self.groups[('draft-head', tensor['logical'])] = bank
+        if self.payload is not None:
+            start = align(self.payload.tell())
+            self.payload.write(bytes(start-self.payload.tell()))
         for _, run in groupby(enumerate(rows), lambda item: item[1] - item[0]):
             run = list(run)
             offset, first = run[0]
-            bank['spans'].append((offset*row_bytes, len(run)*row_bytes,
-                                  tensor['logical'] + first*row_bytes, 2))
+            logical = tensor['logical'] + first*row_bytes
+            size = len(run)*row_bytes
+            if self.payload is None:
+                bank['spans'].append((offset*row_bytes, size, logical, 2))
+            else:
+                self.payload.write(read(logical, size))
+        if self.payload is not None:
+            bank['spans'].append((0, bank['bytes'], start, 1))
         return Reference(bank['alias'])
 
     def description(self):
@@ -233,7 +243,7 @@ class Source:
             aliases.append((len(banks)-1, 0, size))
             spans.extend(bank['spans'])
         return data_source(banks, spans, aliases, self.capacity,
-                           sum(s[1] for s in spans), 0)
+                           sum(s[1] for s in spans), self.payload.tell() if self.payload is not None else 0)
 
 
 def head_weights(pack, objects, place, arguments):
@@ -270,7 +280,7 @@ def head_weights(pack, objects, place, arguments):
     path, base = files[full['source']]
     # Strata gathers the subset's rows verbatim from the native full head.
     if isinstance(place, Source):
-        draft = place.gather(full, ids)
+        draft = place.gather(full, ids, lambda at,n: pack.file_range(path,at-base,n))
     else:
         window = pack.file_range(path, full['logical'] - base + first * row_bytes, 64)
         draft = place.contents({'draft_head': (window, 0)}).get('draft_head', 0)
@@ -328,7 +338,7 @@ def draft_experts(objects, place, arguments):
     return place.logical(source['logical'], source['bytes']), 0, source['bytes'], 1, 24
 
 
-def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False):
+def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft_profile=None, native_rotary=False, native_bindings=False, payload=None):
     pack = Ext4(pack_disk)
     rows = {}
     for line in (() if manifest is None else pack.lookup('pack/index.txt').decode().splitlines()):
@@ -344,7 +354,7 @@ def prepare(pack_disk, catalog, manifest=None, *, execution, arguments=(), draft
     direct = manifest is None
     if direct and not native_rotary:
         raise ValueError('Source-defined weights require native rotary initialization')
-    place = Source(catalogue['logical_bytes']) if direct else Placement(manifest)
+    place = Source(catalogue['logical_bytes'],payload) if direct else Placement(manifest)
     files = {o['source']: (n[len('source/'):], o['logical']) for n, o in objects.items() if n.startswith('source/')}
     # The pool is one allocation whose first bytes are dense.bin's; a tensor
     # sits at its pool offset, whether loaded verbatim or converted.

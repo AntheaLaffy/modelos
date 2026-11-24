@@ -4,6 +4,7 @@ from pathlib import Path
 from kernels.capture.image.metadata import source_arguments
 import shutil
 import struct
+from contextlib import nullcontext
 from models.flash.programs import prepare as prefill_modules
 from models.flash.weights import prepare as prefill_weights
 from models.flash.state import prepare as prefill_state
@@ -91,7 +92,8 @@ def prepare(config, header, *, programs=None, graphs=None):
         m = dict(source_pack=config['source_pack'], source_catalog=str(catalog_path),
                  source_logical_bytes=catalogue['logical_bytes'],
                  producer_commit=catalogue.get('producer_commit'), raw_bytes=0)
-        manifest, raw = None, None
+        manifest = None
+        raw = header.parent/'strata-initialization.bin'
         banks, spans, aliases, initialized = [], [], [], 0
     else:
         manifest = Path(config['manifest'])
@@ -203,9 +205,12 @@ def prepare(config, header, *, programs=None, graphs=None):
         draft_profile = config.get('draft_qsa')
         if not direct and draft_profile is None and config.get('prefill_state'):
             draft_profile = json.loads(Path(config['prefill_state']).read_text()).get('draft_qsa')
-        weight_data,weight_report=prefill_weights(
-            m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),None if direct else m,execution=state_report['execution'],
-            arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,native_bindings=native_rotary)
+        # Gather unchanged optional head rows into this same initializer,
+        # rather than making every row run a separate activation Step node.
+        with (raw.open('wb') if direct else nullcontext()) as payload:
+            weight_data,weight_report=prefill_weights(
+                m['source_pack'],Path(m['source_catalog']).with_name('catalog.json'),None if direct else m,execution=state_report['execution'],
+                arguments=arguments,draft_profile=draft_profile,native_rotary=native_rotary,native_bindings=native_rotary,payload=payload)
         prefill_source,prefill_lines,prefill_report=prefill_modules(
             config['prefill_executable'],header.parent,expert_types,config.get('prefill_gemm_modules',()),
             chunk=prompt_chunk(arguments,graphs),weights=weight_data,

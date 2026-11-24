@@ -19,6 +19,13 @@ Metadata checks are in `tests/` and `kernels/capture/offload/test_*.py`.
 The explicit `rebuild.json` recipe drives full byte reconstruction without
 publishing another Image; its receipt grants no inference or performance result.
 
+`flash-source.json` declares Flash's source-only cold inputs for the existing
+8K, one-slot configuration: original pack/catalogue, registered kernels, driver
+Context and prompt budget. `modelos capture flash` consumes it without a capture
+manifest, opaque Programs, control banks or saved State. Optional draft-head rows
+are copied unchanged into the initialization payload and loaded in one span.
+`rebuild.json` retains the captured recipe used by the replay host fixtures.
+
 Entry-library provenance records original paths/module IDs and launch ABI. It
 compares original bytes and decoded entry referents directly; no input, output
 or report digests are computed.
