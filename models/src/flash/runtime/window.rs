@@ -72,14 +72,22 @@ impl<'a> FlashSlot<'a> {
                 .filter(|_| batch.len() == 1)
                 .ok_or(Error::Invalid)?
         };
+        let request = self.slot(work)?;
+        let r = self.requests[request].as_ref().ok_or(Error::State)?;
+        // The engine publishes Work.token only when an output is emitted.
+        // Known prompt rows, including their final sampled input, come from
+        // this Request's retained immutable tokens throughout prefill.
+        let token = if (work.position as usize) < r.count {
+            r.prompt[work.position as usize]
+        } else {
+            work.token
+        };
         if (!owned && frame.inputs().rows() != work.count)
             || frame.inputs().position() != work.position
-            || frame.inputs().tokens().first().copied() != Some(work.token)
+            || frame.inputs().tokens().first().copied() != Some(token)
         {
             return Err(Error::Invalid);
         }
-        let request = self.slot(work)?;
-        let r = self.requests[request].as_ref().ok_or(Error::State)?;
         if work.position != r.frontier || r.packet_cursor != 0 {
             return Err(Error::State);
         }

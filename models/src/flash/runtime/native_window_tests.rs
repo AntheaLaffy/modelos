@@ -344,6 +344,106 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
 }
 
 #[test]
+fn native_full_context_tail_keeps_window_and_mtp_positions_past_32k() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            use crate::flash::runtime::{NativeMtpFrame, NativeMtpLayout};
+            use modelos_core::Work;
+            let data = crate::flash::runtime::tests::physical_parts_from(
+                "/local-nvme/model-disks/flash-parts.raw",
+            )
+            .unwrap();
+            let model = Model::parse(&data).unwrap();
+            assert_eq!(model.image().description().context, 262144);
+            let layout = NativeWindowLayout::new(&model, 8).unwrap();
+            let mtp_layout = NativeMtpLayout::new(&model, 170, 262144, 8).unwrap();
+            let mut owner = support::Owner::new();
+            let allocation =
+                Layout::from_size_align(layout.host.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc(allocation) };
+            assert!(!cpu.is_null());
+            let range = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, range).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, range)
+                .unwrap();
+            let host = owner.map_object(object, 0xd500000000);
+            let device = owner.map(0xd600000000, layout.device.size() as u64);
+            let mtp_allocation =
+                Layout::from_size_align(mtp_layout.host.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let mtp_cpu = unsafe { alloc(mtp_allocation) };
+            assert!(!mtp_cpu.is_null());
+            let range = Range {
+                address: mtp_cpu as u64,
+                bytes: mtp_allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, range).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, range)
+                .unwrap();
+            let mtp_host = owner.map_object(object, 0xd700000000);
+            let mtp_device = owner.map(0xd800000000, mtp_layout.device.size() as u64);
+            for position in [8191, 32768, 33644, 262142] {
+                let window = unsafe {
+                    NativeWindowFrame::initialize(
+                        layout,
+                        &model,
+                        &[17],
+                        position,
+                        true,
+                        true,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                        full(&host),
+                        full(&device),
+                    )
+                }
+                .unwrap();
+                assert_eq!(window.inputs().position(), position);
+                let _mtp = unsafe {
+                    NativeMtpFrame::initialize(
+                        mtp_layout,
+                        &model,
+                        Work {
+                            handle: modelos_core::Handle {
+                                slot: 0,
+                                generation: 1,
+                            },
+                            request: 1,
+                            position,
+                            token: 17,
+                            count: 1,
+                        },
+                        0,
+                        core::slice::from_raw_parts_mut(mtp_cpu, mtp_layout.host.size()),
+                        full(&mtp_host),
+                        full(&mtp_device),
+                    )
+                }
+                .unwrap();
+            }
+            owner.retire(mtp_device);
+            owner.retire(mtp_host);
+            owner.retire(device);
+            owner.retire(host);
+            unsafe {
+                dealloc(mtp_cpu, mtp_allocation);
+                dealloc(cpu, allocation);
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn charged_target_ids_reuse_the_shared_greedy_prefix_after_readback() {
     std::thread::Builder::new()
         .stack_size(16 << 20)

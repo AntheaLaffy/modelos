@@ -1398,7 +1398,13 @@ with patch.object(flash_image,'directory',configured):
         },
         request: 17,
         position: start,
-        token: 7,
+        // Initial prefill Work keeps the engine's unsampled token value.
+        // Native known rows must read the retained Request, not this field.
+        token: if owned && tail_case.is_some_and(|t| t.known) {
+            0
+        } else {
+            7
+        },
         count: if owned && tail_case.is_some_and(|t| !t.known) {
             1
         } else {
