@@ -1,0 +1,65 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+ "corpus": "bench/corpora/agentx-eval-flash.jsonl",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-agentx.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash.jsonl"
+  }
+ ],
+ "server_script": "bench/scripts/llamacpp-flash-agentx.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1800,
+ "request_timeout_ms": 1800000,
+ "replay": "bench/corpora/agentx-eval-flash.jsonl",
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 2,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ },
+ "http_endpoint": "/v1/chat/completions"
+}

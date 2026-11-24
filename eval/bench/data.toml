@@ -18,6 +18,14 @@ revision = "ed59f92082b1e93c0e96d60a8b11aab089b52f09"
 size_gib = 100.0
 note = "The Strata-resident IQ3_S pack: Flash's Experts, the PLE table and the tokenizer. Mounted as a raw virtio device."
 
+
+[data.llamacpp]
+path = "/workspaces/modelos/assets/llama.cpp/llama.cpp-1.0.0/build/bin"
+kind = "engine"
+source = "github:ggml-org/llama.cpp v1.0.0 (MIT), built with NVIDIA CUDA 13.5.0 redistributables"
+revision = "source tarball sha256 3f5f750e36326aea4d65c7623e7d597a33e395d65f4d76e5e0532171f252532b; CUDA archives checked against redistrib_13.5.0.json"
+size_gib = 0.5
+note = "llama-server and its shared libraries for the Flash baseline beside Strata: GGML_CUDA=ON, CMAKE_CUDA_ARCHITECTURES=120, GGML_CUDA_NO_VMM=ON, no embedded web UI; the build recipe is /workspaces/.agent-state/coordinator/llamacpp-build.sh."
 [data.functions2021]
 path = "/workspaces/datasets/traces/functions2021-pool32.csv"
 kind = "trace"
