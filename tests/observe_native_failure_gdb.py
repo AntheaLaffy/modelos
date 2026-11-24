@@ -13,6 +13,43 @@ import gdb
 DIRECT = 0xffff888000000000
 
 
+def runtime_type(method):
+    """Resolve the actual Runtime implementation before casting its data.
+
+    Runtime's first method is activation_id. Its original Rust vtable has
+    drop/size/alignment before that method; GDB resolves the retained method
+    address and its concrete self parameter through this artifact's DWARF.
+    No inferior method is called and
+    an unknown implementation never falls back to interpreting Qwen bytes.
+    """
+    block = gdb.block_for_pc(method)
+    while block is not None and block.function is None:
+        block = block.superblock
+    if block is None:
+        raise ValueError('Runtime activation_id has no retained debug symbol')
+    name = block.function.print_name
+    receiver = block.function.type.fields()[0].type.strip_typedefs()
+    if receiver.code not in (gdb.TYPE_CODE_PTR, gdb.TYPE_CODE_REF):
+        raise ValueError('Runtime activation_id has no concrete self parameter')
+    concrete = receiver.target().strip_typedefs().name
+    for kind, typename in (
+            ('qwen', 'modelos_models::qwen3::execution::runtime::RuntimeSlot'),
+            ('flash', 'modelos_models::flash::runtime::FlashSlot')):
+        if concrete == typename:
+            slot_type = gdb.lookup_type(typename)
+            return kind, slot_type, dict(kind=kind, implementation=name,
+                concrete=concrete, activation_method=method)
+    raise ValueError('Unsupported retained Runtime implementation: '+name)
+
+
+def runtime_slot(port):
+    method = int(port['vtable'].dereference()[3])
+    kind, slot_type, identity = runtime_type(method)
+    slot = port['pointer'].cast(slot_type.pointer()).dereference()
+    identity.update(vtable=int(port['vtable']), cpu=int(slot.address))
+    return kind, slot, identity
+
+
 def vector(value, element_type=None):
     """Read Vec metadata; RawVec's allocator pointer can be byte-typed."""
     def pointer(part, depth=8):
@@ -101,6 +138,32 @@ def observe(directory):
                     for i in range(min(count, 512))],
                     boundary='At most 512 original slots; count records any truncation')
 
+    def flash_metadata(slot):
+        result = fields(slot, ('activation_id', 'serial', 'planned', 'longest_prompt',
+            'request_capacity', 'walk_round', 'uploaded', 'output_address',
+            'program', 'prepared', 'native', 'round', 'native_execution',
+            'restore_needed', 'restore_step', 'lookup', 'draft_outcome'), 3)
+        result['requests'] = []
+        requests = slot['requests']
+        first, last = requests.type.strip_typedefs().range()
+        result['request_capacity_observed'] = last-first+1
+        for index in range(first, min(last+1, first+16)):
+            try:
+                request = requests[index]['Some']['__0']
+            except gdb.error:
+                continue
+            result['requests'].append(dict(slot=index, **fields(request,
+                ('work', 'count', 'budget', 'frontier', 'bank', 'draft_count',
+                 'drafts_at', 'packet_cursor', 'checkpoints'), 3)))
+        # Read metadata even if preparation refused before a Program existed.
+        # Token buffers, kernel bytes and opaque model tensors are not walked.
+        try:
+            slot['program']['Some']['__0']
+            result['program_present'] = True
+        except gdb.error:
+            result['program_present'] = False
+        return result
+
     def model_owner():
         entry = symbol('modelos_core::engine::owner::registry::HEAD')
         seen, result = set(), []
@@ -125,8 +188,12 @@ def observe(directory):
                 # can still refuse a waiter because of a retained reservation.
                 try:
                     port = instance['engine']['native']['Some']['__0']['port']
-                    slot_type = gdb.lookup_type('modelos_models::qwen3::execution::runtime::RuntimeSlot')
-                    slot = port['pointer'].cast(slot_type.pointer()).dereference()
+                    runtime, slot, identity = runtime_slot(port)
+                    row['runtime'] = identity
+                    if runtime == 'flash':
+                        row['flash'] = flash_metadata(slot)
+                        entry = current['next']
+                        continue
                     model = slot['state']['Native']['__0']
                     row['model'] = fields(model, ('queue_id','current','in_place_failed'), 1)
                     inputs = model['compiler']['inputs']
@@ -261,8 +328,10 @@ def observe(directory):
                 instance = current['instance'].address.cast(kind.pointer()).dereference()
                 engine = instance['engine']
                 port = engine['native']['Some']['__0']['port']
-                slot_type = gdb.lookup_type('modelos_models::qwen3::execution::runtime::RuntimeSlot')
-                slot = port['pointer'].cast(slot_type.pointer()).dereference()
+                runtime, slot, identity = runtime_slot(port)
+                if runtime == 'flash':
+                    return dict(instance=int(current['id']), image=target,
+                        runtime=identity, **flash_metadata(slot))
                 model = slot['state']['Native']['__0']
                 # Keep an idle runtime as evidence rather than losing every
                 # owner fact by assuming Some. Other observers run separately.

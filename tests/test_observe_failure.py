@@ -93,7 +93,13 @@ class IdleNativeObservationTests(unittest.TestCase):
     def test_connection_vec_casts_the_allocator_byte_pointer_before_indexing(self):
         self.observe_idle_metadata(server=True)
 
-    def observe_idle_metadata(self, server=False):
+    def test_flash_refusal_preserves_its_frontier_without_a_qwen_cast(self):
+        self.observe_idle_metadata(runtime='flash')
+
+    def test_unknown_runtime_keeps_generic_evidence_without_guessing_a_layout(self):
+        self.observe_idle_metadata(runtime='unknown')
+
+    def observe_idle_metadata(self, server=False, runtime='qwen'):
         # Model only the DWARF reads available to the original observer. No
         # inferior execution or hardware is simulated by these metadata values.
         import importlib.util
@@ -114,7 +120,19 @@ class IdleNativeObservationTests(unittest.TestCase):
         idle = Value(address=23)
         model = Value(current=idle, address=19)
         slot = Value(state=Value(Native=Value(__0=model)), address=17)
-        instance = Value(engine=Value(native=Value(Some=Value(__0=Value(port=Value(pointer=slot))))))
+        if runtime == 'flash':
+            frontier = Value(number=33644); frontier.type.code=3
+            count = Value(number=33645); count.type.code=3
+            requests=Value({0:Value(Some=Value(__0=Value(frontier=frontier,count=count)))})
+            requests.type.code=7; requests.type.range=lambda:(0,0)
+            slot=Value(requests=requests,program=Value({'None':Value()}),address=17)
+        typename = dict(qwen='modelos_models::qwen3::execution::runtime::RuntimeSlot',
+            flash='modelos_models::flash::runtime::FlashSlot',
+            unknown='future_models::Runtime')[runtime]
+        vtable=Value({3:Value(number=4096)},number=8192)
+        instance = Value(engine=Value(native=Value(Some=Value(__0=Value(
+            port=Value(pointer=slot,vtable=vtable))))),image=Value(bounds=Value()),
+            requests=Value(length=0),generations=Value(length=0))
         instance.address = instance
         entry = Value(image=1, ready=True, id=3, instance=instance, next=0, number=7)
         data, head = Value(address=29), Value(address=31)
@@ -149,11 +167,24 @@ class IdleNativeObservationTests(unittest.TestCase):
         live=Value(connections=vec(byte_pointer,1), input=vec(byte_pointer,2048),session=171)
         frame=types.SimpleNamespace(name=lambda:'modelos_core::server::stage::pass_once',
             read_var=lambda name:live)
+        def lookup_type(name):
+            if name=='modelos_core::server::stage::Connection':
+                return connection_kind
+            if 'RuntimeSlot' in name or 'FlashSlot' in name:
+                self.assertEqual(name,typename,'only the actual Runtime may be cast')
+                self.assertNotEqual(runtime,'unknown','unknown runtimes are not cast')
+            return types.SimpleNamespace(pointer=lambda:None)
+        concrete=types.SimpleNamespace(name=typename)
+        concrete.strip_typedefs=lambda:concrete
+        receiver=types.SimpleNamespace(code=1,target=lambda:concrete)
+        receiver.strip_typedefs=lambda:receiver
+        method=types.SimpleNamespace(print_name='runtime::{impl#7}::activation_id',
+            type=types.SimpleNamespace(fields=lambda:[types.SimpleNamespace(type=receiver)]))
         fake = types.SimpleNamespace(error=GdbError, execute=lambda *a,**k:None,
             selected_inferior=lambda:types.SimpleNamespace(read_memory=read),
             lookup_global_symbol=lambda name:types.SimpleNamespace(value=lambda:symbols[name]),
-            lookup_type=lambda name:connection_kind if name=='modelos_core::server::stage::Connection'
-                else types.SimpleNamespace(pointer=lambda:None),
+            lookup_type=lookup_type,
+            block_for_pc=lambda address:types.SimpleNamespace(function=method),
             newest_frame=lambda:frame if server else None, TYPE_CODE_PTR=1, TYPE_CODE_REF=2,
             TYPE_CODE_INT=3, TYPE_CODE_BOOL=4, TYPE_CODE_ENUM=5, TYPE_CODE_ARRAY=7,
             TYPE_CODE_STRUCT=6, TYPE_CODE_UNION=8)
@@ -167,11 +198,23 @@ class IdleNativeObservationTests(unittest.TestCase):
             module=importlib.util.module_from_spec(spec);spec.loader.exec_module(module)
             module.observe(root)
             result=json.loads((root/'native.json').read_text())
-            self.assertTrue(result['observed'],result)
-            self.assertFalse(result['native']['program_present'])
-            self.assertEqual(result['native']['instance'],3)
-            self.assertEqual(result['native']['native_cpu'],19)
-            self.assertNotIn('native_error',result)
+            self.assertEqual(result['observed'],runtime!='unknown',result)
+            if runtime=='unknown':
+                self.assertIn('Unsupported retained Runtime',result['native_error'])
+                self.assertNotIn('native',result)
+                self.assertIn('Unsupported retained Runtime',result['owners'][0]['model_error'])
+            else:
+                self.assertFalse(result['native']['program_present'])
+                self.assertEqual(result['native']['instance'],3)
+                self.assertNotIn('native_error',result)
+                if runtime=='flash':
+                    self.assertEqual(result['native']['runtime']['kind'],'flash')
+                    self.assertEqual(result['native']['requests'][0]['frontier']['value'],33644)
+                    self.assertEqual(result['native']['requests'][0]['count']['value'],33645)
+                    self.assertEqual(result['owners'][0]['flash']['requests'][0]['frontier']['value'],33644)
+                    self.assertNotIn('model',result['owners'][0])
+                else:
+                    self.assertEqual(result['native']['native_cpu'],19)
             self.assertEqual(result['ring']['bytes'],0)
             self.assertEqual((root/'native-ring.log').read_bytes(),b'')
             self.assertTrue(reads)
