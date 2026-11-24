@@ -63,8 +63,9 @@ impl GraphProgramLayout {
             .extend(Layout::array::<crate::image::Program<'_>>(count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
         // Resources::device_requests supplies the same three state/local
-        // allocations after at most one code allocation per declared Program.
-        let request_count = count.checked_add(3).ok_or(Error::Capacity)?;
+        // allocations after at most one code allocation per declared Program,
+        // then Acceptance its workspace and descriptors.
+        let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
         let (layout, requests) = layout
             .extend(Layout::array::<(u64, u64)>(request_count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
@@ -160,6 +161,32 @@ impl<'c> Code<'c> {
     }
     /// Exact future allocations, not captured source-bank sizes. The same
     /// owner(module) identity and Cubin image extent drive prepare below.
+    /// The largest constant bank 0 among the Image's dispatchable entries,
+    /// read from the unchanged cubins before any upload: the number Code's
+    /// registry later reports as `Entry::resources().constant0_bytes`.
+    pub(crate) fn largest_constant_bank(
+        programs: crate::image::Programs<'_>,
+        payload: ProgramPayload<'_>,
+    ) -> Result<usize> {
+        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
+        let mut largest = 0usize;
+        for i in 0..layout.modules {
+            let source = programs.program(i as u32).map_err(|_| Error::Invalid)?;
+            if source.function_only {
+                continue;
+            }
+            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+            let name = core::str::from_utf8(source.entry).map_err(|_| Error::Invalid)?;
+            let kernel = cubin.kernel(name).map_err(|_| Error::Invalid)?;
+            let bank = gpu::entry::constant0_bytes(&kernel).map_err(|_| Error::Invalid)?;
+            largest = largest.max(bank);
+        }
+        if largest == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(largest)
+    }
     pub(crate) fn device_requests(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,

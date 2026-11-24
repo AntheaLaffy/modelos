@@ -173,6 +173,17 @@ pub trait Model<'a> {
     ) -> Result<ExecutionLayout> {
         self.execution_layout(registry)
     }
+    /// The same layout before Code binds a registry, from the largest
+    /// constant bank 0 among the Image's entries and the device's compute
+    /// units. Graph residency counts its workspace and descriptors in the
+    /// reserve it keeps after the cache. `None`: only the registry can say.
+    fn execution_layout_before_code(
+        &self,
+        _bank: usize,
+        _compute_units: u32,
+    ) -> Result<Option<ExecutionLayout>> {
+        Ok(None)
+    }
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the original reservation source through every reader.

@@ -160,7 +160,7 @@ fn declared_graph_programs_keep_binding_program_and_demand_storage_disjoint() {
         for i in 0..layout.request_count {
             requests.add(i).write((i as u64 * 8192, 4096));
         }
-        assert_eq!(layout.request_count, count + 3);
+        assert_eq!(layout.request_count, count + 5);
         assert!(layout.programs >= count * size_of::<KernelBinding<'_>>());
         assert!(layout.requests >= layout.programs + count * size_of::<Program<'_>>());
         for i in 0..count {
@@ -327,4 +327,53 @@ fn parked_native_modules_keep_owners_and_original_fence_without_old_tensor_acces
         assert_eq!(code.park(), Err(Error::State));
         memory.free(object).unwrap();
     }
+}
+
+#[test]
+fn largest_bank_before_code_matches_the_registry_constant0() {
+    extern crate std;
+    use std::io::{Read, Seek, SeekFrom};
+    let mut file = std::fs::File::open(paths::present(paths::native_image("0.6b"))).unwrap();
+    let mut page = [0; 4096];
+    file.read_exact(&mut page).unwrap();
+    let header = crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+    let span = header.directory();
+    let mut directory = std::vec![0;span.bytes as usize];
+    file.seek(SeekFrom::Start(span.offset)).unwrap();
+    file.read_exact(&mut directory).unwrap();
+    let directory = header.bind(&directory).unwrap();
+    let program = directory.program(0).unwrap();
+    let mut bytes = std::vec![0;program.bytes as usize];
+    file.seek(SeekFrom::Start(program.offset)).unwrap();
+    file.read_exact(&mut bytes).unwrap();
+    let payload = ProgramPayload::new(
+        crate::image::FileRange {
+            offset: program.offset,
+            bytes: program.bytes,
+        },
+        &bytes,
+    )
+    .unwrap();
+    let programs = [program, program];
+    let bank = Code::largest_constant_bank(
+        crate::image::Programs::Bound {
+            list: &programs,
+            key: 9,
+        },
+        payload,
+    )
+    .unwrap();
+    // The registry's own path: the entry template Code binds after upload,
+    // at aligned program and constant addresses as an upload gives them.
+    let cubin = gpu::Cubin::parse(&bytes).unwrap();
+    let name = core::str::from_utf8(program.entry).unwrap();
+    let mut template = std::vec![0u8; 1 << 16];
+    let windows = gpu::entry::DriverWindows {
+        shared: 0,
+        local: 0,
+    };
+    let prepared =
+        gpu::entry::template(cubin, name, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
+    assert_eq!(bank, prepared.constant0_bytes);
+    assert!(bank > 0);
 }

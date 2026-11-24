@@ -128,7 +128,7 @@ impl Acceptance {
     }
     /// The SAME workspace and descriptor requests prepare makes, before any
     /// command storage, mapping or model channel is consumed.
-    fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
+    pub(crate) fn device_bytes(execution: ExecutionLayout) -> Result<[(u64, u64); 2]> {
         let workspace = execution
             .workspace_bytes()
             .checked_add((2 << 20) - 1)

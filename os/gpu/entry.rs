@@ -26,6 +26,14 @@ pub struct Prepared {
     pub parameter_bytes: u32,
     pub constants: [ConstantBank; 8],
 }
+/// Constant bank 0 an entry needs: its declared bank, at least covering its
+/// parameters. The registry's `Prepared::constant0_bytes` and the activation's
+/// layout before Code (`Code::largest_constant_bank`) both read it here.
+pub fn constant0_bytes(k: &Kernel<'_>) -> Result<usize> {
+    Ok(k.constant(0)?
+        .size
+        .max(k.parameter_base as usize + k.parameter_bytes as usize))
+}
 /// The same descriptor over a module bound **in place**, where every
 /// address is the module's own file offset rather than its loaded-image
 /// layout. Both are the same numbers for a module that was uploaded; they
@@ -36,10 +44,7 @@ fn describe_in_place(
     program_va: u64,
     constant_va: u64,
 ) -> Result<Prepared> {
-    let constant0_bytes = k
-        .constant(0)?
-        .size
-        .max(k.parameter_base as usize + k.parameter_bytes as usize);
+    let constant0_bytes = constant0_bytes(&k)?;
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
         address: constant_va,
@@ -67,10 +72,7 @@ fn describe_in_place(
     Ok(prepared)
 }
 fn describe(c: Cubin<'_>, k: Kernel<'_>, program_va: u64, constant_va: u64) -> Result<Prepared> {
-    let constant0_bytes = k
-        .constant(0)?
-        .size
-        .max(k.parameter_base as usize + k.parameter_bytes as usize);
+    let constant0_bytes = constant0_bytes(&k)?;
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
         address: constant_va,

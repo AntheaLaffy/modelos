@@ -166,6 +166,11 @@ impl<'a> Channels<'a> {
             channel,
         })
     }
+    /// Compute units of the static GR geometry the bootstrap acknowledged;
+    /// `None` while no reply named it.
+    pub fn compute_units(&self) -> Option<u32> {
+        self.compute.map(|c| c.units())
+    }
     /// First still-owned actual compute context; never infer engine role from
     /// a model ordinal. Copy-only queues cannot enter the native model binding.
     pub fn take_compute(&mut self) -> gpu::Result<Taken<'a>> {

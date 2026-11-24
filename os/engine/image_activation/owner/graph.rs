@@ -23,12 +23,16 @@ unsafe fn bind_graph_tensors(
         )?)
 }
 
-/// Actual Code/State/metadata/local allocations still to come. Dense/program
-/// backing and already admitted native Images are charged in Memory already.
+/// Actual Code/State/metadata/local allocations still to come, then
+/// Acceptance's workspace and descriptors when the model lays them out before
+/// Code (`Model::execution_layout_before_code`). R11: without them the cache
+/// took the VRAM Acceptance's 2.5 GB workspace needed. Dense/program backing
+/// and already admitted native Images are charged in Memory already.
 unsafe fn remaining_device_requests(
     body: &image::activation::body::Body,
     list: &[image::Program<'_>],
     tokens: u32,
+    compute_units: Option<u32>,
     out: &mut [(u64, u64)],
 ) -> crate::Result<usize> {
     let model = body.model();
@@ -53,7 +57,33 @@ unsafe fn remaining_device_requests(
     out.get_mut(code..end)
         .ok_or(crate::Error::Capacity)?
         .copy_from_slice(&resources);
-    Ok(end)
+    let Some(units) = compute_units else {
+        return Ok(end);
+    };
+    let programs = image::Programs::Bound {
+        list,
+        key: model.facts().key,
+    };
+    let payload = image::ProgramPayload::new(
+        image::FileRange {
+            offset: 0,
+            bytes: input.len() as u64,
+        },
+        input,
+    )
+    .map_err(|_| crate::Error::Invalid)?;
+    let bank = image::activation::code::Code::largest_constant_bank(programs, payload)?;
+    let Some(layout) = model.execution_layout_before_code(bank, units)? else {
+        return Ok(end);
+    };
+    let acceptance = image::activation::acceptance::Acceptance::device_bytes(layout)?;
+    let next = end
+        .checked_add(acceptance.len())
+        .ok_or(crate::Error::Capacity)?;
+    out.get_mut(end..next)
+        .ok_or(crate::Error::Capacity)?
+        .copy_from_slice(&acceptance);
+    Ok(next)
 }
 
 impl Owner {
@@ -245,10 +275,15 @@ impl Owner {
                         .cast(),
                     layout.request_count,
                 );
+                let compute_units = match self.native_channels.as_ref() {
+                    Some(Ok(channels)) => channels.compute_units(),
+                    _ => None,
+                };
                 let remaining = match remaining_device_requests(
                     body,
                     program_list,
                     self.restore_tokens,
+                    compute_units,
                     remaining,
                 ) {
                     Ok(count) => &remaining[..count],

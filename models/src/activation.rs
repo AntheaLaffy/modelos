@@ -876,6 +876,28 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         self.composition_layout.set(Some(native));
         Ok(execution)
     }
+    fn execution_layout_before_code(
+        &self,
+        bank: usize,
+        units: u32,
+    ) -> Result<Option<modelos_core::model::ExecutionLayout>> {
+        // A captured layout is the registry's own; only the native one is
+        // known before Code, and it is the one `execution_layout_for_device`
+        // returns for the same bank and units.
+        if self.model.image().graphs.count() != 0 {
+            return Ok(None);
+        }
+        let graph = modelos_core::model::graph::Graph::parse(
+            &self.architecture[..self.architecture_bytes],
+        )?;
+        let composition = flash::runtime::CompositionLayout::new(&self.model, &graph, units, bank)?;
+        let native = flash::runtime::NativeExecutionLayout::new(&self.model, composition)?;
+        Ok(Some(modelos_core::model::ExecutionLayout {
+            staging: composition.staging,
+            frame: native.frame,
+            workspace_bytes: native.workspace.size() as u64,
+        }))
+    }
     unsafe fn initialize_inputs(
         &self,
         _: MappedRange<'a>,
