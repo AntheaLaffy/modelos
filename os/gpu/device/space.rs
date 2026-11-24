@@ -707,6 +707,24 @@ impl<'a> Space<'a> {
             .find(|allocation| allocation.channel() == channel)
             .copied())
     }
+    /// Read this acknowledged channel's original INST/PDB through the same
+    /// retained MMU port. Copy transfers need matching root/aperture, without
+    /// making the replayable-fault claim `channel_binding` additionally needs.
+    pub fn channel_shares_root(&mut self, channel: u32) -> memory::Result<bool> {
+        let allocation = self.channel_allocation(channel)?;
+        let Some(allocation) = allocation else {
+            return Ok(false);
+        };
+        let state = unsafe { &mut *self.state };
+        let (address, aperture) = state.domain.root();
+        allocation.shares_root(
+            state.mmu.as_mut().ok_or(memory::Error::Uncertain)?,
+            Location {
+                address,
+                tier: if aperture == 0 { Tier::Ram } else { Tier::Vram },
+            },
+        )
+    }
     /// Reserve in the original VA broker; no physical memory or PTE changes.
     pub fn reserve(&mut self, bytes: u64, alignment: u64) -> memory::Result<Reservation> {
         self.live()?;

@@ -107,7 +107,19 @@ impl CopyProbe {
                 .map(|_| Flight::FREE)
                 .collect::<alloc::vec::Vec<_>>()
                 .leak();
-            let mut device = GpuDevice::new(channel, &[], flights).map_err(|(error, _)| error)?;
+            let mut device = match GpuDevice::new(channel, &[], flights) {
+                Ok(device) => device,
+                Err((error, channel)) => {
+                    let (id, rm_handle, compute) = self.meta;
+                    self.taken = Some(Taken {
+                        id,
+                        rm_handle,
+                        compute,
+                        channel,
+                    });
+                    return Err(error);
+                }
+            };
             device.prepare(submission)?;
             self.device = Some(device);
             self.step = Some(Step::new(
@@ -248,23 +260,24 @@ impl Owner {
                     c"ROLE_COPY_PROBE fenced same=0 elapsed_ns="
                 });
                 envelope::role_hex(now.saturating_sub(probe.started));
-                // The copy context sees the owner's Space: it moves the
-                // prompt checkpoints' shadows to RAM from now on.
+                // Hand the SAME fenced context back to the shared owner,
+                // for model transfers, prefix migration or HOST control.
                 let mut lent = false;
-                if same && matches!(self.prefix_copy, crate::memory::tier::CopyEngine::Absent) {
+                if same {
                     if let Some(mut device) = probe.device.take() {
                         if device.clear_prepared().is_ok() {
                             match device.into_channel() {
                                 Ok(channel) => {
                                     let (id, rm_handle, compute) = probe.meta;
-                                    self.prefix_copy =
-                                        crate::memory::tier::CopyEngine::Free(Taken {
+                                    lent = self
+                                        .copies
+                                        .return_probe(Taken {
                                             id,
                                             rm_handle,
                                             compute,
                                             channel,
-                                        });
-                                    lent = true;
+                                        })
+                                        .is_ok();
                                 }
                                 Err(device) => probe.device = Some(device),
                             }
@@ -274,9 +287,9 @@ impl Owner {
                     }
                 }
                 puts(if lent {
-                    c" lent_to_prefix=1\n"
+                    c" returned_to_pool=1\n"
                 } else {
-                    c" lent_to_prefix=0\n"
+                    c" returned_to_pool=0\n"
                 });
             }
             Err(code) => {
@@ -290,36 +303,43 @@ impl Owner {
         }
     }
     unsafe fn start_copy_probe(&mut self) -> crate::Result<CopyProbe> {
-        let (Some(Ok(channels)), Some(Ok(space))) =
-            (self.native_channels.as_mut(), self.gpu_space.as_mut())
-        else {
+        let Some(Ok(space)) = self.gpu_space.as_mut() else {
             return Err(crate::Error::State);
         };
-        let taken = channels.take_copy().map_err(|_| crate::Error::Capacity)?;
-        let meta = (taken.id, taken.rm_handle, taken.compute);
-        let buffer = RamBuffer::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
-        let cpu = buffer.pointer();
-        for i in 0..PAGE as usize {
-            cpu.add(i).write(CopyProbe::pattern(i));
+        let mut taken = Some(self.copies.take_probe().ok_or(crate::Error::Capacity)?);
+        let result = (|| {
+            let t = taken.as_ref().unwrap();
+            let meta = (t.id, t.rm_handle, t.compute);
+            let buffer = RamBuffer::allocate(4, BYTES, PAGE).map_err(|_| crate::Error::Capacity)?;
+            let cpu = buffer.pointer();
+            for i in 0..PAGE as usize {
+                cpu.add(i).write(CopyProbe::pattern(i));
+            }
+            ptr::write_bytes(cpu.add(PAGE as usize), 0, 3 * PAGE as usize);
+            let mut slot = Allocation::new();
+            slot.id = Some(buffer.object());
+            slot.reservation = Some(
+                space
+                    .reserve_object(buffer.object(), PAGE)
+                    .map_err(|_| crate::Error::Capacity)?,
+            );
+            Ok(CopyProbe {
+                buffer,
+                slot,
+                taken: taken.take(),
+                meta,
+                device: None,
+                step: None,
+                started: envelope::role_now_ns(),
+                done: false,
+                timed: None,
+            })
+        })();
+        if result.is_err() {
+            if let Some(taken) = taken {
+                self.copies.return_probe(taken)?;
+            }
         }
-        ptr::write_bytes(cpu.add(PAGE as usize), 0, 3 * PAGE as usize);
-        let mut slot = Allocation::new();
-        slot.id = Some(buffer.object());
-        slot.reservation = Some(
-            space
-                .reserve_object(buffer.object(), PAGE)
-                .map_err(|_| crate::Error::Capacity)?,
-        );
-        Ok(CopyProbe {
-            buffer,
-            slot,
-            taken: Some(taken),
-            meta,
-            device: None,
-            step: None,
-            started: envelope::role_now_ns(),
-            done: false,
-            timed: None,
-        })
+        result
     }
 }

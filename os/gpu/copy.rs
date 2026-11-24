@@ -85,6 +85,17 @@ impl<'a> Pool<'a> {
     /// Serialized with every other pool user; retain this lease through the
     /// actual final fence or recovery. No other owner aliases the taken view.
     pub unsafe fn take(&'a self, control: bool) -> Option<Lease<'a>> {
+        self.take_matching(control, |_| true)
+    }
+    /// The same checkout for a control's actual hardware requirements, such
+    /// as privileged HOST methods and its retained ticket-storage capacity.
+    /// # Safety
+    /// As `take`; the predicate observes original retained metadata only.
+    pub unsafe fn take_matching(
+        &'a self,
+        control: bool,
+        mut eligible: impl FnMut(&Taken<'a>) -> bool,
+    ) -> Option<Lease<'a>> {
         let table = self.table.get();
         if !control && !table.independent {
             return None;
@@ -93,11 +104,16 @@ impl<'a> Pool<'a> {
         let at = table
             .preferred
             .and_then(|id| {
-                slots
-                    .iter()
-                    .position(|s| s.id as usize == id && s.taken.is_some())
+                slots.iter().position(|s| {
+                    s.id as usize == id && s.taken.as_ref().is_some_and(&mut eligible)
+                })
             })
-            .or_else(|| slots.iter().position(|s| s.taken.is_some()))?;
+            .or_else(|| {
+                slots.iter().position(|s| {
+                    Some(s.id as usize) != table.preferred
+                        && s.taken.as_ref().is_some_and(&mut eligible)
+                })
+            })?;
         let taken = slots[at].taken.take()?;
         Some(Lease {
             pool: self,

@@ -46,24 +46,41 @@ impl Allocation {
     pub fn privileged_methods(self) -> bool {
         self.flags & (1 << 5) != 0 && self.flags & (1 << 22) == 0
     }
-    /// Observe the acknowledged INST's actual primary PDB over the retained
-    /// MMU port. Identity does not imply replay/root ownership: return a rooted
-    /// Binding only when the observed address, aperture and replay flags agree.
-    /// A refusal is optional observation failure, not a new bootstrap gate.
-    pub fn binding(self, hw: &mut impl Hardware, root: Location) -> Result<Option<Binding>> {
+    fn pdb(self, hw: &mut impl Hardware) -> Result<Option<u64>> {
         let Some(instance) = self.framebuffer_instance() else {
             return Ok(None);
         };
-        let pdb = hw.read(Location {
+        hw.read(Location {
             address: instance.address + 0x200,
             ..instance
-        })?;
+        })
+        .map(Some)
+    }
+    fn matches_root(pdb: u64, root: Location) -> bool {
         let aperture_matches = match root.tier {
             Tier::Vram => pdb & 3 == 0,
             Tier::Ram => matches!(pdb & 3, 2 | 3),
             _ => false,
         };
-        if pdb & 0x000f_ffff_ffff_f000 != root.address || pdb & 0x30 != 0x30 || !aperture_matches {
+        pdb & 0x000f_ffff_ffff_f000 == root.address && aperture_matches
+    }
+    /// Actual original INST/PDB address and aperture. A transfer needs the
+    /// same private root, but does not require replayable-fault flags. This
+    /// observes existing hardware; it neither maps nor attaches a context.
+    pub fn shares_root(self, hw: &mut impl Hardware, root: Location) -> Result<bool> {
+        Ok(self
+            .pdb(hw)?
+            .is_some_and(|pdb| Self::matches_root(pdb, root)))
+    }
+    /// Observe the acknowledged INST's actual primary PDB over the retained
+    /// MMU port. Identity does not imply replay/root ownership: return a rooted
+    /// Binding only when the observed address, aperture and replay flags agree.
+    /// A refusal is optional observation failure, not a new bootstrap gate.
+    pub fn binding(self, hw: &mut impl Hardware, root: Location) -> Result<Option<Binding>> {
+        let Some(pdb) = self.pdb(hw)? else {
+            return Ok(None);
+        };
+        if !Self::matches_root(pdb, root) || pdb & 0x30 != 0x30 {
             return Ok(None);
         }
         let binding = Binding {
@@ -209,14 +226,26 @@ mod tests {
             address: 0x40000,
         };
         let mut hw = Mmu::default();
-        for pdb in [
-            0,
-            root.address,
-            root.address | 0x30 | 2,
-            (root.address + 4096) | 0x30,
+        for (pdb, same_root) in [
+            (0, false),
+            (root.address, true),
+            (root.address | 0x30 | 2, false),
+            ((root.address + 4096) | 0x30, false),
         ] {
             hw.words.insert((Tier::Vram as u32, 0x4b0200), pdb);
             assert_eq!(allocation.binding(&mut hw, root), Ok(None));
+            assert_eq!(allocation.shares_root(&mut hw, root), Ok(same_root));
+        }
+        let ram_root = Location {
+            tier: Tier::Ram,
+            ..root
+        };
+        for aperture in [2, 3] {
+            hw.words
+                .insert((Tier::Vram as u32, 0x4b0200), root.address | aperture);
+            assert_eq!(allocation.shares_root(&mut hw, ram_root), Ok(true));
+            assert_eq!(allocation.binding(&mut hw, ram_root), Ok(None));
+            assert_eq!(allocation.shares_root(&mut hw, root), Ok(false));
         }
         hw.words
             .insert((Tier::Vram as u32, 0x4b0200), root.address | 0x30);
@@ -232,6 +261,7 @@ mod tests {
         );
         hw.fail = true;
         assert_eq!(allocation.binding(&mut hw, root), Err(Error::Uncertain));
+        assert_eq!(allocation.shares_root(&mut hw, root), Err(Error::Uncertain));
         assert_eq!(
             Allocation {
                 address_space: 1,

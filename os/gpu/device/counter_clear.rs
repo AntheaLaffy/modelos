@@ -30,11 +30,17 @@ pub(crate) struct Clear {
     version: Option<u64>,
     sequence: u64,
     depth: usize,
+    meta: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>),
     failed: Option<Error>,
 }
+
+#[cfg(test)]
+#[path = "counter_clear_tests.rs"]
+mod tests;
 impl Clear {
     pub(crate) fn new(taken: Taken<'static>) -> Self {
         let depth = taken.channel.depth();
+        let meta = (taken.id, taken.rm_handle, taken.compute);
         Self {
             frame: None,
             mapping: Allocation::new(),
@@ -44,11 +50,66 @@ impl Clear {
             version: None,
             sequence: 0,
             depth,
+            meta,
             failed: None,
         }
     }
     pub(crate) fn failed(&self) -> Option<Error> {
         self.failed
+    }
+    /// The charged command frame stays here while an idle context is lent to
+    /// other work. A later context must fit that frame's actual ticket storage.
+    pub(crate) fn can_bind(&self, taken: &Taken<'static>) -> bool {
+        self.failed.is_none()
+            && self.step.is_none()
+            && self.device.is_none()
+            && self.taken.is_none()
+            && (self.frame.is_none() || taken.channel.depth() <= self.depth)
+    }
+    pub(crate) fn bind(
+        &mut self,
+        taken: Taken<'static>,
+    ) -> core::result::Result<(), (Error, Taken<'static>)> {
+        if !self.can_bind(&taken) || taken.channel.in_flight() {
+            return Err((Error::State, taken));
+        }
+        if self.frame.is_none() {
+            self.depth = taken.channel.depth();
+        }
+        self.meta = (taken.id, taken.rm_handle, taken.compute);
+        self.taken = Some(taken);
+        Ok(())
+    }
+    /// A clear Step, failure or uncollected native receipt keeps ownership.
+    /// Frame/mappings remain retained for the next counter epoch.
+    pub(crate) fn take_idle(&mut self) -> Option<Taken<'static>> {
+        if self.failed.is_some() || self.step.is_some() {
+            return None;
+        }
+        if let Some(taken) = self.taken.take() {
+            if taken.channel.in_flight() {
+                self.taken = Some(taken);
+                return None;
+            }
+            return Some(taken);
+        }
+        let mut device = self.device.take()?;
+        if device.clear_prepared().is_err() {
+            self.device = Some(device);
+            return None;
+        }
+        match device.into_channel() {
+            Ok(channel) => Some(Taken {
+                id: self.meta.0,
+                rm_handle: self.meta.1,
+                compute: self.meta.2,
+                channel,
+            }),
+            Err(device) => {
+                self.device = Some(device);
+                None
+            }
+        }
     }
     /// # Safety
     /// Stationary owner (Box), serialized with this same Space and channels.
@@ -87,15 +148,19 @@ impl Clear {
             return Ok(false);
         }
         let version = version.ok_or(Error::Capacity)?;
+        let handle = self
+            .taken
+            .as_ref()
+            .map_or(self.meta.1, |taken| taken.rm_handle);
+        let allocation = space
+            .channel_allocation(handle)
+            .map_err(|_| Error::Engine)?
+            .ok_or(Error::State)?;
+        if !allocation.privileged_methods() {
+            return Err(Error::Invalid);
+        }
         if self.frame.is_none() {
             let taken = self.taken.as_ref().ok_or(Error::State)?;
-            let allocation = space
-                .channel_allocation(taken.rm_handle)
-                .map_err(|_| Error::Engine)?
-                .ok_or(Error::State)?;
-            if !allocation.privileged_methods() {
-                return Err(Error::Invalid);
-            }
             let bytes = 4096usize
                 .checked_add(
                     taken
@@ -146,8 +211,10 @@ impl Clear {
             for at in 0..depth {
                 flight_pointer.add(at).write(Flight::FREE);
             }
-            let flights: &'static mut [Flight] =
-                core::slice::from_raw_parts_mut(flight_pointer, depth);
+            let flights: &'static mut [Flight] = core::slice::from_raw_parts_mut(
+                flight_pointer,
+                self.taken.as_ref().ok_or(Error::State)?.channel.depth(),
+            );
             let taken = self.taken.take().ok_or(Error::State)?;
             match GpuDevice::new(taken.channel, &[], flights) {
                 Ok(device) => self.device = Some(device),

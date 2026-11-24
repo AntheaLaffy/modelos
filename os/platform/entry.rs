@@ -168,7 +168,8 @@ mod kernel_entry {
         // only a real fenced Step implements the activation completion proof.
         if stage
             .engine
-            .install_activation_with_runlists(alloc::boxed::Box::new(move |_now, runlists| {
+            .install_activation_with_copy(alloc::boxed::Box::new(move |_now, runlists, copy| {
+                activation.set_copy_table(*copy);
                 let moved = activation.poll();
                 if let Some(actual) = activation.runlists() {
                     *runlists = actual;

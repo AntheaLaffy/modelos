@@ -104,6 +104,10 @@ impl Owner {
             .booted()
             .map(|booted| booted.runlists())
     }
+    /// Changes new loans only; accepted work retains its original queue.
+    pub fn set_copy_table(&mut self, table: crate::gpu::copy::Table) {
+        self.images.set_copy_table(table);
+    }
     fn progress(&self) -> u32 {
         positions(&[self.disk_done, self.payloads_done, self.restore_done])
             | (self.images.progress() << STAGES.len())
