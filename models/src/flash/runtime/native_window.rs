@@ -15,6 +15,11 @@ use modelos_core::{
 };
 const HEAD_WORDS: usize = 16;
 const HEAD_PLANES: usize = 3;
+/// Layer 0's buffers read back after the per-layer FFN outputs (`probe`):
+/// R1 found NaN from layer 0's FFN output onward, so these say which of its
+/// earlier writes turns first (attention injection, route weights, GDN QKV,
+/// GDN gate).
+const PROBE_PLANES: usize = 4;
 
 #[derive(Clone, Copy)]
 pub struct NativeWindowLayout {
@@ -79,7 +84,9 @@ impl NativeWindowLayout {
         let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         let head_host = append(
             &mut host,
-            array::<u32>(HEAD_WORDS as u64 * (HEAD_PLANES as u64 + u64::from(layers)))?,
+            array::<u32>(
+                HEAD_WORDS as u64 * (HEAD_PLANES as u64 + u64::from(layers) + PROBE_PLANES as u64),
+            )?,
         )?;
         Ok(Self {
             capacity,
@@ -307,7 +314,7 @@ impl<'a> NativeWindowFrame<'a> {
                 },
             ],
         )?;
-        for plane in 0..HEAD_PLANES as u32 + layout.layers {
+        for plane in 0..HEAD_PLANES as u32 + layout.layers + PROBE_PLANES as u32 {
             writer.stage(
                 "mapped_i32",
                 0,
@@ -475,6 +482,23 @@ impl<'a> NativeWindowFrame<'a> {
     pub fn layer(&self, layer: u32) -> Result<&NativeLayerFrame<'a>> {
         self.layers.get(layer as usize).ok_or(Error::Invalid)
     }
+    /// Layer 0's probed buffer `index` (`PROBE_PLANES`), as its address and
+    /// bytes: the attention injection, the route weights, then the GDN QKV
+    /// and gate (the FFN output where layer 0 commits no GDN state).
+    pub(super) fn probe(&self, index: u32) -> Result<(u64, u64)> {
+        let frame = self.layer(0)?;
+        let ports = frame.layout().ports;
+        let buffer = match (index, ports.gdn_commit) {
+            (0, _) => ports.injection,
+            (1, _) => ports.route_weights,
+            (2, Some(gdn)) => gdn[0],
+            (3, Some(gdn)) => gdn[2],
+            (2 | 3, None) => ports.combined,
+            _ => return Err(Error::Invalid),
+        };
+        let range = frame.buffer(buffer)?;
+        Ok((range.address(), range.bytes()))
+    }
     pub fn ple(&self) -> &Graph<'a> {
         &self.ple
     }
@@ -555,7 +579,7 @@ impl<'a> NativeWindowFrame<'a> {
     /// # Safety
     /// The exact head/readback Program fenced, and all writers remain excluded.
     pub(super) unsafe fn head_words(&self, plane: usize) -> Result<[u32; HEAD_WORDS]> {
-        if plane >= HEAD_PLANES + self.layout.layers as usize {
+        if plane >= HEAD_PLANES + self.layout.layers as usize + PROBE_PLANES {
             return Err(Error::Invalid);
         }
         let start = plane.checked_mul(HEAD_WORDS).ok_or(Error::Invalid)?;
@@ -640,11 +664,23 @@ impl Places for NativeHeadPlaces<'_, '_> {
     }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use crate::flash::vocabulary as V;
-        if (V::NATIVE_HEAD_SOURCE
-            ..V::NATIVE_HEAD_SOURCE + HEAD_PLANES as u32 + self.window.layout.layers)
-            .contains(&role)
-        {
-            let source = match role - V::NATIVE_HEAD_SOURCE {
+        let planes = HEAD_PLANES as u32 + self.window.layout.layers + PROBE_PLANES as u32;
+        if (V::NATIVE_HEAD_SOURCE..V::NATIVE_HEAD_SOURCE + planes).contains(&role) {
+            let plane = role - V::NATIVE_HEAD_SOURCE;
+            let first_probe = HEAD_PLANES as u32 + self.window.layout.layers;
+            if plane >= first_probe {
+                // The last row's words, kept inside the probed buffer: a
+                // route-weight row is narrower than the 64 bytes copied.
+                let (address, bytes) = self.window.probe(plane - first_probe)?;
+                let rows = u64::from(self.window.inputs.rows());
+                let width = (HEAD_WORDS * 4) as u64;
+                let last = address + bytes / rows * (rows - 1);
+                let start = last
+                    .min((address + bytes).saturating_sub(width))
+                    .max(address);
+                return Ok((start, width));
+            }
+            let source = match plane {
                 0 => self.window.inputs.residual()?,
                 1 => self.window.head_buffer(arch::decode_head_buffer::MIXED)?,
                 2 => self.window.head_buffer(arch::decode_head_buffer::LOGITS)?,
@@ -659,10 +695,7 @@ impl Places for NativeHeadPlaces<'_, '_> {
                 (HEAD_WORDS * 4) as u64,
             ));
         }
-        if (V::NATIVE_HEAD_HOST
-            ..V::NATIVE_HEAD_HOST + HEAD_PLANES as u32 + self.window.layout.layers)
-            .contains(&role)
-        {
+        if (V::NATIVE_HEAD_HOST..V::NATIVE_HEAD_HOST + planes).contains(&role) {
             return Ok((
                 self.window.head_host.address()
                     + u64::from(role - V::NATIVE_HEAD_HOST) * (HEAD_WORDS * 4) as u64,

@@ -260,7 +260,7 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         )
                         .unwrap();
                         let calls = trace.0.borrow();
-                        assert_eq!(calls.len(), 9 + layout.layers as usize);
+                        assert_eq!(calls.len(), 9 + layout.layers as usize + PROBE_PLANES);
                         assert_eq!(calls[5].0, "mapped_i32");
                         assert_eq!(
                             calls[5].1[0].value,
@@ -322,8 +322,36 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                                 [0x3f800000 + plane as u32; HEAD_WORDS]
                             );
                         }
+                        let width = (HEAD_WORDS * 4) as u64;
+                        for probe in 0..PROBE_PLANES {
+                            let plane = HEAD_PLANES + layout.layers as usize + probe;
+                            let call = &calls[6 + plane];
+                            assert_eq!(call.0, "mapped_i32");
+                            let (address, bytes) = window.probe(probe as u32).unwrap();
+                            let last = address + bytes / u64::from(rows) * u64::from(rows - 1);
+                            assert_eq!(
+                                call.1[0].value,
+                                last.min((address + bytes).saturating_sub(width))
+                                    .max(address)
+                            );
+                            assert!(call.1[0].value >= address);
+                            assert_eq!(call.1[0].bytes, width);
+                            assert_eq!(call.1[1].bytes, width);
+                            assert!(
+                                call.1[1].value + call.1[1].bytes
+                                    <= host.virtual_address() + host.bytes()
+                            );
+                            assert_eq!(
+                                unsafe { window.head_words(plane) }.unwrap(),
+                                [u32::MAX; HEAD_WORDS]
+                            );
+                        }
+                        assert_eq!(window.probe(PROBE_PLANES as u32), Err(Error::Invalid));
                         assert_eq!(
-                            unsafe { window.head_words(HEAD_PLANES + layout.layers as usize) },
+                            unsafe {
+                                window
+                                    .head_words(HEAD_PLANES + layout.layers as usize + PROBE_PLANES)
+                            },
                             Err(Error::Invalid)
                         );
                         assert!(

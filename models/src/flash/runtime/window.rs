@@ -293,6 +293,28 @@ impl<'a> FlashSlot<'a> {
                     ],
                 );
             }
+            // Layer 0's probed buffers follow the per-layer outputs
+            // (`NativeWindowFrame::probe`), up to the readback's last plane.
+            let first = 3 + self.model().experts().layers() as usize;
+            for probe in 0.. {
+                let Ok(words) = (unsafe { window.head_words(first + probe) }) else {
+                    break;
+                };
+                for (part, words) in words.chunks_exact(4).enumerate() {
+                    note(
+                        b"ROLE_GRAPH_HEAD layer0_probe",
+                        &[
+                            (b"position", u64::from(r.position + r.rows - 1)),
+                            (b"probe", probe as u64),
+                            (b"part", part as u64),
+                            (b"a", u64::from(words[0])),
+                            (b"b", u64::from(words[1])),
+                            (b"c", u64::from(words[2])),
+                            (b"d", u64::from(words[3])),
+                        ],
+                    );
+                }
+            }
         }
         tail.keep = if tail.known {
             r.rows
