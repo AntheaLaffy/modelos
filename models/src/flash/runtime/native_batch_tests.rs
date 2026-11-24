@@ -27,6 +27,7 @@ fn round<'a>(
         copied: 0,
         phase: Phase::NativeComplete,
         layer: 0,
+        shared_issued: false,
         summary: Summary {
             experts: 0,
             gpu_rows: 0,

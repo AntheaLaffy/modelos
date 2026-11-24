@@ -199,6 +199,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::Done
             },
             layer: 0,
+            shared_issued: false,
             summary: Summary {
                 experts: 0,
                 gpu_rows: 0,

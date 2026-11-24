@@ -138,6 +138,7 @@ impl<'a> FlashSlot<'a> {
             copied,
             phase: Phase::Inputs,
             layer: 0,
+            shared_issued: false,
             summary: Summary {
                 experts: 0,
                 gpu_rows: 0,

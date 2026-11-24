@@ -115,7 +115,7 @@ commits.
   `89f639a2`). On 11-14 the stages overlapped, as Strata's streamed walk does.
 - Done when: step k+1's fill overlaps step k's device work, as in Strata, and
   a GPU check shows the overlap with coherent text (no timing before step 3).
-- Native routed groups now stage Probe weights through the existing copy builder and retain the VRAM ring through compute; the next CPU source fills on the same open Step while current GPU work is pending. Mixed Probe/Resident, copy-fence lifetime and cancellation pass across48 layers; required167models/binding4/OS605+559/access+demand/Program9/Python40/freestanding0warnings pass. This covers adjacent groups; one-group decode overlap is next. GPU function remains with the next Flash run per417, no timing or token matching.
+- Native routed groups now stage Probe weights through the existing copy builder and retain the VRAM ring through compute; the next CPU source fills on the same open Step while current GPU work is pending. Adjacent-group overlap63f74555 passes required167models/binding4/OS605+559/access+demand/Program9/Python40/freestanding0warnings. Single-group decode schedules the existing SHARED/Expert-quantizer segment beside its first CPU fill; once-per-layer, empty-route/Resident/Scan continuations and cancellation pass the same required host suites, including167models/binding4/freestanding0warnings. GPU function remains with the next Flash run per417, no timing or token matching.
 
 ### 10. F9: conversation checkpoints.
 

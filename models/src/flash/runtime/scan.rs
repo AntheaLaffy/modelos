@@ -30,7 +30,7 @@ impl<'a> FlashSlot<'a> {
         let source = self.scan_source(round, round.scan_first)?;
         round.source = Some(source);
         round.phase = Phase::ScanSource;
-        node(nodes, 1, source.op())
+        self.prompt_source(round, source, nodes)
     }
     pub(super) fn prompt_scan_stage(
         &mut self,

@@ -1580,6 +1580,7 @@ with patch.object(flash_image,'directory',configured):
     if native_rows.is_some() {
         cancellations = std::vec![
             Some(super::Phase::Prelude),
+            Some(super::Phase::GroupSource),
             Some(super::Phase::GroupGpu),
             Some(super::Phase::Head),
             None
@@ -1784,7 +1785,7 @@ with patch.object(flash_image,'directory',configured):
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
         let mut current_nodes = 1;
-        let (mut scan_stages, mut group_stages, mut overlaps) = (0, 0, 0);
+        let (mut scan_stages, mut group_stages, mut overlaps, mut shared_sources) = (0, 0, 0, 0);
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
         let (mut saves, mut restores) = (0, 0);
@@ -1833,7 +1834,11 @@ with patch.object(flash_image,'directory',configured):
                 overlaps += 1;
                 assert!(matches!(
                     phase,
-                    super::Phase::ScanCompute | super::Phase::GroupGpu
+                    super::Phase::ScanCompute
+                        | super::Phase::GroupGpu
+                        | super::Phase::GroupSource
+                        | super::Phase::CpuSource
+                        | super::Phase::ScanSource
                 ));
                 let round = slot.native.as_ref().unwrap();
                 assert!(round.fill.is_none(), "RAM borrow ends at the copy fence");
@@ -1848,6 +1853,12 @@ with patch.object(flash_image,'directory',configured):
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
                 assert_eq!(slot.native.as_ref().unwrap().phase, phase);
+                if mixed_native {
+                    assert!(
+                        filler.state().count > 0,
+                        "the concurrent fill has real Probe sources"
+                    );
+                }
             }
             if nodes[0].device == 1 {
                 assert!(worker.run_one(&mut Source(&filler)));
@@ -1926,6 +1937,24 @@ with patch.object(flash_image,'directory',configured):
                                     .write((pair / g.top_k as usize) as i32);
                             }
                         }
+                    }
+                    super::Phase::GroupSource
+                    | super::Phase::CpuSource
+                    | super::Phase::ScanSource => {
+                        shared_sources += 1;
+                        let round = slot.native.as_ref().unwrap();
+                        assert!(round.shared_issued);
+                        assert_eq!(current_nodes, 2);
+                        assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
+                        assert_eq!(
+                            slot.program
+                                .as_ref()
+                                .unwrap()
+                                .step(serial, 0)
+                                .unwrap()
+                                .batch(),
+                            batch
+                        );
                     }
                     super::Phase::ScanStage => {
                         scan_stages += 1;
@@ -2241,9 +2270,10 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else if native_rows.is_some() {
+            assert_eq!(shared_sources, if resident_join { 0 } else { g.layers });
             if !scan_join && !resident_join {
                 assert_eq!(groups, g.layers * members.div_ceil(16));
-                assert_eq!(overlaps, g.layers * (members.div_ceil(16) - 1));
+                assert_eq!(overlaps, g.layers * members.div_ceil(16));
                 if mixed_native {
                     assert_eq!(group_stages, groups);
                 }
@@ -2610,7 +2640,12 @@ fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
 fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(|| prefix_body(false, false, false, true, 0, Some(3)))
+        .spawn(|| {
+            // Single-row decode has only one Expert group; its initial fill
+            // must already overlap shared work, without a following group.
+            prefix_body(false, false, false, true, 0, Some(1));
+            prefix_body(false, false, false, true, 0, Some(3));
+        })
         .unwrap()
         .join()
         .unwrap();
@@ -2836,6 +2871,12 @@ fn drive_banked<'a>(
                 || slot.native.as_ref().unwrap().conversation_next == 2);
         if cancel_now {
             step.cancel();
+        }
+        if count == 2 {
+            assert!(worker.run_one(&mut Source(filler)));
+            step.complete(1, device.poll().unwrap().unwrap()).unwrap();
+            assert!(!step.is_drained());
+            assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
         }
         if nodes[0].device == 1 {
             assert!(worker.run_one(&mut Source(filler)));

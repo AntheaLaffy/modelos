@@ -61,6 +61,8 @@ pub(super) struct PromptRound<'a> {
     copied: usize,
     phase: Phase,
     layer: u32,
+    /// Submitted for this layer; only the Step's actual GPU completion grants readiness.
+    shared_issued: bool,
     summary: Summary,
     on_cpu: [bool; EXPERTS],
     group: usize,
@@ -320,6 +322,7 @@ impl<'a> FlashSlot<'a> {
             copied,
             phase: Phase::Inputs,
             layer: 0,
+            shared_issued: false,
             summary: Summary {
                 experts: 0,
                 gpu_rows: 0,
@@ -898,7 +901,7 @@ impl<'a> FlashSlot<'a> {
             }?;
             round.source = Some(source);
             round.phase = Phase::GroupSource;
-            return node(nodes, 1, source.op());
+            return self.prompt_source(round, source, nodes);
         }
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
@@ -913,9 +916,44 @@ impl<'a> FlashSlot<'a> {
             }?;
             round.source = Some(source);
             round.phase = Phase::CpuSource;
-            return node(nodes, 1, source.op());
+            return self.prompt_source(round, source, nodes);
         }
         self.prompt_tail(round, nodes)
+    }
+    fn prompt_route(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        round.phase = Phase::Route;
+        round.shared_issued = round.window.is_none();
+        let segments = (1 << S::ATTENTION)
+            | (1 << S::ROUTE)
+            | (1 << S::INPUT)
+            | if round.shared_issued {
+                1 << S::SHARED
+            } else {
+                0
+            };
+        self.prompt_program(round, segments, &[], nodes)
+    }
+    fn prompt_source(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        source: PromptSource,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        if round.window.is_none() || round.shared_issued {
+            return node(nodes, 1, source.op());
+        }
+        // Strata publishes the route before its shared Expert. Filling weights
+        // writes only RAM pool slots; shared work and the Expert quantizer read
+        // the held native layer arena. Both must fence before Expert compute.
+        node(nodes.get_mut(1..).ok_or(Error::Capacity)?, 1, source.op())?;
+        let mut stage = self.prompt_program(round, 1 << S::SHARED, &[], nodes)?;
+        round.shared_issued = true;
+        stage.nodes = 2;
+        Ok(stage)
     }
     fn prompt_tail(
         &mut self,
@@ -937,7 +975,15 @@ impl<'a> FlashSlot<'a> {
             exchange: None,
             join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
         };
-        self.prompt_program(round, 1 << S::EXPERTS, &[plan], nodes)
+        let segments = (1 << S::EXPERTS)
+            | if round.window.is_some() && !round.shared_issued {
+                1 << S::SHARED
+            } else {
+                0
+            };
+        let stage = self.prompt_program(round, segments, &[plan], nodes)?;
+        round.shared_issued = true;
+        Ok(stage)
     }
     fn prompt_gpu_group(
         &mut self,
@@ -1079,6 +1125,7 @@ impl<'a> FlashSlot<'a> {
                         return self.prompt_program(&mut r, 1 << S::PRELUDE, &[], nodes);
                     }
                     r.phase = Phase::Route;
+                    r.shared_issued = true;
                     self.prompt_program(
                         &mut r,
                         (1 << S::PRELUDE)
@@ -1099,13 +1146,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::Prelude if r.owned => self.native_save(&mut r, nodes),
                 Phase::Prelude | Phase::Ple => {
                     self.uploaded.set(true);
-                    r.phase = Phase::Route;
-                    self.prompt_program(
-                        &mut r,
-                        (1 << S::ATTENTION) | (1 << S::ROUTE) | (1 << S::INPUT) | (1 << S::SHARED),
-                        &[],
-                        nodes,
-                    )
+                    self.prompt_route(&mut r, nodes)
                 }
                 Phase::Head if r.banked.is_some() => {
                     r.phase = Phase::NativeCommit;
@@ -1138,7 +1179,15 @@ impl<'a> FlashSlot<'a> {
                     match self.prompt_plan(&mut r)? {
                         modelos_core::model::join::Strategy::Resident => {
                             r.phase = Phase::JoinRows;
-                            self.prompt_program(&mut r, 1 << S::JOIN_ROWS, &[], nodes)
+                            let segments = (1 << S::JOIN_ROWS)
+                                | if r.window.is_some() && !r.shared_issued {
+                                    1 << S::SHARED
+                                } else {
+                                    0
+                                };
+                            let stage = self.prompt_program(&mut r, segments, &[], nodes)?;
+                            r.shared_issued = true;
+                            Ok(stage)
                         }
                         modelos_core::model::join::Strategy::Probe => {
                             self.prompt_next(&mut r, nodes)
@@ -1250,16 +1299,7 @@ impl<'a> FlashSlot<'a> {
                             r.phase = Phase::Ple;
                             return self.prompt_program(&mut r, 1 << S::ATTENTION, &[], nodes);
                         }
-                        r.phase = Phase::Route;
-                        self.prompt_program(
-                            &mut r,
-                            (1 << S::ATTENTION)
-                                | (1 << S::ROUTE)
-                                | (1 << S::INPUT)
-                                | (1 << S::SHARED),
-                            &[],
-                            nodes,
-                        )
+                        self.prompt_route(&mut r, nodes)
                     } else {
                         if r.window.is_some() {
                             r.phase = Phase::Head;
