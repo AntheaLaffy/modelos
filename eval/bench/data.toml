@@ -175,7 +175,7 @@ kind = "source"
 source = "https://api.github.com/repos/kvcache-ai/ktransformers/tarball/v0.7.2"
 revision = "v0.7.2 archive sha256 9aff45c21b9da4f8520212f7c91ac67f4ee82a3191f779466b4ebd3257f87676"
 size_gib = 0.25
-note = "One extracted public source tree. Legacy GGUF server lives in archive/ktransformers/server/main.py, with Qwen3Next-serve.yaml, not Flash qwen4_exp; current sglang-kt wheel likewise has no qwen4_exp/qwen4exp/Qwen4Exp implementation. Upstream issue2179 snapshot retained beside this tree."
+note = "One extracted public source tree. Legacy GGUF server lives in archive/ktransformers/server/main.py, with Qwen3Next-serve.yaml, not Flash qwen4_exp; current sglang-kt wheel likewise has no qwen4_exp/qwen4exp/Qwen4Exp implementation. Upstream issue2179 snapshot retained beside this tree. Source-level same-GGUF support decision is NO: archive/ktransformers/server/backend/interfaces/balance_serve.py:90/217/248/261, configuration_qwen3_next.py:156, local_chat.py:47 and kt-kernel/README.md:307. Full file:line evidence and fallback caveat: eval/bench/evidence/ktransformers-v0.7.2-architecture.json."
 
 [data.ktransformers_wheel]
 path = "/workspaces/modelos/assets/ktransformers/ktransformers-0.7.2-py3-none-manylinux_2_35_x86_64.whl"

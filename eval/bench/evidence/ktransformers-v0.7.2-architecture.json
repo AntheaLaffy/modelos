@@ -1,0 +1,47 @@
+{
+ "baseline": "KTransformers",
+ "version": "0.7.2",
+ "question": "Does this distribution serve Flash qwen4exp from the same strata_pack GGUF?",
+ "supported": false,
+ "boundary": "Source-level support decision for the pinned distribution; no GPU attempt, architecture alias, model conversion or substitute checkpoint.",
+ "source_root": "/workspaces/modelos/assets/ktransformers/source",
+ "evidence": [
+  {
+   "file": "archive/ktransformers/server/backend/interfaces/balance_serve.py",
+   "line": 90,
+   "finding": "Architecture-specific default optimization rules include Qwen3NextForCausalLM at line97; no Flash qwen4exp implementation or rule is registered."
+  },
+  {
+   "file": "archive/ktransformers/server/backend/interfaces/balance_serve.py",
+   "line": 217,
+   "finding": "The Qwen3Next branch constructs KQwen3NextForCausalLM. The default rule lookup at248 precedes optimize_and_load_gguf at261. A GGUF path does not supply a missing model implementation."
+  },
+  {
+   "file": "archive/ktransformers/models/configuration_qwen3_next.py",
+   "line": 156,
+   "finding": "Its model_type is qwen3_next, so Qwen3-Next support is not Flash qwen4exp support."
+  },
+  {
+   "file": "archive/ktransformers/local_chat.py",
+   "line": 47,
+   "finding": "The other legacy server's custom_models map contains DeepSeekV2/V3, Qwen2MoE, Llama and Mixtral. Its interface indexes this map at server/backend/interfaces/ktransformers.py:83, before GGUF loading at99."
+  },
+  {
+   "file": "ktransformers.py",
+   "line": 3,
+   "finding": "The current top-level package delegates runtime kernels to kt-kernel; it does not provide the archived full-model GGUF server."
+  },
+  {
+   "file": "kt-kernel/README.md",
+   "line": 307,
+   "finding": "LLAMAFILE's GGUF inputs are CPU-side expert weights; line311 selects them with kt-weight-path and line328 separately launches SGLang. This does not implement a complete qwen4exp GGUF graph."
+  },
+  {
+   "file": "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang/srt/models/qwen3_next.py",
+   "line": 1148,
+   "finding": "The installed sglang-kt0.7.2 source exports Qwen3NextForCausalLM. Manual inspection/search of its model sources and the archived KTransformers model/operator sources found no qwen4exp, qwen4_exp or Qwen4Exp implementation."
+  }
+ ],
+ "caveat": "Installed sglang-kt models/registry.py:73 provides a generic Transformers fallback. Its existence is not evidence of serving this full Strata GGUF architecture with KT experts; no claim is made that the fallback itself is absent.",
+ "upstream_context": "https://github.com/kvcache-ai/ktransformers/issues/2179"
+}
