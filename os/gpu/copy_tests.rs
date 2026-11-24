@@ -286,6 +286,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
             );
             assert!(loan.is_none());
             assert_eq!(gpu.channel().put(), 1);
+            assert_eq!(pool.observed.get(), 0);
             gpu.prepare_copy(
                 unsafe { Submission::copy(keys[1], 0x10040, 8, &signals[1], 17, &mappings) }
                     .unwrap(),
@@ -303,6 +304,7 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
             assert_eq!(gpu.channel().engine(), Engine::Compute);
             assert_eq!(gpu.channel().put(), if independent { 1 } else { 2 });
             assert_eq!(loan.as_ref().map(Loan::id), independent.then_some(3));
+            assert_eq!(pool.observed.get(), u8::from(independent));
             assert_eq!(
                 unsafe { &*pool.slots.get() }
                     .iter()
@@ -337,6 +339,16 @@ fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
             );
             step.complete(0, done).unwrap();
             assert!(!step.is_drained());
+            assert_eq!(
+                pool.observed.get(),
+                if !independent {
+                    0
+                } else if copy_first {
+                    3
+                } else {
+                    1
+                }
+            );
             assert_eq!(gpu.in_flight(), 1);
             assert_eq!(loan.is_some(), independent && !copy_first);
             assert_eq!(

@@ -52,12 +52,15 @@ struct Slot<'a> {
 pub struct Pool<'a> {
     slots: UnsafeCell<Vec<Slot<'a>>>,
     table: Cell<Table>,
+    /// At most one posted/collected overlap receipt per original pool.
+    observed: Cell<u8>,
 }
 impl<'a> Pool<'a> {
     pub const fn new() -> Self {
         Self {
             slots: UnsafeCell::new(Vec::new()),
             table: Cell::new(Table::DEFAULT),
+            observed: Cell::new(0),
         }
     }
     /// # Safety
@@ -216,6 +219,55 @@ pub struct Device<'b, 'op, 'channel> {
     loan: &'b mut Option<Loan<'channel>>,
 }
 impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
+    /// Observe the actual original compute release without collecting it.
+    /// This is diagnostic data, never a readiness or ownership decision.
+    fn observe_overlap(&self, collected: bool, ticket: Ticket) {
+        let Some(pool) = self.pool else { return };
+        let Some(loan) = self.loan.as_ref().filter(|loan| loan.parallel) else {
+            return;
+        };
+        let Some(compute) = self.gpu.prepared().filter(|p| p.requires_compute()) else {
+            return;
+        };
+        let bit = if collected { 2 } else { 1 };
+        if pool.observed.get() & bit != 0 {
+            return;
+        }
+        let (word, expected) = self.gpu.channel().release_word();
+        if word.is_null() || unsafe { word.read_volatile() } == expected {
+            return;
+        }
+        pool.observed.set(pool.observed.get() | bit);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            use crate::log::{put, put_hex};
+            let mut line = [0u8; 256];
+            let mut at = put(
+                &mut line,
+                0,
+                if collected {
+                    b"ROLE_COPY_OVERLAP collected"
+                } else {
+                    b"ROLE_COPY_OVERLAP posted"
+                },
+            );
+            for (name, value) in [
+                (&b" step="[..], ticket.step),
+                (&b" op="[..], u64::from(ticket.op)),
+                (&b" bindings="[..], compute.key().bindings),
+                (&b" copy_id="[..], u64::from(loan.id())),
+                (&b" copy_rm="[..], u64::from(loan.lease.rm_handle)),
+            ] {
+                at = put(&mut line, at, name);
+                at = put_hex(&mut line, at, value);
+            }
+            at = put(&mut line, at, b" compute_release_pending=1\n");
+            crate::log::ring::record(&line[..at]);
+            unsafe { crate::log::ring::flush() };
+        }
+        #[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
+        let _ = (loan, compute, ticket);
+    }
     /// # Safety
     /// Pool and Device use the same retained private space. One owner core
     /// serializes all access and retains `loan` across every accepted post,
@@ -353,12 +405,40 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
 impl Port for Device<'_, '_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
         self.borrow(op)?;
-        self.gpu.post(ticket, op, batch)
+        let copy = self
+            .gpu
+            .copy_prepared()
+            .is_some_and(|submission| match *op {
+                Op::Gpu {
+                    program,
+                    segment,
+                    bindings,
+                } => {
+                    submission.key()
+                        == (super::execution::Key {
+                            program,
+                            segment,
+                            bindings,
+                        })
+                }
+                _ => false,
+            });
+        let result = self.gpu.post(ticket, op, batch)?;
+        if copy && result == Posted::Accepted {
+            self.observe_overlap(false, ticket);
+        }
+        Ok(result)
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
         // An error retains the entire loan. A timestamp or cancelled Step
         // never reaches hand_back without the actual Channel release receipt.
+        let before = self.gpu.copy_in_flight();
         let done = self.gpu.poll()?;
+        if self.gpu.copy_in_flight() < before {
+            if let Some(completion) = done.as_ref() {
+                self.observe_overlap(true, completion.ticket);
+            }
+        }
         if self.loan.as_ref().is_some_and(|l| l.parallel) && self.gpu.copy_in_flight() == 0
             || self.gpu.in_flight() == 0
         {
