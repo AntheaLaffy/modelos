@@ -93,7 +93,7 @@ commits.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
-- `15c287b5` is installed in the sole237,138,432B parts disk:48layers/54Tensorbanks/528bindings, no captured Programs/controls/State/templates/driver Context; owner-leased windows, ImageLoads[0,1083,0]. Raw recorded parts and receipts remain intact. `418d6950` supplies MTP row positions/full Work proofs. Post-publication Python40/OS603+558/access+demand/Program9 and corrected167models/binding4/freestanding0warnings pass. q27 continues early-release key publication and slot checkpoint handoff; sole committed Role/joint coherent-text check follows complete4c, then9b.
+- `15c287b5` is installed in the sole237,138,432B parts disk:48layers/54Tensorbanks/528bindings, no captured Programs/controls/State/templates/driver Context; ImageLoads[0,1083,0], raw evidence retained. All native MTP fronts/drafts now use the existing full engine Work port while preserving one-row input metadata; the actual controller exposes the old count1-for-count3 substitution and passes after the fix. Required167models/binding4/OS603+558/access+demand/Program9/Python40 and freestanding0warnings pass. Next functional graph request-file input; q27 continues early-release keys/slot checkpoints before sole Role/joint text check, then9b.
 
 ## Step 2: the algorithms match (`docs/algorithms.md`)
 

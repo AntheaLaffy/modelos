@@ -421,7 +421,9 @@ impl<'a> FlashSlot<'a> {
                     .as_ref()
                     .ok_or(modelos_core::gpu::Error::Invalid)?;
                 let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
-                if round.phase == Phase::NativeFront && round.banked.is_some() {
+                // The advancing MTP row is recording input metadata. Every
+                // suffix Program retains the enclosing Step's complete batch.
+                if round.phase == Phase::NativeFront {
                     frame.compile_front_for_batch(
                         self.model(),
                         input,
@@ -432,24 +434,15 @@ impl<'a> FlashSlot<'a> {
                         round.batch,
                         round.operands,
                     )
-                } else if round.phase == Phase::NativeFront {
-                    frame.compile_front(
-                        self.model(),
-                        input,
-                        bank,
-                        registry,
-                        storage,
-                        key,
-                        round.operands,
-                    )
                 } else {
-                    frame.compile(
+                    frame.compile_for_batch(
                         self.model(),
                         input,
                         bank,
                         registry,
                         storage,
                         key,
+                        round.batch,
                         round.operands,
                     )
                 }

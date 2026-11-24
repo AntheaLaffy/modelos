@@ -1948,6 +1948,16 @@ with patch.object(flash_image,'directory',configured):
                         let frame = tail.frame.as_ref().unwrap();
                         let expected = tail_case.unwrap();
                         let work = frame.work()[0];
+                        assert_eq!(
+                            slot.program
+                                .as_ref()
+                                .unwrap()
+                                .step(serial, 0)
+                                .unwrap()
+                                .batch(),
+                            batch,
+                            "MTP row inputs retain the enclosing engine Work proof"
+                        );
                         if phase == super::Phase::NativeFront {
                             catchups += 1;
                             assert_eq!(slot.program.as_ref().unwrap().recording().copies, 3);
