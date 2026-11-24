@@ -17,6 +17,7 @@ use modelos_core::{
 #[derive(Clone, Copy)]
 pub struct NativeWindowLayout {
     pub capacity: u32,
+    pub banks: u32,
     pub layers: u32,
     pub host: Layout,
     pub device: Layout,
@@ -68,11 +69,14 @@ impl NativeWindowLayout {
             array::<u8>(graph.layout(capacity, &mut offsets)?)?,
         )?;
         let commit_graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
-        let commit_host = append(&mut host, array::<i32>(u64::from(capacity) + 2)?)?;
-        let commit_device = append(&mut device, array::<i32>(u64::from(capacity) + 2)?)?;
+        let banks = model.live().slots.count;
+        let records = u64::from(banks) * (u64::from(capacity) + 2);
+        let commit_host = append(&mut host, array::<i32>(records)?)?;
+        let commit_device = append(&mut device, array::<i32>(records)?)?;
         let target_host = append(&mut host, array::<i32>(u64::from(capacity))?)?;
         Ok(Self {
             capacity,
+            banks,
             layers,
             host: host.pad_to_align(),
             device: device.pad_to_align(),
@@ -144,6 +148,59 @@ impl<'a> NativeWindowFrame<'a> {
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
+        let rows = u32::try_from(tokens.len()).map_err(|_| Error::Capacity)?;
+        let end = position.checked_add(rows).ok_or(Error::Invalid)?;
+        Self::initialize_positioned(
+            layout,
+            model,
+            tokens,
+            position..end,
+            self_commit,
+            hits,
+            cpu,
+            host,
+            device,
+        )
+    }
+    /// Original stage_batch positions, one per active row.
+    /// # Safety
+    /// Same exclusive, fenced storage and retention contract as initialize.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn initialize_rows(
+        layout: NativeWindowLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        positions: &[u32],
+        self_commit: bool,
+        hits: bool,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
+        Self::initialize_positioned(
+            layout,
+            model,
+            tokens,
+            positions.iter().copied(),
+            self_commit,
+            hits,
+            cpu,
+            host,
+            device,
+        )
+    }
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn initialize_positioned(
+        layout: NativeWindowLayout,
+        model: &Model<'_>,
+        tokens: &[u32],
+        positions: impl ExactSizeIterator<Item = u32> + Clone,
+        self_commit: bool,
+        hits: bool,
+        cpu: &'a mut [u8],
+        host: MappedRange<'a>,
+        device: MappedRange<'a>,
+    ) -> Result<Self> {
         if cpu.len() != layout.host.size()
             || cpu.as_ptr() as usize % layout.host.align() != 0
             || tokens.is_empty()
@@ -172,11 +229,11 @@ impl<'a> NativeWindowFrame<'a> {
             .add(layout.frames.offset as usize)
             .cast::<NativeLayerFrame<'a>>();
         let (input, mut cpu) = cpu.split_at_mut(layout.input_host.bytes as usize);
-        let inputs = NativeInputFrame::initialize(
+        let inputs = NativeInputFrame::initialize_positioned(
             layout.inputs,
             model,
             tokens,
-            position,
+            positions,
             input,
             range(host, layout.input_host)?,
             range(device, layout.input_device)?,
@@ -313,7 +370,60 @@ impl<'a> NativeWindowFrame<'a> {
             });
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-        Ok(NativeCommitPlaces { window: self, base })
+        Ok(NativeCommitPlaces {
+            window: self,
+            base,
+            banked: false,
+        })
+    }
+    /// Source commit_slot_prefixes: independent keep/keep-1/positions at each
+    /// selected slot's CB=2+capacity record. The mapped copy still runs in Step.
+    /// # Safety
+    /// Same drained-producer, exclusive records and retained-bank contract as
+    /// prepare_commit. Versions publish only after the actual Commit fence.
+    pub unsafe fn prepare_banked_commit<'p>(
+        &'p self,
+        groups: crate::flash::vocabulary::BankGroups<'a>,
+        keeps: &[u32],
+        base: &'p dyn Places,
+    ) -> Result<(impl Places + 'p, crate::flash::vocabulary::BankGroups<'a>)> {
+        if self.self_commit
+            || groups.rows() != self.inputs.rows()
+            || keeps.len() != groups.groups().len()
+        {
+            return Err(Error::Invalid);
+        }
+        let groups = groups
+            .for_commit(self.layout.capacity)
+            .map_err(|_| Error::Invalid)?;
+        for (group, &keep) in groups.groups().iter().zip(keeps) {
+            if group.bank.selected() >= self.layout.banks || keep == 0 || keep > group.rows {
+                return Err(Error::Invalid);
+            }
+        }
+        let positions = self.inputs.positions()?;
+        let stride = self.layout.capacity as usize + 2;
+        for (group, &keep) in groups.groups().iter().zip(keeps) {
+            let record = &self.commit_cpu[group.bank.selected() as usize * stride..][..stride];
+            record[0].get().write(keep as i32);
+            record[1].get().write(keep as i32 - 1);
+            for (row, value) in record[2..].iter().enumerate() {
+                value.get().write(if row < keep as usize {
+                    positions.words()[(group.first as usize + row) * 4]
+                } else {
+                    -1
+                });
+            }
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
+        Ok((
+            NativeCommitPlaces {
+                window: self,
+                base,
+                banked: true,
+            },
+            groups,
+        ))
     }
     pub fn layout(&self) -> NativeWindowLayout {
         self.layout
@@ -483,6 +593,7 @@ impl Places for NativeHeadPlaces<'_, '_> {
 struct NativeCommitPlaces<'p, 'a> {
     window: &'p NativeWindowFrame<'a>,
     base: &'p dyn Places,
+    banked: bool,
 }
 impl Places for NativeCommitPlaces<'_, '_> {
     fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
@@ -494,7 +605,11 @@ impl Places for NativeCommitPlaces<'_, '_> {
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         use crate::flash::vocabulary as V;
         let window = self.window;
-        let bytes = (u64::from(window.inputs.rows()) + 2) * 4;
+        let bytes = if self.banked {
+            window.commit_host.bytes()
+        } else {
+            (u64::from(window.inputs.rows()) + 2) * 4
+        };
         let view = match role {
             V::NATIVE_COMMIT_HOST => range(window.commit_host, Span { offset: 0, bytes })?,
             V::NATIVE_COMMIT_RECORDS => range(window.commit_device, Span { offset: 0, bytes })?,

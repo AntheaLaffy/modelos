@@ -436,6 +436,8 @@ impl BankGroup<'_> {
 pub struct BankGroups<'a> {
     groups: &'a [BankGroup<'a>],
     rows: u32,
+    // Source CB=2+max_t, supplied by the charged window at Commit preparation.
+    commit_stride: Option<u32>,
 }
 impl<'a> BankGroups<'a> {
     /// Each slot owns exactly one contiguous group; together they cover the
@@ -459,13 +461,43 @@ impl<'a> BankGroups<'a> {
         if next != rows {
             return Err(gpu::Error::Invalid);
         }
-        Ok(Self { groups, rows })
+        Ok(Self {
+            groups,
+            rows,
+            commit_stride: None,
+        })
     }
     pub fn groups(&self) -> &'a [BankGroup<'a>] {
         self.groups
     }
     pub fn rows(&self) -> u32 {
         self.rows
+    }
+    pub(in crate::flash) fn for_commit(mut self, capacity: u32) -> gpu::Result<Self> {
+        if self.rows > capacity {
+            return Err(gpu::Error::Bounds);
+        }
+        self.commit_stride = Some(capacity.checked_add(2).ok_or(gpu::Error::Bounds)?);
+        Ok(self)
+    }
+    pub(in crate::flash) fn commit_record<'m>(
+        self,
+        group: &BankGroup<'_>,
+        records: MappedRange<'m>,
+    ) -> gpu::Result<MappedRange<'m>> {
+        let stride = u64::from(self.commit_stride.ok_or(gpu::Error::Missing)?) * 4;
+        let offset = u64::from(group.bank.selected())
+            .checked_mul(stride)
+            .ok_or(gpu::Error::Bounds)?;
+        let bytes = (u64::from(group.rows) + 2) * 4;
+        if offset > records.bytes() || bytes > records.bytes() - offset {
+            return Err(gpu::Error::Bounds);
+        }
+        MappedRange::new(
+            records.mapping(),
+            records.address() - records.mapping().virtual_address() + offset,
+            bytes,
+        )
     }
 }
 #[derive(Clone, Copy)]
@@ -1076,54 +1108,90 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             }
             "native_gdn_commit" => {
                 use super::native_commit as c;
-                self.model.native_gdn_commit_calls(
-                    &c::GdnInput {
-                        layer,
-                        rows,
-                        bank: self.banks.one()?,
-                        records: range(0)?,
-                        qkv: range(1)?,
-                        convolved: range(2)?,
-                        gate: range(3)?,
-                        beta: range(4)?,
-                    },
-                    [role(c::CONV_KEY)?, role(c::STEP_KEY)?],
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = c::GdnInput {
+                    layer,
+                    rows,
+                    bank: self.banks.primary(),
+                    records: range(0)?,
+                    qkv: range(1)?,
+                    convolved: range(2)?,
+                    gate: range(3)?,
+                    beta: range(4)?,
+                };
+                let roles = [role(c::CONV_KEY)?, role(c::STEP_KEY)?];
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_gdn_commit_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_gdn_banked_commit_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_qsa_commit" => {
                 use super::native_commit as c;
-                self.model.native_qsa_commit_calls(
-                    &c::IndexInput {
-                        layer,
-                        rows,
-                        bank: self.banks.one()?,
-                        records: range(0)?,
-                        key: range(1)?,
-                        snapshot: range(2)?,
-                    },
-                    role(c::index_key(true))?,
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = c::IndexInput {
+                    layer,
+                    rows,
+                    bank: self.banks.primary(),
+                    records: range(0)?,
+                    key: range(1)?,
+                    snapshot: range(2)?,
+                };
+                let roles = role(c::index_key(true))?;
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_qsa_commit_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_qsa_banked_commit_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_ple_commit" => {
                 use super::native_commit as c;
-                self.model.native_ple_commit_calls(
-                    &c::PleInput {
-                        rows,
-                        bank: self.banks.one()?,
-                        records: range(0)?,
-                        snapshots: range(1)?,
-                    },
-                    role(c::COPY_KEY)?,
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = c::PleInput {
+                    rows,
+                    bank: self.banks.primary(),
+                    records: range(0)?,
+                    snapshots: range(1)?,
+                };
+                let roles = role(c::COPY_KEY)?;
+                match self.banks {
+                    StateBanks::One(_) => self.model.native_ple_commit_calls(
+                        &input,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                    StateBanks::Groups(groups) => self.model.native_ple_banked_commit_calls(
+                        &input,
+                        groups,
+                        roles,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "native_gdn" | "native_gdn_phase" => {
                 let keep = if o.get(3).ok_or(gpu::Error::Invalid)?.bytes == 0 {
@@ -1370,25 +1438,33 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 if layer != 1 {
                     return Err(gpu::Error::Invalid);
                 }
-                self.model.native_ple_calls(
-                    &super::native_ple::Buffers {
-                        rows,
-                        bank: self.banks.one()?,
-                        input: range(0)?,
-                        residual: range(1)?,
-                        key: range(2)?,
-                        value: range(3)?,
-                        key_norm: range(4)?,
-                        normalized: range(5)?,
-                        gate: range(6)?,
-                        gated: range(7)?,
-                        conv: range(8)?,
-                        snapshots: range(9)?,
-                    },
-                    private,
-                    self.operands,
-                    &mut sink,
-                )
+                let input = super::native_ple::Buffers {
+                    rows,
+                    bank: self.banks.primary(),
+                    input: range(0)?,
+                    residual: range(1)?,
+                    key: range(2)?,
+                    value: range(3)?,
+                    key_norm: range(4)?,
+                    normalized: range(5)?,
+                    gate: range(6)?,
+                    gated: range(7)?,
+                    conv: range(8)?,
+                    snapshots: range(9)?,
+                };
+                match self.banks {
+                    StateBanks::One(_) => {
+                        self.model
+                            .native_ple_calls(&input, private, self.operands, &mut sink)
+                    }
+                    StateBanks::Groups(groups) => self.model.native_ple_banked_calls(
+                        &input,
+                        groups,
+                        private,
+                        self.operands,
+                        &mut sink,
+                    ),
+                }
             }
             "ple" => {
                 let p = Ple {

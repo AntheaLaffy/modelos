@@ -12,6 +12,8 @@ use std::{
     vec::Vec,
 };
 use support::Owner;
+#[path = "native_banked_commit_tests.rs"]
+mod banked_commit;
 #[path = "../../../../tests/support/flash_registry.rs"]
 mod registry;
 #[path = "../../../../tests/support/gpu_program.rs"]
@@ -180,6 +182,7 @@ with patch.object(flash_image,'directory',configured):
         assert!(native.saved().is_none());
         banked_gdn(&mut owner,&model,&banks,&maps);
         banked_qsa(&mut owner,&model,&banks,&maps);
+        banked_commit::exercise(&mut owner,&model,&banks,&maps,&native);
         drop(banks);unsafe { model.release_native_state(); }
         owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
         unsafe { dealloc(state_cpu,state_layout.metadata); }

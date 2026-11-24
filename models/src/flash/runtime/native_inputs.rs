@@ -148,7 +148,7 @@ impl<'a> NativeInputFrame<'a> {
             device,
         )
     }
-    unsafe fn initialize_positioned(
+    pub(super) unsafe fn initialize_positioned(
         layout: NativeInputLayout,
         model: &Model<'_>,
         tokens: &[u32],

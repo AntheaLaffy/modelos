@@ -45,6 +45,48 @@ fn view<'a>(r: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'
     )
 }
 impl<'image> Model<'image> {
+    pub(in crate::flash) fn native_ple_banked_calls(
+        &self,
+        p: &Buffers<'_, '_>,
+        groups: crate::flash::vocabulary::BankGroups<'_>,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let n = u64::from(g.n) * 4;
+        let d = n * u64::from(g.hc);
+        let (_, history) =
+            crate::flash::state::ple_history(self.state().map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+        // Original PLE history is per slot; its one-row scratch is reused only
+        // after the preceding group's ordered consumers have completed.
+        for group in groups.groups() {
+            self.native_ple_calls(
+                &Buffers {
+                    rows: group.rows,
+                    bank: group.bank,
+                    input: group.slice(p.input, n)?,
+                    residual: group.slice(p.residual, d)?,
+                    key: group.slice(p.key, d)?,
+                    value: group.slice(p.value, n)?,
+                    snapshots: group.slice(p.snapshots, history)?,
+                    ..*p
+                },
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
     #[allow(clippy::too_many_arguments)]
     pub fn compile_native_ple<'a>(
         &'a self,

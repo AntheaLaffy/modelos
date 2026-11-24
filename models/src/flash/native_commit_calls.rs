@@ -49,6 +49,120 @@ fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
     view(r, 0, (u64::from(rows) + 2) * 4)
 }
 impl Model<'_> {
+    pub(in crate::flash) fn native_gdn_banked_commit_calls(
+        &self,
+        p: &GdnInput<'_, '_>,
+        groups: crate::flash::vocabulary::BankGroups<'_>,
+        roles: [u32; 2],
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let channels =
+            g.hk.checked_mul(g.s)
+                .and_then(|n| n.checked_mul(2))
+                .and_then(|n| n.checked_add(g.zv))
+                .ok_or(Error::Bounds)?;
+        for group in groups.groups() {
+            self.native_gdn_commit_calls(
+                &GdnInput {
+                    layer: p.layer,
+                    rows: group.rows,
+                    bank: group.bank,
+                    records: groups.commit_record(group, p.records)?,
+                    qkv: group.slice(p.qkv, u64::from(channels) * 4)?,
+                    convolved: group.slice(p.convolved, u64::from(channels) * 4)?,
+                    gate: group.slice(p.gate, u64::from(g.hv) * 4)?,
+                    beta: group.slice(p.beta, u64::from(g.hv) * 4)?,
+                },
+                roles,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
+    pub(in crate::flash) fn native_qsa_banked_commit_calls(
+        &self,
+        p: &IndexInput<'_, '_>,
+        groups: crate::flash::vocabulary::BankGroups<'_>,
+        role: u32,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let g = self
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let ordinal = p
+            .layer
+            .checked_div(g.attention_interval)
+            .ok_or(Error::Invalid)?;
+        let (block, width, _) = self.index_shape(ordinal).map_err(|_| Error::Invalid)?;
+        let tail = u64::from(block.checked_sub(1).ok_or(Error::Bounds)?) * u64::from(width) * 4;
+        for group in groups.groups() {
+            self.native_qsa_commit_calls(
+                &IndexInput {
+                    layer: p.layer,
+                    rows: group.rows,
+                    bank: group.bank,
+                    records: groups.commit_record(group, p.records)?,
+                    key: group.slice(p.key, u64::from(g.idx_dim) * 4)?,
+                    snapshot: group.slice(p.snapshot, tail)?,
+                },
+                role,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
+    pub(in crate::flash) fn native_ple_banked_commit_calls(
+        &self,
+        p: &PleInput<'_, '_>,
+        groups: crate::flash::vocabulary::BankGroups<'_>,
+        role: u32,
+        private: &[MappedRange<'_>],
+        operands: &[&Mapping],
+        sink: &mut dyn FnMut(program::Call<'_>) -> Result<()>,
+    ) -> Result<()> {
+        if groups.rows() != p.rows {
+            return Err(Error::Invalid);
+        }
+        let (_, history) =
+            crate::flash::state::ple_history(self.state().map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+        for group in groups.groups() {
+            self.native_ple_commit_calls(
+                &PleInput {
+                    rows: group.rows,
+                    bank: group.bank,
+                    records: groups.commit_record(group, p.records)?,
+                    snapshots: group.slice(p.snapshots, history)?,
+                },
+                role,
+                private,
+                operands,
+                sink,
+            )?;
+        }
+        Ok(())
+    }
     pub(in crate::flash) fn native_gdn_commit_calls(
         &self,
         p: &GdnInput<'_, '_>,
