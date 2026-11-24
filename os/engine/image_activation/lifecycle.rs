@@ -34,6 +34,10 @@ pub struct Completed {
     channel: Option<crate::gpu::device::channels::Taken<'static>>,
     returned: Option<Parts>,
     evicting_ram: bool,
+    /// RAM the stages held when pressure evicted them: what this Image's
+    /// wake needs back, held out of other models' RAM caches until it is
+    /// resident again (`Retained::wake_reserve`). Zero while resident.
+    wake_ram: u64,
     pressure: bool,
     retiring: bool,
     /// Channel metadata the retired stages held, for the rebuild after an
@@ -184,6 +188,7 @@ impl Completed {
             channel: None,
             returned: None,
             evicting_ram: false,
+            wake_ram: 0,
             pressure: false,
             retiring: false,
             released_meta: None,
@@ -399,6 +404,8 @@ impl Completed {
                 return Ok(true);
             }
             self.retiring = false;
+            // An unloaded Image holds no RAM back for a wake.
+            self.wake_ram = 0;
         }
         let Some(request) = instance.placement_request() else {
             return Ok(prefix_progress);
@@ -518,6 +525,26 @@ impl Completed {
         }
         graph.memory.pool_published = false;
     }
+    /// RAM the stages hold now: the body's retained staging, the saved state
+    /// of Resources and Code's resident modules.
+    fn ram_held(&self) -> u64 {
+        let body = self
+            .body
+            .as_ref()
+            .and_then(|body| body.retained_ram().ok())
+            .map_or(0, |(_, bytes)| bytes);
+        let state = self
+            .resources
+            .as_ref()
+            .map_or(0, |resources| resources.retained_state_bytes());
+        // SAFETY: the serialized owner reads its own pinned Code, as `log` does.
+        let code = self
+            .code
+            .as_ref()
+            .and_then(|code| unsafe { code.resident_modules() }.ok())
+            .map_or(0, |(_, bytes)| bytes);
+        body.saturating_add(state).saturating_add(code)
+    }
     /// Shed only an already-drained parked body's immutable staging. A new
     /// activation may queue meanwhile; it waits for this same retirement and
     /// then uses the returned original reader, never a partly freed body.
@@ -525,6 +552,11 @@ impl Completed {
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
     ) -> Result<bool> {
+        // What the wake will need back, measured before the first stage
+        // sheds anything; an eviction spans passes.
+        if self.wake_ram == 0 {
+            self.wake_ram = self.ram_held();
+        }
         // A parked native body can shed its retained modules on real RAM
         // pressure too. Their payload borrows end before Body returns parts.
         if let Some(resources) = self.resources.as_mut() {
@@ -774,6 +806,9 @@ pub(crate) struct WakeGraph {
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
     slots: Vec<Completed>,
+    /// Evicted Images taken for a wake, with the RAM they need back: held
+    /// out of the RAM caches until the woken Image returns here (`push`).
+    waking: Vec<(u64, u64)>,
 }
 impl Retained {
     /// # Safety
@@ -783,7 +818,10 @@ impl Retained {
         slots
             .try_reserve_exact(NativeSources::count(catalogue)?)
             .map_err(|_| Error::Capacity)?;
-        Ok(Self { slots })
+        Ok(Self {
+            slots,
+            waking: Vec::new(),
+        })
     }
     /// Admit table growth before transferring any original stage owner.
     pub fn push(&mut self, completed: Completed) -> core::result::Result<(), (Error, Completed)> {
@@ -793,8 +831,23 @@ impl Retained {
         {
             return Err((error, completed));
         }
+        // A woken Image is resident again: its RAM is its own, not held back.
+        self.waking
+            .retain(|&(instance, _)| instance != completed.instance);
         self.slots.push(completed);
         Ok(())
+    }
+    /// RAM held back for evicted Images and for wakes in flight: the RAM
+    /// side of one budget across models. The RAM tier sizes its pool from
+    /// what is left (`memory::tier::reserve_for_wakes`).
+    pub fn wake_reserve(&self) -> u64 {
+        let evicted = self
+            .slots
+            .iter()
+            .fold(0u64, |sum, owner| sum.saturating_add(owner.wake_ram));
+        self.waking
+            .iter()
+            .fold(evicted, |sum, &(_, bytes)| sum.saturating_add(bytes))
     }
     #[cfg(test)]
     pub(crate) fn evicted_fixture(wakes: Vec<Wake>) -> Self {
@@ -814,6 +867,7 @@ impl Retained {
                     channel: Some(wake.channel),
                     returned: None,
                     evicting_ram: false,
+                    wake_ram: 0,
                     pressure: false,
                     retiring: false,
                     released_meta: None,
@@ -827,6 +881,7 @@ impl Retained {
                     failed: None,
                 })
                 .collect(),
+            waking: Vec::new(),
         }
     }
     /// Source tokens follow catalogue slots, never the registry list head.
@@ -876,6 +931,7 @@ impl Retained {
                 moved |= self.request_pressure(exclude);
             }
         }
+        crate::memory::tier::reserve_for_wakes(self.wake_reserve());
         moved
     }
     /// Attribute through each original Resources owner's retained KV alias.
@@ -1027,6 +1083,10 @@ impl Retained {
             }),
             _ => None,
         });
+        // The wake still needs its RAM back; keep it held until it returns.
+        if owner.wake_ram != 0 && self.waking.try_reserve(1).is_ok() {
+            self.waking.push((instance, owner.wake_ram));
+        }
         Ok(Wake {
             image: owner.image,
             source: owner.source,

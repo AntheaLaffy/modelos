@@ -45,6 +45,28 @@ pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
 /// the minimum, and the fill each round pays for comes from that.
 pub const POOL_RESERVE: u64 = 1 << 30;
+/// RAM the activation owner holds back for evicted Images' wakes
+/// (`Retained::wake_reserve`): the RAM side of one budget across models.
+/// design.md: "each Instance has its own VRAM and RAM budget, so one model
+/// cannot take memory" another needs. Without it a Flash pool adopted every
+/// free byte, and the 27B's wake beside it waited out its 120 s RAM
+/// admission (`q27-shared-agent-full-context-functional`, R5).
+static WAKE_RESERVE: AtomicU64 = AtomicU64::new(0);
+/// Set the RAM held back for wakes; the owner recomputes it every pass.
+pub fn reserve_for_wakes(bytes: u64) {
+    WAKE_RESERVE.store(bytes, Ordering::Release);
+}
+pub fn wake_reserve() -> u64 {
+    WAKE_RESERVE.load(Ordering::Acquire)
+}
+/// The slots a pool takes from `free` RAM: what is left after the tier's own
+/// reserve and the RAM held back for other Images' wakes, never below the
+/// Image's maximum miss set and never past the address tables.
+fn pool_slots(free: u64, held_back: u64, stride: u64, minimum: usize) -> usize {
+    ((free.saturating_sub(POOL_RESERVE).saturating_sub(held_back) / stride) as usize)
+        .max(minimum)
+        .min(MAX_POOL)
+}
 // Keep the original clock classes in the low bits. A profile-resident blob
 // stays in the same slot through ordinary assignment/release, until unload.
 const CLASS: u8 = 3;
@@ -196,9 +218,7 @@ impl RamTier {
         }
         let layout = Tables::new(keys)?;
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-        let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .max(minimum)
-            .min(MAX_POOL);
+        let want = pool_slots(free, wake_reserve(), stride, minimum);
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -256,9 +276,7 @@ impl RamTier {
             return 0;
         }
         let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-        let want = ((free.saturating_sub(POOL_RESERVE) / stride) as usize)
-            .max(self.minimum_slots.get())
-            .min(MAX_POOL);
+        let want = pool_slots(free, wake_reserve(), stride, self.minimum_slots.get());
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;
@@ -554,6 +572,18 @@ impl RamTier {
 mod retirement_tests {
     extern crate std;
     use super::*;
+    #[test]
+    fn a_wake_reserve_holds_ram_back_from_the_pool() {
+        let gib = 1u64 << 30;
+        let stride = 4u64 << 20;
+        // 4 GiB free, the tier's own 1 GiB reserve: 3 GiB of 4 MiB slots.
+        assert_eq!(pool_slots(4 * gib, 0, stride, 16), 768);
+        // A parked neighbour's 2 GiB comes off the same RAM.
+        assert_eq!(pool_slots(4 * gib, 2 * gib, stride, 16), 256);
+        // More held back than is free: the Image's own miss set still fits.
+        assert_eq!(pool_slots(4 * gib, 8 * gib, stride, 16), 16);
+        assert_eq!(pool_slots(u64::MAX, 0, 4096, 16), MAX_POOL);
+    }
     #[test]
     fn live_assignment_pins_are_not_eviction_candidates() {
         for lru in [false, true] {
