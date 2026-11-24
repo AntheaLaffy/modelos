@@ -219,6 +219,230 @@ fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late(
 }
 
 #[test]
+fn copy_commands_keep_their_bank_until_the_original_device_ticket_drains() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            use core::cell::UnsafeCell;
+            use modelos_core::{
+                gpu::{
+                    channel::{Aliases, Channel, Pending},
+                    execution::{Flight, GpuDevice, Key, Submission},
+                },
+                resources::table::Table,
+            };
+            let data =
+                super::super::tests::physical_parts_from("/local-nvme/model-disks/flash-parts.raw")
+                    .unwrap();
+            let model = Model::parse(&data).unwrap();
+            let mut raw = std::vec![0; crate::flash::arch::GRAPH_BYTES];
+            let n = crate::flash::arch::prompt_pass(&model, &mut raw).unwrap();
+            let graph = Graph::parse(&raw[..n]).unwrap();
+            let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
+            let allocation =
+                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
+                    .unwrap();
+            let cpu = unsafe { alloc_zeroed(allocation) };
+            assert!(!cpu.is_null());
+            let mut owner = Owner::new();
+            let physical = Range {
+                address: cpu as u64,
+                bytes: allocation.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let object = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let host = owner.map_object(object, 0xa400000000);
+            let arena = owner.map(0xa800000000, layout.arena_bytes);
+            let a = owner.map_in(Tier::Ram, 0xb000000000, 4096);
+            let b = owner.map_in(Tier::Ram, 0xb000200000, 4096);
+            let retained = [&host, &arena, &a, &b];
+            let mut frame = unsafe {
+                CompositionFrame::initialize(
+                    layout,
+                    core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
+                )
+            }
+            .unwrap();
+            unsafe {
+                frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
+            }
+            .unwrap();
+            let composition = frame
+                .finish(
+                    graph,
+                    MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
+                )
+                .unwrap();
+            let sources = [
+                MappedRange::new(&a, 0, 4096).unwrap(),
+                MappedRange::new(&b, 0, 4096).unwrap(),
+            ];
+            let ring = composition.device(DeviceBuffer::StreamRing).unwrap();
+            let destination = view(ring, 0, 8192).unwrap();
+            // Actual channel/Step ownership; FIFO consumption and release stores
+            // are emulated. No GPU packet or numerical payload is executed here.
+            let mut fifo = [0u64; 4];
+            let mut userd = [0u32; 36];
+            let mut bell = [0u32; 37];
+            let mut pending = [Pending::FREE; 3];
+            let channel = unsafe {
+                Channel::inherit_fenced(
+                    Aliases {
+                        fifo: fifo.as_mut_ptr(),
+                        entries: 4,
+                        userd: userd.as_mut_ptr(),
+                        userd_bytes: 144,
+                        doorbell: bell.as_mut_ptr(),
+                        doorbell_bytes: 148,
+                        token: 7,
+                    },
+                    Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+                )
+            }
+            .unwrap();
+            let mut flights = [Flight::FREE; 3];
+            let mut device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
+            let key = |segment| Key {
+                program: 92,
+                segment,
+                bindings: 7,
+            };
+            let primary = composition.host(HostBuffer::MtpBatch).unwrap();
+            let primary_cpu = unsafe {
+                core::slice::from_raw_parts_mut(
+                    composition.host_pointer(HostBuffer::MtpBatch).cast::<u32>(),
+                    8,
+                )
+            };
+            primary_cpu.fill(0x17551755);
+            let saved_primary = primary_cpu.to_vec();
+            let main_signal = UnsafeCell::new(0);
+            device
+                .prepare(
+                    unsafe {
+                        Submission::new(key(1), primary.address(), 8, &main_signal, 17, &retained)
+                    }
+                    .unwrap(),
+                )
+                .unwrap();
+            let mut step = Step::<2>::open(92, &[]).unwrap();
+            step.append(Node {
+                device: 0,
+                op: Op::Gpu {
+                    program: 92,
+                    segment: 1,
+                    bindings: 7,
+                },
+                after: &[],
+            })
+            .unwrap();
+            assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+            let copy_op = unsafe {
+                composition.prepare_copy(&mut device, &sources, destination, &retained, key(2), 29)
+            }
+            .unwrap();
+            assert!(device.prepared().unwrap().requires_compute());
+            assert!(!device.copy_prepared().unwrap().requires_compute());
+            assert_eq!(
+                primary_cpu,
+                &saved_primary[..],
+                "copy recording leaves the primary command bank alone"
+            );
+            let bank = layout.host(HostBuffer::CopyCommands);
+            let snapshot = || unsafe {
+                core::slice::from_raw_parts(
+                    composition.host_pointer(HostBuffer::CopyCommands),
+                    bank.bytes as usize,
+                )
+                .to_vec()
+            };
+            let recorded = snapshot();
+            assert_eq!(
+                unsafe {
+                    composition.prepare_copy(
+                        &mut device,
+                        &sources,
+                        destination,
+                        &retained,
+                        key(3),
+                        47,
+                    )
+                }
+                .err(),
+                Some(Error::State)
+            );
+            assert_eq!(
+                snapshot(),
+                recorded,
+                "an unposted retained bank is not overwritten"
+            );
+            step.append(Node {
+                device: 0,
+                op: copy_op,
+                after: &[],
+            })
+            .unwrap();
+            step.seal().unwrap();
+            assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
+            assert_eq!(device.in_flight(), 2);
+            let posted = snapshot();
+            assert_eq!(
+                unsafe {
+                    composition.prepare_copy(
+                        &mut device,
+                        &sources,
+                        destination,
+                        &retained,
+                        key(3),
+                        47,
+                    )
+                }
+                .err(),
+                Some(Error::State)
+            );
+            assert_eq!(
+                snapshot(),
+                posted,
+                "refusal precedes command or signal writes"
+            );
+            step.cancel();
+            assert_eq!(step.status(), Status::Draining);
+            for op in [0, 1] {
+                let (word, value) = device.release_word();
+                unsafe { core::ptr::write_volatile(word, value) };
+                let done = device.poll().unwrap().unwrap();
+                assert_eq!(done.ticket.op, op);
+                step.complete(0, done).unwrap();
+                if op == 0 {
+                    assert!(!step.is_drained());
+                    assert_eq!(device.clear_copy(), Err(Error::State));
+                }
+            }
+            assert_eq!(step.status(), Status::Cancelled);
+            device.clear_copy().unwrap();
+            device.clear_prepared().unwrap();
+            unsafe {
+                composition.prepare_copy(&mut device, &sources, destination, &retained, key(3), 47)
+            }
+            .unwrap();
+            device.clear_copy().unwrap();
+            drop(device);
+            drop(composition);
+            owner.retire(a);
+            owner.retire(b);
+            owner.retire(arena);
+            owner.retire(host);
+            unsafe { dealloc(cpu, allocation) };
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
 fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix() {
     std::thread::Builder::new()
         .stack_size(16 << 20)

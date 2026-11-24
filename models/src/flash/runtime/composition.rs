@@ -5,7 +5,7 @@ use super::super::{expert::Hidden, mmq, walk::prompt::GroupRows, Model};
 use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::{
     gpu::{page_tables::Mapping, program::StagingLayout},
-    memory::state::transfer::MappedRange,
+    memory::state::transfer::{CommandLayout, MappedRange},
     model::graph::{Graph, MAX_BUFFERS},
     Error, Result,
 };
@@ -62,6 +62,10 @@ pub enum HostBuffer {
     Tokens,
     /// E-9 graph bytes, one retained Work and four coherent bound integers.
     MtpBatch,
+    /// Source Region descriptors for the independently backed expert copy.
+    CopyRegions,
+    /// Original transfer descriptors, commands and their own release word.
+    CopyCommands,
 }
 #[derive(Clone, Copy)]
 pub struct CompositionLayout {
@@ -76,8 +80,9 @@ pub struct CompositionLayout {
     pub arena_bytes: u64,
     pub frame: Layout,
     pub staging: StagingLayout,
+    copy: CommandLayout,
     device: [Span; 13],
-    host: [Span; 23],
+    host: [Span; 25],
 }
 fn append(layout: &mut Layout, bytes: u64) -> Result<Span> {
     let part = Layout::from_size_align(usize::try_from(bytes).map_err(|_| Error::Capacity)?, 256)
@@ -159,7 +164,12 @@ impl CompositionLayout {
             *slot = append(&mut device_layout, size)?;
         }
         let mut frame = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
-        let mut host = [Span::default(); 23];
+        let mut host = [Span::default(); 25];
+        let copy = modelos_core::memory::state::transfer::CommandLayout::for_regions(
+            super::super::walk::prompt::GROUP as u32,
+            bytes(&[blob, super::super::walk::prompt::GROUP as u64])?,
+        )
+        .map_err(|_| Error::Capacity)?;
         let state_rows = model.state_access_count()? as u64;
         let row = u64::from(rows);
         let pairs = u64::from(entries);
@@ -207,6 +217,11 @@ impl CompositionLayout {
             super::super::arch::GRAPH_BYTES as u64
                 + core::mem::size_of::<modelos_core::Work>() as u64
                 + 16,
+            bytes(&[
+                super::super::walk::prompt::GROUP as u64,
+                core::mem::size_of::<modelos_core::memory::Region>() as u64,
+            ])?,
+            copy.bytes,
         ]) {
             *slot = append(&mut frame, size)?;
         }
@@ -250,6 +265,7 @@ impl CompositionLayout {
             staging,
             device,
             host,
+            copy,
         })
     }
     pub fn device(&self, id: DeviceBuffer) -> Span {
@@ -667,6 +683,92 @@ impl<'a> Composition<'a> {
             span.bytes,
         )
         .map_err(|_| Error::Invalid)
+    }
+    /// Record an independently backed transfer through the original OS copy
+    /// planner. The same Device retains its commands beside the primary bank.
+    /// # Safety
+    /// Serialized owner after the sources' successful initialization fences.
+    /// Operands include this frame and every source/destination in this Space,
+    /// retained through the enclosing Step, including cancellation/recovery.
+    /// The destination's preceding readers have fenced; it is disjoint from
+    /// live compute inputs. Consumers depend on this copy's completion, and
+    /// their own fences must complete before the same interval is written again.
+    /// No other writer touches the command/region bank or the destination until
+    /// its accepted copy ticket is collected and clear_copy succeeds.
+    pub unsafe fn prepare_copy(
+        &self,
+        device: &mut modelos_core::gpu::execution::GpuDevice<'a, '_>,
+        sources: &[MappedRange<'a>],
+        destination: MappedRange<'a>,
+        operands: &'a [&'a Mapping],
+        key: modelos_core::gpu::execution::Key,
+        value: u32,
+    ) -> Result<modelos_core::resources::Op<'static>> {
+        use modelos_core::{
+            gpu::{dma::DmaCopy, execution::Submission},
+            memory::{
+                state::transfer::{CopyPlan, Direction},
+                Region,
+            },
+        };
+        // Check the retained bank BEFORE writing even an unposted replacement.
+        // Its original borrower is returned only through clear_copy.
+        if device.copy_prepared().is_some() {
+            return Err(Error::State);
+        }
+        let regions = self.host(HostBuffer::CopyRegions)?;
+        let capacity = regions.bytes() as usize / core::mem::size_of::<Region>();
+        if sources.len() > capacity {
+            return Err(Error::Capacity);
+        }
+        let regions = core::slice::from_raw_parts_mut(
+            self.host_pointer(HostBuffer::CopyRegions).cast::<Region>(),
+            sources.len(),
+        );
+        let mut offset = 0u64;
+        for (out, source) in regions.iter_mut().zip(sources) {
+            *out = Region {
+                address: source.address(),
+                bytes: source.bytes(),
+                offset,
+                ..Region::default()
+            };
+            offset = offset.checked_add(source.bytes()).ok_or(Error::Capacity)?;
+        }
+        let plan = CopyPlan::new(regions, operands, destination, Direction::Save)
+            .map_err(|_| Error::Invalid)?;
+        let layout = self.frame.layout.copy;
+        let frame = self.host(HostBuffer::CopyCommands)?;
+        let pointer = self.host_pointer(HostBuffer::CopyCommands);
+        let copies = core::slice::from_raw_parts_mut(
+            pointer.cast::<DmaCopy>(),
+            layout.copy_capacity as usize,
+        );
+        let commands = core::slice::from_raw_parts_mut(
+            pointer.add(layout.commands as usize).cast::<u32>(),
+            layout.command_capacity as usize,
+        );
+        let release = subrange(frame, layout.release, 4)?;
+        let encoded = plan
+            .encode(copies, commands, release, value)
+            .map_err(|_| Error::Invalid)?;
+        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+        let submission = Submission::copy(
+            key,
+            frame.address() + layout.commands,
+            encoded.words as u32,
+            &*pointer
+                .add(layout.release as usize)
+                .cast::<UnsafeCell<u32>>(),
+            value,
+            operands,
+        )?;
+        device.prepare_copy(submission)?;
+        Ok(modelos_core::resources::Op::Gpu {
+            program: key.program,
+            segment: key.segment,
+            bindings: key.bindings,
+        })
     }
     pub fn buffer(&self, index: u32, rows: u32) -> Result<MappedRange<'a>> {
         if rows == 0 || rows > self.frame.layout.capacity {
