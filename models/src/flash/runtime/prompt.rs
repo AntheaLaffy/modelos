@@ -248,8 +248,7 @@ impl<'a> FlashSlot<'a> {
         let owned = self.native_execution.as_ref().is_some_and(|frame| {
             reset
                 || frame
-                    .saved()
-                    .filter(|s| s.bank as usize == bank)
+                    .saved_for(bank as u32)
                     .map(|s| s.version)
                     .or_else(|| frame.version(bank as u32))
                     .is_some_and(|v| v.position == u64::from(work.position))

@@ -112,7 +112,72 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.resumed(work(4)),16384);
         assert_eq!(slot.consumed(work(4)).unwrap(),expected);
         slot.release(work(4)).unwrap();
-        drop(slot);owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
+        let native=slot.native_execution.take().unwrap();
+        drop(slot);
+        // Each selected bank has its own real transfer regions and snapshot
+        // extent. Payload bytes and device completion remain unexecuted here.
+        let state_layout=crate::flash::state::allocation::StateLayout::for_model(&model).unwrap();
+        let state_cpu=unsafe { alloc(state_layout.metadata) };assert!(!state_cpu.is_null());
+        owner.memory.add_range(Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
+        let state_object=owner.memory.import(Kind::Program,Tier::Ram,Range {address:state_cpu as u64,bytes:state_layout.metadata.size() as u64}).unwrap();
+        let state_host=owner.map_object(state_object,0xb500000000);
+        let state_device=owner.map(0xb600000000,state_layout.metadata.size() as u64);
+        let state_kv=owner.map(0xb700000000,state_layout.device.size() as u64);
+        let state=unsafe { state_layout.bind(
+            full(&state_host),core::slice::from_raw_parts(state_cpu.cast(),state_layout.metadata.size()),
+            full(&state_device),full(&state_kv)) }.unwrap();
+        unsafe { model.bind_native_state(state) }.unwrap();
+        let maps=[&state_device,&state_kv];
+        let banks:Vec<_>=(0..2).map(|bank| unsafe {
+            BankBinding::after_activation(model.slot_schema(bank).unwrap(),&maps)
+        }.unwrap()).collect();
+        let snapshots:Vec<_>=(0..2).map(|bank|native.recovery_range_for(bank).unwrap()).collect();
+        assert_eq!(native.recovery_range().unwrap().address(),snapshots[0].address());
+        assert!(!modelos_core::gpu::program::overlap(snapshots[0],snapshots[1]));
+        assert!(native.recovery_range_for(2).is_err());
+        for (bank,snapshot) in banks.iter().zip(&snapshots) {
+            assert_eq!(snapshot.bytes(),layout.recovery.bytes);
+            for direction in [Direction::Save,Direction::Restore] {
+                let plan=unsafe { native.recovery_plan(&model,bank,3,&maps,direction) }.unwrap();
+                assert_eq!(plan.copy_count(),if direction==Direction::Save {38}else{50});
+                let payload=snapshot.address()+layout.recovery.payload;
+                let mut copies:Vec<_>=(0..plan.copy_count()).map(|_|gpu::dma::DmaCopy {source:0,destination:0,release:0,bytes:0,value:0}).collect();
+                let release=range(*snapshot,Span {offset:layout.recovery.release,bytes:4}).unwrap();
+                plan.descriptors(&mut copies,release,1).unwrap();
+                for descriptor in copies {
+                    let address=if direction==Direction::Save {descriptor.destination}else{descriptor.source};
+                    assert!(payload<=address && address+u64::from(descriptor.bytes)<=payload+layout.recovery.space.payload_bytes);
+                }
+            }
+        }
+        let first=unsafe { native.version_record(0).unwrap().read() };
+        let second_record=unsafe { native.version_record(1) }.unwrap();
+        assert_eq!(unsafe { modelos_core::memory::state::initialize(second_record) },0);
+        native.published(1);
+        let second=unsafe { second_record.read() };
+        assert!(native.remember(2,second).is_err());
+        native.remember(0,first).unwrap();native.remember(1,second).unwrap();
+        assert!(native.version(0).is_none() && native.version(1).is_none());
+        assert_eq!(native.saved_for(0).unwrap().version,first);
+        assert_eq!(native.saved_for(1).unwrap().version,second);
+        assert!(native.untracked().is_err());
+        unsafe { native.restore_version_after_fence(0) }.unwrap();
+        assert_eq!(native.version(0),Some(Version {epoch:first.epoch+1,..first}));
+        assert!(native.version(1).is_none());
+        assert_eq!(native.saved().unwrap().bank,1);
+        assert!(unsafe { native.restore_version_after_fence(2) }.is_err());
+        unsafe { second_record.write(Version {epoch:u64::MAX,..second}); }
+        assert!(unsafe { native.restore_version_after_fence(1) }.is_err());
+        assert_eq!(native.saved_for(1).unwrap().version,second);
+        assert!(native.version(1).is_none());
+        unsafe { second_record.write(second); }
+        unsafe { native.restore_version_after_fence(1) }.unwrap();
+        assert_eq!(native.version(1),Some(Version {epoch:second.epoch+1,..second}));
+        assert!(native.saved().is_none());
+        drop(banks);unsafe { model.release_native_state(); }
+        owner.retire(state_kv);owner.retire(state_device);owner.retire(state_host);
+        unsafe { dealloc(state_cpu,state_layout.metadata); }
+        drop(native);owner.retire(device);owner.retire(host);unsafe { dealloc(cpu,allocation); }
     }).unwrap().join().unwrap();
 }
 

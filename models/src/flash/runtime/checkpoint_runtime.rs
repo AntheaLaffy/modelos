@@ -213,11 +213,8 @@ impl<'a> FlashSlot<'a> {
             self.restore_step = Some(restored);
             return Err(Error::Invalid);
         }
-        if native
-            .saved()
-            .is_some_and(|saved| saved.bank == restored.key.bank)
-        {
-            native.release_saved();
+        if native.saved_for(restored.key.bank).is_some() {
+            native.release_saved(restored.key.bank);
         }
         native.published(restored.key.bank);
         self.restore_needed = None;

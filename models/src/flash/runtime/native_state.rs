@@ -43,8 +43,7 @@ impl<'a> FlashSlot<'a> {
         }
         if request.bank.is_some() {
             let version = frame
-                .saved()
-                .filter(|s| s.bank as usize == bank)
+                .saved_for(bank as u32)
                 .map(|s| s.version)
                 .or_else(|| frame.version(bank as u32));
             if version.is_none_or(|v| v.position != u64::from(work.position)) {
@@ -186,7 +185,7 @@ impl<'a> FlashSlot<'a> {
             }
         }
         if r.bank.is_some() {
-            let version = match frame.saved().filter(|s| s.bank as usize == bank) {
+            let version = match frame.saved_for(bank as u32) {
                 Some(saved) => saved.version,
                 None => frame.version(bank as u32).ok_or(Error::State)?,
             };
@@ -263,12 +262,8 @@ impl<'a> FlashSlot<'a> {
         let frame = self.native_execution.as_ref().ok_or(Error::State)?;
         let saved = frame.saved().ok_or(Error::State)?;
         // Exact restore Program reclaimed at entry; metadata follows its fence.
-        let rc = unsafe { state::copy_version(frame.version_record(saved.bank)?, &saved.version) };
-        if rc != 0 {
-            return Err(Error::Invalid);
-        }
-        frame.release_saved();
-        self.native_state_prelude(r, nodes)
+        unsafe { frame.restore_version_after_fence(saved.bank) }?;
+        self.native_begin_state(r, nodes)
     }
     pub(in crate::flash::runtime) fn native_save(
         &mut self,
@@ -309,7 +304,7 @@ impl<'a> FlashSlot<'a> {
         let version = unsafe { frame.version_record(r.bank as u32)?.read() };
         version.checkpoint().map_err(|_| Error::State)?;
         // Keep the real saved payload until publication OR a later restore.
-        frame.remember(r.bank as u32, version);
+        frame.remember(r.bank as u32, version)?;
         r.phase = Phase::Route;
         self.prompt_program(
             r,
@@ -336,7 +331,7 @@ pub(super) fn publish(
     }
     let window = r.window.ok_or(Error::State)?;
     let tail = r.native_tail.as_ref().ok_or(Error::State)?;
-    let saved = frame.saved().ok_or(Error::State)?;
+    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
     let end = r.position.checked_add(tail.keep).ok_or(Error::Capacity)? as usize;
     if saved.bank as usize != r.bank
         || saved.version.position != u64::from(r.position)
@@ -385,7 +380,7 @@ pub(super) fn publish(
     request.drafts = drafts;
     request.draft_count = tail.generated as usize;
     request.drafts_at = end as u32;
-    frame.release_saved();
+    frame.release_saved(r.bank as u32);
     frame.published(r.bank as u32);
     out[0] = answer;
     Ok(())
@@ -408,7 +403,7 @@ fn publish_prefix(
     request.frontier = end as u32;
     request.draft_count = 0;
     request.drafts_at = end as u32;
-    frame.release_saved();
+    frame.release_saved(r.bank as u32);
     frame.published(r.bank as u32);
     out[0] = answer;
     Ok(())
@@ -420,7 +415,7 @@ fn commit_inputs(
     tokens: &[u32],
     keep: u32,
 ) -> Result<()> {
-    let saved = frame.saved().ok_or(Error::State)?;
+    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
     if saved.bank as usize != r.bank
         || saved.version.position != u64::from(r.position)
         || tokens.len() != r.rows as usize
@@ -448,7 +443,7 @@ fn commit_inputs(
 /// pre-body Version, after all physical Commit/MTP producers fenced. The bank
 /// itself remains unpublished until the whole Step succeeds.
 pub(super) fn projected(r: &PromptRound<'_>, frame: &NativeExecutionFrame<'_>) -> Result<Version> {
-    let saved = frame.saved().ok_or(Error::State)?;
+    let saved = frame.saved_for(r.bank as u32).ok_or(Error::State)?;
     if saved.bank as usize != r.bank
         || saved.version.position != u64::from(r.position)
         || unsafe { frame.version_record(saved.bank)?.read() } != saved.version

@@ -89,7 +89,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: `362edc12` charges Request tokens by context;32K/16K-continuation and original48-layer no-MTP source admission pass. Native input metadata now carries independent QSA/RoPE positions and per-Request PLE history through the existing charged frame/copy Program; contiguous callers share the writer. Required164models/binding3/OS/program9/snapshot5/Python21/freestanding0warnings pass. Next per-bank recovery/Version masks, then banked execution; sole parts integration and the joint GPU check remain.
+- Lane `q27`: `362edc12` charges Request tokens by context;32K/16K continuation and original no-MTP source admission pass. `981314c7` adds independent QSA/RoPE and per-Request PLE row data. Recovery now retains a separate payload and saved Version per bank; restore retirement preserves other pending banks and drains them before new writes. Required164models/binding3/OS/program9/snapshot5/Python21/freestanding0warnings pass. Next banked GDN/QSA/Commit and batch retirement; sole parts integration and the joint GPU check remain.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.

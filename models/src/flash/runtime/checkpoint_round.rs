@@ -93,7 +93,7 @@ impl<'a> FlashSlot<'a> {
         )?;
         let native = self.native_execution.as_ref().unwrap();
         let version = native.version_record(bank as u32)?.read();
-        native.remember(bank as u32, version);
+        native.remember(bank as u32, version)?;
         let window_frame = if window {
             Some(native.window(
                 self.model(),

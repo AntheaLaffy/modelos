@@ -95,7 +95,13 @@ impl NativeExecutionLayout {
         let recovery_host = append(
             &mut frame,
             Layout::from_size_align(
-                usize::try_from(recovery.bytes).map_err(|_| Error::Capacity)?,
+                usize::try_from(
+                    recovery
+                        .bytes
+                        .checked_mul(u64::from(banks))
+                        .ok_or(Error::Capacity)?,
+                )
+                .map_err(|_| Error::Capacity)?,
                 4096,
             )
             .map_err(|_| Error::Capacity)?,
@@ -246,7 +252,7 @@ impl<'a> NativeExecutionArguments<'a> {
                 host,
                 workspace,
                 conversation: self.conversation.ok_or(Error::State)?,
-                saved: Cell::new(None),
+                saved: Cell::new([None; MAX_REQUESTS]),
                 published: Cell::new([false; MAX_REQUESTS]),
             },
         ))
@@ -260,7 +266,7 @@ pub struct NativeExecutionFrame<'a> {
     host: MappedRange<'a>,
     workspace: MappedRange<'a>,
     conversation: ConversationFrame<'a>,
-    saved: Cell<Option<SavedBank>>,
+    saved: Cell<[Option<SavedBank>; MAX_REQUESTS]>,
     published: Cell<[bool; MAX_REQUESTS]>,
 }
 #[derive(Clone, Copy)]
@@ -407,13 +413,41 @@ impl<'a> NativeExecutionFrame<'a> {
         self.conversation
     }
     pub(super) fn saved(&self) -> Option<SavedBank> {
-        self.saved.get()
+        self.saved.get().into_iter().flatten().next()
     }
-    pub(super) fn remember(&self, bank: u32, version: Version) {
-        self.saved.set(Some(SavedBank { bank, version }));
+    pub(super) fn saved_for(&self, bank: u32) -> Option<SavedBank> {
+        self.saved.get().get(bank as usize).copied().flatten()
     }
-    pub(super) fn release_saved(&self) {
-        self.saved.set(None);
+    pub(super) fn remember(&self, bank: u32, version: Version) -> Result<()> {
+        if bank >= self.layout.banks {
+            return Err(Error::Invalid);
+        }
+        let mut saved = self.saved.get();
+        saved[bank as usize] = Some(SavedBank { bank, version });
+        self.saved.set(saved);
+        Ok(())
+    }
+    pub(super) fn release_saved(&self, bank: u32) {
+        let mut saved = self.saved.get();
+        if let Some(saved) = saved.get_mut(bank as usize) {
+            *saved = None;
+        }
+        self.saved.set(saved);
+    }
+    /// Publish only this bank's restored Version, preserving other pending
+    /// banks and retaining its record if Memory refuses the metadata copy.
+    /// # Safety
+    /// The exact saved bank's physical restore Program has completed and
+    /// drained. No other writer changes its saved record or Version here.
+    pub(super) unsafe fn restore_version_after_fence(&self, bank: u32) -> Result<()> {
+        let saved = self.saved_for(bank).ok_or(Error::State)?;
+        if modelos_core::memory::state::copy_version(self.version_record(bank)?, &saved.version)
+            != 0
+        {
+            return Err(Error::Invalid);
+        }
+        self.release_saved(bank);
+        Ok(())
     }
     pub(super) fn published(&self, bank: u32) {
         let mut banks = self.published.get();
@@ -426,7 +460,7 @@ impl<'a> NativeExecutionFrame<'a> {
         self.published.set(banks);
     }
     pub(super) fn untracked(&self) -> Result<()> {
-        if self.saved.get().is_some() {
+        if self.saved().is_some() {
             return Err(Error::State);
         }
         self.published.set([false; MAX_REQUESTS]);
@@ -437,7 +471,7 @@ impl<'a> NativeExecutionFrame<'a> {
     pub fn version(&self, bank: u32) -> Option<Version> {
         if bank >= self.layout.banks
             || !self.published.get()[bank as usize]
-            || self.saved.get().is_some_and(|s| s.bank == bank)
+            || self.saved_for(bank).is_some()
         {
             return None;
         }
@@ -510,7 +544,21 @@ impl<'a> NativeExecutionFrame<'a> {
             .add(bank as usize))
     }
     pub fn recovery_range(&self) -> Result<MappedRange<'a>> {
-        range(self.host, self.layout.recovery_host)
+        self.recovery_range_for(0)
+    }
+    /// Each bank retains a distinct running-state snapshot until its exact
+    /// restore or whole-Step publication. This is storage, not a save receipt.
+    pub fn recovery_range_for(&self, bank: u32) -> Result<MappedRange<'a>> {
+        range(self.host, self.recovery_span(bank)?)
+    }
+    fn recovery_span(&self, bank: u32) -> Result<Span> {
+        if bank >= self.layout.banks {
+            return Err(Error::Invalid);
+        }
+        Ok(Span {
+            offset: self.layout.recovery_host.offset + u64::from(bank) * self.layout.recovery.bytes,
+            bytes: self.layout.recovery.bytes,
+        })
     }
     /// # Safety
     /// Previous recovery metadata readers drained. Retain the exact bank and
@@ -525,9 +573,12 @@ impl<'a> NativeExecutionFrame<'a> {
         direction: Direction,
     ) -> gpu::Result<CopyPlan<'p>> {
         let layout = self.layout.recovery;
-        let frame = self.recovery_range().map_err(|_| gpu::Error::Bounds)?;
+        let span = self
+            .recovery_span(bank.selected())
+            .map_err(|_| gpu::Error::Bounds)?;
+        let frame = range(self.host, span).map_err(|_| gpu::Error::Bounds)?;
         let cpu = self.cpu(Span {
-            offset: self.layout.recovery_host.offset + layout.space.regions,
+            offset: span.offset + layout.space.regions,
             bytes: u64::from(layout.space.region_capacity) * size_of::<Region>() as u64,
         });
         let regions = core::slice::from_raw_parts_mut(
