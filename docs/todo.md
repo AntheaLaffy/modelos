@@ -38,6 +38,13 @@ How work is done:
 - One increment a commit, with `git commit --only <paths>`, then
   `bash /workspaces/.agent-state/lanes/push.sh`. No `Co-Authored-By` or other
   agent line.
+- Node memory (11-24 14:40 UTC, replaces the 07:36 two-jobs rule): g485 has
+  61 GiB and a shared-run guest takes 48 GiB. The 13:38 and 14:35 Workspace
+  restarts were the container OOMKilled (exit 137) while a guest, a model
+  suite and a coordinator build ran together, and they ended R8 and R10.
+  While any qemu guest runs on g485, builds and test suites (cargo, nvcc,
+  model suites, the coordinator's included) wait for that guest's completion
+  marker; editing, reading and notes go on.
 - This file stays about 200 lines (quotes 395 to 397): an item's progress here
   is at most five lines, what is done (commits) and what is next. Everything
   else goes into the lane's `cont.md`.
