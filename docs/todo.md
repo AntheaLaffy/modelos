@@ -124,7 +124,7 @@ commits.
   one `CHECKPOINT_BANK`.
 - Done when: the F9 row reads "same".
 - Lane `q27`: serving now uses six RAM running-state checkpoints plus a pending slot, replacing `CHECKPOINT_BANK`; live consumed keys survive Request-buffer reuse. Original root/turn cuts and completed-chunk16K saves run on the existing Step/CopyPlan; restore prefixes precede ordinary dispatch on that same Step.
-- Source parity: root/last-turn cuts (`generate.cpp`15500–15523), completed-chunk16K saves (10736–10759), root/LRU6 (`conv_cache.hpp`), one-best slot handoff (16958–16999) and return (14200–14229) use the same original running-state CopyPlan and retained positional bank. Grouped cuts and early release/reuse are covered by real Object/Program/Step host fixtures; all required hosts/freestanding0warnings pass. F9 row review remains; codex checks GPU text once with4c.
+- Source parity: root/last-turn cuts (`generate.cpp`15500–15523), completed-chunk16K saves (10736–10759), root/LRU6 (`conv_cache.hpp`), one-best slot handoff (16958–16999) and return (14200–14229) use the same original running-state CopyPlan and retained positional bank. Grouped cuts and early release/reuse are covered by real Object/Program/Step host fixtures; all required hosts/freestanding0warnings pass. Coordinator review `680b1db3` reads F9 **same**, meeting item10's algorithm criterion; codex checks GPU text once with4c.
 
 ### 11. F3: the profile's residency rank.
 
