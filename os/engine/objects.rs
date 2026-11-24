@@ -885,6 +885,9 @@ pub struct Instance<E: Engine> {
     /// When this Instance last had ready work, for the VRAM budget's park
     /// order (`policy::budget`); 0 until it has had any.
     last_active_ns: u64,
+    /// Where its latest resident placement request stands in the order such
+    /// requests were posted across Instances, for the wake order.
+    placement_order: u64,
     flight: Option<Flight>,
     gather_since: Option<u64>,
     budget: StepBudget,
@@ -970,6 +973,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).last_active_ns).write(0);
+        core::ptr::addr_of_mut!((*storage).placement_order).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
         core::ptr::addr_of_mut!((*storage).gather_since).write(None);
         core::ptr::addr_of_mut!((*storage).budget).write(StepBudget {
@@ -1372,6 +1376,11 @@ impl<E: Engine> Instance<E> {
     pub fn last_active_ns(&self) -> u64 {
         self.last_active_ns
     }
+    /// Its latest resident placement request's place in the order such
+    /// requests were posted across Instances, for the wake order.
+    pub fn placement_order(&self) -> u64 {
+        self.placement_order
+    }
     pub(crate) fn park_idle(&mut self) -> Result<bool> {
         if self.state != InstanceState::Ready
             || self.accounting.live != 0
@@ -1509,6 +1518,7 @@ impl<E: Engine> Instance<E> {
         }
         self.activation = Some(ticket);
         self.engine_activation = true;
+        self.placement_order = PLACEMENTS.fetch_add(1, core::sync::atomic::Ordering::Relaxed) + 1;
         self.state = InstanceState::Restoring;
         Ok(())
     }
@@ -2769,6 +2779,10 @@ impl<E: Engine> Instance<E> {
         Ok(())
     }
 }
+
+/// Resident placement requests posted so far, across all Instances: the
+/// clock-free order the VRAM budget wakes parked Instances in.
+static PLACEMENTS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 /// The owner loop's view of a served Instance.
 ///

@@ -22,9 +22,31 @@ pub fn park_order(candidates: &mut [Candidate]) {
     });
 }
 
+/// A parked Instance whose resident placement request waits for a wake.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Waiting {
+    pub instance: u64,
+    /// The request's place in the order resident placements were posted
+    /// across all Instances (`Instance::placement_order`).
+    pub posted: u64,
+}
+
+/// The one to wake next: the oldest resident request across models, not
+/// the first retained slot.
+pub fn wake_next(waiting: impl IntoIterator<Item = Waiting>) -> Option<Waiting> {
+    waiting.into_iter().min_by_key(|w| (w.posted, w.instance))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_oldest_resident_request_across_models_wakes_first() {
+        let w = |instance, posted| Waiting { instance, posted };
+        assert_eq!(wake_next([w(1, 9), w(2, 4), w(3, 7)]), Some(w(2, 4)));
+        assert_eq!(wake_next([w(5, 3), w(4, 3)]), Some(w(4, 3)));
+        assert_eq!(wake_next(core::iter::empty()), None);
+    }
     #[test]
     fn the_least_recently_active_idle_instance_parks_first() {
         let mut c = [
