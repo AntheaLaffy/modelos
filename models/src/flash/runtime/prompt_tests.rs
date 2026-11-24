@@ -577,6 +577,12 @@ fn prefix_body_with_tail(
         false,
     );
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceCase {
+    Default,
+    CpuOnly,
+    CpuTail,
+}
 fn prefix_body_configured(
     other_bank: bool,
     resident_join: bool,
@@ -600,7 +606,7 @@ fn prefix_body_configured(
         owned,
         enable_draft,
         banked,
-        false,
+        SourceCase::Default,
     );
 }
 fn prefix_body_sources(
@@ -614,8 +620,10 @@ fn prefix_body_sources(
     owned: bool,
     enable_draft: bool,
     banked: bool,
-    cpu_only: bool,
+    sources: SourceCase,
 ) {
+    let cpu_only = sources == SourceCase::CpuOnly;
+    let cpu_tail = sources == SourceCase::CpuTail;
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -1330,7 +1338,9 @@ with patch.object(flash_image,'directory',configured):
                     }
                     for (e, target) in targets.iter_mut().enumerate() {
                         let source = Runtime::join_source(&slot, layer, e as u32)?;
-                        *target = if mixed_native && e % 2 != 0 && source.resident {
+                        *target = if cpu_tail && e + 1 == members as usize {
+                            Target::Cpu
+                        } else if mixed_native && e % 2 != 0 && source.resident {
                             Target::Probe
                         } else if source.resident {
                             Target::Resident
@@ -1667,6 +1677,12 @@ with patch.object(flash_image,'directory',configured):
         // Stop before CPU arithmetic: this fixture proves the source/shared
         // frontier and cancellation in both device completion orders.
         cancellations = std::vec![Some(super::Phase::CpuSource); 2];
+    } else if cpu_tail {
+        cancellations = std::vec![
+            Some(super::Phase::GroupGpu),
+            Some(super::Phase::GroupGpu),
+            None
+        ];
     }
     let mut scenarios: Vec<_> = cancellations.into_iter().map(|p| (tail_case, p)).collect();
     if tail_case.is_some() && !owned {
@@ -1694,7 +1710,7 @@ with patch.object(flash_image,'directory',configured):
     if banked {
         scenarios.clear();
     }
-    for (mode, (tail_case, cancel_at)) in scenarios.into_iter().enumerate() {
+    for (mode, (tail_case, mut cancel_at)) in scenarios.into_iter().enumerate() {
         if let Some(tail) = tail_case {
             slot.requests[0].as_mut().unwrap().count = if tail.known {
                 (start + rows) as usize
@@ -1865,7 +1881,13 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(step.status(), Status::Draining);
                 assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
             }
-            let cpu_first = !cpu_only || mode == 0;
+            let cpu_first = sources == SourceCase::Default || mode != 1;
+            if cpu_tail && phase == super::Phase::GroupGpu {
+                assert_eq!(
+                    current_nodes, 2,
+                    "CPU fill must post beside the last GPU group"
+                );
+            }
             if current_nodes == 2 {
                 overlaps += 1;
                 assert!(matches!(
@@ -2122,7 +2144,7 @@ with patch.object(flash_image,'directory',configured):
                 }
             }
             if current_nodes == 2 && !cpu_first {
-                // The shared GPU Program fenced, but the accepted CPU source
+                // The GPU Program fenced, but the accepted CPU source
                 // still owns the cancelled Step and must actually complete.
                 assert!(!step.is_drained());
                 assert!(cpu_device.poll().unwrap().is_none());
@@ -2134,6 +2156,25 @@ with patch.object(flash_image,'directory',configured):
             completed += current_nodes;
             if cancel_at == Some(phase) {
                 assert!(step.is_drained());
+                break;
+            }
+            if cpu_tail && phase == super::Phase::GroupGpu {
+                let requested = filler.state().requested;
+                assert_eq!(
+                    slot.continue_round(serial, completed, &mut nodes).err(),
+                    Some(Error::Engine)
+                );
+                // Host builds deliberately do not supply CPU Expert arithmetic.
+                // Reaching its existing preparation consumes the completed
+                // prefetched source instead of posting it for a second time.
+                let round = slot.native.as_ref().unwrap();
+                assert!(round.source.is_none());
+                let fill = round.fill.unwrap();
+                let blob = unsafe { filler.prompt_blob(&model, fill, 0, round.operands) }.unwrap();
+                assert_eq!(blob.weights.expert(), members - 1);
+                assert_eq!(filler.state().requested, requested);
+                step.cancel();
+                cancel_at = Some(phase);
                 break;
             }
             if tail_case.is_some() && !owned && phase == super::Phase::Prelude {
@@ -2210,6 +2251,16 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(
                 (routes, shared_sources, overlaps, groups, group_stages),
                 (1, 1, 1, 0, 0)
+            );
+            assert_eq!(filler.state().count, 1);
+        }
+        if cpu_tail {
+            let round = slot.native.as_ref().unwrap();
+            assert_eq!(round.summary.experts, members as usize - 1);
+            assert_eq!(round.summary.cpu_rows, 1);
+            assert_eq!(
+                (routes, shared_sources, overlaps, groups, group_stages),
+                (1, 1, 2, 1, 1)
             );
             assert_eq!(filler.state().count, 1);
         }
@@ -2408,6 +2459,8 @@ with patch.object(flash_image,'directory',configured):
                     assert_eq!(
                         policy.table.target(e),
                         Ok(if cpu_only {
+                            Target::Cpu
+                        } else if cpu_tail && e + 1 == members {
                             Target::Cpu
                         } else if scan_join {
                             Target::Probe
@@ -2730,7 +2783,31 @@ fn native_cpu_only_sources_overlap_shared_work_and_drain_in_either_order() {
                 false,
                 true,
                 false,
+                SourceCase::CpuOnly,
+            )
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn native_final_group_prefetches_the_first_cpu_expert_without_reposting_its_source() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            prefix_body_sources(
+                false,
+                false,
+                false,
                 true,
+                0,
+                Some(1),
+                None,
+                false,
+                true,
+                false,
+                SourceCase::CpuTail,
             )
         })
         .unwrap()

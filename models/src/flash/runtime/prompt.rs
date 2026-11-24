@@ -911,6 +911,11 @@ impl<'a> FlashSlot<'a> {
             if !round.on_cpu[e] || tables.counts[e] == 0 {
                 continue;
             }
+            if let Some(source) = round.source {
+                round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
+                round.source = None;
+                return self.prompt_cpu_compute(round, nodes);
+            }
             let source = unsafe {
                 filler.prepare_prompt_source(model, round.layer, &[e as u32], round.rows)
             }?;
@@ -919,6 +924,34 @@ impl<'a> FlashSlot<'a> {
             return self.prompt_source(round, source, nodes);
         }
         self.prompt_tail(round, nodes)
+    }
+    fn prompt_cpu_compute(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        let c = self.composition.as_ref().ok_or(Error::State)?;
+        let task = unsafe {
+            self.filler.ok_or(Error::State)?.prepare_prompt_compute(
+                self.model(),
+                round.fill.ok_or(Error::State)?,
+                0,
+                if let Some(window) = round.window {
+                    window.layer(round.layer)?.cpu_rows()
+                } else {
+                    PromptRows {
+                        ids: c.host_pointer(HostBuffer::RouteIds).cast(),
+                        slots: c.host_pointer(HostBuffer::Slots).cast(),
+                        input: c.host_pointer(HostBuffer::Input).cast(),
+                        output: c.host_pointer(HostBuffer::Routed).cast(),
+                        rows: round.rows,
+                    }
+                },
+            )
+        }?;
+        round.compute = Some(task);
+        round.phase = Phase::CpuCompute;
+        node(nodes, 1, task.op())
     }
     fn prompt_route(
         &mut self,
@@ -1255,28 +1288,7 @@ impl<'a> FlashSlot<'a> {
                     r.fill =
                         Some(unsafe { filler.claim_prompt_source(r.source.ok_or(Error::State)?) }?);
                     r.source = None;
-                    let c = self.composition.as_ref().ok_or(Error::State)?;
-                    let task = unsafe {
-                        filler.prepare_prompt_compute(
-                            self.model(),
-                            r.fill.unwrap(),
-                            0,
-                            if let Some(window) = r.window {
-                                window.layer(r.layer)?.cpu_rows()
-                            } else {
-                                PromptRows {
-                                    ids: c.host_pointer(HostBuffer::RouteIds).cast(),
-                                    slots: c.host_pointer(HostBuffer::Slots).cast(),
-                                    input: c.host_pointer(HostBuffer::Input).cast(),
-                                    output: c.host_pointer(HostBuffer::Routed).cast(),
-                                    rows: r.rows,
-                                }
-                            },
-                        )
-                    }?;
-                    r.compute = Some(task);
-                    r.phase = Phase::CpuCompute;
-                    node(nodes, 1, task.op())
+                    self.prompt_cpu_compute(&mut r, nodes)
                 }
                 Phase::CpuCompute => {
                     unsafe { filler.retire_prompt_compute(r.compute.ok_or(Error::State)?) }?;

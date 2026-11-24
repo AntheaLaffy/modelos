@@ -63,10 +63,7 @@ impl<'a> FlashSlot<'a> {
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
     }
 
-    fn next_group_source(&mut self, round: &PromptRound<'a>) -> Result<Option<PromptSource>> {
-        if round.group + 1 >= round.summary.groups() {
-            return Ok(None);
-        }
+    fn next_native_source(&mut self, round: &PromptRound<'a>) -> Result<Option<PromptSource>> {
         let model = self.model();
         let g = model
             .prompt()
@@ -76,18 +73,28 @@ impl<'a> FlashSlot<'a> {
         let c = self.composition.as_mut().ok_or(Error::State)?;
         let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        let next = round.summary.group(&tables, round.group + 1)?;
         let mut misses = [0; GROUP];
         let mut missing = 0;
-        for &expert in &tables.order[next.first..next.first + next.experts] {
-            match policy.table.target(expert)? {
-                Target::Probe => {
-                    misses[missing] = expert;
-                    missing += 1;
+        if round.group + 1 < round.summary.groups() {
+            let next = round.summary.group(&tables, round.group + 1)?;
+            for &expert in &tables.order[next.first..next.first + next.experts] {
+                match policy.table.target(expert)? {
+                    Target::Probe => {
+                        misses[missing] = expert;
+                        missing += 1;
+                    }
+                    Target::Resident => {}
+                    Target::Cpu => return Err(Error::State),
                 }
-                Target::Resident => {}
-                Target::Cpu => return Err(Error::State),
             }
+        } else if let Some(expert) =
+            (round.cpu..g.experts as usize).find(|&e| round.on_cpu[e] && tables.counts[e] != 0)
+        {
+            // The same frozen CPU order prompt_next consumes after GPU groups.
+            misses[0] = expert as u32;
+            missing = 1;
+        } else {
+            return Ok(None);
         }
         Ok(Some(unsafe {
             self.filler.ok_or(Error::State)?.prepare_prompt_source(
@@ -157,7 +164,7 @@ impl<'a> FlashSlot<'a> {
         let blobs = unsafe {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts)
         };
-        round.source = self.next_group_source(round)?;
+        round.source = self.next_native_source(round)?;
         if round.source.is_some() && nodes.len() < 2 {
             return Err(Error::Capacity);
         }
