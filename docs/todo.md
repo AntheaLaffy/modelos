@@ -91,7 +91,7 @@ commits.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `codex`.
 
-- Lane `q27`: grouped native execution/early-release keys (`1baac171`/`f06aabc2`/`ff92c785`) now include source BSlot one-best checkpoint handoff alongside the main six-entry chain. Grouped cuts reserve separate payloads until exact whole-Step retirement; frozen cuts/inputs survive Request replacement. Two-bank rotation, two-save cancellation/retry and bank1 restore-before-input controller checks pass. Required167models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and freestanding0warnings pass. Host checkpoint integration is complete; codex owns the sole Role/joint coherent-text check. q27 takes item11 runtime half.
+- Lane `q27`: grouped native execution/early-release keys (`1baac171`/`f06aabc2`/`ff92c785`) now include source BSlot one-best checkpoint handoff alongside the main six-entry chain. Grouped cuts reserve separate payloads until exact whole-Step retirement; frozen cuts/inputs survive Request replacement. Two-bank rotation, two-save cancellation/retry and bank1 restore-before-input controller checks pass. Required167models/binding4/OS603+558/access+demand/Program9/snapshot5/Python21 and freestanding0warnings pass. Host checkpoint integration is complete; codex owns the sole Role/joint coherent-text check. q27 prepares the shared27B+Flash functional scene next, with full recorded8049-token inputs and original73-token output budgets, one guest through the harness lock; item11 seeding follows.
 - `65eb62d6` E-9, `85b58985` solo checkpoint, `521dd8f4` PLE boundary; r7 prompt function checked; no further token-identity pursuit (410,411).
 - `49e00dfa` fused-HC ABI, `3ca50f14` initial native decode HC graph; widths1..8 use original ordinary-v4 calls.
 - `1988462f` connects native GDN QKV/Z/recurrence/output for all36 layers and widths1..8 across four quantizations.
@@ -134,7 +134,7 @@ commits.
 - Lane `q27`: rank metadata is committed (`6707ce00`), using the original profile reader; Python2/parts3 and real24576-entry in-memory encoding pass. Parts rebuild remains deferred: g485 root is92%, above90%. Per18:35 scope, continue item10; RAM warm-up/kept-bit work is separate from this rank change.
 - Coordinator 19:35 UTC: the parts disk is 941 MB, so its rebuild is allowed at 92%; it goes into `codex`'s next parts build for the 4c GPU check, with `6707ce00`'s ranks, once for both items.
 - The installed context-free parts include all24,576 profile ranks with disk-only initial records and0rank metadata mismatches; source-context-build.json/source-context-profile.json retain actual publication/read receipts. Required post-publication hosts and freestanding0warnings pass, including corrected167models/binding4. No separate parts build is needed for11; F3 row review remains.
-- Remaining (`q27`, after item 10): seed the RAM pool at activation with the hottest experts by rank that the VRAM cache does not hold, keep them with a kept bit beside the clock's three classes (Strata `kResidentWhatFits`, `src/program/generate.cpp` 3015-3050); then F3 reads same.
+- Runtime half (`q27`): kept-slot retention is implemented in the original clock byte, preserving assignment/release pins and skipping kept blobs under both victim policies; the actual RAM-pool fixture and all required hosts/freestanding0warnings pass. Ranked activation seeding remains, deferred behind the shared-GPU functional scene per03:45 steering (Strata `kResidentWhatFits`, `expert_source.cpp`3091–3200).
 
 ### 12. Q1: the 27B's MTP verify round. Lane `q27`.
 

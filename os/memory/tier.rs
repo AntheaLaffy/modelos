@@ -45,6 +45,10 @@ pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
 /// the minimum, and the fill each round pays for comes from that.
 pub const POOL_RESERVE: u64 = 1 << 30;
+// Keep the original clock classes in the low bits. A profile-resident blob
+// stays in the same slot through ordinary assignment/release, until unload.
+const CLASS: u8 = 3;
+const KEPT: u8 = 4;
 
 /// What a model's tier is sized from: its largest Expert blob, sector
 /// rounded, and the (layer, Expert) grid its keys are named in.
@@ -141,7 +145,7 @@ impl RamTier {
     pub unsafe fn retire(&self) -> crate::Result<()> {
         if self
             .tier()
-            .is_some_and(|(_, _, clock)| clock.iter().any(|state| *state == 2))
+            .is_some_and(|(_, _, clock)| clock.iter().any(|state| *state & CLASS == 2))
         {
             return Err(crate::Error::State);
         }
@@ -352,6 +356,26 @@ impl RamTier {
         let held = *map.get(key)?;
         (held != 0).then(|| held - 1)
     }
+    /// Retain an already landed profile-selected blob. The existing fill
+    /// release must have completed; this metadata call supplies no I/O fence.
+    pub fn keep(&self, slot: u32) -> crate::Result<()> {
+        if slot >= self.pool_slots.get() {
+            return Err(crate::Error::Invalid);
+        }
+        let (_, keys, clock) = self.tier().ok_or(crate::Error::State)?;
+        let at = slot as usize;
+        if keys[at] == 0 || clock[at] & CLASS != 1 {
+            return Err(crate::Error::State);
+        }
+        clock[at] |= KEPT;
+        Ok(())
+    }
+    pub fn kept(&self, slot: u32) -> bool {
+        slot < self.pool_slots.get()
+            && self
+                .tier()
+                .is_some_and(|(_, _, c)| c[slot as usize] & KEPT != 0)
+    }
     /// The adaptive tier's decayed routing counts, one a (layer, Expert)
     /// key, zero at adoption (`docs/algorithms.md` F2).
     #[allow(clippy::mut_from_ref)]
@@ -396,6 +420,7 @@ impl RamTier {
         if self.lru.get() {
             // Cursor order: unused, then released. Class2 is pinned by the
             // current assignment and cannot be a replacement destination.
+            // Exact class matches also exclude the independent kept flag.
             for want in 0..2u8 {
                 for offset in 0..slots as usize {
                     let at = (self.hand.get() as usize + offset) % slots as usize;
@@ -493,7 +518,7 @@ impl RamTier {
                 needed += 1;
                 slot
             };
-            clock[slot as usize] = 2;
+            clock[slot as usize] = (clock[slot as usize] & KEPT) | 2;
             if let Some(slot_out) = slots.get_mut(k) {
                 *slot_out = slot;
             }
@@ -509,7 +534,7 @@ impl RamTier {
         for &slot in slots {
             let slot = slot as usize;
             if slot < MAX_POOL {
-                clock[slot] = 1;
+                clock[slot] = (clock[slot] & KEPT) | 1;
             }
         }
         if failed {
@@ -615,10 +640,21 @@ mod retirement_tests {
             let mut need = [0];
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
             assert!(slots[0] < 3);
+            let hot = slots[0];
+            assert_eq!(tier.keep(hot), Err(crate::Error::State));
+            assert_eq!(tier.keep(POOL_CHUNK as u32), Err(crate::Error::Invalid));
             assert_eq!(tier.tier().unwrap().1[slots[0] as usize], 129 * 512);
             tier.release(&slots, &need, false);
+            tier.keep(hot).unwrap();
+            assert!(tier.kept(hot));
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(0));
+            assert_eq!(
+                tier.retire(),
+                Err(crate::Error::State),
+                "a kept blob's current reader still pins it"
+            );
             tier.release(&slots, &[], false);
+            assert!(tier.kept(hot));
             assert_eq!(
                 tier.evictions(),
                 0,
@@ -633,6 +669,18 @@ mod retirement_tests {
             assert_eq!(tier.assign(128, &[508], &mut slots, &mut need), Ok(1));
             assert_eq!(tier.evictions(), 1);
             tier.release(&slots, &need, false);
+            for lru in [false, true] {
+                tier.set_lru(lru);
+                for expert in 480..508 {
+                    assert_eq!(tier.assign(128, &[expert], &mut slots, &mut need), Ok(1));
+                    // A failed transient read cannot evict the kept blob.
+                    tier.release(&slots, &need, expert % 2 == 0);
+                    assert_eq!(tier.slot_of(128, 511), Some(hot));
+                    assert!(tier.kept(hot));
+                }
+                assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(0));
+                tier.release(&slots, &[], false);
+            }
             tier.retire().unwrap();
             assert_eq!(tier.evictions(), 0);
             assert_eq!(objects::free_bytes(), free);
