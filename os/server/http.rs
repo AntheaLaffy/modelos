@@ -9,7 +9,8 @@
 /// A request head longer than this is rejected rather than grown.
 pub const HEAD_BYTES: usize = 16 << 10;
 /// The largest body `/generate` accepts. Context limits belong to the Image.
-pub const BODY_BYTES: usize = 128 << 10;
+/// Includes a full 262,144-token Request as JSON IDs or binary wire words.
+pub const BODY_BYTES: usize = 4 << 20;
 
 /// The control paths the owner answers. A path it does not name is
 /// `Unknown`, and the owner answers 404 rather than a fabricated receipt.

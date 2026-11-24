@@ -131,8 +131,9 @@ under implementation; Image publication alone establishes none of those.
 prefix from the same Image schema. All layers and compiled state slots are
 charged through the existing Memory pool. KV growth preserves GDN relative
 addresses. With MTP, activation charges the fixed candidate state for all
-Request leases and starts positional KV at one context, as dense Qwen does;
-the common owner grows that pool from pending demand up to the Image ceiling.
+Request leases and starts positional KV at one prompt Step. The common owner
+grows that pool from pending demand up to the 262,144-token Image ceiling,
+using the same GPU-mapped pool in RAM when a larger VRAM extent does not fit.
 Its checkpoint projector borrows the common `KvAssignment`, reads
 only the committed Version prefix and emits the shared opaque `Region` ABI.
 The caller retains the existing row lease and excludes writers until the

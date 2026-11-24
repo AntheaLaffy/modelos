@@ -38,7 +38,7 @@ impl Layout {
             .map(|span| Ok((span.bytes, if span.slot == 8 { 4096 } else { ZERO_BYTES })))
     }
     pub fn new(local: u64, kv: u64, metadata: u64) -> Result<Self> {
-        if local == 0 || kv == 0 {
+        if local == 0 {
             return Err(Error::Invalid);
         }
         let mut plan = Self {
@@ -96,7 +96,11 @@ impl<'c> Resources<'c> {
     fn state_layout(&self) -> Result<Layout> {
         Layout::new(
             self.local_bytes,
-            self.kv_bytes,
+            if self.kv_tier == Tier::Ram {
+                0
+            } else {
+                self.kv_bytes
+            },
             if self.native_bytes == 0 {
                 0
             } else {
@@ -197,7 +201,9 @@ impl<'c> Resources<'c> {
             // No Request survives park. End the old broker/pool and every
             // current Program reference BEFORE retiring their physical VRAM.
             self.source.write(None);
-            self.pool.write(None);
+            if self.kv_tier != Tier::Ram {
+                self.pool.write(None);
+            }
             self.tensors = &[];
             self.state_cursor = 0;
             self.state_phase = Phase::Detach;
@@ -261,21 +267,28 @@ impl<'c> Resources<'c> {
         self.uploaded = code.uploaded()?;
         self.upstream = code.mappings()?;
         self.tensors = code.tensors();
-        let pool = objects::with_memory(|m| {
-            Pool::allocate(
-                m,
-                Tier::Vram,
-                self.kv_bytes,
-                ZERO_BYTES,
-                self.kv_tokens,
-                self.kv_page_tokens,
-            )
-        })
-        .map_err(|_| Error::Capacity)?;
-        // Record the pool's original allocation before another allocation or
-        // reservation can refuse. Full retirement must still own that VRAM.
-        (*self.slots.add(4)).id = Some(pool.object());
-        self.pool.write(Some(pool));
+        if self.kv_tier == Tier::Ram {
+            // The quiesced RAM pool and its original Mapping survived park.
+            let pool = (&*self.pool).as_ref().ok_or(Error::State)?;
+            if (*self.slots.add(4)).id != Some(pool.object()) {
+                return Err(Error::Stale);
+            }
+        } else {
+            let pool = objects::with_memory(|m| {
+                Pool::allocate(
+                    m,
+                    self.kv_tier,
+                    self.kv_bytes,
+                    ZERO_BYTES,
+                    self.kv_tokens,
+                    self.kv_page_tokens,
+                )
+            })
+            .map_err(|_| Error::Capacity)?;
+            // Retain the exact allocation through any later refusal.
+            (*self.slots.add(4)).id = Some(pool.object());
+            self.pool.write(Some(pool));
+        }
         let plan = self.state_layout()?;
         for span in plan.spans[..plan.count].iter() {
             let id = if span.slot == 4 {
@@ -672,5 +685,17 @@ mod tests {
             (4, ZERO_BYTES + 4096, ZERO_BYTES)
         );
         assert_eq!(plan.bytes, 2 * ZERO_BYTES + 4096);
+        // A directly mapped RAM pool stays in its original Object/Mapping;
+        // only device-local state moves during a park or a retained wake.
+        let ram = Layout::new(ZERO_BYTES, 0, 4096).unwrap();
+        assert_eq!(
+            (ram.count, ram.bytes, ram.copies),
+            (2, ZERO_BYTES + 4096, 2)
+        );
+        assert_eq!((ram.spans[0].slot, ram.spans[1].slot), (1, 8));
+        assert_eq!(
+            ram.requests().collect::<alloc::vec::Vec<_>>(),
+            alloc::vec![Ok((ZERO_BYTES, ZERO_BYTES)), Ok((4096, 4096))]
+        );
     }
 }

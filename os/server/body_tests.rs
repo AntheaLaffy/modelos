@@ -56,6 +56,43 @@ fn a_body_decodes_into_its_requests() {
 }
 
 #[test]
+fn full_context_wire_survives_http_framing_alignment_and_body_decode() {
+    let prompt: Vec<u32> = (0..262143).map(|n| n % 248320).collect();
+    let raw = body(&[(7, 1, &prompt)]);
+    assert!(raw.len() > 128 << 10);
+    let head = std::format!(
+        "POST /generate/1 HTTP/1.1\r\nContent-Length: {}\r\n\r\n",
+        raw.len()
+    );
+    let mut input = head.as_bytes().to_vec();
+    input.extend_from_slice(&raw);
+    let used =
+        match crate::server::http::head(&input, input.len(), crate::server::stage::INPUT_BYTES) {
+            crate::server::http::Progress::Complete { route, body, used } => {
+                assert_eq!(route, crate::server::http::Route::Generate(1));
+                assert_eq!(body, raw.len());
+                used
+            }
+            other => panic!("full context framing refused: {other:?}"),
+        };
+    let mut aligned = vec![0; raw.len() / 4];
+    let count = align(&input[used..], &mut aligned).unwrap();
+    let mut storage = buffers();
+    let decoded = decode_words(&aligned[..count], &input[used..], 16, &mut storage).unwrap();
+    assert_eq!(decoded.requests.len(), 1);
+    assert_eq!(decoded.requests[0].prompt, &prompt);
+    assert_eq!(decoded.requests[0].budget, 1);
+    // The normal JSON client can send six-digit vocabulary IDs separated
+    // by comma-space, plus its model/sampling envelope, before tokenization.
+    let json_bytes = 8 * prompt.len() + 256;
+    let head = std::format!("POST /generate/1 HTTP/1.1\r\nContent-Length: {json_bytes}\r\n\r\n");
+    assert!(
+        matches!(crate::server::http::head(head.as_bytes(), head.len(), crate::server::stage::INPUT_BYTES),
+        crate::server::http::Progress::Complete { body, .. } if body == json_bytes)
+    );
+}
+
+#[test]
 fn decoder_ids_are_not_bounded_by_the_bodys_row_capacity() {
     // Serving credit grows independently of rows in this one body. These
     // IDs include the original stalled guest's decoder IDs 129..137.

@@ -47,6 +47,63 @@ const ZERO_BYTES: u64 = 2 << 20;
 mod pressure_tests {
     use super::*;
     #[test]
+    fn state_growth_uses_ram_when_the_single_device_extent_cannot_hold_it() {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(99);
+        for (tier, bytes) in [(Tier::Vram, 8 << 20), (Tier::Ram, 32 << 20)] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes,
+                    },
+                )
+                .unwrap();
+        }
+        let device = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1).unwrap();
+        assert_eq!(device.tier(), Tier::Vram);
+        let ram = Resources::reserve_state(&mut memory, 24 << 20, 262144, 1).unwrap();
+        assert_eq!(ram.tier(), Tier::Ram);
+        let old_id = device.object();
+        let new_id = ram.object();
+        assert_eq!(memory.get(old_id).unwrap().bytes, 8 << 20);
+        assert_eq!(memory.get(new_id).unwrap().bytes, 24 << 20);
+        let before = (memory.stats(Tier::Vram), memory.stats(Tier::Ram));
+        assert!(matches!(
+            Resources::reserve_state(&mut memory, 24 << 20, 262144, 1),
+            Err(memory::Error::NoSpace)
+        ));
+        assert_eq!((memory.stats(Tier::Vram), memory.stats(Tier::Ram)), before);
+        // A reserved replacement is not an initialized pool or a live writer.
+        let mut pool = Pool::from_backing(&memory, ram).ok().unwrap();
+        let lease = memory.pin(new_id).unwrap();
+        let reservation = pool
+            .reserve(
+                &mut memory,
+                crate::Handle {
+                    slot: 0,
+                    generation: 1,
+                },
+                1,
+                262141,
+                3,
+            )
+            .unwrap();
+        assert_eq!(reservation.capacity(), 262144);
+        assert_eq!(reservation.version().valid, 0);
+        let (error, mut pool) = pool.retire(&mut memory).err().unwrap();
+        assert_eq!(error, memory::Error::Busy);
+        pool.release(&mut memory, reservation).ok().unwrap();
+        // The original MMU/lease authority still blocks freeing RAM backing.
+        let (error, pool) = pool.retire(&mut memory).err().unwrap();
+        assert_eq!(error, memory::Error::Busy);
+        memory.try_unpin(lease).unwrap();
+        pool.retire(&mut memory).ok().unwrap();
+        device.retire(&mut memory).ok().unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 << 20);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
+    }
+    #[test]
     fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
         for (input, metadata, reserved, records) in [
             (0, 0, false, 7),
@@ -289,6 +346,7 @@ pub struct Resources<'c> {
     kv_page_tokens: u32,
     kv_stride: u64,
     kv_bytes: u64,
+    kv_tier: Tier,
     kv_usage: Option<crate::memory::access::KvUsage>,
     input_bytes: usize,
     native_bytes: u64,
@@ -482,6 +540,10 @@ impl<'c> Resources<'c> {
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
         let kv_bytes = Self::device_bytes(state, local_bytes, false).map_err(|e| (e, None))?[0].0;
+        let kv_tier = reserved
+            .as_ref()
+            .and_then(|held| held.backing.as_ref())
+            .map_or(Tier::Vram, KvBacking::tier);
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
@@ -529,6 +591,7 @@ impl<'c> Resources<'c> {
             kv_page_tokens: state.page_tokens,
             kv_stride,
             kv_bytes,
+            kv_tier,
             kv_usage: None,
             input_bytes,
             native_bytes,
@@ -789,7 +852,7 @@ impl<'c> Resources<'c> {
             objects::with_memory(|m| {
                 Pool::allocate(
                     m,
-                    Tier::Vram,
+                    self.kv_tier,
                     self.kv_bytes,
                     ZERO_BYTES,
                     self.kv_tokens,
@@ -1345,14 +1408,7 @@ impl<'c> Resources<'c> {
         // Allocation is the budget decision, before changing lifecycle state.
         match unsafe {
             objects::with_memory(|m| {
-                KvBacking::reserve(
-                    m,
-                    Tier::Vram,
-                    bytes,
-                    ZERO_BYTES,
-                    layout.kv_tokens,
-                    layout.page_tokens,
-                )
+                Self::reserve_state(m, bytes, layout.kv_tokens, layout.page_tokens)
             })
         } {
             Ok(backing) => Ok(Some(ReservedState {
@@ -1365,6 +1421,22 @@ impl<'c> Resources<'c> {
                 let _ = error;
                 Err(Error::Engine)
             }
+        }
+    }
+    /// Use the existing single pool and MMU owner in the fastest tier that
+    /// holds the requested state. RAM remains directly GPU-addressable; it
+    /// neither changes KV precision nor adds a swap/copy execution path.
+    fn reserve_state<const O: usize, const R: usize>(
+        memory: &mut memory::ObjectMemory<O, R>,
+        bytes: u64,
+        tokens: u32,
+        granule: u32,
+    ) -> memory::Result<KvBacking> {
+        match KvBacking::reserve(memory, Tier::Vram, bytes, ZERO_BYTES, tokens, granule) {
+            Err(memory::Error::NoSpace) => {
+                KvBacking::reserve(memory, Tier::Ram, bytes, ZERO_BYTES, tokens, granule)
+            }
+            result => result,
         }
     }
     /// Usable token capacity of this exact initialized backing.

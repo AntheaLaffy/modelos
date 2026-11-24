@@ -580,7 +580,7 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
         budget: 0,
         prompt: &[],
     }; 2];
-    let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
+    let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
     let mut handles = [Handle {
         slot: 0,
         generation: 0,

@@ -344,7 +344,7 @@ pub struct Live {
     requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
-    words: [u32; crate::server::http::BODY_BYTES / 4],
+    words: Vec<u32>,
     handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
     output: [u8; OUTPUT_BYTES],
     /// The next session number, so two connections never share one.
@@ -366,7 +366,7 @@ impl Live {
                 budget: 0,
                 prompt: &[],
             }; crate::server::body::MAX_REQUESTS],
-            words: [0; crate::server::http::BODY_BYTES / 4],
+            words: vec![0; crate::server::http::BODY_BYTES / 4],
             handles: [crate::Handle {
                 slot: 0,
                 generation: 0,

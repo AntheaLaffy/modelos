@@ -1166,3 +1166,169 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     pool.retire(&mut owner.memory).ok().unwrap();
     owner.retire(destination);
 }
+
+#[test]
+#[ignore = "full-context MTP descriptor via MODELOS_HYBRID_PREVIEW; emulated payload fences"]
+fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_planes() {
+    use modelos_models::qwen3_5::{metadata::Verification, plan, workspace};
+    let (p, d, s) = input();
+    let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
+    let f = schema.facts();
+    assert_eq!((f.sequence, f.kv_slots, f.rows), (262144, 262145, 8192));
+    let geometry = state::Layout::for_image(&schema).unwrap();
+    assert!(geometry.has_mtp());
+    assert_eq!(geometry.kv_row_bytes(), 1024);
+    assert_eq!(geometry.kv_plane_bytes(), 262145 * 1024);
+    assert_eq!(geometry.layer_counts(), [48, 16]);
+    let layout = Layout::for_model(&schema, 262144).unwrap();
+    let scratch = workspace::Layout::maximum(&schema).unwrap();
+    assert_eq!(scratch.rows(), 2048);
+    let mut owner = support::Owner::new();
+    owner
+        .memory
+        .add_range(
+            Tier::Ram,
+            modelos_core::memory::Range {
+                address: 0x1000000000,
+                bytes: 20 << 30,
+            },
+        )
+        .unwrap();
+    let mut pool = KvPool::<32>::allocate(
+        &mut owner.memory,
+        Tier::Ram,
+        geometry.bytes(),
+        4096,
+        262144,
+        1,
+    )
+    .unwrap();
+    assert_eq!(
+        owner.memory.get(pool.object()).unwrap().location.tier,
+        Tier::Ram
+    );
+    let map = owner.map_object(pool.object(), 0x400000000);
+    let handle = Handle {
+        slot: 0,
+        generation: 1,
+    };
+    let reservation = pool
+        .reserve(&mut owner.memory, handle, 1, 262141, 3)
+        .unwrap();
+    unsafe { reservation.initialize_after_fence() }.unwrap();
+    let prefix = vec![101; 262141];
+    reservation.begin_write(77, 0, 262141).unwrap();
+    unsafe { reservation.commit_after_fence(77, &prefix, 262141) }.unwrap();
+    let mut slots = vec![0; reservation.capacity() as usize];
+    reservation.write_slots(&mut slots).unwrap();
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, &map).unwrap()];
+    let work = [Work {
+        handle,
+        request: 1,
+        position: 262141,
+        count: 3,
+        token: 101,
+    }];
+    let round = Round {
+        common: Metadata {
+            work: &work,
+            decode_rows: 0,
+            vocabulary: f.vocab,
+            context: f.sequence,
+            kv_slots: f.kv_slots as u64,
+            prompt_words: &[],
+            prompt_stride: f.sequence,
+            assignments: &assignments,
+        },
+        pool: &map,
+        chunk: Some(
+            plan::decode_chunk_size(
+                core::iter::once(262144),
+                f.query_heads,
+                f.kv_heads,
+                schema.compiled().unwrap().attention(true).unwrap().1,
+                170,
+            )
+            .unwrap(),
+        ),
+    };
+    let destination = owner.map(0x1000000000, layout.bytes());
+    let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+    let mut out = vec![0xa5; layout.bytes() as usize];
+    let written = round
+        .write_verification(
+            &layout,
+            &mut out,
+            Verification {
+                tokens: &[101, 102, 103],
+                previous: &[Some(3)],
+            },
+        )
+        .unwrap();
+    assert_eq!((written.summary.rows, written.physical_rows), (3, 16));
+    assert_eq!(written.summary.indices, 262144);
+    let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
+    let wide = |range: MappedRange<'_>, i: usize| {
+        let at = (range.address() - dest.address()) as usize + i * 8;
+        u64::from_le_bytes(out[at..at + 8].try_into().unwrap())
+    };
+    let word = |range: MappedRange<'_>, i: usize| {
+        let at = (range.address() - dest.address()) as usize + i * 4;
+        u32::from_le_bytes(out[at..at + 4].try_into().unwrap())
+    };
+    assert!(bound.inputs.causal);
+    for row in 0..3 {
+        assert_eq!(wide(bound.inputs.positions, row), 262141 + row as u64);
+        assert_eq!(
+            wide(bound.inputs.store_indices, row),
+            u64::from(slots[262141 + row])
+        );
+    }
+    assert_eq!(word(bound.inputs.tables.indices, 0), slots[0]);
+    assert_eq!(word(bound.inputs.tables.indices, 262143), slots[262143]);
+    assert_eq!(word(bound.inputs.tables.kv_indptr, 1), 262144);
+    assert_eq!(reservation.writer(), None);
+    drop(bound);
+    // At long context the original two-CTA-per-SM planner can exceed the
+    // former64-split envelope even for a single ordinary query. A one-row
+    // target/tail must fit its own scratch, not just the padded verifier.
+    let ordinary_work = [Work {
+        count: 1,
+        ..work[0]
+    }];
+    let chunk = plan::decode_chunk_size(
+        core::iter::once(262142),
+        f.query_heads,
+        f.kv_heads,
+        schema.compiled().unwrap().attention(false).unwrap().1,
+        170,
+    )
+    .unwrap();
+    let ordinary = Round {
+        common: Metadata {
+            work: &ordinary_work,
+            decode_rows: 1,
+            vocabulary: f.vocab,
+            context: f.sequence,
+            kv_slots: f.kv_slots as u64,
+            prompt_words: &[],
+            prompt_stride: f.sequence,
+            assignments: &assignments,
+        },
+        pool: &map,
+        chunk: Some(chunk),
+    }
+    .write(&layout, &mut out)
+    .unwrap();
+    assert_eq!((ordinary.summary.rows, ordinary.physical_rows), (1, 1));
+    assert!(ordinary.summary.partial_rows > 64);
+    assert!(ordinary.summary.partial_rows <= f.attention_maximum);
+    reservation.begin_write(78, 262141, 3).unwrap();
+    unsafe { reservation.abort_after_fence(78) }.unwrap();
+    drop(assignments);
+    pool.release(&mut owner.memory, reservation).ok().unwrap();
+    owner.unmap(map);
+    pool.retire(&mut owner.memory).ok().unwrap();
+    owner.retire(destination);
+}

@@ -178,11 +178,11 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     fn state_layout(&self) -> Result<port::StateLayout> {
         // Speculative recurrent columns are fixed for every Request lease.
-        // Start their positional KV at one context, as the dense Qwen port
-        // does; the existing owner grows the pool from actual Request demand.
+        // Start positional KV at one prompt Step; the existing owner grows
+        // the pool from actual Request demand, up to the Image's ceiling.
         // The Image ceiling and all B16 state leases remain available.
         let tokens = if self.live()?.schema().mtp().map_err(invalid)?.is_some() {
-            self.facts.sequence
+            self.facts.sequence.min(self.facts.rows)
         } else {
             self.facts.kv_slots.saturating_sub(1)
         };

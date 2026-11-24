@@ -271,7 +271,7 @@ fn a_body_after_its_head_decodes_and_admits() {
         budget: 0,
         prompt: &[],
     }; 2];
-    let mut words = [0u32; crate::server::http::BODY_BYTES / 4];
+    let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
     let mut handles = [Handle {
         slot: 0,
         generation: 0,

@@ -49,6 +49,10 @@ impl KvBacking {
     pub fn object(&self) -> ObjectId {
         self.object.id
     }
+    /// The charged backing's actual tier, retained through activation/park.
+    pub fn tier(&self) -> Tier {
+        self.object.location.tier
+    }
     /// Physical byte charge retained across drainage.
     pub fn bytes(&self) -> u64 {
         self.object.bytes

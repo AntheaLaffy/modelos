@@ -185,7 +185,7 @@ fn drive_mtp_case(
     assert_eq!(
         initial.kv_tokens,
         if mtp {
-            facts.sequence
+            facts.sequence.min(facts.rows)
         } else {
             ceiling.kv_tokens
         }
@@ -195,7 +195,7 @@ fn drive_mtp_case(
         assert_eq!(
             initial.kv_bytes,
             model
-                .state_layout_for_tokens(facts.sequence)
+                .state_layout_for_tokens(facts.sequence.min(facts.rows))
                 .unwrap()
                 .kv_bytes
         );
@@ -929,17 +929,9 @@ fn native_parallel_prompt_exposes_a_current_checkpoint_before_the_tail() {
 #[test]
 #[ignore = "actual sole 27B Image; composition factory routing, CPU metadata/MMU fixture only"]
 fn composition_factory_binds_the_actual_hybrid_image_contract() {
-    use std::io::{Read, Seek, SeekFrom};
-    let path = std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
-    let mut file = std::fs::File::open(path).unwrap();
-    let total = file.metadata().unwrap().len();
-    let mut header = vec![0; 4096];
-    file.read_exact(&mut header).unwrap();
+    let (header, raw, _) = hybrid_input::input();
+    let total = u64::from_le_bytes(header[16..24].try_into().unwrap());
     let h = modelos_core::image::NativeHeader::parse(&header, total).unwrap();
-    let extent = h.directory();
-    let mut raw = vec![0; extent.bytes as usize];
-    file.seek(SeekFrom::Start(extent.offset)).unwrap();
-    file.read_exact(&mut raw).unwrap();
     let directory = h.bind(&raw).unwrap();
     let private = FACTORY
         .native_layout(&directory)
@@ -992,7 +984,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     )
     .unwrap();
     let tokens = if schema.mtp().unwrap().is_some() {
-        f.sequence
+        f.sequence.min(f.rows)
     } else {
         f.kv_slots - 1
     };

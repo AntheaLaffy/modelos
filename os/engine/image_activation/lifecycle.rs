@@ -42,7 +42,7 @@ pub struct Completed {
     growth: Option<ReservedState>,
     growing: bool,
     state_tokens: u32,
-    growth_attempt: Option<(u64, u64, u64)>,
+    growth_attempt: Option<(u64, u64, u64, u64, u64)>,
     operation: Option<crate::step::PlacementRequest>,
     last: Option<crate::image::activation::retirement::Retirement>,
     next: u64,
@@ -301,9 +301,19 @@ impl Completed {
             && instance.state() == crate::InstanceState::Ready
         {
             let pending = instance.pending_state_tokens();
-            let stats =
-                crate::platform::objects::with_memory(|m| m.stats(crate::memory::Tier::Vram));
-            let stamp = (pending, stats.free_bytes, stats.largest_free);
+            let (stats, ram) = crate::platform::objects::with_memory(|m| {
+                (
+                    m.stats(crate::memory::Tier::Vram),
+                    m.stats(crate::memory::Tier::Ram),
+                )
+            });
+            let stamp = (
+                pending,
+                stats.free_bytes,
+                stats.largest_free,
+                ram.free_bytes,
+                ram.largest_free,
+            );
             if pending == 0 {
                 self.growth_attempt = None;
             }
