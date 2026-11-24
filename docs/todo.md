@@ -120,7 +120,7 @@ commits.
   a GPU check shows the overlap with coherent text (no timing before step 3).
 - `63f74555` stages Probe weights into the fenced VRAM ring; `5aa927f3` overlaps first fill with SHARED, and `ed5c7a05` checks CPU-only cancellation in both completion orders. The final GPU group now also prefetches the first remaining CPU Expert; its completed source is claimed once into the original compute path. Real mixed-source/claim/cancel hosts pass, including the old-code missing-node regression; required169models/binding4/OS605+559/access+demand/Program9 and freestanding0warnings pass. GPU coherent-text/overlap function remains with the next Flash run per417; no timing or token matching.
 
-- Quote424: COPY4/COPY5 must carry the expert staging copies beside compute, with a compute-channel fallback for RQ3's switch. First unblock the full-context reset; then wire actual copy-channel ownership and consume `Pass::free_copy`. No tuning or timing comparison (425).
+- Quote424: `ef1f8ecb` fences the full-context reset in bounded prefixes. Transfer-only Flash Programs now permit copy contexts; the generic Device can exchange drained channels without changing Step tickets, with compute-only refusal before writes. Actual inherited-copy/cancellation hosts8+2 and required OS606+559/access+demand/boot8/models171/binding4/Program9/freestanding0warnings pass. Next: share COPY4/COPY5 ownership with prefix/counter work, consume `Pass::free_copy`, and retain the compute fallback for RQ3. No tuning or timing comparison (425).
 
 ### 10. F9: conversation checkpoints.
 

@@ -4,7 +4,7 @@
 use modelos_core::{
     gpu::{
         bootstrap::{Context, Contexts, Doorbell, PendingStorage, Ram, Role},
-        channel::Pending,
+        channel::{Aliases, Channel, Pending, Table},
         execution::{Flight, GpuDevice, Key, Submission},
     },
     memory::{self, Kind, Tier},
@@ -345,7 +345,134 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     assert!(clear_step.is_drained());
     assert_eq!(clear_step.status(), modelos_core::step::Status::Cancelled);
     clear_device.clear_prepared().unwrap();
-    drop(clear_device.into_channel().ok().unwrap());
+    let copy = clear_device.into_channel().ok().unwrap();
+    assert_eq!(copy.put(), 2);
+    // Lend this SAME inherited copy context to a model Device, retaining its
+    // original compute context and charged flight metadata. MMU and releases
+    // remain CPU-emulated; no physical GPU overlap is asserted here.
+    let mut compute_fifo = [0u64; 4];
+    let mut compute_userd = [0u32; 36];
+    let mut compute_bell = [0u32; 37];
+    let mut compute_pending = [Pending::FREE; 3];
+    let compute = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: compute_fifo.as_mut_ptr(),
+                entries: 4,
+                userd: compute_userd.as_mut_ptr(),
+                userd_bytes: 144,
+                doorbell: compute_bell.as_mut_ptr(),
+                doorbell_bytes: 148,
+                token: 29,
+            },
+            Table::from_raw_parts(compute_pending.as_mut_ptr(), 3),
+        )
+    }
+    .unwrap();
+    let mut model_flights = [Flight::FREE; 3];
+    let mut model = GpuDevice::new(compute, &ordinary, &mut model_flights)
+        .ok()
+        .unwrap();
+    let loan_key = Key { segment: 20, ..key };
+    let publish = |compute| unsafe {
+        let make = if compute {
+            Submission::new
+        } else {
+            Submission::copy
+        };
+        make(
+            loan_key,
+            context.arena().address + 12288,
+            clear.len() as u32,
+            release,
+            23,
+            &mappings,
+        )
+        .unwrap()
+    };
+    model.prepare(publish(true)).unwrap();
+    let (refusal, copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
+    assert_eq!(refusal, modelos_core::Error::Invalid);
+    assert_eq!(copy.put(), 2);
+    assert_eq!(model.channel().engine(), Role::Compute);
+    model.clear_prepared().unwrap();
+    model.prepare(publish(false)).unwrap();
+    assert!(!model.prepared().unwrap().requires_compute());
+    let mut copy = copy;
+    unsafe { std::ptr::write_volatile(release.get(), 0) };
+    let prior = unsafe {
+        copy.post(
+            context.arena().address + 12288,
+            clear.len() as u32,
+            release.get(),
+            23,
+        )
+    }
+    .unwrap();
+    let (refusal, mut copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
+    assert_eq!(refusal, modelos_core::Error::State);
+    assert_eq!(copy.put(), 3);
+    assert!(!copy.poll(prior).unwrap());
+    assert_eq!(model.channel().engine(), Role::Compute);
+    unsafe { std::ptr::write_volatile(release.get(), 23) };
+    assert!(copy.poll(prior).unwrap());
+    let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
+    assert_eq!(compute.put(), 0);
+    assert_eq!(model.channel().engine(), Role::Copy);
+    // A static compute entry, valid at admission, is still refused after the
+    // loan and before a single FIFO/USERD/doorbell write.
+    let ticket = modelos_core::step::Ticket { step: 9, op: 0 };
+    assert_eq!(
+        model.post(
+            ticket,
+            &Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            &[]
+        ),
+        Err(modelos_core::Error::Invalid)
+    );
+    assert_eq!(model.channel().put(), 3);
+    unsafe { std::ptr::write_volatile(release.get(), 0) };
+    let mut loan_step = Step::<1>::new(
+        9,
+        &[Node {
+            device: 0,
+            op: Op::Gpu {
+                program: loan_key.program,
+                segment: loan_key.segment,
+                bindings: loan_key.bindings,
+            },
+            after: &[],
+        }],
+        &[],
+    )
+    .unwrap();
+    assert_eq!(loan_step.post_ready(&mut [&mut model]), Ok(1));
+    assert_eq!(model.poll(), Ok(None));
+    loan_step.cancel();
+    let (refusal, compute) = unsafe { model.replace_channel(compute) }.err().unwrap();
+    assert_eq!(refusal, modelos_core::Error::State);
+    assert_eq!(compute.put(), 0);
+    assert_eq!(model.channel().engine(), Role::Copy);
+    assert!(!loan_step.is_drained());
+    assert_eq!(owner.memory.free(arena), Err(memory::Error::Busy));
+    unsafe { std::ptr::write_volatile(release.get(), 23) };
+    loan_step
+        .complete(0, model.poll().unwrap().unwrap())
+        .unwrap();
+    assert_eq!(loan_step.status(), modelos_core::step::Status::Cancelled);
+    model.clear_prepared().unwrap();
+    let copy = unsafe { model.replace_channel(compute) }.ok().unwrap();
+    assert_eq!(copy.engine(), Role::Copy);
+    assert_eq!(copy.put(), 4);
+    assert_eq!(copy.count(), 0);
+    assert_eq!(model.channel().engine(), Role::Compute);
+    assert_eq!(model.channel().put(), 0);
+    drop(copy);
+    drop(model.into_channel().ok().unwrap());
     drop(submissions);
     drop(ram);
     owner.memory.unpin(arena_lease).unwrap();

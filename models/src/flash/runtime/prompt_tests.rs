@@ -1842,6 +1842,28 @@ with patch.object(flash_image,'directory',configured):
         let (mut saves, mut restores) = (0, 0);
         let mut output = [0xdeadbeef];
         loop {
+            if let Some(submission) = slot.device.as_ref().unwrap().prepared() {
+                match slot.native.as_ref().unwrap().phase {
+                    super::Phase::GroupStage
+                    | super::Phase::ScanStage
+                    | super::Phase::NativeReset
+                    | super::Phase::NativeSave
+                    | super::Phase::NativeRestore
+                    | super::Phase::ConversationSave => {
+                        assert!(
+                            !submission.requires_compute(),
+                            "the actual controller publishes transfers for either engine role"
+                        );
+                    }
+                    super::Phase::Route | super::Phase::GroupGpu | super::Phase::ScanCompute => {
+                        assert!(
+                            submission.requires_compute(),
+                            "routing and Expert kernels retain their compute requirement"
+                        );
+                    }
+                    _ => {}
+                }
+            }
             assert_eq!(
                 step.post_ready(&mut [slot.device.as_mut().unwrap(), &mut cpu_device]),
                 Ok(current_nodes)

@@ -249,6 +249,12 @@ fn drain_program(
     signal: &UnsafeCell<u32>,
 ) {
     let submissions = [unsafe { compiled.submission(mappings) }.unwrap()];
+    if compiled.recording().packets != 0 {
+        assert!(
+            submissions[0].requires_compute(),
+            "captured launch packets must stay on a compute context"
+        );
+    }
     let mut fifo = [0u64; 4];
     let mut userd = [0u32; 36];
     let mut bell = [0u32; 37];
@@ -1148,6 +1154,12 @@ fn composition_binding(
             let expected = reference.push_words().to_vec();
             assert_eq!(reference.recording().kernels, 0);
             assert_eq!(reference.recording().copies, count as u32);
+            assert!(
+                !unsafe { reference.submission(&retained) }
+                    .unwrap()
+                    .requires_compute(),
+                "original scan staging contains only copy/acquire commands"
+            );
             drop(reference);
             let program = {
                 let ops = [ExpertOp::ScanStage(batch)];

@@ -411,7 +411,18 @@ impl<'a, 'image> Program<'a, 'image> {
                 }
             }
         }
-        Submission::new(
+        // Passed-through packets may contain compute without contributing to
+        // the composed kernel count. Only an entirely copy-only recording can
+        // use an inherited copy context; mixed Programs keep the compute role.
+        let publish = if self.recording.kernels == 0
+            && self.recording.roots == 0
+            && self.recording.packets == 0
+        {
+            Submission::copy
+        } else {
+            Submission::new
+        };
+        publish(
             self.key,
             self.storage.push.address(),
             self.recording.words as u32,

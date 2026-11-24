@@ -114,6 +114,11 @@ impl<'a> Submission<'a> {
     pub fn key(&self) -> Key {
         self.key
     }
+    /// Whether the publisher's commands require the inherited compute role.
+    /// A copy-only submission can use either role; this grants no channel lease.
+    pub fn requires_compute(&self) -> bool {
+        self.needs_compute
+    }
 }
 /// Caller-charged ticket metadata; capacity is the actual Channel's FIFO depth.
 #[derive(Clone, Copy)]
@@ -221,6 +226,40 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     pub fn channel(&self) -> &Channel<'c> {
         &self.channel
     }
+    /// The currently retained owner-built Program, before or after its post.
+    pub fn prepared(&self) -> Option<&Submission<'a>> {
+        self.prepared.as_ref()
+    }
+    /// Exchange drained channels without replacing this Device or its Step
+    /// ticket metadata. Refusal returns the incoming channel unchanged.
+    ///
+    /// # Safety
+    /// Both channels address the SAME retained GPU space as every submission
+    /// and mapping. The caller retains the returned channel and all of its
+    /// resources until it can be handed back to its original owner. Neither
+    /// channel may be leased to another user while this Device owns it.
+    pub unsafe fn replace_channel(
+        &mut self,
+        channel: Channel<'c>,
+    ) -> core::result::Result<Channel<'c>, (Error, Channel<'c>)> {
+        let error = if self.quarantined {
+            Some(Error::Quarantined)
+        } else if self.in_flight() != 0 || self.channel.in_flight() || channel.in_flight() {
+            Some(Error::State)
+        } else if self
+            .prepared
+            .as_ref()
+            .is_some_and(|s| s.needs_compute && channel.engine() != Engine::Compute)
+        {
+            Some(Error::Invalid)
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            return Err((error, channel));
+        }
+        Ok(core::mem::replace(&mut self.channel, channel))
+    }
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
@@ -263,6 +302,11 @@ impl Device for GpuDevice<'_, '_> {
                 .ok_or(Error::Invalid)?;
             (s, Some(index))
         };
+        // A drained Device can borrow another inherited engine role. Check
+        // the actual selected Program again before any device-visible store.
+        if submission.needs_compute && self.channel.engine() != Engine::Compute {
+            return Err(Error::Invalid);
+        }
         let slot = match self.flights.iter().position(|f| f.step.is_none()) {
             Some(slot) => slot,
             None => return Ok(Posted::Busy),
