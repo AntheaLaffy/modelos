@@ -242,6 +242,146 @@ fn both_copy_roles_follow_actual_tickets_and_ablation_keeps_compute_fallback() {
 }
 
 #[test]
+fn a_separate_transfer_posts_beside_compute_and_returns_its_own_copy_context() {
+    for independent in [true, false] {
+        for copy_first in [true, false] {
+            let pool = pool();
+            pool.set_table(Table {
+                independent,
+                preferred: Some(3),
+            });
+            let mut owner = support::Owner::new();
+            let map = owner.map(0x10000, 4096);
+            let mappings = [&map];
+            let signals = [UnsafeCell::new(0), UnsafeCell::new(0)];
+            let keys = [
+                Key {
+                    program: 41,
+                    segment: 1,
+                    bindings: 7,
+                },
+                Key {
+                    program: 42,
+                    segment: 1,
+                    bindings: 7,
+                },
+            ];
+            let mut flights = [Flight::FREE; 3];
+            let mut gpu = GpuDevice::new(Registers::channel(Engine::Compute, 5), &[], &mut flights)
+                .ok()
+                .unwrap();
+            gpu.prepare(
+                unsafe { Submission::new(keys[0], 0x10000, 8, &signals[0], 11, &mappings) }
+                    .unwrap(),
+            )
+            .unwrap();
+            let mut loan = None;
+            let mut step = Step::<2>::open(89, &[]).unwrap();
+            step.append(node(keys[0])).unwrap();
+            assert_eq!(
+                step.post_ready(&mut [&mut unsafe {
+                    Device::new(&mut gpu, Some(pool), &mut loan)
+                }]),
+                Ok(1)
+            );
+            assert!(loan.is_none());
+            assert_eq!(gpu.channel().put(), 1);
+            gpu.prepare_copy(
+                unsafe { Submission::copy(keys[1], 0x10040, 8, &signals[1], 17, &mappings) }
+                    .unwrap(),
+            )
+            .unwrap();
+            step.append(node(keys[1])).unwrap();
+            step.seal().unwrap();
+            assert_eq!(
+                step.post_ready(&mut [&mut unsafe {
+                    Device::new(&mut gpu, Some(pool), &mut loan)
+                }]),
+                Ok(1)
+            );
+            assert_eq!(gpu.in_flight(), 2);
+            assert_eq!(gpu.channel().engine(), Engine::Compute);
+            assert_eq!(gpu.channel().put(), if independent { 1 } else { 2 });
+            assert_eq!(loan.as_ref().map(Loan::id), independent.then_some(3));
+            assert_eq!(
+                unsafe { &*pool.slots.get() }
+                    .iter()
+                    .filter(|s| s.taken.is_some())
+                    .count(),
+                if independent { 1 } else { 2 }
+            );
+            pool.set_table(Table {
+                independent: false,
+                preferred: Some(2),
+            });
+            step.cancel();
+            let first = usize::from(copy_first);
+            unsafe {
+                signals[first]
+                    .get()
+                    .write_volatile(if copy_first { 17 } else { 11 })
+            };
+            // A written SYS release is not a hand-back until the actual
+            // original Channel ticket is collected by the same Step adapter.
+            assert_eq!(loan.is_some(), independent);
+            let done = unsafe { Device::new(&mut gpu, Some(pool), &mut loan) }
+                .poll()
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                done.ticket,
+                Ticket {
+                    step: 89,
+                    op: first as u16
+                }
+            );
+            step.complete(0, done).unwrap();
+            assert!(!step.is_drained());
+            assert_eq!(gpu.in_flight(), 1);
+            assert_eq!(loan.is_some(), independent && !copy_first);
+            assert_eq!(
+                gpu.release_word(),
+                (signals[1 - first].get(), if copy_first { 11 } else { 17 })
+            );
+            if copy_first {
+                gpu.clear_copy().unwrap();
+            }
+            let second = 1 - first;
+            unsafe {
+                signals[second]
+                    .get()
+                    .write_volatile(if copy_first { 11 } else { 17 })
+            };
+            let done = unsafe { Device::new(&mut gpu, Some(pool), &mut loan) }
+                .poll()
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                done.ticket,
+                Ticket {
+                    step: 89,
+                    op: second as u16
+                }
+            );
+            step.complete(0, done).unwrap();
+            assert_eq!(step.status(), Status::Cancelled);
+            assert!(step.is_drained());
+            assert!(loan.is_none());
+            gpu.clear_copy().unwrap();
+            gpu.clear_prepared().unwrap();
+            assert!(gpu.into_channel().is_ok());
+            // Both original copy roles remain available after either order.
+            let a = unsafe { pool.take(true) }.unwrap();
+            let b = unsafe { pool.take(true) }.unwrap();
+            assert!(unsafe { pool.take(true) }.is_none());
+            unsafe { a.release() }.ok().unwrap();
+            unsafe { b.release() }.ok().unwrap();
+            owner.retire(map);
+        }
+    }
+}
+
+#[test]
 fn an_idle_control_borrow_returns_only_after_its_native_ticket_is_collected() {
     let pool = pool();
     let mut owner = support::Owner::new();

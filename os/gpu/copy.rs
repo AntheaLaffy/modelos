@@ -194,10 +194,12 @@ impl<'a> Lease<'a> {
     }
 }
 
-/// A copy context in a model Device and its retained original compute view.
+/// A copy context beside compute, or the drained Device's original compute
+/// view retained while a single transfer borrows its place.
 pub struct Loan<'a> {
     lease: Lease<'a>,
     compute: Option<Channel<'a>>,
+    parallel: bool,
 }
 impl Loan<'_> {
     pub fn id(&self) -> u32 {
@@ -226,10 +228,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
         Self { gpu, pool, loan }
     }
     fn borrow(&mut self, op: &Op<'_>) -> Result<()> {
-        if self.loan.is_some()
-            || self.gpu.in_flight() != 0
-            || self.gpu.channel().engine() != Engine::Compute
-        {
+        if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
             return Ok(());
         }
         let Op::Gpu {
@@ -240,16 +239,26 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
         else {
             return Ok(());
         };
-        let Some(s) = self.gpu.prepared() else {
+        let key = super::execution::Key {
+            program,
+            segment,
+            bindings,
+        };
+        let parallel = self.gpu.copy_prepared().is_some_and(|s| s.key() == key);
+        let Some(s) = (if parallel {
+            self.gpu.copy_prepared()
+        } else {
+            self.gpu.prepared()
+        }) else {
             return Ok(());
         };
         if s.requires_compute()
-            || s.key()
-                != (super::execution::Key {
-                    program,
-                    segment,
-                    bindings,
-                })
+            || s.key() != key
+            || if parallel {
+                self.gpu.copy_in_flight() != 0
+            } else {
+                self.gpu.in_flight() != 0
+            }
         {
             return Ok(());
         }
@@ -257,11 +266,35 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
             return Ok(());
         };
         let taken = lease.take().ok_or(Error::State)?;
+        if parallel {
+            return match unsafe { self.gpu.attach_copy_channel(taken.channel) } {
+                Ok(()) => {
+                    *self.loan = Some(Loan {
+                        lease,
+                        compute: None,
+                        parallel: true,
+                    });
+                    Ok(())
+                }
+                Err((error, channel)) => {
+                    lease.taken = Some(lease.returned(channel));
+                    if let Err(lease) = unsafe { lease.release() } {
+                        *self.loan = Some(Loan {
+                            lease,
+                            compute: None,
+                            parallel: false,
+                        });
+                    }
+                    Err(error)
+                }
+            };
+        }
         match unsafe { self.gpu.replace_channel(taken.channel) } {
             Ok(compute) => {
                 *self.loan = Some(Loan {
                     lease,
                     compute: Some(compute),
+                    parallel: false,
                 })
             }
             Err((error, channel)) => {
@@ -272,6 +305,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
                     *self.loan = Some(Loan {
                         lease,
                         compute: None,
+                        parallel: false,
                     });
                 }
                 return Err(error);
@@ -283,6 +317,18 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
         let Some(mut loan) = self.loan.take() else {
             return Ok(());
         };
+        if loan.parallel {
+            match self.gpu.take_copy_channel() {
+                Ok(channel) => {
+                    loan.lease.taken = Some(loan.lease.returned(channel));
+                    loan.parallel = false;
+                }
+                Err(error) => {
+                    *self.loan = Some(loan);
+                    return Err(error);
+                }
+            }
+        }
         if let Some(compute) = loan.compute.take() {
             match unsafe { self.gpu.replace_channel(compute) } {
                 Ok(channel) => loan.lease.taken = Some(loan.lease.returned(channel)),
@@ -297,6 +343,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
             *self.loan = Some(Loan {
                 lease,
                 compute: None,
+                parallel: false,
             });
             return Err(Error::State);
         }
@@ -312,7 +359,9 @@ impl Port for Device<'_, '_, '_> {
         // An error retains the entire loan. A timestamp or cancelled Step
         // never reaches hand_back without the actual Channel release receipt.
         let done = self.gpu.poll()?;
-        if self.gpu.in_flight() == 0 {
+        if self.loan.as_ref().is_some_and(|l| l.parallel) && self.gpu.copy_in_flight() == 0
+            || self.gpu.in_flight() == 0
+        {
             self.hand_back()?;
         }
         Ok(done)

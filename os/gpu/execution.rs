@@ -125,13 +125,21 @@ impl<'a> Submission<'a> {
 pub struct Flight {
     step: Option<Ticket>,
     native: u64,
-    source: Option<usize>,
+    source: Source,
+    independent: bool,
+}
+#[derive(Clone, Copy)]
+enum Source {
+    Prepared,
+    Copy,
+    Static(usize),
 }
 impl Flight {
     pub const FREE: Self = Self {
         step: None,
         native: 0,
-        source: None,
+        source: Source::Prepared,
+        independent: false,
     };
 }
 
@@ -142,6 +150,8 @@ pub struct GpuDevice<'a, 'c> {
     channel: Channel<'c>,
     submissions: &'a [Submission<'a>],
     prepared: Option<Submission<'a>>,
+    copy: Option<Submission<'a>>,
+    copy_channel: Option<Channel<'c>>,
     flights: &'a mut [Flight],
     quarantined: bool,
 }
@@ -171,6 +181,8 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
             channel,
             submissions,
             prepared: None,
+            copy: None,
+            copy_channel: None,
             flights,
             quarantined: false,
         })
@@ -189,11 +201,95 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         if submission.needs_compute && self.channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
         }
-        if self.submissions.iter().any(|old| old.key == submission.key) {
+        if self.submissions.iter().any(|old| old.key == submission.key)
+            || self.copy.as_ref().is_some_and(|s| s.key == submission.key)
+        {
             return Err(Error::Invalid);
         }
         self.prepared = Some(submission);
         Ok(())
+    }
+    /// Retain a separately backed transfer while the current compute Program
+    /// is live. Its publisher keeps its own commands, release and operands;
+    /// preparing it grants no readiness or completion to either Program.
+    pub fn prepare_copy(&mut self, submission: Submission<'a>) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self
+            .flights
+            .iter()
+            .any(|f| f.step.is_some() && matches!(f.source, Source::Copy))
+        {
+            return Err(Error::State);
+        }
+        if submission.needs_compute
+            || self
+                .prepared
+                .as_ref()
+                .is_some_and(|s| s.key == submission.key)
+            || self.submissions.iter().any(|s| s.key == submission.key)
+        {
+            return Err(Error::Invalid);
+        }
+        self.copy = Some(submission);
+        Ok(())
+    }
+    /// Return the transfer's recording storage only after its exact ticket
+    /// has been collected. The compute Program may still be in flight.
+    pub fn clear_copy(&mut self) -> Result<()> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self
+            .flights
+            .iter()
+            .any(|f| f.step.is_some() && matches!(f.source, Source::Copy))
+        {
+            return Err(Error::State);
+        }
+        self.copy = None;
+        Ok(())
+    }
+    /// The independent transfer's retained recording, including before post.
+    pub fn copy_prepared(&self) -> Option<&Submission<'a>> {
+        self.copy.as_ref()
+    }
+    pub(super) fn copy_in_flight(&self) -> usize {
+        self.flights
+            .iter()
+            .filter(|f| f.step.is_some() && matches!(f.source, Source::Copy))
+            .count()
+    }
+    /// The copy-pool adapter retains the original lease and proves the same
+    /// private space, exactly as for replace_channel. Compute may remain live.
+    pub(super) unsafe fn attach_copy_channel(
+        &mut self,
+        channel: Channel<'c>,
+    ) -> core::result::Result<(), (Error, Channel<'c>)> {
+        let error = if self.quarantined {
+            Some(Error::Quarantined)
+        } else if self.copy_channel.is_some() || self.copy_in_flight() != 0 || channel.in_flight() {
+            Some(Error::State)
+        } else if channel.engine() != Engine::Copy {
+            Some(Error::Invalid)
+        } else {
+            None
+        };
+        if let Some(error) = error {
+            return Err((error, channel));
+        }
+        self.copy_channel = Some(channel);
+        Ok(())
+    }
+    pub(super) fn take_copy_channel(&mut self) -> Result<Channel<'c>> {
+        if self.quarantined {
+            return Err(Error::Quarantined);
+        }
+        if self.copy_in_flight() != 0 || self.copy_channel.as_ref().is_some_and(|c| c.in_flight()) {
+            return Err(Error::State);
+        }
+        self.copy_channel.take().ok_or(Error::State)
     }
     pub fn clear_prepared(&mut self) -> Result<()> {
         if self.quarantined {
@@ -217,7 +313,14 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         self.flights.iter().filter(|f| f.step.is_some()).count()
     }
     pub fn release_word(&self) -> (*mut u32, u32) {
-        self.channel.release_word()
+        let main = self.channel.release_word();
+        if !main.0.is_null() {
+            main
+        } else {
+            self.copy_channel
+                .as_ref()
+                .map_or(main, Channel::release_word)
+        }
     }
     /// The Channel this device drives, borrowed for a caller that must keep
     /// ownership across posts. `into_channel` is the checked hand-back; this is
@@ -263,7 +366,11 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     /// Only actual completion permits returning the Channel to another owner.
     /// An uncertain device still owns every operand; recovery is outside Step.
     pub fn into_channel(self) -> core::result::Result<Channel<'c>, Self> {
-        if self.quarantined || self.in_flight() != 0 || self.channel.in_flight() {
+        if self.quarantined
+            || self.in_flight() != 0
+            || self.channel.in_flight()
+            || self.copy_channel.is_some()
+        {
             Err(self)
         } else {
             Ok(self.channel)
@@ -292,7 +399,9 @@ impl Device for GpuDevice<'_, '_> {
         }
         let (submission, source) = if let Some(s) = self.prepared.as_ref().filter(|s| s.key == key)
         {
-            (s, None)
+            (s, Source::Prepared)
+        } else if let Some(s) = self.copy.as_ref().filter(|s| s.key == key) {
+            (s, Source::Copy)
         } else {
             let (index, s) = self
                 .submissions
@@ -300,11 +409,17 @@ impl Device for GpuDevice<'_, '_> {
                 .enumerate()
                 .find(|(_, s)| s.key == key)
                 .ok_or(Error::Invalid)?;
-            (s, Some(index))
+            (s, Source::Static(index))
         };
         // A drained Device can borrow another inherited engine role. Check
         // the actual selected Program again before any device-visible store.
-        if submission.needs_compute && self.channel.engine() != Engine::Compute {
+        let independent = matches!(source, Source::Copy) && self.copy_channel.is_some();
+        let channel = if independent {
+            self.copy_channel.as_mut().unwrap()
+        } else {
+            &mut self.channel
+        };
+        if submission.needs_compute && channel.engine() != Engine::Compute {
             return Err(Error::Invalid);
         }
         let slot = match self.flights.iter().position(|f| f.step.is_none()) {
@@ -315,7 +430,7 @@ impl Device for GpuDevice<'_, '_> {
         // Once posted, the native ticket and Step ticket retire together only
         // at the final Program release, never at GPPut/GPGet or a timer.
         let native = match unsafe {
-            self.channel.post(
+            channel.post(
                 submission.push,
                 submission.words,
                 submission.release.get(),
@@ -345,6 +460,7 @@ impl Device for GpuDevice<'_, '_> {
             step: Some(ticket),
             native,
             source,
+            independent,
         };
         Ok(Posted::Accepted)
     }
@@ -354,14 +470,20 @@ impl Device for GpuDevice<'_, '_> {
         }
         for flight in self.flights.iter_mut() {
             let Some(ticket) = flight.step else { continue };
-            match self.channel.poll(flight.native) {
+            let channel = if flight.independent {
+                self.copy_channel.as_mut().ok_or(Error::State)?
+            } else {
+                &mut self.channel
+            };
+            match channel.poll(flight.native) {
                 Ok(false) => {}
                 Ok(true) => {
-                    // The prepared view cannot change while any flight exists;
+                    // Each prepared view stays through its own flights;
                     // static-table views are borrowed for this Device's life.
                     let submission = match flight.source {
-                        Some(i) => self.submissions.get(i),
-                        None => self.prepared.as_ref(),
+                        Source::Static(i) => self.submissions.get(i),
+                        Source::Prepared => self.prepared.as_ref(),
+                        Source::Copy => self.copy.as_ref(),
                     };
                     self.last_duration = submission
                         .and_then(|s| s.timing)
