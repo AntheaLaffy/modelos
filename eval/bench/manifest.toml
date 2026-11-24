@@ -815,7 +815,7 @@ case = "bench-headline-qwen4-kvcached"
 runtime = "one recorded-arrival replay; not measured"
 tolerance = "completion and per-model SLO fractions reported, no output or timing gate"
 backs = "docs/osdi/experiments.md RQ1, Prism kvcached baseline preparation"
-baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native install and GPU function pending."
+baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native extension installed and98 Python host tests pass; GPU function pending."
 
 [experiment.headline-azure6-kvcached]
 claim = "Many-model heterogeneous elastic KV control"

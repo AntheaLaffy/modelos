@@ -151,7 +151,7 @@ kind = "environment"
 source = "https://github.com/ovg-project/kvcached/releases/tag/v0.1.6 (Apache-2.0); source archive https://api.github.com/repos/ovg-project/kvcached/tarball/v0.1.6"
 revision = "kvcached 0.1.6; source archive sha256 2b93e1b1a532acaddb07d0bfe69dc92ca2a77c65bff13e5c1de76096345b86e0"
 size_gib = 0.1
-note = "Separate Python 3.12 environment, zz_base.pth loads the existing data.venv_vllm site-packages (vLLM 0.32.0/Torch 2.13.0), no Torch copy or upstream environment modification. posix-ipc 1.3.2 and wrapt 2.5.2 installed; native extension installation queued under /workspaces/gpu.lock, receipt /workspaces/.agent-state/lanes/ws/base/install-kvcached.exit. Build recipe install-kvcached.sh in that lane directory. No GPU smoke yet; baseline is not validated until native build and real request succeed."
+note = "Separate Python 3.12 environment, zz_base.pth loads the existing data.venv_vllm site-packages (vLLM 0.32.0/Torch 2.13.0), no Torch copy or upstream environment modification. posix-ipc 1.3.2 and wrapt 2.5.2 installed; native extension built and installed successfully under /workspaces/gpu.lock (install-kvcached.exit=0, install-kvcached-r2.log in /workspaces/.agent-state/lanes/ws/base). Upstream autopatch file installed. Build recipe install-kvcached.sh in that lane directory. Required Python suite passes98/98 (pyunit-r2.log/exit=0, source2770cb695); original failed r1 receipt is retained (existing test read an empty just-created child output file; focused rerun and full retry pass). No GPU smoke yet: plugin compatibility/coherent real request remain unverified."
 
 [data.nvidia_mps]
 path = "/workspaces/downloads/nvidia-615.78.08"
