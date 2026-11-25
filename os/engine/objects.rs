@@ -869,6 +869,9 @@ pub struct Instance<E: Engine> {
     placement: crate::engine::policy::PlacementState,
     kv_pending: Option<crate::memory::access::Usage>,
     kv_usage: Option<crate::memory::access::Usage>,
+    /// Its row in the KV hot/cold table (`policy::kv`): the heat its
+    /// published KV observations add up to, decayed by owner time.
+    kv_heat: crate::engine::policy::kv::Heat,
     state_pending: Option<crate::memory::access::StateUsage>,
     state_usage: Option<crate::memory::access::StateUsage>,
     /// Strata's draft policy for this Instance's decode windows
@@ -973,6 +976,7 @@ impl<E: Engine> Instance<E> {
         );
         core::ptr::addr_of_mut!((*storage).kv_pending).write(None);
         core::ptr::addr_of_mut!((*storage).kv_usage).write(None);
+        core::ptr::addr_of_mut!((*storage).kv_heat).write(crate::engine::policy::kv::Heat::new());
         core::ptr::addr_of_mut!((*storage).state_pending).write(None);
         core::ptr::addr_of_mut!((*storage).state_usage).write(None);
         core::ptr::addr_of_mut!((*storage).draft).write(
@@ -1240,6 +1244,11 @@ impl<E: Engine> Instance<E> {
     pub fn kv_usage(&self) -> Option<crate::memory::access::Usage> {
         self.kv_usage
     }
+    /// This Instance's KV heat at `now` (`policy::kv`), which the VRAM
+    /// pressure path reads: 0 is cold.
+    pub fn kv_heat(&self, now: u64) -> u64 {
+        self.kv_heat.at(now)
+    }
     /// The mechanism accumulates observations beside accepted work. Publication
     /// remains at the existing between-Step observe hook below.
     pub(crate) fn stage_kv_usage(&mut self, usage: crate::memory::access::Usage) {
@@ -1466,6 +1475,9 @@ impl<E: Engine> Instance<E> {
     pub fn observe(&mut self, seen: &crate::engine::policy::Observation) {
         if let Some(usage) = self.kv_pending.take() {
             self.kv_usage = Some(usage);
+            // The same publication folds it into the KV hot/cold table.
+            self.kv_heat
+                .observe(usage, crate::platform::envelope::now_ns());
         }
         if let Some(usage) = self.state_pending.take() {
             self.state_usage = Some(usage);

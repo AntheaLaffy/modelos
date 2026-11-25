@@ -24,6 +24,7 @@ pub mod adapt;
 pub mod admission;
 pub mod budget;
 pub mod draft;
+pub mod kv;
 pub mod loaded;
 pub mod pcie;
 pub mod schedule;

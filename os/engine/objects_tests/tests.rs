@@ -2033,6 +2033,8 @@ fn the_engines_counter_inputs_cross_to_an_attached_policy() {
         busy_ns: 5,
     };
     instance.observe(&observation);
+    // The same hook folds it into the Instance's KV hot/cold row.
+    assert_eq!(instance.kv_heat(0), 30);
     let inputs = crate::engine::policy::loaded::Inputs::of(&instance);
     let kv = inputs.kv.expect("the published observation is read");
     assert_eq!(

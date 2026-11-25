@@ -1164,6 +1164,17 @@ impl Retained {
         // while nothing is measured (`policy::budget`), not the first slot.
         let idle = &mut idle[..found];
         crate::engine::policy::budget::park_order(idle);
+        // The KV hot/cold table (`policy::kv`): a park moves the whole KV
+        // to RAM, so among these the Instance whose KV the access counters
+        // saw least, decayed by owner time, yields first and the hottest
+        // KV stays in VRAM longest. Equal heat, and every Instance while
+        // no counter is armed, keeps the budget's order.
+        let mut heat = [0u64; 32];
+        for (h, c) in heat.iter_mut().zip(idle.iter()) {
+            *h = crate::engine::owner::registry::get(self.slots[c.slot].instance)
+                .map_or(0, |instance| instance.kv_heat(now));
+        }
+        crate::engine::policy::kv::coldest_first(idle, &mut heat[..found]);
         for c in idle.iter() {
             let owner = &mut *self.slots.as_mut_ptr().add(c.slot);
             let Ok(instance) = crate::engine::owner::registry::get(owner.instance) else {
