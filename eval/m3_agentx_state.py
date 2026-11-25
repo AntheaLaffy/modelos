@@ -20,18 +20,24 @@ import argparse
 import json
 from pathlib import Path
 
-# 27B (NVFP4 hybrid, MTP) state bytes per token: 11,068,768,256 reserved state
-# bytes for 90,260 tokens (ROLE_IMAGE state_growth_reserved, job
-# q27-full-context-agent-functional-20261124/guest-r4). Its fixed recurrent
-# state is about 0.1 GB, under 1% at that length, so it is not separated.
-KV_BYTES_PER_TOKEN = 11_068_768_256 / 90_260
+# 27B (NVFP4 hybrid, MTP) state bytes, a fixed part per Instance plus a part
+# per token, from three measured layouts that lie on one line: 9,139,388,416 B
+# for 34,793 tokens (ROLE_STATE_GROWTH backing_wait, job
+# q27-shared-agent-full-context-functional-20261124/r14c) and 11,068,768,256 B
+# for 90,260 tokens (ROLE_IMAGE state_growth_reserved, guest-r4) give the two
+# parts; the third, 8,214,544,384 B for 8,192 tokens (ROLE_NATIVE_RESOURCES
+# kv_bytes, r14c), lies within 0.5 MB of the line. 5cda484c9 divided one
+# point by its tokens and so spread the fixed part over every token.
+KV_BYTES_PER_TOKEN = (11_068_768_256 - 9_139_388_416) // (90_260 - 34_793)
+KV_FIXED_27B = 9_139_388_416 - 34_793 * KV_BYTES_PER_TOKEN
 # VRAM free before any model loads: 31.44 GiB (docs/numbers.md number 10,
 # ROLE_MEMORY before_models). The 27B's weights 20,999,155,712 B, rotary table
 # 98,566,144 B and Instance workspace 929,263,872 B (ROLE_NATIVE_BODY and
 # ROLE_NATIVE_ROUNDS lines, job q27-shared-agent-full-context-functional-20261124/r14c).
 VRAM_FREE = int(31.44 * 2**30)
 WEIGHTS_27B = 20_999_155_712 + 98_566_144 + 929_263_872
-KV_ROOM_27B = VRAM_FREE - WEIGHTS_27B
+# What the Instance's fixed state leaves for the sessions' KV beside its weights.
+KV_ROOM_27B = VRAM_FREE - WEIGHTS_27B - KV_FIXED_27B
 CONTEXT_27B = 262_144
 # Gaps are also reported capped: the longest recorded gaps (days) are a person
 # leaving the session, which would dominate an uncapped sum.
@@ -99,7 +105,9 @@ def analyse(lines):
                            at_least_32k=sum(p >= 32_768 for p in prompts) / len(prompts) if prompts else None,
                            at_least_128k=sum(p >= 131_072 for p in prompts) / len(prompts) if prompts else None),
         session_peak_tokens=quantiles(peaks),
-        kv_27b=dict(bytes_per_token=KV_BYTES_PER_TOKEN, room_bytes=KV_ROOM_27B,
+        kv_27b=dict(bytes_per_token=KV_BYTES_PER_TOKEN, fixed_bytes=KV_FIXED_27B,
+                    instance_state_at_full_context_bytes=KV_FIXED_27B + CONTEXT_27B * KV_BYTES_PER_TOKEN,
+                    room_bytes=KV_ROOM_27B,
                     room_tokens=int(KV_ROOM_27B / KV_BYTES_PER_TOKEN),
                     full_context_bytes=CONTEXT_27B * KV_BYTES_PER_TOKEN,
                     session_peak_bytes=quantiles(kv_peak),
