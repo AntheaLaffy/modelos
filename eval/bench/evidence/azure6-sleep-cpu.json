@@ -1,0 +1,39 @@
+{
+  "scope": "CPU failure audit and scene preparation only; no GPU function or framework-suite coverage claim",
+  "failures": [
+    {
+      "jobs": [
+        "bench-headline-azure6-sleep1-r1",
+        "bench-headline-azure6-sleep2-r1"
+      ],
+      "cause": "ZMQ IPC parent directory did not exist",
+      "receipt": "lifecycle/model-0/server.log:79",
+      "repair": "vllm-sleep.sh creates declared VLLM_RPC_BASE_PATH before the server; existing Backend.start also creates it"
+    },
+    {
+      "job": "bench-headline-azure6-sleep1-r2",
+      "cause": "Guest global OOM killed VLLM::EngineCor pid613 while the8B model was parking; outer readiness later failed. EngineDeadError is a cleanup consequence, not the root cause.",
+      "receipt": "guest/eval-boot.log:562-563",
+      "boundary": "Guest stays32GiB; memory feasibility is unproven. No pretend repair by changing weights, memory or sleep semantics."
+    },
+    {
+      "job": "bench-headline-azure6-sleep2-r2",
+      "cause": "Strata serve.server module not found because PYTHONPATH used missing /workspaces/modelos/assets/offload-original-worker-r2",
+      "receipt": "lifecycle/model-2/server.log:1",
+      "repair": "Use existing canonical /local-nvme/assets/offload-original-worker-r2 source and declare it as artifact"
+    },
+    {
+      "job": "bench-headline-azure6-sleep2-r3",
+      "cause": "External SIGTERM; worker records SystemExit(terminated by signal15); QEMU records sender2527094(bash). First three backends started/parked. Initiator intent is not established.",
+      "receipt": "perf-done.json; guest/eval-boot.log final line; lifecycle/transitions.jsonl",
+      "boundary": "Interrupted initialization is neither successful function nor architecture/capacity rejection."
+    }
+  ],
+  "readiness": "Original outer600s cannot cover six serial Backend.start deadlines of1200s each; new outer7200s only changes initialization allowance, not requests or SLO.",
+  "checks": {
+    "bash -n eval/bench/scripts/vllm-sleep.sh": 0,
+    "headline-azure6-sleep1 --dry": 0,
+    "headline-azure6-sleep2 --dry": 0
+  },
+  "pending": "Function check both levels; sleep1 offloaded-weight RAM demand may exceed fixed guest capacity"
+}

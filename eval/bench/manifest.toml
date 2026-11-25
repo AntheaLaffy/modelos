@@ -852,3 +852,21 @@ runtime = "one original AgentX replay; not measured"
 tolerance = "completion and per-job metrics reported; output differences report-only"
 backs = "docs/osdi/experiments.md RQ4, SGLang HiCache for the 27B"
 baseline = "Original AgentX27B corpus, NVFP4 target, trained262144context, NEXTN MTP3/topk1/draft4, HiCache page64 with stock host-memory-aware sizing, no storage backend. Same0.92 static fraction and8 running requests as AgentX MTP. Context capacity and coherent response unverified on GPU."
+
+[experiment.headline-azure6-sleep1]
+claim = "Many-model host experiment"
+kind = "perf"
+case = "bench-headline-azure6-sleep1"
+runtime = "six sequential backend initializations, then recorded replay"
+tolerance = "completion and setup refusals reported; no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1, vLLM sleep level 1"
+baseline = "Actual vLLM0.32 sleep level1 and original Strata restart, unchanged Azure6 copy-control corpus; guest OOM and cancellation receipts are setup evidence, not capacity/SLO results."
+
+[experiment.headline-azure6-sleep2]
+claim = "Many-model host experiment"
+kind = "perf"
+case = "bench-headline-azure6-sleep2"
+runtime = "six sequential backend initializations, then recorded replay"
+tolerance = "completion and setup refusals reported; no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1, vLLM sleep level 2"
+baseline = "Actual vLLM0.32 sleep level2 and original Strata restart, unchanged Azure6 copy-control corpus; guest OOM and cancellation receipts are setup evidence, not capacity/SLO results."
