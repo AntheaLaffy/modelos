@@ -58,6 +58,11 @@ def parser():
     native.add_argument('--numerical', type=Path, required=True)
     native.add_argument('--catalog', type=Path, required=True)
     native.add_argument('--output', type=Path, required=True)
+    finetune = commands.add_parser('finetune', help="Assemble a full-weight fine-tune's Image from its weights and its base Image's Programs")
+    finetune.add_argument('base', type=Path)
+    finetune.add_argument('--weights', type=Path, required=True)
+    finetune.add_argument('--catalog', type=Path, required=True)
+    finetune.add_argument('--output', type=Path, required=True)
     rebind = commands.add_parser('rebind', help='Replace one Image Program bank in place, preserving learned tensors')
     rebind.add_argument('image', type=Path)
     rebind.add_argument('--programs', type=Path, required=True)
@@ -175,6 +180,11 @@ def main(argv=None):
                 result = prepare(arguments.weights, arguments.programs, arguments.output,
                     rotary=arguments.rotary, numerical=arguments.numerical,
                     runtime_metadata=True, catalog=arguments.catalog)
+            elif arguments.command == 'finetune':
+                from kernels.capture.image.native_finetune import prepare
+                result = prepare(arguments.base, arguments.weights, arguments.catalog, arguments.output)
+                result = dict(output=str(arguments.output), catalog=result['catalog'],
+                              payload=result['payload'], base_image=result['base_image'])
             elif arguments.command == 'rebind':
                 from kernels.capture.image.rebind import replace
                 result = replace(arguments.image, arguments.programs, arguments.attention_maximum,

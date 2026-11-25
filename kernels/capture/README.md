@@ -21,6 +21,9 @@ records; `offload/` recovers original-engine publication/link metadata;
 `environment/` prepares pinned host inputs. `cpu.py` compiles unchanged
 Strata/ggml/musl objects; `mmq.py`/`mmq.rs` read original host launch metadata.
 Use `./modelos capture --help` for publication and reference subcommands.
+A full-weight fine-tune's Image is `capture weights` over its checkpoint, then
+`capture finetune BASE --weights W --catalog C --output O`: its own weights and
+rotary rows with the base Image's unchanged Program bank and numerical records.
 
 Inspection and nonpublishing reconstruction hold both canonical SH leases;
 Image publication takes both EX, and the derived MMQ tool has its own writer

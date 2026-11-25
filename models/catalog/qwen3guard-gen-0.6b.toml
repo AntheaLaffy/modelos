@@ -1,0 +1,13 @@
+name = "Qwen3Guard-Gen-0.6B"
+key = 5
+architecture = "qwen3"
+source = "Qwen/Qwen3Guard-Gen-0.6B"
+
+# A full-weight public fine-tune of Qwen3-0.6B: one of RQ1's distinct model weights
+# (docs/osdi/experiments.md). Its Image runs the Qwen3-0.6B Image's Programs
+# (`capture finetune`), so it admits the same demand as Qwen3-0.6B.
+[serving]
+batch = 128
+context = 8192
+kv_tokens = 147456
+prefill_rows = 8192

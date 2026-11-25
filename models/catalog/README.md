@@ -15,4 +15,6 @@ model by name except a request that must agree with the Image it reached
 (`mos_text_http_image`, whose names come from the bound Images).
 
 `flash.toml` is the Flash architecture's row; `qwen3-0.6b.toml` and
-`qwen3-8b.toml` are the two dense Qwen3 models.
+`qwen3-8b.toml` are the two dense Qwen3 models; `qwen3guard-gen-0.6b.toml` and
+`qwen3guard-gen-8b.toml` are full-weight public fine-tunes of them, RQ1's
+distinct model weights.
