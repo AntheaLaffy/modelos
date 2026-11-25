@@ -38,6 +38,9 @@ pub struct Completed {
     /// wake needs back, held out of other models' RAM caches until it is
     /// resident again (`Retained::wake_reserve`). Zero while resident.
     wake_ram: u64,
+    /// A live pool giving chunks back (`shrink_pool`): the chunks it keeps,
+    /// and whether the tier has stopped naming the rest.
+    shrinking: Option<(usize, bool)>,
     pressure: bool,
     retiring: bool,
     /// Channel metadata the retired stages held, for the rebuild after an
@@ -126,6 +129,7 @@ impl Completed {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     fn wakeable(&self) -> bool {
         self.failed.is_none()
+            && self.shrinking.is_none()
             && !self.evicting_ram
             && !self.pressure
             && !self.retiring
@@ -189,6 +193,7 @@ impl Completed {
             returned: None,
             evicting_ram: false,
             wake_ram: 0,
+            shrinking: None,
             pressure: false,
             retiring: false,
             released_meta: None,
@@ -292,6 +297,14 @@ impl Completed {
         };
         if !self.evicting_ram && !self.pressure && !self.retiring {
             self.map_pool(space);
+            if self.operation.is_none() && !self.growing {
+                let idle = !instance.step_in_flight()
+                    && matches!(
+                        instance.state(),
+                        crate::InstanceState::Ready | crate::InstanceState::Retained
+                    );
+                self.shrink_pool(space, idle, instance.engine.serial)?;
+            }
         }
         if self.evicting_ram {
             if instance.engine.prefix.enabled() {
@@ -508,6 +521,93 @@ impl Completed {
             }
         }
     }
+    /// Begin giving back a live pool's chunks past its share of RAM now
+    /// (`RamTier::surplus`), once its maps settled; true when one began.
+    fn start_shrink(&mut self) -> bool {
+        if self.shrinking.is_some()
+            || self.failed.is_some()
+            || self.pressure
+            || self.evicting_ram
+            || self.retiring
+            || self.growing
+            || self.operation.is_some()
+        {
+            return false;
+        }
+        let (Some(graph), Some(body)) = (self.graph.as_ref(), self.body.as_ref()) else {
+            return false;
+        };
+        if !graph.memory.pool_settled
+            || graph
+                .memory
+                .pool
+                .as_ref()
+                .is_some_and(|pool| pool.mmu_error().is_some())
+        {
+            return false;
+        }
+        let Some(keep) = body.ram_tier_surplus() else {
+            return false;
+        };
+        self.shrinking = Some((keep, false));
+        true
+    }
+    /// Give a live pool's chunks back while its Instance keeps running: the
+    /// tier stops naming them between the Instance's Steps (`idle`), so no
+    /// Step compiled later reads them; each chunk's GPU mapping is retired
+    /// and fenced; only then is its RAM freed (`memory::tier::shrink_step`).
+    /// Memory the GPU may still read is never freed.
+    unsafe fn shrink_pool(
+        &mut self,
+        space: &mut crate::gpu::device::space::Space<'_>,
+        idle: bool,
+        serial: u64,
+    ) -> Result<()> {
+        use crate::memory::tier::{shrink_step, Shrink};
+        let Some((keep, detached)) = self.shrinking else {
+            return Ok(());
+        };
+        let (Some(graph), Some(body)) = (self.graph.as_mut(), self.body.as_ref()) else {
+            self.shrinking = None;
+            return Ok(());
+        };
+        let memory = &mut graph.memory;
+        let mapped = memory.pool.as_ref().map_or(0, Residency::progress);
+        match shrink_step(keep, detached, mapped, body.ram_tier_chunks()) {
+            Shrink::Detach => {
+                if !idle {
+                    return Ok(());
+                }
+                if !unsafe { body.detach_ram_tier(keep) } {
+                    self.shrinking = None;
+                    return Ok(());
+                }
+                // Steps compiled from here on see only the kept mappings.
+                if memory.pool_published {
+                    if let Some(Ok(mappings)) = memory.pool.as_ref().map(Residency::mappings) {
+                        unsafe {
+                            body.publish_ram_tier_mappings(&mappings[..keep.min(mappings.len())])
+                        };
+                    }
+                }
+                self.shrinking = Some((keep, true));
+            }
+            Shrink::Unmap(_) => {
+                // Retirement serials build on the engine's own, as unload's do.
+                self.next = self.next.max(serial).max(1);
+                let pool = memory.pool.as_mut().ok_or(Error::State)?;
+                unsafe { pool.retire_to(keep, space, &mut self.next, &mut self.last) }?;
+            }
+            Shrink::Free(index) => unsafe { body.give_back_ram_tier(index) }?,
+            Shrink::Done => {
+                self.shrinking = None;
+                crate::log::puts(c"ROLE_GRAPH_RAM_TIER_SHRUNK chunks=");
+                crate::platform::envelope::role_hex(keep as u64);
+                crate::log::puts(c"\n");
+            }
+        }
+        Ok(())
+    }
     /// The walk is drained: take the pool's addresses back from the model
     /// before its maps retire (with no body, no model holds them).
     fn take_pool_addresses(&mut self) {
@@ -577,6 +677,7 @@ impl Completed {
                 return Ok(true);
             }
             self.graph = None;
+            self.shrinking = None;
         }
         if let Some(body) = self.body.as_mut() {
             if !body.retire()? {
@@ -679,6 +780,7 @@ impl Completed {
                     return Ok(false);
                 }
                 self.graph = None;
+                self.shrinking = None;
             }
         }
         Ok(true)
@@ -884,6 +986,7 @@ impl Retained {
                     returned: None,
                     evicting_ram: false,
                     wake_ram: 0,
+                    shrinking: None,
                     pressure: false,
                     retiring: false,
                     released_meta: None,
@@ -980,6 +1083,22 @@ impl Retained {
     /// # Safety
     /// Serialized with this retained table and the canonical registry.
     pub unsafe fn request_ram_reclaim(&mut self) -> bool {
+        // A live neighbour's pool past its share gives chunks back first,
+        // while its Instance keeps running (`Completed::shrink_pool`), so the
+        // asking Image need not wait for that neighbour to idle. A shrink
+        // still waiting for a gap between its Instance's Steps leaves the
+        // park path open.
+        let mut waiting = false;
+        for owner in &self.slots {
+            match owner.shrinking {
+                Some((_, true)) => return true,
+                Some((_, false)) => waiting = true,
+                None => {}
+            }
+        }
+        if !waiting && self.slots.iter_mut().any(Completed::start_shrink) {
+            return true;
+        }
         self.request_pressure(0)
     }
     /// One idle Image yields its original VRAM and RAM. Existing

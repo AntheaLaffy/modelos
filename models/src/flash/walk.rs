@@ -1124,6 +1124,27 @@ impl Filler {
             chunk.store(va, Ordering::Release);
         }
     }
+    /// The leading pool chunks to keep when the pool holds more than its
+    /// share of RAM (`RamTier::surplus`).
+    #[cfg(feature = "kernel")]
+    pub fn ram_tier_surplus(&self) -> Option<usize> {
+        self.tier.surplus()
+    }
+    /// Stop naming pool chunks `keep..` (`RamTier::detach`).
+    /// # Safety
+    /// Owner core, with no round in flight.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn detach_chunks(&self, keep: usize) -> bool {
+        let addresses = self.addresses();
+        unsafe { self.tier.detach(keep, &addresses) }
+    }
+    /// Free detached pool chunk `index` (`RamTier::give_back`).
+    /// # Safety
+    /// Its GPU mapping, if it had one, was retired and fenced.
+    #[cfg(feature = "kernel")]
+    pub unsafe fn give_back_chunk(&self, index: usize) -> Result<()> {
+        unsafe { self.tier.give_back(index) }
+    }
     /// After a round fenced: the swaps it fetched take their slots, since a
     /// later round must not read an outgoing Expert from a slot its fetch
     /// overwrote, and a decode round counts toward the adaptive tier's next

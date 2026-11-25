@@ -209,6 +209,30 @@ impl Residency {
         super::retirement::buffer(&mut self._frame)?;
         Ok(true)
     }
+    /// Retire the mappings of parts `keep..` through their MMU Steps, newest
+    /// first and one a call as `retire` goes, while the first `keep` stay
+    /// mapped for their readers: a live pool giving chunks back. True once
+    /// only those remain, which are then this owner's whole count.
+    /// # Safety
+    /// The model stopped naming parts `keep..`, and no Step that could read
+    /// them is in flight.
+    pub(crate) unsafe fn retire_to(
+        &mut self,
+        keep: usize,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if self.mapped > keep {
+            let slot = &mut *self.slots.add(self.mapped - 1);
+            if slot.retire(space, next, last)? {
+                self.mapped -= 1;
+            }
+            return Ok(false);
+        }
+        self.count = self.count.min(keep);
+        Ok(true)
+    }
     pub(crate) fn conflicts(&self, directory: &crate::image::Directory<'_>) -> bool {
         let overlaps = |va: u64, bytes: u64| {
             va != 0

@@ -2235,6 +2235,30 @@ impl Body {
             model.set_ram_tier_gpu(index, va);
         }
     }
+    /// The RAM tier chunks the model still holds RAM for.
+    pub(crate) fn ram_tier_chunks(&self) -> usize {
+        self.model.map_or(0, |model| {
+            (0..crate::memory::tier::POOL_CHUNKS)
+                .take_while(|&index| model.ram_tier_chunk(index).is_some())
+                .count()
+        })
+    }
+    /// The leading chunks the model's pool keeps when it holds more than its
+    /// share of RAM now (`Model::ram_tier_surplus`).
+    pub(crate) fn ram_tier_surplus(&self) -> Option<usize> {
+        self.model?.ram_tier_surplus()
+    }
+    /// # Safety
+    /// No Step of this Instance in flight (`Model::detach_ram_tier`).
+    pub(crate) unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
+        self.model
+            .is_some_and(|model| unsafe { model.detach_ram_tier(keep) })
+    }
+    /// # Safety
+    /// Chunk `index` detached, its GPU mapping retired and fenced.
+    pub(crate) unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
+        unsafe { self.model.ok_or(Error::State)?.give_back_ram_tier(index) }
+    }
     pub(crate) fn cache_stream(&self, resident: bool) -> crate::memory::tier::resident::Stream {
         self.resident.stream(resident)
     }

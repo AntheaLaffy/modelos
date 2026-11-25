@@ -560,6 +560,18 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
         self.pool_mappings.set(mappings);
     }
+    #[cfg(feature = "kernel")]
+    fn ram_tier_surplus(&self) -> Option<usize> {
+        self.filler.ram_tier_surplus()
+    }
+    #[cfg(feature = "kernel")]
+    unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
+        unsafe { self.filler.detach_chunks(keep) }
+    }
+    #[cfg(feature = "kernel")]
+    unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
+        unsafe { self.filler.give_back_chunk(index) }
+    }
     fn driver_windows(&self) -> Option<modelos_core::gpu::entry::DriverWindows> {
         let context = self.model.image().graphs.context().ok()?;
         Some(modelos_core::gpu::entry::DriverWindows {

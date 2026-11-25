@@ -362,6 +362,29 @@ pub trait Model<'a> {
     unsafe fn set_ram_tier_mappings(&self, mappings: &'a [&'a Mapping]) {
         let _ = mappings;
     }
+    /// The leading RAM tier chunks to keep when the pool holds more than its
+    /// share of RAM now (`RamTier::surplus`); `None` with nothing to give.
+    #[cfg(feature = "kernel")]
+    fn ram_tier_surplus(&self) -> Option<usize> {
+        None
+    }
+    /// Stop naming RAM tier chunks `keep..` (`RamTier::detach`): no Step
+    /// compiled after this reads them. False detaches none.
+    /// # Safety
+    /// The owner, with no Step of this Instance in flight.
+    #[cfg(feature = "kernel")]
+    unsafe fn detach_ram_tier(&self, keep: usize) -> bool {
+        let _ = keep;
+        false
+    }
+    /// Free detached RAM tier chunk `index` (`RamTier::give_back`).
+    /// # Safety
+    /// Its GPU mapping, if it had one, was retired and fenced.
+    #[cfg(feature = "kernel")]
+    unsafe fn give_back_ram_tier(&self, index: usize) -> Result<()> {
+        let _ = index;
+        Err(Error::Invalid)
+    }
     /// Return the model's original idle weight reader before pressure retires
     /// its RAM frame. All Requests, CPU workers and device users have drained.
     #[cfg(feature = "kernel")]
