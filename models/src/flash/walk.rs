@@ -1790,10 +1790,20 @@ impl Walk {
         Ok(walk)
     }
     /// The GPU address of (`layer`, `expert`)'s blob where the pool holds it
-    /// in a chunk the GPU maps.
+    /// in a chunk the GPU maps and keeps it.
+    ///
+    /// Strata's share over PCIe and its adaptive fetch take only a blob its
+    /// source pinned (`d.src->pinned(layer, e)`, `expert_source.cpp`): only a
+    /// blob the tier keeps (`RamTier::kept`, the profile's ranked set) is
+    /// read by the GPU in place. A slot the clock can hand to another key is
+    /// the CPU's: its blob can be replaced by a later read while a GPU reader
+    /// still names its address.
     fn pool_gpu(&self, layer: u32, expert: u32) -> Option<u64> {
         let fills = unsafe { &*self.fills };
         let slot = unsafe { (*self.tier).slot_of(layer, expert) }?;
+        if !unsafe { (*self.tier).kept(slot) } {
+            return None;
+        }
         let base = fills
             .gpu_chunks
             .get(slot as usize / POOL_CHUNK)?
@@ -2386,11 +2396,15 @@ impl modelos_core::engine::policy::SwapTable for Filler {
             .is_some_and(|slot| slot < filled)
     }
     fn at_hand(&self, layer: u32, expert: u32) -> bool {
+        // A swap fetches from the pool in place, so only a kept blob, as the
+        // walk's `pool_gpu`.
         self.tier.slot_of(layer, expert).is_some_and(|slot| {
-            self.fills
-                .gpu_chunks
-                .get(slot as usize / POOL_CHUNK)
-                .is_some_and(|c| c.load(Ordering::Acquire) != 0)
+            self.tier.kept(slot)
+                && self
+                    .fills
+                    .gpu_chunks
+                    .get(slot as usize / POOL_CHUNK)
+                    .is_some_and(|c| c.load(Ordering::Acquire) != 0)
         })
     }
     fn entry(&self, i: usize) -> Option<(modelos_core::engine::policy::adapt::Swap, u32)> {
