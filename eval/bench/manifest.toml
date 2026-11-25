@@ -870,3 +870,12 @@ runtime = "six sequential backend initializations, then recorded replay"
 tolerance = "completion and setup refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1, vLLM sleep level 2"
 baseline = "Actual vLLM0.32 sleep level2 and original Strata restart, unchanged Azure6 copy-control corpus; guest OOM and cancellation receipts are setup evidence, not capacity/SLO results."
+
+[experiment.headline-qwen2-sllm]
+claim = "Many-model host component control"
+kind = "perf"
+case = "bench-headline-qwen2-sllm"
+runtime = "native store preparation and recorded mixed replay"
+tolerance = "completion/refusals reported; no output or timing gate"
+backs = "docs/osdi/experiments.md RQ1 ServerlessLLM preparation"
+baseline = "ServerlessLLM0.8 real native store/loader + TransformersBackend, common lifecycle admission. CPU dry only. Ray autoscaling/migration are not exercised; full policy baseline remains open."

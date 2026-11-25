@@ -1,0 +1,22 @@
+{
+  "scope": "CPU preparation, not GPU function or full upstream ServerlessLLM policy evidence",
+  "checks": {
+    "headline-qwen2-sllm --dry": 0,
+    "sllm-transformers-server.py --help": 0,
+    "Python AST parse": 0
+  },
+  "versions": {
+    "serverless-llm": "0.8.0",
+    "serverless-llm-store": "0.8.0",
+    "torch": "2.8.0+cu126",
+    "transformers": "5.22.2",
+    "ray": "2.48.0"
+  },
+  "upstream_paths": [
+    "/workspaces/sllm-src/sllm/backends/transformers_backend.py:110",
+    "/workspaces/sllm-src/sllm/backends/transformers_backend.py:233",
+    "/workspaces/sllm-src/sllm/app_lib.py:148"
+  ],
+  "boundary": "The pre-existing load scripts save/load CPU tensors only and cannot prove serving. This component runner calls native save_model/load_model and upstream backend generation on the GPU, forwarding actual streamer callbacks. Shared framework admission and stop/restart replace neither a full upstream Ray policy run nor its result. Full policy runner and GPU function remain open.",
+  "raw_help_receipt": "/workspaces/.agent-state/lanes/ws/base/sllm-server-help-r1.log"
+}

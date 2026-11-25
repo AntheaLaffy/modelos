@@ -219,6 +219,8 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-25: ServerlessLLM0.8 native store/TransformersBackend recorded mixed runner scene prepared, headline-qwen2-sllm dry0 and Python syntax0. Streams real generation callbacks; no synthetic throughput/load times. This is a component control with common lifecycle admission; full upstream Ray policy baseline and GPU function remain open.
+
 - Baselines, 11-25: Azure6 resident dry0 with canonical Strata bundle and explicit original vLLM shares/argv; eval/bench/evidence/azure6-resident-cpu.json records r1 malformed engine, r2 missing bundle and r3 reservation failure. Dense weights alone exceed VRAM; full-six feasibility is not claimed. Existing two-model time-slice scene supplies the feasible-count fixed-share control; GPU function pending.
 
 - Baselines, 11-25: Azure6 sleep1/2 wrappers/scenes repaired and dry0; exact raw causes in eval/bench/evidence/azure6-sleep-cpu.json: missing IPC parent, stale Strata PYTHONPATH, sleep1 guest OOM, sleep2 external SIGTERM. Initialization allowance covers serial startup; workload/SLO/guest memory unchanged. Function and memory feasibility remain pending.
