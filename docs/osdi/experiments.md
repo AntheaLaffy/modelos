@@ -26,6 +26,34 @@ optimization runs before all of them exist.
   and its 2x-length variants, Poisson, as every baseline paper uses); W3 per-model
   arrivals from LLM traces (Azure LLM inference, BurstGPT; `eval/traces/`).
 
+## Motivation: the problem, measured on the baselines (quotes 446, 447)
+
+The paper's section 2 shows by measurement that the problem exists before the five
+questions test the answer: an engine on Linux knows the model and pays for lacking
+control, and Linux holds the control and serves the models blind. Each measurement
+runs on the baselines alone; none needs a ModelOS number.
+
+- M1. What an engine pays at the process and driver boundary. vLLM (sleep levels 1
+  and 2), SGLang and Strata, on the 27B, Flash and Qwen3-0.6B: a model switch, a cold
+  start and a new shape, each by stage (CUDA context and driver initialization, weight
+  load and pinned staging, graph capture, first token), and the count, time and memory
+  of the CUDA graphs each engine captures. Records today: 0.6B only (vLLM sleep level 1
+  wake to first token 1.44 to 2.17 s, SGLang cold start 58.67 s, CRIU 28.54 s, pinned
+  staging 118 s), with no stage breakdown. Runs with RQ2's baselines. Owner: `base`.
+- M2. Static VRAM shares across models sit mostly idle. From W3's per-model arrivals
+  (Azure LLM inference, BurstGPT; `eval/traces/`): per model, the fraction of time with
+  no request in flight, and the VRAM that fixed shares (always-resident processes, MPS)
+  hold for idle models at each model count of RQ1, from the measured footprints of the
+  0.6B, 8B, 27B and Flash. CPU only. Owner: coordinator.
+- M3. Agent sessions hold large state through long gaps. From W1 (AgentX): the
+  distribution of tool gaps between an answer and the session's next request, prefix
+  lengths, and each session's KV and state at the 27B's full context (bytes from its
+  state layout), against the VRAM left beside the weights. CPU only. Owner: coordinator.
+- M4. What the driver keeps from a semantic policy. Copy engines beside compute (20.00
+  against 31.97 ms, RQ3's microbenchmark), and on Linux the driver-owned UVM fault path
+  against an explicit copy of the same bytes, which an engine can trigger but not
+  steer (a microbenchmark). Owner: coordinator.
+
 ## RQ1. Global scope: how many models does one GPU serve at the SLO?
 
 - Figure: SLO attainment against (a) the number of models at a fixed per-model rate,
@@ -101,6 +129,8 @@ figure from "off" to "on", as LithOS's feature breakdown:
    source; LithOS and Aegaeon publish no code as of 2026-11-25, so how each runs (an
    artifact, or a reimplementation of the paper's policy on the same Linux stack,
    named as such) is settled in `docs/todo.md`.
+6. Motivation (quotes 446, 447): M2 and M3 now, on the CPU; M1 with RQ2's baseline
+   runs (about 2 GPU-hours more); M4 beside RQ3's copy-engine microbenchmark.
 
 GPU time, one GPU in series: RQ1 about 22 h (three sweeps, six points, five systems),
 RQ2 4 h, RQ3 6 h, RQ4 18 h (long-context sessions, concurrency sweeps), RQ5 3 h:
