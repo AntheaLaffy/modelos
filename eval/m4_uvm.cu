@@ -60,7 +60,15 @@ int main(int argc, char **argv) {
     CHECK(cudaEventCreate(&a));
     CHECK(cudaEventCreate(&b));
     CHECK(cudaEventRecord(a, s));
+#if CUDART_VERSION >= 13000
+    // CUDA 13 names the destination as a location and takes flags.
+    cudaMemLocation where = {};
+    where.type = cudaMemLocationTypeDevice;
+    where.id = device;
+    CHECK(cudaMemPrefetchAsync(managed, bytes, where, 0, s));
+#else
     CHECK(cudaMemPrefetchAsync(managed, bytes, device, s));
+#endif
     touch<<<1024, 256, 0, s>>>((const unsigned long long *)managed, bytes / 8, sum);
     CHECK(cudaEventRecord(b, s));
     CHECK(cudaEventSynchronize(b));
