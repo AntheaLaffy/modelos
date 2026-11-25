@@ -694,7 +694,7 @@ fn drive_instance<'a>(
                 &mut Transport,
                 &mut [connection],
                 &events,
-                &mut [0u8; 1024],
+                &mut vec![0u8; 1024],
                 |_, _| Some(0),
                 |id, event| {
                     assert_eq!(id, 9);
