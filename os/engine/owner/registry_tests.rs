@@ -248,6 +248,8 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             assert_eq!(workload_class(id), Ok(op.class));
             assert_eq!(op.vram_share, copy.then_some(u64::MAX));
             assert_eq!(vram_share(id), Ok(if copy { u64::MAX } else { 0 }));
+            // A share set at creation is the operator's.
+            assert_eq!(explicit_vram_share(id), Ok(copy.then_some(u64::MAX)));
             assert_eq!(
                 op.class,
                 if copy {
@@ -683,5 +685,43 @@ fn vram_share_belongs_to_the_logical_instance() {
         destroy(id).unwrap();
         assert_eq!(vram_share(id), Err(Error::Stale));
         assert_eq!(set_vram_share(id, 1), Err(Error::Stale));
+    }
+}
+
+#[test]
+fn the_policy_writes_a_share_only_where_the_operator_set_none() {
+    unsafe {
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        assert_eq!(explicit_vram_share(id), Ok(None));
+        assert_eq!(write_policy_vram_share(id, 5 << 30), Ok(true));
+        assert_eq!(vram_share(id), Ok(5 << 30));
+        assert_eq!(write_policy_vram_share(id, 6 << 30), Ok(true));
+        assert_eq!(vram_share(id), Ok(6 << 30));
+        assert_eq!(
+            explicit_vram_share(id),
+            Ok(None),
+            "a policy share is not the operator's"
+        );
+        // The control route's share is the operator's: the policy leaves it.
+        crate::engine::owner::set_instance_vram_share(id, 3 << 30).unwrap();
+        assert_eq!(explicit_vram_share(id), Ok(Some(3 << 30)));
+        assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
+        assert_eq!(vram_share(id), Ok(3 << 30));
+        // An explicit 0, no cap, is his too.
+        set_vram_share(id, 0).unwrap();
+        assert_eq!(write_policy_vram_share(id, 7 << 30), Ok(false));
+        assert_eq!(vram_share(id), Ok(0));
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+        assert_eq!(explicit_vram_share(id), Err(Error::Stale));
+        assert_eq!(write_policy_vram_share(id, 1), Err(Error::Stale));
     }
 }

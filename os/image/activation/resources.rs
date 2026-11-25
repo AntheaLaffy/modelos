@@ -1697,6 +1697,16 @@ impl<'c> Resources<'c> {
     pub fn kv_bytes(&self) -> u64 {
         self.kv_bytes
     }
+    /// The KV this activation holds in VRAM, for the VRAM budget's held
+    /// bytes (`policy::budget::Measured::vram_bytes`): its charged KV while
+    /// reserved in VRAM and not parked; 0 in RAM or parked.
+    pub fn kv_vram_bytes(&self) -> u64 {
+        if self.kv_tier == Tier::Vram && !self.parked_state() {
+            self.kv_bytes
+        } else {
+            0
+        }
+    }
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {
         self.instance

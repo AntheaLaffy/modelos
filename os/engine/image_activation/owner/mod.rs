@@ -615,6 +615,8 @@ impl Owner {
         self.restore_failed = false;
         self.native_image = Some(image);
         self.reset_image_stages();
+        // A created Instance's first activation is timed as a wake is.
+        self.timing.begin(envelope::role_now_ns());
         Ok(())
     }
     pub(crate) fn source_publication(
@@ -829,6 +831,9 @@ impl Owner {
                     envelope::role_now_ns(),
                     self.models,
                 ));
+                // A first activation is timed from here to ready, as a wake
+                // is (`policy::budget::value`).
+                self.timing.begin(envelope::role_now_ns());
             }
             None => {
                 self.native_catalogue_done = true;
@@ -1977,6 +1982,16 @@ impl Owner {
                 instance,
                 request.ticket,
             );
+        } else if let Some(row) = self
+            .timing
+            .enter(crate::image::activation::timing::Stage::Ready, now)
+        {
+            // A first activation's prepare-to-ready time is what waking this
+            // Instance costs until its first wake measures one, and it opens
+            // the window its demand is counted over (`policy::budget::value`).
+            if let Ok(registered) = crate::engine::owner::registry::get(instance) {
+                registered.observe_wake(row.total, row.end);
+            }
         }
         let _ = self
             .boot

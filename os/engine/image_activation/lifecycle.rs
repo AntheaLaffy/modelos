@@ -1051,7 +1051,73 @@ impl Retained {
             }
         }
         crate::memory::tier::reserve_for_wakes(self.wake_reserve());
+        self.write_vram_shares();
         moved
+    }
+    /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
+    /// the device's VRAM divided among the Instances whose state is active
+    /// in VRAM, each from its floor (weights plus one full-sequence
+    /// Request's KV) and its VRAM's value per byte, and written into
+    /// `registry::vram_share` unless the operator set that share. Written
+    /// each pass of this table, between Steps, so it follows activations,
+    /// wakes, parks and demand; an Instance in the activation pipeline
+    /// keeps the share it had until it is retained here again.
+    /// # Safety
+    /// Same serialized owner, registry and retained-stage table as poll.
+    pub unsafe fn write_vram_shares(&self) {
+        use crate::engine::{owner::registry, policy::budget};
+        let now = crate::platform::envelope::role_now_ns();
+        let mut ids = [0u64; 32];
+        let mut claims = [budget::Claim {
+            floor: 0,
+            value: None,
+            fixed: None,
+        }; 32];
+        let mut found = 0usize;
+        for owner in &self.slots {
+            if found == claims.len() {
+                break;
+            }
+            if owner.failed.is_some() || owner.retiring {
+                continue;
+            }
+            let Some(resources) = owner.resources.as_ref().filter(|r| !r.parked_state()) else {
+                continue;
+            };
+            let (Ok(instance), Ok(fixed)) = (
+                registry::get(owner.instance),
+                registry::explicit_vram_share(owner.instance),
+            ) else {
+                continue;
+            };
+            let bounds = instance.image().bounds();
+            let kv = resources.kv_bytes();
+            let one_request = (kv / u64::from(resources.kv_slots().max(1)))
+                .saturating_mul(u64::from(bounds.max_sequence))
+                .min(kv);
+            ids[found] = owner.instance;
+            claims[found] = budget::Claim {
+                floor: bounds.weights_device.saturating_add(one_request),
+                value: budget::value(
+                    instance
+                        .budget_measured(now)
+                        .holding(resources.kv_vram_bytes()),
+                ),
+                fixed,
+            };
+            found += 1;
+        }
+        if found == 0 {
+            return;
+        }
+        let device = crate::platform::objects::with_memory(|m| {
+            m.stats(crate::memory::Tier::Vram).total_bytes
+        });
+        let mut shares = [0u64; 32];
+        budget::divide(device, &claims[..found], &mut shares[..found]);
+        for (&id, &bytes) in ids[..found].iter().zip(&shares[..found]) {
+            let _ = registry::write_policy_vram_share(id, bytes);
+        }
     }
     /// Attribute through each original Resources owner's retained KV alias.
     /// No policy table is changed while its accepted Step is running.
@@ -1154,7 +1220,11 @@ impl Retained {
                 *c = crate::engine::policy::budget::Candidate {
                     slot: index,
                     last_active_ns: instance.last_active_ns(),
-                    value: crate::engine::policy::budget::value(instance.budget_measured(now)),
+                    value: crate::engine::policy::budget::value(
+                        instance
+                            .budget_measured(now)
+                            .holding(owner.resources.as_ref().map_or(0, |r| r.kv_vram_bytes())),
+                    ),
                 };
                 found += 1;
             }

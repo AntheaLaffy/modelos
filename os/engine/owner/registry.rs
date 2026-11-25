@@ -38,6 +38,9 @@ struct Entry {
     class: crate::engine::policy::schedule::Class,
     /// This Instance's VRAM share, the table a policy writes (0: none).
     vram_share: u64,
+    /// Whether the operator set `vram_share`, through creation or the
+    /// control route: then the policy (`write_policy_vram_share`) leaves it.
+    vram_share_set: bool,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -144,9 +147,31 @@ pub unsafe fn set_workload_class(
 pub unsafe fn vram_share(id: u64) -> Result<u64> {
     Ok((*find(id)?).vram_share)
 }
+/// The operator's share, set through creation or the control route; it
+/// stays his, and the policy never writes over it.
 pub unsafe fn set_vram_share(id: u64, bytes: u64) -> Result<()> {
-    (*find(id)?).vram_share = bytes;
+    let p = find(id)?;
+    (*p).vram_share = bytes;
+    (*p).vram_share_set = true;
     Ok(())
+}
+/// The share the operator set, if he set one (an explicit 0, no cap,
+/// included); `None` while the policy writes it.
+#[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+pub unsafe fn explicit_vram_share(id: u64) -> Result<Option<u64>> {
+    let p = find(id)?;
+    Ok((*p).vram_share_set.then_some((*p).vram_share))
+}
+/// The VRAM budget's share (`policy::budget::divide`), written unless the
+/// operator set one; whether it was written.
+#[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
+    let p = find(id)?;
+    if (*p).vram_share_set {
+        return Ok(false);
+    }
+    (*p).vram_share = bytes;
+    Ok(true)
 }
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
@@ -211,6 +236,7 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).copy).write(copy);
     addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
     addr_of_mut!((*p).vram_share).write(0);
+    addr_of_mut!((*p).vram_share_set).write(false);
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
     let mut engine = Gpu::new();

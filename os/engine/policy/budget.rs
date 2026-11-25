@@ -14,11 +14,25 @@ pub struct Measured {
     /// Time since that wake reached ready: the window `requests` counts over.
     pub resident_ns: u64,
     /// That wake's owner-wall time from prepare through ready
-    /// (`ROLE_IMAGE activation_total`); 0 until it has woken once.
+    /// (`ROLE_IMAGE activation_total`); a first activation's prepare to
+    /// ready counts the same. 0 until it has been ready once.
     pub wake_ns: u64,
-    /// Device bytes charged to it (`Accounting::device`): what its VRAM
-    /// holds of its weights and prefix cache, which a park gives back.
+    /// The VRAM it holds, which a park gives back: the device bytes charged
+    /// to it (`Accounting::device`: its weights and prefix cache) plus the
+    /// KV its activation holds in VRAM (`Resources::kv_vram_bytes`, added
+    /// by `holding`).
     pub vram_bytes: u64,
+}
+impl Measured {
+    /// These inputs with `kv_vram`, the KV the Instance's activation holds
+    /// in VRAM (`Resources::kv_vram_bytes`), added to its held bytes: the
+    /// device charge (`Accounting::device`) leaves it out.
+    pub fn holding(self, kv_vram: u64) -> Self {
+        Self {
+            vram_bytes: self.vram_bytes.saturating_add(kv_vram),
+            ..self
+        }
+    }
 }
 
 /// The marginal value of the VRAM one Instance holds, per byte, scaled by
@@ -64,6 +78,63 @@ pub fn park_order(candidates: &mut [Candidate]) {
             .then(a.last_active_ns.cmp(&b.last_active_ns))
             .then(a.slot.cmp(&b.slot))
     });
+}
+
+/// One Instance whose state is active in VRAM, as the share table sees it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Claim {
+    /// The VRAM it cannot serve without: its weights in VRAM plus the KV of
+    /// one Request at its full sequence.
+    pub floor: u64,
+    /// Its VRAM's value per byte (`value`); `None` while unmeasured.
+    pub value: Option<u128>,
+    /// A share the operator set, through creation or the control route
+    /// (`registry::explicit_vram_share`): kept as it is, never divided.
+    pub fixed: Option<u64>,
+}
+
+/// The VRAM share table (experiments.md RQ1: "one VRAM budget across
+/// Instances as a policy table (marginal value of VRAM per model, ...)"):
+/// `device` bytes of VRAM divided among `claims`, each share written into
+/// `shares` at its claim's index. The rule:
+///
+/// 1. An operator's share (`fixed`) stays as set and comes off the device
+///    first.
+/// 2. Every other Instance gets its floor. When the floors exceed what is
+///    left, each gets exactly its floor, and the park order (`park_order`)
+///    decides who yields.
+/// 3. What is left past the floors goes in proportion to value per byte.
+///    An unmeasured value counts as 0, as it parks first. When no claim has
+///    a positive value, the rest is split equally.
+///
+/// Shares round down, so less than one byte per Instance stays undivided.
+pub fn divide(device: u64, claims: &[Claim], shares: &mut [u64]) {
+    let open = || claims.iter().filter(|c| c.fixed.is_none());
+    let fixed = claims
+        .iter()
+        .filter_map(|c| c.fixed)
+        .fold(0u64, |sum, bytes| sum.saturating_add(bytes));
+    let floors = open().fold(0u64, |sum, c| sum.saturating_add(c.floor));
+    let rest = u128::from(device.saturating_sub(fixed).saturating_sub(floors));
+    // Values scaled to at most 56 bits, so rest * weight fits in u128.
+    let top = open().filter_map(|c| c.value).max().unwrap_or(0);
+    let shift = (128 - top.leading_zeros()).saturating_sub(56);
+    let weight = |c: &Claim| c.value.unwrap_or(0) >> shift;
+    let total: u128 = open().map(weight).sum();
+    let count = open().count() as u128;
+    for (c, share) in claims.iter().zip(shares.iter_mut()) {
+        *share = match c.fixed {
+            Some(bytes) => bytes,
+            None => {
+                let part = if total == 0 {
+                    rest / count
+                } else {
+                    rest * weight(c) / total
+                };
+                c.floor.saturating_add(part as u64)
+            }
+        };
+    }
 }
 
 /// A parked Instance whose resident placement request waits for a wake.
@@ -196,6 +267,119 @@ mod tests {
         ];
         park_order(&mut c);
         assert_eq!(c.map(|c| c.slot), [2, 1, 3, 0]);
+    }
+    fn claim(floor: u64, value: Option<u128>, fixed: Option<u64>) -> Claim {
+        Claim {
+            floor,
+            value,
+            fixed,
+        }
+    }
+    #[test]
+    fn the_rest_past_the_floors_goes_by_value_per_byte() {
+        let mut s = [0; 2];
+        // 100 bytes, floors 20 and 40: 40 left, split 3 : 1.
+        divide(
+            100,
+            &[claim(20, Some(3), None), claim(40, Some(1), None)],
+            &mut s,
+        );
+        assert_eq!(s, [50, 50]);
+        // Rounding down leaves less than a byte per Instance undivided.
+        divide(
+            100,
+            &[claim(0, Some(1), None), claim(0, Some(2), None)],
+            &mut s,
+        );
+        assert_eq!(s, [33, 66]);
+        // The largest values neither overflow nor lose the proportion.
+        divide(
+            u64::MAX,
+            &[
+                claim(0, Some(u128::MAX), None),
+                claim(0, Some(u128::MAX), None),
+            ],
+            &mut s,
+        );
+        assert_eq!(s, [u64::MAX / 2, u64::MAX / 2]);
+    }
+    #[test]
+    fn an_operators_share_stays_and_comes_off_the_device_first() {
+        let mut s = [0; 3];
+        // The fixed 60 is kept whatever its value; 100 - 60 - 20 = 20 left.
+        divide(
+            100,
+            &[
+                claim(10, Some(1 << 40), Some(60)),
+                claim(10, Some(1), None),
+                claim(10, Some(1), None),
+            ],
+            &mut s,
+        );
+        assert_eq!(s, [60, 20, 20]);
+        // An operator's 0 (no cap) stays 0, and fixed shares past the device
+        // leave the others their floors.
+        divide(
+            100,
+            &[
+                claim(10, None, Some(0)),
+                claim(10, None, Some(200)),
+                claim(30, Some(9), None),
+            ],
+            &mut s,
+        );
+        assert_eq!(s, [0, 200, 30]);
+    }
+    #[test]
+    fn the_held_bytes_add_the_kv_in_vram() {
+        let m = Measured {
+            requests: 4,
+            resident_ns: 2_000,
+            wake_ns: 500,
+            vram_bytes: 1 << 30,
+        };
+        assert_eq!(m.holding(1 << 30).vram_bytes, 1 << 31);
+        // The same saving over the weights and the KV is worth half per byte.
+        assert_eq!(value(m.holding(1 << 30)), Some(1 << 33));
+        assert_eq!(m.holding(0), m);
+        assert_eq!(m.holding(u64::MAX).vram_bytes, u64::MAX);
+    }
+    #[test]
+    fn floors_past_the_device_get_only_their_floors() {
+        let mut s = [0; 2];
+        divide(
+            50,
+            &[claim(30, Some(5), None), claim(40, Some(1), None)],
+            &mut s,
+        );
+        assert_eq!(s, [30, 40]);
+    }
+    #[test]
+    fn unmeasured_and_worthless_keep_their_floors_and_nothing_measured_splits_equally() {
+        let mut s = [0; 3];
+        divide(
+            100,
+            &[
+                claim(10, None, None),
+                claim(10, Some(0), None),
+                claim(10, Some(5), None),
+            ],
+            &mut s,
+        );
+        assert_eq!(s, [10, 10, 80]);
+        divide(
+            100,
+            &[
+                claim(10, None, None),
+                claim(20, Some(0), None),
+                claim(30, None, None),
+            ],
+            &mut s,
+        );
+        // 40 left, a third each, rounded down.
+        assert_eq!(s, [23, 33, 43]);
+        // Nothing to divide among: nothing written.
+        divide(100, &[], &mut []);
     }
     #[test]
     fn unmeasured_parks_first_and_equal_values_go_by_recency() {
