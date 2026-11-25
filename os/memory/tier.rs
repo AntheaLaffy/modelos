@@ -1099,6 +1099,70 @@ mod shrink_tests {
             assert_eq!(objects::free_bytes(), free);
         }
     }
+    #[test]
+    fn a_mapped_chunk_stays_until_its_mapping_retires_and_holds_come_off_free_ram() {
+        unsafe {
+            use crate::memory::{Breach, ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+            let _restore = Restore(Some(objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            })));
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let addresses = ChunkAddresses {
+                cpu: &cpu,
+                gpu: &gpu,
+            };
+            // The pool's chunks belong to the Instance the owner acts for.
+            objects::with_memory(|m| m.act_for(7));
+            let tier = RamTier::new();
+            let sizing = Sizing {
+                stride: 4096,
+                layers: 4,
+                experts: 512,
+                minimum_slots: 2 * POOL_CHUNK as u32,
+            };
+            assert_eq!(tier.adopt(sizing, &addresses), Some(2 * POOL_CHUNK as u32));
+            let (chunk, bytes) = tier.chunk(1).unwrap();
+            assert_eq!(objects::with_memory(|m| m.owner(chunk)), Ok(7));
+            // The GPU maps chunk 1 in place, through the page-table owner.
+            let va = 0x7f00_0000_0000;
+            objects::with_memory(|m| m.note_mapped(chunk, 0, bytes, va)).unwrap();
+            tier.minimum_slots.set(1);
+            assert!(tier.detach(1, &addresses));
+            // Giving it back while that mapping stands is refused and named.
+            assert_eq!(tier.give_back(1), Err(crate::Error::State));
+            let last = objects::with_memory(|m| m.violations()).1.unwrap();
+            assert_eq!(last.breach, Breach::FreeMapped);
+            assert_eq!((last.object.object, last.object.owner), (chunk, 7));
+            assert_eq!(last.mapping.map(|(_, at)| at), Some(va));
+            // Once its unmap fenced, the chunk goes back.
+            objects::with_memory(|m| m.note_unmapped(chunk, 0, va));
+            tier.give_back(1).unwrap();
+            assert!(tier.chunk(1).is_none());
+            // Chunk 0 and the tables stay Instance 7's.
+            assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)).0, 2);
+            // A neighbour's wake hold comes off the RAM the pool sizes from.
+            objects::with_memory(|m| m.hold(9, 3 << 20)).unwrap();
+            assert_eq!(ram_room().1, 3 << 20);
+            tier.retire().unwrap();
+            assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)), (0, 0));
+        }
+    }
 }
 
 /// Host geometry checks have no guest clock.

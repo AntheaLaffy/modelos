@@ -585,18 +585,23 @@ impl<const TABLES: usize> PageTables<TABLES> {
         let lease = memory.pin(id)?;
         let result = self.map_backing(memory, hw, location, bytes, va, granule);
         match result {
-            Ok(fence) => Ok(PendingMap {
-                mapping: Mapping {
-                    id,
-                    offset,
-                    va,
-                    bytes,
-                    granule,
-                    root: self.root,
-                    lease,
-                },
-                fence,
-            }),
+            Ok(fence) => {
+                // The ledger keeps the physical range these PTEs now name,
+                // until the unmap fences (`PendingUnmap::finish`).
+                let _ = memory.note_mapped(id, offset, bytes, va);
+                Ok(PendingMap {
+                    mapping: Mapping {
+                        id,
+                        offset,
+                        va,
+                        bytes,
+                        granule,
+                        root: self.root,
+                        lease,
+                    },
+                    fence,
+                })
+            }
             Err(e) => {
                 // Lease intentionally remains pinned in ObjectMemory. There is
                 // no automatic Drop/unpin path after an uncertain MMIO write.
@@ -858,6 +863,9 @@ impl<F> PendingUnmap<F> {
             }
             Ok(true) => (),
         }
+        // No PTE names the range any more: it leaves the ledger, and only
+        // now may the Object be freed or its range reused.
+        memory.note_unmapped(self.mapping.id, self.mapping.offset, self.mapping.va);
         // This lease is the one acquired by map(); no caller can fabricate it.
         assert!(
             memory.unpin(self.mapping.lease).is_ok(),
@@ -1056,6 +1064,46 @@ mod tests {
         pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
         m.free(id).unwrap();
         assert!(!pt.uncertain());
+        // The two refused frees above; the relocation carried the record to
+        // the destination, so no reuse or unmap found a stale one.
+        assert_eq!(m.violations().0, 2);
+    }
+    #[test]
+    fn the_ledger_follows_a_mapping_from_publication_to_its_unmap_fence() {
+        let (mut m, mut pt, mut hw, q) = setup();
+        m.act_for(3);
+        let id = pt.allocate(&mut m, Kind::KvBlock, 0x8000, 4096).unwrap();
+        let va = 0x4000000;
+        let pending = pt.map(&mut m, &mut hw, id, va, &q).ok().unwrap();
+        // Published PTEs are in the ledger before their fence completes.
+        assert_eq!(m.ledger(id), Ok((1, 0)));
+        hw.ready = true;
+        let mapping = pending.finish(&mut pt, &mut hw).ok().unwrap();
+        // A free while the GPU maps the Object is refused and names it.
+        assert_eq!(m.free(id), Err(Error::Busy));
+        let last = m.violations().1.unwrap();
+        assert_eq!(last.breach, crate::memory::Breach::FreeMapped);
+        assert_eq!(
+            last.mapping
+                .map(|(holder, at)| (holder.object, holder.owner, at)),
+            Some((id, 3, va))
+        );
+        // A refused map leaves nothing in the ledger.
+        let other = pt.allocate(&mut m, Kind::KvBlock, 0x1000, 4096).unwrap();
+        assert!(pt.map(&mut m, &mut hw, other, va, &q).is_err());
+        assert_eq!(m.ledger(other), Ok((0, 0)));
+        // The unmap's fence retires the record; then the Object may go.
+        hw.ready = false;
+        let pending = pt.unmap(&mut m, &mut hw, mapping, &q).ok().unwrap();
+        let (error, pending) = pending.finish(&mut m, &mut pt, &mut hw).err().unwrap();
+        assert_eq!(error, Error::Busy);
+        assert_eq!(m.ledger(id), Ok((1, 0)));
+        hw.ready = true;
+        pending.finish(&mut m, &mut pt, &mut hw).ok().unwrap();
+        assert_eq!(m.ledger(id), Ok((0, 0)));
+        m.free(id).unwrap();
+        m.free(other).unwrap();
+        assert_eq!(m.violations().0, 1);
     }
     fn small_word(hw: &Device, root: u64, va: u64) -> u64 {
         let mut table = root;

@@ -143,14 +143,18 @@ impl<const T: usize> PageTables<T> {
             lease,
         };
         match result {
-            Ok(fence) => Ok(Demand {
-                context,
-                fault,
-                pending: Some(PendingMap { mapping, fence }),
-                mapping: None,
-                error: None,
-                replayed: false,
-            }),
+            Ok(fence) => {
+                // The ledger keeps the physical range, as `map_part` does.
+                let _ = memory.note_mapped(object.id, 0, object.bytes, va);
+                Ok(Demand {
+                    context,
+                    fault,
+                    pending: Some(PendingMap { mapping, fence }),
+                    mapping: None,
+                    error: None,
+                    replayed: false,
+                })
+            }
             Err(error) => {
                 if self.uncertain {
                     // partial hardware publication: reachable owner, never an unpin

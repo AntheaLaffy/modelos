@@ -423,9 +423,10 @@ struct Pending {
     destination: Location,
     version: u64,
 }
-/// One Object's record: its placement, pins and pending Move, and the
-/// ledger's fact of the Instance that holds it. The owner fits the Entry's
-/// former size, so the boot table's capacity is unchanged.
+/// One Object's record. Besides its placement and pins, the ledger's facts:
+/// the Instance that holds it, the live GPU mappings the page-table owner
+/// published of it, and the DMA in flight on it outside a Move. The fields
+/// fit the Entry's former size, so the boot table's capacity is unchanged.
 #[derive(Clone, Copy)]
 struct Entry {
     generation: u32,
@@ -436,6 +437,8 @@ struct Entry {
     uncertain: bool,
     /// The holding Instance (0: the system's own memory).
     owner: u32,
+    maps: u16,
+    dma: u8,
 }
 impl Entry {
     const EMPTY: Self = Self {
@@ -445,15 +448,127 @@ impl Entry {
         pending: None,
         uncertain: false,
         owner: 0,
+        maps: 0,
+        dma: 0,
     };
 }
 
+/// One published GPU mapping as the ledger keeps it: the physical range its
+/// PTEs name, the Object (slot and generation) and owner it was made for,
+/// and its VA. Kept sorted by (tier, address); a record outlives its Object
+/// only when a mapping was never retired, which is what the checks find.
+#[derive(Clone, Copy)]
+struct Record {
+    slot: u32,
+    generation: u32,
+    owner: u32,
+    tier: Tier,
+    address: u64,
+    bytes: u64,
+    va: u64,
+}
+impl Record {
+    const EMPTY: Self = Self {
+        slot: 0,
+        generation: 0,
+        owner: 0,
+        tier: Tier::Ram,
+        address: 0,
+        bytes: 0,
+        va: 0,
+    };
+    fn key(&self) -> (u32, u64) {
+        (self.tier as u32, self.address)
+    }
+}
 /// Instances whose evicted Images hold RAM back for their wakes.
 pub const HOLDS: usize = 32;
 
+/// What a ledger check found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Breach {
+    /// An allocation or Move destination fell inside a live GPU mapping's
+    /// physical range: the mapping outlived the Object it was made for.
+    AllocationInMapping,
+    /// A free found a live GPU mapping of the Object.
+    FreeMapped,
+    /// A free found DMA in flight on the Object (a Move or `dma_begin`).
+    FreeInFlight,
+    /// The page-table owner retired a mapping the ledger never recorded.
+    UnmapUnrecorded,
+}
+/// One side of a violation: an Object, the Instance that holds it and its
+/// physical range. An allocation names the id it would have been given.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Holder {
+    pub object: ObjectId,
+    pub owner: u64,
+    pub tier: Tier,
+    pub range: Range,
+}
+/// A ledger violation: the call's Object and the live mapping (its Object,
+/// owner, physical range and VA) it ran into, when there is one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Violation {
+    pub breach: Breach,
+    pub object: Holder,
+    pub mapping: Option<(Holder, u64)>,
+}
 fn owner_word(owner: u64) -> u32 {
     u32::try_from(owner).unwrap_or(u32::MAX)
 }
+/// The kernel build logs each violation as one line, the first 64 and then
+/// every power of two, so a path that retries a refused free cannot flood
+/// the serial line.
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+fn report(violation: &Violation, count: u64) {
+    use crate::log::{put, put_hex};
+    if count > 64 && !count.is_power_of_two() {
+        return;
+    }
+    let mut line = [0u8; 448];
+    let mut at = put(&mut line, 0, b"ROLE_MEMORY_VIOLATION breach=");
+    let breach: &[u8] = match violation.breach {
+        Breach::AllocationInMapping => b"allocation_in_mapping",
+        Breach::FreeMapped => b"free_mapped",
+        Breach::FreeInFlight => b"free_in_flight",
+        Breach::UnmapUnrecorded => b"unmap_unrecorded",
+    };
+    at = put(&mut line, at, breach);
+    let sides = [
+        Some((b"" as &[u8], violation.object, None)),
+        violation
+            .mapping
+            .map(|(holder, va)| (b"mapping_" as &[u8], holder, Some(va))),
+    ];
+    for (prefix, holder, va) in sides.into_iter().flatten() {
+        for (name, value) in [
+            (
+                b"object=" as &[u8],
+                u64::from(holder.object.slot) << 32 | u64::from(holder.object.generation),
+            ),
+            (b"owner=", holder.owner),
+            (b"tier=", holder.tier as u64),
+            (b"address=", holder.range.address),
+            (b"bytes=", holder.range.bytes),
+        ] {
+            at = put(&mut line, at, b" ");
+            at = put(&mut line, at, prefix);
+            at = put(&mut line, at, name);
+            at = put_hex(&mut line, at, value);
+        }
+        if let Some(va) = va {
+            at = put(&mut line, at, b" mapping_va=");
+            at = put_hex(&mut line, at, va);
+        }
+    }
+    at = put(&mut line, at, b" count=");
+    at = put_hex(&mut line, at, count);
+    at = put(&mut line, at, b"\n");
+    unsafe { crate::log::write_bytes(&line[..at]) };
+}
+#[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
+fn report(_violation: &Violation, _count: u64) {}
 
 /// An in-flight Op pins the current version; consume this once after its fence.
 #[derive(Debug)]
@@ -479,14 +594,28 @@ pub const fn object_capacity_for_metadata(bytes: usize) -> usize {
 ///
 /// The one physical-memory ledger. Each Object records the Instance that
 /// holds it (the Instance the owner is acting for when it is allocated,
-/// `act_for`), and RAM held back for an evicted Instance's wake is a hold
-/// here (`hold`).
+/// `act_for`), its live GPU mappings and its DMA in flight; the page-table
+/// owner records the physical range each published mapping names
+/// (`note_mapped`, `note_unmapped`), and RAM held back for an evicted
+/// Instance's wake is a hold here (`hold`). Two checks follow: an
+/// allocation must not fall inside a live mapping's range, and a free must
+/// find no live mapping or DMA. A violation is an error to the caller and
+/// one `ROLE_MEMORY_VIOLATION` line in the kernel log.
 pub struct ObjectMemory<const O: usize, const R: usize> {
     namespace: u64,
     entries: [Entry; O],
     pools: [RangeAllocator<R>; 3],
+    /// Live mapping records, as many as there are Object slots; mappings
+    /// past that are counted (`maps`) without a range (`untracked`).
+    records: [Record; O],
+    record_count: usize,
+    /// The largest record ever kept: bounds the backward scan of a query.
+    longest: u64,
+    untracked: u32,
     holds: [(u64, u64); HOLDS],
     acting: u64,
+    violations: u64,
+    last: Option<Violation>,
 }
 impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub const fn new(namespace: u64) -> Self {
@@ -495,8 +624,14 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             namespace,
             entries: [Entry::EMPTY; O],
             pools: [const { RangeAllocator::new() }; 3],
+            records: [Record::EMPTY; O],
+            record_count: 0,
+            longest: 0,
+            untracked: 0,
             holds: [(0, 0); HOLDS],
             acting: 0,
+            violations: 0,
+            last: None,
         }
     }
     /// The Instance the owner acts for now: Objects allocated from here on
@@ -526,6 +661,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .filter_map(|e| e.object)
             .filter(|o| o.location.tier == tier)
             .fold((0, 0), |(count, bytes), o| (count + 1, bytes + o.bytes))
+    }
+    /// An Object's live GPU mappings and its DMA in flight outside a Move.
+    pub fn ledger(&self, id: ObjectId) -> Result<(u32, u32)> {
+        let e = &self.entries[self.index(id)?];
+        Ok((u32::from(e.maps), u32::from(e.dma)))
+    }
+    /// How many violations the checks found, and the last one.
+    pub fn violations(&self) -> (u64, Option<Violation>) {
+        (self.violations, self.last)
     }
     /// Hold `bytes` of RAM back for `owner`'s wake: what its evicted Image
     /// needs back. Zero ends the hold. The RAM caches size their pools from
@@ -563,6 +707,212 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .iter()
             .find(|h| owner != 0 && h.0 == owner)
             .map_or(0, |h| h.1)
+    }
+    /// A transfer outside a Move began reading or writing this Object. Its
+    /// free is refused until `dma_end`, at the transfer's fence.
+    pub fn dma_begin(&mut self, id: ObjectId) -> Result<()> {
+        let at = self.index(id)?;
+        self.entries[at].dma = self.entries[at].dma.checked_add(1).ok_or(Error::Capacity)?;
+        Ok(())
+    }
+    pub fn dma_end(&mut self, id: ObjectId) -> Result<()> {
+        let at = self.index(id)?;
+        self.entries[at].dma = self.entries[at].dma.checked_sub(1).ok_or(Error::Stale)?;
+        Ok(())
+    }
+    /// The page-table owner published PTEs naming `bytes` of `id` from
+    /// `offset`, at `va`. The record keeps the physical range they name.
+    pub fn note_mapped(&mut self, id: ObjectId, offset: u64, bytes: u64, va: u64) -> Result<()> {
+        let at = self.index(id)?;
+        let e = self.entries[at];
+        let o = e.object.unwrap();
+        if bytes == 0 || offset > o.bytes || bytes > o.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        self.entries[at].maps = e.maps.checked_add(1).ok_or(Error::Capacity)?;
+        self.insert_record(Record {
+            slot: id.slot,
+            generation: id.generation,
+            owner: e.owner,
+            tier: o.location.tier,
+            address: o.location.address + offset,
+            bytes,
+            va,
+        });
+        Ok(())
+    }
+    /// The page-table owner's unmap of `id` at `va` fenced: no PTE names
+    /// its range any more. One it never recorded is a violation.
+    pub fn note_unmapped(&mut self, id: ObjectId, offset: u64, va: u64) {
+        let at = self.index(id).ok();
+        let hint = at.map(|at| {
+            let o = self.entries[at].object.unwrap();
+            (o.location.tier, o.location.address.saturating_add(offset))
+        });
+        if let Some(index) = self.find_record(id, hint, va) {
+            self.remove_record(index);
+        } else if self.untracked != 0 {
+            self.untracked -= 1;
+        } else {
+            let (tier, address) = hint.unwrap_or((Tier::Ram, 0));
+            let object = Holder {
+                object: id,
+                owner: at.map_or(0, |at| u64::from(self.entries[at].owner)),
+                tier,
+                range: Range { address, bytes: 0 },
+            };
+            self.breach(Violation {
+                breach: Breach::UnmapUnrecorded,
+                object,
+                mapping: None,
+            });
+        }
+        if let Some(at) = at {
+            self.entries[at].maps = self.entries[at].maps.saturating_sub(1);
+        }
+    }
+    fn breach(&mut self, violation: Violation) {
+        self.violations += 1;
+        self.last = Some(violation);
+        report(&violation, self.violations);
+    }
+    fn holder(&self, at: usize) -> Holder {
+        let e = &self.entries[at];
+        let o = e.object.unwrap();
+        Holder {
+            object: o.id,
+            owner: u64::from(e.owner),
+            tier: o.location.tier,
+            range: Range {
+                address: o.location.address,
+                bytes: o.bytes,
+            },
+        }
+    }
+    fn mapping(&self, record: &Record) -> (Holder, u64) {
+        (
+            Holder {
+                object: ObjectId {
+                    namespace: self.namespace,
+                    slot: record.slot,
+                    generation: record.generation,
+                },
+                owner: u64::from(record.owner),
+                tier: record.tier,
+                range: Range {
+                    address: record.address,
+                    bytes: record.bytes,
+                },
+            },
+            record.va,
+        )
+    }
+    fn insert_record(&mut self, record: Record) {
+        if self.record_count == O {
+            self.untracked = self.untracked.saturating_add(1);
+            return;
+        }
+        let at = self.records[..self.record_count].partition_point(|r| r.key() <= record.key());
+        self.records.copy_within(at..self.record_count, at + 1);
+        self.records[at] = record;
+        self.record_count += 1;
+        self.longest = self.longest.max(record.bytes);
+    }
+    fn remove_record(&mut self, index: usize) -> Record {
+        let record = self.records[index];
+        self.records
+            .copy_within(index + 1..self.record_count, index);
+        self.record_count -= 1;
+        self.records[self.record_count] = Record::EMPTY;
+        record
+    }
+    /// The record of `id` at `va`: from its expected physical address when
+    /// the Object still stands, else by a scan.
+    fn find_record(&self, id: ObjectId, hint: Option<(Tier, u64)>, va: u64) -> Option<usize> {
+        let records = &self.records[..self.record_count];
+        let same = |r: &Record| r.slot == id.slot && r.generation == id.generation && r.va == va;
+        if let Some((tier, address)) = hint {
+            let key = (tier as u32, address);
+            let start = records.partition_point(|r| r.key() < key);
+            if let Some(found) = records[start..]
+                .iter()
+                .take_while(|r| r.key() == key)
+                .position(same)
+            {
+                return Some(start + found);
+            }
+        }
+        records.iter().position(same)
+    }
+    /// A live mapping record whose physical range overlaps `range`: binary
+    /// search to the range's end, then back while a record could reach it.
+    fn mapped_over(&self, tier: Tier, range: Range) -> Option<Record> {
+        let end = range.address.saturating_add(range.bytes);
+        let records = &self.records[..self.record_count];
+        let mut at = records.partition_point(|r| r.key() < (tier as u32, end));
+        while at > 0 {
+            at -= 1;
+            let r = records[at];
+            if r.tier as u32 != tier as u32
+                || r.address.saturating_add(self.longest) <= range.address
+            {
+                break;
+            }
+            if r.address.saturating_add(r.bytes) > range.address {
+                return Some(r);
+            }
+        }
+        None
+    }
+    /// Admit a range just taken from `tier`'s pool for slot `at`: one inside
+    /// a live mapping's range goes back to the pool, as a violation.
+    fn admit(&mut self, at: usize, tier: Tier, range: Range) -> Result<()> {
+        let Some(record) = self.mapped_over(tier, range) else {
+            return Ok(());
+        };
+        let _ = self.pools[tier as usize].release(range);
+        let object = Holder {
+            object: ObjectId {
+                namespace: self.namespace,
+                slot: at as u32,
+                generation: self.entries[at].generation.wrapping_add(1),
+            },
+            owner: self.acting,
+            tier,
+            range,
+        };
+        let mapping = Some(self.mapping(&record));
+        self.breach(Violation {
+            breach: Breach::AllocationInMapping,
+            object,
+            mapping,
+        });
+        Err(Error::Stale)
+    }
+    /// A committed Move carries the Object's mapping records from its old
+    /// range to its new one, as relocation rewrote their PTEs. A Move to
+    /// Disk carries none: a GPU cannot map Disk, so a mapping left there is
+    /// a stale one and its old range stays recorded.
+    fn carry_records(&mut self, at: usize, from: Location, to: Location, bytes: u64) {
+        if to.tier == Tier::Disk {
+            return;
+        }
+        let id = self.entries[at].object.unwrap().id;
+        for _ in 0..self.entries[at].maps {
+            let Some(index) = self.records[..self.record_count].iter().position(|r| {
+                r.slot == id.slot
+                    && r.generation == id.generation
+                    && r.tier as u32 == from.tier as u32
+                    && r.address >= from.address
+                    && r.address - from.address < bytes
+            }) else {
+                break;
+            };
+            let mut record = self.remove_record(index);
+            record.address = to.address + (record.address - from.address);
+            record.tier = to.tier;
+            self.insert_record(record);
+        }
     }
     pub fn add_range(&mut self, tier: Tier, range: Range) -> Result<()> {
         self.pools[tier as usize].add_range(range)
@@ -673,6 +1023,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             pending: None,
             uncertain: false,
             owner: owner_word(self.acting),
+            maps: 0,
+            dma: 0,
         };
         id
     }
@@ -685,6 +1037,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     ) -> Result<ObjectId> {
         let at = self.available_slot()?;
         let range = self.pools[tier as usize].take(bytes, alignment)?;
+        self.admit(at, tier, range)?;
         Ok(self.insert(
             at,
             kind,
@@ -700,6 +1053,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn import(&mut self, kind: Kind, tier: Tier, range: Range) -> Result<ObjectId> {
         let at = self.available_slot()?;
         self.pools[tier as usize].reserve(range)?;
+        self.admit(at, tier, range)?;
         Ok(self.insert(
             at,
             kind,
@@ -758,10 +1112,28 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub fn unpin(&mut self, lease: Lease) -> Result<()> {
         self.try_unpin(lease).map_err(|(e, _)| e)
     }
+    /// Release an Object's range. A live GPU mapping of it, or DMA in flight
+    /// on it, refuses the free as a violation naming the mapping.
     pub fn free(&mut self, id: ObjectId) -> Result<()> {
         let at = self.index(id)?;
         let e = self.entries[at];
-        if e.pins != 0 || e.pending.is_some() {
+        if e.maps != 0 || e.dma != 0 || e.pending.is_some() {
+            let mapping = self.records[..self.record_count]
+                .iter()
+                .find(|r| r.slot == id.slot && r.generation == id.generation)
+                .map(|r| self.mapping(r));
+            self.breach(Violation {
+                breach: if e.maps != 0 {
+                    Breach::FreeMapped
+                } else {
+                    Breach::FreeInFlight
+                },
+                object: self.holder(at),
+                mapping,
+            });
+            return Err(Error::Busy);
+        }
+        if e.pins != 0 {
             return Err(Error::Busy);
         }
         let o = e.object.unwrap();
@@ -853,6 +1225,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         within: Option<Range>,
     ) -> Result<Move> {
         let range = self.pools[tier as usize].take_within(object.bytes, alignment, within)?;
+        self.admit(at, tier, range)?;
         let destination = Location {
             tier,
             address: range.address,
@@ -914,6 +1287,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             bytes: object.bytes,
         };
         self.pools[destination.tier as usize].reserve(range)?;
+        self.admit(at, destination.tier, range)?;
         self.entries[at].pending = Some(Pending {
             destination,
             version: object.version,
@@ -984,6 +1358,10 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             let o = self.entries[at].object.as_mut().unwrap();
             o.location = plan.destination();
             o.version += 1;
+            if self.entries[at].maps != 0 {
+                let object = plan.object();
+                self.carry_records(at, object.location, plan.destination(), object.bytes);
+            }
         }
         self.entries[at].pending = None;
         self.entries[at].uncertain = false;
@@ -1581,6 +1959,134 @@ mod tests {
         }
         m
     }
+    fn range_of(m: &ObjectMemory<16, 32>, id: ObjectId) -> Range {
+        let o = m.get(id).unwrap();
+        Range {
+            address: o.location.address,
+            bytes: o.bytes,
+        }
+    }
+    #[test]
+    fn a_free_under_a_live_mapping_or_dma_is_refused_and_named() {
+        let mut m = ledger();
+        m.act_for(1);
+        let chunk = m
+            .allocate(Kind::Expert, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        let va = 0x7f00_0000_0000;
+        // Two part mappings of one Object, as a graph's banks share an arena.
+        m.note_mapped(chunk, 0, 2 * MIB, va).unwrap();
+        m.note_mapped(chunk, 2 * MIB, 2 * MIB, va + 2 * MIB)
+            .unwrap();
+        assert_eq!(m.ledger(chunk), Ok((2, 0)));
+        assert_eq!(
+            m.note_mapped(chunk, 2 * MIB, 4 * MIB, va),
+            Err(Error::Invalid)
+        );
+        m.act_for(2);
+        assert_eq!(m.free(chunk), Err(Error::Busy));
+        let (count, last) = m.violations();
+        assert_eq!(count, 1);
+        let last = last.unwrap();
+        assert_eq!(last.breach, Breach::FreeMapped);
+        assert_eq!(
+            last.object,
+            Holder {
+                object: chunk,
+                owner: 1,
+                tier: Tier::Ram,
+                range: range_of(&m, chunk),
+            }
+        );
+        let (mapping, mapped_va) = last.mapping.unwrap();
+        assert_eq!((mapping.object, mapping.owner), (chunk, 1));
+        assert_eq!(mapping.range.address, range_of(&m, chunk).address);
+        assert_eq!(mapped_va, va);
+        // Each retired mapping leaves the ledger; then the free goes through,
+        // unless DMA is still in flight on the Object.
+        m.note_unmapped(chunk, 0, va);
+        assert_eq!(m.free(chunk), Err(Error::Busy));
+        m.note_unmapped(chunk, 2 * MIB, va + 2 * MIB);
+        m.dma_begin(chunk).unwrap();
+        assert_eq!(m.free(chunk), Err(Error::Busy));
+        assert_eq!(m.violations().1.unwrap().breach, Breach::FreeInFlight);
+        assert_eq!(m.violations().1.unwrap().mapping, None);
+        m.dma_end(chunk).unwrap();
+        assert_eq!(m.dma_end(chunk), Err(Error::Stale));
+        assert_eq!(m.ledger(chunk), Ok((0, 0)));
+        m.free(chunk).unwrap();
+        assert_eq!(m.violations().0, 3);
+        // Retiring a mapping the ledger never recorded is a violation too.
+        let other = m.allocate(Kind::Tensor, Tier::Vram, MIB, MIB).unwrap();
+        m.note_unmapped(other, 0, va);
+        assert_eq!(m.violations().1.unwrap().breach, Breach::UnmapUnrecorded);
+        assert_eq!(m.violations().1.unwrap().object.owner, 2);
+    }
+    #[test]
+    fn an_allocation_in_a_stale_mappings_range_is_reported() {
+        let mut m = ledger();
+        m.act_for(1);
+        let chunk = m
+            .allocate(Kind::Expert, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        let old = range_of(&m, chunk);
+        let va = 0x7f00_0000_0000;
+        m.note_mapped(chunk, 0, 4 * MIB, va).unwrap();
+        // A Move within the GPU's reach carries the record: its PTEs were
+        // rewritten before the commit, so the old range is free to reuse.
+        let plan = m.begin_move(chunk, Tier::Vram, 2 * MIB).unwrap();
+        m.commit_move(plan).unwrap();
+        let moved = range_of(&m, chunk);
+        let reuse = m
+            .allocate(Kind::Tensor, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(range_of(&m, reuse), old);
+        m.free(reuse).unwrap();
+        assert_eq!(m.violations().0, 0);
+        // The bug class: the Object leaves the GPU's reach while a mapping
+        // still names its range. The next allocation there is refused and
+        // names both Objects, their owners and their ranges.
+        let plan = m.begin_move(chunk, Tier::Disk, 2 * MIB).unwrap();
+        m.commit_move(plan).unwrap();
+        let free = m.stats(Tier::Vram).free_bytes;
+        m.act_for(2);
+        assert_eq!(
+            m.allocate(Kind::Tensor, Tier::Vram, 8 * MIB, 2 * MIB),
+            Err(Error::Stale)
+        );
+        assert_eq!(m.stats(Tier::Vram).free_bytes, free, "the range went back");
+        let last = m.violations().1.unwrap();
+        assert_eq!(last.breach, Breach::AllocationInMapping);
+        assert_eq!((last.object.owner, last.object.tier), (2, Tier::Vram));
+        assert_eq!(last.object.range.address, moved.address);
+        let (mapping, mapped_va) = last.mapping.unwrap();
+        assert_eq!((mapping.object, mapping.owner, mapped_va), (chunk, 1, va));
+        assert_eq!(mapping.range, moved);
+        // A Move destination is checked the same way.
+        let other = m
+            .allocate(Kind::Tensor, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(
+            m.begin_move_at(
+                other,
+                Location {
+                    tier: Tier::Vram,
+                    address: moved.address,
+                }
+            )
+            .unwrap_err(),
+            Error::Stale
+        );
+        assert_eq!(m.violations().0, 2);
+        // Once the page-table owner retires the mapping, the range is usable.
+        m.note_unmapped(chunk, 0, va);
+        assert_eq!(m.ledger(chunk), Ok((0, 0)));
+        let landed = m
+            .allocate(Kind::Tensor, Tier::Vram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(range_of(&m, landed).address, moved.address);
+        assert_eq!(m.violations().0, 2);
+    }
     #[test]
     fn owner_records_follow_park_wake_and_shrink() {
         let mut m = ledger();
@@ -1615,8 +2121,12 @@ mod tests {
             (16 * MIB, 16 * MIB, 0)
         );
         assert_eq!(m.hold(0, MIB), Err(Error::Invalid));
-        // Shrink: Flash gives its surplus chunk back.
+        // Shrink: Flash gives its surplus chunk back once its mapping retired.
         m.act_for(1);
+        m.note_mapped(surplus, 0, 4 * MIB, 0x7f00_0000_0000)
+            .unwrap();
+        assert_eq!(m.free(surplus), Err(Error::Busy));
+        m.note_unmapped(surplus, 0, 0x7f00_0000_0000);
         m.free(surplus).unwrap();
         assert_eq!(m.owned(1, Tier::Ram), (1, 4 * MIB));
         assert_eq!(m.owner(kept), Ok(1));
@@ -1633,6 +2143,7 @@ mod tests {
         let plan = m.begin_move(body, Tier::Vram, 2 * MIB).unwrap();
         m.commit_move(plan).unwrap();
         assert_eq!(m.owned(3, Tier::Vram), (1, 16 * MIB));
+        assert_eq!(m.violations().0, 1);
         m.release_holds();
         for owner in 1..=HOLDS as u64 {
             m.hold(owner, MIB).unwrap();
@@ -1644,6 +2155,27 @@ mod tests {
     fn the_ledger_keeps_the_entry_size() {
         // The boot table's Object capacity comes from the Entry's size.
         assert_eq!(core::mem::size_of::<Entry>(), 96);
+        let mut m = ObjectMemory::<2, 4>::new(8);
+        m.add_range(
+            Tier::Vram,
+            Range {
+                address: 0,
+                bytes: 8 * MIB,
+            },
+        )
+        .unwrap();
+        // Mappings past the record capacity are counted without a range.
+        let a = m.allocate(Kind::Tensor, Tier::Vram, MIB, MIB).unwrap();
+        for va in 0..3 {
+            m.note_mapped(a, 0, MIB, va << 21).unwrap();
+        }
+        assert_eq!(m.ledger(a), Ok((3, 0)));
+        for va in 0..3 {
+            m.note_unmapped(a, 0, va << 21);
+        }
+        assert_eq!(m.ledger(a), Ok((0, 0)));
+        assert_eq!(m.violations().0, 0);
+        m.free(a).unwrap();
     }
 }
 
