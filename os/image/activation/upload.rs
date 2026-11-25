@@ -267,18 +267,46 @@ impl<'c> Upload<'c> {
     }
     pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
         let bytes = Self::device_bytes(body)?;
-        unsafe { objects::with_memory(|m| Self::target_demand(m, bytes)) }
+        let tiers = Self::part_tiers(bytes, Self::share(body));
+        unsafe { objects::with_memory(|m| Self::target_demand(m, bytes, tiers)) }
+    }
+    /// The Instance's VRAM share (`registry::vram_share`, design.md 6, quote
+    /// 186); 0, no cap, when the registry names none.
+    fn share(body: &Placed) -> u64 {
+        unsafe { crate::engine::owner::registry::vram_share(body.instance()) }.unwrap_or(0)
+    }
+    /// Where each device part, the weights and then the rotary table, goes
+    /// under the Instance's VRAM `share`: VRAM while the part fits in what the
+    /// share leaves after the parts before it (`memory::tier::share_room`, the
+    /// rule native KV and graph residency read), else RAM, which the GPU
+    /// reads through the same mapping. No share (0): VRAM, as before.
+    fn part_tiers(bytes: [u64; 2], share: u64) -> [Tier; 2] {
+        let mut held = 0u64;
+        bytes.map(|part| {
+            if part > crate::memory::tier::share_room(share, held) {
+                Tier::Ram
+            } else {
+                held = held.saturating_add(part);
+                Tier::Vram
+            }
+        })
     }
     fn target_demand<const O: usize, const R: usize>(
         memory: &memory::ObjectMemory<O, R>,
         bytes: [u64; 2],
+        tiers: [Tier; 2],
     ) -> Result<bool> {
         // The two device parts are preceded by metadata and commands in RAM.
         let records = 2 + bytes.iter().filter(|&&bytes| bytes != 0).count();
-        let device_room = memory
-            .needs_room_for(Tier::Vram, bytes.map(|n| Ok((n, 2 << 20))))
-            .map_err(|_| Error::Capacity)?;
-        Ok(device_room || memory.occupancy().1 < records)
+        let mut room = false;
+        for tier in [Tier::Vram, Tier::Ram] {
+            let parts: [u64; 2] =
+                core::array::from_fn(|i| if tiers[i] == tier { bytes[i] } else { 0 });
+            room |= memory
+                .needs_room_for(tier, parts.map(|n| Ok((n, 2 << 20))))
+                .map_err(|_| Error::Capacity)?;
+        }
+        Ok(room || memory.occupancy().1 < records)
     }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
@@ -492,16 +520,32 @@ impl<'c> Upload<'c> {
         }
         self.command =
             Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
-        // Distinct original RAM Objects and newly charged VRAM Objects. Never
-        // fabricate a Mapping or infer a GPU alias from a physical/CPU pointer.
+        // Distinct original RAM Objects and newly charged device Objects.
+        // Never fabricate a Mapping or infer a GPU alias from a physical/CPU
+        // pointer. A part beyond the Instance's VRAM share is charged in RAM
+        // (`part_tiers`) and the GPU reads it there.
+        let parts = Self::device_bytes(body)?;
+        let share = Self::share(body);
+        let tiers = Self::part_tiers(parts, share);
         for i in 0..3 {
             let (id, alignment) = if i == 2 {
                 let c = self.command.as_ref().unwrap();
                 (c.object(), 4096)
             } else {
-                let bytes = Self::device_bytes(body)?[i];
+                let bytes = parts[i];
+                if tiers[i] == Tier::Ram {
+                    crate::log::note(
+                        b"ROLE_NATIVE_UPLOAD_RAM instance=",
+                        &[
+                            (b"", body.instance()),
+                            (b" part=", i as u64),
+                            (b" bytes=", bytes),
+                            (b" share=", share),
+                        ],
+                    );
+                }
                 let id = space
-                    .allocate(Kind::Tensor, Tier::Vram, bytes, 2 << 20)
+                    .allocate(Kind::Tensor, tiers[i], bytes, 2 << 20)
                     .map_err(|e| {
                         self.mmu_error = Some(e);
                         Error::Capacity
@@ -1260,14 +1304,14 @@ mod pressure_tests {
             !Upload::needs_room_bytes(bytes, before).unwrap(),
             "raw largest and total miss alignment padding"
         );
-        assert!(Upload::target_demand(&memory, bytes).unwrap());
+        assert!(Upload::target_demand(&memory, bytes, [Tier::Vram; 2]).unwrap());
         assert_eq!(
             memory.stats(Tier::Vram),
             before,
             "demand owns no targets, channel or VA"
         );
         memory.free(live).unwrap();
-        assert!(!Upload::target_demand(&memory, bytes).unwrap());
+        assert!(!Upload::target_demand(&memory, bytes, [Tier::Vram; 2]).unwrap());
         let targets = bytes.map(|n| {
             memory
                 .allocate(Kind::Tensor, Tier::Vram, n, 2 << 20)
@@ -1277,6 +1321,45 @@ mod pressure_tests {
             memory.free(id).unwrap();
         }
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 10 << 20);
+    }
+
+    #[test]
+    fn weights_beyond_the_share_stay_in_ram() {
+        let mib = 1u64 << 20;
+        let parts = [64 * mib, 2 * mib];
+        // No share, or a share that holds both: both in VRAM, as before.
+        assert_eq!(Upload::part_tiers(parts, 0), [Tier::Vram, Tier::Vram]);
+        assert_eq!(
+            Upload::part_tiers(parts, 66 * mib),
+            [Tier::Vram, Tier::Vram]
+        );
+        // The weights do not fit the share; the rotary table still does.
+        assert_eq!(Upload::part_tiers(parts, 32 * mib), [Tier::Ram, Tier::Vram]);
+        // The weights fit and leave too little for the rotary table.
+        assert_eq!(Upload::part_tiers(parts, 65 * mib), [Tier::Vram, Tier::Ram]);
+        // A part in RAM asks VRAM for no room, and RAM for its bytes.
+        let mut memory = memory::ObjectMemory::<16, 16>::new(95);
+        for (tier, bytes) in [(Tier::Vram, 32 * mib), (Tier::Ram, 128 * mib)] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: 2 << 20,
+                        bytes,
+                    },
+                )
+                .unwrap();
+        }
+        assert!(Upload::target_demand(&memory, parts, [Tier::Vram; 2]).unwrap());
+        assert!(!Upload::target_demand(&memory, parts, [Tier::Ram, Tier::Vram]).unwrap());
+        let held = memory
+            .allocate(Kind::Tensor, Tier::Ram, 96 * mib, 2 << 20)
+            .unwrap();
+        assert!(
+            Upload::target_demand(&memory, parts, [Tier::Ram, Tier::Vram]).unwrap(),
+            "the weights' RAM is short too"
+        );
+        memory.free(held).unwrap();
     }
 
     #[test]
@@ -1302,11 +1385,11 @@ mod pressure_tests {
             );
         }
         let before = memory.stats(Tier::Vram);
-        assert!(Upload::target_demand(&memory, [2 << 20, 2 << 20]).unwrap());
+        assert!(Upload::target_demand(&memory, [2 << 20, 2 << 20], [Tier::Vram; 2]).unwrap());
         assert_eq!(memory.occupancy(), (5, 3));
         assert_eq!(memory.stats(Tier::Vram), before);
         memory.free(retained.pop().unwrap()).unwrap();
-        assert!(!Upload::target_demand(&memory, [2 << 20, 2 << 20]).unwrap());
+        assert!(!Upload::target_demand(&memory, [2 << 20, 2 << 20], [Tier::Vram; 2]).unwrap());
         for id in retained {
             memory.free(id).unwrap();
         }
