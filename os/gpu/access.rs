@@ -291,16 +291,9 @@ impl<'a> Observation<'a> {
         self.subregions
     }
 }
-/// # Safety
-/// Binding and mappings belong to the same retained channel/PDB. Before any
-/// mapping/version change, drain old notifications and fence the actual clear;
-/// GVA notifications contain no Object epoch. This does not qualify a device.
-pub unsafe fn attribute<'a>(
-    event: Event,
-    binding: &Binding,
-    granule: u64,
-    mappings: &[&'a Mapping],
-) -> Result<Option<Observation<'a>>> {
+/// The VA granule `[start, end)` a sample names, when it is a virtual
+/// notification of this binding's instance; None for any other sample.
+pub fn sampled(event: Event, binding: &Binding, granule: u64) -> Result<Option<(u64, u64)>> {
     binding.validate()?;
     if !granule.is_power_of_two() || granule < 4096 {
         return Err(Error::Invalid);
@@ -314,6 +307,21 @@ pub unsafe fn attribute<'a>(
     }
     let start = event.address & !(granule - 1);
     let end = start.checked_add(granule).ok_or(Error::Invalid)?;
+    Ok(Some((start, end)))
+}
+/// # Safety
+/// Binding and mappings belong to the same retained channel/PDB. Before any
+/// mapping/version change, drain old notifications and fence the actual clear;
+/// GVA notifications contain no Object epoch. This does not qualify a device.
+pub unsafe fn attribute<'a>(
+    event: Event,
+    binding: &Binding,
+    granule: u64,
+    mappings: &[&'a Mapping],
+) -> Result<Option<Observation<'a>>> {
+    let Some((start, end)) = sampled(event, binding, granule)? else {
+        return Ok(None);
+    };
     let mut selected = None;
     for map in mappings {
         let map_end = map

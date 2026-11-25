@@ -224,6 +224,8 @@ pub struct StateView<'a> {
 }
 /// Read-only counters for an exact physical state view in a retained Object.
 /// Offset is within that Object, not the canonical Image or selected GPU VA.
+/// A view across a KV's extents has one interval an Object: `offset` and
+/// `bytes` are the view's part in that Object.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StateUsage {
     pub object: ObjectId,
@@ -236,15 +238,20 @@ pub struct StateUsage {
     pub layer: u32,
     pub counts: AccessCounts,
 }
-/// One caller-charged counter row. Only the serialized attribution mechanism
-/// writes it; a policy borrows its read-only value between Steps.
-pub struct StateCounter(core::cell::Cell<Option<StateUsage>>);
+/// The most Objects one state view runs through: a KV's extents.
+const VIEW_OBJECTS: usize = crate::memory::state::kv::KV_EXTENTS;
+/// One caller-charged counter row a view, with one entry for each Object the
+/// view runs through, in VA order (a KV's extents; one entry for a view inside
+/// one Mapping). Only the serialized attribution mechanism writes it; a
+/// policy borrows its read-only value between Steps.
+pub struct StateCounter([core::cell::Cell<Option<StateUsage>>; VIEW_OBJECTS]);
 impl StateCounter {
     pub const fn new() -> Self {
-        Self(core::cell::Cell::new(None))
+        Self([const { core::cell::Cell::new(None) }; VIEW_OBJECTS])
     }
-    pub fn get(&self) -> Option<StateUsage> {
-        self.0.get()
+    /// The view's interval in each Object it was observed in, in VA order.
+    pub fn rows(&self) -> impl Iterator<Item = StateUsage> + '_ {
+        self.0.iter().filter_map(core::cell::Cell::get)
     }
 }
 /// Borrowed mechanism inputs. Rows with no sample remain None; old rows name
@@ -267,12 +274,15 @@ impl<'a> StateCounters<'a> {
         self.rows.get(index)
     }
     pub fn observations(&self) -> impl Iterator<Item = StateUsage> + '_ {
-        self.rows.iter().filter_map(StateCounter::get)
+        self.rows.iter().flat_map(|row| row.rows())
     }
 }
 /// Attribute only a complete granule within a model-declared state view.
 /// Unlike native KV-pool accounting, this does not classify the entire
 /// enclosing Tensor Object as KV. No mapping, allocation or policy changes.
+/// A view across a KV's extents counts the granule toward each Object the
+/// granule covers, in that Object's entry of the view's row; the result is
+/// the last such Object's interval.
 /// # Safety
 /// The model supplied the actual state declaration and selected-bank binding;
 /// same retained channel/PDB and active clear/drain epoch as `observe`.
@@ -288,58 +298,74 @@ pub unsafe fn observe_state<const O: usize, const R: usize>(
     if epoch == 0 {
         return Ok(None);
     }
-    let Some(observation) =
-        crate::gpu::access::attribute(event, binding, granule, &[view.range.mapping()])?
-    else {
+    let Some((start, end)) = crate::gpu::access::sampled(event, binding, granule)? else {
         return Ok(None);
     };
-    let start = event.address & !(granule - 1);
-    if start < view.range.address()
-        || start - view.range.address() >= view.range.bytes()
-        || granule > view.range.bytes() - (start - view.range.address())
-    {
+    let (first, bytes) = (view.range.address(), view.range.bytes());
+    if start < first || start - first >= bytes || granule > bytes - (start - first) {
         return Ok(None);
     }
-    let mapping = observation.mapping();
-    let object = memory.pinned(mapping.owner())?;
-    let offset = mapping
-        .object_offset()
-        .checked_add(view.range.offset())
-        .ok_or(Error::Invalid)?;
-    if offset >= object.bytes || view.range.bytes() > object.bytes - offset {
+    // Each Object the granule covers and the view's part in it, all checked
+    // before any row changes.
+    let mut parts = [None; VIEW_OBJECTS];
+    let mut covered = 0u64;
+    let run = core::iter::once(view.range.mapping()).chain(view.range.more().iter().copied());
+    for (index, mapping) in run.enumerate() {
+        let at = mapping.virtual_address();
+        let stop = at.checked_add(mapping.bytes()).ok_or(Error::Invalid)?;
+        if end <= at || stop <= start {
+            continue;
+        }
+        let part = parts.get_mut(index).ok_or(Error::Invalid)?;
+        let object = memory.pinned(mapping.owner())?;
+        let (from, to) = (first.max(at), (first + bytes).min(stop));
+        let offset = mapping
+            .object_offset()
+            .checked_add(from - at)
+            .ok_or(Error::Invalid)?;
+        if offset >= object.bytes || to - from > object.bytes - offset {
+            return Err(Error::Invalid);
+        }
+        covered += end.min(stop) - start.max(at);
+        *part = Some(StateUsage {
+            object: object.id,
+            version: object.version,
+            epoch,
+            offset,
+            bytes: to - from,
+            bank: view.bank,
+            role: view.role,
+            layer: view.layer,
+            counts: AccessCounts::default(),
+        });
+    }
+    if covered != granule {
         return Err(Error::Invalid);
     }
-    let mut next = StateUsage {
-        object: object.id,
-        version: object.version,
-        epoch,
-        offset,
-        bytes: view.range.bytes(),
-        bank: view.bank,
-        role: view.role,
-        layer: view.layer,
-        counts: AccessCounts::default(),
-    };
-    let previous = match view.counter {
-        Some(counter) => counter.get(),
-        None => *usage,
-    };
-    if let Some(old) = previous {
-        let mut identity = old;
-        identity.counts = AccessCounts::default();
-        if identity == next {
-            next.counts = old.counts;
+    let mut last = None;
+    for (index, part) in parts.into_iter().enumerate() {
+        let Some(mut next) = part else {
+            continue;
+        };
+        let previous = match view.counter {
+            Some(counter) => counter.0[index].get(),
+            None => *usage,
+        };
+        if let Some(old) = previous {
+            let mut identity = old;
+            identity.counts = AccessCounts::default();
+            if identity == next {
+                next.counts = old.counts;
+            }
         }
+        next.counts.notifications = next.counts.notifications.saturating_add(1);
+        next.counts.accesses = next.counts.accesses.saturating_add(u64::from(event.count));
+        next.counts.subregions |= event.subregions;
+        *usage = Some(next);
+        if let Some(counter) = view.counter {
+            counter.0[index].set(Some(next));
+        }
+        last = Some(next);
     }
-    next.counts.notifications = next.counts.notifications.saturating_add(1);
-    next.counts.accesses = next
-        .counts
-        .accesses
-        .saturating_add(u64::from(observation.count()));
-    next.counts.subregions |= observation.subregions();
-    *usage = Some(next);
-    if let Some(counter) = view.counter {
-        counter.0.set(Some(next));
-    }
-    Ok(Some(next))
+    Ok(last)
 }

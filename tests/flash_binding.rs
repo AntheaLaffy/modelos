@@ -716,6 +716,205 @@ fn a_selected_bank_across_kv_extents_binds_through_each_extent() {
     }
 }
 
+/// A KV in three 8 MiB extents, none physically after the one before it,
+/// mapped back to back from `base` in one VA range (`Space::reserve_run`).
+fn kv_extents(owner: &mut Owner, base: u64) -> (Vec<memory::ObjectId>, Vec<Mapping>) {
+    let mut extents = Vec::new();
+    for _ in 0..3 {
+        extents.push(
+            owner
+                .memory
+                .allocate(Kind::KvBlock, Tier::Vram, 8 << 20, 2 << 20)
+                .unwrap(),
+        );
+        owner
+            .memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+            .unwrap();
+    }
+    let maps = extents
+        .iter()
+        .enumerate()
+        .map(|(k, &id)| owner.map(id, base + k as u64 * (8 << 20)))
+        .collect();
+    (extents, maps)
+}
+
+#[test]
+fn a_state_view_across_kv_extents_counts_each_object_it_covers() {
+    use memory::access::{observe_state, StateCounter, StateCounters, StateView};
+    use modelos_core::gpu::{access::Event, fault::Binding};
+    let mut owner = Owner::new();
+    let base = 0x100000000u64;
+    let (extents, maps) = kv_extents(&mut owner, base);
+    // One selected bank over the whole 24 MiB KV.
+    let rows: Vec<u8> = [24u64 << 20, base]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let schema = memory::Bank::new(&rows, 1, 0).unwrap();
+    {
+        let live = [&maps[0], &maps[1], &maps[2]];
+        let binding = unsafe { BankBinding::after_activation(schema, &live) }.unwrap();
+        let row = StateCounter::new();
+        let view = StateView {
+            range: binding.range(base, 24 << 20).unwrap(),
+            bank: 0,
+            role: 2,
+            layer: 1,
+            counter: Some(&row),
+        };
+        assert_eq!(view.range.more().len(), 2);
+        let rooted = Binding {
+            version: 1,
+            channel: 9,
+            instance: 0x20000,
+            bytes: 4096,
+            aperture: 2,
+            roots: 1,
+            owned: 1,
+            reserved: 0,
+        };
+        let event = |address: u64, count: u16| Event {
+            address,
+            instance: rooted.instance,
+            instance_aperture: 2,
+            aperture: 0,
+            physical: false,
+            count,
+            subregions: 1,
+            bank: 0,
+            tag: 1,
+            engine: 0,
+            peer: 0,
+        };
+        let counted = |row: &StateCounter| {
+            StateCounters::new(core::slice::from_ref(row))
+                .observations()
+                .map(|r| {
+                    (
+                        r.object,
+                        r.offset,
+                        r.bytes,
+                        r.counts.notifications,
+                        r.counts.accesses,
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut usage = None;
+        // A 64 KiB granule in the second extent counts toward that Object
+        // alone, with the view's part in it.
+        let second = unsafe {
+            observe_state(
+                &owner.memory,
+                &mut usage,
+                &view,
+                event(base + (8 << 20) + (64 << 10), 11),
+                &rooted,
+                64 << 10,
+                5,
+            )
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (
+                second.object,
+                second.offset,
+                second.bytes,
+                second.counts.accesses
+            ),
+            (extents[1], 0, 8 << 20, 11)
+        );
+        // A 16 MiB granule covers the first two extents: it counts toward
+        // each, in that Object's entry of the view's row.
+        let both = unsafe {
+            observe_state(
+                &owner.memory,
+                &mut usage,
+                &view,
+                event(base, 7),
+                &rooted,
+                16 << 20,
+                5,
+            )
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!(
+            (both.object, both.counts.notifications, both.counts.accesses),
+            (extents[1], 2, 18)
+        );
+        assert_eq!(
+            counted(&row),
+            [
+                (extents[0], 0, 8 << 20, 1, 7),
+                (extents[1], 0, 8 << 20, 2, 18)
+            ]
+        );
+        let third = unsafe {
+            observe_state(
+                &owner.memory,
+                &mut usage,
+                &view,
+                event(base + (20 << 20), 3),
+                &rooted,
+                64 << 10,
+                5,
+            )
+        }
+        .unwrap()
+        .unwrap();
+        assert_eq!((third.object, third.counts.accesses), (extents[2], 3));
+        assert_eq!(usage, Some(third));
+        assert_eq!(counted(&row).len(), 3);
+    }
+    for m in maps {
+        owner.unmap(m);
+    }
+}
+
+#[test]
+fn an_alias_of_a_later_kv_extent_overlaps_the_kv_range() {
+    use modelos_core::{gpu::program::overlap, memory::state::transfer::MappedRange};
+    let mut owner = Owner::new();
+    let base = 0x100000000u64;
+    let (extents, maps) = kv_extents(&mut owner, base);
+    // A second Mapping of the third extent's Object, apart in VA.
+    owner.hw.fenced = true;
+    let alias = owner
+        .tables
+        .map(
+            &mut owner.memory,
+            &mut owner.hw,
+            extents[2],
+            0x200000000,
+            &owner.q,
+        )
+        .unwrap()
+        .finish(&mut owner.tables, &mut owner.hw)
+        .ok()
+        .unwrap();
+    {
+        let more = [&maps[1], &maps[2]];
+        let kv = MappedRange::over(&maps[0], &more, 0, 24 << 20).unwrap();
+        let later = MappedRange::new(&alias, 4096, 4096).unwrap();
+        assert!(overlap(kv, later) && overlap(later, kv));
+        // Only the bytes a range covers in that Object alias it.
+        let front = MappedRange::over(&maps[0], &more, 0, 16 << 20).unwrap();
+        assert!(!overlap(front, later));
+        let beside = MappedRange::over(&maps[0], &more, (16 << 20) + 8192, 4096).unwrap();
+        assert!(!overlap(beside, later));
+        let hit = MappedRange::over(&maps[0], &more, (16 << 20) + 4096, 4096).unwrap();
+        assert!(overlap(hit, later));
+    }
+    owner.unmap(alias);
+    for m in maps {
+        owner.unmap(m);
+    }
+}
+
 #[test]
 fn installed_parts_admit_native_commit_and_mtp_without_catalogue_override() {
     let bytes = current();

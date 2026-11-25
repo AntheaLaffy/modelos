@@ -2,7 +2,7 @@
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
 use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Error, Result};
-use crate::memory::state::transfer::MappedRange;
+use crate::memory::{state::transfer::MappedRange, ObjectId};
 use core::cell::UnsafeCell;
 /// All are slices of charged private storage supplied by the existing owner.
 /// CPU aliases are unpublished while compiling. Stage/commands/signal cannot
@@ -26,13 +26,32 @@ pub struct Storage<'a> {
     /// that context's existing windows/local pool instead of rewriting it.
     pub initialize_context: bool,
 }
-/// Detect overlap through either VA or two aliases of the same original Object.
+/// Detect overlap through either VA or two aliases of the same original
+/// Object, in every Mapping either range runs through (a KV's extents).
 pub fn overlap(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     let va = a.address() < b.address() + b.bytes() && b.address() < a.address() + a.bytes();
-    let same = a.mapping().object() == b.mapping().object();
-    let ao = a.mapping().object_offset() + (a.address() - a.mapping().virtual_address());
-    let bo = b.mapping().object_offset() + (b.address() - b.mapping().virtual_address());
-    va || same && ao < bo + b.bytes() && bo < ao + a.bytes()
+    va || backing(a).any(|(object, at, bytes)| {
+        backing(b)
+            .any(|(other, from, length)| object == other && at < from + length && from < at + bytes)
+    })
+}
+/// The Object, Object offset and bytes of `range` in each Mapping it runs
+/// through, in VA order: one piece for a range inside one Mapping.
+fn backing(range: MappedRange<'_>) -> impl Iterator<Item = (ObjectId, u64, u64)> + '_ {
+    let (start, end) = (range.address(), range.address() + range.bytes());
+    core::iter::once(range.mapping())
+        .chain(range.more().iter().copied())
+        .filter_map(move |m| {
+            let low = start.max(m.virtual_address());
+            let high = end.min(m.virtual_address() + m.bytes());
+            (low < high).then(|| {
+                (
+                    m.object(),
+                    m.object_offset() + (low - m.virtual_address()),
+                    high - low,
+                )
+            })
+        })
 }
 impl Storage<'_> {
     pub fn validate(&self) -> Result<usize> {

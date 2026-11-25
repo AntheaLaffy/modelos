@@ -180,6 +180,21 @@ fn bank_error(error: crate::memory::BankError) -> Error {
     }
 }
 
+/// `bytes` at `address` as one range over `mappings`: the Mapping that holds
+/// the first byte and the Mappings that continue it in VA order (`retained`).
+/// A copy operand across a KV's extents resolves through each extent.
+pub fn retained_range<'a>(
+    mappings: &'a [&'a Mapping],
+    address: u64,
+    bytes: u64,
+) -> crate::gpu::Result<MappedRange<'a>> {
+    let (mapping, more) = retained(mappings, address, bytes).map_err(|error| match error {
+        Error::Missing => crate::gpu::Error::Missing,
+        _ => crate::gpu::Error::Invalid,
+    })?;
+    MappedRange::over(mapping, more, address - mapping.virtual_address(), bytes)
+}
+
 /// The Mapping holding `address` and, when `bytes` run past its end, the
 /// Mappings that continue it in VA order: a KV's extents after its first,
 /// listed one after another as `Resources::mappings` lists them. Two
