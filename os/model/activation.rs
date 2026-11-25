@@ -21,6 +21,10 @@ use core::{alloc::Layout, cell::UnsafeCell};
 pub const CODE_STAGING_MAPS: usize = 2;
 /// Original private state/local/input aliases beside code and tensor views.
 pub const RESOURCE_MAPS: usize = 9;
+/// The most Mappings `Resources::mappings` lists after code and tensor
+/// views: its format roles, then a KV's extents after its first, which map
+/// one after another in the KV's one VA range.
+pub const RESOURCE_MAPPINGS: usize = RESOURCE_MAPS + crate::memory::state::kv::KV_EXTENTS - 1;
 /// Original descriptor, command, workspace and argument aliases at binding.
 pub const ACCEPTANCE_MAPS: usize = 5;
 
@@ -194,15 +198,17 @@ pub trait Model<'a> {
         source: &'a mut dyn ReservationSource,
     ) -> Result<()>;
     /// # Safety
-    /// `cpu` aliases the fenced `source`. Retain source, destination and pool
-    /// through drainage. The same Program publishes current metadata to the
-    /// destination before its GPU reader; mapping alone initializes no data.
+    /// `cpu` aliases the fenced `source`. `kv` is the KV's one VA range over
+    /// every extent's Mapping (`Resources::kv_range`). Retain source,
+    /// destination and the KV through drainage. The same Program publishes
+    /// current metadata to the destination before its GPU reader; mapping
+    /// alone initializes no data.
     unsafe fn initialize_metadata(
         &self,
         source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<()>;
     /// # Safety
     /// These are the real coherent sampled-output cells. Retain through Commit.

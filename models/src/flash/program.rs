@@ -612,7 +612,7 @@ impl<'image> Model<'image> {
         if bound.address() != selected {
             return Err(gpu::Error::Invalid);
         }
-        MappedRange::new(bound.mapping(), bound.offset(), bytes)
+        bound.mapped()
     }
     /// Complete original device choice (when enabled), then stable Rows/order,
     /// guarded placement and bounds, in ONE GPU Program with ONE tail release.

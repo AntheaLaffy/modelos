@@ -1376,7 +1376,8 @@ impl<'c> Resources<'c> {
                 ),
                 MappedRange::new(self.mapping(8)?, 0, self.native_bytes)
                     .map_err(|_| Error::Invalid)?,
-                self.mapping(4)?,
+                MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
+                    .map_err(|_| Error::Invalid)?,
             )?;
         }
         let readback = self.readback_arena.as_ref().unwrap();

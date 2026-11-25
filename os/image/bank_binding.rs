@@ -5,7 +5,7 @@ use super::{Error, Result};
 use crate::{
     gpu::page_tables::Mapping,
     memory::{
-        state::{Bank, Region},
+        state::{transfer::MappedRange, Bank, Region},
         Lease, ObjectId,
     },
 };
@@ -23,10 +23,13 @@ enum Objects<'a> {
     Retained(&'a [&'a Mapping]),
 }
 /// Both the owner assignment and actual mapping remain borrowed. This range
-/// does not initialize data or publish a Commit/Step completion.
+/// does not initialize data or publish a Commit/Step completion. `mapping`
+/// holds its first byte; a range across a KV's extents runs on into `more`,
+/// the Mappings after it in VA order (`MappedRange::over`).
 pub struct BoundRange<'a> {
     owner: &'a Lease,
     mapping: &'a Mapping,
+    more: &'a [&'a Mapping],
     offset: u64,
     bytes: u64,
 }
@@ -36,6 +39,14 @@ impl<'a> BoundRange<'a> {
     }
     pub fn mapping(&self) -> &'a Mapping {
         self.mapping
+    }
+    /// The Mappings after `mapping` this range runs into: none inside one.
+    pub fn more(&self) -> &'a [&'a Mapping] {
+        self.more
+    }
+    /// These bytes as one range over every Mapping they cross.
+    pub fn mapped(&self) -> crate::gpu::Result<MappedRange<'a>> {
+        MappedRange::over(self.mapping, self.more, self.offset, self.bytes)
     }
     pub fn offset(&self) -> u64 {
         self.offset
@@ -104,10 +115,11 @@ impl<'a> BankBinding<'a> {
             let Objects::Retained(mappings) = &self.objects else {
                 return Err(Error::Missing);
             };
-            let mapping = retained(mappings, address, bytes)?;
+            let (mapping, more) = retained(mappings, address, bytes)?;
             return Ok(BoundRange {
                 owner: mapping.owner(),
                 mapping,
+                more,
                 offset: address - mapping.virtual_address(),
                 bytes,
             });
@@ -122,17 +134,20 @@ impl<'a> BankBinding<'a> {
                 Ok(BoundRange {
                     owner: o.owner,
                     mapping: o.mapping,
+                    more: &[],
                     offset,
                     bytes,
                 })
             }
             Objects::Retained(mappings) => {
                 let r = self.bank.range(i).map_err(bank_error)?;
-                let mapping = retained(mappings, r.selected, r.bytes)?;
+                let at = r.selected + offset;
+                let (mapping, more) = retained(mappings, at, bytes)?;
                 Ok(BoundRange {
                     owner: mapping.owner(),
                     mapping,
-                    offset: r.selected - mapping.virtual_address() + offset,
+                    more,
+                    offset: at - mapping.virtual_address(),
                     bytes,
                 })
             }
@@ -165,18 +180,42 @@ fn bank_error(error: crate::memory::BankError) -> Error {
     }
 }
 
-fn retained<'a>(mappings: &[&'a Mapping], address: u64, bytes: u64) -> Result<&'a Mapping> {
-    let mut selected = None;
-    for &mapping in mappings {
-        if address >= mapping.virtual_address() {
-            let offset = address - mapping.virtual_address();
-            if offset < mapping.bytes() && bytes <= mapping.bytes() - offset {
+/// The Mapping holding `address` and, when `bytes` run past its end, the
+/// Mappings that continue it in VA order: a KV's extents after its first,
+/// listed one after another as `Resources::mappings` lists them. Two
+/// Mappings holding one address are refused rather than guessed.
+fn retained<'a>(
+    mappings: &'a [&'a Mapping],
+    address: u64,
+    bytes: u64,
+) -> Result<(&'a Mapping, &'a [&'a Mapping])> {
+    let holder = |at: u64| -> Result<usize> {
+        let mut selected = None;
+        for (i, m) in mappings.iter().enumerate() {
+            if at >= m.virtual_address() && at - m.virtual_address() < m.bytes() {
                 if selected.is_some() {
                     return Err(Error::Invalid);
                 }
-                selected = Some(mapping);
+                selected = Some(i);
             }
         }
+        selected.ok_or(Error::Missing)
+    };
+    let mapping = mappings[holder(address)?];
+    let last = address.checked_add(bytes).ok_or(Error::Missing)?;
+    let mut end = mapping.virtual_address() + mapping.bytes();
+    if last <= end {
+        return Ok((mapping, &[]));
     }
-    selected.ok_or(Error::Missing)
+    let start = holder(end)?;
+    let mut stop = start;
+    while end < last {
+        let next = mappings.get(stop).ok_or(Error::Missing)?;
+        if next.virtual_address() != end {
+            return Err(Error::Missing);
+        }
+        end += next.bytes();
+        stop += 1;
+    }
+    Ok((mapping, &mappings[start..stop]))
 }

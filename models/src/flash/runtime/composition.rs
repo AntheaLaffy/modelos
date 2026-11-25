@@ -200,7 +200,7 @@ impl CompositionLayout {
                     + model.image().controls().maps() as usize
                     + model.prompt().modules() as usize
                     + modelos_core::model::activation::CODE_STAGING_MAPS
-                    + modelos_core::model::activation::RESOURCE_MAPS
+                    + modelos_core::model::activation::RESOURCE_MAPPINGS
                     + modelos_core::model::activation::ACCEPTANCE_MAPS
                     + modelos_core::model::MAX_CACHE_CHUNKS
                     + modelos_core::memory::tier::POOL_CHUNKS) as u64,

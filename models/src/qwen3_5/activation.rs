@@ -237,7 +237,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<()> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
@@ -249,7 +249,8 @@ impl<'a> port::Model<'a> for Context<'a> {
             source,
             cpu,
             destination,
-            pool,
+            // Its checkpoint and kernels read the KV's first extent's Mapping.
+            pool: kv.mapping(),
         });
         Ok(())
     }

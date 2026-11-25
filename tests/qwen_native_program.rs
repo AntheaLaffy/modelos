@@ -831,7 +831,7 @@ fn actual_image_projection(
                 MappedRange::new(&input_map, 0, input_bytes).unwrap(),
                 &input_cells,
                 MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
-                &kv_map,
+                MappedRange::new(&kv_map, 0, kv_map.bytes()).unwrap(),
             )
         }
         .unwrap();

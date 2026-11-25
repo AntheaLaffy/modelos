@@ -923,7 +923,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<()> {
         if self.model.image().graphs.count() != 0 {
             return Err(Error::Invalid);
@@ -932,8 +932,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             return Err(Error::State);
         }
         let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
+        // The native state spans the KV's one VA range, over every extent.
         let kv =
-            MappedRange::new(pool, 0, layout.device.size() as u64).map_err(|_| Error::Invalid)?;
+            flash::program::view(kv, layout.device.size() as u64).map_err(|_| Error::Invalid)?;
         self.model.bind_native_state(layout.bind_with_rotary(
             source,
             cpu,
@@ -1409,15 +1410,16 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<()> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
+        // Qwen's native inputs read the KV's first extent's Mapping.
         *self.metadata.get() =
             Some(
                 self.live()?
-                    .initialize_metadata(range, cpu, destination, pool)?,
+                    .initialize_metadata(range, cpu, destination, kv.mapping())?,
             );
         Ok(())
     }

@@ -39,6 +39,175 @@ fn no_mtp_declaration(g: WeightGeometry, cache_blob: u64) -> std::vec::Vec<u8> {
     declaration.stdout
 }
 
+/// The Flash activation context over `input` with its graphs taken away,
+/// so its activation hooks take the native state path; `graphs` holds the
+/// one ProgramContext `original` captured.
+fn native_context<'a>(
+    input: &'a [u8],
+    original: &Model<'_>,
+    graphs: &'a mut std::vec::Vec<u8>,
+) -> Box<crate::activation::FlashContext<'a>> {
+    let directory = Directory::parse(input).unwrap();
+    let mut storage = Box::<crate::activation::FlashContext<'a>>::new_uninit();
+    let factory = &crate::activation::FACTORY;
+    let layout = factory.graph_layout(&directory).unwrap();
+    unsafe {
+        let _ = factory
+            .bind_graph(
+                &directory,
+                core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast(), layout.size()),
+            )
+            .unwrap();
+    }
+    let mut context = unsafe { storage.assume_init() };
+    *graphs = vec![0u8; 16 + size_of::<ProgramContext>()];
+    let end = graphs.len() as u32;
+    graphs[4..8].copy_from_slice(&end.to_le_bytes());
+    graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
+    let original_context = original.image().graphs.context().unwrap();
+    unsafe {
+        core::ptr::copy_nonoverlapping(
+            core::ptr::from_ref(&original_context).cast(),
+            graphs.as_mut_ptr().add(16),
+            size_of::<ProgramContext>(),
+        );
+    }
+    let graphs: &'a [u8] = graphs;
+    context.model.image.graphs = Graphs::parse(graphs, 0).unwrap();
+    context
+}
+
+#[test]
+fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            let input = crate::flash::runtime::tests::physical_parts().unwrap();
+            let original = Model::parse(&input).unwrap();
+            let mut graphs = std::vec::Vec::new();
+            let mut context = native_context(&input, &original, &mut graphs);
+            let layout = StateLayout::for_model(&context.model).unwrap();
+            let device = layout.device.size() as u64;
+            let pointer = unsafe { alloc(layout.metadata) };
+            assert!(!pointer.is_null());
+            let mut owner = support::Owner::new();
+            let physical = Range {
+                address: pointer as u64,
+                bytes: layout.metadata.size() as u64,
+            };
+            owner.memory.add_range(Tier::Ram, physical).unwrap();
+            let id = owner
+                .memory
+                .import(Kind::Program, Tier::Ram, physical)
+                .unwrap();
+            let source = owner.map_object(id, 0xe100000000);
+            let destination = owner.map(0xe200000000, layout.metadata.size() as u64);
+            // VRAM free only between other Objects: the KV in three extents,
+            // none physically after the one before it, mapped back to back
+            // in one VA range from 0xe300000000 (`Space::reserve_run`).
+            let piece = (device / 3) & !((2 << 20) - 1);
+            assert!(piece >= 2 << 20);
+            let mut extents = vec![];
+            for bytes in [piece, piece, device - 2 * piece] {
+                extents.push(
+                    owner
+                        .memory
+                        .allocate(Kind::KvBlock, Tier::Vram, bytes, 2 << 20)
+                        .unwrap(),
+                );
+                owner
+                    .memory
+                    .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+                    .unwrap();
+            }
+            let first = owner.memory.get(extents[0]).unwrap();
+            let second = owner.memory.get(extents[1]).unwrap();
+            assert_ne!(
+                first.location.address + first.bytes,
+                second.location.address
+            );
+            let mut va = 0xe300000000;
+            let mut maps = vec![];
+            for &extent in &extents {
+                let mapping = owner.map_object(extent, va);
+                va += mapping.bytes();
+                maps.push(mapping);
+            }
+            let more = [&maps[1], &maps[2]];
+            let kv = MappedRange::over(&maps[0], &more, 0, device).unwrap();
+            // The first extent's Mapping alone holds a third of it.
+            assert!(MappedRange::new(&maps[0], 0, device).is_err());
+            let cpu = unsafe {
+                core::slice::from_raw_parts(
+                    pointer.cast::<UnsafeCell<u8>>(),
+                    layout.metadata.size(),
+                )
+            };
+            unsafe { context.initialize_metadata(full(&source), cpu, full(&destination), kv) }
+                .unwrap();
+            // Its banks bind over the Mappings as Resources::mappings lists
+            // them: the first extent among the roles, the others after them.
+            let live = [&maps[0], &destination, &source, &maps[1], &maps[2]];
+            let seams = [maps[1].virtual_address(), maps[2].virtual_address()];
+            let space = layout.running_space().unwrap();
+            let snapshot = owner.map_in(Tier::Ram, 0xe400000000, space.1);
+            let mut crossed = 0;
+            for selected in 0..layout.banks {
+                let schema = context.model.slot_schema(selected).unwrap();
+                let bank = unsafe { BankBinding::after_activation(schema, &live) }.unwrap();
+                let state = schema.range(0).unwrap();
+                for seam in seams {
+                    if seam <= state.selected || seam >= state.selected + state.bytes {
+                        continue;
+                    }
+                    // A state operand across the seam reads both extents.
+                    let canonical = state.canonical + (seam - state.selected) - 4096;
+                    let operand = context.model.bank_operand(&bank, canonical, 8192).unwrap();
+                    assert_eq!((operand.address(), operand.bytes()), (seam - 4096, 8192));
+                    assert_eq!(
+                        operand.mapping().virtual_address() + operand.mapping().bytes(),
+                        seam
+                    );
+                    assert_eq!(operand.more().len(), 1);
+                    assert_eq!(operand.more()[0].virtual_address(), seam);
+                    crossed += 1;
+                }
+                if state.selected + state.bytes > seams[0] {
+                    // Without the other extents' Mappings it does not bind.
+                    assert!(unsafe { BankBinding::after_activation(schema, &live[..3]) }.is_err());
+                }
+                // The running state's Save plan resolves through the extents.
+                let mut regions = vec![super::super::Region::default(); space.0 as usize];
+                let plan = context
+                    .model
+                    .conversation_copy(
+                        13,
+                        &bank,
+                        &mut regions,
+                        &live,
+                        full(&snapshot),
+                        Direction::Save,
+                    )
+                    .unwrap();
+                assert_eq!(plan.copy_count(), space.0 as usize);
+            }
+            assert!(crossed > 0);
+            unsafe { context.retire() };
+            assert!(context.model.native_state().is_none());
+            drop(context);
+            owner.retire(snapshot);
+            for mapping in maps {
+                owner.retire(mapping);
+            }
+            owner.retire(destination);
+            owner.retire(source);
+            unsafe { dealloc(pointer, layout.metadata) };
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
 #[test]
 fn configured_state_uses_charged_objects_and_common_bank_transfers() {
     std::thread::Builder::new()
@@ -305,35 +474,8 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                 // Exercise the actual activation metadata hook at the Image's
                 // declared context. Its old captured state has no Mapping here.
                 if context == 8192 {
-                    let directory = Directory::parse(&input).unwrap();
-                    let mut storage = Box::<crate::activation::FlashContext<'_>>::new_uninit();
-                    let factory = &crate::activation::FACTORY;
-                    let context_layout = factory.graph_layout(&directory).unwrap();
-                    unsafe {
-                        let _ = factory
-                            .bind_graph(
-                                &directory,
-                                core::slice::from_raw_parts_mut(
-                                    storage.as_mut_ptr().cast(),
-                                    context_layout.size(),
-                                ),
-                            )
-                            .unwrap();
-                    }
-                    let mut context = unsafe { storage.assume_init() };
-                    let mut graphs = vec![0u8; 16 + size_of::<ProgramContext>()];
-                    let end = graphs.len() as u32;
-                    graphs[4..8].copy_from_slice(&end.to_le_bytes());
-                    graphs[8..12].copy_from_slice(&16u32.to_le_bytes());
-                    let original_context = original.image().graphs.context().unwrap();
-                    unsafe {
-                        core::ptr::copy_nonoverlapping(
-                            core::ptr::from_ref(&original_context).cast(),
-                            graphs.as_mut_ptr().add(16),
-                            size_of::<ProgramContext>(),
-                        );
-                    }
-                    context.model.image.graphs = Graphs::parse(&graphs, 0).unwrap();
+                    let mut graphs = std::vec::Vec::new();
+                    let mut context = native_context(&input, &original, &mut graphs);
                     if !draft {
                         context.model.live = crate::flash::Live::parse(&declaration).unwrap();
                         context.model.slot_data = &declaration;
@@ -343,11 +485,21 @@ fn configured_state_uses_charged_objects_and_common_bank_transfers() {
                     assert_eq!(requested.kv_bytes, layout.device.size() as u64);
                     assert_eq!(requested.metadata_bytes, layout.metadata.size() as u64);
                     unsafe {
-                        context.initialize_metadata(full(&source), cpu, full(&destination), &kv)
+                        context.initialize_metadata(
+                            full(&source),
+                            cpu,
+                            full(&destination),
+                            full(&kv),
+                        )
                     }
                     .unwrap();
                     assert!(unsafe {
-                        context.initialize_metadata(full(&source), cpu, full(&destination), &kv)
+                        context.initialize_metadata(
+                            full(&source),
+                            cpu,
+                            full(&destination),
+                            full(&kv),
+                        )
                     }
                     .is_err());
                     let raw = context.model.state().unwrap();

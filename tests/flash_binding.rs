@@ -631,6 +631,92 @@ fn activation_binding_uses_mappings_own_pin_and_subrange_offset() {
 }
 
 #[test]
+fn a_selected_bank_across_kv_extents_binds_through_each_extent() {
+    // A KV in three 2 MiB extents, none physically after the one before
+    // it, mapped back to back in one VA range (`Space::reserve_run`).
+    let mut owner = Owner::new();
+    let mut extents = Vec::new();
+    for _ in 0..3 {
+        extents.push(
+            owner
+                .memory
+                .allocate(Kind::KvBlock, Tier::Vram, 2 << 20, 2 << 20)
+                .unwrap(),
+        );
+        owner
+            .memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+            .unwrap();
+    }
+    let base = 0x100000000u64;
+    let maps: Vec<Mapping> = extents
+        .iter()
+        .enumerate()
+        .map(|(k, &id)| owner.map(id, base + k as u64 * (2 << 20)))
+        .collect();
+    let other = owner
+        .memory
+        .allocate(Kind::Tensor, Tier::Vram, 4096, 4096)
+        .unwrap();
+    let other = owner.map(other, 0x200000000);
+    // One selected bank: 5 MiB from 512 KiB into the KV, across both seams.
+    let rows: Vec<u8> = [5u64 << 20, base + (512 << 10)]
+        .into_iter()
+        .flat_map(u64::to_le_bytes)
+        .collect();
+    let schema = memory::Bank::new(&rows, 1, 0).unwrap();
+    let seam = base + (2 << 20);
+    {
+        // As Resources::mappings lists them: the first extent among the
+        // format roles, the others one after another after them.
+        let live = [&maps[0], &other, &maps[1], &maps[2]];
+        let binding = unsafe { BankBinding::after_activation(schema, &live) }.unwrap();
+        let across = binding.range(seam - 4096, 8192).unwrap();
+        assert_eq!(
+            (
+                across.object(),
+                across.address(),
+                across.offset(),
+                across.bytes()
+            ),
+            (extents[0], seam - 4096, (2 << 20) - 4096, 8192)
+        );
+        assert_eq!(across.more().len(), 1);
+        assert!(core::ptr::eq(across.more()[0], &maps[1]));
+        let range = across.mapped().unwrap();
+        assert_eq!(
+            (range.address(), range.bytes(), range.more().len()),
+            (seam - 4096, 8192, 1)
+        );
+        let whole = binding.range(base + (512 << 10), 5 << 20).unwrap();
+        assert_eq!(whole.more().len(), 2);
+        // A range inside the second extent is that extent's alone.
+        let inside = binding.range(seam + 4096, 4096).unwrap();
+        assert_eq!(
+            (inside.object(), inside.offset(), inside.more().len()),
+            (extents[1], 4096, 0)
+        );
+        assert!(binding
+            .range(base + (512 << 10) + (5 << 20) - 4, 8)
+            .is_err());
+        assert_eq!(owner.memory.free(extents[1]), Err(memory::Error::Busy));
+    }
+    // The extents after the first follow one another, each once, or the
+    // bank does not bind.
+    for apart in [
+        [&maps[0], &maps[1], &other, &maps[2]],
+        [&maps[0], &maps[1], &maps[1], &maps[2]],
+        [&maps[0], &other, &maps[2], &maps[1]],
+    ] {
+        assert!(unsafe { BankBinding::after_activation(schema, &apart) }.is_err());
+    }
+    assert!(unsafe { BankBinding::after_activation(schema, &[&maps[0], &other]) }.is_err());
+    for m in maps.into_iter().chain([other]) {
+        owner.unmap(m);
+    }
+}
+
+#[test]
 fn installed_parts_admit_native_commit_and_mtp_without_catalogue_override() {
     let bytes = current();
     let model = flash::Model::parse(&bytes).unwrap();
@@ -759,7 +845,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                             state.metadata.size(),
                         ),
                         MappedRange::new(&destination, 0, state.metadata.size() as u64).unwrap(),
-                        &kv,
+                        MappedRange::new(&kv, 0, kv.bytes()).unwrap(),
                     )
                 };
                 initialize().unwrap();

@@ -267,7 +267,7 @@ fn drive_mtp_case(
                 MappedRange::new(&metadata_source, 0, state.metadata_bytes).unwrap(),
                 &cells,
                 MappedRange::new(&metadata_dest, 0, state.metadata_bytes).unwrap(),
-                &kv,
+                MappedRange::new(&kv, 0, kv.bytes()).unwrap(),
             )
             .unwrap();
         model

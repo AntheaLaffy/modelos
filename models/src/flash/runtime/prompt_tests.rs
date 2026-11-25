@@ -338,12 +338,21 @@ fn collect_prompt_copy<'a, const N: usize>(
 }
 #[test]
 fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late() {
+    composed_operands(modelos_core::model::activation::RESOURCE_MAPS);
+}
+/// A KV in its most extents: Resources lists its format roles, then each
+/// extent after the first (`RESOURCE_MAPPINGS`), beside every other
+/// publisher and the whole RAM pool.
+#[test]
+fn composed_operands_hold_a_kv_in_every_extent() {
+    composed_operands(modelos_core::model::activation::RESOURCE_MAPPINGS);
+}
+/// The charged operand snapshot with `resources` Mappings from Resources.
+fn composed_operands(resources: usize) {
     std::thread::Builder::new()
         .stack_size(32 << 20)
-        .spawn(|| {
-            use modelos_core::model::activation::{
-                ACCEPTANCE_MAPS, CODE_STAGING_MAPS, RESOURCE_MAPS,
-            };
+        .spawn(move || {
+            use modelos_core::model::activation::{ACCEPTANCE_MAPS, CODE_STAGING_MAPS};
             let data =
                 super::super::tests::physical_parts_from("/local-nvme/model-disks/flash-parts.raw")
                     .unwrap();
@@ -406,7 +415,7 @@ fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late(
                 + model.image().controls().maps() as usize
                 + modules.len()
                 + CODE_STAGING_MAPS
-                + RESOURCE_MAPS
+                + resources
                 + ACCEPTANCE_MAPS
                 + modelos_core::model::MAX_CACHE_CHUNKS;
             let ram_count = modelos_core::memory::tier::POOL_CHUNKS;
@@ -445,8 +454,22 @@ fn composed_operands_retain_all_activation_publishers_when_ram_maps_arrive_late(
                     assert_eq!(again.len(), base_count + count);
                 }
             }
+            // The charged snapshot holds them all and refuses a Mapping more.
+            let slots = layout.host(HostBuffer::OperandMappings).bytes as usize
+                / core::mem::size_of::<&Mapping>();
+            assert!(slots >= base_count + ram_count);
+            let extra: std::vec::Vec<_> = (base_count + ram_count..=slots)
+                .map(|i| owner.map(0xb000000000 + i as u64 * 4096, 4096))
+                .collect();
+            let mut over = published.clone();
+            over.extend(extra.iter());
+            assert!(matches!(
+                unsafe { composition.retain_mappings(&over, &pool) },
+                Err(modelos_core::Error::Capacity)
+            ));
+            drop(over);
             drop(composition);
-            for map in maps {
+            for map in maps.into_iter().chain(extra) {
                 owner.retire(map);
             }
             owner.retire(arena);
