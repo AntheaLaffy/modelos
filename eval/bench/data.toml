@@ -146,12 +146,12 @@ size_gib = 18.6
 note = "Qwen3.8-27B (qwen3_5: 48 Gated DeltaNet and 16 full-attention layers, dense MLP) in a ModelOpt NVFP4 W4A4 build with FP8 attention; downloaded 2026-11-16 for operator quote 332."
 
 [data.venv_kvcached]
-path = "/workspaces/venvs/perf-kvcached"
+path = "/workspaces/venvs/perf-kvcached-vllm030"
 kind = "environment"
-source = "https://github.com/ovg-project/kvcached/releases/tag/v0.1.6 (Apache-2.0); source archive https://api.github.com/repos/ovg-project/kvcached/tarball/v0.1.6"
-revision = "kvcached 0.1.6; source archive sha256 2b93e1b1a532acaddb07d0bfe69dc92ca2a77c65bff13e5c1de76096345b86e0"
-size_gib = 0.1
-note = "Separate Python 3.12 environment, zz_base.pth loads the existing data.venv_vllm site-packages (vLLM 0.32.0/Torch 2.13.0), no Torch copy or upstream environment modification. posix-ipc 1.3.2 and wrapt 2.5.2 installed; native extension built and installed successfully under /workspaces/gpu.lock (install-kvcached.exit=0, install-kvcached-r2.log in /workspaces/.agent-state/lanes/ws/base). Upstream autopatch file installed. Build recipe install-kvcached.sh in that lane directory. Function attempt base-kvcached-function-r1 failed before readiness/request: upstream KVCachedConfigError says no runner adapter for vLLM0.32.0. Installed adapter window is >=0.29.0,<0.31.0; current upstream main retains that window. Raw server/guest/error receipts remain under /workspaces/modelos/jobs/base-kvcached-function-r1. The0.32 attempt is historical. Prism may use its author-supported0.30 release, which is being installed independently; the0.32 environment remains unchanged for sleep/MTP. No adapter guard bypass or performance measurement."
+source = "https://pypi.org/project/vllm/0.30.0/ ; https://github.com/ovg-project/kvcached/releases/tag/v0.1.6"
+revision = "vLLM 0.30.0 (newest published 0.30.x), kvcached 0.1.6, Torch 2.13.0"
+size_gib = 1.2
+note = "Own Python3.12 overlay, authors adapter window >=0.29,<0.31. Exact matching dependencies including Torch2.13 reused read-only from perf-vllm; original vLLM0.32 environment unchanged. Own vLLM0.30 wheel and author-pinned FlashInfer0.6.18.post1, Cutlass DSL4.7.1 plus its base/cu12/cu13 libraries, tokenspeed-mla0.1.8, humming-kernels0.1.12. Original kvcached0.1.6 native build and autopatch reused by symlink against same Torch ABI; no duplicate build. Binary installation and CPU architecture receipt: eval/bench/evidence/kvcached-vllm030-cpu.json. Both 27B and Flash architecture classes resolve on CPU; neither is labeled unsupported from version alone. Weight load, native adapter and coherent request remain unverified. Historical incompatible0.32 raw receipt base-kvcached-function-r1 retained; no guard bypass or performance measurement."
 
 [data.nvidia_mps]
 path = "/workspaces/downloads/nvidia-615.78.08"

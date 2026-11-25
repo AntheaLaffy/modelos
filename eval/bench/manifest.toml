@@ -815,7 +815,7 @@ case = "bench-headline-qwen4-kvcached"
 runtime = "one recorded-arrival replay; not measured"
 tolerance = "completion and per-model SLO fractions reported, no output or timing gate"
 backs = "docs/osdi/experiments.md RQ1, Prism kvcached baseline preparation"
-baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native extension installed; historical function startup refuses vLLM0.32.0 (upstream has no runner adapter). Author-supported0.30 setup is in progress. No request or measured capacity result."
+baseline = "kvcached 0.1.6 on author-supported vLLM 0.30.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native extension installed; historical function startup refuses vLLM0.32.0 (upstream has no runner adapter). Author-supported0.30 installed independently; native function pending. No request or measured capacity result."
 
 [experiment.headline-azure6-kvcached]
 claim = "Many-model heterogeneous elastic KV control"
@@ -824,7 +824,7 @@ case = "bench-headline-azure6-kvcached"
 runtime = "one recorded-arrival replay; not measured"
 tolerance = "report setup refusal separately from replay completion and SLO"
 backs = "docs/osdi/experiments.md RQ1, existing Azure6 resident control"
-baseline = "Four dense kvcached/vLLM processes and two original Strata Flash processes on unchanged Azure6 traffic. Mixed-engine control, not a six-model Prism implementation. Dense kvcached startup first refuses required vLLM0.32.0 (no upstream runner adapter); fixed resident weights may also exceed capacity. No GPU success claim."
+baseline = "Four dense kvcached/vLLM processes and two original Strata Flash processes on unchanged Azure6 traffic. Mixed-engine control, not a six-model Prism implementation. Authors-supported vLLM0.30 installed; earlier0.32 refusal is historical; resident weights may exceed capacity. No GPU success claim."
 
 [experiment.shared-gpu-vllm-timeslice]
 claim = "One GPU shared by two resident model servers"

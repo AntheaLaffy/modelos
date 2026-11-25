@@ -1,0 +1,42 @@
+{
+  "scope": "Binary installation, dependency metadata and CPU architecture resolution; no GPU function or capacity evidence",
+  "versions": {
+    "vllm": "0.30.0",
+    "torch": "2.13.0",
+    "kvcached": "0.1.6",
+    "flashinfer-python": "0.6.18.post1",
+    "nvidia-cutlass-dsl": "4.7.1",
+    "tokenspeed-mla": "0.1.8",
+    "humming-kernels": "0.1.12"
+  },
+  "dependency_metadata": "vLLM non-extra declared requirements satisfied after installing Cutlass DSL base/cu12/cu13 4.7.1 libraries",
+  "architectures": [
+    {
+      "model": "27B",
+      "architectures": [
+        "Qwen3_5ForConditionalGeneration"
+      ],
+      "registered": true,
+      "result": "architecture class resolved",
+      "implementation": "vllm.model_executor.models.qwen3_5.Qwen3_5ForConditionalGeneration"
+    },
+    {
+      "model": "Flash",
+      "architectures": [
+        "Qwen4ExpForConditionalGeneration"
+      ],
+      "registered": true,
+      "result": "architecture class resolved",
+      "implementation": "vllm.models.qwen4_exp.nvidia.model.Qwen4ExpForConditionalGeneration"
+    }
+  ],
+  "raw_receipts": [
+    "/workspaces/.agent-state/lanes/ws/base/install-vllm030-r1.log",
+    "/workspaces/.agent-state/lanes/ws/base/vllm030-architecture-r1.log"
+  ],
+  "dry_checks": {
+    "headline-qwen4-kvcached": 0,
+    "headline-azure6-kvcached": 0
+  },
+  "pending": "GPU function on actual 0.6B/8B fine-tunes; 27B/Flash weight loading and kvcached architecture compatibility"
+}
