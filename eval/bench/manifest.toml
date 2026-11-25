@@ -833,7 +833,7 @@ case = "bench-shared-gpu-vllm-timeslice"
 runtime = "one original mixed-trace replay; not measured"
 tolerance = "completion and per-model SLO reported, no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 and RQ3, time slicing baseline"
-baseline = "Two stock vLLM 0.32.0 servers, 0.6B and 8B BF16, fixed0.20/0.70 memory fractions on GPU0; original mixed two-model trace. GPU function pending."
+baseline = "Two stock vLLM0.32 servers,0.6B/8B BF16, fixed0.20/0.70 GPU0 shares. Function r2 exit0: both answer original requests,8B text repetitive; eval/bench/evidence/timeslice-function-r2.json. Original mixed replay/SLO/capacity not measured."
 
 [experiment.shared-gpu-vllm-mps]
 claim = "One GPU shared by two resident model servers"

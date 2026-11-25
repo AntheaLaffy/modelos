@@ -1,0 +1,26 @@
+{
+  "scope": "Function only, not replay, latency, throughput, SLO or capacity evidence",
+  "scene": "shared-gpu-vllm-timeslice",
+  "exit": 0,
+  "source_record": "/workspaces/modelos/jobs/base-vllm-timeslice-function-r2/source.txt",
+  "raw_replies": "/workspaces/modelos/jobs/base-vllm-timeslice-function-r2/replies.json",
+  "raw_guest_log": "/workspaces/modelos/jobs/base-vllm-timeslice-function-r2/guest/eval-boot.log",
+  "deployment": "Both declared vLLM0.32 servers resident together on GPU0;0.6B/8B BF16 and original0.20/0.70 fractions, distinct ports/IPC, no MPS. First original request per model with original output limits.",
+  "manual_text_review": "0.6B produced readable prose.8B produced readable but repetitive prose; this is a limited function check, not a generation-quality or workload-completion result.",
+  "replies": [
+    {
+      "model_id": "qwen3-0.6b-half",
+      "case_id": "copy2-0",
+      "text": " goes, \"A man who has a job and a home is a man who has a home.\" \n\nI have a strong sense of responsibility to my family and my community. I believe that the most important thing is to be a good person, and that being a good person is the foundation of a good life. I want to make a difference in my community and help others in need. \n\nI am currently working as a full-time job, and",
+      "finish_reason": "length"
+    },
+    {
+      "model_id": "qwen3-8b-half",
+      "case_id": "copy3-0",
+      "text": " been paying attention. I was also trying to keep up with my friends, but I felt like I was falling behind. I was trying to be the best I could be, but I was also trying to be the best I could be for my family. I was trying to be the best I could be for my family, but I was also trying to be the best I could be for myself. I was trying to be the best I could be for my family, but I was also trying to be the best I could be for my friends. I was trying to be the best I could be for my family, but I was also trying to be the best I could be for myself. I was trying to be the best I could be for my family, but",
+      "finish_reason": "length"
+    }
+  ],
+  "prior_attempt": "r1 lost the nonblocking lease before any job/guest/request; preserved separately, not an engine failure",
+  "remaining": "MPS actual attachment/function, kvcached fine-tune function, sleep park/wake and HiCache function; Azure6 six-model capacity remains unproven"
+}
