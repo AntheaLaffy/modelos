@@ -219,6 +219,8 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-25: Azure6 resident dry0 with canonical Strata bundle and explicit original vLLM shares/argv; eval/bench/evidence/azure6-resident-cpu.json records r1 malformed engine, r2 missing bundle and r3 reservation failure. Dense weights alone exceed VRAM; full-six feasibility is not claimed. Existing two-model time-slice scene supplies the feasible-count fixed-share control; GPU function pending.
+
 - Baselines, 11-25: Azure6 sleep1/2 wrappers/scenes repaired and dry0; exact raw causes in eval/bench/evidence/azure6-sleep-cpu.json: missing IPC parent, stale Strata PYTHONPATH, sleep1 guest OOM, sleep2 external SIGTERM. Initialization allowance covers serial startup; workload/SLO/guest memory unchanged. Function and memory feasibility remain pending.
 
 - Baselines, 11-24: AgentX27B SGLang HiCache scene/wrapper prepared at trained262144 context with original NEXTN MTP and memory settings; 23:30 CPU recheck: scene dry run and all four wrapper syntax checks pass; eval/bench/evidence/sglang-27b-hicache-mtp-cpu.json records full262144/NEXTN3/topk1/draft4. GPU function/active-context capacity unverified.

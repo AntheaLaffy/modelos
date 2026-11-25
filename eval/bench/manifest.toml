@@ -806,7 +806,7 @@ case = "bench-headline-azure6-resident"
 runtime = "one fixed six-process scene"
 tolerance = "completion and capacity refusals reported; no timing or output gate"
 backs = "Number1 same Azure6 trace, always-resident baseline"
-baseline = "Original vLLM lifecycle and original Strata processes; same246arrivals/lengths,6xcompression"
+baseline = "Original vLLM lifecycle and Strata; same246arrivals/lengths,6xcompression. Explicit original0.20/0.85 dense shares; six-model weights exceed VRAM. CPU audit/dry only, not a capacity/SLO result. Feasible two-model fixed-share control: shared-gpu-vllm-timeslice."
 
 [experiment.headline-qwen4-kvcached]
 claim = "Many-model elastic KV control"
