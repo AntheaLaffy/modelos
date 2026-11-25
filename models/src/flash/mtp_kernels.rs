@@ -3,7 +3,7 @@
 use super::super::{
     linear::{Matrix, Precision},
     mmq::{self, Dense, ProductBuffers},
-    program::{self, Arguments as Args, Call},
+    program::{self, view, Arguments as Args, Call},
     qsa, state, Model,
 };
 use modelos_core::{
@@ -17,16 +17,6 @@ fn size(terms: &[u64]) -> Result<u64> {
     terms
         .iter()
         .try_fold(1u64, |a, &b| a.checked_mul(b).ok_or(gpu::Error::Bounds))
-}
-pub(in crate::flash) fn view(r: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
-    if r.bytes() < bytes {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
 }
 pub(in crate::flash) struct Rms<'a> {
     pub input: MappedRange<'a>,

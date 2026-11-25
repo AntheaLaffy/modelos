@@ -90,7 +90,7 @@ impl<'image> Model<'image> {
         let key_scale = self.bank_operand(p.bank, s.key_scale, pool_bytes / 32)?;
         let value_scale = self.bank_operand(p.bank, s.value_scale, pool_bytes / 32)?;
         let pages = self.bank_operand(p.bank, s.page_table_va, u64::from(s.logical_pages) * 4)?;
-        let view = super::mtp::view;
+        let view = super::program::view;
         let n = u64::from(g.heads) * u64::from(g.head_dim) * 4;
         let query_gate = view(p.query_gate, n * 2)?;
         let positions = view(p.positions, u64::from(g.heads) * 4)?;

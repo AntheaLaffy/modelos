@@ -168,7 +168,7 @@ impl<'image> Model<'image> {
         let vocabulary = super::program::locate(operands, vocab.data, u64::from(vocab.ne0) * 4)?;
         let rows = u64::from(p.rows);
         let stride = u64::from(g.n) * u64::from(g.hc);
-        let view = super::mtp::view;
+        let view = super::program::view;
         let logits = view(p.logits, rows * u64::from(vocab.ne0) * 4)?;
         let ids = view(p.ids, rows * 4)?;
         let probabilities = view(p.probabilities, rows * 4)?;

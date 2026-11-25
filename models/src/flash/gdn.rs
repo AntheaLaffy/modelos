@@ -3,7 +3,7 @@
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, Arguments as Args, Program, Registry},
+    program::{self, view, Arguments as Args, Program, Registry},
     state, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -46,16 +46,6 @@ pub struct GdnHalf<'a> {
     pub read: super::hc::Read<'a>,
     pub gdn: Gdn<'a>,
     pub write: super::hc::Write<'a>,
-}
-fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if bytes > r.bytes() {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
 }
 fn checked_product(parts: &[u64]) -> Result<u64> {
     parts
@@ -296,9 +286,7 @@ impl<'image> Model<'image> {
             chunks,
         ];
         for r in reads.iter().chain(writes.iter()).filter_map(|&v| v) {
-            if !operands.iter().any(|&m| core::ptr::eq(m, r.mapping()))
-                || private.iter().any(|&p| overlap(p, r))
-            {
+            if !program::retained(operands, r) || private.iter().any(|&p| overlap(p, r)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -335,11 +323,7 @@ impl<'image> Model<'image> {
             high: mixed_bf,
             low,
         };
-        let beta_out = MappedRange::new(
-            ab.mapping(),
-            ab.address() - ab.mapping().virtual_address() + u64::from(g.hv) * 4,
-            ab.bytes() - u64::from(g.hv) * 4,
-        )?;
+        let beta_out = program::sub(ab, u64::from(g.hv) * 4, ab.bytes() - u64::from(g.hv) * 4)?;
         {
             for p in [
                 projection(8, g.n, channels, native(mixed_f16), qkv),

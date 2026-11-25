@@ -112,12 +112,7 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
     })
 }
 fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    MappedRange::new(
-        range.mapping(),
-        range.address() - range.mapping().virtual_address() + offset,
-        bytes,
-    )
-    .map_err(|_| Error::Invalid)
+    crate::flash::program::sub(range, offset, bytes).map_err(|_| Error::Invalid)
 }
 /// Host reference for the former private split. Production uses the policy
 /// writer: first occurrence orders missed Experts; only warm

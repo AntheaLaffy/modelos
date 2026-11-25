@@ -59,12 +59,7 @@ pub(super) fn range<'a>(base: MappedRange<'a>, span: Span) -> Result<MappedRange
     if span.offset > base.bytes() || span.bytes > base.bytes() - span.offset {
         return Err(Error::Capacity);
     }
-    MappedRange::new(
-        base.mapping(),
-        base.address() - base.mapping().virtual_address() + span.offset,
-        span.bytes,
-    )
-    .map_err(|_| Error::Invalid)
+    crate::flash::program::sub(base, span.offset, span.bytes).map_err(|_| Error::Invalid)
 }
 impl NativeLayerLayout {
     pub fn new(model: &Model<'_>, layer: u32, capacity: u32) -> Result<Self> {

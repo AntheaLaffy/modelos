@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! Original BF16-weight, FP32-input projection ABI at Flash's compiled N2560.
 //! Kernel bodies and their row specializations are unchanged original entries.
-use super::{linear::WeightId, program::Arguments};
+use super::{
+    linear::WeightId,
+    program::{view, Arguments},
+};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -89,16 +92,6 @@ impl super::Model<'_> {
         let outputs = w.ne1.max(1);
         let weight =
             super::program::locate(operands, w.data, u64::from(w.ne0) * u64::from(outputs) * 2)?;
-        fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-            if bytes > r.bytes() {
-                return Err(Error::Bounds);
-            }
-            MappedRange::new(
-                r.mapping(),
-                r.address() - r.mapping().virtual_address(),
-                bytes,
-            )
-        }
         let input = view(p.input, u64::from(p.rows) * u64::from(w.ne0) * 4)?;
         let output = view(p.output, u64::from(p.rows) * u64::from(outputs) * 4)?;
         if input.address() & 7 != 0 || weight.address() & 1 != 0 || output.address() & 3 != 0 {

@@ -374,12 +374,7 @@ fn subrange<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<Mappe
     if offset > range.bytes() || bytes > range.bytes() - offset {
         return Err(Error::Capacity);
     }
-    MappedRange::new(
-        range.mapping(),
-        range.address() - range.mapping().virtual_address() + offset,
-        bytes,
-    )
-    .map_err(|_| Error::Invalid)
+    super::super::program::sub(range, offset, bytes).map_err(|_| Error::Invalid)
 }
 
 /// Initialized coherent metadata for prompt cells whose next tokens are
@@ -670,21 +665,11 @@ impl<'a> Composition<'a> {
     }
     pub fn device(&self, id: DeviceBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.device(id);
-        MappedRange::new(
-            self.arena.mapping(),
-            self.arena.address() - self.arena.mapping().virtual_address() + span.offset,
-            span.bytes,
-        )
-        .map_err(|_| Error::Invalid)
+        super::super::program::sub(self.arena, span.offset, span.bytes).map_err(|_| Error::Invalid)
     }
     pub fn host(&self, id: HostBuffer) -> Result<MappedRange<'a>> {
         let span = self.frame.layout.host(id);
-        MappedRange::new(
-            self.mapped.mapping(),
-            self.mapped.address() - self.mapped.mapping().virtual_address() + span.offset,
-            span.bytes,
-        )
-        .map_err(|_| Error::Invalid)
+        super::super::program::sub(self.mapped, span.offset, span.bytes).map_err(|_| Error::Invalid)
     }
     /// One original grouped interval; its reader's fence precedes its next fill.
     pub(super) fn stream_ring(&self, interval: usize) -> Result<MappedRange<'a>> {

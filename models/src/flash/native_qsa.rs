@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native QSA kernel argument data. Mapping ownership, state
 //! versions and launch geometry are supplied by the retained graph operands.
-use super::program::Arguments;
+use super::program::{view, Arguments};
 use modelos_core::gpu::{Error, Result};
 
 pub const FWHT_KEY: &str = "14fwht256_kernelEPKfPflf";
@@ -454,19 +454,6 @@ pub(in crate::flash) struct IndexInput<'a, 'b> {
     pub snapshot: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub scores: modelos_core::memory::state::transfer::MappedRange<'a>,
     pub ids: modelos_core::memory::state::transfer::MappedRange<'a>,
-}
-fn view<'a>(
-    r: modelos_core::memory::state::transfer::MappedRange<'a>,
-    bytes: u64,
-) -> Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
-    if bytes > r.bytes() {
-        return Err(Error::Bounds);
-    }
-    modelos_core::memory::state::transfer::MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
 }
 impl super::Model<'_> {
     /// The original per-slot index recipe, retaining each group's first tail

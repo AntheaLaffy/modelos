@@ -3,7 +3,7 @@
 //! Each segment uses the same retained Program; no device post or host wait.
 use super::{
     linear::{Matrix, Precision},
-    program::{self, Arguments as Args, Program, Registry},
+    program::{self, view, Arguments as Args, Program, Registry},
     weights::Weight,
     Model,
 };
@@ -103,16 +103,6 @@ pub(super) fn attention_views(
     } else {
         Ok(())
     }
-}
-fn view<'a>(range: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if range.bytes() < bytes {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        range.mapping(),
-        range.address() - range.mapping().virtual_address(),
-        bytes,
-    )
 }
 impl<'image> Model<'image> {
     /// Original MOSPRM01 hyper-connection half read. When normalized is true,
@@ -311,9 +301,7 @@ impl<'image> Model<'image> {
             },
         ];
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
-                || private.iter().any(|&r| overlap(r, range))
-            {
+            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
                 return Err(gpu::Error::Invalid);
             }
         }
@@ -573,9 +561,7 @@ impl<'image> Model<'image> {
             )
         };
         for range in reads.iter().chain(writes.iter()).filter_map(|&r| r) {
-            if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
-                || private.iter().any(|&r| overlap(r, range))
-            {
+            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
                 return Err(gpu::Error::Invalid);
             }
         }

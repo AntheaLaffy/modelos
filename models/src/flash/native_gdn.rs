@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original verifier GDN argument data. Admission, bank ownership and launch
 //! ordering belong to the graph recorder; these types implement no arithmetic.
-use super::program::ArgumentBytes;
+use super::program::{view, ArgumentBytes};
 use modelos_core::gpu::{Error, Result};
 
 pub const MAX_ROWS: usize = 8;
@@ -283,7 +283,6 @@ impl super::Model<'_> {
         operands: &[&modelos_core::gpu::page_tables::Mapping],
         sink: &mut dyn FnMut(super::program::Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        use modelos_core::memory::state::transfer::MappedRange;
         ab_key(p.rows)?;
         let weights = self.prompt().weights();
         let g = weights.geometry().map_err(|_| Error::Invalid)?;
@@ -299,12 +298,6 @@ impl super::Model<'_> {
             || p.keep.is_some() && p.rows != 1
         {
             return Err(Error::Unsupported);
-        }
-        fn view<'a>(r: MappedRange<'a>, n: u64) -> Result<MappedRange<'a>> {
-            if n > r.bytes() {
-                return Err(Error::Bounds);
-            }
-            MappedRange::new(r.mapping(), r.address() - r.mapping().virtual_address(), n)
         }
         let tensor = |role, ne0, ne1, kind| {
             let w = weights.tensor(p.layer, role).map_err(|_| Error::Invalid)?;

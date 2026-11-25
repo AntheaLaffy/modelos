@@ -423,14 +423,7 @@ impl BankGroup<'_> {
         let bytes = u64::from(self.rows)
             .checked_mul(row_bytes)
             .ok_or(gpu::Error::Bounds)?;
-        if offset > range.bytes() || bytes > range.bytes() - offset {
-            return Err(gpu::Error::Bounds);
-        }
-        MappedRange::new(
-            range.mapping(),
-            range.address() - range.mapping().virtual_address() + offset,
-            bytes,
-        )
+        program::sub(range, offset, bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -493,14 +486,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
             .checked_mul(stride)
             .ok_or(gpu::Error::Bounds)?;
         let bytes = (u64::from(group.rows) + 2) * 4;
-        if offset > records.bytes() || bytes > records.bytes() - offset {
-            return Err(gpu::Error::Bounds);
-        }
-        MappedRange::new(
-            records.mapping(),
-            records.address() - records.mapping().virtual_address() + offset,
-            bytes,
-        )
+        program::sub(records, offset, bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -846,8 +832,8 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 mmq::aliases(&sources, &destinations, private, self.operands)?;
                 for i in 0..2 {
                     copy_range(
-                        mtp::view(sources[i], lengths[i])?,
-                        mtp::view(destinations[i], lengths[i])?,
+                        program::view(sources[i], lengths[i])?,
+                        program::view(destinations[i], lengths[i])?,
                         self.registry,
                         private,
                         self.operands,
@@ -869,8 +855,8 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     .and_then(|v| v.checked_mul(4))
                     .ok_or(gpu::Error::Bounds)?;
                 copy_range(
-                    mtp::view(range(0)?, bytes)?,
-                    mtp::view(range(1)?, bytes)?,
+                    program::view(range(0)?, bytes)?,
+                    program::view(range(1)?, bytes)?,
                     self.registry,
                     private,
                     self.operands,
@@ -1268,14 +1254,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 }
                 let bounds = range(7)?;
                 let offset = if factor == 1 { 0 } else { 8 };
-                if bounds.bytes() < offset + 8 {
-                    return Err(gpu::Error::Bounds);
-                }
-                let bounds = MappedRange::new(
-                    bounds.mapping(),
-                    bounds.address() - bounds.mapping().virtual_address() + offset,
-                    8,
-                )?;
+                let bounds = program::sub(bounds, offset, 8)?;
                 self.model.mtp_projection_calls(
                     &mtp::Projection {
                         rows: rows.checked_mul(factor).ok_or(gpu::Error::Bounds)?,
@@ -1412,11 +1391,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 {
                     return Err(gpu::Error::Bounds);
                 }
-                let source = MappedRange::new(
-                    source.mapping(),
-                    source.address() - source.mapping().virtual_address(),
-                    bytes,
-                )?;
+                let source = program::view(source, bytes)?;
                 mmq::aliases(&[source], &[destination], private, self.operands)?;
                 let (roles, _) = self
                     .model
@@ -2150,19 +2125,11 @@ impl<'image> Model<'image> {
             .checked_mul(u64::from(d.heads) + 5)
             .and_then(|v| v.checked_mul(4))
             .ok_or(gpu::Error::Bounds)?;
-        let residual = MappedRange::new(
-            p.residual.mapping(),
-            p.residual.address() - p.residual.mapping().virtual_address(),
+        let residual = program::view(
+            p.residual,
             n.checked_mul(row_bytes).ok_or(gpu::Error::Bounds)?,
         )?;
-        let records = MappedRange::new(
-            p.records.mapping(),
-            p.records.address() - p.records.mapping().virtual_address(),
-            record_bytes,
-        )?;
-        if p.residual.bytes() < residual.bytes() || p.records.bytes() < record_bytes {
-            return Err(gpu::Error::Bounds);
-        }
+        let records = program::view(p.records, record_bytes)?;
         let [tok, step, pos, _, _, _] = d.ports;
         let destinations = [
             program::locate(operands, tok.va, tok.bytes)?,

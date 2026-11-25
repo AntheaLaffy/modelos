@@ -34,16 +34,6 @@ pub struct Buffers<'a, 'b> {
     /// One post-advance history per row; retained through state Commit.
     pub snapshots: MappedRange<'a>,
 }
-fn view<'a>(r: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > r.bytes() || bytes > r.bytes() - offset {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address() + offset,
-        bytes,
-    )
-}
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_ple_banked_calls(
         &self,
@@ -150,16 +140,16 @@ impl<'image> Model<'image> {
             return Err(Error::Unsupported);
         }
         let history = self.bank_operand(p.bank, canonical, history_bytes)?;
-        let input = view(p.input, 0, rows * n * 4)?;
-        let residual = view(p.residual, 0, rows * d * 4)?;
-        let key = view(p.key, 0, rows * d * 4)?;
-        let value = view(p.value, 0, rows * n * 4)?;
-        let key_norm = view(p.key_norm, 0, d * 4)?;
-        let normalized = view(p.normalized, 0, d * 4)?;
-        let gate = view(p.gate, 0, u64::from(g.hc) * 4)?;
-        let gated = view(p.gated, 0, d * 4)?;
-        let conv = view(p.conv, 0, d * 4)?;
-        let snapshots = view(p.snapshots, 0, rows * history_bytes)?;
+        let input = program::sub(p.input, 0, rows * n * 4)?;
+        let residual = program::sub(p.residual, 0, rows * d * 4)?;
+        let key = program::sub(p.key, 0, rows * d * 4)?;
+        let value = program::sub(p.value, 0, rows * n * 4)?;
+        let key_norm = program::sub(p.key_norm, 0, d * 4)?;
+        let normalized = program::sub(p.normalized, 0, d * 4)?;
+        let gate = program::sub(p.gate, 0, u64::from(g.hc) * 4)?;
+        let gated = program::sub(p.gated, 0, d * 4)?;
+        let conv = program::sub(p.conv, 0, d * 4)?;
+        let snapshots = program::sub(p.snapshots, 0, rows * history_bytes)?;
         let reads = [
             input,
             key_weight,

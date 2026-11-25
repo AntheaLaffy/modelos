@@ -8,7 +8,7 @@ use modelos_core::gpu::{Error, Result};
 mod kernel_tests;
 #[path = "mtp_kernels.rs"]
 mod kernels;
-pub(super) use kernels::{view, Hc, Projection, Rms};
+pub(super) use kernels::{Hc, Projection, Rms};
 
 /// Drafter tensor roles, independently of the main layers' weight roles.
 /// The first ten are the stable Prefill::draft_kv (E-9) prefix.

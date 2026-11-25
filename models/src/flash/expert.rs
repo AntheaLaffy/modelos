@@ -4,7 +4,7 @@
 use super::{
     linear::{Input, Projection, WeightId},
     mmq::{self, Phase, Product, Quantize},
-    program::{Arguments as Args, Call, Program, Registry},
+    program::{view, Arguments as Args, Call, Program, Registry},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -181,16 +181,6 @@ pub struct Exchange<'a> {
     pub h: &'a CoherentFlag<'a>,
     pub x: &'a CoherentFlag<'a>,
 }
-fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if r.bytes() < bytes {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
-}
 fn size(a: u64, b: u64, c: u64) -> Result<u64> {
     a.checked_mul(b)
         .and_then(|n| n.checked_mul(c))
@@ -254,12 +244,7 @@ impl<'image> Model<'image> {
             operands,
         )?;
         for (i, source) in p.sources.iter().enumerate() {
-            let at = MappedRange::new(
-                destination.mapping(),
-                destination.address() - destination.mapping().virtual_address()
-                    + i as u64 * f.bytes,
-                f.bytes,
-            )?;
+            let at = super::program::sub(destination, i as u64 * f.bytes, f.bytes)?;
             super::program::copy_range(
                 view(source.data, f.bytes)?,
                 at,

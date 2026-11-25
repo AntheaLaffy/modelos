@@ -32,21 +32,11 @@ pub(in crate::flash) struct PleInput<'a, 'b> {
     pub records: MappedRange<'a>,
     pub snapshots: MappedRange<'a>,
 }
-fn view<'a>(r: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > r.bytes() || bytes > r.bytes() - offset {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address() + offset,
-        bytes,
-    )
-}
 fn records(r: MappedRange<'_>, rows: u32) -> Result<MappedRange<'_>> {
     if !(1..=8).contains(&rows) {
         return Err(Error::Invalid);
     }
-    view(r, 0, (u64::from(rows) + 2) * 4)
+    program::sub(r, 0, (u64::from(rows) + 2) * 4)
 }
 impl Model<'_> {
     pub(in crate::flash) fn native_gdn_banked_commit_calls(
@@ -197,12 +187,12 @@ impl Model<'_> {
         if offset < recurrent || bytes & 3 != 0 {
             return Err(Error::Bounds);
         }
-        let history = view(state, offset, history_bytes)?;
-        let recurrence = view(state, 0, recurrent)?;
-        let qkv = view(p.qkv, 0, u64::from(p.rows) * u64::from(channels) * 4)?;
-        let h = view(p.convolved, 0, qkv.bytes())?;
-        let gate = view(p.gate, 0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
-        let beta = view(p.beta, 0, gate.bytes())?;
+        let history = program::sub(state, offset, history_bytes)?;
+        let recurrence = program::sub(state, 0, recurrent)?;
+        let qkv = program::sub(p.qkv, 0, u64::from(p.rows) * u64::from(channels) * 4)?;
+        let h = program::sub(p.convolved, 0, qkv.bytes())?;
+        let gate = program::sub(p.gate, 0, u64::from(p.rows) * u64::from(g.hv) * 4)?;
+        let beta = program::sub(p.beta, 0, gate.bytes())?;
         mmq::aliases(
             &[records, qkv, h, gate, beta],
             &[history, recurrence],
@@ -274,8 +264,8 @@ impl Model<'_> {
             u64::from(s.running.pooled_rows) * width * 4,
         )?;
         let block_positions = self.bank_operand(p.bank, s.running.block_position, 4)?;
-        let key = view(p.key, 0, u64::from(p.rows) * width * 4)?;
-        let snapshot = view(p.snapshot, 0, tail_bytes)?;
+        let key = program::sub(p.key, 0, u64::from(p.rows) * width * 4)?;
+        let snapshot = program::sub(p.snapshot, 0, tail_bytes)?;
         let t = w.tensor(p.layer, 25).map_err(|_| Error::Invalid)?;
         if (t.kind, t.ne0, t.ne1.max(1)) != (0, g.idx_dim, 1) {
             return Err(Error::Invalid);
@@ -350,7 +340,7 @@ impl Model<'_> {
             return Err(Error::Unsupported);
         }
         let history = self.bank_operand(p.bank, canonical, bytes)?;
-        let snapshots = view(p.snapshots, 0, u64::from(p.rows) * bytes)?;
+        let snapshots = program::sub(p.snapshots, 0, u64::from(p.rows) * bytes)?;
         mmq::aliases(&[records, snapshots], &[history], private, operands)?;
         let args = CopyIndexed {
             output: history.address(),

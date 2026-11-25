@@ -106,7 +106,7 @@ impl<'image> Model<'image> {
             return Err(Error::Bounds);
         }
         let pool = program::locate(operands, w.data, u64::from(w.ne0))?;
-        let view = crate::flash::mtp::view;
+        let view = crate::flash::program::view;
         let hits = u64::from(layout.hits);
         let blocks = u64::from(p.rows) * u64::from(EMBEDDING / 32);
         let mixed = view(p.mixed, u64::from(p.rows) * u64::from(EMBEDDING) * 4)?;

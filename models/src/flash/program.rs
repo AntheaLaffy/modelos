@@ -526,6 +526,38 @@ pub(super) fn locate<'a>(
     }
     found.ok_or(gpu::Error::Missing)
 }
+/// `bytes` at `offset` in `range`, over the same Mappings: the Mapping that
+/// holds its first byte, then those it runs into in VA order. A range over
+/// a KV's extents keeps every extent it crosses (`MappedRange::over`); a
+/// range inside one Mapping stays that one Mapping's.
+pub(crate) fn sub<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
+    if offset > range.bytes() || bytes > range.bytes() - offset {
+        return Err(gpu::Error::Bounds);
+    }
+    let at = range.address() + offset;
+    let (mut first, mut rest) = (range.mapping(), range.more());
+    while at - first.virtual_address() >= first.bytes() {
+        let (&next, tail) = rest.split_first().ok_or(gpu::Error::Bounds)?;
+        (first, rest) = (next, tail);
+    }
+    let inside = at - first.virtual_address();
+    let (mut end, mut count) = (first.bytes(), 0);
+    while end - inside < bytes {
+        end += rest.get(count).ok_or(gpu::Error::Bounds)?.bytes();
+        count += 1;
+    }
+    MappedRange::over(first, &rest[..count], inside, bytes)
+}
+/// The first `bytes` of `range` (`sub`).
+pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
+    sub(range, 0, bytes)
+}
+/// Whether `operands` retain every Mapping `range` runs through.
+pub(crate) fn retained(operands: &[&Mapping], range: MappedRange<'_>) -> bool {
+    core::iter::once(range.mapping())
+        .chain(range.more().iter().copied())
+        .all(|m| operands.iter().any(|&o| core::ptr::eq(o, m)))
+}
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
@@ -537,11 +569,7 @@ pub(super) fn copy_range<'a>(
     if source.bytes() > destination.bytes() {
         return Err(gpu::Error::Bounds);
     }
-    let destination = MappedRange::new(
-        destination.mapping(),
-        destination.address() - destination.mapping().virtual_address(),
-        source.bytes(),
-    )?;
+    let destination = view(destination, source.bytes())?;
     super::mmq::aliases(&[source], &[destination], private, operands)?;
     if registry
         .entries

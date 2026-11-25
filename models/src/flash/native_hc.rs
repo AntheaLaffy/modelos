@@ -243,7 +243,7 @@ impl Model<'_> {
         let norm = tensor(tensors.norm, wide, 1, 0)?;
         let down = tensor(tensors.down, wide, g.lr, 30)?;
         let up = tensor(tensors.up, g.lr, wide, 30)?;
-        let view = super::mtp::view;
+        let view = super::program::view;
         let residual = view(p.residual, rows * u64::from(wide) * 4)?;
         let low = view(p.low, rows * u64::from(g.lr) * 4)?;
         let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
@@ -388,9 +388,9 @@ impl Model<'_> {
             return Err(Error::Unsupported);
         }
         let bytes = u64::from(p.rows) * u64::from(g.n) * 4;
-        let residual = super::mtp::view(p.residual, bytes * u64::from(g.hc))?;
-        let value = super::mtp::view(p.value, bytes)?;
-        let injection = super::mtp::view(p.injection, u64::from(p.rows) * u64::from(g.hc) * 4)?;
+        let residual = super::program::view(p.residual, bytes * u64::from(g.hc))?;
+        let value = super::program::view(p.value, bytes)?;
+        let injection = super::program::view(p.injection, u64::from(p.rows) * u64::from(g.hc) * 4)?;
         if (residual.address() | value.address() | injection.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }

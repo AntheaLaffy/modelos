@@ -362,9 +362,9 @@ impl<'a> NativeMtpFrame<'a> {
         input: NativeMtpInput<'a>,
     ) -> Result<NativeMtpPlaces<'p, 'a>> {
         let input = NativeMtpInput {
-            residual: crate::flash::mtp::view(input.residual, u64::from(self.layout.wide) * 4)
+            residual: crate::flash::program::view(input.residual, u64::from(self.layout.wide) * 4)
                 .map_err(|_| Error::Invalid)?,
-            token: crate::flash::mtp::view(input.token, 4).map_err(|_| Error::Invalid)?,
+            token: crate::flash::program::view(input.token, 4).map_err(|_| Error::Invalid)?,
         };
         let weights = model.prompt().weights();
         let tensor = |role| -> Result<MappedRange<'a>> {

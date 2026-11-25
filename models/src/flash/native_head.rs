@@ -116,7 +116,7 @@ impl<'image> Model<'image> {
         let down = tensor(2, wide, g.lr, 30)?;
         let up = tensor(3, g.lr, wide, 30)?;
         let rows = u64::from(p.rows);
-        let view = super::mtp::view;
+        let view = super::program::view;
         let residual = view(p.residual, rows * u64::from(wide) * 4)?;
         let low = view(p.low, rows * u64::from(g.lr) * 4)?;
         let scales = view(p.scales, rows * u64::from(g.hc) * 4)?;
@@ -205,8 +205,9 @@ impl<'image> Model<'image> {
         if p.rows == 0 || p.rows > 65535 || p.vocabulary == 0 || p.vocabulary > i32::MAX as u32 {
             return Err(Error::Invalid);
         }
-        let logits = super::mtp::view(p.logits, u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
-        let ids = super::mtp::view(p.ids, u64::from(p.rows) * 4)?;
+        let logits =
+            super::program::view(p.logits, u64::from(p.rows) * u64::from(p.vocabulary) * 4)?;
+        let ids = super::program::view(p.ids, u64::from(p.rows) * 4)?;
         if (logits.address() | ids.address()) & 3 != 0 {
             return Err(Error::Invalid);
         }

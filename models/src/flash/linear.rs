@@ -237,15 +237,9 @@ impl<'image> Model<'image> {
         if p.output.bytes() < output_bytes {
             return Err(gpu::Error::Bounds);
         }
-        let out = MappedRange::new(
-            p.output.mapping(),
-            p.output.address() - p.output.mapping().virtual_address(),
-            output_bytes,
-        )?;
+        let out = program::view(p.output, output_bytes)?;
         let check = |range: MappedRange<'_>| -> Result<()> {
-            if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
-                || private.iter().any(|&r| overlap(r, range))
-            {
+            if !program::retained(operands, range) || private.iter().any(|&r| overlap(r, range)) {
                 return Err(gpu::Error::Invalid);
             }
             Ok(())

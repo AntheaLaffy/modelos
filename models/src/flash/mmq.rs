@@ -2,7 +2,7 @@
 //! Original ggml Expert MMQ/quantize ABI, selected from this Image's table.
 //! No GPU implementation, placement policy, allocator, upload or host wait.
 use super::{
-    program::{Arguments as Args, Call, Program, Registry},
+    program::{retained, view, Arguments as Args, Call, Program, Registry},
     Model, PromptMmq,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -97,16 +97,6 @@ pub struct Dense<'a> {
     pub units: u32,
     pub buffers: ProductBuffers<'a>,
 }
-fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if r.bytes() < bytes {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
-}
 fn product(parts: &[u64]) -> Result<u64> {
     parts
         .iter()
@@ -119,9 +109,7 @@ pub(super) fn aliases(
     operands: &[&Mapping],
 ) -> Result<()> {
     for &r in reads.iter().chain(writes) {
-        if !operands.iter().any(|&m| core::ptr::eq(m, r.mapping()))
-            || private.iter().any(|&p| overlap(p, r))
-        {
+        if !retained(operands, r) || private.iter().any(|&p| overlap(p, r)) {
             return Err(gpu::Error::Invalid);
         }
     }

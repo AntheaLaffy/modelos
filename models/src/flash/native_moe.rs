@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Original native MoE routing ABI. The graph supplies dataflow; Join and the
 //! common engine retain Expert transfers, CPU work and publication ownership.
-use super::program::Arguments;
+use super::program::{view, Arguments};
 use modelos_core::{
     gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
@@ -64,16 +64,6 @@ impl super::Model<'_> {
             .map_err(|_| Error::Invalid)?;
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
-        }
-        fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-            if bytes > r.bytes() {
-                return Err(Error::Bounds);
-            }
-            MappedRange::new(
-                r.mapping(),
-                r.address() - r.mapping().virtual_address(),
-                bytes,
-            )
         }
         let logits = view(p.logits, u64::from(p.rows) * 512 * 4)?;
         let ids = view(p.ids, u64::from(p.rows) * 10 * 4)?;
@@ -150,16 +140,6 @@ pub(in crate::flash) struct ScaleInput<'a> {
     pub rows: u32,
     pub scalar: MappedRange<'a>,
     pub output: MappedRange<'a>,
-}
-fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if bytes > r.bytes() {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
 }
 impl super::Model<'_> {
     pub(in crate::flash) fn native_shared_swiglu_calls(

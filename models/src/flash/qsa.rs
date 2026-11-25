@@ -3,7 +3,7 @@
 //! Same recorder/Step; live page maps stay on the device in the selected bank.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, Arguments as Args, Call, Program, Registry},
+    program::{self, view, Arguments as Args, Call, Program, Registry},
     state, Model, Rotary,
 };
 use modelos_core::memory::state::transfer::MappedRange;
@@ -119,16 +119,6 @@ fn extent(parts: &[u64]) -> Result<u64> {
     parts
         .iter()
         .try_fold(1u64, |v, &n| v.checked_mul(n).ok_or(gpu::Error::Bounds))
-}
-fn view<'a>(r: MappedRange<'a>, bytes: u64) -> Result<MappedRange<'a>> {
-    if r.bytes() < bytes {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address(),
-        bytes,
-    )
 }
 fn rope_args(a: &mut Args, r: &Rotary) {
     for n in [
@@ -423,9 +413,7 @@ impl<'image> Model<'image> {
             pool[2], pool[3], pool[4], pool[5], pool[6], pool[7],
         ];
         for range in reads.iter().filter_map(|&v| v).chain(writes) {
-            if !operands.iter().any(|&m| core::ptr::eq(m, range.mapping()))
-                || private.iter().any(|&p| overlap(p, range))
-            {
+            if !program::retained(operands, range) || private.iter().any(|&p| overlap(p, range)) {
                 return Err(gpu::Error::Invalid);
             }
         }

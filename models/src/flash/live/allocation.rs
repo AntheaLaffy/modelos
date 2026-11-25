@@ -174,12 +174,8 @@ impl WindowPortsLayout {
         {
             return Err(Error::Invalid);
         }
-        let mapped = MappedRange::new(
-            mapped.mapping(),
-            mapped.address() - mapped.mapping().virtual_address(),
-            self.storage.size() as u64,
-        )
-        .map_err(|_| Error::Invalid)?;
+        let mapped = crate::flash::program::view(mapped, self.storage.size() as u64)
+            .map_err(|_| Error::Invalid)?;
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let table = cpu.as_mut_ptr().add(self.residency.at).cast::<i32>();
         for layer in 0..self.layers {

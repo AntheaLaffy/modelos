@@ -4,7 +4,7 @@
 use super::{
     linear::WeightId,
     mmq,
-    program::{self, ArgumentBytes, Call},
+    program::{self, view, ArgumentBytes, Call},
     Model, PromptNativeMmvq,
 };
 use core::fmt::Write;
@@ -299,12 +299,6 @@ impl Selection {
     }
 }
 
-fn view(r: MappedRange<'_>, n: u64) -> Result<MappedRange<'_>> {
-    if n > r.bytes() {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(r.mapping(), r.address() - r.mapping().virtual_address(), n)
-}
 pub(in crate::flash) struct QuantizeInput<'a> {
     pub inputs: u32,
     pub rows: u32,

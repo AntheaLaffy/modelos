@@ -67,16 +67,6 @@ fn size(a: u64, b: u64, c: u64) -> Result<u64> {
         .and_then(|v| v.checked_mul(c))
         .ok_or(gpu::Error::Bounds)
 }
-fn view<'a>(r: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > r.bytes() || bytes > r.bytes() - offset {
-        return Err(gpu::Error::Bounds);
-    }
-    MappedRange::new(
-        r.mapping(),
-        r.address() - r.mapping().virtual_address() + offset,
-        bytes,
-    )
-}
 // Exact original native_ple_postops / gr_broadcast binary specialization.
 // The Image supplies these facts; an incompatible Image is refused explicitly.
 fn geometry(model: &Model<'_>) -> Result<super::WeightGeometry> {
@@ -119,8 +109,8 @@ impl<'image> Model<'image> {
         }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
-        let tokens = view(p.tokens, 0, u64::from(rows) * 4)?;
-        let embeddings = view(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let tokens = program::sub(p.tokens, 0, u64::from(rows) * 4)?;
+        let embeddings = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
         mmq::aliases(&[table, tokens], &[embeddings], private, operands)?;
         let mut a = Args::new();
         a.word(w.kind);
@@ -155,8 +145,8 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Invalid);
         }
         let wide = g.n.checked_mul(g.hc).ok_or(gpu::Error::Bounds)?;
-        let embeddings = view(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        let residual = view(p.residual, 0, size(u64::from(rows), u64::from(wide), 4)?)?;
+        let embeddings = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = program::sub(p.residual, 0, size(u64::from(rows), u64::from(wide), 4)?)?;
         mmq::aliases(&[embeddings], &[residual], private, operands)?;
         let mut a = Args::new();
         a.wide(embeddings.address());
@@ -208,8 +198,8 @@ impl<'image> Model<'image> {
         }
         let row_bytes = u64::from(g.n / block.elements) * u64::from(block.bytes);
         let table = program::locate(operands, w.native, size(row_bytes, u64::from(w.ne1), 1)?)?;
-        let emb = view(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
-        let residual = view(
+        let emb = program::sub(p.embeddings, 0, size(u64::from(rows), u64::from(g.n), 4)?)?;
+        let residual = program::sub(
             p.residual,
             0,
             size(u64::from(rows), u64::from(g.n) * u64::from(g.hc), 4)?,
@@ -317,16 +307,16 @@ impl<'image> Model<'image> {
         let history = self.bank_operand(p.bank, canonical, bytes)?;
         let rows = u64::from(p.rows);
         let nb = rows.min(128);
-        let input = view(p.input, 0, rows * n * 4)?;
-        let residual = view(p.residual, 0, rows * d * 4)?;
+        let input = program::sub(p.input, 0, rows * n * 4)?;
+        let residual = program::sub(p.residual, 0, rows * d * 4)?;
         let b = &p.buffers;
-        let bf = view(b.bf16, 0, nb * n * 2)?;
-        let low = b.low.map(|r| view(r, 0, nb * n * 2)).transpose()?;
-        let key = view(b.key, 0, nb * d * 4)?;
-        let query = view(b.query, 0, nb * d * 4)?;
-        let value = view(b.value, 0, nb * n * 4)?;
-        let gate = view(b.gate, 0, nb * u64::from(g.hc) * 4)?;
-        let gated = view(b.gated, 0, nb * d * 4)?;
+        let bf = program::sub(b.bf16, 0, nb * n * 2)?;
+        let low = b.low.map(|r| program::sub(r, 0, nb * n * 2)).transpose()?;
+        let key = program::sub(b.key, 0, nb * d * 4)?;
+        let query = program::sub(b.query, 0, nb * d * 4)?;
+        let value = program::sub(b.value, 0, nb * n * 4)?;
+        let gate = program::sub(b.gate, 0, nb * u64::from(g.hc) * 4)?;
+        let gated = program::sub(b.gated, 0, nb * d * 4)?;
         let reads = [input, norms[0], norms[1], norms[2], conv];
         let mut writes = [history, residual, bf, key, query, value, gate, gated, bf];
         let count = if let Some(low) = low {
@@ -355,8 +345,8 @@ impl<'image> Model<'image> {
         for first in (0..p.rows).step_by(128) {
             let count = (p.rows - first).min(128);
             let t = u64::from(count);
-            let emb = view(input, u64::from(first) * n * 4, t * n * 4)?;
-            let hidden = view(residual, u64::from(first) * d * 4, t * d * 4)?;
+            let emb = program::sub(input, u64::from(first) * n * 4, t * n * 4)?;
+            let hidden = program::sub(residual, u64::from(first) * d * 4, t * d * 4)?;
             let mut a = Args::new();
             for v in [
                 emb.address(),
