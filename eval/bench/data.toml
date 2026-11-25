@@ -285,3 +285,51 @@ source = "derived from the AgentX eval split (bench/corpora/agentx-eval-flash.js
 revision = "1 request: ax-24-1176 (448 input tokens), the eval split's shortest session opening, 16 output tokens"
 size_gib = 0.000002
 note = "Number 3 (activation-modelos-flash, flash-parkwake): the request that proves each wake. The file lives in /workspaces/modelos/assets/agentx/corpora; the tree keeps a symlink."
+
+[data.corpus_sharegpt_1x_27b]
+path = "bench/corpora/sharegpt-1x-27b.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model 27b --variant 1x"
+revision = "ShareGPT requests; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 39 and max 1,027, output median 252 and max 1,133 tokens"
+size_gib = 0.0005
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
+
+[data.corpus_sharegpt_in2x_27b]
+path = "bench/corpora/sharegpt-in2x-27b.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model 27b --variant in2x"
+revision = "the 2x-input variant: each prompt doubled with the source text after it; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 78 and max 2,054, output median 252 and max 1,133 tokens"
+size_gib = 0.0008
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
+
+[data.corpus_sharegpt_out2x_27b]
+path = "bench/corpora/sharegpt-out2x-27b.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model 27b --variant out2x"
+revision = "the 2x-output variant: each recorded answer length doubled; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 39 and max 1,027, output median 504 and max 2,266 tokens"
+size_gib = 0.0005
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
+
+[data.corpus_sharegpt_1x_flash]
+path = "bench/corpora/sharegpt-1x-flash.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model flash --variant 1x"
+revision = "ShareGPT requests; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 39 and max 1,027, output median 252 and max 1,133 tokens"
+size_gib = 0.0005
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
+
+[data.corpus_sharegpt_in2x_flash]
+path = "bench/corpora/sharegpt-in2x-flash.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model flash --variant in2x"
+revision = "the 2x-input variant: each prompt doubled with the source text after it; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 78 and max 2,054, output median 252 and max 1,133 tokens"
+size_gib = 0.0008
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
+
+[data.corpus_sharegpt_out2x_flash]
+path = "bench/corpora/sharegpt-out2x-flash.jsonl"
+kind = "corpus"
+source = "derived from ShareGPT.json (/workspaces/engine/data; the parent of {sharegpt}) by eval/traces/sharegpt.py --model flash --variant out2x"
+revision = "the 2x-output variant: each recorded answer length doubled; 600 requests (source items 0 to 1145), Poisson arrivals at 1 request a second (seed 0, 615.3 s), input median 39 and max 1,027, output median 504 and max 2,266 tokens"
+size_gib = 0.0005
+note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
