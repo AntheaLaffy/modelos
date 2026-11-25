@@ -843,19 +843,22 @@ pub fn admit_ready(
         // Image's real Steps run. While it waits, its deadline is the
         // Instance's: the VRAM budget wakes the parked Instance whose
         // waiting request is due first (`policy::budget::wake_next`).
-        if row.pending.parked {
-            if row.decision == crate::engine::policy::admission::Decision::Wake
-                && instance.state() == crate::InstanceState::Retained
-                && instance.activate().is_ok()
-            {
-                moved += 1;
-            }
-            instance.note_waiting_deadline(connections[index].request_deadline);
-            continue;
+        if row.pending.parked
+            && row.decision == crate::engine::policy::admission::Decision::Wake
+            && instance.state() == crate::InstanceState::Retained
+            && instance.activate().is_ok()
+        {
+            moved += 1;
         }
+        // A parked or waking Instance still gets its body decoded through
+        // the one admission path below: the Instance refuses it with
+        // Error::State, which keeps the body's state demand
+        // (`serve::keeps_demand`), and a cold wake sizes its state from that
+        // demand (`pending_cold_state`). R14d: no body of a not-Ready Instance
+        // was decoded, so the 27B woke at its parked 8,192 tokens and then
+        // waited for one 9.13 GB extent to grow into.
         if instance.state() != crate::InstanceState::Ready {
             instance.note_waiting_deadline(connections[index].request_deadline);
-            continue;
         }
         let session = connections[index].session;
         let Some(range) = input_range(input.len(), connections.len(), index) else {
