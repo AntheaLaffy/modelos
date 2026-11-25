@@ -22,7 +22,7 @@ use crate::{
     image::modules::{upload::Uploaded, Entry, Function, Registry},
     memory::{
         self,
-        state::kv::{KvBacking, KvPool, PoolSource},
+        state::kv::{KvBacking, KvPool, PoolSource, KV_EXTENTS},
         Kind, Tier,
     },
     model::activation::Model,
@@ -42,6 +42,23 @@ mod retained;
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
+/// The slot of the KV's extent `k` in VA order: slot 4 holds the first, the
+/// slots after the park backup's (`MAPS`) the rest. The KV's extents map as
+/// one VA range from slot 4's address (`Space::reserve_run`).
+const fn kv_slot(k: usize) -> usize {
+    if k == 0 {
+        4
+    } else {
+        MAPS + k
+    }
+}
+/// Whether `slot` holds one of the KV's extents.
+const fn is_kv_slot(slot: usize) -> bool {
+    slot == 4 || slot > MAPS
+}
+/// Allocation slots: the format roles, the park backup and the KV's
+/// extents after its first.
+const SLOTS: usize = MAPS + KV_EXTENTS;
 
 /// VRAM held by the distinct Objects behind `ids`, each counted once.
 fn held_vram<const O: usize, const R: usize>(
@@ -227,6 +244,64 @@ mod pressure_tests {
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
     }
     #[test]
+    fn state_growth_takes_ram_pieces_when_no_extent_of_either_tier_holds_it() {
+        // R14c and R14d: a 9.13 GB KV, 3.29 GB of VRAM free and 25.75 GB of
+        // RAM free whose largest extent was 6.80 GB. Scaled: a 20 MiB KV,
+        // 4 MiB of VRAM and RAM free as 12 and 10 MiB holes.
+        let mut memory = memory::ObjectMemory::<16, 32>::new(99);
+        for (tier, bytes) in [(Tier::Vram, 4 << 20), (Tier::Ram, 32 << 20)] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes,
+                    },
+                )
+                .unwrap();
+        }
+        let a = memory
+            .allocate(Kind::Tensor, Tier::Ram, 12 << 20, ZERO_BYTES)
+            .unwrap();
+        let _neighbour = memory
+            .allocate(Kind::Tensor, Tier::Ram, 10 << 20, ZERO_BYTES)
+            .unwrap();
+        let b = memory
+            .allocate(Kind::Tensor, Tier::Ram, 10 << 20, ZERO_BYTES)
+            .unwrap();
+        memory.free(a).unwrap();
+        memory.free(b).unwrap();
+        let kv = Resources::reserve_state(&mut memory, 20 << 20, 16384, 1, Tier::Vram).unwrap();
+        assert_eq!(kv.tier(), Tier::Ram);
+        assert_eq!(
+            kv.extents()
+                .iter()
+                .map(|extent| extent.bytes)
+                .collect::<alloc::vec::Vec<_>>(),
+            [12 << 20, 8 << 20]
+        );
+        assert_eq!(kv.bytes(), 20 << 20);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
+        // The pool over both pieces serves the whole token range.
+        let mut pool = Pool::from_backing(&memory, kv).ok().unwrap();
+        let reservation = pool
+            .reserve(
+                &mut memory,
+                crate::Handle {
+                    slot: 0,
+                    generation: 1,
+                },
+                1,
+                16383,
+                1,
+            )
+            .unwrap();
+        assert_eq!(reservation.capacity(), 16384);
+        pool.release(&mut memory, reservation).ok().unwrap();
+        pool.retire(&mut memory).ok().unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 22 << 20);
+    }
+    #[test]
     fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
         for (input, metadata, reserved, records) in [
             (0, 0, false, 7),
@@ -346,7 +421,7 @@ mod pressure_tests {
         }
         memory.free(tail).unwrap();
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 30);
-        let restore = retained::Layout::new(local, requests[0].0, requests[2].0).unwrap();
+        let restore = retained::Layout::new(local, &[requests[0].0], requests[2].0).unwrap();
         assert!(
             restore.requests().eq(requests.into_iter().map(Ok)),
             "warm restore uses the same actual allocation order"
@@ -470,6 +545,10 @@ pub struct Resources<'c> {
     kv_stride: u64,
     kv_bytes: u64,
     kv_tier: Tier,
+    /// The KV's extent sizes in VA order (`kv_slot`), as reserved: a park's
+    /// backup and a restore's room check and allocation follow them.
+    kv_extents: [u64; KV_EXTENTS],
+    kv_count: usize,
     kv_usage: Option<crate::memory::access::KvUsage>,
     input_bytes: usize,
     native_bytes: u64,
@@ -513,8 +592,8 @@ pub struct Resources<'c> {
     /// The channel's device while a park or restore runs its Moves.
     mover: Option<crate::gpu::device::mover::Mover<'static, 'c>>,
     /// Those Moves, one a state span, borrowed by the Step until it drains.
-    moves: [Option<crate::memory::Move>; 3],
-    step: Option<Step<'static, 3, 0>>,
+    moves: [Option<crate::memory::Move>; retained::SPANS],
+    step: Option<Step<'static, { retained::SPANS }, 0>>,
     /// The activation Step a joined native Resources took from the body
     /// once it fenced: the Instance's binding names it.
     activation: Option<Fenced>,
@@ -524,7 +603,7 @@ pub struct Resources<'c> {
     node: u16,
     appended: bool,
     /// A joined restore's Moves' nodes in that Step.
-    state_nodes: [u16; 3],
+    state_nodes: [u16; retained::SPANS],
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
     entry_error: Option<gpu::Error>,
@@ -715,6 +794,8 @@ impl<'c> Resources<'c> {
             kv_stride,
             kv_bytes,
             kv_tier,
+            kv_extents: [0; KV_EXTENTS],
+            kv_count: 0,
             kv_usage: None,
             input_bytes,
             native_bytes,
@@ -753,13 +834,13 @@ impl<'c> Resources<'c> {
             taken,
             device: None,
             mover: None,
-            moves: [const { None }; 3],
+            moves: [const { None }; retained::SPANS],
             step: None,
             activation: None,
             joined,
             node: 0,
             appended: false,
-            state_nodes: [0; 3],
+            state_nodes: [0; retained::SPANS],
             failed: None,
             mmu_error: None,
             entry_error: None,
@@ -780,14 +861,9 @@ impl<'c> Resources<'c> {
             .upstream
             .len()
             .checked_add(self.tensors.len())
-            .and_then(|n| n.checked_add(MAPS + 1))
+            .and_then(|n| n.checked_add(SLOTS))
             .ok_or(Error::Capacity)?;
-        let (slots, end) = region(
-            0,
-            MAPS + 1,
-            size_of::<Allocation>(),
-            align_of::<Allocation>(),
-        )?;
+        let (slots, end) = region(0, SLOTS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
         let (entries, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
         let (functions, end) = region(
@@ -837,7 +913,7 @@ impl<'c> Resources<'c> {
         self.pool.write(None);
         self.source = base.add(source).cast();
         self.source.write(None);
-        for i in 0..MAPS + 1 {
+        for i in 0..SLOTS {
             self.slots.add(i).write(Allocation::new());
         }
         for i in 0..self.depth {
@@ -992,13 +1068,11 @@ impl<'c> Resources<'c> {
             if self.absent(i) {
                 continue;
             }
-            let (id, _bytes, align) = if i == 4 {
-                (
-                    (&*self.pool).as_ref().unwrap().object(),
-                    self.kv_bytes,
-                    ZERO_BYTES,
-                )
-            } else if i == 8 {
+            if i == 4 {
+                self.reserve_kv(space)?;
+                continue;
+            }
+            let (id, _bytes, align) = if i == 8 {
                 let bytes = page(self.native_bytes)?;
                 let id = space
                     .allocate(Kind::Tensor, Tier::Vram, bytes, 4096)
@@ -1045,6 +1119,60 @@ impl<'c> Resources<'c> {
     }
     fn own(&self) -> usize {
         self.upstream.len() + self.tensors.len()
+    }
+    /// Reserve the KV's one VA range and hand each extent its Reservation at
+    /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
+    /// name the extents first, so a refusal still retires them.
+    unsafe fn reserve_kv(&mut self, space: &mut Space<'_>) -> Result<()> {
+        let pool = (&*self.pool).as_ref().ok_or(Error::State)?;
+        let extents = pool.extents();
+        let mut ids = [extents[0].id; KV_EXTENTS];
+        for (k, extent) in extents.iter().enumerate() {
+            ids[k] = extent.id;
+            self.kv_extents[k] = extent.bytes;
+            (*self.slots.add(kv_slot(k))).id = Some(extent.id);
+        }
+        self.kv_count = extents.len();
+        let mut reservations = [const { None }; KV_EXTENTS];
+        space
+            .reserve_run(&ids[..self.kv_count], ZERO_BYTES, &mut reservations)
+            .map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?;
+        for (k, reservation) in reservations.into_iter().take(self.kv_count).enumerate() {
+            (*self.slots.add(kv_slot(k))).reservation = reservation;
+        }
+        Ok(())
+    }
+    /// Map the KV's extents, each at its offset in the KV's one VA range:
+    /// `Ok(true)` once every extent's mapping is fenced. An error names the
+    /// slot whose map, or its finish, the MMU refused.
+    unsafe fn map_kv(
+        &mut self,
+        space: &mut Space<'_>,
+    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+        for k in 0..self.kv_count {
+            let index = kv_slot(k);
+            let slot = &mut *self.slots.add(index);
+            if slot.mapped.is_some() {
+                continue;
+            }
+            match slot.map_step(space) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err((error, finish)) => return Err((error, finish, index)),
+            }
+        }
+        Ok(true)
+    }
+    /// The Mappings of the KV's extents after its first, in VA order, where
+    /// `fill_refs` keeps them: after the format roles.
+    unsafe fn kv_more(&self) -> &'static [&'static Mapping] {
+        core::slice::from_raw_parts(
+            self.refs.add(self.own() + MAPS),
+            self.kv_count.saturating_sub(1),
+        )
     }
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (8).
@@ -1131,12 +1259,20 @@ impl<'c> Resources<'c> {
                 self.mapped += 1;
                 continue;
             }
-            let slot = &mut *self.slots.add(self.mapped);
-            match slot.map_step(space) {
+            let index = self.mapped;
+            let step = if index == 4 {
+                self.map_kv(space)
+            } else {
+                (*self.slots.add(index))
+                    .map_step(space)
+                    .map_err(|(e, finish)| (e, finish, index))
+            };
+            match step {
                 Ok(true) => self.mapped += 1,
                 Ok(false) => return Ok(false),
-                Err((e, finish)) => {
+                Err((e, finish, index)) => {
                     self.mmu_error = Some(e);
+                    let slot = &*self.slots.add(index);
                     let bytes = slot
                         .id
                         .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
@@ -1271,6 +1407,12 @@ impl<'c> Resources<'c> {
                 self.mapping(i)?
             };
             self.refs.add(own + i).write(m);
+        }
+        // The KV's extents after its first follow, in VA order (`kv_more`).
+        for k in 1..self.kv_count {
+            self.refs
+                .add(own + MAPS + k - 1)
+                .write(self.mapping(kv_slot(k))?);
         }
         Ok(())
     }
@@ -1454,12 +1596,18 @@ impl<'c> Resources<'c> {
     pub fn model(&self) -> &'static dyn Model<'static> {
         self.model
     }
-    /// Original immutable Mapping references for final Binding validation.
+    /// Original immutable Mapping references for final Binding validation:
+    /// the format roles, then the KV's extents after its first.
     pub fn mappings(&self) -> Result<&'static [&'static Mapping]> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        unsafe { Ok(core::slice::from_raw_parts(self.refs, self.own() + MAPS)) }
+        unsafe {
+            Ok(core::slice::from_raw_parts(
+                self.refs,
+                self.own() + MAPS + self.kv_count.saturating_sub(1),
+            ))
+        }
     }
     pub(crate) fn access_channel(&self, binding: &crate::gpu::fault::Binding) -> bool {
         self.done && self.failed.is_none() && binding.channel == self.rm_handle as u64
@@ -1479,24 +1627,31 @@ impl<'c> Resources<'c> {
         if !self.access_channel(binding) {
             return Ok(None);
         }
-        let mapping = match self.mapping(4) {
-            Ok(mapping) => mapping,
-            Err(_) => return Ok(None),
-        };
-        // NVIDIA's UVM GPU notification path clears these entries as MIMC;
-        // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
-        objects::with_memory(|memory| {
-            crate::memory::access::observe(
-                memory,
-                &mut self.kv_usage,
-                mapping,
-                event,
-                binding,
-                configuration.mimc_granule_bytes(),
-                epoch,
-            )
-        })
-        .map_err(|_| Error::Invalid)
+        // Each KV extent's own Mapping; the one holding the event records it.
+        for k in 0..self.kv_count {
+            let mapping = match self.mapping(kv_slot(k)) {
+                Ok(mapping) => mapping,
+                Err(_) => return Ok(None),
+            };
+            // NVIDIA's UVM GPU notification path clears these entries as MIMC;
+            // use that observed CONFIG field, not a fixed 64 KiB/2 MiB assumption.
+            let usage = objects::with_memory(|memory| {
+                crate::memory::access::observe(
+                    memory,
+                    &mut self.kv_usage,
+                    mapping,
+                    event,
+                    binding,
+                    configuration.mimc_granule_bytes(),
+                    epoch,
+                )
+            })
+            .map_err(|_| Error::Invalid)?;
+            if usage.is_some() {
+                return Ok(usage);
+            }
+        }
+        Ok(None)
     }
     /// Select and charge growth from actual pending demand and free Memory.
     /// NoSpace leaves the initialized pool untouched; no other owner is evicted.
@@ -1606,8 +1761,9 @@ impl<'c> Resources<'c> {
             }
         }
     }
-    /// Use the existing single pool and MMU owner in the fastest tier, from
-    /// `first`, that holds the requested state. RAM remains directly
+    /// Use the KV's pool and MMU owner in the fastest tier, from `first`,
+    /// that holds the requested state, in one extent or in pieces
+    /// (`KvBacking::reserve`) mapped as one VA range. RAM remains directly
     /// GPU-addressable; it neither changes KV precision nor adds a swap/copy
     /// execution path.
     fn reserve_state<const O: usize, const R: usize>(
@@ -1682,14 +1838,18 @@ impl<'c> Resources<'c> {
     pub fn kv_slots(&self) -> u32 {
         self.kv_tokens + 1
     }
-    /// Actual private initialized KV extent, borrowed only after its full Step.
+    /// Actual private initialized KV range over its extents' Mappings, one
+    /// VA range from slot 4's, borrowed only after its full Step.
     pub fn kv_range(&self) -> Result<MappedRange<'static>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        unsafe { MappedRange::new(self.mapping(4)?, 0, self.kv_bytes).map_err(|_| Error::Invalid) }
+        unsafe {
+            MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
+                .map_err(|_| Error::Invalid)
+        }
     }
-    /// Model-requested per-layer K or V stride in that same Mapping.
+    /// Model-requested per-layer K or V stride in that same range.
     pub fn kv_stride(&self) -> u64 {
         self.kv_stride
     }
@@ -1802,6 +1962,12 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         self.done = false;
+        // The KV's extents after its first, mapped with slot 4 as one unit.
+        for k in (1..KV_EXTENTS).rev() {
+            if !(*self.slots.add(kv_slot(k))).retire(space, next, last)? {
+                return Ok(false);
+            }
+        }
         if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
             return Ok(false);
         }
