@@ -1906,3 +1906,13 @@ fn workload_class_unknown_instance_is_an_explicit_refusal() {
         assert!(text.contains("\"vram_share\":null"));
     }
 }
+
+#[test]
+fn a_body_refused_by_a_parked_or_full_instance_keeps_its_state_demand() {
+    // Capacity: the Instance is full; State: it is parked or still waking.
+    // Both admit the body later, so a cold wake must see its demand.
+    assert!(keeps_demand(Error::Capacity));
+    assert!(keeps_demand(Error::State));
+    assert!(!keeps_demand(Error::Invalid));
+    assert!(!keeps_demand(Error::Stale));
+}

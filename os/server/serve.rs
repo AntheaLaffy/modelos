@@ -228,6 +228,17 @@ fn retain_wire(
 /// retains the encoded wire and decoder slot in `Adopt`; the same POST resumes
 /// when backing or an owner slot is released. An empty body restarts. The
 /// admitted prefix runs while the remaining suffix stays in the same wire.
+/// Whether a refused body still counts as its Instance's pending state
+/// demand (`stage::pending_state_tokens`). A full Instance (Capacity) and one
+/// not Ready yet, parked or waking (State), admit it later, and a cold wake
+/// sizes its state from that demand (`pending_cold_state`). R14c: a State
+/// refusal cleared the 27B's 34,793-token request while the 27B was parked,
+/// so it woke at its parked 8,192 tokens and then waited to the deadline for
+/// one 9.13 GB extent to grow into.
+fn keeps_demand(error: Error) -> bool {
+    matches!(error, Error::Capacity | Error::State)
+}
+
 pub fn admit_body<E>(
     owner: (u64, &mut Instance<E>),
     session: u64,
@@ -308,7 +319,7 @@ where
         connection.text_id = 0;
     }
     let (admitted, refused, count) = admission?;
-    if refused.is_some_and(|(_, error)| error != Error::Capacity) {
+    if refused.is_some_and(|(_, error)| !keeps_demand(error)) {
         connection.state_tokens = 0;
     }
     connection.count = count as u32;
