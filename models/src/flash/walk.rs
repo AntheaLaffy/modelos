@@ -15,9 +15,12 @@
 //! reused from layer to layer (the pool's own rule). The Op's release then
 //! raises `flag`.
 //!
-//! A missed Expert's blob is on the weight source disk. The walk names the
-//! misses in `Fills`; the owner reads their blobs into the pool from its own
-//! pass (`Filler::serve`), and the walk waits for them before it computes.
+//! A missed Expert's blob is on the weight source disk. The walk names a
+//! step's misses in `Fills` as one request; the owner reads their blobs into
+//! the pool from its own pass (`Filler::serve`), on every free lane of the
+//! weight reader, and the walk waits for them before it computes. A composed
+//! round's source Op asks the same way (`Fills::fill`), its layer's whole CPU
+//! share in one request, and one CPU Op computes that share.
 //! The pool is the Expert bank's RAM tier: as many blobs as the RAM beside
 //! `POOL_RESERVE` holds, kept between rounds by (layer, Expert), so the owner
 //! reads only the ones the pool does not hold. A slot the round needs is
@@ -117,6 +120,32 @@ pub const MAX_ROWS: usize = 8;
 /// The RAM tier's chunk layout, as the walk's kernels index its words.
 const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
+
+/// The clock a round's times (`FillState`'s `spent_*`) are taken with: the
+/// guest's calibrated TSC (`runtime::now_ns`), and under test the host's
+/// monotonic clock, since `now_ns` reads 0 off the guest.
+pub fn round_clock() -> u64 {
+    #[cfg(test)]
+    {
+        host_clock::now()
+    }
+    #[cfg(not(test))]
+    {
+        super::runtime::now_ns()
+    }
+}
+#[cfg(test)]
+mod host_clock {
+    extern crate std;
+    pub(super) fn now() -> u64 {
+        static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+        START
+            .get_or_init(std::time::Instant::now)
+            .elapsed()
+            .as_nanos() as u64
+            + 1
+    }
+}
 
 /// The walk's request for missed Experts' blobs, and the owner's answer.
 pub struct Fills {
@@ -283,6 +312,36 @@ impl Fills {
         }
         Ok(true)
     }
+    /// The one way a step's missed blobs are asked for and waited on, by the
+    /// graph walk's step (`Walk::fill`) and by a composed round's source Op
+    /// (`source::Task::run`) alike: one request naming all of them, which
+    /// the owner's pass reads on every free lane of the weight reader
+    /// (`Filler::serve_request`), then the wait until no read of it is left
+    /// (a failed read can leave other lanes writing). The wait is the
+    /// round's fill time.
+    fn fill(&self, layer: u32, experts: &[u32]) -> Result<PromptFill> {
+        let started = round_clock();
+        let result = self
+            .begin(layer, experts)
+            .and_then(|request| self.wait_quiet(request).map(|()| request));
+        self.spent_fill
+            .fetch_add(round_clock().saturating_sub(started), Ordering::Relaxed);
+        result
+    }
+    /// A composed round's staged CPU share (`compute::Task`): `execute` on
+    /// each of its Experts in the request's order, timed as the walk's own
+    /// CPU share is (`spent_compute`).
+    fn run_share(
+        &self,
+        args: u64,
+        execute: impl FnMut(&compute::Descriptor, i32, usize) -> Result<()>,
+    ) -> Result<()> {
+        let started = round_clock();
+        let result = self.compute.run_with(args, execute);
+        self.spent_compute
+            .fetch_add(round_clock().saturating_sub(started), Ordering::Relaxed);
+        result
+    }
 }
 
 /// What the owner's waiting line prints about the walk and the fills.
@@ -303,7 +362,11 @@ pub struct FillState {
     pub slots: u32,
     pub bad_x: u32,
     pub bad_y: u32,
-    /// This round's walk time: planning, waiting for fills, the CPU share.
+    /// This round's walk time: planning, waiting for fills, the CPU share,
+    /// the GPU, and before the first routing. A composed round takes the
+    /// same five from its stages: the owner's planning and recording, its
+    /// source Ops' waits, its CPU share Ops, its GPU stages' wall time
+    /// (`Filler::stage_fenced`), and up to layer 0's routing.
     pub spent_plan: u64,
     pub spent_fill: u64,
     pub spent_compute: u64,
@@ -311,8 +374,28 @@ pub struct FillState {
     pub spent_first: u64,
 }
 
-/// The owner half: reads the requested blobs from the weight source disk into
-/// the pool, one part at a time, from the owner pass.
+/// What one owner pass did with the Expert request (`Filler::serve_request`):
+/// a request began (its slots assigned), and whether it was published filled.
+#[cfg(any(feature = "kernel", test))]
+#[derive(Clone, Copy, Default)]
+struct Served {
+    begun: Option<Begun>,
+    published: bool,
+}
+/// A request's assignment, for the first fills' timing line.
+#[cfg(any(feature = "kernel", test))]
+#[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+#[derive(Clone, Copy)]
+struct Begun {
+    start: u64,
+    assign_ns: u64,
+    selection: (u64, u64),
+    evictions: u64,
+    replacing: bool,
+}
+
+/// The first cold fill's and the first replacing fill's timing
+/// (`ROLE_GRAPH_FILL_TIMING`).
 #[cfg(feature = "kernel")]
 #[derive(Clone, Copy)]
 struct FillTiming {
@@ -352,6 +435,10 @@ pub struct Filler {
     /// the table at activation (`adopt`), then each later one
     /// (`set_placement`). Nothing is kept before a table names a share.
     ram_keep: Cell<u16>,
+    /// A composed round's owner marks for its times: when the round opened,
+    /// and when the stage in flight issued its GPU Program (0: none).
+    opened: Cell<u64>,
+    issued: Cell<u64>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
@@ -460,6 +547,8 @@ impl Filler {
             #[cfg(any(feature = "kernel", test))]
             seed_error: Cell::new(None),
             ram_keep: Cell::new(0),
+            opened: Cell::new(0),
+            issued: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
@@ -924,37 +1013,38 @@ impl Filler {
             cpu: self.slot_address(slot).ok_or(Error::State)?.cast_const(),
         })
     }
-    /// Stage one CPU Expert on the walk ring; its source is the same frozen
-    /// RAM-tier blob as the group's GPU misses, with no new read or upload.
+    /// Stage the claimed request's whole CPU share on the walk ring: one Op
+    /// computes every Expert of it in the request's order, as the walk's
+    /// step computes its share after its one fill. Each Expert's source is
+    /// the frozen RAM-tier blob the request claimed (the same the group's
+    /// GPU misses read), with no new read or upload.
     ///
     /// # Safety
     /// Owner after route/input download fences. The tables and input/output
     /// backing in `rows` remain pinned and unchanged until the same Step's
     /// actual CPU completion; supplied inverse slots (or original token/rank
     /// destinations when absent) are distinct, and no other writer
-    /// touches this Expert's output rows. Retain the claimed Fill throughout.
+    /// touches these Experts' output rows. Retain the claimed Fill throughout.
     pub unsafe fn prepare_prompt_compute(
         &self,
         model: &super::Model<'_>,
         request: PromptFill,
-        index: usize,
         rows: PromptRows,
     ) -> Result<PromptCompute> {
         if !self.prompt_ready(request)?
-            || index >= request.count as usize
+            || request.count == 0
             || rows.rows == 0
             || rows.rows > model.execution_rows()
         {
             return Err(Error::State);
         }
-        let expert = self.fills.entries[index].load(Ordering::Relaxed);
-        let slot = self.fills.slots[index].load(Ordering::Relaxed);
-        if self.tier.slot_of(request.layer, expert) != Some(slot) {
-            return Err(Error::State);
+        // Every entry still holds the slot its claim named.
+        for k in 0..request.count as usize {
+            self.claimed_blob(request, k)?;
         }
         #[cfg(not(all(feature = "kernel", target_os = "none")))]
         return {
-            let _ = (model, slot, expert, rows);
+            let _ = (model, rows);
             Err(Error::Engine)
         };
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -966,19 +1056,36 @@ impl Filler {
                 .geometry()
                 .map_err(|_| Error::Invalid)?
                 .top_k;
-            self.fills.compute.stage(compute::Descriptor {
-                format,
-                blob: self.slot_address(slot).ok_or(Error::State)? as usize,
-                bytes: format.layout()?.blob_bytes,
-                expert: expert as i32,
-                ids: rows.ids as usize,
-                slots: rows.slots as usize,
-                input: rows.input as usize,
-                output: rows.output as usize,
-                rows: rows.rows,
-                top_k,
-            })
+            self.fills.compute.stage(
+                compute::Descriptor {
+                    format,
+                    bytes: format.layout()?.blob_bytes,
+                    count: request.count,
+                    ids: rows.ids as usize,
+                    slots: rows.slots as usize,
+                    input: rows.input as usize,
+                    output: rows.output as usize,
+                    rows: rows.rows,
+                    top_k,
+                },
+                |k| self.claimed_blob(request, k),
+            )
         }
+    }
+    /// Entry `k` of a claimed request: its Expert, and the CPU address of
+    /// the pool slot that holds its blob, which must still be the slot the
+    /// request was given.
+    fn claimed_blob(&self, request: PromptFill, k: usize) -> Result<(i32, usize)> {
+        if k >= request.count as usize {
+            return Err(Error::State);
+        }
+        let expert = self.fills.entries[k].load(Ordering::Relaxed);
+        let slot = self.fills.slots[k].load(Ordering::Relaxed);
+        if self.tier.slot_of(request.layer, expert) != Some(slot) {
+            return Err(Error::State);
+        }
+        let blob = self.slot_address(slot).ok_or(Error::State)?;
+        Ok((expert as i32, blob as usize))
     }
     /// # Safety
     /// Same Step's accepted CPU Op has drained (including failure/cancel),
@@ -1045,6 +1152,20 @@ impl Filler {
     /// `decode` is whether it runs decode rows, whose routings the adaptive
     /// tier counts.
     pub fn open_round(&self, alone: bool, decode: bool) {
+        // The round's times start at 0: the walk's rounds take theirs in
+        // `walk_round` (and clear them again at step 0), a composed round
+        // from its stages (`stage_fenced`).
+        for spent in [
+            &self.fills.spent_plan,
+            &self.fills.spent_fill,
+            &self.fills.spent_compute,
+            &self.fills.spent_gpu,
+            &self.fills.spent_first,
+        ] {
+            spent.store(0, Ordering::Relaxed);
+        }
+        self.opened.set(round_clock());
+        self.issued.set(0);
         self.fills
             .round_decode
             .store(u32::from(decode), Ordering::Relaxed);
@@ -1066,6 +1187,42 @@ impl Filler {
             PCIE_IMAGE
         };
         self.fills.round_pcie.store(share, Ordering::Relaxed);
+    }
+    /// A composed round recorded a stage with a GPU Program: from now until
+    /// the owner continues past its fence is the round's GPU time.
+    pub fn stage_issued(&self) {
+        self.issued.set(round_clock());
+    }
+    /// The owner continues a composed round after a stage fenced. A GPU
+    /// stage's wall time goes to `spent_gpu`; the returned time starts the
+    /// owner's own planning and recording of the next stage
+    /// (`stage_planned`).
+    pub fn stage_fenced(&self) -> u64 {
+        let now = round_clock();
+        let issued = self.issued.replace(0);
+        if issued != 0 {
+            self.fills
+                .spent_gpu
+                .fetch_add(now.saturating_sub(issued), Ordering::Relaxed);
+        }
+        now
+    }
+    /// The owner's time from `stage_fenced`'s `entered` to here: the routing
+    /// split, tables and Program recording of a composed round's next stage,
+    /// its share of `spent_plan`.
+    pub fn stage_planned(&self, entered: u64) {
+        self.fills
+            .spent_plan
+            .fetch_add(round_clock().saturating_sub(entered), Ordering::Relaxed);
+    }
+    /// A composed round reached layer 0's routing: the time before it (its
+    /// inputs, prelude and first attention) is `spent_first`, as the walk's
+    /// wait for its first doorbell is.
+    pub fn first_routing(&self) {
+        self.fills.spent_first.store(
+            round_clock().saturating_sub(self.opened.get()),
+            Ordering::Relaxed,
+        );
     }
     /// Missed Experts the route tail skip left unread and uncomputed.
     pub fn tail_skipped(&self) -> u64 {
@@ -1343,14 +1500,157 @@ impl Filler {
             spent_first: f.spent_first.load(Ordering::Relaxed),
         }
     }
-    /// One bounded action per owner pass: finish the read in flight, or post
-    /// the next part of the request, or publish the request filled.
+    /// Entry `k` of the request last begun, in the order it named them.
+    #[cfg(test)]
+    pub(crate) fn test_entry(&self, k: usize) -> u32 {
+        self.fills.entries[k].load(Ordering::Relaxed)
+    }
+    /// One bounded owner pass: land the reads that finished, then post the
+    /// next PLE row, or the request's parts on every free lane, or publish
+    /// the request filled.
     ///
     /// # Safety
     /// Owner core.
     #[cfg(not(feature = "kernel"))]
     pub unsafe fn serve(&self, _model: &super::Model<'_>) -> Result<()> {
         Ok(())
+    }
+    /// Count the reads that landed since the last pass: a PLE row or the
+    /// probe (the only read of its kind in flight, one raw row buffer), or
+    /// a part of the Expert request being served.
+    ///
+    /// # Safety
+    /// Owner core; `reader` is the one weight reader this Filler posts to.
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn land(
+        &self,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+    ) -> Result<()> {
+        use super::ple;
+        let fills = &self.fills;
+        while let Some(tag) = reader.landed()? {
+            let raw = &*self.ple_raw.get();
+            match tag {
+                TAG_PLE => {
+                    self.inflight.set(0);
+                    let at = self.ple_cursor.get() as usize;
+                    let out = core::slice::from_raw_parts_mut(
+                        self.ple_out.get().add(at * ple::HEAD_DIM),
+                        ple::HEAD_DIM,
+                    );
+                    ple::dequant(raw, out);
+                    self.ple_cursor.set(at as u32 + 1);
+                }
+                TAG_PROBE => {
+                    self.inflight.set(0);
+                    let out = &mut *self.probe_out.get();
+                    ple::dequant(raw, out);
+                    let matches = out[..8] == ple::PROBE_HEAD[..]
+                        && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
+                    fills
+                        .probe
+                        .store(if matches { 1 } else { 2 }, Ordering::Relaxed);
+                    self.probe_pending.set(false);
+                    super::runtime::note(
+                        b"ROLE_GRAPH_PLE_PROBE row=",
+                        &[
+                            (b"", u64::from(ple::PROBE_ROW)),
+                            (b" match=", u64::from(matches)),
+                            (b" first_bits=", u64::from(out[0].to_bits())),
+                            (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits())),
+                        ],
+                    );
+                }
+                _ => self.landed.set(self.landed.get() + 1),
+            }
+        }
+        Ok(())
+    }
+    /// The Expert request's half of the owner's pass, the one path every
+    /// missed blob is read by (the walk's step and a composed round's
+    /// source Op both ask through `Fills::fill`). A new request takes its
+    /// slots (`assign`, its evictions drawn from its own number); then every
+    /// part of every blob that needs a read goes out on as many lanes as the
+    /// reader has free, the request's blobs together, so a step's misses
+    /// keep the reader's queue depth; once every part landed the request is
+    /// published filled, in the order it named its blobs.
+    ///
+    /// # Safety
+    /// Owner core; `reader` is the one weight reader, whose landed parts
+    /// this pass counted first (`land`).
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn serve_request(
+        &self,
+        model: &super::Model<'_>,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+    ) -> Result<Served> {
+        let fills = &self.fills;
+        let mut served = Served::default();
+        if self.serving.get() == 0 {
+            let requested = fills.requested.load(Ordering::Acquire);
+            if requested == fills.filled.load(Ordering::Relaxed) {
+                return Ok(served);
+            }
+            self.serving.set(requested);
+            self.cursor.set(0);
+            self.landed.set(0);
+            self.need_count.set(0);
+            // A new request's evictions start somewhere else: a scan
+            // larger than the tier must not lose every key it just
+            // filled (see `victim`).
+            self.tier.reshuffle(requested);
+            let layer = fills.layer.load(Ordering::Relaxed);
+            let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
+            let start = super::runtime::now_ns();
+            let selection = self.tier.selection_cost();
+            let evictions = self.tier.evictions();
+            self.assign(layer, count)?;
+            served.begun = Some(Begun {
+                start,
+                assign_ns: super::runtime::now_ns().saturating_sub(start),
+                selection,
+                evictions,
+                replacing: self.tier.evictions() > evictions,
+            });
+        }
+        // Every part of every needed blob, on as many lanes as are free.
+        let layer = fills.layer.load(Ordering::Relaxed);
+        let parts = self.need_count.get() * 3;
+        while self.cursor.get() < parts && reader.free() {
+            let cursor = self.cursor.get();
+            let (i, part) = (cursor / 3, (cursor % 3) as usize);
+            let k = (*self.need.get())[i as usize];
+            let expert = fills.entries[k].load(Ordering::Relaxed);
+            let slot = fills.slots[k].load(Ordering::Relaxed);
+            let expert_parts = model
+                .expert_parts(layer, expert)
+                .map_err(|_| Error::Invalid)?;
+            let p = expert_parts[part];
+            let to = self
+                .slot_address(slot)
+                .ok_or(Error::Invalid)?
+                .add(p.destination as usize);
+            if !reader.read(
+                modelos_core::image::FileRange {
+                    offset: p.logical,
+                    bytes: p.bytes,
+                },
+                to,
+                TAG_PART,
+            )? {
+                break;
+            }
+            self.cursor.set(cursor + 1);
+        }
+        if self.landed.get() < parts {
+            return Ok(served);
+        }
+        self.release(fills.count.load(Ordering::Relaxed), false);
+        fence(Ordering::SeqCst);
+        fills.filled.store(self.serving.get(), Ordering::Release);
+        self.serving.set(0);
+        served.published = true;
+        Ok(served)
     }
     /// # Safety
     /// Owner core.
@@ -1365,47 +1665,8 @@ impl Filler {
         let fills = &self.fills;
         let result = (|| {
             use super::ple;
-            // Every read that landed since the last pass. A PLE row or the
-            // probe is the only read of its kind in flight (one raw row
-            // buffer); an Expert's parts go out on every free lane.
-            while let Some(tag) = unsafe { reader.poll() }? {
-                let raw = unsafe { &*self.ple_raw.get() };
-                match tag {
-                    TAG_PLE => {
-                        self.inflight.set(0);
-                        let at = self.ple_cursor.get() as usize;
-                        let out = unsafe {
-                            core::slice::from_raw_parts_mut(
-                                self.ple_out.get().add(at * ple::HEAD_DIM),
-                                ple::HEAD_DIM,
-                            )
-                        };
-                        ple::dequant(raw, out);
-                        self.ple_cursor.set(at as u32 + 1);
-                    }
-                    TAG_PROBE => {
-                        self.inflight.set(0);
-                        let out = unsafe { &mut *self.probe_out.get() };
-                        ple::dequant(raw, out);
-                        let matches = out[..8] == ple::PROBE_HEAD[..]
-                            && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
-                        fills
-                            .probe
-                            .store(if matches { 1 } else { 2 }, Ordering::Relaxed);
-                        self.probe_pending.set(false);
-                        super::runtime::note(
-                            b"ROLE_GRAPH_PLE_PROBE row=",
-                            &[
-                                (b"", u64::from(ple::PROBE_ROW)),
-                                (b" match=", u64::from(matches)),
-                                (b" first_bits=", u64::from(out[0].to_bits())),
-                                (b" last_bits=", u64::from(out[ple::HEAD_DIM - 1].to_bits())),
-                            ],
-                        );
-                    }
-                    _ => self.landed.set(self.landed.get() + 1),
-                }
-            }
+            // Every read that landed since the last pass.
+            unsafe { self.land(&mut *reader) }?;
             // The PLE rows first: layer 0's walk waits on them.
             let table = self.ple_base.get();
             let raw = unsafe { (*self.ple_raw.get()).as_mut_ptr() };
@@ -1460,82 +1721,31 @@ impl Filler {
                 fence(Ordering::SeqCst);
                 fills.ple_ready.store(round, Ordering::Release);
             }
-            if self.serving.get() == 0 {
-                let requested = fills.requested.load(Ordering::Acquire);
-                if requested == fills.filled.load(Ordering::Relaxed) {
-                    return Ok(());
-                }
-                self.serving.set(requested);
-                self.cursor.set(0);
-                self.landed.set(0);
-                self.need_count.set(0);
-                // A new request's evictions start somewhere else: a scan
-                // larger than the tier must not lose every key it just
-                // filled (see `victim`).
-                self.tier.reshuffle(requested);
-                let layer = fills.layer.load(Ordering::Relaxed);
-                let count = fills.count.load(Ordering::Relaxed).min(MAX_MISSES as u32);
-                let start = super::runtime::now_ns();
-                let selection = self.tier.selection_cost();
-                let evictions = self.tier.evictions();
-                self.assign(layer, count)?;
-                let replacing = self.tier.evictions() > evictions;
-                let report = if replacing {
+            // The Expert request: its blobs together on every free lane.
+            let (reads, disk) = (reader.reads(), reader.timing());
+            let served = unsafe { self.serve_request(model, &mut *reader) }?;
+            if let Some(begun) = served.begun {
+                let report = if begun.replacing {
                     !self.replacement_timing_reported.get()
                 } else {
                     !self.timing_reported.get()
                 };
                 if report && self.need_count.get() != 0 {
                     self.timing.set(Some(FillTiming {
-                        start,
-                        assign_ns: super::runtime::now_ns().saturating_sub(start),
-                        selection,
-                        evictions,
-                        replacing,
-                        reads: reader.reads(),
-                        disk: reader.timing(),
+                        start: begun.start,
+                        assign_ns: begun.assign_ns,
+                        selection: begun.selection,
+                        evictions: begun.evictions,
+                        replacing: begun.replacing,
+                        reads,
+                        disk,
                     }));
                 }
             }
-            // Every part of every needed blob, on as many lanes as are free.
-            let layer = fills.layer.load(Ordering::Relaxed);
-            let parts = self.need_count.get() * 3;
-            while self.cursor.get() < parts && reader.free() {
-                let cursor = self.cursor.get();
-                let (i, part) = (cursor / 3, (cursor % 3) as usize);
-                let k = unsafe { (*self.need.get())[i as usize] } as usize;
-                let expert = fills.entries[k].load(Ordering::Relaxed);
-                let slot = fills.slots[k].load(Ordering::Relaxed);
-                let expert_parts = model
-                    .expert_parts(layer, expert)
-                    .map_err(|_| Error::Invalid)?;
-                let p = expert_parts[part];
-                let to = unsafe {
-                    self.slot_address(slot)
-                        .ok_or(Error::Invalid)?
-                        .add(p.destination as usize)
-                };
-                if !unsafe {
-                    reader.read(
-                        FileRange {
-                            offset: p.logical,
-                            bytes: p.bytes,
-                        },
-                        to,
-                        TAG_PART,
-                    )
-                }? {
-                    break;
-                }
-                self.cursor.set(cursor + 1);
-            }
-            if self.landed.get() < parts {
+            if !served.published {
                 return Ok(());
             }
-            self.release(fills.count.load(Ordering::Relaxed), false);
-            fence(Ordering::SeqCst);
-            fills.filled.store(self.serving.get(), Ordering::Release);
-            self.serving.set(0);
+            let layer = fills.layer.load(Ordering::Relaxed);
             // Publish first. One cold fill and one actual replacement fill;
             // UART time is outside the measured interval and no disk lanes
             // are added or serialized for this observation.
@@ -1991,12 +2201,13 @@ impl Walk {
         }
     }
 
-    /// Ask the owner for the missed blobs and wait until they are in the pool.
+    /// Ask the owner for the step's missed blobs and wait until they are in
+    /// the pool: the one request a composed round's source Op makes too
+    /// (`Fills::fill`), which also takes the round's fill time.
     fn fill(&mut self, step: u32, misses: &[u32]) -> Result<()> {
         let fills = unsafe { &*self.fills };
         self.mark(step, 3, misses.len());
-        let request = fills.begin(step, misses)?;
-        fills.wait_quiet(request)
+        fills.fill(step, misses).map(|_| ())
     }
 
     /// Expert `expert` (pool slot `slot`) for every pair that routes to it,
@@ -2074,7 +2285,10 @@ impl CpuKernels for Walk {
             fills.source.run(fills, args)
         } else if kernel == PROMPT_COMPUTE {
             let fills = unsafe { &*self.fills };
-            fills.compute.run(args, self.scratch)
+            let scratch = self.scratch;
+            fills.run_share(args, |d, expert, blob| {
+                compute::execute(d, expert, blob, scratch)
+            })
         } else {
             self.walk(kernel, args, rows)
         };
@@ -2335,10 +2549,6 @@ impl Walk {
             }
             // One request: the PCIe share's claims, then the CPU's reads.
             self.fill(step, &misses[..fetches + cpu])?;
-            fills.spent_fill.fetch_add(
-                super::runtime::now_ns().saturating_sub(planned),
-                Ordering::Relaxed,
-            );
             // The CPU's share is the request's tail: its entries and slots
             // move to the board's head, where `share` and `compute` read them.
             if fetches != 0 {

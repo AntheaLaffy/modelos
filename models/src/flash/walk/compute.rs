@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-//! A composed round's CPU Expert on the existing walk ring. Its RAM source
-//! stays held by Filler until the owner consumes the real CPU completion.
-use super::PROMPT_COMPUTE;
+//! A composed round's CPU share on the existing walk ring: one Op computes
+//! every Expert of the claimed request, as the walk's own step computes its
+//! share after its one fill. Their RAM sources stay held by Filler until the
+//! owner consumes the real CPU completion.
+use super::{MAX_MISSES, PROMPT_COMPUTE};
 use core::{
     cell::UnsafeCell,
     sync::atomic::{AtomicU32, Ordering},
@@ -47,12 +49,13 @@ impl PromptCompute {
         }
     }
 }
+/// The views one share's Experts all read and write, and how many Experts
+/// the share has (`Task`'s `experts` and `blobs`).
 #[derive(Clone, Copy)]
 pub(super) struct Descriptor {
     pub format: Format,
-    pub blob: usize,
     pub bytes: usize,
-    pub expert: i32,
+    pub count: u32,
     pub ids: usize,
     pub slots: usize,
     pub input: usize,
@@ -64,10 +67,15 @@ pub(super) struct Task {
     epoch: AtomicU32,
     state: AtomicU32,
     descriptor: UnsafeCell<Option<Descriptor>>,
+    /// Each Expert of the staged share and the CPU address of its RAM-tier
+    /// blob, in the claimed request's order.
+    experts: UnsafeCell<[i32; MAX_MISSES]>,
+    blobs: UnsafeCell<[usize; MAX_MISSES]>,
 }
 // The owner writes only an idle mailbox, then publishes STAGED with Release.
-// One worker acquires STAGED and reads its immutable descriptor. The owner
-// clears/reuses it only after that accepted Op's actual completion is drained.
+// One worker acquires STAGED and reads its immutable descriptor and entries.
+// The owner clears/reuses them only after that accepted Op's actual
+// completion is drained.
 unsafe impl Sync for Task {}
 impl Task {
     pub const fn new() -> Self {
@@ -75,22 +83,30 @@ impl Task {
             epoch: AtomicU32::new(0),
             state: AtomicU32::new(IDLE),
             descriptor: UnsafeCell::new(None),
+            experts: UnsafeCell::new([0; MAX_MISSES]),
+            blobs: UnsafeCell::new([0; MAX_MISSES]),
         }
     }
     pub fn idle(&self) -> bool {
         self.state.load(Ordering::Acquire) == IDLE
     }
+    /// Stage a share of `d.count` Experts; `entry(k)` names the k-th Expert
+    /// and its blob's CPU address.
+    ///
     /// # Safety
     /// Exclusive owner; retained descriptor views have no conflicting writers
     /// until clear after the same Step's actual CPU completion (or no post).
-    pub unsafe fn stage(&self, d: Descriptor) -> Result<PromptCompute> {
+    pub unsafe fn stage(
+        &self,
+        d: Descriptor,
+        mut entry: impl FnMut(usize) -> Result<(i32, usize)>,
+    ) -> Result<PromptCompute> {
         if !self.idle() {
             return Err(Error::State);
         }
         // Filler validated the packed format against the Image before
         // staging. Only the already-charged worker scratch bounds live here.
-        if d.expert < 0
-            || d.bytes == 0
+        if d.bytes == 0
             || d.format.input == 0
             || d.format.input > 4096
             || d.format.hidden == 0
@@ -98,8 +114,22 @@ impl Task {
         {
             return Err(Error::Invalid);
         }
-        if d.rows == 0 || d.top_k == 0 || [d.ids, d.input, d.output, d.blob].contains(&0) {
+        if d.count == 0
+            || d.count as usize > MAX_MISSES
+            || d.rows == 0
+            || d.top_k == 0
+            || [d.ids, d.input, d.output].contains(&0)
+        {
             return Err(Error::Invalid);
+        }
+        let (experts, blobs) = (&mut *self.experts.get(), &mut *self.blobs.get());
+        for k in 0..d.count as usize {
+            let (expert, blob) = entry(k)?;
+            if expert < 0 || blob == 0 {
+                return Err(Error::Invalid);
+            }
+            experts[k] = expert;
+            blobs[k] = blob;
         }
         let epoch = self.epoch.load(Ordering::Relaxed).wrapping_add(1).max(1);
         *self.descriptor.get() = Some(d);
@@ -110,10 +140,12 @@ impl Task {
             rows: d.rows,
         })
     }
+    /// Every Expert of the staged share in order, `execute` with its blob;
+    /// the first failure ends the share.
     pub fn run_with(
         &self,
         args: u64,
-        execute: impl FnOnce(Descriptor) -> Result<()>,
+        mut execute: impl FnMut(&Descriptor, i32, usize) -> Result<()>,
     ) -> Result<()> {
         if args != u64::from(self.epoch.load(Ordering::Acquire)) {
             return Err(Error::Stale);
@@ -121,7 +153,14 @@ impl Task {
         self.state
             .compare_exchange(STAGED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
-        let result = unsafe { (*self.descriptor.get()).ok_or(Error::State) }.and_then(execute);
+        let result = (|| {
+            let d = unsafe { (*self.descriptor.get()).ok_or(Error::State) }?;
+            let (experts, blobs) = unsafe { (&*self.experts.get(), &*self.blobs.get()) };
+            for k in 0..d.count as usize {
+                execute(&d, experts[k], blobs[k])?;
+            }
+            Ok(())
+        })();
         self.state.store(DONE, Ordering::Release);
         result
     }
@@ -138,34 +177,39 @@ impl Task {
         self.state.store(IDLE, Ordering::Release);
         Ok(())
     }
-    pub fn run(&self, args: u64, scratch: *mut super::Scratch) -> Result<()> {
-        self.run_with(args, |d| {
-            #[cfg(all(feature = "kernel", target_os = "none"))]
-            unsafe {
-                let window = crate::flash::cpu_layer::Window {
-                    ids: d.ids as *const i32,
-                    slots: (d.slots != 0).then_some(d.slots as *const i32),
-                    top_k: d.top_k as usize,
-                    pairs: d.rows as usize * d.top_k as usize,
-                    tokens: d.rows as usize,
-                    width: d.format.input,
-                    x: d.input as *const f32,
-                    ymiss: d.output as *mut f32,
-                };
-                crate::flash::cpu_layer::gathered(
-                    d.format,
-                    core::slice::from_raw_parts(d.blob as *const u8, d.bytes),
-                    d.expert,
-                    &window,
-                    &mut *scratch,
-                )
-            }
-            #[cfg(not(all(feature = "kernel", target_os = "none")))]
-            {
-                let _ = (d, scratch);
-                Err(Error::Engine)
-            }
-        })
+}
+/// One Expert of a share through the production CPU kernels
+/// (`cpu_layer::gathered`), for every pair that routes to it.
+pub(super) fn execute(
+    d: &Descriptor,
+    expert: i32,
+    blob: usize,
+    scratch: *mut super::Scratch,
+) -> Result<()> {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    unsafe {
+        let window = crate::flash::cpu_layer::Window {
+            ids: d.ids as *const i32,
+            slots: (d.slots != 0).then_some(d.slots as *const i32),
+            top_k: d.top_k as usize,
+            pairs: d.rows as usize * d.top_k as usize,
+            tokens: d.rows as usize,
+            width: d.format.input,
+            x: d.input as *const f32,
+            ymiss: d.output as *mut f32,
+        };
+        crate::flash::cpu_layer::gathered(
+            d.format,
+            core::slice::from_raw_parts(blob as *const u8, d.bytes),
+            expert,
+            &window,
+            &mut *scratch,
+        )
+    }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    {
+        let _ = (d, expert, blob, scratch);
+        Err(Error::Engine)
     }
 }
 
@@ -187,9 +231,8 @@ mod tests {
         };
         Descriptor {
             format,
-            blob: 0x1000,
             bytes: 0x100000,
-            expert: 7,
+            count: 1,
             ids: 0x2000,
             slots: 0x3000,
             input: 0x4000,
@@ -209,12 +252,12 @@ mod tests {
         fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
             assert_eq!(kernel, PROMPT_COMPUTE);
             assert_eq!((rows.first, rows.count), (0, 512));
-            self.filler.fills.compute.run_with(args, |d| {
+            self.filler.fills.compute.run_with(args, |d, expert, blob| {
                 // Record descriptor dispatch only. Host control tests do
                 // not substitute any arithmetic for the production kernels.
-                assert_eq!((d.expert, d.rows, d.top_k), (7, 512, 8));
+                assert_eq!((expert, d.rows, d.top_k, d.count), (7, 512, 8, 1));
                 assert_eq!(
-                    (d.blob, d.ids, d.slots, d.input, d.output),
+                    (blob, d.ids, d.slots, d.input, d.output),
                     (0x1000, 0x2000, self.slots, 0x4000, 0x5000)
                 );
                 assert_eq!(
@@ -255,10 +298,13 @@ mod tests {
             filler.prompt.set(Some(fill));
             filler.fills.filled.store(1, Ordering::Release);
             let task = unsafe {
-                filler.fills.compute.stage(Descriptor {
-                    slots,
-                    ..descriptor()
-                })
+                filler.fills.compute.stage(
+                    Descriptor {
+                        slots,
+                        ..descriptor()
+                    },
+                    |_| Ok((7, 0x1000)),
+                )
             }
             .unwrap();
             assert_eq!(unsafe { filler.end_prompt(fill) }, Err(Error::State));
@@ -306,21 +352,93 @@ mod tests {
         }
     }
     #[test]
+    fn one_op_computes_the_whole_share_in_its_order_and_takes_the_round_compute_time() {
+        let filler = Filler::new();
+        let experts = [41, 3, 17, 9];
+        let task = unsafe {
+            filler.fills.compute.stage(
+                Descriptor {
+                    count: experts.len() as u32,
+                    ..descriptor()
+                },
+                |k| Ok((experts[k], 0x10000 * (k + 1))),
+            )
+        }
+        .unwrap();
+        let mut seen = std::vec::Vec::new();
+        filler
+            .fills
+            .run_share(u64::from(task.epoch), |d, expert, blob| {
+                assert_eq!(d.count, 4);
+                seen.push((expert, blob));
+                std::thread::sleep(std::time::Duration::from_micros(20));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            seen,
+            [(41, 0x10000), (3, 0x20000), (17, 0x30000), (9, 0x40000)],
+            "every Expert of the request, in its order, each from its own blob"
+        );
+        assert!(filler.state().spent_compute >= 80_000);
+        // A failed Expert ends the share; the time still counts.
+        unsafe { filler.retire_prompt_compute(task) }.unwrap();
+        let task = unsafe {
+            filler.fills.compute.stage(
+                Descriptor {
+                    count: 3,
+                    ..descriptor()
+                },
+                |k| Ok((experts[k], 0x10000 * (k + 1))),
+            )
+        }
+        .unwrap();
+        let mut calls = 0;
+        assert_eq!(
+            filler.fills.run_share(u64::from(task.epoch), |_, _, _| {
+                calls += 1;
+                if calls == 2 {
+                    Err(Error::Engine)
+                } else {
+                    Ok(())
+                }
+            }),
+            Err(Error::Engine)
+        );
+        assert_eq!(calls, 2);
+        unsafe { filler.retire_prompt_compute(task) }.unwrap();
+        // An entry with no blob is refused before anything is staged.
+        assert_eq!(
+            unsafe {
+                filler.fills.compute.stage(
+                    Descriptor {
+                        count: 2,
+                        ..descriptor()
+                    },
+                    |k| Ok((experts[k], k * 0x10000)),
+                )
+            },
+            Err(Error::Invalid)
+        );
+        assert!(filler.fills.compute.idle());
+    }
+    #[test]
     fn unposted_and_stale_descriptors_do_not_execute() {
         let task = Task::new();
-        let first = unsafe { task.stage(descriptor()) }.unwrap();
+        let first = unsafe { task.stage(descriptor(), |_| Ok((7, 0x1000))) }.unwrap();
         unsafe { task.clear(first) }.unwrap();
-        let next = unsafe { task.stage(descriptor()) }.unwrap();
+        let next = unsafe { task.stage(descriptor(), |_| Ok((7, 0x1000))) }.unwrap();
         assert_eq!(
-            task.run_with(u64::from(first.epoch), |_| panic!(
+            task.run_with(u64::from(first.epoch), |_, _, _| panic!(
                 "stale descriptor executed"
             )),
             Err(Error::Stale)
         );
         assert_eq!(unsafe { task.clear(first) }, Err(Error::State));
-        task.run_with(u64::from(next.epoch), |_| Ok(())).unwrap();
+        task.run_with(u64::from(next.epoch), |_, _, _| Ok(()))
+            .unwrap();
         assert_eq!(
-            task.run_with(u64::from(next.epoch), |_| panic!(
+            task.run_with(u64::from(next.epoch), |_, _, _| panic!(
                 "duplicate descriptor executed"
             )),
             Err(Error::State)

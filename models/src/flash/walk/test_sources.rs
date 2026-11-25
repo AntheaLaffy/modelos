@@ -4,14 +4,141 @@
 extern crate std;
 use super::*;
 use modelos_core::{
-    memory::{ObjectMemory, Range},
+    image::FileRange,
+    memory::{tier::resident::SlotReads, ObjectMemory, Range},
     platform::objects,
 };
 use std::{
     alloc::{alloc_zeroed, dealloc, Layout},
     sync::{Mutex, MutexGuard},
+    vec::Vec,
 };
 static SERIAL: Mutex<()> = Mutex::new(());
+
+/// The original weight reader's queue depth (`disk::weights::LANES`, one
+/// read in flight a lane). Reads land only as the test lets them, the newest
+/// first, as lanes finish out of order; a landed part's bytes are written.
+struct Lanes {
+    pending: Vec<(FileRange, *mut u8, u32)>,
+    posted: Vec<(u64, usize)>,
+    ready: usize,
+    most: usize,
+}
+const DEPTH: usize = 4;
+impl SlotReads for Lanes {
+    unsafe fn landed(&mut self) -> Result<Option<u32>> {
+        if self.ready == 0 {
+            return Ok(None);
+        }
+        let Some((source, to, tag)) = self.pending.pop() else {
+            return Ok(None);
+        };
+        self.ready -= 1;
+        core::ptr::write_bytes(to, 0xa5, source.bytes as usize);
+        Ok(Some(tag))
+    }
+    fn free(&self) -> bool {
+        self.pending.len() < DEPTH
+    }
+    fn busy(&self) -> bool {
+        !self.pending.is_empty()
+    }
+    unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+        if !self.free() {
+            return Ok(false);
+        }
+        self.pending.push((source, to, tag));
+        self.posted.push((source.offset, to as usize));
+        self.most = self.most.max(self.pending.len());
+        Ok(true)
+    }
+}
+
+#[test]
+fn a_steps_missed_blobs_are_read_together_at_the_readers_depth() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            let input =
+                crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+            let model = super::super::Model::parse(&input).unwrap();
+            assert!(model.experts().experts() > 40);
+            let filler = Filler::new();
+            let _pool = filler.test_source_pool(&model);
+            let fills = &filler.fills;
+            let layer = 1;
+            // One step's five missed Experts, in the walk's order.
+            let experts = [9, 2, 31, 4, 17];
+            let request = fills.begin(layer, &experts).unwrap();
+            let mut lanes = Lanes {
+                pending: Vec::new(),
+                posted: Vec::new(),
+                ready: 0,
+                most: 0,
+            };
+            // One pass: the request takes its five slots and every lane.
+            let served = filler.serve_request(&model, &mut lanes).unwrap();
+            assert!(served.begun.is_some() && !served.published);
+            assert_eq!(filler.need_count.get(), 5);
+            assert_eq!(
+                lanes.pending.len(),
+                DEPTH,
+                "the step's blobs share the lanes"
+            );
+            assert_eq!(fills.complete(request), Ok(false));
+            // Each pass lands what finished and refills the lanes it freed.
+            let mut passes = 0;
+            while !fills.complete(request).unwrap() {
+                lanes.ready += 2;
+                filler.land(&mut lanes).unwrap();
+                let served = filler.serve_request(&model, &mut lanes).unwrap();
+                assert!(served.begun.is_none());
+                passes += 1;
+                assert!(passes < 32);
+            }
+            assert_eq!(lanes.posted.len(), 15, "three parts a blob, each read once");
+            assert_eq!(lanes.most, DEPTH, "never more than the reader's lanes");
+            assert!(lanes.pending.is_empty());
+            // The results keep the request's order: entry k is its k-th
+            // Expert, in the slot the tier holds it in, and that Expert's
+            // three parts were read into that slot.
+            for (k, &expert) in experts.iter().enumerate() {
+                assert_eq!(fills.entries[k].load(Ordering::Relaxed), expert);
+                let slot = fills.slots[k].load(Ordering::Relaxed);
+                assert_eq!(filler.tier.slot_of(layer, expert), Some(slot));
+                let base = filler.slot_address(slot).unwrap() as usize;
+                for part in model.expert_parts(layer, expert).unwrap() {
+                    assert!(lanes
+                        .posted
+                        .contains(&(part.logical, base + part.destination as usize)));
+                }
+            }
+            // The next step names two held blobs and one new: it claims the
+            // two slots, and only the new blob is read.
+            lanes.ready = 0;
+            let before = lanes.posted.len();
+            let next = fills.begin(layer, &[4, 40, 9]).unwrap();
+            let served = filler.serve_request(&model, &mut lanes).unwrap();
+            assert!(served.begun.is_some() && !served.published);
+            assert_eq!(filler.need_count.get(), 1);
+            assert_eq!(lanes.pending.len(), 3);
+            lanes.ready = 3;
+            filler.land(&mut lanes).unwrap();
+            assert!(filler.serve_request(&model, &mut lanes).unwrap().published);
+            assert_eq!(fills.complete(next), Ok(true));
+            assert_eq!(lanes.posted.len(), before + 3);
+            for (k, expert) in [4, 40, 9].into_iter().enumerate() {
+                assert_eq!(fills.entries[k].load(Ordering::Relaxed), expert);
+                assert_eq!(
+                    filler.tier.slot_of(layer, expert),
+                    Some(fills.slots[k].load(Ordering::Relaxed))
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
 
 #[test]
 fn automatic_prefill_borrows_rows_until_the_source_drains() {

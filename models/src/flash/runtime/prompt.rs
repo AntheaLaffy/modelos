@@ -928,27 +928,52 @@ impl<'a> FlashSlot<'a> {
             round.phase = Phase::GroupSource;
             return self.prompt_source(round, source, nodes);
         }
-        let c = self.composition.as_mut().ok_or(Error::State)?;
-        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        while round.cpu < g.experts as usize {
-            let e = round.cpu;
-            round.cpu += 1;
-            if !round.on_cpu[e] || tables.counts[e] == 0 {
-                continue;
-            }
+        // The layer's whole CPU share is one request, as the walk's step
+        // makes one: its blobs go out together on every lane of the weight
+        // reader, and one CPU Op computes them all. A share the last GPU
+        // group already prefetched (`next_native_source`) is that request.
+        if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
+                round.cpu = g.experts as usize;
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
                 round.source = None;
                 return self.prompt_cpu_compute(round, nodes);
             }
-            let source = unsafe {
-                filler.prepare_prompt_source(model, round.layer, &[e as u32], round.rows)
-            }?;
-            round.source = Some(source);
-            round.phase = Phase::CpuSource;
-            return self.prompt_source(round, source, nodes);
+            let (share, count) = self.cpu_share(round)?;
+            round.cpu = g.experts as usize;
+            if count != 0 {
+                let source = unsafe {
+                    filler.prepare_prompt_source(model, round.layer, &share[..count], round.rows)
+                }?;
+                round.source = Some(source);
+                round.phase = Phase::CpuSource;
+                return self.prompt_source(round, source, nodes);
+            }
         }
         self.prompt_tail(round, nodes)
+    }
+    /// The layer's CPU share: every Expert placement put on the CPU that
+    /// routes a row, in the frozen id order, from `round.cpu` on. The one
+    /// list both its request (`prompt_next`) and the last GPU group's
+    /// prefetch of it (`next_native_source`) name.
+    pub(super) fn cpu_share(&mut self, round: &PromptRound<'a>) -> Result<([u32; EXPERTS], usize)> {
+        let g = self
+            .model()
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+        let mut share = [0u32; EXPERTS];
+        let mut count = 0;
+        for e in round.cpu..g.experts as usize {
+            if round.on_cpu[e] && tables.counts[e] != 0 {
+                share[count] = e as u32;
+                count += 1;
+            }
+        }
+        Ok((share, count))
     }
     fn prompt_cpu_compute(
         &mut self,
@@ -960,7 +985,6 @@ impl<'a> FlashSlot<'a> {
             self.filler.ok_or(Error::State)?.prepare_prompt_compute(
                 self.model(),
                 round.fill.ok_or(Error::State)?,
-                0,
                 if let Some(window) = round.window {
                     window.layer(round.layer)?.cpu_rows()
                 } else {
@@ -1193,6 +1217,9 @@ impl<'a> FlashSlot<'a> {
         self.reclaim_prompt_program()?;
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
+        // The stage that fenced, then the owner's own time to the next one:
+        // the round's times its retirement line prints.
+        let entered = self.filler.map_or(0, |filler| filler.stage_fenced());
         let result = (|| {
             if !self.finish_transfer(&mut r)? {
                 return Ok(RoundStage::PENDING);
@@ -1261,6 +1288,9 @@ impl<'a> FlashSlot<'a> {
                 Phase::Route => {
                     if r.reset {
                         self.uploaded.set(true);
+                    }
+                    if r.layer == 0 {
+                        filler.first_routing();
                     }
                     match self.prompt_plan(&mut r)? {
                         modelos_core::model::join::Strategy::Resident => {
@@ -1454,6 +1484,12 @@ impl<'a> FlashSlot<'a> {
                     (b" code=", error as u64),
                 ],
             );
+        }
+        if let Some(filler) = self.filler {
+            filler.stage_planned(entered);
+            if result.is_ok() && self.program.is_some() {
+                filler.stage_issued();
+            }
         }
         self.native = Some(r);
         result

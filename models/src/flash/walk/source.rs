@@ -105,13 +105,12 @@ impl Task {
             .compare_exchange(STAGED, RUNNING, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
         let result = (|| {
-            let count = self.count.load(Ordering::Relaxed) as usize;
-            let entries: [u32; MAX_MISSES] =
-                core::array::from_fn(|i| self.entries[i].load(Ordering::Relaxed));
-            let request = fills.begin(self.layer.load(Ordering::Relaxed), &entries[..count])?;
-            self.generation.store(request.generation, Ordering::Release);
+            let layer = self.layer.load(Ordering::Relaxed);
             let ple = self.ple_round.load(Ordering::Relaxed);
             if ple != 0 {
+                // A PLE source names no Expert (`stage_ple`).
+                let request = fills.begin(layer, &[])?;
+                self.generation.store(request.generation, Ordering::Release);
                 // A ready/error report alone can precede a late disk writer.
                 while fills.ple_quiet.load(Ordering::Acquire) != ple {
                     core::hint::spin_loop();
@@ -122,9 +121,16 @@ impl Task {
                     Err(Error::Engine)
                 };
             }
+            let count = self.count.load(Ordering::Relaxed) as usize;
+            let entries: [u32; MAX_MISSES] =
+                core::array::from_fn(|i| self.entries[i].load(Ordering::Relaxed));
+            // The walk's step asks the same way: every blob in one request.
             // Even a failed read can have other lanes still writing pool
-            // destinations. Keep this accepted CPU Op until all of them fence.
-            fills.wait_quiet(request)
+            // destinations; the fill keeps this accepted CPU Op until all of
+            // them fence.
+            let request = fills.fill(layer, &entries[..count])?;
+            self.generation.store(request.generation, Ordering::Release);
+            Ok(())
         })();
         self.error
             .store(u32::from(result.is_err()), Ordering::Relaxed);

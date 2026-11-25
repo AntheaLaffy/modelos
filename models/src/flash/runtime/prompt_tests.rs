@@ -3025,7 +3025,17 @@ with patch.object(flash_image,'directory',configured):
                 (routes, shared_sources, overlaps, groups, group_stages),
                 (1, 1, 1, 0, 0)
             );
-            assert_eq!(filler.state().count, 1);
+            // The layer's whole CPU share is one request, every routed
+            // Expert in id order, read together as the walk's step is.
+            let share = rows * g.top_k;
+            assert_eq!(filler.state().count, share);
+            for k in 0..share as usize {
+                assert_eq!(filler.test_entry(k), k as u32);
+            }
+            assert!(
+                filler.state().spent_fill > 0,
+                "the source Op's wait is the round's fill time"
+            );
         }
         if cpu_tail {
             let round = slot.native.as_ref().unwrap();
@@ -3156,6 +3166,13 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else if native_rows.is_some() {
             assert_eq!(shared_sources, if resident_join { 0 } else { g.layers });
+            // A composed round's times, as its retirement line prints them:
+            // the owner's planning, its GPU stages, and up to layer 0's route.
+            let times = filler.state();
+            assert!(
+                times.spent_plan > 0 && times.spent_gpu > 0 && times.spent_first > 0,
+                "{times:?}"
+            );
             if !scan_join && !resident_join {
                 assert_eq!(groups, g.layers * members.div_ceil(16));
                 assert_eq!(overlaps, g.layers * members.div_ceil(16));

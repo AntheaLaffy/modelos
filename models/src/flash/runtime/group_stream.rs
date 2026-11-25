@@ -186,12 +186,12 @@ impl<'a> FlashSlot<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let c = self.composition.as_mut().ok_or(Error::State)?;
-        let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
-        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        let mut misses = [0; GROUP];
+        let mut misses = [0; EXPERTS];
         let mut missing = 0;
         if round.group + 1 < round.summary.groups() {
+            let c = self.composition.as_mut().ok_or(Error::State)?;
+            let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
+            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let next = round.summary.group(&tables, round.group + 1)?;
             for &expert in &tables.order[next.first..next.first + next.experts] {
                 match policy.table.target(expert)? {
@@ -203,14 +203,13 @@ impl<'a> FlashSlot<'a> {
                     Target::Cpu => return Err(Error::State),
                 }
             }
-        } else if let Some(expert) =
-            (round.cpu..g.experts as usize).find(|&e| round.on_cpu[e] && tables.counts[e] != 0)
-        {
-            // The same frozen CPU order prompt_next consumes after GPU groups.
-            misses[0] = expert as u32;
-            missing = 1;
         } else {
-            return Ok(None);
+            // The layer's whole CPU share, the one request prompt_next
+            // claims after the GPU groups: its fill overlaps this group.
+            (misses, missing) = self.cpu_share(round)?;
+            if missing == 0 {
+                return Ok(None);
+            }
         }
         Ok(Some((
             unsafe {
