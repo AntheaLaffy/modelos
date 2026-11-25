@@ -39,7 +39,7 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
     )
     .unwrap();
     let programs = [program, program];
-    let mut requests = [(0, 0); 4];
+    let mut requests = [memory::Ask::from((0, 0)); 4];
     let (count, _) = Code::device_requests(
         crate::image::Programs::Bound {
             list: &programs,
@@ -53,7 +53,7 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
         count, 1,
         "two entries of one module own one actual code allocation"
     );
-    assert_eq!(requests[0], (module, 2 << 20));
+    assert_eq!(requests[0], memory::Ask::from((module, 2 << 20)));
     let mut memory = memory::ObjectMemory::<16, 16>::new(97);
     memory
         .add_range(

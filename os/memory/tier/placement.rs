@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! The original graph placement recipes over the single Memory budget.
+use crate::memory::Ask;
 /// Where a graph Image's VRAM-tier banks go: packed in class and bank order,
 /// each at a 2 MiB multiple, into groups of at most 1 GiB, so no single VRAM
 /// extent is larger than that. `each(class, bank, group, offset)` sees every
@@ -49,7 +50,7 @@ pub(crate) unsafe fn place_vram(
     space: &mut crate::gpu::device::space::Space<'_>,
     bytes: u64,
     reserve: u64,
-    remaining: &[(u64, u64)],
+    remaining: &[Ask],
 ) -> Option<crate::memory::ObjectId> {
     if !crate::platform::objects::with_memory(|memory| fits(memory, bytes, reserve, remaining)) {
         return None;
@@ -68,7 +69,7 @@ fn fits<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
     bytes: u64,
     reserve: u64,
-    remaining: &[(u64, u64)],
+    remaining: &[Ask],
 ) -> bool {
     use crate::memory::Tier;
     let free = memory.stats(Tier::Vram).free_bytes;
@@ -77,9 +78,10 @@ fn fits<const O: usize, const R: usize>(
         .unwrap_or(0);
     largest >= bytes
         && free >= bytes.saturating_add(reserve)
-        && memory.needs_room_for(
+        && memory.needs_room_for_asks(
             Tier::Vram,
-            core::iter::once(Ok((bytes, 2 << 20))).chain(remaining.iter().copied().map(Ok)),
+            core::iter::once(Ok(Ask::from((bytes, 2 << 20))))
+                .chain(remaining.iter().copied().map(Ok)),
         ) == Ok(false)
 }
 
@@ -89,7 +91,7 @@ fn fits<const O: usize, const R: usize>(
 /// it is false, an idle neighbour parks first (design.md 6, quote 186: each
 /// Instance has its own VRAM budget, and an idle one's VRAM is reclaimable).
 /// Callers hold the owner, which alone touches the memory table.
-pub(crate) unsafe fn holds_all(groups: &[u64], reserve: u64, remaining: &[(u64, u64)]) -> bool {
+pub(crate) unsafe fn holds_all(groups: &[u64], reserve: u64, remaining: &[Ask]) -> bool {
     crate::platform::objects::with_memory(|memory| holds_all_in(memory, groups, reserve, remaining))
 }
 
@@ -97,7 +99,7 @@ fn holds_all_in<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
     groups: &[u64],
     reserve: u64,
-    remaining: &[(u64, u64)],
+    remaining: &[Ask],
 ) -> bool {
     use crate::memory::Tier;
     let Some(total) = groups
@@ -107,11 +109,11 @@ fn holds_all_in<const O: usize, const R: usize>(
         return false;
     };
     memory.stats(Tier::Vram).free_bytes >= total.saturating_add(reserve)
-        && memory.needs_room_for(
+        && memory.needs_room_for_asks(
             Tier::Vram,
             groups
                 .iter()
-                .map(|&bytes| Ok((bytes, 2 << 20)))
+                .map(|&bytes| Ok(Ask::from((bytes, 2 << 20))))
                 .chain(remaining.iter().copied().map(Ok)),
         ) == Ok(false)
 }
@@ -150,7 +152,7 @@ pub(crate) unsafe fn place_in_share(
     space: &mut crate::gpu::device::space::Space<'_>,
     bytes: u64,
     reserve: u64,
-    remaining: &[(u64, u64)],
+    remaining: &[Ask],
     room: &core::cell::Cell<u64>,
 ) -> Option<crate::memory::ObjectId> {
     if bytes > room.get() {
@@ -181,9 +183,9 @@ mod tests {
         let first = memory
             .allocate(Kind::Tensor, Tier::Vram, 4 * M, 2 * M)
             .unwrap();
-        assert!(fits(&memory, 8 * M, 8 * M, &[(8 * M, 2 * M)]));
+        assert!(fits(&memory, 8 * M, 8 * M, &[Ask::from((8 * M, 2 * M))]));
         assert!(!fits(&memory, 8 * M, 24 * M, &[]));
-        assert!(!fits(&memory, 8 * M, 0, &[(24 * M, 2 * M)]));
+        assert!(!fits(&memory, 8 * M, 0, &[Ask::from((24 * M, 2 * M))]));
         assert_eq!(memory.objects().count(), 1);
         memory.free(first).unwrap();
         let ids = core::array::from_fn::<_, 4, _>(|_| {
@@ -196,8 +198,8 @@ mod tests {
         // Free byte total is enough, but a single requested extent is not.
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 16 * M);
         assert!(!fits(&memory, 16 * M, 0, &[]));
-        assert!(fits(&memory, 8 * M, 0, &[(8 * M, 2 * M)]));
-        assert!(!fits(&memory, 8 * M, 0, &[(10 * M, 2 * M)]));
+        assert!(fits(&memory, 8 * M, 0, &[Ask::from((8 * M, 2 * M))]));
+        assert!(!fits(&memory, 8 * M, 0, &[Ask::from((10 * M, 2 * M))]));
         assert_eq!(memory.objects().count(), 2);
     }
 
@@ -224,14 +226,14 @@ mod tests {
             &memory,
             &[4 * M, 4 * M],
             2 * M,
-            &[(2 * M, 2 * M)]
+            &[Ask::from((2 * M, 2 * M))]
         ));
         assert!(!holds_all_in(&memory, &[4 * M, 4 * M], 6 * M, &[]));
         assert!(!holds_all_in(
             &memory,
             &[4 * M, 4 * M],
             0,
-            &[(6 * M, 2 * M)]
+            &[Ask::from((6 * M, 2 * M))]
         ));
         // The neighbour parked: the same groups, reserve and demand fit.
         memory.free(neighbour).unwrap();
@@ -239,7 +241,7 @@ mod tests {
             &memory,
             &[8 * M, 8 * M],
             8 * M,
-            &[(8 * M, 2 * M)]
+            &[Ask::from((8 * M, 2 * M))]
         ));
         assert_eq!(memory.objects().count(), 0);
     }

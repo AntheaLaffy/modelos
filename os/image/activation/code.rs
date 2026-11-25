@@ -67,7 +67,7 @@ impl GraphProgramLayout {
         // then Acceptance its workspace and descriptors.
         let request_count = count.checked_add(5).ok_or(Error::Capacity)?;
         let (layout, requests) = layout
-            .extend(Layout::array::<(u64, u64)>(request_count).map_err(|_| Error::Capacity)?)
+            .extend(Layout::array::<memory::Ask>(request_count).map_err(|_| Error::Capacity)?)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             layout: layout.pad_to_align(),
@@ -190,7 +190,7 @@ impl<'c> Code<'c> {
     pub(crate) fn device_requests(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
-        out: &mut [(u64, u64)],
+        out: &mut [memory::Ask],
     ) -> Result<(usize, u32)> {
         let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
         let mut count = 0;
@@ -203,7 +203,7 @@ impl<'c> Code<'c> {
             let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
                 .map_err(|_| Error::Invalid)?;
             let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
-            *out.get_mut(count).ok_or(Error::Capacity)? = (bytes, 2 << 20);
+            *out.get_mut(count).ok_or(Error::Capacity)? = memory::Ask::from((bytes, 2 << 20));
             count += 1;
         }
         Ok((count, layout.local_bytes))

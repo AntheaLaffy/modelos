@@ -418,6 +418,56 @@ pub struct Stats {
     pub allocations: usize,
 }
 
+/// One allocation a room check counts (`ObjectMemory::needs_room_for_asks`):
+/// an extent of `bytes` at `alignment`, or, with `pieces`, a KV backing not
+/// yet reserved, which its reservation takes in one extent or in pieces
+/// (`state::kv::split`). Zero bytes is an absent role.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ask {
+    pub bytes: u64,
+    pub alignment: u64,
+    pub pieces: bool,
+}
+impl Ask {
+    /// An unreserved KV backing: one extent when one holds it, else pieces.
+    pub const fn kv(bytes: u64, alignment: u64) -> Self {
+        Self {
+            bytes,
+            alignment,
+            pieces: true,
+        }
+    }
+}
+impl From<(u64, u64)> for Ask {
+    fn from((bytes, alignment): (u64, u64)) -> Self {
+        Self {
+            bytes,
+            alignment,
+            pieces: false,
+        }
+    }
+}
+/// A room check's copy of one tier's ranges and of the free Object records.
+struct Snapshot<const R: usize> {
+    ranges: RangeAllocator<R>,
+    records: usize,
+}
+impl<const R: usize> state::kv::Free for Snapshot<R> {
+    fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
+        if self.records == 0 {
+            return Err(Error::Capacity);
+        }
+        self.records -= 1;
+        self.ranges.take(bytes, alignment).map(|_| ())
+    }
+    fn largest(&self, alignment: u64) -> Result<u64> {
+        if !alignment.is_power_of_two() {
+            return Err(Error::Invalid);
+        }
+        Ok(self.ranges.stats_aligned(alignment).0.largest_free)
+    }
+}
+
 #[derive(Clone, Copy)]
 struct Pending {
     destination: Location,
@@ -921,7 +971,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         self.pools[tier as usize].stats()
     }
     /// Read-only ordered allocation query over the original range ledger and
-    /// Object records shared by all tiers.
+    /// Object records shared by all tiers, for extents of (bytes, alignment).
     /// A non-owning numerical snapshot uses the SAME take implementation:
     /// first-fit KV can fragment the extent a later local allocation needs.
     /// This issues no ObjectIds, physical grants, mappings or reservations.
@@ -932,25 +982,42 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         tier: Tier,
         requests: impl IntoIterator<Item = Result<(u64, u64)>>,
     ) -> Result<bool> {
+        self.needs_room_for_asks(
+            tier,
+            requests.into_iter().map(|request| request.map(Ask::from)),
+        )
+    }
+    /// `needs_room_for` over `Ask`s: an unreserved KV (`Ask::kv`) counts as
+    /// the extents its reservation takes, one or pieces (`state::kv::split`),
+    /// each taking a record, so a KV no single free extent holds still fits
+    /// when its pieces do.
+    pub fn needs_room_for_asks(
+        &self,
+        tier: Tier,
+        asks: impl IntoIterator<Item = Result<Ask>>,
+    ) -> Result<bool> {
         let pool = &self.pools[tier as usize];
-        let mut snapshot = RangeAllocator {
-            regions: pool.regions,
-            region_count: pool.region_count,
-            live: pool.live,
-            live_count: pool.live_count,
+        let mut snapshot = Snapshot {
+            ranges: RangeAllocator {
+                regions: pool.regions,
+                region_count: pool.region_count,
+                live: pool.live,
+                live_count: pool.live_count,
+            },
+            records: self.occupancy().1,
         };
-        let (_, mut records) = self.occupancy();
-        for request in requests {
-            let (bytes, alignment) = request?;
-            if bytes == 0 {
+        for ask in asks {
+            let ask = ask?;
+            if ask.bytes == 0 {
                 continue;
             }
-            if records == 0 {
-                return Ok(true);
-            }
-            records -= 1;
-            match snapshot.take(bytes, alignment) {
-                Ok(_) => {}
+            let taken = if ask.pieces {
+                state::kv::split(&mut snapshot, ask.bytes, ask.alignment).map(|_| ())
+            } else {
+                state::kv::Free::take(&mut snapshot, ask.bytes, ask.alignment)
+            };
+            match taken {
+                Ok(()) => {}
                 Err(Error::NoSpace | Error::Capacity) => return Ok(true),
                 Err(error) => return Err(error),
             }

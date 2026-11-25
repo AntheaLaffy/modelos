@@ -23,7 +23,7 @@ use crate::{
     memory::{
         self,
         state::kv::{KvBacking, KvPool, PoolSource, KV_EXTENTS},
-        Kind, Tier,
+        Ask, Kind, Tier,
     },
     model::activation::Model,
     platform::objects::{self, RamBuffer},
@@ -387,17 +387,22 @@ mod pressure_tests {
         memory.free(a).unwrap();
         memory.free(c).unwrap();
         let before = memory.stats(Tier::Vram);
-        assert!(before.free_bytes >= requests.iter().map(|r| r.0).sum());
+        assert!(before.free_bytes >= requests.iter().map(|ask| ask.bytes).sum());
         assert!(before.largest_free >= local);
         assert!(
             memory
-                .needs_room_for(Tier::Vram, requests.into_iter().map(Ok))
+                .needs_room_for_asks(Tier::Vram, requests.into_iter().map(Ok))
                 .unwrap(),
             "the original first-fit KV allocation consumes the large gap local needs next"
         );
         assert_eq!(memory.stats(Tier::Vram), before);
         let kv = memory
-            .allocate(Kind::KvBlock, Tier::Vram, requests[0].0, requests[0].1)
+            .allocate(
+                Kind::KvBlock,
+                Tier::Vram,
+                requests[0].bytes,
+                requests[0].alignment,
+            )
             .unwrap();
         assert_eq!(
             memory.allocate(Kind::Program, Tier::Vram, local, ZERO_BYTES),
@@ -406,13 +411,13 @@ mod pressure_tests {
         memory.free(kv).unwrap();
         memory.free(middle).unwrap();
         assert!(!memory
-            .needs_room_for(Tier::Vram, requests.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Vram, requests.into_iter().map(Ok))
             .unwrap());
         let mut held = [None; 3];
-        for (slot, (bytes, alignment)) in held.iter_mut().zip(requests) {
+        for (slot, ask) in held.iter_mut().zip(requests) {
             *slot = Some(
                 memory
-                    .allocate(Kind::Tensor, Tier::Vram, bytes, alignment)
+                    .allocate(Kind::Tensor, Tier::Vram, ask.bytes, ask.alignment)
                     .unwrap(),
             );
         }
@@ -421,11 +426,84 @@ mod pressure_tests {
         }
         memory.free(tail).unwrap();
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 30);
-        let restore = retained::Layout::new(local, &[requests[0].0], requests[2].0).unwrap();
+        let restore =
+            retained::Layout::new(local, &[requests[0].bytes], requests[2].bytes).unwrap();
         assert!(
-            restore.requests().eq(requests.into_iter().map(Ok)),
+            restore.requests().eq(requests
+                .into_iter()
+                .map(|ask| Ok((ask.bytes, ask.alignment)))),
             "warm restore uses the same actual allocation order"
         );
+    }
+    #[test]
+    fn a_cold_kv_counts_as_the_pieces_its_reservation_takes() {
+        // 24 MiB of VRAM free as three 8 MiB holes between live neighbours;
+        // the KV needs 20 MiB, local storage 2 MiB and metadata a page.
+        let state = crate::model::StateLayout {
+            kv_tokens: 8192,
+            kv_stride: 1,
+            kv_bytes: 20 << 20,
+            input_bytes: 0,
+            metadata_bytes: 4096,
+            page_tokens: 1,
+        };
+        let mut memory = memory::ObjectMemory::<16, 32>::new(94);
+        memory
+            .add_range(
+                Tier::Vram,
+                memory::Range {
+                    address: ZERO_BYTES,
+                    bytes: 64 << 20,
+                },
+            )
+            .unwrap();
+        let mut held = [None; 6];
+        for (slot, bytes) in held.iter_mut().zip([8u64, 2, 8, 2, 8, 36]) {
+            *slot = Some(
+                memory
+                    .allocate(Kind::Tensor, Tier::Vram, bytes << 20, ZERO_BYTES)
+                    .unwrap(),
+            );
+        }
+        for hole in [0, 2, 4] {
+            memory.free(held[hole].unwrap()).unwrap();
+        }
+        let before = memory.stats(Tier::Vram);
+        assert_eq!(
+            (before.free_bytes, before.largest_free),
+            (24 << 20, 8 << 20)
+        );
+        // As one extent the KV fits nowhere; as its reservation's pieces it
+        // fits, with local storage and metadata after it.
+        assert!(memory
+            .needs_room_for(Tier::Vram, [Ok((20 << 20, ZERO_BYTES))])
+            .unwrap());
+        assert!(!Resources::needs_room_in(state, ZERO_BYTES, false, &memory).unwrap());
+        assert_eq!(memory.stats(Tier::Vram), before);
+        // The reservation takes those pieces, and the rest still fits.
+        let kv = Resources::reserve_state(&mut memory, 20 << 20, 8192, 1, Tier::Vram).unwrap();
+        assert_eq!(kv.tier(), Tier::Vram);
+        assert_eq!(
+            kv.extents()
+                .iter()
+                .map(|extent| extent.bytes)
+                .collect::<alloc::vec::Vec<_>>(),
+            [8 << 20, 8 << 20, 4 << 20]
+        );
+        let local = memory
+            .allocate(Kind::Program, Tier::Vram, ZERO_BYTES, ZERO_BYTES)
+            .unwrap();
+        let metadata = memory
+            .allocate(Kind::Tensor, Tier::Vram, 4096, 4096)
+            .unwrap();
+        for id in [local, metadata] {
+            memory.free(id).unwrap();
+        }
+        kv.retire(&mut memory).ok().unwrap();
+        // Pieces beyond what VRAM holds still need room.
+        let mut more = state;
+        more.kv_bytes = 26 << 20;
+        assert!(Resources::needs_room_in(more, ZERO_BYTES, false, &memory).unwrap());
     }
     #[test]
     fn pre_reserved_growth_kv_is_not_charged_again_by_state_preflight() {
@@ -450,15 +528,20 @@ mod pressure_tests {
             )
             .unwrap();
         let reserved = memory
-            .allocate(Kind::KvBlock, Tier::Vram, fresh[0].0, fresh[0].1)
+            .allocate(
+                Kind::KvBlock,
+                Tier::Vram,
+                fresh[0].bytes,
+                fresh[0].alignment,
+            )
             .unwrap();
         assert!(memory
-            .needs_room_for(Tier::Vram, fresh.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Vram, fresh.into_iter().map(Ok))
             .unwrap());
         let growth = Resources::device_bytes(state, local, true).unwrap();
-        assert_eq!(growth[0].0, 0);
+        assert_eq!(growth[0].bytes, 0);
         assert!(!memory
-            .needs_room_for(Tier::Vram, growth.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Vram, growth.into_iter().map(Ok))
             .unwrap());
         memory.free(reserved).unwrap();
     }
@@ -639,20 +722,23 @@ impl<'c> Resources<'c> {
         };
         Ok((state, local_thread, local_bytes))
     }
+    /// The state's VRAM demand in allocation order: the KV, which an
+    /// unreserved activation reserves in one extent or in pieces
+    /// (`Ask::kv`, `KvBacking::reserve`), then local storage and metadata.
     fn device_bytes(
         state: crate::model::StateLayout,
         local_bytes: u64,
         reserved: bool,
-    ) -> Result<[(u64, u64); 3]> {
+    ) -> Result<[Ask; 3]> {
         let kv = state
             .kv_bytes
             .checked_add(ZERO_BYTES - 1)
             .map(|bytes| bytes & !(ZERO_BYTES - 1))
             .ok_or(Error::Capacity)?;
         Ok([
-            (if reserved { 0 } else { kv }, ZERO_BYTES),
-            (local_bytes, ZERO_BYTES),
-            (page(state.metadata_bytes)?, 4096),
+            Ask::kv(if reserved { 0 } else { kv }, ZERO_BYTES),
+            Ask::from((local_bytes, ZERO_BYTES)),
+            Ask::from((page(state.metadata_bytes)?, 4096)),
         ])
     }
     /// Read-only cold-activation demand before optional resident placement.
@@ -661,7 +747,7 @@ impl<'c> Resources<'c> {
         model: &dyn crate::model::Model<'_>,
         compiled_local: u32,
         tokens: u32,
-    ) -> Result<[(u64, u64); 3]> {
+    ) -> Result<[Ask; 3]> {
         let thread = compiled_local.max(16).max(model.local_bytes_per_thread());
         let (_, local) = LocalStorage::requirements(thread, 512).map_err(|_| Error::Invalid)?;
         let state = if tokens != 0 {
@@ -695,9 +781,9 @@ impl<'c> Resources<'c> {
         let records = 5
             + usize::from(state.input_bytes != 0)
             + usize::from(state.metadata_bytes != 0)
-            + requests.iter().filter(|(bytes, _)| *bytes != 0).count();
+            + requests.iter().filter(|ask| ask.bytes != 0).count();
         let device_room = memory
-            .needs_room_for(Tier::Vram, requests.into_iter().map(Ok))
+            .needs_room_for_asks(Tier::Vram, requests.into_iter().map(Ok))
             .map_err(|_| Error::Capacity)?;
         Ok(device_room || memory.occupancy().1 < records)
     }
@@ -741,7 +827,8 @@ impl<'c> Resources<'c> {
             Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
-        let kv_bytes = Self::device_bytes(state, local_bytes, false).map_err(|e| (e, None))?[0].0;
+        let kv_bytes =
+            Self::device_bytes(state, local_bytes, false).map_err(|e| (e, None))?[0].bytes;
         let kv_tier = reserved
             .as_ref()
             .and_then(|held| held.backing.as_ref())
@@ -1764,9 +1851,9 @@ impl<'c> Resources<'c> {
     }
     /// Use the KV's pool and MMU owner in the fastest tier, from `first`,
     /// that holds the requested state, in one extent or in pieces
-    /// (`KvBacking::reserve`) mapped as one VA range. RAM remains directly
-    /// GPU-addressable; it neither changes KV precision nor adds a swap/copy
-    /// execution path.
+    /// (`KvBacking::reserve_from`) mapped as one VA range. RAM remains
+    /// directly GPU-addressable; it neither changes KV precision nor adds a
+    /// swap/copy execution path.
     fn reserve_state<const O: usize, const R: usize>(
         memory: &mut memory::ObjectMemory<O, R>,
         bytes: u64,
@@ -1774,12 +1861,7 @@ impl<'c> Resources<'c> {
         granule: u32,
         first: Tier,
     ) -> memory::Result<KvBacking> {
-        match KvBacking::reserve(memory, first, bytes, ZERO_BYTES, tokens, granule) {
-            Err(memory::Error::NoSpace) if first == Tier::Vram => {
-                KvBacking::reserve(memory, Tier::Ram, bytes, ZERO_BYTES, tokens, granule)
-            }
-            result => result,
-        }
+        KvBacking::reserve_from(memory, first, bytes, ZERO_BYTES, tokens, granule)
     }
     /// Whether a native activation's KV of `state` goes straight to RAM: its
     /// Instance's VRAM share (design.md 6, quote 186), less the VRAM its
@@ -1802,7 +1884,11 @@ impl<'c> Resources<'c> {
             .map(|mapping| mapping.object())
             .collect();
         let held = unsafe { objects::with_memory(|m| held_vram(m, &ids)) };
-        Ok(kv_over_room(kv.0, [held, local.0, metadata.0], share))
+        Ok(kv_over_room(
+            kv.bytes,
+            [held, local.bytes, metadata.bytes],
+            share,
+        ))
     }
     /// Whether this live activation's KV grown to `state` goes straight to
     /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the
@@ -1814,7 +1900,7 @@ impl<'c> Resources<'c> {
         if share == 0 || !self.done {
             return Ok(false);
         }
-        let kv = Self::device_bytes(state, self.local_bytes, false)?[0].0;
+        let kv = Self::device_bytes(state, self.local_bytes, false)?[0].bytes;
         let kept = besides_kv(
             self.upstream
                 .iter()

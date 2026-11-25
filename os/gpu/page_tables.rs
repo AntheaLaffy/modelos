@@ -1749,8 +1749,9 @@ mod tests {
         use crate::gpu::page_tables::demand::{
             Batch, Context, Declared, KvTail, Placed, Progress, Replay, Touch,
         };
-        use crate::gpu::page_tables::{at, PAGE};
-        use crate::memory::{Error, Kind, Location, ObjectMemory, Tier};
+        use crate::gpu::page_tables::{at, PageTables, PAGE};
+        use crate::memory::state::kv::KvPool;
+        use crate::memory::{Error, Kind, Location, ObjectMemory, Range, Tier};
         use crate::model::StateLayout;
         impl Replay for Device {
             fn replay(&mut self, _: Location) -> Result<u64, Error> {
@@ -1798,8 +1799,13 @@ mod tests {
         fn context() -> Context<'static> {
             unsafe { Context::inherit(&BINDING, at(Tier::Vram, 0x80000)) }.unwrap()
         }
+        /// The KV pool the tail belongs to: its two backed 12 KiB heads.
+        fn pool(m: &mut ObjectMemory<32, 64>) -> KvPool<4> {
+            KvPool::allocate(m, Tier::Vram, 0x6000, PAGE, 64, 1).unwrap()
+        }
+        /// KV blocks besides the pool's own extent.
         fn blocks(m: &ObjectMemory<32, 64>) -> usize {
-            m.objects().filter(|o| o.kind == Kind::KvBlock).count()
+            m.objects().filter(|o| o.kind == Kind::KvBlock).count() - 1
         }
         #[test]
         fn the_kv_tail_is_every_plane_beyond_the_startup_tokens() {
@@ -1856,9 +1862,18 @@ mod tests {
         fn a_fault_in_the_tail_maps_one_kv_block_and_one_replay_serves_it() {
             let (mut m, mut pt, mut hw, _) = setup();
             hw.ready = true;
+            let pool = pool(&mut m);
             let mut declared = Declared::<1>::new(tail()).unwrap();
-            let placed =
-                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x18000)) };
+            let placed = unsafe {
+                declared.place(
+                    &pool,
+                    &mut pt,
+                    &mut m,
+                    &mut hw,
+                    context(),
+                    fault(VA + 0x18000),
+                )
+            };
             let Ok(Placed::Mapped(demand)) = placed else {
                 panic!("not mapped");
             };
@@ -1882,7 +1897,13 @@ mod tests {
                 (VA + 0x17000, 0x4000, PAGE)
             );
             let block = m.get(mapping.object()).unwrap();
-            assert_eq!(block.kind, Kind::KvBlock);
+            assert_eq!(
+                (block.kind, block.location.tier),
+                (Kind::KvBlock, Tier::Vram)
+            );
+            assert!(pool.extents().iter().all(|extent| extent.id != block.id));
+            // The ledger holds the mapping first_touch published.
+            assert_eq!(m.ledger(block.id), Ok((1, 0)));
             // Each of its four pages is a VRAM leaf to the new block.
             for page in 0..4 {
                 let leaf = (block.location.address + page * PAGE) | 1;
@@ -1892,16 +1913,19 @@ mod tests {
         #[test]
         fn a_fault_outside_the_tail_is_reported_and_places_nothing() {
             let (mut m, mut pt, mut hw, _) = setup();
+            let pool = pool(&mut m);
             let mut declared = Declared::<1>::new(tail()).unwrap();
             for address in [VA - PAGE, VA + 0x1000, VA + 0x11000, VA + 0x20000] {
-                let placed =
-                    unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(address)) };
+                let placed = unsafe {
+                    declared.place(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
+                };
                 assert!(matches!(placed, Ok(Placed::Outside)));
             }
             // A protection fault inside the tail is no first touch either.
             let mut protection = fault(VA + 0x4000);
             protection.info = 0xc0000081;
-            let placed = unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), protection) };
+            let placed =
+                unsafe { declared.place(&pool, &mut pt, &mut m, &mut hw, context(), protection) };
             assert!(matches!(placed, Err(Error::Invalid)));
             assert_eq!((blocks(&m), hw.writes), (0, 0));
             assert!(!declared.placed(VA + 0x4000));
@@ -1910,22 +1934,40 @@ mod tests {
         fn a_repeated_fault_in_a_placed_extent_allocates_and_maps_nothing_again() {
             let (mut m, mut pt, mut hw, _) = setup();
             hw.ready = true;
+            let pool = pool(&mut m);
             let mut declared = Declared::<1>::new(tail()).unwrap();
-            let placed =
-                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x3000)) };
+            let placed = unsafe {
+                declared.place(
+                    &pool,
+                    &mut pt,
+                    &mut m,
+                    &mut hw,
+                    context(),
+                    fault(VA + 0x3000),
+                )
+            };
             let Ok(Placed::Mapped(first)) = placed else {
                 panic!("not mapped");
             };
             let (writes, records) = (hw.writes, m.objects().count());
             for address in [VA + 0x3000, VA + 0x6000] {
-                let placed =
-                    unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(address)) };
+                let placed = unsafe {
+                    declared.place(&pool, &mut pt, &mut m, &mut hw, context(), fault(address))
+                };
                 assert!(matches!(placed, Ok(Placed::Repeated)));
             }
             assert_eq!((hw.writes, m.objects().count()), (writes, records));
             // The neighbouring extent is a second block; one replay serves both.
-            let placed =
-                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x7000)) };
+            let placed = unsafe {
+                declared.place(
+                    &pool,
+                    &mut pt,
+                    &mut m,
+                    &mut hw,
+                    context(),
+                    fault(VA + 0x7000),
+                )
+            };
             let Ok(Placed::Mapped(second)) = placed else {
                 panic!("not mapped");
             };
@@ -1946,10 +1988,76 @@ mod tests {
                 (first.virtual_address(), second.virtual_address()),
                 (VA + 0x3000, VA + 0x7000)
             );
-            let placed =
-                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x3000)) };
+            let placed = unsafe {
+                declared.place(
+                    &pool,
+                    &mut pt,
+                    &mut m,
+                    &mut hw,
+                    context(),
+                    fault(VA + 0x3000),
+                )
+            };
             assert!(matches!(placed, Ok(Placed::Repeated)));
             assert_eq!(blocks(&m), 2);
+        }
+        #[test]
+        fn a_first_touch_extent_comes_from_the_pools_tier_else_ram() {
+            let (mut m, _, mut hw, _) = setup();
+            hw.ready = true;
+            m.add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x10000000,
+                    bytes: 0x100000,
+                },
+            )
+            .unwrap();
+            // Tables in RAM, so VRAM's last page is all it has left.
+            let mut pt = PageTables::<16>::new_in(
+                at(Tier::Vram, 0x80000),
+                Range {
+                    address: 0x4000000,
+                    bytes: 0x800000,
+                },
+                Tier::Ram,
+            )
+            .unwrap();
+            let pool = pool(&mut m);
+            let rest = m.stats(Tier::Vram).free_bytes - PAGE;
+            m.allocate(Kind::Tensor, Tier::Vram, rest, PAGE).unwrap();
+            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let placed = unsafe {
+                declared.place(
+                    &pool,
+                    &mut pt,
+                    &mut m,
+                    &mut hw,
+                    context(),
+                    fault(VA + 0x18000),
+                )
+            };
+            let Ok(Placed::Mapped(demand)) = placed else {
+                panic!("not mapped");
+            };
+            let mut demands = [demand];
+            let mut batch = Batch::new(&mut demands).unwrap();
+            while batch.poll(&mut pt, &mut hw).unwrap() != Progress::Replayed {}
+            let [demand] = demands;
+            let mapping = demand.into_mapping().ok().unwrap();
+            let block = m.get(mapping.object()).unwrap();
+            // VRAM had no 16 KiB extent, and one touch takes no pieces: the
+            // block is in RAM, its leaves SYS_COH.
+            assert_eq!(
+                (block.kind, block.location.tier, block.bytes),
+                (Kind::KvBlock, Tier::Ram, 0x4000)
+            );
+            assert_eq!(m.stats(Tier::Vram).free_bytes, PAGE);
+            for page in 0..4 {
+                let leaf = (block.location.address + page * PAGE) | 1 | (2 << 1) | (1 << 3);
+                assert!(hw.words.values().any(|word| *word == leaf));
+            }
+            assert_eq!(m.ledger(block.id), Ok((1, 0)));
         }
     }
 }

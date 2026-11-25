@@ -4,6 +4,7 @@
 //! Storage initialization and tier Moves remain existing Memory/Step work.
 use super::*;
 use crate::gpu::fault::{Binding, Fault};
+use crate::memory::state::kv::KvPool;
 use crate::memory::Object;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -406,17 +407,18 @@ impl KvTail {
     }
 }
 /// The range a native Image's activation declares with the `demand-faults`
-/// feature: its KV pool at `va` at the model's envelope layout, with
-/// `startup_tokens` backed. Off by default, so current boots declare nothing.
+/// feature, from the layouts it chose for its KV pool: the pool at `va`,
+/// laid out at `laid_out` (its planes and their stride), of which the
+/// tokens of `backed` are backed at activation. A pool that backs every
+/// token of the layout it is laid out at declares nothing. Off by default,
+/// so current boots declare nothing.
 #[cfg(feature = "demand-faults")]
 pub fn declare_kv_tail(
-    model: &dyn crate::model::Model<'_>,
-    startup_tokens: u32,
     va: u64,
-) -> crate::Result<Option<KvTail>> {
-    let envelope = model.state_layout()?;
-    let startup = model.state_layout_for_tokens(startup_tokens)?;
-    KvTail::from_layouts(va, &startup, &envelope, KV_CHUNK).map_err(|_| crate::Error::Invalid)
+    laid_out: &crate::model::StateLayout,
+    backed: &crate::model::StateLayout,
+) -> Result<Option<KvTail>, Error> {
+    KvTail::from_layouts(va, backed, laid_out, KV_CHUNK)
 }
 /// What one replayable fault did against a declared range.
 #[must_use = "A Mapped demand retains its KV block until its Batch replays"]
@@ -455,17 +457,28 @@ impl<const WORDS: usize> Declared<WORDS> {
             .touch(address)
             .is_some_and(|t| self.placed[(t.index / 64) as usize] & 1 << (t.index % 64) != 0)
     }
-    /// Place the extent a missing-translation fault names: one KV block from
-    /// the same object memory (`PageTables::allocate`), mapped by the same
-    /// MMU owner (`first_touch`). A fault the binding does not accept is
+    /// Place the extent a missing-translation fault names into the KV pool
+    /// that declared this range: one KvBlock by the pool's own placement
+    /// (`KvPool::place`: its tier, else RAM, as every extent of the pool),
+    /// mapped by the same MMU owner (`first_touch`), which records the
+    /// mapping in the memory ledger. A fault the binding does not accept is
     /// refused before any allocation; one outside the tail places nothing.
     /// # Safety
     /// As `first_touch`, and this range is the selected Image's own
-    /// declaration. A KV row has no initial value the model reads: attention
-    /// reads only rows its own Steps wrote, so the faulting Step produces
-    /// every byte read later.
-    pub unsafe fn place<'a, const T: usize, const O: usize, const R: usize, H: Hardware>(
+    /// declaration over `pool`. A KV row has no initial value the model
+    /// reads: attention reads only rows its own Steps wrote, so the faulting
+    /// Step produces every byte read later and no copy initializes it.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn place<
+        'a,
+        const T: usize,
+        const O: usize,
+        const R: usize,
+        const P: usize,
+        H: Hardware,
+    >(
         &mut self,
+        pool: &KvPool<P>,
         tables: &mut PageTables<T>,
         memory: &mut ObjectMemory<O, R>,
         hw: &mut H,
@@ -480,12 +493,15 @@ impl<const WORDS: usize> Declared<WORDS> {
         if self.placed[word] & bit != 0 {
             return Ok(Placed::Repeated);
         }
+        if tables.uncertain() {
+            return Err(Error::Uncertain);
+        }
         let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 {
             LARGE
         } else {
             PAGE
         };
-        let id = tables.allocate(memory, Kind::KvBlock, touch.bytes, alignment)?;
+        let id = pool.place(memory, touch.bytes, alignment)?;
         let ready = match DataReady::after_data_fence(memory, id) {
             Ok(ready) => ready,
             Err(error) => {

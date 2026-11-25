@@ -33,7 +33,7 @@ unsafe fn remaining_device_requests(
     list: &[image::Program<'_>],
     tokens: u32,
     compute_units: Option<u32>,
-    out: &mut [(u64, u64)],
+    out: &mut [crate::memory::Ask],
 ) -> crate::Result<usize> {
     let model = body.model();
     let input = body.input();
@@ -80,9 +80,14 @@ unsafe fn remaining_device_requests(
     let next = end
         .checked_add(acceptance.len())
         .ok_or(crate::Error::Capacity)?;
-    out.get_mut(end..next)
+    for (slot, request) in out
+        .get_mut(end..next)
         .ok_or(crate::Error::Capacity)?
-        .copy_from_slice(&acceptance);
+        .iter_mut()
+        .zip(acceptance)
+    {
+        *slot = crate::memory::Ask::from(request);
+    }
     Ok(next)
 }
 
@@ -132,9 +137,9 @@ impl Owner {
         for (i, binding) in bindings[..count].iter().enumerate() {
             programs.add(i).write(binding.program());
         }
-        let requests = base.add(layout.requests).cast::<(u64, u64)>();
+        let requests = base.add(layout.requests).cast::<crate::memory::Ask>();
         for i in 0..layout.request_count {
-            requests.add(i).write((0, 4096));
+            requests.add(i).write(crate::memory::Ask::from((0, 4096)));
         }
         self.graph_code_bindings = count;
         Ok(())
@@ -308,7 +313,7 @@ impl Owner {
                 };
                 let reserve = match remaining
                     .iter()
-                    .try_fold(256u64 << 20, |sum, (bytes, _)| sum.checked_add(*bytes))
+                    .try_fold(256u64 << 20, |sum, ask| sum.checked_add(ask.bytes))
                 {
                     Some(bytes) => bytes,
                     None => {
