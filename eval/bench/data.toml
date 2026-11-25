@@ -178,25 +178,28 @@ size_gib = 0.25
 note = "One extracted public source tree. Legacy GGUF server lives in archive/ktransformers/server/main.py, with Qwen3Next-serve.yaml, not Flash qwen4_exp; current sglang-kt wheel likewise has no qwen4_exp/qwen4exp/Qwen4Exp implementation. Upstream issue2179 snapshot retained beside this tree. Source-level same-GGUF support decision is NO: archive/ktransformers/server/backend/interfaces/balance_serve.py:90/217/248/261, configuration_qwen3_next.py:156, local_chat.py:47 and kt-kernel/README.md:307. Full file:line evidence and fallback caveat: eval/bench/evidence/ktransformers-v0.7.2-architecture.json."
 
 [data.ktransformers_wheel]
-path = "/workspaces/modelos/assets/ktransformers/ktransformers-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
+path = "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/ktransformers-0.7.2.dist-info"
 kind = "package"
 source = "https://files.pythonhosted.org/packages/0d/23/8cd56a2e82324609cc879315549ee1cd62066e91fc0fa02934d6d1cfd3b2/ktransformers-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
 revision = "0.7.2 wheel sha256 49cbf76f3f8bf32034771f8b32671a20e286064debdeb3a565f9e4f378a7f756"
 size_gib = 0.096
+note = "Installed distribution metadata retained. Download wheel cache removed under the coordinator storage freeze; original source/version provenance above is unchanged. See eval/bench/evidence/storage-copy-cleanup-20261125.json."
 
 [data.kt_kernel_wheel]
-path = "/workspaces/modelos/assets/ktransformers/kt_kernel-0.7.2-cp312-cp312-manylinux_2_35_x86_64.whl"
+path = "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/kt_kernel-0.7.2.dist-info"
 kind = "package"
 source = "https://files.pythonhosted.org/packages/c5/c3/ceaed912d4b1870b3e79ef11d349cb32c9186d09d59cfa0760ba5ebf2a43/kt_kernel-0.7.2-cp312-cp312-manylinux_2_35_x86_64.whl"
 revision = "0.7.2 wheel sha256 6345965091e3e562e21871ace08bd1d1228672ea433ad74ceafd4ae8a633eb80"
 size_gib = 0.095
+note = "Installed distribution metadata retained. Download wheel cache removed under the coordinator storage freeze; original source/version provenance above is unchanged. See eval/bench/evidence/storage-copy-cleanup-20261125.json."
 
 [data.sglang_kt_wheel]
-path = "/workspaces/modelos/assets/ktransformers/sglang_kt-0.7.2-py3-none-manylinux_2_35_x86_64.whl"
+path = "/workspaces/venvs/perf-ktransformers/lib/python3.12/site-packages/sglang_kt-0.7.2.dist-info"
 kind = "package"
 source = "https://pypi.org/project/sglang-kt/0.7.2/#files"
 revision = "0.7.2 wheel sha256 f24dfb7c555d3d678e4fa12fc7d03edee332b41141bb42086d0af44412f38f2c"
 size_gib = 0.095
+note = "Installed distribution metadata retained. Download wheel cache removed under the coordinator storage freeze; original source/version provenance above is unchanged. See eval/bench/evidence/storage-copy-cleanup-20261125.json."
 
 [data.corpus_agentx_eval_c1_27b]
 path = "bench/corpora/agentx-eval-c1-27b.jsonl"

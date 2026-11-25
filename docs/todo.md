@@ -219,6 +219,8 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-25 00:27 storage freeze applied: no further downloads/environment or image copies. Removed only finished software download caches and two derived boot archives, preserving installed packages/source trees, fine-tunes and every raw receipt; eval/bench/evidence/storage-copy-cleanup-20261125.json. kvcached function awaits an eligible GPU gap; XSched fetch/build is blocked by the explicit download freeze. Assigned order remains kvcached function, XSched Lv1/xserver, libsmctrl sm_120, Aegaeon policy reimplementation.
+
 - Baselines, 11-25: Native ServerlessLLM RQ1 runner headline-qwen2-sllm-native dry0; original controller/storage-aware scheduler/routers/autoscaler on documented local Ray topology, no ReplayPool policy. Live callback observer forwards text; integration overhead explicit. Own perf-sllm binary overlay fixes missing datasets; native backend/controller imports pass. eval/bench/evidence/sllm-native-cpu.json; GPU function/native behavior pending.
 
 - Baselines, 11-25: Initial distinct-fine-tune kvcached scene headline-finetune2-kvcached dry0, official full Qwen3Guard-Gen0.6B/8B sources catalogued. Guard-task scope explicit; trace IDs retained as routing labels. Canonical downloadr2 exit0 for both, receipt eval/bench/evidence/rq1-finetune-download.json; native function pending. This is not the full model-count curve.
