@@ -1107,9 +1107,11 @@ impl Retained {
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
     pub unsafe fn request_pressure(&mut self, exclude: u64) -> bool {
+        let now = crate::platform::envelope::role_now_ns();
         let mut idle = [crate::engine::policy::budget::Candidate {
             slot: 0,
             last_active_ns: 0,
+            value: None,
         }; 32];
         let mut found = 0usize;
         for index in 0..self.slots.len() {
@@ -1152,12 +1154,14 @@ impl Retained {
                 *c = crate::engine::policy::budget::Candidate {
                     slot: index,
                     last_active_ns: instance.last_active_ns(),
+                    value: crate::engine::policy::budget::value(instance.budget_measured(now)),
                 };
                 found += 1;
             }
         }
-        // The VRAM budget's park order: the least recently active idle
-        // Instance yields first (`policy::budget`), not the first slot.
+        // The VRAM budget's park order: the idle Instance whose VRAM is
+        // worth least per byte yields first, the least recently active one
+        // while nothing is measured (`policy::budget`), not the first slot.
         let idle = &mut idle[..found];
         crate::engine::policy::budget::park_order(idle);
         for c in idle.iter() {

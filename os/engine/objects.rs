@@ -885,6 +885,13 @@ pub struct Instance<E: Engine> {
     /// When this Instance last had ready work, for the VRAM budget's park
     /// order (`policy::budget`); 0 until it has had any.
     last_active_ns: u64,
+    /// Its last wake's owner-wall time from prepare through ready, the cost
+    /// of waking it again for the VRAM budget's value; 0 until it has woken.
+    wake_ns: u64,
+    /// When that wake reached ready, and the Requests admitted by then: the
+    /// window the VRAM budget counts its demand over.
+    resident_since_ns: u64,
+    admitted_at_wake: u64,
     /// Where its latest resident placement request stands in the order such
     /// requests were posted across Instances, for the wake order.
     placement_order: u64,
@@ -977,6 +984,9 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).cursor).write(0);
         core::ptr::addr_of_mut!((*storage).last_phase).write(None);
         core::ptr::addr_of_mut!((*storage).last_active_ns).write(0);
+        core::ptr::addr_of_mut!((*storage).wake_ns).write(0);
+        core::ptr::addr_of_mut!((*storage).resident_since_ns).write(0);
+        core::ptr::addr_of_mut!((*storage).admitted_at_wake).write(0);
         core::ptr::addr_of_mut!((*storage).placement_order).write(0);
         core::ptr::addr_of_mut!((*storage).waiting_deadline).write(0);
         core::ptr::addr_of_mut!((*storage).flight).write(None);
@@ -1380,6 +1390,33 @@ impl<E: Engine> Instance<E> {
     /// budget's park order.
     pub fn last_active_ns(&self) -> u64 {
         self.last_active_ns
+    }
+    /// A wake the owner measured: `wake_ns` from prepare through ready,
+    /// reaching ready at `now`. It opens the window the VRAM budget counts
+    /// this Instance's demand over.
+    pub(crate) fn observe_wake(&mut self, wake_ns: u64, now: u64) {
+        self.wake_ns = wake_ns;
+        self.resident_since_ns = now;
+        self.admitted_at_wake = self.accounting.admitted;
+    }
+    /// What the VRAM budget's value of this Instance is made of at `now`
+    /// (`policy::budget::value`): the Requests admitted since its last wake
+    /// and the time since, that wake's measured time, and the device bytes
+    /// charged to it.
+    pub fn budget_measured(&self, now: u64) -> crate::engine::policy::budget::Measured {
+        crate::engine::policy::budget::Measured {
+            requests: self
+                .accounting
+                .admitted
+                .saturating_sub(self.admitted_at_wake),
+            resident_ns: if self.resident_since_ns == 0 {
+                0
+            } else {
+                now.saturating_sub(self.resident_since_ns)
+            },
+            wake_ns: self.wake_ns,
+            vram_bytes: self.accounting.device,
+        }
     }
     /// Its latest resident placement request's place in the order such
     /// requests were posted across Instances, for the wake order.

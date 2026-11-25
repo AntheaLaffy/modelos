@@ -213,6 +213,12 @@ fn activation_stage(
                 .cast(),
         );
         if row.ready {
+            // The wake's measured time is what waking this Instance again
+            // costs, and it opens the window its demand is counted over
+            // (`policy::budget::value`).
+            if let Ok(registered) = crate::engine::owner::registry::get(instance) {
+                registered.observe_wake(row.total, row.end);
+            }
             write_str(c"ROLE_IMAGE activation_total instance=".as_ptr().cast());
             role_hex(instance);
             write_str(c" ticket=".as_ptr().cast());
