@@ -198,6 +198,9 @@ pub struct Connection {
     /// The last admission refusal on this connection, so the diagnosis is
     /// printed once its cause changes rather than every pass.
     pub refused: u32,
+    /// This request was reported late (`policy::admission::Row::late`),
+    /// so the report is printed once per request.
+    pub late: bool,
 }
 
 impl Connection {
@@ -240,6 +243,7 @@ impl Connection {
         retiring_more: [None; crate::server::body::MAX_REQUESTS - 1],
         framed_rows: [None; crate::server::body::MAX_REQUESTS],
         refused: 0,
+        late: false,
     };
     pub fn has_retiring(&self) -> bool {
         self.retiring.is_some() || self.retiring_more.iter().any(Option::is_some)
@@ -742,6 +746,13 @@ pub fn pending_state_tokens(connections: &[Connection], instance: u64) -> u64 {
 /// kernel runs. A route other than `/generate` completes without a body being
 /// admitted; an Instance the registry does not have leaves the connection
 /// where it is rather than losing its body.
+///
+/// Bodies whose Instance is resident or parked go in the order of the SLO
+/// table (`policy::admission::table`, experiments.md RQ1): by deadline
+/// across models, a parked model's by when its measured wake must start. A
+/// parked model wakes now or defers its wake behind earlier-due requests;
+/// a request that can no longer meet its deadline is reported late
+/// (`ROLE_ADMIT_LATE`) and still served.
 pub fn admit_ready(
     connections: &mut [Connection],
     input: &mut [u8],
@@ -751,6 +762,10 @@ pub fn admit_ready(
     now: u64,
 ) -> usize {
     let mut moved = 0;
+    // The SLO table's rows: every complete body whose Instance is resident
+    // or parked. One that is waking or in another state hands on its
+    // deadline and waits, as before.
+    let mut rows = Vec::new();
     for index in 0..connections.len() {
         if crate::server::serve::body_range(&connections[index]).is_none() {
             continue;
@@ -778,13 +793,61 @@ pub fn admit_ready(
         let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
             continue;
         };
-        // A parked model is activated by this existing request's demand. Keep
-        // its original buffered body while the Image's real Steps run. While
-        // it waits, its deadline is the Instance's: the VRAM budget wakes the
-        // parked Instance whose waiting request is due first
-        // (`policy::budget::wake_next`).
-        if instance.state() == crate::InstanceState::Retained {
-            if instance.activate().is_ok() {
+        let parked = match instance.state() {
+            crate::InstanceState::Ready => false,
+            crate::InstanceState::Retained => true,
+            _ => {
+                instance.note_waiting_deadline(connections[index].request_deadline);
+                continue;
+            }
+        };
+        let deadline = connections[index].request_deadline;
+        rows.push(crate::engine::policy::admission::Row::new(
+            crate::engine::policy::admission::Pending {
+                key: index,
+                instance: id,
+                deadline: (deadline != 0).then_some(deadline),
+                parked,
+                wake_ns: instance.budget_measured(now).wake_ns,
+            },
+        ));
+    }
+    // SLO-aware admission across models: by deadline across Instances, and
+    // from each parked model's measured wake whether it wakes now, defers
+    // behind earlier-due requests, or is late. Every body is still served.
+    crate::engine::policy::admission::table(now, &mut rows);
+    for row in rows {
+        let (index, id) = (row.pending.key, row.pending.instance);
+        // Safety: as above; this borrow too ends before `pass` runs.
+        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
+            continue;
+        };
+        if row.late && !connections[index].late {
+            connections[index].late = true;
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            unsafe {
+                use crate::platform::envelope::{role_hex, write_str};
+                write_str(c"ROLE_ADMIT_LATE instance=".as_ptr().cast());
+                role_hex(id);
+                write_str(c" deadline=".as_ptr().cast());
+                role_hex(connections[index].request_deadline);
+                write_str(c" now=".as_ptr().cast());
+                role_hex(now);
+                write_str(c" wake_ns=".as_ptr().cast());
+                role_hex(row.pending.wake_ns);
+                write_str(c"\n".as_ptr().cast());
+            }
+        }
+        // A parked model is activated by this existing request's demand when
+        // the table says wake. Keep its original buffered body while the
+        // Image's real Steps run. While it waits, its deadline is the
+        // Instance's: the VRAM budget wakes the parked Instance whose
+        // waiting request is due first (`policy::budget::wake_next`).
+        if row.pending.parked {
+            if row.decision == crate::engine::policy::admission::Decision::Wake
+                && instance.state() == crate::InstanceState::Retained
+                && instance.activate().is_ok()
+            {
                 moved += 1;
             }
             instance.note_waiting_deadline(connections[index].request_deadline);
