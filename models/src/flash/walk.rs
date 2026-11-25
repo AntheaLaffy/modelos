@@ -2229,6 +2229,9 @@ impl Walk {
                         self.cache_offsets,
                         self.cache_slots as usize,
                     ),
+                    routes: &|expert| {
+                        (0..n).any(|i| self.ids.add(i).read_volatile() == expert as i32)
+                    },
                 },
                 |expert| self.pool_gpu(step, expert),
                 |q, expert, blob, into| {
