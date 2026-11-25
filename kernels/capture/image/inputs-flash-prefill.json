@@ -16,10 +16,10 @@
  "text_reference": "/workspaces/modelos/references/text-reference.json",
  "graph_models": [
   {
-   "parts_manifest": "/local-nvme/model-disks/g2-prefill-r1/flash-parts.json",
+   "parts_manifest": "/local-nvme/model-disks/flash-parts.json",
    "catalog": "models/catalog/flash.toml",
    "weights_disk": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
-   "parts_disk": "/local-nvme/model-disks/g2-prefill-r1/flash-parts.raw"
+   "parts_disk": "/local-nvme/model-disks/flash-parts.raw"
   }
  ],
  "boot_arenas": [
