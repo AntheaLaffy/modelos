@@ -254,6 +254,21 @@ def sse(request, line, protocol, engine):
             else:request.observed(count, stamp)
 
 
+# The interactive SLO's first-token target, which `summarize` and
+# `models_rows` judge requests by; a ModelOS request carries it as its deadline.
+INTERACTIVE_TTFT_MS = 500
+
+
+def request_headers(headers, engine):
+    """The headers one request is sent with. ModelOS wakes a parked Instance
+    by its waiting requests' deadlines (`X-Deadline-Ms`, os/server/http.rs
+    `deadline_ms`): the first-token target the interactive SLO judges this
+    request by. Other engines get the run's headers unchanged."""
+    if engine != "modelos":
+        return headers
+    return dict(headers, **{"X-Deadline-Ms": str(INTERACTIVE_TTFT_MS)})
+
+
 def body_for(request, protocol, engine, model):
     """The request body, in the protocol the engine speaks."""
     case = request.case
@@ -317,7 +332,8 @@ def run_request(request, protocol, engine, headers, timeout):
     case = request.case
     protocol = case.protocol or protocol;engine = case.engine or engine
     body = json.dumps(body_for(request, protocol, engine, case.model)).encode()
-    message = urllib.request.Request(case.url, data=body, headers=headers, method="POST")
+    message = urllib.request.Request(case.url, data=body,
+                                     headers=request_headers(headers, engine), method="POST")
     try:
         with urllib.request.urlopen(message, timeout=timeout) as response:
             request.status = response.status
@@ -374,7 +390,7 @@ def models_rows(requests, seconds):
             row["end"].append(request.latency())
         # The same rule the whole-run SLO uses, applied per model: a count of
         # models meeting one SLO cannot be read off a run total.
-        if request.complete and request.ttft() <= 500 and request.tpot() <= 30:
+        if request.complete and request.ttft() <= INTERACTIVE_TTFT_MS and request.tpot() <= 30:
             row["slo"] += 1
         if request.complete and request.ttft() <= 100 and request.tpot() <= 30:
             row["slo_tight"] += 1
@@ -463,7 +479,7 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
         else:
             unavailable += 1
         for index in range(2):
-            if request.ttft() <= (2000 if index else 500) and request.tpot() <= (100 if index else 30):
+            if request.ttft() <= (2000 if index else INTERACTIVE_TTFT_MS) and request.tpot() <= (100 if index else 30):
                 slo[index] += 1
                 if request.exact:
                     slo_exact[index] += 1

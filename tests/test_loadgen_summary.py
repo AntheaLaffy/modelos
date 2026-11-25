@@ -228,3 +228,15 @@ class MixedReplayTest(unittest.TestCase):
             self.assertTrue(all(auth=='Bearer fixture'for _,auth in bypath.values()))
         finally:
             server.shutdown();server.server_close();thread.join()
+
+
+class DeadlineHeaderTest(unittest.TestCase):
+    def test_modelos_requests_carry_the_interactive_first_token_deadline(self):
+        from eval.loadgen.client import INTERACTIVE_TTFT_MS, request_headers
+        run = {"Content-Type": "application/json", "Accept": "text/event-stream"}
+        sent = request_headers(run, "modelos")
+        self.assertEqual(sent["X-Deadline-Ms"], str(INTERACTIVE_TTFT_MS))
+        self.assertEqual(sent["Content-Type"], "application/json")
+        self.assertNotIn("X-Deadline-Ms", run, "the run's headers stay shared and unchanged")
+        self.assertIs(request_headers(run, "vllm"), run)
+        self.assertIs(request_headers(run, "sglang"), run)
