@@ -887,7 +887,7 @@ case = "bench-headline-finetune2-kvcached"
 runtime = "two native backends then original mixed recorded replay"
 tolerance = "completion/refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 mixes of0.6B/8B fine-tunes"
-baseline = "kvcached0.1.6 on authors-supported vLLM0.30.0; official full Qwen3Guard-Gen0.6B/8B guard-task fine-tunes; unchanged mixed trace. CPU dry preparation, download/function pending; no full capacity curve."
+baseline = "kvcached0.1.6 on authors-supported vLLM0.30.0; official full Qwen3Guard-Gen0.6B/8B guard-task fine-tunes; unchanged mixed trace. Both full snapshots downloaded; CPU dry preparation, function pending; no full capacity curve."
 
 [experiment.headline-qwen2-sllm-native]
 claim = "Many-model native policy preparation"

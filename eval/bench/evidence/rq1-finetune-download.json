@@ -1,0 +1,61 @@
+{
+  "scope": "Public fine-tune download and scene dry preparation, not GPU function/capacity",
+  "download_attempts": [
+    {
+      "attempt": "r1",
+      "exit": 134,
+      "result": "0.6B complete;8B hf-xet allocation failed under4GiB virtual limit; raw/incomplete data retained"
+    },
+    {
+      "attempt": "r2",
+      "exit": 0,
+      "result": "Resumed same canonical snapshots overHTTP with xet disabled; both complete"
+    }
+  ],
+  "models": [
+    {
+      "model": "Qwen/Qwen3Guard-Gen-0.6B",
+      "source": "https://huggingface.co/Qwen/Qwen3Guard-Gen-0.6B",
+      "base_model": [
+        "Qwen/Qwen3-0.6B"
+      ],
+      "architectures": [
+        "Qwen3ForCausalLM"
+      ],
+      "weight_files": [
+        "model.safetensors"
+      ],
+      "weight_file_bytes": 1503300328,
+      "local_dir": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B",
+      "boundary": "Official full-weight guard-task fine-tune, not a quantization repack/LoRA-only adapter; provider revision retained in upstream-model.json."
+    },
+    {
+      "model": "Qwen/Qwen3Guard-Gen-8B",
+      "source": "https://huggingface.co/Qwen/Qwen3Guard-Gen-8B",
+      "base_model": [
+        "Qwen/Qwen3-8B"
+      ],
+      "architectures": [
+        "Qwen3ForCausalLM"
+      ],
+      "weight_files": [
+        "model-00002-of-00005.safetensors",
+        "model-00005-of-00005.safetensors",
+        "model-00003-of-00005.safetensors",
+        "model-00001-of-00005.safetensors",
+        "model-00004-of-00005.safetensors"
+      ],
+      "weight_file_bytes": 16381516776,
+      "local_dir": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B",
+      "boundary": "Official full-weight guard-task fine-tune, not a quantization repack/LoRA-only adapter; provider revision retained in upstream-model.json."
+    }
+  ],
+  "raw_receipts": [
+    "/workspaces/.agent-state/lanes/ws/base/download-rq1-finetunes-r1.log",
+    "/workspaces/.agent-state/lanes/ws/base/download-rq1-finetunes-r2.log"
+  ],
+  "checks": {
+    "headline-finetune2-kvcached --dry": 0
+  },
+  "pending": "One real function request per fine-tune through supported kvcached/vLLM0.30; no full count/rate/SLO sweep"
+}
