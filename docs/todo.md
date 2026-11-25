@@ -219,6 +219,8 @@ against their floors) are in the lane log as input for this step.
 
 ## Coordinator
 
+- Baselines, 11-25: Native ServerlessLLM RQ1 runner headline-qwen2-sllm-native dry0; original controller/storage-aware scheduler/routers/autoscaler on documented local Ray topology, no ReplayPool policy. Live callback observer forwards text; integration overhead explicit. Own perf-sllm binary overlay fixes missing datasets; native backend/controller imports pass. eval/bench/evidence/sllm-native-cpu.json; GPU function/native behavior pending.
+
 - Baselines, 11-25: Initial distinct-fine-tune kvcached scene headline-finetune2-kvcached dry0, official full Qwen3Guard-Gen0.6B/8B sources catalogued. Guard-task scope explicit; trace IDs retained as routing labels. Canonical download r2/function pending; this is not the full model-count curve.
 
 - Baselines, 11-25: ServerlessLLM0.8 native store/TransformersBackend recorded mixed runner scene prepared, headline-qwen2-sllm dry0 and Python syntax0. Streams real generation callbacks and accepts native non-streamed function requests; no synthetic throughput/load times. This is a component control with common lifecycle admission; full upstream Ray policy baseline and GPU function remain open.

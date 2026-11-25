@@ -335,12 +335,12 @@ size_gib = 0.0005
 note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays this file with replay_time_scale 1/r (0.25, 0.5, 1, 2 and 4 requests a second are scales 4, 2, 1, 0.5 and 0.25), or eval/traces/rescale.py freezes a copy once a capacity is measured. The three variants share requests, ids and arrivals."
 
 [data.venv_sllm]
-path = "/workspaces/venvs/sllm312"
+path = "/workspaces/venvs/perf-sllm"
 kind = "environment"
 source = "https://github.com/ServerlessLLM/ServerlessLLM/releases/tag/v0.8.0 ; https://pypi.org/project/serverless-llm/0.8.0/"
 revision = "serverless-llm0.8.0, serverless-llm-store0.8.0, Torch2.8.0+cu126, Transformers5.22.2, Ray2.48.0"
 size_gib = 0.0
-note = "Pre-existing coordinator environment, unchanged. Native store plus TransformersBackend used by the recorded-replay component control. No Ray autoscaler/migration or full ServerlessLLM policy claim; real generation callbacks supply streamed text. GPU store/loader/function unverified."
+note = "Own perf-sllm overlay reuses unchanged coordinator sllm312 packages and native Torch2.8/store0.8 ABI. Binary datasets dependency closure added. Optional absent vLLM backend is lazily imported, so the actual upstream Transformers backend loads without an unused vLLM/Torch stack. Native controller/router/storage-aware scheduler and autoscaler scene plus separate component control; actual text callbacks stream through an observation hook. GPU store/loader/function unverified."
 
 [data.sllm_source]
 path = "/workspaces/sllm-src"

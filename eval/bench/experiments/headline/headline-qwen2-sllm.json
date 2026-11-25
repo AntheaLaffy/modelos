@@ -115,6 +115,10 @@
   {
    "path": "{data:sllm_source}",
    "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_runtime.py",
+   "immutable": true
   }
  ],
  "oracle_provenance": {

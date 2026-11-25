@@ -56,18 +56,13 @@ def main():
     cfg = json.loads(args.config.read_text())
     storage = Path(cfg['storage'])
     os.environ['STORAGE_PATH'] = str(storage)
-    from transformers import AutoModelForCausalLM, AutoTokenizer, TextIteratorStreamer
+    from sllm_runtime import transformers_imports, convert_model
+    transformers_imports()
+    from transformers import TextIteratorStreamer
     from sllm_store.transformers import save_model
     from sllm.backends.transformers_backend import TransformersBackend, InferenceStatus
     ensure_store(storage)
-    model_dir = storage / 'transformers' / cfg['model_name']
-    if not (model_dir / 'tensor_index.json').exists():
-        # Same save_model path as sllm-load.py; convert the checkpoint once.
-        model = AutoModelForCausalLM.from_pretrained(cfg['model_path'], torch_dtype='bfloat16')
-        save_model(model, str(model_dir))
-        AutoTokenizer.from_pretrained(cfg['model_path']).save_pretrained(model_dir / 'tokenizer')
-        del model
-        gc.collect()
+    convert_model(storage, cfg['model_name'], cfg['model_path'])
     backend = TransformersBackend(cfg['model_name'], {
         'pretrained_model_name_or_path': cfg['model_path'],
         'device_map': {'': 0}, 'torch_dtype': 'bfloat16',

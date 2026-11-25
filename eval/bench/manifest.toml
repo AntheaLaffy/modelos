@@ -888,3 +888,12 @@ runtime = "two native backends then original mixed recorded replay"
 tolerance = "completion/refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 mixes of0.6B/8B fine-tunes"
 baseline = "kvcached0.1.6 on authors-supported vLLM0.30.0; official full Qwen3Guard-Gen0.6B/8B guard-task fine-tunes; unchanged mixed trace. CPU dry preparation, download/function pending; no full capacity curve."
+
+[experiment.headline-qwen2-sllm-native]
+claim = "Many-model native policy preparation"
+kind = "perf"
+case = "bench-headline-qwen2-sllm-native"
+runtime = "native Ray cluster/store preparation then recorded mixed replay"
+tolerance = "completion/refusals reported; no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1 ServerlessLLM0.8"
+baseline = "Real ServerlessLLM0.8 controller, storage-aware scheduler, routers and autoscaler on one GPU. Live text callback observer supplies SSE without completed-text replay. Base-model mixed control, CPU preparation only; native policy GPU function pending."

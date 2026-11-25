@@ -1,0 +1,27 @@
+{
+  "scope": "Native policy CPU preparation and real module import; not GPU function or performance evidence",
+  "checks": {
+    "headline-qwen2-sllm-native --dry": 0,
+    "headline-qwen2-sllm --dry": 0,
+    "sllm-native-server.py --help": 0,
+    "four Python script AST parses": 0,
+    "native TransformersBackend and SllmController import": 0
+  },
+  "raw_receipts": [
+    "/workspaces/.agent-state/lanes/ws/base/sllm-backend-import-r1.log",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-backend-import-r2.log",
+    "/workspaces/.agent-state/lanes/ws/base/install-sllm-overlay-r1.log",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-native-help-r1.log"
+  ],
+  "environment": "Own perf-sllm overlay, binary datasets5.2.0 dependency closure; inherited exact native store0.8/Torch2.8 from unchanged sllm312. First real import failed missing datasets; second imports original backend/controller successfully. Optional unused vLLM backend import is lazy; no substitute backend/model implementation.",
+  "policy": "Documented local Ray head/worker topology; original SllmController, StorageAwareScheduler, RoundRobinRouter and native autoscaler. One GPU, min_instances0/max_instances1 per model, target1/keep_alive0; no common ReplayPool admission. Native policy semantics/one-GPU behavior need actual function validation.",
+  "streaming": "Upstream app returns a completed chat response. Ray worker hook forwards actual generation text callbacks into per-request observation files; frontends stream those callbacks before completed response. Final token counts come from native usage. No split or timed replay of completed text. Observation/file/HTTP overhead must be disclosed.",
+  "upstream_source": [
+    "/workspaces/sllm-src/docs/deployment/single_machine.md:111",
+    "/workspaces/sllm-src/sllm/controller.py:63",
+    "/workspaces/sllm-src/sllm/controller.py:80",
+    "/workspaces/sllm-src/sllm/app_lib.py:148",
+    "/workspaces/sllm-src/sllm/backends/transformers_backend.py:233"
+  ],
+  "pending": "Native cluster/store/architecture loading, coherent requests, callback forwarding and autoscaling under the GPU lease; no scene coverage inferred from framework suite"
+}
