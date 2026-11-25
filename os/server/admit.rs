@@ -18,11 +18,14 @@ use crate::{Error, Result};
 ///
 /// Returns `(admitted, failure)`: the number of Requests admitted, which is
 /// the prefix of `handles` that holds their handles, and the first Request
-/// the Instance refused with its index.
+/// the Instance refused with its index. `deadline` is the body's own
+/// (`X-Deadline-Ms`, on the owner clock), which each of its Requests starts
+/// with; None leaves the engine's default.
 pub fn admit<E>(
     instance: &mut Instance<E>,
     session: u64,
     now: u64,
+    deadline: Option<u64>,
     requests: &[Request<'_>],
     handles: &mut [Handle],
 ) -> Result<(usize, Option<(usize, Error)>)>
@@ -43,6 +46,7 @@ where
             request.budget,
             &queue,
             now,
+            deadline,
         ) {
             Ok(handle) => {
                 handles[admitted] = handle;

@@ -644,7 +644,9 @@ pub fn order_events(slots: &mut [Option<Event>]) -> usize {
 /// the first deadline and the token interval - are a policy's table, so they
 /// come from `policy::plan` and the Instance's own envelope rather than from
 /// numbers written here. `plan` reads the queue and the request's own shape;
-/// the mechanism (this function) only supplies them.
+/// the mechanism (this function) only supplies them. A request that carries
+/// its own deadline (`deadline`, from `X-Deadline-Ms`) starts with it as its
+/// first deadline; one without starts with the engine's default.
 pub fn admit<E: crate::Engine>(
     instance: &mut crate::engine::objects::Instance<E>,
     session: u64,
@@ -653,6 +655,7 @@ pub fn admit<E: crate::Engine>(
     budget: u32,
     queue: &crate::engine::policy::Queue,
     now: u64,
+    deadline: Option<u64>,
 ) -> crate::Result<Handle> {
     let shaped = crate::engine::policy::Request {
         request: u64::from(request),
@@ -668,7 +671,7 @@ pub fn admit<E: crate::Engine>(
             sharing_scope: 1,
             request,
             output,
-            first_deadline: now.saturating_add(1_000_000_000),
+            first_deadline: deadline.unwrap_or(now.saturating_add(1_000_000_000)),
             token_interval: 50_000_000,
         },
         prompt,

@@ -246,6 +246,34 @@ pub fn body_length(head: &[u8]) -> Result<usize, ()> {
     }
 }
 
+/// The deadline a complete head carries: `X-Deadline-Ms`, the milliseconds
+/// after the request arrives by which its first token is due (its TTFT SLO,
+/// experiments.md RQ1). A head without one, with two, or with a value that is
+/// not one decimal number carries none.
+pub fn deadline_ms(head: &[u8]) -> Option<u64> {
+    let mut headers = [httparse::EMPTY_HEADER; HEADERS];
+    let mut request = httparse::Request::new(&mut headers);
+    match request.parse(head) {
+        Ok(httparse::Status::Complete(_)) => {}
+        _ => return None,
+    }
+    let mut found = None;
+    for header in request.headers.iter() {
+        if header.name.eq_ignore_ascii_case("x-deadline-ms") {
+            if found.is_some() || header.value.is_empty() || header.value.len() > 19 {
+                return None;
+            }
+            let (value, used): (Option<u64>, usize) =
+                atoi::FromRadix10Checked::from_radix_10_checked(header.value);
+            if used != header.value.len() {
+                return None;
+            }
+            found = Some(value?);
+        }
+    }
+    found
+}
+
 /// The route a method and path name.
 fn route_of(method: &str, path: &str) -> Route {
     match method {

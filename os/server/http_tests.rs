@@ -28,6 +28,29 @@ fn a_generate_head_completes_only_at_the_blank_line() {
 }
 
 #[test]
+fn a_generate_head_may_carry_its_deadline() {
+    assert_eq!(
+        http::deadline_ms(
+            b"POST /generate/3 HTTP/1.1\r\nContent-Length: 4\r\nX-Deadline-Ms: 250\r\n\r\n"
+        ),
+        Some(250)
+    );
+    assert_eq!(
+        http::deadline_ms(b"POST /generate HTTP/1.1\r\nx-deadline-ms: 0\r\n\r\n"),
+        Some(0)
+    );
+    for head in [
+        b"POST /generate HTTP/1.1\r\nContent-Length: 4\r\n\r\n".as_slice(),
+        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: soon\r\n\r\n",
+        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 1\r\nX-Deadline-Ms: 2\r\n\r\n",
+        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 18446744073709551616\r\n\r\n",
+        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 25",
+    ] {
+        assert_eq!(http::deadline_ms(head), None);
+    }
+}
+
+#[test]
 fn a_routed_generate_carries_the_instance_ordinal() {
     let (bytes, have) = head("POST /generate/12 HTTP/1.1\r\nContent-Length: 3\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {

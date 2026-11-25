@@ -29,12 +29,20 @@ pub struct Waiting {
     /// The request's place in the order resident placements were posted
     /// across all Instances (`Instance::placement_order`).
     pub posted: u64,
+    /// The earliest deadline among the requests waiting for it
+    /// (`Instance::waiting_deadline`, from each request's `X-Deadline-Ms`);
+    /// None when none of them carries one.
+    pub deadline: Option<u64>,
 }
 
-/// The one to wake next: the oldest resident request across models, not
-/// the first retained slot.
+/// The one to wake next: the Instance whose waiting request is due first
+/// (experiments.md RQ1: TTFT SLOs per model), then the oldest resident
+/// request across models, then the lower Instance id. A request without a
+/// deadline sorts after every one that has one.
 pub fn wake_next(waiting: impl IntoIterator<Item = Waiting>) -> Option<Waiting> {
-    waiting.into_iter().min_by_key(|w| (w.posted, w.instance))
+    waiting
+        .into_iter()
+        .min_by_key(|w| (w.deadline.is_none(), w.deadline, w.posted, w.instance))
 }
 
 #[cfg(test)]
@@ -42,10 +50,42 @@ mod tests {
     use super::*;
     #[test]
     fn the_oldest_resident_request_across_models_wakes_first() {
-        let w = |instance, posted| Waiting { instance, posted };
+        let w = |instance, posted| Waiting {
+            instance,
+            posted,
+            deadline: None,
+        };
         assert_eq!(wake_next([w(1, 9), w(2, 4), w(3, 7)]), Some(w(2, 4)));
         assert_eq!(wake_next([w(5, 3), w(4, 3)]), Some(w(4, 3)));
         assert_eq!(wake_next(core::iter::empty()), None);
+    }
+    #[test]
+    fn the_earliest_waiting_deadline_across_models_wakes_first() {
+        let w = |instance, posted, deadline| Waiting {
+            instance,
+            posted,
+            deadline,
+        };
+        // Deadline first, whatever order the requests were posted in.
+        assert_eq!(
+            wake_next([w(1, 1, Some(900)), w(2, 5, Some(300)), w(3, 2, Some(600))]),
+            Some(w(2, 5, Some(300)))
+        );
+        // Equal deadlines: the older posted request, then the lower id.
+        assert_eq!(
+            wake_next([w(1, 7, Some(300)), w(3, 4, Some(300)), w(2, 4, Some(300))]),
+            Some(w(2, 4, Some(300)))
+        );
+        // A request without a deadline sorts after every one that has one.
+        assert_eq!(
+            wake_next([w(1, 1, None), w(2, 9, Some(u64::MAX))]),
+            Some(w(2, 9, Some(u64::MAX)))
+        );
+        // None carries one: the oldest posted request.
+        assert_eq!(
+            wake_next([w(5, 8, None), w(6, 3, None), w(4, 3, None)]),
+            Some(w(4, 3, None))
+        );
     }
     #[test]
     fn the_least_recently_active_idle_instance_parks_first() {

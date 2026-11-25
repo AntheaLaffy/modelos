@@ -81,7 +81,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     }
     // A wake precedes new copies, using the actual registered Instance
     // request. Image only returns its original retained owners. Of several
-    // waiting, the VRAM budget wakes the oldest request across models
+    // waiting, the VRAM budget wakes the one whose waiting request is due
+    // first, then the oldest request across models
     // (`policy::budget::wake_next`), not the first retained slot.
     let next =
         crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(|id| {
@@ -92,6 +93,7 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                 .then_some(crate::engine::policy::budget::Waiting {
                     instance: id,
                     posted: instance.placement_order(),
+                    deadline: instance.waiting_deadline(),
                 })
         }));
     let cold = next.and_then(|w| {

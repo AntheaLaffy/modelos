@@ -65,6 +65,8 @@ pub fn read(
                     connections[index].length = used;
                     connections[index].route = route;
                     connections[index].body = body;
+                    connections[index].request_deadline =
+                        crate::server::stage::request_deadline(&own[..used], now);
                     connections[index].phase = Phase::Body;
                     // A lifecycle route named its Instance by model: keep the
                     // name bytes, because the registry is not readable here.
@@ -291,7 +293,9 @@ where
                 .and_then(|n| n.checked_add(request.budget))
                 .ok_or(Error::Capacity)
         })?;
-        let (admitted, refused) = super::admit::admit(instance, session, now, pending, handles)?;
+        let deadline = (connection.request_deadline != 0).then_some(connection.request_deadline);
+        let (admitted, refused) =
+            super::admit::admit(instance, session, now, deadline, pending, handles)?;
         for row in &pending[..admitted] {
             demand -= row.tokens + row.budget;
         }

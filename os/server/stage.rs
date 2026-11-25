@@ -128,6 +128,10 @@ pub struct Connection {
     pub session: u64,
     pub arrival: u64,
     pub deadline: u64,
+    /// The request's own deadline on the owner clock, from its
+    /// `X-Deadline-Ms` (`request_deadline`); 0 when it carries none.
+    /// `deadline` above is when an idle connection closes.
+    pub request_deadline: u64,
     /// Instance the route named; 0 is the default Image.
     pub instance: u64,
     /// The SSE head for THIS request has been written. `served` outlives a
@@ -205,6 +209,7 @@ impl Connection {
         session: 0,
         arrival: 0,
         deadline: 0,
+        request_deadline: 0,
         instance: 0,
         head_sent: false,
         have: 0,
@@ -269,6 +274,14 @@ pub const MIN_CONNECTIONS: usize = 32;
 pub const MAX_CONNECTIONS: usize = 1024;
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
+
+/// The deadline a request's head carries, on the owner clock: `now` plus
+/// its `X-Deadline-Ms` (`http::deadline_ms`), or 0 when it carries none.
+pub fn request_deadline(head: &[u8], now: u64) -> u64 {
+    crate::server::http::deadline_ms(head).map_or(0, |ms| {
+        now.saturating_add(ms.saturating_mul(1_000_000)).max(1)
+    })
+}
 
 /// The ordering the owner enforces on one round's admission.
 ///
@@ -766,14 +779,19 @@ pub fn admit_ready(
             continue;
         };
         // A parked model is activated by this existing request's demand. Keep
-        // its original buffered body while the Image's real Steps run.
+        // its original buffered body while the Image's real Steps run. While
+        // it waits, its deadline is the Instance's: the VRAM budget wakes the
+        // parked Instance whose waiting request is due first
+        // (`policy::budget::wake_next`).
         if instance.state() == crate::InstanceState::Retained {
             if instance.activate().is_ok() {
                 moved += 1;
             }
+            instance.note_waiting_deadline(connections[index].request_deadline);
             continue;
         }
         if instance.state() != crate::InstanceState::Ready {
+            instance.note_waiting_deadline(connections[index].request_deadline);
             continue;
         }
         let session = connections[index].session;
