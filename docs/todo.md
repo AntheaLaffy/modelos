@@ -232,6 +232,7 @@ Quote 458: every item done and tested with data; full design conformance, good c
 2. The demand-fault wiring on it: the activation declares the KV tail (`declare_kv_tail`), the owner routes drained faults to `Declared::place`; behind `demand-faults`.
 3. The native weight Upload reads the Instance's VRAM share.
 4. Motivation M4: a microbenchmark of Linux's UVM fault path against an explicit copy of the same bytes.
+   M4 measured (coordinator, 11-25 18:20 UTC): m4-uvm-20261125/r2 (eval/m4_guest.py, stock Linux guest, RTX 5090, driver 615.78.08, nvcc 13.4; r1 failed to compile until 8555f9a5e). Medians of 5, unified memory first touched on the host, then read once on the GPU: fault-driven migration 73.0 / 241.8 / 1023.9 ms for 256 MiB / 1 GiB / 4 GiB (3.7 / 4.4 / 4.2 GB/s); with the prefetch hint 6.1 / 23.7 / 94.1 ms (44-46 GB/s); pinned explicit copy 5.7 / 22.6 / 89.6 ms (47-48 GB/s); the read with the pages already resident 0.3 / 0.9 / 3.2 ms. Demand faults move bytes about 11x slower than an explicit copy of the same bytes. Done.
 5. Flash's drift at position 33,810 (c22ddaf16), from the r13-boundary-r4 Commit trace; then R14f (27B and Flash, both whole outputs coherent).
 6. Then every runnable experiment of `docs/osdi/experiments.md` in its order (M1-M4, RQ1 with RQ3's budget bar, RQ3, RQ2, RQ4, RQ5), one at a time on the GPU lease, each with its receipt.
 
