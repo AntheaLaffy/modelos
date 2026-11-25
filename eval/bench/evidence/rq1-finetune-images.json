@@ -1,0 +1,191 @@
+{
+  "date": "2026-11-25T22:42:27Z",
+  "scope": "RQ1 distinct model weights: native Images of the two public Qwen3Guard-Gen fine-tunes, built as the base Images were; no GPU function or measurement",
+  "commands": [
+    "./modelos capture weights /local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/model.safetensors /local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/config.json --output /local-nvme/assets/qwen3guard-gen-0.6b-weights-r1; ./modelos capture finetune /local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1 --weights /local-nvme/assets/qwen3guard-gen-0.6b-weights-r1 --catalog models/catalog/qwen3guard-gen-0.6b.toml --output /local-nvme/assets/qwen3guard-gen-0.6b-native-image-runtime-v3-r1",
+    "./modelos capture weights /local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model.safetensors.index.json /local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/config.json --output /local-nvme/assets/qwen3guard-gen-8b-weights-r1; ./modelos capture finetune /local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1 --weights /local-nvme/assets/qwen3guard-gen-8b-weights-r1 --catalog models/catalog/qwen3guard-gen-8b.toml --output /local-nvme/assets/qwen3guard-gen-8b-native-image-runtime-v3-r1"
+  ],
+  "images": [
+    {
+      "image": "/local-nvme/assets/qwen3guard-gen-0.6b-native-image-runtime-v3-r1",
+      "bytes": 1377271808,
+      "catalog": {
+        "name": "Qwen3Guard-Gen-0.6B",
+        "key": 5,
+        "architecture": "qwen3",
+        "source": "Qwen/Qwen3Guard-Gen-0.6B",
+        "serving": {
+          "batch": 128,
+          "context": 8192,
+          "kv_tokens": 147456,
+          "prefill_rows": 8192
+        }
+      },
+      "checkpoint": {
+        "path": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/model.safetensors",
+        "bytes": 1503300328
+      },
+      "base_image": {
+        "directory": "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1",
+        "catalog": {
+          "name": "Qwen3-0.6B",
+          "key": 1,
+          "architecture": "qwen3",
+          "source": "Qwen/Qwen3-0.6B",
+          "serving": {
+            "batch": 128,
+            "context": 8192,
+            "kv_tokens": 147456,
+            "prefill_rows": 8192
+          }
+        }
+      },
+      "configuration_differs_from_base": {
+        "max_position_embeddings": [
+          40960,
+          32768
+        ],
+        "transformers_version": [
+          "4.51.0",
+          "4.51.1"
+        ]
+      },
+      "layout": {
+        "weights_bytes": 1192429568,
+        "rope_bytes": 16777216,
+        "programs_offset": 1209212928,
+        "programs_bytes": 168034304,
+        "base_rope_bytes": 20971520,
+        "base_programs_offset": 1213407232
+      },
+      "records": {
+        "numerical": "triton",
+        "max_kv_splits": 2
+      },
+      "checks": {
+        "program_bank_equal_to_base": {
+          "equal": true,
+          "bytes": 168034304,
+          "detail": null
+        },
+        "rotary_rows_equal_to_base_prefix": {
+          "equal": true,
+          "bytes": 16777216,
+          "detail": null
+        },
+        "weight_bank_differs_from_base": true,
+        "weight_bank_equal_to_capture_weights": {
+          "equal": true,
+          "bytes": 1192429568,
+          "detail": "cmp before the transient pack was removed"
+        }
+      }
+    },
+    {
+      "image": "/local-nvme/assets/qwen3guard-gen-8b-native-image-runtime-v3-r1",
+      "bytes": 16566599680,
+      "catalog": {
+        "name": "Qwen3Guard-Gen-8B",
+        "key": 6,
+        "architecture": "qwen3",
+        "source": "Qwen/Qwen3Guard-Gen-8B",
+        "serving": {
+          "batch": 16,
+          "context": 8192,
+          "kv_tokens": 32768,
+          "prefill_rows": 2048
+        }
+      },
+      "checkpoint": {
+        "path": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model.safetensors.index.json",
+        "bytes": 32878
+      },
+      "base_image": {
+        "directory": "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1",
+        "catalog": {
+          "name": "Qwen3-8B",
+          "key": 3,
+          "architecture": "qwen3",
+          "source": "Qwen/Qwen3-8B",
+          "serving": {
+            "batch": 16,
+            "context": 8192,
+            "kv_tokens": 32768,
+            "prefill_rows": 2048
+          }
+        }
+      },
+      "configuration_differs_from_base": {
+        "max_position_embeddings": [
+          40960,
+          32768
+        ],
+        "transformers_version": [
+          "4.51.0",
+          "4.51.1"
+        ]
+      },
+      "layout": {
+        "weights_bytes": 16381747200,
+        "rope_bytes": 16777216,
+        "programs_offset": 16398528512,
+        "programs_bytes": 168041248,
+        "base_rope_bytes": 20971520,
+        "base_programs_offset": 16402722816
+      },
+      "records": {
+        "numerical": "vllm-fa2",
+        "max_kv_splits": 8
+      },
+      "checks": {
+        "program_bank_equal_to_base": {
+          "equal": true,
+          "bytes": 168041248,
+          "detail": null
+        },
+        "rotary_rows_equal_to_base_prefix": {
+          "equal": true,
+          "bytes": 16777216,
+          "detail": null
+        },
+        "weight_bank_differs_from_base": true,
+        "weight_bank_equal_to_capture_weights": {
+          "equal": true,
+          "bytes": 16381747200,
+          "detail": "cmp before the transient pack was removed"
+        }
+      }
+    }
+  ],
+  "input_set": {
+    "path": "kernels/capture/image/inputs-rq1.json",
+    "admitted": [
+      {
+        "device": "vda",
+        "name": "Qwen3-0.6B",
+        "key": 1,
+        "bytes": 1381466112
+      },
+      {
+        "device": "vdb",
+        "name": "Qwen3-8B",
+        "key": 3,
+        "bytes": 16570793984
+      },
+      {
+        "device": "vdc",
+        "name": "Qwen3Guard-Gen-0.6B",
+        "key": 5,
+        "bytes": 1377271808
+      },
+      {
+        "device": "vdd",
+        "name": "Qwen3Guard-Gen-8B",
+        "key": 6,
+        "bytes": 16566599680
+      }
+    ]
+  },
+  "transient": "The weight packs /local-nvme/assets/qwen3guard-gen-{0.6b,8b}-weights-r1 are removed after this check; capture weights rebuilds them from the checkpoints.",
+  "boundary": "Byte checks of Image banks against their inputs and the build catalogue admission; the Images are not yet booted."
+}
