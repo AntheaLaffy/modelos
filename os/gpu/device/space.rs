@@ -61,6 +61,83 @@ fn reserve_mapping<
         }
     }
 }
+/// One VA range for `objects` in order, each starting where the one before
+/// it ends: a KV built from several extents reads as one contiguous range.
+/// Each Object keeps `reserve_mapping`'s large-leaf check at its own offset;
+/// a refusal returns every lease it took.
+fn reserve_run<
+    const A: usize,
+    const T: usize,
+    const O: usize,
+    const R: usize,
+    H: crate::gpu::page_tables::Hardware,
+>(
+    addresses: &mut AddressReservations<A>,
+    tables: &mut PageTables<T>,
+    memory: &mut crate::memory::ObjectMemory<O, R>,
+    hw: &mut H,
+    objects: &[crate::memory::Object],
+    alignment: u64,
+    out: &mut [Option<AddressLease>],
+) -> memory::Result<()> {
+    const LARGE: u64 = 2 << 20;
+    if objects.is_empty() || out.len() < objects.len() {
+        return Err(memory::Error::Invalid);
+    }
+    let total = objects
+        .iter()
+        .try_fold(0u64, |sum, object| sum.checked_add(object.bytes))
+        .ok_or(memory::Error::Invalid)?;
+    let mut minimum = 0;
+    let base = loop {
+        let lease = addresses.reserve_from(total, alignment, minimum)?;
+        let mut conflict = Ok(None);
+        let mut at = lease.range.address;
+        for object in objects {
+            if alignment >= LARGE
+                && object.bytes >= LARGE
+                && object.location.address & (LARGE - 1) == 0
+            {
+                conflict = tables.large_slot_conflict(memory, hw, at, object.bytes & !(LARGE - 1));
+                if !matches!(conflict, Ok(None)) {
+                    break;
+                }
+            }
+            at += object.bytes;
+        }
+        // An unposted VA candidate only: return its SAME ticket either way.
+        addresses.release(lease.ticket)?;
+        match conflict {
+            Ok(None) => break lease.range.address,
+            other => {
+                minimum = other?
+                    .unwrap()
+                    .checked_add(LARGE)
+                    .ok_or(memory::Error::NoSpace)?
+            }
+        }
+    };
+    let mut at = base;
+    for (k, object) in objects.iter().enumerate() {
+        match addresses.reserve_at(
+            Range {
+                address: at,
+                bytes: object.bytes,
+            },
+            alignment,
+        ) {
+            Ok(lease) => out[k] = Some(lease),
+            Err(error) => {
+                for lease in out[..k].iter_mut().filter_map(Option::take) {
+                    let _ = addresses.release(lease.ticket);
+                }
+                return Err(error);
+            }
+        }
+        at += object.bytes;
+    }
+    Ok(())
+}
 // These are the SAME actual physical-object/range budgets as platform Memory,
 // never a model, batch, prompt or compiled-kernel count.
 struct State<'a> {
@@ -185,6 +262,113 @@ mod tests {
         assert_eq!(neighbor_map.virtual_address(), neighbor_va.range.address);
         assert_eq!(memory.free(neighbor), Err(memory::Error::Busy));
         assert_eq!(memory.free(arena), Err(memory::Error::Busy));
+    }
+    #[test]
+    fn a_kv_in_pieces_maps_as_one_contiguous_range() {
+        use crate::memory::state::transfer::MappedRange;
+        let mut memory = memory::ObjectMemory::<64, 64>::new(96);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        // 48 MiB of VRAM free as three 16 MiB holes: a 40 MiB KV in three
+        // extents that are not physically adjacent.
+        let mut held = [None; 6];
+        for (slot, mib) in held.iter_mut().zip([16u64, 2, 16, 2, 16, 12]) {
+            *slot = Some(
+                memory
+                    .allocate(Kind::Tensor, Tier::Vram, mib << 20, 2 << 20)
+                    .unwrap(),
+            );
+        }
+        for hole in [0, 2, 4] {
+            memory.free(held[hole].unwrap()).unwrap();
+        }
+        let extents = [16u64, 16, 8].map(|mib| {
+            let id = memory
+                .allocate(Kind::KvBlock, Tier::Vram, mib << 20, 2 << 20)
+                .unwrap();
+            memory.get(id).unwrap()
+        });
+        assert_ne!(
+            extents[0].location.address + extents[0].bytes,
+            extents[1].location.address
+        );
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 1 << 30,
+        };
+        let mut addresses = AddressReservations::<64>::new(managed).unwrap();
+        let mut tables = PageTables::<64>::new_in(
+            Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            },
+            managed,
+            Tier::Ram,
+        )
+        .unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let mut leases = [None; 16];
+        reserve_run(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            &extents,
+            2 << 20,
+            &mut leases,
+        )
+        .unwrap();
+        assert!(leases[3].is_none());
+        let base = leases[0].unwrap().range.address;
+        let mut at = base;
+        let mut maps = std::vec::Vec::new();
+        for (extent, lease) in extents.iter().zip(leases) {
+            let lease = lease.unwrap();
+            assert_eq!(
+                (lease.range.address, lease.range.bytes),
+                (at, extent.bytes),
+                "each extent maps where the one before it ends"
+            );
+            at += extent.bytes;
+            maps.push(
+                tables
+                    .map(&mut memory, &mut hw, extent.id, lease.range.address, &quiet)
+                    .unwrap()
+                    .finish(&mut tables, &mut hw)
+                    .ok()
+                    .unwrap(),
+            );
+        }
+        let more: std::vec::Vec<&Mapping> = maps[1..].iter().collect();
+        let kv = MappedRange::over(&maps[0], &more, 0, 40 << 20).unwrap();
+        assert_eq!((kv.address(), kv.bytes()), (base, 40 << 20));
+        // A run the managed range cannot hold leaves no lease behind.
+        let before = addresses.stats();
+        let mut big = extents[0];
+        big.bytes = 1 << 30;
+        let mut refused = [None; 16];
+        assert!(reserve_run(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            &[big],
+            2 << 20,
+            &mut refused,
+        )
+        .is_err());
+        assert!(refused.iter().all(Option::is_none));
+        assert_eq!(addresses.stats(), before);
     }
     #[test]
     fn pressure_reuse_keeps_small_tables_and_live_neighbors_without_exhausting_object_metadata() {
@@ -727,6 +911,45 @@ impl<'a> Space<'a> {
         alignment: u64,
     ) -> memory::Result<Reservation> {
         self.reserve_object_view(id, alignment, Some((offset, bytes)))
+    }
+    /// Reserve one VA range for these Objects in order, each where the one
+    /// before it ends (`reserve_run`), as one Reservation each: a KV built
+    /// from several extents maps as one contiguous range.
+    pub fn reserve_run(
+        &mut self,
+        ids: &[ObjectId],
+        alignment: u64,
+        out: &mut [Option<Reservation>],
+    ) -> memory::Result<()> {
+        use crate::memory::state::kv::KV_EXTENTS;
+        self.live()?;
+        if ids.is_empty() || ids.len() > KV_EXTENTS || out.len() < ids.len() {
+            return Err(memory::Error::Invalid);
+        }
+        let s = unsafe { &mut *self.state };
+        let mut leases = [None; KV_EXTENTS];
+        unsafe {
+            objects::with_memory(|memory| {
+                let mut found = [memory.get(ids[0])?; KV_EXTENTS];
+                for (slot, &id) in found.iter_mut().zip(ids) {
+                    *slot = memory.get(id)?;
+                }
+                reserve_run(
+                    s.addresses.as_mut().unwrap(),
+                    s.tables.as_mut().unwrap(),
+                    memory,
+                    s.mmu.as_mut().unwrap(),
+                    &found[..ids.len()],
+                    alignment,
+                    &mut leases,
+                )
+            })
+        }?;
+        let owner = self.metadata.object();
+        for (slot, lease) in out.iter_mut().zip(leases).take(ids.len()) {
+            *slot = lease.map(|lease| Reservation { lease, owner });
+        }
+        Ok(())
     }
     fn reserve_object_view(
         &mut self,

@@ -377,3 +377,48 @@ fn native_chunks_preserve_geometry_and_fail_before_writing_unpublished_descripto
         Err(Error::Invalid)
     ));
 }
+#[test]
+fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
+    let mut world = World::new();
+    // Two KV extents mapped back to back in VA.
+    let a = world.map(6, 16 << 20, Tier::Vram);
+    let b = world.map(7, 16 << 20, Tier::Vram);
+    let gap = world.map(9, 4096, Tier::Vram);
+    assert_eq!(b.virtual_address(), a.virtual_address() + a.bytes());
+    let more = [&b];
+    let kv = MappedRange::over(&a, &more, 0, 32 << 20).unwrap();
+    assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
+    assert!(core::ptr::eq(kv.mapping(), &a));
+    assert_eq!(kv.more().len(), 1);
+    assert!(
+        MappedRange::new(&a, 0, 32 << 20).is_err(),
+        "one extent holds 16 MiB"
+    );
+    let apart = [&gap];
+    assert!(matches!(
+        MappedRange::over(&a, &apart, 0, 4096),
+        Err(Error::Bounds)
+    ));
+    // A region across the extents' seam resolves through both Mappings.
+    let snapshot = world.map(10, 4 << 20, Tier::Ram);
+    let regions = [Region {
+        address: a.virtual_address() + (15 << 20),
+        bytes: 2 << 20,
+        ..Default::default()
+    }];
+    let live = [&a, &b];
+    let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
+    let plan = CopyPlan::new_chunked(&regions, &live, frame, Direction::Save, 2 << 20).unwrap();
+    assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
+    assert!(matches!(
+        CopyPlan::new(&regions, &[&a], frame, Direction::Save),
+        Err(Error::Missing)
+    ));
+    // The second extent backs the range too: a snapshot there aliases it.
+    let inside = MappedRange::over(&a, &more, 16 << 20, 2 << 20).unwrap();
+    assert_eq!(inside.address(), b.virtual_address());
+    assert!(matches!(
+        CopyPlan::new(&regions, &live, inside, Direction::Save),
+        Err(Error::Invalid)
+    ));
+}

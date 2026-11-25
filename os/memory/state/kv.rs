@@ -10,6 +10,9 @@ use crate::memory::{
 use crate::resources::Handle;
 use core::cell::{Cell, UnsafeCell};
 
+/// The most physical extents one KV backing holds.
+pub const KV_EXTENTS: usize = 16;
+
 /// Reserved physical KV bytes, with no logical users or initialization claim.
 /// Growth holds this capability while the original active pool drains. It is
 /// turned into the same KvPool only during the next fenced activation.

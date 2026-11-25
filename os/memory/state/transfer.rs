@@ -15,21 +15,46 @@ pub enum Direction {
     Save,
     Restore,
 }
-/// A subrange of an actual MMU-fenced Mapping. The mapping's Object pin is
-/// held by this borrow; a nominal Image bank address cannot construct one.
+/// A subrange of actual MMU-fenced Mappings: one Mapping, or a run of them
+/// each starting in VA where the one before it ends (a KV built from several
+/// extents, `Space::reserve_run`). The mappings' Object pins are held by
+/// this borrow; a nominal Image bank address cannot construct one.
 #[derive(Clone, Copy)]
 pub struct MappedRange<'a> {
     mapping: &'a Mapping,
+    more: &'a [&'a Mapping],
     offset: u64,
     bytes: u64,
 }
 impl<'a> MappedRange<'a> {
     pub fn new(mapping: &'a Mapping, offset: u64, bytes: u64) -> Result<Self> {
-        if bytes == 0 || offset > mapping.bytes() || bytes > mapping.bytes() - offset {
+        Self::over(mapping, &[], offset, bytes)
+    }
+    /// A range over `first` and the mappings in `more`, each of which starts
+    /// in VA where the one before it ends. `offset` counts from `first`.
+    pub fn over(
+        first: &'a Mapping,
+        more: &'a [&'a Mapping],
+        offset: u64,
+        bytes: u64,
+    ) -> Result<Self> {
+        let mut total = first.bytes();
+        for m in more {
+            let end = first
+                .virtual_address()
+                .checked_add(total)
+                .ok_or(Error::Bounds)?;
+            if m.virtual_address() != end {
+                return Err(Error::Bounds);
+            }
+            total = total.checked_add(m.bytes()).ok_or(Error::Bounds)?;
+        }
+        if bytes == 0 || offset > total || bytes > total - offset {
             return Err(Error::Bounds);
         }
         let range = Self {
-            mapping,
+            mapping: first,
+            more,
             offset,
             bytes,
         };
@@ -42,15 +67,21 @@ impl<'a> MappedRange<'a> {
     pub fn bytes(&self) -> u64 {
         self.bytes
     }
+    /// The first Mapping, where the range's VA counts from.
     pub fn mapping(&self) -> &'a Mapping {
         self.mapping
     }
-    fn backing(&self) -> Backing {
-        Backing {
-            object: self.mapping.object(),
-            offset: self.mapping.object_offset() + self.offset,
-            bytes: self.bytes,
-        }
+    /// The Mappings after the first, in VA order: empty for one Mapping.
+    pub fn more(&self) -> &'a [&'a Mapping] {
+        self.more
+    }
+    fn pieces(&self) -> Result<Pieces> {
+        Pieces::of(self.address(), self.bytes, |at| {
+            core::iter::once(self.mapping)
+                .chain(self.more.iter().copied())
+                .find(|m| contains(m, at))
+                .ok_or(Error::Missing)
+        })
     }
 }
 #[derive(Clone, Copy)]
@@ -62,6 +93,60 @@ struct Backing {
 fn aliases(a: Backing, b: Backing) -> bool {
     a.object == b.object && a.offset < b.offset + b.bytes && b.offset < a.offset + a.bytes
 }
+/// The most Mappings one range resolves through: a KV's extents.
+const PIECES: usize = crate::memory::state::kv::KV_EXTENTS;
+/// The Backing of each Mapping a VA range crosses, in VA order: one for a
+/// range inside one Mapping, one an extent for a range across a KV's.
+#[derive(Clone, Copy)]
+struct Pieces {
+    items: [Backing; PIECES],
+    count: usize,
+}
+impl Pieces {
+    /// `find` names the Mapping holding each address the walk reaches.
+    fn of<'m>(
+        address: u64,
+        bytes: u64,
+        mut find: impl FnMut(u64) -> Result<&'m Mapping>,
+    ) -> Result<Self> {
+        extent(address, bytes)?;
+        let (mut at, mut left) = (address, bytes);
+        let mut pieces: Option<Self> = None;
+        while left != 0 {
+            let m = find(at)?;
+            let inside = at - m.virtual_address();
+            let piece = Backing {
+                object: m.object(),
+                offset: m.object_offset() + inside,
+                bytes: left.min(m.bytes() - inside),
+            };
+            match pieces.as_mut() {
+                None => {
+                    pieces = Some(Self {
+                        items: [piece; PIECES],
+                        count: 1,
+                    })
+                }
+                Some(p) if p.count < PIECES => {
+                    p.items[p.count] = piece;
+                    p.count += 1;
+                }
+                Some(_) => return Err(Error::Bounds),
+            }
+            at += piece.bytes;
+            left -= piece.bytes;
+        }
+        pieces.ok_or(Error::Bounds)
+    }
+    fn aliases(&self, other: &Self) -> bool {
+        self.items[..self.count]
+            .iter()
+            .any(|&a| other.items[..other.count].iter().any(|&b| aliases(a, b)))
+    }
+}
+fn contains(m: &Mapping, address: u64) -> bool {
+    address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
+}
 fn extent(address: u64, bytes: u64) -> Result<()> {
     if address == 0 || bytes == 0 || address.checked_add(bytes).is_none_or(|e| e > 1 << 57) {
         Err(Error::Bounds)
@@ -69,25 +154,22 @@ fn extent(address: u64, bytes: u64) -> Result<()> {
         Ok(())
     }
 }
-fn locate(mappings: &[&Mapping], address: u64, bytes: u64) -> Result<Backing> {
-    extent(address, bytes)?;
-    let mut found = None;
-    for m in mappings {
-        if address >= m.virtual_address()
-            && address - m.virtual_address() < m.bytes()
-            && bytes <= m.bytes() - (address - m.virtual_address())
-        {
-            if found.is_some() {
-                return Err(Error::Invalid);
+/// Resolve a VA range through `mappings`: one piece a Mapping it crosses,
+/// so a region across a KV's extents resolves through each extent's
+/// Mapping. Two Mappings holding one address are refused.
+fn locate<'m>(mappings: &[&'m Mapping], address: u64, bytes: u64) -> Result<Pieces> {
+    Pieces::of(address, bytes, |at| {
+        let mut found = None;
+        for &m in mappings {
+            if contains(m, at) {
+                if found.is_some() {
+                    return Err(Error::Invalid);
+                }
+                found = Some(m);
             }
-            found = Some(Backing {
-                object: m.object(),
-                offset: m.object_offset() + address - m.virtual_address(),
-                bytes,
-            });
         }
-    }
-    found.ok_or(Error::Missing)
+        found.ok_or(Error::Missing)
+    })
 }
 /// The canonical schema/page-map decoder supplies Regions. Before constructing
 /// this plan, the owner has fenced actual map readback, decoded it with the model's
@@ -138,6 +220,7 @@ impl<'a> CopyPlan<'a> {
         let mut payload = 0u64;
         let mut transferred = 0u64;
         let mut copies = 0usize;
+        let frame = snapshot.pieces()?;
         for (i, r) in regions.iter().enumerate() {
             if r.offset != payload || r.bytes == 0 {
                 return Err(Error::Invalid);
@@ -148,8 +231,7 @@ impl<'a> CopyPlan<'a> {
             } else {
                 None
             };
-            if aliases(main, snapshot.backing())
-                || mirror.is_some_and(|b| aliases(b, snapshot.backing()) || aliases(b, main))
+            if main.aliases(&frame) || mirror.is_some_and(|b| b.aliases(&frame) || b.aliases(&main))
             {
                 return Err(Error::Invalid);
             }
@@ -160,9 +242,9 @@ impl<'a> CopyPlan<'a> {
                 } else {
                     None
                 };
-                if aliases(main, a)
-                    || b.is_some_and(|b| aliases(main, b))
-                    || mirror.is_some_and(|m| aliases(m, a) || b.is_some_and(|b| aliases(m, b)))
+                if main.aliases(&a)
+                    || b.is_some_and(|b| main.aliases(&b))
+                    || mirror.is_some_and(|m| m.aliases(&a) || b.is_some_and(|b| m.aliases(&b)))
                 {
                     return Err(Error::Invalid);
                 }
@@ -258,17 +340,17 @@ impl<'a> CopyPlan<'a> {
         release: MappedRange<'_>,
         value: u32,
     ) -> Result<usize> {
+        let signal = release.pieces()?;
         if copies.len() < self.copies
             || release.bytes != 4
             || release.address() & 3 != 0
-            || aliases(release.backing(), self.snapshot.backing())
+            || signal.aliases(&self.snapshot.pieces()?)
         {
             return Err(Error::Bounds);
         }
         for r in self.regions {
-            if aliases(release.backing(), locate(self.live, r.address, r.bytes)?)
-                || r.mirror != 0
-                    && aliases(release.backing(), locate(self.live, r.mirror, r.bytes)?)
+            if signal.aliases(&locate(self.live, r.address, r.bytes)?)
+                || r.mirror != 0 && signal.aliases(&locate(self.live, r.mirror, r.bytes)?)
             {
                 return Err(Error::Invalid);
             }
