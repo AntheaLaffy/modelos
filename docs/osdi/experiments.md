@@ -35,7 +35,7 @@ optimization runs before all of them exist.
   the 27B and Flash; TTFT and time-a-token SLOs per model.
 - Baselines: Prism's kvcached (OSDI'26) on vLLM; ServerlessLLM 0.8 (OSDI'24, installed);
   vLLM sleep levels 1 and 2; always-resident processes with fixed memory shares; MPS
-  and time slicing.
+  and time slicing; Aegaeon (SOSP'25), token-level model auto-scaling (quote 445).
 - Breakdown: queueing, activation, prefill, decode per request; activation CDF.
 - System needed: one VRAM budget across Instances as a policy table (marginal value of
   VRAM per model, park and wake by it); SLO-aware admission across models; KV and state
@@ -63,7 +63,7 @@ figure from "off" to "on", as LithOS's feature breakdown:
 | Mechanism | Experiment | System state (design-status part 8) | Owner |
 |---|---|---|---|
 | One VRAM budget across models | RQ1's scene, budget policy against fixed shares | cross-model policy missing | coordinator |
-| Runlist priority and compute preemption | a latency-bound chat model beside a batch agent model; P99 TTFT of the first, jobs an hour of the second; against MPS priority and time slicing | priority read, preemption unused | coordinator (`os/gpu/runlist.rs`, policy table) |
+| Runlist priority and compute preemption | a latency-bound chat model beside a batch agent model; P99 TTFT of the first, jobs an hour of the second; against XSched (OSDI'25), LithOS (SOSP'25), MPS priority and time slicing (quote 445) | priority read, preemption unused | coordinator (`os/gpu/runlist.rs`, policy table) |
 | Several copy engines | Flash decode with expert fills on COPY4/COPY5 beside compute (microbenchmark today: 20.00 against 31.97 ms) | partly used; `free_copy` read by nothing | `codex` (9b) |
 | Access counters | KV hot and cold for long-context agents: which blocks stay in VRAM across tool calls (Continuum's question) | counted, reach no policy table | `q27` (the 27B's KV tier) |
 | GPU replayable faults | first-touch placement of KV and n-gram rows | ring up, never booted with a demand range | `q27` |
@@ -96,7 +96,11 @@ figure from "off" to "on", as LithOS's feature breakdown:
 3. One verification run of every piece (`docs/design-status.md` part 12), coherent text.
 4. Measurements in the order RQ1 (with RQ3's budget bar), RQ3, RQ2, RQ4, RQ5.
 5. Baselines are set up by the coordinator during 1 and 2: kvcached, ServerlessLLM's
-   runner, vLLM sleep, MPS and time slicing, KTransformers, llama.cpp, SGLang HiCache.
+   runner, vLLM sleep, MPS and time slicing, KTransformers, llama.cpp, SGLang HiCache,
+   and since quote 445 ("这些都确实要测试") XSched, LithOS and Aegaeon. XSched is open
+   source; LithOS and Aegaeon publish no code as of 2026-11-25, so how each runs (an
+   artifact, or a reimplementation of the paper's policy on the same Linux stack,
+   named as such) is settled in `docs/todo.md`.
 
 GPU time, one GPU in series: RQ1 about 22 h (three sweeps, six points, five systems),
 RQ2 4 h, RQ3 6 h, RQ4 18 h (long-context sessions, concurrency sweeps), RQ5 3 h:
