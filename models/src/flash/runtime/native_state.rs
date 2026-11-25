@@ -404,17 +404,6 @@ pub(super) fn publish(
             (b" bank=", r.bank as u64),
         ],
     );
-    if let Some(version) = frame.version(r.bank as u32) {
-        note(
-            b"ROLE_GRAPH_NATIVE_COMMIT before=",
-            &[
-                (b"", saved.version.position),
-                (b" after=", version.position),
-                (b" end=", end as u64),
-                (b" bank=", r.bank as u64),
-            ],
-        );
-    }
     if !tail.known {
         for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
             note(
@@ -453,6 +442,19 @@ pub(super) fn publish(
     request.drafts_at = end as u32;
     frame.release_saved(r.bank as u32);
     frame.published(r.bank as u32);
+    // The public Version view intentionally hides a retained recovery bank.
+    // Observe it only after the existing successful publication releases it.
+    if let Some(version) = frame.version(r.bank as u32) {
+        note(
+            b"ROLE_GRAPH_NATIVE_COMMIT before=",
+            &[
+                (b"", saved.version.position),
+                (b" after=", version.position),
+                (b" end=", end as u64),
+                (b" bank=", r.bank as u64),
+            ],
+        );
+    }
     out[0] = answer;
     Ok(())
 }
