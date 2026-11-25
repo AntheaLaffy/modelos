@@ -344,17 +344,21 @@ impl<F> Replays<F> {
 pub const KV_CHUNK: u64 = LARGE;
 
 /// The demand range a native Image's activation declares: its KV pool laid
-/// out at the Image's envelope (`Model::state_layout`), `planes` K and V
-/// planes of `stride` bytes. Each plane's first `head` bytes, slot zero and
-/// the startup tokens (`state_layout_for_tokens`), are backed at activation;
-/// the rest of every plane, the tokens beyond startup, has no backing until a
-/// GPU fault touches it, and then gets it one `chunk` at a time.
+/// out at the Image's envelope, `planes` K and V planes of `stride` bytes
+/// from `va`. The first `rows` bytes of every plane, slot zero and the
+/// tokens the activation backs, are backed at activation by the pool's own
+/// extents: the plane's head, the whole pages holding those rows (`head`).
+/// The rest of each plane, up to the next plane's head, is its tail: no
+/// backing until a GPU fault touches it, then one `chunk` at a time from
+/// the tail's start. A stride need not be a whole number of pages (a model's
+/// planes hold `kv_slots` rows): the page a plane ends in starts the next
+/// plane's head, so it is backed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KvTail {
     va: u64,
     stride: u64,
     planes: u64,
-    head: u64,
+    rows: u64,
     chunk: u64,
 }
 /// One first-touch extent inside a declared range.
@@ -365,43 +369,62 @@ pub struct Touch {
     /// Position over every plane's extents, for the owner's placed set.
     pub index: u64,
 }
+/// One part of a plane's head: `bytes` of the pool extent `id` from
+/// `offset`, mapped at `va` (`KvTail::pieces`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Piece {
+    pub id: ObjectId,
+    pub offset: u64,
+    pub bytes: u64,
+    pub va: u64,
+}
 impl KvTail {
-    /// The tail beyond `startup`; both layouts are the same model's. A
-    /// startup plane that, rounded up to a page, fills the envelope's plane
-    /// declares nothing.
+    /// The tail of a KV pool laid out at `envelope` whose `startup` tokens
+    /// are backed; both layouts are the same model's. `None` when the KV is
+    /// not whole K/V planes (each layout's `kv_bytes` a whole number of its
+    /// stride, with as many planes in both: state that does not grow with
+    /// the tokens, such as Qwen3.5's recurrent prefix, breaks this), or when
+    /// a plane keeps less than two pages beyond its startup rows: such a pool
+    /// is backed whole.
     pub fn from_layouts(
         va: u64,
         startup: &crate::model::StateLayout,
         envelope: &crate::model::StateLayout,
         chunk: u64,
     ) -> Result<Option<Self>, Error> {
-        let stride = envelope.kv_stride;
-        if stride == 0
-            || chunk == 0
-            || startup.kv_stride == 0
-            || startup.kv_stride > stride
-            || startup.kv_tokens > envelope.kv_tokens
-            || (va | stride | chunk) & (PAGE - 1) != 0
-            || envelope.kv_bytes % stride != 0
-            || startup.kv_bytes % startup.kv_stride != 0
-            || envelope.kv_bytes / stride != startup.kv_bytes / startup.kv_stride
+        if chunk == 0
+            || (va | chunk) & (PAGE - 1) != 0
             || va
                 .checked_add(envelope.kv_bytes)
                 .is_none_or(|end| end > 1 << 57)
         {
             return Err(Error::Invalid);
         }
-        let head = (startup.kv_stride + PAGE - 1) & !(PAGE - 1);
-        if head >= stride {
+        let (stride, rows) = (envelope.kv_stride, startup.kv_stride);
+        if rows == 0
+            || stride <= rows
+            || envelope.kv_bytes == 0
+            || envelope.kv_bytes % stride != 0
+            || startup.kv_bytes % rows != 0
+            || envelope.kv_bytes / stride != startup.kv_bytes / rows
+            || stride - rows < 2 * PAGE
+        {
             return Ok(None);
         }
         Ok(Some(Self {
             va,
             stride,
             planes: envelope.kv_bytes / stride,
-            head,
+            rows,
             chunk,
         }))
+    }
+    /// The same tail at `va`: the KV's VA once the activation reserved it.
+    pub fn at(self, va: u64) -> Result<Self, Error> {
+        if va & (PAGE - 1) != 0 || va.checked_add(self.bytes()).is_none_or(|end| end > 1 << 57) {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { va, ..self })
     }
     pub fn virtual_address(&self) -> u64 {
         self.va
@@ -410,8 +433,79 @@ impl KvTail {
     pub fn bytes(&self) -> u64 {
         self.stride * self.planes
     }
+    pub fn planes(&self) -> u64 {
+        self.planes
+    }
+    /// The pages plane `plane`'s head spans: from the page its first row is
+    /// in to the page past its last backed row.
+    pub fn head(&self, plane: u64) -> (u64, u64) {
+        let start = self.va + plane * self.stride;
+        (
+            start & !(PAGE - 1),
+            (start + self.rows + PAGE - 1) & !(PAGE - 1),
+        )
+    }
+    /// Plane `plane`'s tail: from its head's end to the next plane's head,
+    /// the last plane's to the page past the pool.
+    fn tail(&self, plane: u64) -> (u64, u64) {
+        let end = if plane + 1 < self.planes {
+            (self.va + (plane + 1) * self.stride) & !(PAGE - 1)
+        } else {
+            (self.va + self.bytes() + PAGE - 1) & !(PAGE - 1)
+        };
+        (self.head(plane).1, end)
+    }
+    /// The bytes every plane's head takes: what the activation backs.
+    pub fn head_bytes(&self) -> u64 {
+        (0..self.planes)
+            .map(|plane| {
+                let (start, end) = self.head(plane);
+                end - start
+            })
+            .sum()
+    }
+    /// The most Mappings the heads take over a pool in `extents` extents:
+    /// one a plane, and one more where a head crosses from one extent into
+    /// the next (`pieces`).
+    pub fn head_pieces(&self, extents: usize) -> u64 {
+        self.planes + extents.saturating_sub(1) as u64
+    }
+    /// The heads over the pool's `extents` in VA order: each plane's head
+    /// is backed where the one before it ends, one piece an extent it
+    /// crosses.
+    pub fn pieces<'e>(&self, extents: &'e [Object]) -> impl Iterator<Item = Piece> + 'e {
+        let tail = *self;
+        let (mut plane, mut inside, mut extent, mut within) = (0u64, 0u64, 0usize, 0u64);
+        core::iter::from_fn(move || loop {
+            if plane >= tail.planes {
+                return None;
+            }
+            let (start, end) = tail.head(plane);
+            if inside == end - start {
+                plane += 1;
+                inside = 0;
+                continue;
+            }
+            let object = extents.get(extent)?;
+            if within == object.bytes {
+                extent += 1;
+                within = 0;
+                continue;
+            }
+            let bytes = (end - start - inside).min(object.bytes - within);
+            let piece = Piece {
+                id: object.id,
+                offset: within,
+                bytes,
+                va: start + inside,
+            };
+            inside += bytes;
+            within += bytes;
+            return Some(piece);
+        })
+    }
     fn per_plane(&self) -> u64 {
-        (self.stride - self.head).div_ceil(self.chunk)
+        (self.stride - self.rows + PAGE).div_ceil(self.chunk)
     }
     /// Every extent a fault can place.
     pub fn extents(&self) -> u64 {
@@ -421,32 +515,19 @@ impl KvTail {
     /// plane's backed head, where a fault stays the Step's own failure.
     pub fn touch(&self, address: u64) -> Option<Touch> {
         let offset = address.checked_sub(self.va)?;
-        let plane = offset / self.stride;
-        if plane >= self.planes {
+        let plane = (offset / self.stride).min(self.planes.checked_sub(1)?);
+        let (start, end) = self.tail(plane);
+        if address < start || address >= end {
             return None;
         }
-        let index = (offset % self.stride).checked_sub(self.head)? / self.chunk;
-        let start = self.head + index * self.chunk;
+        let index = (address - start) / self.chunk;
+        let at = start + index * self.chunk;
         Some(Touch {
-            va: self.va + plane * self.stride + start,
-            bytes: core::cmp::min(self.chunk, self.stride - start),
+            va: at,
+            bytes: core::cmp::min(self.chunk, end - at),
             index: plane * self.per_plane() + index,
         })
     }
-}
-/// The range a native Image's activation declares with the `demand-faults`
-/// feature, from the layouts it chose for its KV pool: the pool at `va`,
-/// laid out at `laid_out` (its planes and their stride), of which the
-/// tokens of `backed` are backed at activation. A pool that backs every
-/// token of the layout it is laid out at declares nothing. Off by default,
-/// so current boots declare nothing.
-#[cfg(feature = "demand-faults")]
-pub fn declare_kv_tail(
-    va: u64,
-    laid_out: &crate::model::StateLayout,
-    backed: &crate::model::StateLayout,
-) -> Result<Option<KvTail>, Error> {
-    KvTail::from_layouts(va, backed, laid_out, KV_CHUNK)
 }
 /// What one replayable fault did against a declared range.
 #[must_use = "A Mapped demand retains its KV block until its Batch replays"]
@@ -478,6 +559,10 @@ impl<const WORDS: usize> Declared<WORDS> {
     }
     pub fn range(&self) -> KvTail {
         self.range
+    }
+    /// Nothing placed: the tail's extents were all freed (`Tail::release`).
+    fn clear(&mut self) {
+        self.placed = [0; WORDS];
     }
     /// Whether the extent holding `address` was placed.
     pub fn placed(&self, address: u64) -> bool {
@@ -567,10 +652,13 @@ pub enum Served {
 }
 
 /// What the owner keeps for one declared tail: the declaration and its
-/// placed set (`Declared`), the demands mapped since the replay in flight
+/// placed set (`Declared`), the heads' Mappings over the pool's extents
+/// (`heads`, `map_heads`), the demands mapped since the replay in flight
 /// was posted (`next`), the demands that replay serves (`flight`) and its
-/// progress, and each replayed extent's Mapping at its index
-/// (`Touch::index`) in caller-charged storage, kept until the tail retires.
+/// progress, each replayed extent's Mapping at its index (`Touch::index`),
+/// and every kept Mapping in the order it was kept (`run`, the KV's range:
+/// `mappings`), all in caller-charged storage, kept until the tail is
+/// released (`release`) as the activation retires or parks.
 /// The owner drains the GPU's fault ring each pass, hands each fault of the
 /// tail's channel to `fault`, then advances the replay with `poll`. A replay
 /// that fails keeps every demand and Mapping and serves no further fault.
@@ -580,15 +668,32 @@ pub struct Tail<const WORDS: usize> {
     flight: [Option<Demand<'static, u64>>; PER_REPLAY],
     replays: Option<Replays<u64>>,
     mapped: &'static mut [Option<Mapping>],
+    heads: &'static mut [Option<Mapping>],
+    run: &'static mut [Option<&'static Mapping>],
+    listed: usize,
+    /// A head's map waiting for its MMU fence (`map_heads`).
+    pending: Option<PendingMap<u64>>,
+    /// The unmap in flight while the tail is released, and the placed
+    /// extent it frees once it fences (`release`).
+    unmapping: Option<(PendingUnmap<u64>, Option<ObjectId>)>,
+    /// A placed extent whose free the ledger refused, tried again first.
+    freeing: Option<ObjectId>,
     failed: Option<Error>,
 }
 impl<const WORDS: usize> Tail<WORDS> {
-    /// `mapped` holds an empty slot for every extent the tail can place.
+    /// `mapped` holds an empty slot for every extent the tail can place,
+    /// `heads` one for every piece of the heads (`KvTail::head_pieces`), and
+    /// `run` one for each of both.
     pub fn new(
         declared: Declared<WORDS>,
         mapped: &'static mut [Option<Mapping>],
+        heads: &'static mut [Option<Mapping>],
+        run: &'static mut [Option<&'static Mapping>],
     ) -> Result<Self, Error> {
-        if (mapped.len() as u64) < declared.range().extents() || mapped.iter().any(Option::is_some)
+        if (mapped.len() as u64) < declared.range().extents()
+            || run.len() < mapped.len() + heads.len()
+            || mapped.iter().chain(heads.iter()).any(Option::is_some)
+            || run.iter().any(Option::is_some)
         {
             return Err(Error::Invalid);
         }
@@ -598,6 +703,12 @@ impl<const WORDS: usize> Tail<WORDS> {
             flight: [const { None }; PER_REPLAY],
             replays: None,
             mapped,
+            heads,
+            run,
+            listed: 0,
+            pending: None,
+            unmapping: None,
+            freeing: None,
             failed: None,
         })
     }
@@ -609,10 +720,207 @@ impl<const WORDS: usize> Tail<WORDS> {
         let touch = self.declared.range().touch(address)?;
         self.mapped.get(touch.index as usize)?.as_ref()
     }
-    /// Nothing placed: no Mapping kept and no demand waiting for a replay.
+    /// Every Mapping the tail keeps: the heads' in VA order, then each
+    /// placed extent's as its replay finished. The KV's range is the pool's
+    /// VA over these (`MappedRange::sparse`); a later placement appends, so
+    /// a run taken earlier stays valid until the tail is released.
+    pub fn mappings(&self) -> &'static [&'static Mapping] {
+        // `Option<&T>` has `&T`'s representation, the first `listed`
+        // entries are `Some`, and the storage is the declaring activation's
+        // until its tail is released, which first empties the run.
+        unsafe {
+            core::slice::from_raw_parts(self.run.as_ptr().cast::<&'static Mapping>(), self.listed)
+        }
+    }
+    /// The placed extents' Mappings.
+    pub fn placed(&self) -> impl Iterator<Item = &Mapping> {
+        self.mapped.iter().flatten()
+    }
+    /// How many heads' Mappings are kept: the first entries of `mappings`.
+    pub fn head_count(&self) -> usize {
+        self.heads.iter().take_while(|head| head.is_some()).count()
+    }
+    /// Keep `mapping` in the run. # Safety: `mapping` is in this tail's
+    /// storage and stays there until `release` empties the run.
+    unsafe fn list(&mut self, mapping: *const Mapping) -> Result<(), Error> {
+        let slot = self.run.get_mut(self.listed).ok_or(Error::Capacity)?;
+        *slot = Some(&*mapping);
+        self.listed += 1;
+        Ok(())
+    }
+    /// Nothing mapped: no head or placed extent's Mapping kept, no map or
+    /// unmap in flight and no demand waiting for a replay.
     pub fn is_empty(&self) -> bool {
         self.next.iter().chain(&self.flight).all(Option::is_none)
-            && self.mapped.iter().all(Option::is_none)
+            && self
+                .mapped
+                .iter()
+                .chain(self.heads.iter())
+                .all(Option::is_none)
+            && self.pending.is_none()
+            && self.unmapping.is_none()
+    }
+    /// Map the heads from `pool`'s extents (`KvTail::pieces`) through the
+    /// same MMU owner a placed extent goes through, one map and its fence at
+    /// a time: `Ok(true)` once every head's Mapping is fenced and kept.
+    /// # Safety
+    /// The heads' VA is this tail's, reserved by its activation for the
+    /// pool, and nothing uses it until this returns true.
+    pub unsafe fn map_heads<
+        const T: usize,
+        const O: usize,
+        const R: usize,
+        const P: usize,
+        H: Hardware<Fence = u64>,
+    >(
+        &mut self,
+        pool: &KvPool<P>,
+        tables: &mut PageTables<T>,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+    ) -> Result<bool, Error> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let range = self.declared.range();
+        if range.head_bytes() > pool.bytes() {
+            return Err(Error::Invalid);
+        }
+        loop {
+            let done = self.heads.iter().take_while(|head| head.is_some()).count();
+            if let Some(pending) = self.pending.take() {
+                match pending.finish(tables, hw) {
+                    Ok(mapping) => {
+                        let Some(slot) = self.heads.get_mut(done) else {
+                            return Err(Error::Capacity);
+                        };
+                        let kept = slot.insert(mapping) as *const Mapping;
+                        self.list(kept)?;
+                        continue;
+                    }
+                    Err((error, pending)) => {
+                        self.pending = Some(pending);
+                        return if error == Error::Busy {
+                            Ok(false)
+                        } else {
+                            Err(error)
+                        };
+                    }
+                }
+            }
+            let Some(piece) = range.pieces(pool.extents()).nth(done) else {
+                return Ok(true);
+            };
+            if done == self.heads.len() {
+                return Err(Error::Capacity);
+            }
+            let quiet = Quiescent::after_work_fence();
+            self.pending = Some(tables.map_part(
+                memory,
+                hw,
+                piece.id,
+                piece.offset,
+                piece.bytes,
+                piece.va,
+                &quiet,
+            )?);
+        }
+    }
+    /// Release everything this tail maps: each placed extent's Mapping and
+    /// then each head's is unmapped through the same MMU owner, and each
+    /// placed extent is freed once its unmap fences, through the one ledger
+    /// (`ObjectMemory::free`); the heads' backing is the pool's, freed with
+    /// it. A demand still waiting for its replay is driven to it first.
+    /// `Ok(true)` once nothing is mapped, with the placed set clear, so the
+    /// same range starts empty if its pool is mapped again.
+    /// # Safety
+    /// Every user of the KV's VA has drained: its activation retires or
+    /// parks, and no run from `mappings` is read again.
+    pub unsafe fn release<
+        const T: usize,
+        const O: usize,
+        const R: usize,
+        H: Replay<Fence = u64>,
+    >(
+        &mut self,
+        tables: &mut PageTables<T>,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+    ) -> Result<bool, Error> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        if self.next.iter().chain(&self.flight).any(Option::is_some) {
+            self.poll(tables, hw)?;
+            return Ok(false);
+        }
+        if let Some(pending) = self.pending.take() {
+            match pending.finish(tables, hw) {
+                Ok(mapping) => {
+                    let done = self.heads.iter().take_while(|head| head.is_some()).count();
+                    *self.heads.get_mut(done).ok_or(Error::Capacity)? = Some(mapping);
+                }
+                Err((error, pending)) => {
+                    self.pending = Some(pending);
+                    return if error == Error::Busy {
+                        Ok(false)
+                    } else {
+                        Err(error)
+                    };
+                }
+            }
+        }
+        // Nothing reads the run once release starts; its entries go next.
+        for entry in self.run.iter_mut() {
+            *entry = None;
+        }
+        self.listed = 0;
+        loop {
+            if let Some(id) = self.freeing {
+                memory.free(id)?;
+                self.freeing = None;
+            }
+            if let Some((unmap, free)) = self.unmapping.take() {
+                match unmap.finish(memory, tables, hw) {
+                    Ok(()) => self.freeing = free,
+                    Err((error, unmap)) => {
+                        self.unmapping = Some((unmap, free));
+                        return if error == Error::Busy {
+                            Ok(false)
+                        } else {
+                            Err(error)
+                        };
+                    }
+                }
+                continue;
+            }
+            let placed = self.mapped.iter().position(Option::is_some);
+            let (slot, free) = match placed {
+                Some(index) => {
+                    let slot = &mut self.mapped[index];
+                    let id = slot.as_ref().map(Mapping::object);
+                    (slot, id)
+                }
+                None => match self.heads.iter().rposition(Option::is_some) {
+                    Some(index) => (&mut self.heads[index], None),
+                    None => {
+                        self.declared.clear();
+                        return Ok(true);
+                    }
+                },
+            };
+            let Some(mapping) = slot.take() else {
+                return Err(Error::Invalid);
+            };
+            let quiet = Quiescent::after_work_fence();
+            match tables.unmap(memory, hw, mapping, &quiet) {
+                Ok(unmap) => self.unmapping = Some((unmap, free)),
+                Err((error, mapping)) => {
+                    *slot = Some(mapping);
+                    return Err(error);
+                }
+            }
+        }
     }
     /// Serve one drained fault: a fresh extent of the tail is placed into
     /// `pool` and mapped (`Declared::place`) and waits for the next replay
@@ -724,7 +1032,13 @@ impl<const WORDS: usize> Tail<WORDS> {
             };
             match demand.into_mapping() {
                 Ok(mapping) => {
-                    *kept = Some(mapping);
+                    let kept = kept.insert(mapping) as *const Mapping;
+                    // The run has a slot for every head and extent, and each
+                    // is listed once until `release` empties it.
+                    if let Some(entry) = self.run.get_mut(self.listed) {
+                        *entry = Some(unsafe { &*kept });
+                        self.listed += 1;
+                    }
                     served += 1;
                 }
                 Err(demand) => {
@@ -744,6 +1058,7 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::gpu::simulated::Mmu;
+    use crate::memory::state::transfer::MappedRange;
     use crate::model::StateLayout;
     use std::vec::Vec;
     const VA: u64 = 0x4000000;
@@ -804,11 +1119,7 @@ mod tests {
         let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
             .unwrap()
             .unwrap();
-        let mapped = (0..range.extents())
-            .map(|_| None)
-            .collect::<Vec<Option<Mapping>>>()
-            .leak();
-        let tail = Tail::new(Declared::new(range).unwrap(), mapped).unwrap();
+        let tail = tail(range, pool.extents().len());
         Fixture {
             memory,
             tables,
@@ -816,6 +1127,18 @@ mod tests {
             pool,
             tail,
         }
+    }
+    /// A declared `range` in leaked storage, as the activation's tail
+    /// buffer holds it, over a pool in `extents` extents.
+    fn tail(range: KvTail, extents: usize) -> Tail<1> {
+        let slots = |count: u64| (0..count).map(|_| None).collect::<Vec<Option<Mapping>>>();
+        let mapped = slots(range.extents()).leak();
+        let heads = slots(range.head_pieces(extents)).leak();
+        let run = (0..mapped.len() + heads.len())
+            .map(|_| None)
+            .collect::<Vec<Option<&'static Mapping>>>()
+            .leak();
+        Tail::new(Declared::new(range).unwrap(), mapped, heads, run).unwrap()
     }
     fn fault(address: u64) -> Fault {
         Fault {
@@ -853,6 +1176,192 @@ mod tests {
                 .filter(|o| self.pool.extents().iter().all(|e| e.id != o.id))
                 .collect()
         }
+        /// Owner passes until every head is mapped (`Space::map_tail_heads`).
+        fn map_heads(&mut self) {
+            for _ in 0..16 {
+                let done = unsafe {
+                    self.tail
+                        .map_heads(
+                            &self.pool,
+                            &mut self.tables,
+                            &mut self.memory,
+                            &mut self.mmu,
+                        )
+                        .unwrap()
+                };
+                if done {
+                    return;
+                }
+            }
+            panic!("heads still mapping");
+        }
+        /// Owner passes until the tail is released (`Space::release_tail`).
+        fn release(&mut self) {
+            for _ in 0..64 {
+                let done = unsafe {
+                    self.tail
+                        .release(&mut self.tables, &mut self.memory, &mut self.mmu)
+                        .unwrap()
+                };
+                if done {
+                    return;
+                }
+            }
+            panic!("tail still releasing");
+        }
+        fn translate(&self, va: u64) -> Option<Location> {
+            self.mmu.translate(ROOT, va)
+        }
+    }
+    #[test]
+    fn the_heads_map_from_the_pool_and_a_placed_extent_joins_the_kv_range() {
+        let mut f = fixture();
+        f.map_heads();
+        // Plane 0's head at the pool's start, plane 1's after it in the
+        // pool's backing; the tails between them map nothing.
+        let pool = f.pool.extents()[0];
+        let at = |offset: u64| {
+            Some(Location {
+                tier: pool.location.tier,
+                address: pool.location.address + offset,
+            })
+        };
+        assert_eq!(f.translate(VA), at(0));
+        assert_eq!(f.translate(VA + 0x2000), at(0x2000));
+        assert_eq!(f.translate(VA + 0x10000), at(0x3000));
+        assert_eq!(f.translate(VA + 0x12000), at(0x5000));
+        for unplaced in [VA + 0x3000, VA + 0xf000, VA + 0x13000, VA + 0x1f000] {
+            assert_eq!(f.translate(unplaced), None);
+        }
+        assert_eq!(f.memory.ledger(pool.id), Ok((2, 0)));
+        let heads = f.tail.mappings();
+        assert_eq!(
+            heads
+                .iter()
+                .map(|m| (m.virtual_address(), m.object_offset(), m.bytes()))
+                .collect::<Vec<_>>(),
+            [(VA, 0, 0x3000), (VA + 0x10000, 0x3000, 0x3000)]
+        );
+        // The KV's range spans the pool's VA; a region in an unplaced tail
+        // resolves to nothing, a head's to its Mapping.
+        let range = MappedRange::sparse(heads[0], &heads[1..], f.tail.range().bytes()).unwrap();
+        assert_eq!((range.address(), range.bytes()), (VA, 0x20000));
+        assert!(range.mapping_at(VA + 0x18123).is_none());
+        assert_eq!(
+            range.mapping_at(VA + 0x10010).map(Mapping::virtual_address),
+            Some(VA + 0x10000)
+        );
+        // A fault in plane 1's tail is placed and replayed, and the range
+        // taken afterwards covers it.
+        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
+        assert_eq!(f.replay(), 1);
+        let [block] = f.blocks()[..] else {
+            panic!("one block");
+        };
+        let run = f.tail.mappings();
+        assert_eq!(run.len(), 3);
+        let range = MappedRange::sparse(run[0], &run[1..], f.tail.range().bytes()).unwrap();
+        let placed = range.mapping_at(VA + 0x18123).unwrap();
+        assert_eq!(
+            (placed.object(), placed.virtual_address(), placed.bytes()),
+            (block.id, VA + 0x17000, 0x4000)
+        );
+        // The run taken before the fault still names the heads.
+        assert_eq!(heads.len(), 2);
+        assert_eq!(heads[1].virtual_address(), VA + 0x10000);
+    }
+    #[test]
+    fn a_released_tail_frees_its_placed_extents_and_unmaps_its_heads() {
+        let mut f = fixture();
+        f.memory.act_for(7);
+        f.map_heads();
+        for address in [VA + 0x4000, VA + 0x18123] {
+            assert_eq!(f.fault(address), Ok(Served::Mapped));
+        }
+        assert_eq!(f.replay(), 2);
+        let blocks = f.blocks();
+        assert_eq!(blocks.len(), 2);
+        let before = f.memory.stats(Tier::Vram);
+        // A retire or park of the activation: every Mapping is unmapped and
+        // each placed extent is freed through the ledger.
+        f.release();
+        assert!(f.tail.is_empty() && f.tail.mappings().is_empty());
+        assert!(f.blocks().is_empty());
+        for block in &blocks {
+            assert!(f.memory.get(block.id).is_err());
+        }
+        assert_eq!(
+            f.memory.stats(Tier::Vram).free_bytes,
+            before.free_bytes + 0x8000
+        );
+        assert_eq!(f.memory.ledger(f.pool.extents()[0].id), Ok((0, 0)));
+        for va in [VA, VA + 0x4000, VA + 0x10000, VA + 0x17000] {
+            assert_eq!(f.translate(va), None);
+        }
+        assert!(f.tail.mapping(VA + 0x4000).is_none());
+        // Released again: nothing left to do.
+        f.release();
+        // Its pool maps again, as a restore does, and the tail starts empty:
+        // the same fault places a fresh extent.
+        f.map_heads();
+        assert_eq!(f.tail.mappings().len(), 2);
+        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
+        assert_eq!(f.replay(), 1);
+        assert_eq!(f.blocks().len(), 1);
+        // And the pool retires once the tail lets it go.
+        f.release();
+        let Fixture {
+            mut memory, pool, ..
+        } = f;
+        assert!(pool.retire(&mut memory).is_ok());
+        assert!(memory.objects().all(|o| o.kind != Kind::KvBlock));
+    }
+    #[test]
+    fn a_head_across_two_pool_extents_maps_in_two_pieces() {
+        let mut memory = ObjectMemory::<32, 64>::new(79);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 0x100000,
+                    bytes: 0x100000,
+                },
+            )
+            .unwrap();
+        let a = memory
+            .allocate(Kind::KvBlock, Tier::Vram, 0x4000, PAGE)
+            .unwrap();
+        let b = memory
+            .allocate(Kind::KvBlock, Tier::Vram, 0x2000, PAGE)
+            .unwrap();
+        let extents = [memory.get(a).unwrap(), memory.get(b).unwrap()];
+        let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
+            .unwrap()
+            .unwrap();
+        assert_eq!((range.head_bytes(), range.head_pieces(2)), (0x6000, 3));
+        assert_eq!(
+            range.pieces(&extents).collect::<Vec<_>>(),
+            [
+                Piece {
+                    id: a,
+                    offset: 0,
+                    bytes: 0x3000,
+                    va: VA
+                },
+                Piece {
+                    id: a,
+                    offset: 0x3000,
+                    bytes: 0x1000,
+                    va: VA + 0x10000
+                },
+                Piece {
+                    id: b,
+                    offset: 0,
+                    bytes: 0x2000,
+                    va: VA + 0x11000
+                },
+            ]
+        );
     }
     #[test]
     fn a_fault_on_the_declared_tail_is_placed_in_the_pool_mapped_and_replayed() {

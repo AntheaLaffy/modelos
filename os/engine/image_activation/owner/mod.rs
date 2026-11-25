@@ -235,7 +235,7 @@ fn activation_stage(
 /// less what the activation already holds in VRAM, cannot hold it.
 fn native_kv_tier(
     code: &image::activation::code::Code<'static>,
-    layout: crate::model::StateLayout,
+    layout: image::activation::resources::KvLayout,
 ) -> crate::memory::Tier {
     let share = unsafe { crate::engine::owner::registry::vram_share(code.instance()) }.unwrap_or(0);
     match image::activation::resources::Resources::kv_over_share(code, layout, share) {
@@ -1615,10 +1615,13 @@ impl Owner {
                         .map(|instance| instance.pending_state_tokens())
                         .unwrap_or(0);
                     let chosen = code.model().and_then(|model| {
-                        pending_cold_state(self.restore_tokens, pending, |tokens| {
-                            model.state_layout_for_tokens(tokens)
-                        })
-                        .map(|layout| (model.facts().key, layout))
+                        let layout = pending_cold_state(self.restore_tokens, pending, |tokens| {
+                            image::activation::resources::KvLayout::backed(model, tokens)
+                        })?;
+                        let layout = layout.map(|layout| {
+                            image::activation::resources::KvLayout::over(model, layout)
+                        });
+                        Ok((model.facts().key, layout.transpose()?))
                     });
                     let requested = chosen.as_ref().is_ok_and(|(_, layout)| layout.is_some());
                     // KV the Instance's VRAM share cannot hold starts in RAM.
@@ -1663,12 +1666,10 @@ impl Owner {
                 {
                     let tokens = self.restore_tokens;
                     let chosen = code.model().and_then(|model| {
-                        let layout = if tokens != 0 {
-                            model.state_layout_for_tokens(tokens)?
-                        } else {
-                            model.state_layout()?
-                        };
-                        Ok((model.facts().key, layout))
+                        Ok((
+                            model.facts().key,
+                            image::activation::resources::KvLayout::of(model, tokens)?,
+                        ))
                     });
                     if let Ok((key, layout)) = chosen {
                         if native_kv_tier(code, layout) == crate::memory::Tier::Ram {

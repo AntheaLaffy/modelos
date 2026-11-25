@@ -342,11 +342,13 @@ mod pressure_tests {
             }
             let before = memory.stats(Tier::Vram);
             assert_eq!(memory.occupancy().1, records - 1);
-            assert!(Resources::needs_room_in(state, ZERO_BYTES, reserved, &memory).unwrap());
+            assert!(Resources::needs_room_in(state.into(), ZERO_BYTES, reserved, &memory).unwrap());
             assert_eq!(memory.stats(Tier::Vram), before);
             assert_eq!(memory.occupancy().1, records - 1);
             memory.free(retained.pop().unwrap()).unwrap();
-            assert!(!Resources::needs_room_in(state, ZERO_BYTES, reserved, &memory).unwrap());
+            assert!(
+                !Resources::needs_room_in(state.into(), ZERO_BYTES, reserved, &memory).unwrap()
+            );
             for id in retained {
                 memory.free(id).unwrap();
             }
@@ -365,7 +367,7 @@ mod pressure_tests {
         };
         let (_, local) = LocalStorage::requirements(0x680, 512).unwrap();
         assert_eq!(local, 0xd0000000);
-        let requests = Resources::device_bytes(state, local, false).unwrap();
+        let requests = Resources::device_bytes(state.into(), local, false).unwrap();
         let mut memory = memory::ObjectMemory::<16, 16>::new(95);
         memory
             .add_range(
@@ -482,7 +484,7 @@ mod pressure_tests {
         assert!(memory
             .needs_room_for(Tier::Vram, [Ok((20 << 20, ZERO_BYTES))])
             .unwrap());
-        assert!(!Resources::needs_room_in(state, ZERO_BYTES, false, &memory).unwrap());
+        assert!(!Resources::needs_room_in(state.into(), ZERO_BYTES, false, &memory).unwrap());
         assert_eq!(memory.stats(Tier::Vram), before);
         // The reservation takes those pieces, and the rest still fits.
         let kv = Resources::reserve_state(&mut memory, 20 << 20, 8192, 1, Tier::Vram).unwrap();
@@ -507,7 +509,7 @@ mod pressure_tests {
         // Pieces beyond what VRAM holds still need room.
         let mut more = state;
         more.kv_bytes = 26 << 20;
-        assert!(Resources::needs_room_in(more, ZERO_BYTES, false, &memory).unwrap());
+        assert!(Resources::needs_room_in(more.into(), ZERO_BYTES, false, &memory).unwrap());
     }
     #[test]
     fn pre_reserved_growth_kv_is_not_charged_again_by_state_preflight() {
@@ -520,7 +522,7 @@ mod pressure_tests {
             page_tokens: 1,
         };
         let local = 0xd0000000;
-        let fresh = Resources::device_bytes(state, local, false).unwrap();
+        let fresh = Resources::device_bytes(state.into(), local, false).unwrap();
         let mut memory = memory::ObjectMemory::<16, 16>::new(96);
         memory
             .add_range(
@@ -542,12 +544,302 @@ mod pressure_tests {
         assert!(memory
             .needs_room_for_asks(Tier::Vram, fresh.into_iter().map(Ok))
             .unwrap());
-        let growth = Resources::device_bytes(state, local, true).unwrap();
+        let growth = Resources::device_bytes(state.into(), local, true).unwrap();
         assert_eq!(growth[0].bytes, 0);
         assert!(!memory
             .needs_room_for_asks(Tier::Vram, growth.into_iter().map(Ok))
             .unwrap());
         memory.free(reserved).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod kv_layout_tests {
+    use super::*;
+    use crate::model::StateLayout;
+    const MIB: u64 = 1 << 20;
+    /// One layer's K and V planes of 256-byte rows with slot zero, as a
+    /// Qwen3 KV lays them out (`StateLayout::for_tokens`).
+    fn planes(tokens: u32) -> StateLayout {
+        let stride = (u64::from(tokens) + 1) * 256;
+        StateLayout {
+            kv_tokens: tokens,
+            kv_stride: stride,
+            kv_bytes: stride * 2,
+            input_bytes: 4096,
+            metadata_bytes: 4096,
+            page_tokens: 1,
+        }
+    }
+    #[test]
+    fn a_fully_backed_kv_reserves_and_lays_out_what_it_backs() {
+        // The default build's KV, and with `demand-faults` a model without a
+        // larger envelope: every token of its layout backed.
+        let state = planes(8191);
+        let kv = KvLayout::from(state);
+        assert_eq!(state.kv_bytes, 4 * MIB);
+        assert_eq!(kv.backing().unwrap(), 4 * MIB);
+        assert_eq!((kv.backed_tokens(), kv.zero_copies().unwrap()), (8191, 2));
+        let [asked, ..] = Resources::device_bytes(kv, ZERO_BYTES, false).unwrap();
+        assert_eq!((asked.bytes, asked.alignment), (4 * MIB, ZERO_BYTES));
+        // A layout of 3 MiB and a page still reserves whole 2 MiB extents.
+        let odd = StateLayout {
+            kv_bytes: 3 * MIB + 4096,
+            ..state
+        };
+        assert_eq!(KvLayout::from(odd).backing().unwrap(), 4 * MIB);
+    }
+    #[cfg(feature = "demand-faults")]
+    #[test]
+    fn a_kv_of_whole_planes_lays_out_the_envelope_and_backs_only_its_heads() {
+        // 63 startup tokens (16 KiB a plane) inside an envelope of 4,095
+        // (1 MiB a plane, so plane 1 starts at 1 MiB).
+        let (startup, envelope) = (planes(63), planes(4095));
+        let kv = KvLayout::within(startup, envelope).unwrap();
+        assert_eq!(
+            (kv.state.kv_tokens, kv.state.kv_stride),
+            (4095, envelope.kv_stride)
+        );
+        let tail = kv.tail().unwrap();
+        assert_eq!(
+            (tail.head(0), tail.head(1)),
+            ((0, 0x4000), (MIB, MIB + 0x4000))
+        );
+        // The heads take 32 KiB: one 2 MiB extent, not the envelope's 2 MiB
+        // a plane; the VA is the envelope's.
+        assert_eq!(
+            (kv.backing().unwrap(), kv.va_bytes().unwrap()),
+            (2 * MIB, 2 * MIB)
+        );
+        assert_eq!((kv.backed_tokens(), kv.zero_copies().unwrap()), (63, 2));
+        let [asked, ..] = Resources::device_bytes(kv, ZERO_BYTES, false).unwrap();
+        assert_eq!(asked.bytes, 2 * MIB);
+        // Backing the envelope's tokens leaves no tail.
+        let whole = KvLayout::within(envelope, envelope).unwrap();
+        assert!(whole.tail().is_none());
+        assert_eq!(whole.backed_tokens(), 4095);
+        // Recurrent state before the planes (Qwen3.5's GDN prefix) is not
+        // whole planes, nor is Flash's byte a token: both stay backed whole.
+        let prefixed = |layout: StateLayout| StateLayout {
+            kv_bytes: layout.kv_bytes + 6 * MIB,
+            ..layout
+        };
+        let kv = KvLayout::within(prefixed(startup), prefixed(envelope)).unwrap();
+        assert!(kv.tail().is_none());
+        assert_eq!(kv.state.kv_tokens, 63);
+        let bytes = |tokens: u32| StateLayout {
+            kv_tokens: tokens,
+            kv_stride: 1,
+            kv_bytes: u64::from(tokens),
+            ..startup
+        };
+        assert!(KvLayout::within(bytes(4096), bytes(65536))
+            .unwrap()
+            .tail()
+            .is_none());
+    }
+    /// A native activation's KV with `demand-faults`, over the host tests'
+    /// simulated MMU: what `Resources` reserves (`KvLayout`, `reserve_kv`,
+    /// `declare_tail`), maps (`map_kv`), serves (`serve_fault`,
+    /// `replay_faults`), ranges (`kv_range`) and releases as it parks or
+    /// retires (`park_tail`, `retire`).
+    #[cfg(feature = "demand-faults")]
+    #[test]
+    fn a_head_only_kv_places_its_tail_on_faults_and_parks_and_retires_with_it() {
+        extern crate std;
+        use crate::gpu::fault::{Binding, Fault};
+        use crate::gpu::page_tables::demand::{Context, Declared, Served, Tail};
+        use crate::gpu::page_tables::PageTables;
+        use crate::gpu::simulated::Mmu;
+        use crate::memory::{Location, ObjectMemory, Range};
+        use std::vec::Vec;
+        static BINDING: Binding = Binding {
+            version: 1,
+            channel: 9,
+            instance: 0x400000,
+            bytes: 4096,
+            aperture: 0,
+            roots: 1,
+            owned: 1,
+            reserved: 0,
+        };
+        const ROOT: Location = Location {
+            tier: Tier::Vram,
+            address: 0x80000,
+        };
+        const VA: u64 = 0x40000000;
+        let mut memory = ObjectMemory::<32, 64>::new(97);
+        for tier in [Tier::Vram, Tier::Ram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 * MIB,
+                        bytes: 16 * MIB,
+                    },
+                )
+                .unwrap();
+        }
+        let mut tables = PageTables::<16>::new(
+            ROOT,
+            Range {
+                address: VA,
+                bytes: 64 * MIB,
+            },
+        )
+        .unwrap();
+        let mut mmu = Mmu::default();
+        let kv = KvLayout::within(planes(63), planes(4095)).unwrap();
+        let declare = |extents: usize| {
+            let range = kv.tail().unwrap().at(VA).unwrap();
+            let slots = |count: u64| (0..count).map(|_| None).collect::<Vec<Option<Mapping>>>();
+            let mapped = slots(range.extents()).leak();
+            let heads = slots(range.head_pieces(extents)).leak();
+            let run = (0..mapped.len() + heads.len())
+                .map(|_| None)
+                .collect::<Vec<Option<&'static Mapping>>>()
+                .leak();
+            Tail::<TAIL_WORDS>::new(Declared::new(range).unwrap(), mapped, heads, run).unwrap()
+        };
+        let fault = |address: u64| Fault {
+            address,
+            instance: BINDING.instance,
+            instance_aperture: BINDING.aperture,
+            info: 0xc0000082,
+            ..Fault::default()
+        };
+        // Head-only reservation: the pool backs 2 MiB for the envelope's
+        // 4,095 tokens, and the tail is declared over the rest of its VA.
+        let reserve = |memory: &mut ObjectMemory<32, 64>| {
+            let backing = KvBacking::reserve_from(
+                memory,
+                Tier::Vram,
+                kv.backing().unwrap(),
+                ZERO_BYTES,
+                kv.state.kv_tokens,
+                kv.state.page_tokens,
+            )
+            .unwrap();
+            Pool::from_backing(&*memory, backing).ok().unwrap()
+        };
+        let mut pool = reserve(&mut memory);
+        assert_eq!((pool.bytes(), pool.tokens()), (2 * MIB, 4095));
+        let mut tail = declare(pool.extents().len());
+        let map = |tail: &mut Tail<TAIL_WORDS>,
+                   pool: &Pool,
+                   tables: &mut PageTables<16>,
+                   memory: &mut ObjectMemory<32, 64>,
+                   mmu: &mut Mmu| {
+            for _ in 0..8 {
+                if unsafe { tail.map_heads(pool, tables, memory, mmu) }.unwrap() {
+                    return;
+                }
+            }
+            panic!("heads still mapping");
+        };
+        let release = |tail: &mut Tail<TAIL_WORDS>,
+                       tables: &mut PageTables<16>,
+                       memory: &mut ObjectMemory<32, 64>,
+                       mmu: &mut Mmu| {
+            for _ in 0..16 {
+                if unsafe { tail.release(tables, memory, mmu) }.unwrap() {
+                    return;
+                }
+            }
+            panic!("tail still releasing");
+        };
+        map(&mut tail, &pool, &mut tables, &mut memory, &mut mmu);
+        let head = pool.extents()[0];
+        assert_eq!(
+            mmu.translate(ROOT, VA + MIB + 0x3000),
+            Some(Location {
+                tier: Tier::Vram,
+                address: head.location.address + 0x7000
+            })
+        );
+        assert_eq!(mmu.translate(ROOT, VA + 0x80000), None);
+        // A fault beyond plane 1's head: the extent from its head's end to
+        // the pool's end is placed in VRAM, owned by the Instance.
+        memory.act_for(5);
+        let served = unsafe {
+            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            tail.fault(
+                &pool,
+                &mut tables,
+                &mut memory,
+                &mut mmu,
+                context,
+                fault(VA + MIB + 0x80000),
+            )
+        };
+        assert_eq!(served, Ok(Served::Mapped));
+        let replayed: usize = (0..4)
+            .map(|_| tail.poll(&mut tables, &mut mmu).unwrap())
+            .sum();
+        assert_eq!(replayed, 1);
+        let placed = tail.placed().next().unwrap();
+        let block = memory.get(placed.object()).unwrap();
+        assert_eq!(
+            (
+                placed.virtual_address(),
+                placed.bytes(),
+                block.location.tier
+            ),
+            (VA + MIB + 0x4000, MIB - 0x4000, Tier::Vram)
+        );
+        assert_eq!(memory.owner(block.id), Ok(5));
+        // The KV's range then covers it, beside the heads.
+        let run = tail.mappings();
+        let range = MappedRange::sparse(run[0], &run[1..], kv.va_bytes().unwrap()).unwrap();
+        assert_eq!((range.address(), range.bytes()), (VA, 2 * MIB));
+        assert_eq!(
+            range.mapping_at(VA + MIB + 0x80000).map(Mapping::object),
+            Some(block.id)
+        );
+        assert!(range.mapping_at(VA + 0x80000).is_none());
+        // Park: the placed extent and the heads are released through the
+        // ledger, then the pool's extents go; the restore reserves the same
+        // split, declares the tail again and maps fresh heads.
+        let split: Vec<u64> = pool.extents().iter().map(|e| e.bytes).collect();
+        release(&mut tail, &mut tables, &mut memory, &mut mmu);
+        assert!(memory.get(block.id).is_err());
+        assert!(pool.retire(&mut memory).is_ok());
+        assert!(memory.objects().all(|o| o.kind != Kind::KvBlock));
+        let backing = KvBacking::reserve_split(
+            &mut memory,
+            Tier::Vram,
+            &split,
+            ZERO_BYTES,
+            kv.state.kv_tokens,
+            kv.state.page_tokens,
+        )
+        .unwrap();
+        pool = Pool::from_backing(&memory, backing).ok().unwrap();
+        tail = declare(pool.extents().len());
+        map(&mut tail, &pool, &mut tables, &mut memory, &mut mmu);
+        assert_eq!(tail.mappings().len(), 2);
+        assert_eq!(mmu.translate(ROOT, VA + MIB + 0x80000), None);
+        let served = unsafe {
+            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            tail.fault(
+                &pool,
+                &mut tables,
+                &mut memory,
+                &mut mmu,
+                context,
+                fault(VA + 0x10000),
+            )
+        };
+        assert_eq!(served, Ok(Served::Mapped));
+        let replayed: usize = (0..4)
+            .map(|_| tail.poll(&mut tables, &mut mmu).unwrap())
+            .sum();
+        assert_eq!(replayed, 1);
+        // Retire: nothing is refused; every KV block goes back.
+        release(&mut tail, &mut tables, &mut memory, &mut mmu);
+        assert!(tail.is_empty());
+        assert!(pool.retire(&mut memory).is_ok());
+        assert!(memory.objects().all(|o| o.kind != Kind::KvBlock));
     }
 }
 
@@ -598,15 +890,154 @@ impl crate::ActivationStep for Fenced {
     }
 }
 
+/// KV bytes in whole 2 MiB extents, as a backing reserves them.
+fn kv_extent_bytes(bytes: u64) -> Result<u64> {
+    bytes
+        .checked_add(ZERO_BYTES - 1)
+        .map(|n| n & !(ZERO_BYTES - 1))
+        .ok_or(Error::Capacity)
+}
+
+/// How a native activation lays its KV out and how many of its tokens get
+/// backing, decided in one place (quote 464): construction, the cold room
+/// check, graph residency's remaining demand, a reservation before
+/// construction (a wake sized from its waiting Requests, KV beyond the VRAM
+/// share, a growth) and a parked state's restore all take it from here.
+#[derive(Clone, Copy)]
+pub(crate) struct KvLayout {
+    /// The layout the activation follows: the KV's VA, plane stride and
+    /// token range, its inputs and its native metadata.
+    pub(crate) state: crate::model::StateLayout,
+    /// With `demand-faults`, a KV laid out at the Image's envelope backs
+    /// each plane's head only: the tail beyond the heads (at VA 0 until the
+    /// activation reserves the KV's VA) and the tokens the heads hold.
+    #[cfg(feature = "demand-faults")]
+    tail: Option<(crate::gpu::page_tables::demand::KvTail, u32)>,
+}
+impl From<crate::model::StateLayout> for KvLayout {
+    /// `state`, every token of it backed.
+    fn from(state: crate::model::StateLayout) -> Self {
+        Self {
+            state,
+            #[cfg(feature = "demand-faults")]
+            tail: None,
+        }
+    }
+}
+impl KvLayout {
+    /// The layout whose tokens a native activation backs: `tokens` when the
+    /// owner chose them (a wake sized from its waiting Requests, a retained
+    /// capacity), else the model's startup layout (`Model::state_layout`).
+    pub(crate) fn backed(
+        model: &dyn crate::model::Model<'_>,
+        tokens: u32,
+    ) -> Result<crate::model::StateLayout> {
+        if tokens != 0 {
+            model.state_layout_for_tokens(tokens)
+        } else {
+            model.state_layout()
+        }
+    }
+    /// The KV that backs `tokens` (`backed`), laid out as `over` lays it.
+    pub(crate) fn of(model: &dyn crate::model::Model<'_>, tokens: u32) -> Result<Self> {
+        Self::over(model, Self::backed(model, tokens)?)
+    }
+    /// `backed`'s tokens as the activation lays them out: by default the
+    /// KV is `backed`, all of it backed. With `demand-faults` it is laid out
+    /// at the Image's envelope (`state_layout_for_tokens` at its `kv_slots`)
+    /// when its KV is whole K/V planes of both layouts (`within`): each
+    /// plane's head holds `backed`'s tokens, the tokens a default build
+    /// backs whole (the model's startup layout, or the tokens the owner
+    /// chose from the Requests waiting for a wake), and the rest of every
+    /// plane is the tail a GPU fault places. A model without a larger
+    /// envelope keeps `backed` whole.
+    pub(crate) fn over(
+        _model: &dyn crate::model::Model<'_>,
+        backed: crate::model::StateLayout,
+    ) -> Result<Self> {
+        #[cfg(feature = "demand-faults")]
+        {
+            let ceiling = _model.facts().kv_slots.saturating_sub(1);
+            match _model.state_layout_for_tokens(ceiling) {
+                Ok(envelope) => return Self::within(backed, envelope),
+                Err(Error::Capacity) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(backed.into())
+    }
+    /// `backed` laid out at `envelope` with only its heads backed when the
+    /// KV has a tail there (`KvTail::from_layouts`) that a declaration holds
+    /// (`TAIL_WORDS`); else `backed`, backed whole. Qwen3.5's KV holds its
+    /// recurrent prefix before the K/V planes, which is not whole planes,
+    /// so it stays backed whole.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) fn within(
+        backed: crate::model::StateLayout,
+        envelope: crate::model::StateLayout,
+    ) -> Result<Self> {
+        use crate::gpu::page_tables::demand::{KvTail, KV_CHUNK};
+        match KvTail::from_layouts(0, &backed, &envelope, KV_CHUNK).map_err(|_| Error::Invalid)? {
+            Some(tail) if tail.extents() <= TAIL_WORDS as u64 * 64 => Ok(Self {
+                state: envelope,
+                tail: Some((tail, backed.kv_tokens)),
+            }),
+            _ => Ok(backed.into()),
+        }
+    }
+    /// The KV's tail beyond its heads, at VA 0.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) fn tail(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
+        self.tail.map(|(tail, _)| tail)
+    }
+    /// The KV bytes reserved at activation, in whole 2 MiB extents: all of
+    /// `state`'s KV, or with a tail, each plane's head.
+    pub(crate) fn backing(&self) -> Result<u64> {
+        #[cfg(feature = "demand-faults")]
+        if let Some((tail, _)) = self.tail {
+            return kv_extent_bytes(tail.head_bytes());
+        }
+        kv_extent_bytes(self.state.kv_bytes)
+    }
+    /// The KV's VA, in whole 2 MiB extents: with a tail, the envelope's.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) fn va_bytes(&self) -> Result<u64> {
+        kv_extent_bytes(self.state.kv_bytes)
+    }
+    /// The tokens backed at activation, which a later wake backs again.
+    pub(crate) fn backed_tokens(&self) -> u32 {
+        #[cfg(feature = "demand-faults")]
+        if let Some((_, tokens)) = self.tail {
+            return tokens;
+        }
+        self.state.kv_tokens
+    }
+    /// The initial copy's writes, 2 MiB at most each, that zero the backed
+    /// KV: the whole backing, or with a tail each plane's head.
+    fn zero_copies(&self) -> Result<u64> {
+        #[cfg(feature = "demand-faults")]
+        if let Some((tail, _)) = self.tail {
+            return Ok((0..tail.planes())
+                .map(|plane| {
+                    let (start, end) = tail.head(plane);
+                    (end - start).div_ceil(ZERO_BYTES)
+                })
+                .sum());
+        }
+        Ok(self.backing()?.div_ceil(ZERO_BYTES))
+    }
+}
+
 #[must_use = "Keep the charged next-state backing through activation or recovery"]
 pub(crate) struct ReservedState {
     key: u64,
-    layout: crate::model::StateLayout,
+    layout: KvLayout,
     backing: Option<KvBacking>,
 }
 impl ReservedState {
+    /// The tokens it backs, which the owner keeps for its next wake.
     pub(crate) fn tokens(&self) -> u32 {
-        self.layout.kv_tokens
+        self.layout.backed_tokens()
     }
     pub(crate) fn bytes(&self) -> u64 {
         self.backing.as_ref().map_or(0, KvBacking::bytes)
@@ -637,11 +1068,12 @@ pub struct Resources<'c> {
     kv_extents: [u64; KV_EXTENTS],
     kv_count: usize,
     kv_usage: Option<crate::memory::access::KvUsage>,
-    /// The layout the KV pool is laid out at and backs (`declare_tail`).
+    /// How the KV is laid out and backed (`KvLayout`): with a tail, its
+    /// VA, stride and tokens are the envelope's and its backing the heads.
     #[cfg(feature = "demand-faults")]
-    kv_layout: crate::model::StateLayout,
+    kv_layout: KvLayout,
     /// The KV tail this activation declared, in `tail_buffer` beside one
-    /// Mapping slot for each extent it can place.
+    /// Mapping slot for each extent it can place and each head piece.
     #[cfg(feature = "demand-faults")]
     tail: Option<&'static mut crate::gpu::page_tables::demand::Tail<TAIL_WORDS>>,
     #[cfg(feature = "demand-faults")]
@@ -713,7 +1145,7 @@ impl<'c> Resources<'c> {
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
-    ) -> Result<(crate::model::StateLayout, u32, u64)> {
+    ) -> Result<(KvLayout, u32, u64)> {
         let model = code.model()?;
         let local_thread = code
             .uploaded()?
@@ -723,35 +1155,25 @@ impl<'c> Resources<'c> {
             .max(model.local_bytes_per_thread());
         let (_, local_bytes) =
             LocalStorage::requirements(local_thread, 512).map_err(|_| Error::Invalid)?;
-        let state = if let Some(held) = reserved.as_ref() {
+        let kv = if let Some(held) = reserved.as_ref() {
             if held.key != model.facts().key {
                 return Err(Error::Stale);
             }
             held.layout
-        } else if tokens != 0 {
-            model.state_layout_for_tokens(tokens)?
         } else {
-            model.state_layout()?
+            KvLayout::of(model, tokens)?
         };
-        Ok((state, local_thread, local_bytes))
+        Ok((kv, local_thread, local_bytes))
     }
-    /// The state's VRAM demand in allocation order: the KV, which an
-    /// unreserved activation reserves in one extent or in pieces
+    /// The state's VRAM demand in allocation order: the KV's backing, which
+    /// an unreserved activation reserves in one extent or in pieces
     /// (`Ask::kv`, `KvBacking::reserve`), then local storage and metadata.
-    fn device_bytes(
-        state: crate::model::StateLayout,
-        local_bytes: u64,
-        reserved: bool,
-    ) -> Result<[Ask; 3]> {
-        let kv = state
-            .kv_bytes
-            .checked_add(ZERO_BYTES - 1)
-            .map(|bytes| bytes & !(ZERO_BYTES - 1))
-            .ok_or(Error::Capacity)?;
+    fn device_bytes(kv: KvLayout, local_bytes: u64, reserved: bool) -> Result<[Ask; 3]> {
+        let backing = kv.backing()?;
         Ok([
-            Ask::kv(if reserved { 0 } else { kv }, ZERO_BYTES),
+            Ask::kv(if reserved { 0 } else { backing }, ZERO_BYTES),
             Ask::from((local_bytes, ZERO_BYTES)),
-            Ask::from((page(state.metadata_bytes)?, 4096)),
+            Ask::from((page(kv.state.metadata_bytes)?, 4096)),
         ])
     }
     /// Read-only cold-activation demand before optional resident placement.
@@ -763,32 +1185,28 @@ impl<'c> Resources<'c> {
     ) -> Result<[Ask; 3]> {
         let thread = compiled_local.max(16).max(model.local_bytes_per_thread());
         let (_, local) = LocalStorage::requirements(thread, 512).map_err(|_| Error::Invalid)?;
-        let state = if tokens != 0 {
-            model.state_layout_for_tokens(tokens)?
-        } else {
-            model.state_layout()?
-        };
-        Self::device_bytes(state, local, false)
+        Self::device_bytes(KvLayout::of(model, tokens)?, local, false)
     }
     pub(crate) fn needs_room(
         code: &Code<'c>,
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<bool> {
-        let (state, _, local) = Self::device_layout(code, tokens, reserved)?;
+        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
         unsafe {
             objects::with_memory(|memory| {
-                Self::needs_room_in(state, local, reserved.is_some(), memory)
+                Self::needs_room_in(kv, local, reserved.is_some(), memory)
             })
         }
     }
     fn needs_room_in<const O: usize, const R: usize>(
-        state: crate::model::StateLayout,
+        kv: KvLayout,
         local: u64,
         reserved: bool,
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<bool> {
-        let requests = Self::device_bytes(state, local, reserved)?;
+        let requests = Self::device_bytes(kv, local, reserved)?;
+        let state = kv.state;
         // metadata, templates, zero, commands and readback, plus only the
         // input/native arenas the model declares. Reserved KV already owns a record.
         let records = 5
@@ -836,12 +1254,12 @@ impl<'c> Resources<'c> {
                     .1;
             }
         }
-        let (state, local_thread, local_bytes) =
+        let (kv, local_thread, local_bytes) =
             Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
+        let state = kv.state;
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
-        let kv_bytes =
-            Self::device_bytes(state, local_bytes, false).map_err(|e| (e, None))?[0].bytes;
+        let kv_bytes = kv.backing().map_err(|e| (e, None))?;
         let kv_tier = reserved
             .as_ref()
             .and_then(|held| held.backing.as_ref())
@@ -851,7 +1269,7 @@ impl<'c> Resources<'c> {
         let id = code.next_step_id().map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
-            .checked_add(kv_bytes.div_ceil(ZERO_BYTES))
+            .checked_add(kv.zero_copies().map_err(|e| (e, None))?)
             .and_then(|n| usize::try_from(n).ok())
             .ok_or((Error::Capacity, None))?;
         let copy_capacity = copy_count
@@ -898,7 +1316,7 @@ impl<'c> Resources<'c> {
             kv_count: 0,
             kv_usage: None,
             #[cfg(feature = "demand-faults")]
-            kv_layout: state,
+            kv_layout: kv,
             #[cfg(feature = "demand-faults")]
             tail: None,
             #[cfg(feature = "demand-faults")]
@@ -963,11 +1381,17 @@ impl<'c> Resources<'c> {
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
         let layout = self.uploaded.layout();
+        // With a tail, the KV's heads are listed after the format roles in
+        // place of its extents (`fill_refs`).
+        let heads = self
+            .laid_tail()
+            .map_or(0, |tail| tail.head_pieces(KV_EXTENTS) as usize);
         let retained = self
             .upstream
             .len()
             .checked_add(self.tensors.len())
             .and_then(|n| n.checked_add(SLOTS))
+            .and_then(|n| n.checked_add(heads))
             .ok_or(Error::Capacity)?;
         let (slots, end) = region(0, SLOTS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
@@ -1230,7 +1654,9 @@ impl<'c> Resources<'c> {
     }
     /// Reserve the KV's one VA range and hand each extent its Reservation at
     /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
-    /// name the extents first, so a refusal still retires them.
+    /// name the extents first, so a refusal still retires them. A KV with a
+    /// tail reserves its whole laid-out VA as slot 4's one Reservation: its
+    /// heads map inside it (`map_kv`) and its tail is placed there on faults.
     unsafe fn reserve_kv(&mut self, space: &mut Space<'_>) -> Result<()> {
         let pool = (&*self.pool).as_ref().ok_or(Error::State)?;
         let extents = pool.extents();
@@ -1241,6 +1667,16 @@ impl<'c> Resources<'c> {
             (*self.slots.add(kv_slot(k))).id = Some(extent.id);
         }
         self.kv_count = extents.len();
+        #[cfg(feature = "demand-faults")]
+        if self.laid_tail().is_some() {
+            let bytes = self.kv_layout.va_bytes()?;
+            let reservation = space.reserve(bytes, ZERO_BYTES).map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?;
+            (*self.slots.add(4)).reservation = Some(reservation);
+            return Ok(());
+        }
         let mut reservations = [const { None }; KV_EXTENTS];
         space
             .reserve_run(&ids[..self.kv_count], ZERO_BYTES, &mut reservations)
@@ -1253,29 +1689,42 @@ impl<'c> Resources<'c> {
         }
         Ok(())
     }
-    /// The KV tail this activation declares (`demand::declare_kv_tail`):
-    /// its pool at the KV's VA, laid out at `kv_layout`, of which it backs
-    /// that same layout's tokens. A pool that backs every token of the
-    /// layout it is laid out at declares nothing, so this declares a tail
-    /// only once the activation lays the pool out at the model's envelope
-    /// with the startup tokens backed. A declared tail lives in its own RAM
-    /// with one Mapping slot for each extent it can place.
+    /// The KV tail this activation lays its pool out with (`KvLayout`), at
+    /// VA 0: none by default.
+    fn laid_tail(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
+        #[cfg(feature = "demand-faults")]
+        return self.kv_layout.tail();
+        #[cfg(not(feature = "demand-faults"))]
+        None
+    }
+    /// The KV tail this activation declared, at the KV's VA.
+    fn declared(&self) -> Option<crate::gpu::page_tables::demand::KvTail> {
+        #[cfg(feature = "demand-faults")]
+        return self.tail.as_deref().map(|tail| tail.range());
+        #[cfg(not(feature = "demand-faults"))]
+        None
+    }
+    /// Declare the KV tail its layout has (`KvLayout`) at the KV's VA: the
+    /// pool backs each plane's head and a fault places the rest. A declared
+    /// tail lives in its own RAM with one Mapping slot for each extent it
+    /// can place and each piece of the heads, and the run of them.
     #[cfg(feature = "demand-faults")]
     unsafe fn declare_tail(&mut self) -> Result<()> {
-        use crate::gpu::page_tables::demand::{declare_kv_tail, Declared, Tail};
+        use crate::gpu::page_tables::demand::{Declared, Tail};
+        let Some(laid) = self.laid_tail() else {
+            return Ok(());
+        };
         let va = (*self.slots.add(4))
             .reservation
             .as_ref()
             .ok_or(Error::State)?
             .range()
             .address;
-        let Some(range) =
-            declare_kv_tail(va, &self.kv_layout, &self.kv_layout).map_err(|_| Error::Invalid)?
-        else {
-            return Ok(());
-        };
+        let range = laid.at(va).map_err(|_| Error::Invalid)?;
         let declared = Declared::<TAIL_WORDS>::new(range).map_err(|_| Error::Capacity)?;
         let extents = usize::try_from(range.extents()).map_err(|_| Error::Capacity)?;
+        let heads =
+            usize::try_from(range.head_pieces(self.kv_count)).map_err(|_| Error::Capacity)?;
         let (tail, end) = region(
             0,
             1,
@@ -1284,19 +1733,36 @@ impl<'c> Resources<'c> {
         )?;
         let (mapped, end) = region(
             end,
-            extents,
+            extents + heads,
             size_of::<Option<Mapping>>(),
             align_of::<Option<Mapping>>(),
         )?;
-        let alignment = align_of::<Tail<TAIL_WORDS>>().max(align_of::<Option<Mapping>>());
+        let (run, end) = region(
+            end,
+            extents + heads,
+            size_of::<Option<&Mapping>>(),
+            align_of::<Option<&Mapping>>(),
+        )?;
+        let alignment = align_of::<Tail<TAIL_WORDS>>()
+            .max(align_of::<Option<Mapping>>())
+            .max(align_of::<Option<&Mapping>>());
         let buffer =
             RamBuffer::allocate(4, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
         let slots = buffer.pointer().add(mapped).cast::<Option<Mapping>>();
-        for i in 0..extents {
+        for i in 0..extents + heads {
             slots.add(i).write(None);
         }
+        let listed = buffer.pointer().add(run).cast::<Option<&'static Mapping>>();
+        for i in 0..extents + heads {
+            listed.add(i).write(None);
+        }
         let mut buffer = Some(buffer);
-        match Tail::new(declared, core::slice::from_raw_parts_mut(slots, extents)) {
+        match Tail::new(
+            declared,
+            core::slice::from_raw_parts_mut(slots, extents),
+            core::slice::from_raw_parts_mut(slots.add(extents), heads),
+            core::slice::from_raw_parts_mut(listed, extents + heads),
+        ) {
             Ok(value) => {
                 let at = buffer.as_ref().unwrap().pointer().add(tail).cast();
                 ptr::write(at, value);
@@ -1341,11 +1807,22 @@ impl<'c> Resources<'c> {
     }
     /// Map the KV's extents, each at its offset in the KV's one VA range:
     /// `Ok(true)` once every extent's mapping is fenced. An error names the
-    /// slot whose map, or its finish, the MMU refused.
+    /// slot whose map, or its finish, the MMU refused. A declared tail maps
+    /// the pool's extents as each plane's head instead
+    /// (`Space::map_tail_heads`).
     unsafe fn map_kv(
         &mut self,
         space: &mut Space<'_>,
     ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref_mut() {
+            let pool = (&*self.pool)
+                .as_ref()
+                .ok_or((memory::Error::Invalid, false, 4))?;
+            return space
+                .map_tail_heads(tail, pool)
+                .map_err(|error| (error, false, 4));
+        }
         for k in 0..self.kv_count {
             let index = kv_slot(k);
             let slot = &mut *self.slots.add(index);
@@ -1360,13 +1837,42 @@ impl<'c> Resources<'c> {
         }
         Ok(true)
     }
+    /// How many of the KV's Mappings `fill_refs` lists after the format
+    /// roles: its extents' after the first, or with a declared tail its
+    /// heads' after the first.
+    fn kv_listed(&self) -> usize {
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref() {
+            return tail.head_count().saturating_sub(1);
+        }
+        self.kv_count.saturating_sub(1)
+    }
     /// The Mappings of the KV's extents after its first, in VA order, where
     /// `fill_refs` keeps them: after the format roles.
     unsafe fn kv_more(&self) -> &'static [&'static Mapping] {
-        core::slice::from_raw_parts(
-            self.refs.add(self.own() + MAPS),
-            self.kv_count.saturating_sub(1),
-        )
+        core::slice::from_raw_parts(self.refs.add(self.own() + MAPS), self.kv_listed())
+    }
+    /// The KV's first Mapping, which format role 4 names: slot 4's, or a
+    /// declared tail's first head.
+    unsafe fn kv_first(&self) -> Result<&'static Mapping> {
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref() {
+            return tail.mappings().first().copied().ok_or(Error::State);
+        }
+        self.mapping(4)
+    }
+    /// The KV's one range over its Mappings, from its first: its extents' in
+    /// VA order, or with a declared tail the KV's whole laid-out VA over the
+    /// heads' and each placed extent's Mapping (`MappedRange::sparse`).
+    unsafe fn kv_mapped(&self) -> Result<MappedRange<'static>> {
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref() {
+            let (first, more) = tail.mappings().split_first().ok_or(Error::State)?;
+            return MappedRange::sparse(*first, more, self.kv_layout.va_bytes()?)
+                .map_err(|_| Error::Invalid);
+        }
+        MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
+            .map_err(|_| Error::Invalid)
     }
     /// A slot the model declared no bytes for: the input arena (5), the
     /// native arena (6) and the native metadata destination (8).
@@ -1570,8 +2076,7 @@ impl<'c> Resources<'c> {
                 ),
                 MappedRange::new(self.mapping(8)?, 0, self.native_bytes)
                     .map_err(|_| Error::Invalid)?,
-                MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
-                    .map_err(|_| Error::Invalid)?,
+                self.kv_mapped()?,
             )?;
         }
         let readback = self.readback_arena.as_ref().unwrap();
@@ -1598,10 +2103,21 @@ impl<'c> Resources<'c> {
             // slot repeats the templates mapping, which is retained anyway.
             let m = if self.absent(i) {
                 self.mapping(0)?
+            } else if i == 4 {
+                self.kv_first()?
             } else {
                 self.mapping(i)?
             };
             self.refs.add(own + i).write(m);
+        }
+        // A declared tail's heads after its first follow (`kv_more`).
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref() {
+            let heads = tail.mappings().iter().skip(1).take(self.kv_listed());
+            for (k, m) in heads.enumerate() {
+                self.refs.add(own + MAPS + k).write(*m);
+            }
+            return Ok(());
         }
         // The KV's extents after its first follow, in VA order (`kv_more`).
         for k in 1..self.kv_count {
@@ -1673,13 +2189,14 @@ impl<'c> Resources<'c> {
         ptr::write_volatile(signal.get(), 0);
         let release = maps[own + 3].virtual_address() + signal_offset;
         let mut next = 0;
-        for (index, bytes) in [(1, self.local_bytes), (4, self.kv_bytes)] {
+        let copies = self.copies;
+        let mut zero = |destination: u64, bytes: u64| {
             let mut offset = 0;
             while offset < bytes {
                 let count = (bytes - offset).min(ZERO_BYTES) as u32;
-                self.copies.add(next).write(DmaCopy {
+                copies.add(next).write(DmaCopy {
                     source: maps[own + 2].virtual_address(),
-                    destination: maps[own + index].virtual_address() + offset,
+                    destination: destination + offset,
                     release,
                     bytes: count,
                     value: 1,
@@ -1687,6 +2204,17 @@ impl<'c> Resources<'c> {
                 offset += count as u64;
                 next += 1;
             }
+        };
+        zero(maps[own + 1].virtual_address(), self.local_bytes);
+        // A declared tail's KV is backed at each plane's head only.
+        match self.declared() {
+            Some(tail) => {
+                for plane in 0..tail.planes() {
+                    let (start, end) = tail.head(plane);
+                    zero(start, end - start);
+                }
+            }
+            None => zero(maps[own + 4].virtual_address(), self.kv_bytes),
         }
         if next != self.copy_count {
             return Err(Error::Stale);
@@ -1800,7 +2328,7 @@ impl<'c> Resources<'c> {
         unsafe {
             Ok(core::slice::from_raw_parts(
                 self.refs,
-                self.own() + MAPS + self.kv_count.saturating_sub(1),
+                self.own() + MAPS + self.kv_listed(),
             ))
         }
     }
@@ -1887,6 +2415,7 @@ impl<'c> Resources<'c> {
             }
             Err(error) => return Err(error),
         };
+        let layout = KvLayout::over(self.model, layout)?;
         // The Instance's VRAM share (design.md 6, quote 186; 0 names none).
         // Serialized with the registry owner, as this owner pass is.
         let share =
@@ -1907,20 +2436,15 @@ impl<'c> Resources<'c> {
     /// (`kv_over_share`, and `growth_over_share` for a live growth).
     pub(crate) fn reserve_state_layout_in(
         key: u64,
-        layout: crate::model::StateLayout,
+        layout: KvLayout,
         _diagnostic_instance: Option<u64>,
         first: Tier,
     ) -> Result<Option<ReservedState>> {
-        let bytes = layout
-            .kv_bytes
-            .checked_add(ZERO_BYTES - 1)
-            .map(|n| n & !(ZERO_BYTES - 1))
-            .ok_or(Error::Capacity)?;
+        let bytes = layout.backing()?;
+        let (tokens, granule) = (layout.state.kv_tokens, layout.state.page_tokens);
         // Allocation is the budget decision, before changing lifecycle state.
         match unsafe {
-            objects::with_memory(|m| {
-                Self::reserve_state(m, bytes, layout.kv_tokens, layout.page_tokens, first)
-            })
+            objects::with_memory(|m| Self::reserve_state(m, bytes, tokens, granule, first))
         } {
             Ok(backing) => Ok(Some(ReservedState {
                 key,
@@ -1933,7 +2457,7 @@ impl<'c> Resources<'c> {
                     crate::log::puts(c"ROLE_STATE_GROWTH backing_wait instance=");
                     unsafe { crate::log::role_hex(instance) };
                     crate::log::puts(c" tokens=");
-                    unsafe { crate::log::role_hex(u64::from(layout.kv_tokens)) };
+                    unsafe { crate::log::role_hex(u64::from(tokens)) };
                     crate::log::puts(c" bytes=");
                     unsafe { crate::log::role_hex(bytes) };
                     for (tier, free, largest) in [
@@ -1974,11 +2498,7 @@ impl<'c> Resources<'c> {
     /// Instance's VRAM share (design.md 6, quote 186), less the VRAM its
     /// weights, rotary table and code already hold and the local storage and
     /// metadata it still needs, cannot hold it. No share (0): never.
-    pub(crate) fn kv_over_share(
-        code: &Code<'c>,
-        state: crate::model::StateLayout,
-        share: u64,
-    ) -> Result<bool> {
+    pub(crate) fn kv_over_share(code: &Code<'c>, state: KvLayout, share: u64) -> Result<bool> {
         if share == 0 {
             return Ok(false);
         }
@@ -2003,7 +2523,7 @@ impl<'c> Resources<'c> {
     /// code, weight and rotary mappings, its shader-local storage, native
     /// metadata and every other slot and buffer, each Object once), cannot
     /// hold it. No share (0): never.
-    fn growth_over_share(&self, state: crate::model::StateLayout, share: u64) -> Result<bool> {
+    fn growth_over_share(&self, state: KvLayout, share: u64) -> Result<bool> {
         if share == 0 || !self.done {
             return Ok(false);
         }
@@ -2020,8 +2540,13 @@ impl<'c> Resources<'c> {
         let held = unsafe { objects::with_memory(|m| held_vram(m, &kept)) };
         Ok(kv_over_room(kv, [held, 0, 0], share))
     }
-    /// Usable token capacity of this exact initialized backing.
+    /// The tokens this backing holds at activation, which a later wake
+    /// backs again: its usable token capacity, or with a tail laid out at
+    /// the envelope (whose token range is the pool's) the heads' tokens.
     pub(crate) fn kv_tokens(&self) -> u32 {
+        #[cfg(feature = "demand-faults")]
+        return self.kv_layout.backed_tokens();
+        #[cfg(not(feature = "demand-faults"))]
         self.kv_tokens
     }
     /// The model's token reservation granule for owner demand accounting.
@@ -2033,15 +2558,14 @@ impl<'c> Resources<'c> {
         self.kv_tokens + 1
     }
     /// Actual private initialized KV range over its extents' Mappings, one
-    /// VA range from slot 4's, borrowed only after its full Step.
+    /// VA range from slot 4's, borrowed only after its full Step. With a
+    /// declared tail it is the KV's laid-out VA over its heads and the
+    /// extents its faults placed so far (`kv_mapped`).
     pub fn kv_range(&self) -> Result<MappedRange<'static>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
-        unsafe {
-            MappedRange::over(self.mapping(4)?, self.kv_more(), 0, self.kv_bytes)
-                .map_err(|_| Error::Invalid)
-        }
+        unsafe { self.kv_mapped() }
     }
     /// Model-requested per-layer K or V stride in that same range.
     pub fn kv_stride(&self) -> u64 {
@@ -2053,13 +2577,28 @@ impl<'c> Resources<'c> {
     }
     /// The KV this activation holds in VRAM, for the VRAM budget's held
     /// bytes (`policy::budget::Measured::vram_bytes`): its charged KV while
-    /// reserved in VRAM and not parked; 0 in RAM or parked.
+    /// reserved in VRAM and not parked, with the VRAM extents its declared
+    /// tail placed; 0 in RAM or parked.
     pub fn kv_vram_bytes(&self) -> u64 {
         if self.kv_tier == Tier::Vram && !self.parked_state() {
-            self.kv_bytes
+            self.kv_bytes.saturating_add(self.placed_vram_bytes())
         } else {
             0
         }
+    }
+    /// The VRAM a declared tail's faults placed.
+    fn placed_vram_bytes(&self) -> u64 {
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref() {
+            return tail
+                .placed()
+                .filter(|mapping| {
+                    unsafe { objects::with_memory(|m| m.get(mapping.object())) }
+                        .is_ok_and(|object| object.location.tier == Tier::Vram)
+                })
+                .fold(0u64, |sum, mapping| sum.saturating_add(mapping.bytes()));
+        }
+        0
     }
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {
@@ -2155,13 +2694,21 @@ impl<'c> Resources<'c> {
         {
             return Err(Error::State);
         }
-        // A declared tail's placed extents are mapped beside the pool, and
-        // their retirement is not wired: nothing is freed under them.
-        #[cfg(feature = "demand-faults")]
-        if self.tail.as_deref().is_some_and(|tail| !tail.is_empty()) {
-            return Err(Error::State);
-        }
         self.done = false;
+        // A declared tail unmaps its placed extents and frees them, then
+        // unmaps the heads, before the pool's extents and its VA retire.
+        #[cfg(feature = "demand-faults")]
+        if let Some(tail) = self.tail.as_deref_mut() {
+            match space.release_tail(tail) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(error) => {
+                    super::retirement::refusal(c"release_tail", error, None, 0);
+                    self.mmu_error = Some(error);
+                    return Err(Error::Engine);
+                }
+            }
+        }
         // The KV's extents after its first, mapped with slot 4 as one unit.
         for k in (1..KV_EXTENTS).rev() {
             if !(*self.slots.add(kv_slot(k))).retire(space, next, last)? {

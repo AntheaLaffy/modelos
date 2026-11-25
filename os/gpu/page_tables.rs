@@ -1845,18 +1845,56 @@ mod tests {
             let full = layout(255, 0x10000);
             assert_eq!(KvTail::from_layouts(VA, &full, &full, 0x4000), Ok(None));
             let startup = layout(32, 0x2100);
-            let unaligned = layout(255, 0x10100);
-            assert_eq!(
-                KvTail::from_layouts(VA, &startup, &unaligned, 0x4000),
-                Err(Error::Invalid)
-            );
+            // A KV that is not whole planes of both layouts (state beside the
+            // planes that does not grow with the tokens) is backed whole.
             let mut three = full;
             three.kv_bytes = 0x30000;
+            assert_eq!(KvTail::from_layouts(VA, &startup, &three, 0x4000), Ok(None));
+            let mut prefixed = full;
+            prefixed.kv_bytes += 0x8000;
             assert_eq!(
-                KvTail::from_layouts(VA, &startup, &three, 0x4000),
+                KvTail::from_layouts(VA, &startup, &prefixed, 0x4000),
+                Ok(None)
+            );
+            assert_eq!(
+                KvTail::from_layouts(VA + 0x800, &startup, &full, 0x4000),
                 Err(Error::Invalid)
             );
             assert_eq!(Declared::<0>::new(t).err(), Some(Error::Capacity));
+        }
+        #[test]
+        fn planes_that_are_not_whole_pages_share_a_boundary_page_with_the_next_head() {
+            // A model's plane holds its slots' rows, not whole pages: 0x10100
+            // bytes a plane here, so plane 1 starts 0x100 into a page.
+            let t = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10100), 0x4000)
+                .unwrap()
+                .unwrap();
+            assert_eq!((t.bytes(), t.extents()), (0x20200, 8));
+            // Plane 1's head starts at the page its first row is in.
+            assert_eq!(t.head(0), (VA, VA + 0x3000));
+            assert_eq!(t.head(1), (VA + 0x10000, VA + 0x13000));
+            assert_eq!(t.head_bytes(), 0x6000);
+            // Plane 0's last rows share that page: backed, no extent.
+            assert_eq!(t.touch(VA + 0x100ff), None);
+            assert_eq!(
+                t.touch(VA + 0xfff0),
+                Some(Touch {
+                    va: VA + 0xf000,
+                    bytes: 0x1000,
+                    index: 3
+                })
+            );
+            // The last plane's tail runs to the page past the pool.
+            assert_eq!(
+                t.touch(VA + 0x20100),
+                Some(Touch {
+                    va: VA + 0x1f000,
+                    bytes: 0x2000,
+                    index: 7
+                })
+            );
+            assert_eq!(t.touch(VA + 0x21000), None);
+            assert_eq!(t.at(VA + 0x200000).unwrap().head(1).0, VA + 0x210000);
         }
         #[test]
         fn a_fault_in_the_tail_maps_one_kv_block_and_one_replay_serves_it() {

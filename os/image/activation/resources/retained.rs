@@ -143,10 +143,19 @@ impl Layout {
     }
 }
 impl<'c> Resources<'c> {
+    /// A VRAM KV laid out with a tail (`KvLayout`) parks without a Move:
+    /// no Request survives a park and a restore starts the pool's token
+    /// range empty, so no row is read before a Step writes it again, the
+    /// rule a placed extent already follows (`Declared::place`). Its tail
+    /// and heads are released and its extents freed (`park_tail`); the
+    /// restore reserves its split again and maps fresh heads.
+    fn kv_parks_unmoved(&self) -> bool {
+        self.kv_tier != Tier::Ram && self.laid_tail().is_some()
+    }
     fn state_layout(&self) -> Result<Layout> {
         Layout::new(
             self.local_bytes,
-            if self.kv_tier == Tier::Ram {
+            if self.kv_tier == Tier::Ram || self.kv_parks_unmoved() {
                 &[]
             } else {
                 &self.kv_extents[..self.kv_count]
@@ -163,8 +172,18 @@ impl<'c> Resources<'c> {
     }
     pub(crate) fn restore_needs_room(&self) -> Result<bool> {
         let plan = self.state_layout()?;
+        // A KV that parked unmoved comes back in its split too, first.
+        let kv: &[u64] = if self.kv_parks_unmoved() {
+            &self.kv_extents[..self.kv_count]
+        } else {
+            &[]
+        };
+        let requests = kv
+            .iter()
+            .map(|&bytes| Ok((bytes, ZERO_BYTES)))
+            .chain(plan.requests());
         unsafe {
-            objects::with_memory(|memory| memory.needs_room_for(Tier::Vram, plan.requests()))
+            objects::with_memory(|memory| memory.needs_room_for(Tier::Vram, requests))
                 .map_err(|_| Error::Capacity)
         }
     }
@@ -272,7 +291,45 @@ impl<'c> Resources<'c> {
             }
             return Ok(false);
         }
+        #[cfg(feature = "demand-faults")]
+        if !self.park_tail(space, next, last)? {
+            return Ok(false);
+        }
         self.state_phase = Phase::Parked;
+        Ok(true)
+    }
+    /// A KV that parks unmoved (`kv_parks_unmoved`): its declared tail
+    /// unmaps and frees its placed extents and unmaps its heads through the
+    /// one ledger (`Space::release_tail`), then the pool's extents and VA
+    /// retire as the KV's slots; `resume_state` declares a fresh tail. A RAM
+    /// KV and its tail stay mapped, as a RAM pool does.
+    #[cfg(feature = "demand-faults")]
+    unsafe fn park_tail(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if !self.kv_parks_unmoved() {
+            return Ok(true);
+        }
+        if let Some(tail) = self.tail.as_deref_mut() {
+            match space.release_tail(tail) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err(error) => {
+                    self.mmu_error = Some(error);
+                    return Err(Error::Engine);
+                }
+            }
+            self.tail = None;
+            super::super::retirement::buffer(&mut self.tail_buffer)?;
+        }
+        for k in (0..self.kv_count).rev() {
+            if !(*self.slots.add(kv_slot(k))).retire(space, next, last)? {
+                return Ok(false);
+            }
+        }
         Ok(true)
     }
     /// Rebind fresh immutable tensor views, then allocate only the VRAM
@@ -287,15 +344,12 @@ impl<'c> Resources<'c> {
             return Err(Error::State);
         }
         let model = code.model()?;
-        let state = model.state_layout_for_tokens(self.kv_tokens)?;
+        // The same KV the activation laid out and backed (`KvLayout`).
+        let kv = KvLayout::of(model, self.kv_tokens())?;
+        let state = kv.state;
         if state.kv_tokens != self.kv_tokens
             || state.kv_stride != self.kv_stride
-            || state
-                .kv_bytes
-                .checked_add(ZERO_BYTES - 1)
-                .map(|v| v & !(ZERO_BYTES - 1))
-                .ok_or(Error::Capacity)?
-                != self.kv_bytes
+            || kv.backing()? != self.kv_bytes
             || state.input_bytes != self.input_bytes
             || state.metadata_bytes != self.native_bytes
         {
@@ -348,6 +402,9 @@ impl<'c> Resources<'c> {
             self.pool.write(Some(pool));
             // The slots name the exact extents through any later refusal.
             self.reserve_kv(space)?;
+            // A KV that parked unmoved declares its tail again at its VA.
+            #[cfg(feature = "demand-faults")]
+            self.declare_tail()?;
         }
         let plan = self.state_layout()?;
         for span in plan.spans[..plan.count]
@@ -402,6 +459,18 @@ impl<'c> Resources<'c> {
                 }
                 return Ok(false);
             }
+            // A declared tail's heads map over the KV's extents.
+            #[cfg(feature = "demand-faults")]
+            if self.tail.is_some() {
+                match self.map_kv(space) {
+                    Ok(true) => {}
+                    Ok(false) => return Ok(false),
+                    Err((error, _, _)) => {
+                        self.mmu_error = Some(error);
+                        return Err(Error::Engine);
+                    }
+                }
+            }
             if self.joined {
                 self.append_state_moves(body.as_deref_mut().ok_or(Error::State)?)?;
             } else {
@@ -439,7 +508,7 @@ impl<'c> Resources<'c> {
         self.fill_refs()?;
         let backup = self.mapping(MAPS)?;
         // The backup's Mapping follows the KV's other extents' (`fill_refs`).
-        let at = self.own() + MAPS + self.kv_count.saturating_sub(1);
+        let at = self.own() + MAPS + self.kv_listed();
         self.refs.add(at).write(backup);
         let retained = core::slice::from_raw_parts(self.refs, at + 1);
         let plan = self.state_layout()?;

@@ -848,6 +848,49 @@ impl<'a> Space<'a> {
         let s = &mut *self.state;
         tail.poll(s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap())
     }
+    /// Map a declared tail's heads from its KV `pool`'s extents through this
+    /// Space's page tables and MMU (`demand::Tail::map_heads`): `Ok(true)`
+    /// once every head's Mapping is fenced.
+    /// # Safety
+    /// The serialized owner pass; the tail's VA is its activation's own KV
+    /// reservation in this Space, unused until this returns true.
+    #[cfg(feature = "demand-faults")]
+    pub unsafe fn map_tail_heads<const W: usize, const P: usize>(
+        &mut self,
+        tail: &mut crate::gpu::page_tables::demand::Tail<W>,
+        pool: &crate::memory::state::kv::KvPool<P>,
+    ) -> memory::Result<bool> {
+        self.live()?;
+        let s = &mut *self.state;
+        s.counter_epoch.invalidate();
+        objects::with_memory(|memory| {
+            tail.map_heads(
+                pool,
+                s.tables.as_mut().unwrap(),
+                memory,
+                s.mmu.as_mut().unwrap(),
+            )
+        })
+    }
+    /// Unmap everything a declared tail maps and free the extents its
+    /// faults placed, in the one object memory (`demand::Tail::release`):
+    /// `Ok(true)` once nothing is mapped.
+    /// # Safety
+    /// The serialized owner pass, once every user of the tail's VA drained.
+    #[cfg(feature = "demand-faults")]
+    pub unsafe fn release_tail<const W: usize>(
+        &mut self,
+        tail: &mut crate::gpu::page_tables::demand::Tail<W>,
+    ) -> memory::Result<bool> {
+        self.live()?;
+        let s = &mut *self.state;
+        if !tail.is_empty() {
+            s.counter_epoch.invalidate();
+        }
+        objects::with_memory(|memory| {
+            tail.release(s.tables.as_mut().unwrap(), memory, s.mmu.as_mut().unwrap())
+        })
+    }
     pub fn counter_epoch(&self) -> memory::Result<(Option<u64>, bool)> {
         let epoch = &self.live()?.counter_epoch;
         Ok((epoch.version(), epoch.active()))
