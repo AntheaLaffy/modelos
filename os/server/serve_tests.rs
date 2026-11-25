@@ -94,6 +94,7 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
     drain_with_decoder(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[Some(event)],
         &mut output,
         |_, _| None,
@@ -227,6 +228,7 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     let written = drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &events,
         &mut output,
         |_, out| {
@@ -257,6 +259,7 @@ fn a_streaming_connection_writes_its_head_once_then_its_frames() {
     drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &events,
         &mut output,
         |_, _| Some(0),
@@ -298,6 +301,7 @@ fn a_hook_that_yields_nothing_writes_no_event() {
     let written = drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &events,
         &mut output,
         |_, _| None,
@@ -715,6 +719,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         drain(
             &mut t,
             &mut connections,
+            &mut [std::vec::Vec::new()],
             &[Some(event)],
             &mut output,
             |_, _| Some(0),
@@ -734,6 +739,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         drain(
             &mut t,
             &mut connections,
+            &mut [std::vec::Vec::new()],
             &[],
             &mut output,
             |_, _| None,
@@ -751,6 +757,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[],
         &mut output,
         |_, _| None,
@@ -768,6 +775,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[],
         &mut output,
         |_, _| None,
@@ -837,6 +845,7 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[Some(event)],
         &mut output,
         |_, _| Some(0),
@@ -877,6 +886,7 @@ fn a_keep_alive_socket_reads_its_next_request_after_a_terminal_response() {
     drain(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[Some(next)],
         &mut output,
         |_, _| Some(0),
@@ -1268,6 +1278,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         let result = drain_with_decoder(
             &mut t,
             &mut connections,
+            &mut [std::vec::Vec::new()],
             &events,
             &mut output,
             |_, _| panic!("JSON decoder"),
@@ -1302,6 +1313,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         drain_with_decoder(
             &mut t,
             &mut connections,
+            &mut [std::vec::Vec::new()],
             &[],
             &mut output,
             |_, _| None,
@@ -1321,6 +1333,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     drain_with_decoder(
         &mut t,
         &mut connections,
+        &mut [std::vec::Vec::new()],
         &[],
         &mut output,
         |_, _| None,
@@ -1855,6 +1868,7 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
         drain(
             &mut t,
             &mut connections,
+            &mut [std::vec::Vec::new()],
             &[Some(event)],
             &mut output,
             |_, _| Some(0),
@@ -1869,7 +1883,11 @@ fn a_reset_peer_gets_no_frames_and_its_cancelled_row_still_releases() {
     );
     assert_eq!(released, 1);
     assert_eq!(connections[0].live, 0);
-    assert_eq!(connections[0].phase, Phase::Head, "ready to be retired");
+    assert_eq!(
+        connections[0].phase,
+        Phase::Lost,
+        "reset by retirement, never a quiet end of an unfinished response"
+    );
 }
 
 #[test]
@@ -1915,4 +1933,353 @@ fn a_body_refused_by_a_parked_or_full_instance_keeps_its_state_demand() {
     assert!(keeps_demand(Error::State));
     assert!(!keeps_demand(Error::Invalid));
     assert!(!keeps_demand(Error::Stale));
+}
+
+/// A transport whose send buffers take at most `room[index]` more bytes,
+/// as the NIC's TCP state does (`net::stack::write`): a frame may leave in
+/// parts, or not at all (`AGAIN`, which the NIC reports as `Ok(0)`).
+struct Trickle {
+    written: std::vec::Vec<std::vec::Vec<u8>>,
+    room: std::vec::Vec<usize>,
+}
+impl Transport for Trickle {
+    fn accept(&mut self) -> Option<u32> {
+        None
+    }
+    fn read(&mut self, _: u32, _: &mut [u8]) -> Result<usize> {
+        Err(Error::State)
+    }
+    fn write(&mut self, index: u32, bytes: &[u8]) -> Result<usize> {
+        let index = index as usize;
+        let n = bytes.len().min(self.room[index]);
+        self.room[index] -= n;
+        self.written[index].extend_from_slice(&bytes[..n]);
+        Ok(n)
+    }
+    fn eof(&mut self, _: u32) -> bool {
+        false
+    }
+}
+impl Flush for Trickle {
+    fn flush(&mut self) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The SSE frames a chunked response carries after its head, in order, and
+/// whether its zero chunk ended it; `None` when a chunk is cut or a byte
+/// stands outside one, where a client's chunked reader stops (R14j).
+fn chunked_frames(stream: &[u8]) -> Option<(std::vec::Vec<std::string::String>, bool)> {
+    let mut at = stream.strip_prefix(http::SSE_HEAD)?;
+    let mut frames = std::vec::Vec::new();
+    while !at.is_empty() {
+        let line = at.windows(2).position(|w| w == b"\r\n")?;
+        let size = usize::from_str_radix(core::str::from_utf8(&at[..line]).ok()?, 16).ok()?;
+        at = &at[line + 2..];
+        if size == 0 {
+            return (at == b"\r\n").then_some((frames, true));
+        }
+        if at.get(size..size + 2)? != b"\r\n" {
+            return None;
+        }
+        frames.push(std::string::String::from_utf8(at[..size].to_vec()).ok()?);
+        at = &at[size + 2..];
+    }
+    Some((frames, false))
+}
+
+/// A cumulative decoder like the text component's: each token's frame
+/// carries every token so far, about 8 KB near the end, as Flash's did.
+fn cumulative(op: u32, sequence: u32, value: u32, out: &mut [u8]) -> Result<Option<usize>> {
+    let frame = match op {
+        16 | 18 => std::format!(
+            "data: {{\"completion_tokens\":{sequence},\"text\":\"{}\"}}\n\n",
+            "x".repeat(700 * sequence as usize)
+        ),
+        17 | 19 => std::format!(
+            "data: {{\"completion_tokens\":{sequence},\"finish_reason\":\"{}\"}}\n\n",
+            if value == 0 { "length" } else { "abort" }
+        ),
+        _ => panic!("unexpected decoder operation"),
+    };
+    if frame.len() <= out.len() {
+        out[..frame.len()].copy_from_slice(frame.as_bytes());
+    }
+    Ok(Some(frame.len()))
+}
+
+/// One drain pass over `cumulative` decoders, recording each released row.
+fn cumulative_pass(
+    t: &mut Trickle,
+    connections: &mut [Connection],
+    unsent: &mut [std::vec::Vec<u8>],
+    events: &[Option<Event>],
+    output: &mut std::vec::Vec<u8>,
+    released: &mut std::vec::Vec<u32>,
+) {
+    drain_with_decoder(
+        t,
+        connections,
+        unsent,
+        events,
+        output,
+        |_, _| panic!("JSON decoder"),
+        |_, e| {
+            released.push(e.request);
+            Ok(())
+        },
+        |_, op, sequence, value, out| cumulative(op, sequence, value, out),
+        |_| {},
+    )
+    .unwrap();
+}
+
+fn token(session: u64, request: u32, sequence: u32, output: u32) -> Event {
+    Event {
+        handle: Handle {
+            slot: request,
+            generation: 1,
+        },
+        request,
+        session,
+        token: sequence,
+        sequence,
+        terminal: sequence == output,
+        cancelled: false,
+    }
+}
+
+#[test]
+fn a_frame_the_transport_takes_in_parts_reaches_the_peer_whole_and_in_order() {
+    // R14j: Flash's frame 934 left with 1,265 of its 7.9 KB and drain
+    // returned; the rest was never sent, the next frame's chunk header
+    // landed inside it, the client's chunked reader stopped there and
+    // closed, `cancel_gone` cancelled the Request and only then was the
+    // idle Flash parked. Each frame's unsent bytes now wait on their
+    // connection and leave first, and the terminal releases its Request
+    // only after its own bytes left.
+    const OUTPUT: u32 = 12;
+    let mut c = streaming(7);
+    c.text_id = 101;
+    let mut connections = [c];
+    let mut unsent = [std::vec::Vec::new()];
+    let mut t = Trickle {
+        written: std::vec![std::vec::Vec::new()],
+        room: std::vec![0],
+    };
+    let mut output = std::vec![0u8; 8192];
+    let mut released = 0;
+    // Three tokens a pass while the send buffer's room changes from pass to
+    // pass, down to none at all; the last passes only drain what is owed.
+    let rooms = [100usize, 1265, 0, 30_000, 5, 9_000, 50, 1 << 20];
+    for (pass, room) in rooms.into_iter().enumerate() {
+        t.room[0] = room;
+        let first = 3 * pass as u32 + 1;
+        let events: std::vec::Vec<Option<Event>> = (first..first + 3)
+            .filter(|s| *s <= OUTPUT)
+            .map(|s| Some(token(7, 101, s, OUTPUT)))
+            .collect();
+        drain_with_decoder(
+            &mut t,
+            &mut connections,
+            &mut unsent,
+            &events,
+            &mut output,
+            |_, _| panic!("JSON decoder"),
+            |instance, e| {
+                assert_eq!((instance, e.request, e.sequence), (2, 101, OUTPUT));
+                released += 1;
+                Ok(())
+            },
+            |id, op, sequence, value, out| {
+                assert_eq!(id, 101);
+                cumulative(op, sequence, value, out)
+            },
+            |id| assert_eq!(id, 101),
+        )
+        .unwrap();
+        if pass + 1 < rooms.len() {
+            assert!(!unsent[0].is_empty(), "pass {pass} still owes bytes");
+            assert_eq!(released, 0, "no release while its bytes are owed");
+            assert_eq!(connections[0].live, 1);
+        }
+    }
+    assert_eq!(released, 1);
+    assert!(unsent[0].is_empty());
+    assert_eq!(connections[0].live, 0);
+    assert_eq!(connections[0].phase, Phase::Head, "the socket serves again");
+    let (frames, ended) = chunked_frames(&t.written[0]).expect("every chunk whole");
+    assert!(ended, "the zero chunk ends the response");
+    assert_eq!(
+        frames.len(),
+        OUTPUT as usize + 1,
+        "every token, then [DONE]"
+    );
+    for (at, frame) in frames[..OUTPUT as usize].iter().enumerate() {
+        let head = std::format!("data: {{\"completion_tokens\":{},", at + 1);
+        assert!(frame.starts_with(&head), "frame {} in order", at + 1);
+    }
+    assert!(frames[OUTPUT as usize - 1].contains("\"finish_reason\":\"length\""));
+    assert_eq!(frames[OUTPUT as usize], "data: [DONE]\n\n");
+}
+
+#[test]
+fn one_connections_short_write_leaves_the_other_streams_their_whole_pass() {
+    // Before, a short write returned from drain at that connection, and
+    // every connection after it lost this pass's frames and terminals.
+    let mut connections = [streaming(7), streaming(8)];
+    connections[0].text_id = 101;
+    connections[1].text_id = 201;
+    let mut unsent = [std::vec::Vec::new(), std::vec::Vec::new()];
+    let mut t = Trickle {
+        written: std::vec![std::vec::Vec::new(), std::vec::Vec::new()],
+        room: std::vec![40, usize::MAX],
+    };
+    let mut output = std::vec![0u8; 8192];
+    let mut released = std::vec::Vec::new();
+    let events = [
+        Some(token(7, 101, 1, 2)),
+        Some(token(8, 201, 1, 2)),
+        Some(token(7, 101, 2, 2)),
+        Some(token(8, 201, 2, 2)),
+    ];
+    cumulative_pass(
+        &mut t,
+        &mut connections,
+        &mut unsent,
+        &events,
+        &mut output,
+        &mut released,
+    );
+    assert_eq!(
+        released,
+        std::vec![201],
+        "the whole stream released at once"
+    );
+    assert_eq!(connections[1].phase, Phase::Head);
+    let (frames, ended) = chunked_frames(&t.written[1]).unwrap();
+    assert!(ended);
+    assert_eq!(frames.len(), 3);
+    assert!(!unsent[0].is_empty());
+    assert_eq!(t.written[0].len(), 40, "the first 40 bytes left");
+    assert_eq!(connections[0].live, 1, "its terminal waits for its bytes");
+    t.room[0] = usize::MAX;
+    cumulative_pass(
+        &mut t,
+        &mut connections,
+        &mut unsent,
+        &[],
+        &mut output,
+        &mut released,
+    );
+    assert_eq!(released, std::vec![201, 101]);
+    let (frames, ended) = chunked_frames(&t.written[0]).unwrap();
+    assert!(ended);
+    assert_eq!(frames.len(), 3);
+}
+
+#[test]
+fn a_peer_that_stops_reading_is_reset_once_its_rows_release_never_cut() {
+    // The bytes a connection may owe are bounded by what it may receive
+    // (`UNSENT_BYTES`). Past that the stream cannot go on whole: nothing
+    // more is written, `cancel_gone` cancels its Request, the cancelled
+    // terminal releases without a write, and retirement resets the socket,
+    // so the client reads an error rather than a quiet end.
+    let mut c = streaming(7);
+    c.text_id = 101;
+    let mut connections = [c];
+    let mut unsent = [std::vec::Vec::new()];
+    let mut t = Trickle {
+        written: std::vec![std::vec::Vec::new()],
+        room: std::vec![0],
+    };
+    let mut output = std::vec![0u8; 8192];
+    let big = |op: u32, sequence: u32, out: &mut [u8]| -> Result<Option<usize>> {
+        assert!(
+            matches!(op, 16 | 18),
+            "a cancelled row of a gone peer frames nothing"
+        );
+        let frame = std::format!(
+            "data: {{\"completion_tokens\":{sequence},\"text\":\"{}\"}}\n\n",
+            "x".repeat(1 << 20)
+        );
+        if frame.len() <= out.len() {
+            out[..frame.len()].copy_from_slice(frame.as_bytes());
+        }
+        Ok(Some(frame.len()))
+    };
+    let mut released = 0;
+    let frames = UNSENT_BYTES / (1 << 20) + 2;
+    for sequence in 1..=frames as u32 {
+        drain_with_decoder(
+            &mut t,
+            &mut connections,
+            &mut unsent,
+            &[Some(token(7, 101, sequence, 1024))],
+            &mut output,
+            |_, _| panic!("JSON decoder"),
+            |_, _| panic!("no terminal yet"),
+            |_, op, sequence, _, out| big(op, sequence, out),
+            |_| {},
+        )
+        .unwrap();
+    }
+    assert!(
+        connections[0].gone,
+        "past UNSENT_BYTES the stream cannot go on whole"
+    );
+    assert!(unsent[0].is_empty());
+    assert!(t.written[0].is_empty(), "no byte left, so nothing was cut");
+    let mut asked = std::vec::Vec::new();
+    assert_eq!(
+        cancel_gone(&mut t, &mut connections, |instance, session| {
+            asked.push((instance, session));
+            Ok(1)
+        }),
+        1
+    );
+    assert_eq!(asked, std::vec![(2, 7)]);
+    let cancelled = Event {
+        token: 0,
+        terminal: true,
+        cancelled: true,
+        ..token(7, 101, frames as u32, 1024)
+    };
+    drain_with_decoder(
+        &mut t,
+        &mut connections,
+        &mut unsent,
+        &[Some(cancelled)],
+        &mut output,
+        |_, _| panic!("JSON decoder"),
+        |_, e| {
+            assert!(e.cancelled);
+            released += 1;
+            Ok(())
+        },
+        |_, op, sequence, _, out| big(op, sequence, out),
+        |id| assert_eq!(id, 101),
+    )
+    .unwrap();
+    assert_eq!(released, 1);
+    assert!(t.written[0].is_empty());
+    assert_eq!(connections[0].live, 0);
+    assert_eq!(connections[0].phase, Phase::Lost);
+    let mut closed = std::vec::Vec::new();
+    assert_eq!(
+        retire_connections(
+            &mut connections,
+            |index, reset| {
+                closed.push((index, reset));
+                Ok(())
+            },
+            |_| panic!("not an idle keep-alive"),
+        ),
+        1
+    );
+    assert_eq!(
+        closed,
+        std::vec![(0, true)],
+        "reset, the client reads an error"
+    );
 }

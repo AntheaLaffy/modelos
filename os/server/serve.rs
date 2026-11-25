@@ -395,12 +395,15 @@ pub fn frame(event: &Event, text: &[u8], out: &mut [u8]) -> Option<usize> {
 /// frame, which is what the protocol allows between the head and the first
 /// token.
 ///
-/// `release` performs the original terminal Request acknowledgement after a
-/// successful flush. A failure retains the handle in the same connection.
-/// Returns how many bytes left.
+/// `unsent` holds, per connection, the framed bytes its transport has not
+/// taken yet (`send`); they leave first on the next pass. `release` performs
+/// the original terminal Request acknowledgement after a successful flush,
+/// once the transport took every byte framed before it. A failure retains
+/// the handle in the same connection. Returns how many bytes left.
 pub fn drain(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
+    unsent: &mut [Vec<u8>],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
     text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
@@ -409,6 +412,7 @@ pub fn drain(
     drain_with_decoder(
         t,
         connections,
+        unsent,
         events,
         output,
         text,
@@ -469,9 +473,162 @@ fn decode_frame(
     }
 }
 
+/// The most bytes one connection may owe its transport: as many as it may
+/// receive (`http::BODY_BYTES`). A peer that stops reading for longer is
+/// reset (`send`), never sent a cut stream.
+pub const UNSENT_BYTES: usize = crate::server::http::BODY_BYTES;
+
+/// Hand `bytes` to the transport behind whatever this connection still owes
+/// it (`owed`). The transport takes what its send buffer has room for
+/// (`net::stack::write`), so a frame may leave over several passes; its
+/// remainder waits in `owed` and leaves before any later byte, which keeps
+/// every chunk whole and in order on the wire. R14j: Flash's frame 934 left
+/// with 1,265 of its 7.9 KB, the rest was dropped, a later frame's chunk
+/// header landed inside it, and the client's chunked reader stopped there.
+/// Returns how many bytes the transport took. A connection whose peer is
+/// gone takes none. Bytes that cannot be kept (past `UNSENT_BYTES`, or no
+/// memory) leave the stream unable to go on whole: it is marked gone, so it
+/// is written no more, its Requests are cancelled (`cancel_gone`) and it is
+/// reset once they release.
+fn send(
+    t: &mut impl Transport,
+    index: usize,
+    connection: &mut Connection,
+    owed: &mut Vec<u8>,
+    bytes: &[u8],
+) -> usize {
+    if connection.gone {
+        return 0;
+    }
+    let mut taken = 0;
+    if owed.is_empty() {
+        match t.write(index as u32, bytes) {
+            Ok(n) => taken = n.min(bytes.len()),
+            // The peer is gone: `cancel_gone` stops its Requests, and the
+            // other connections still stream.
+            Err(_) => {
+                connection.gone = true;
+                return 0;
+            }
+        }
+    }
+    let rest = &bytes[taken..];
+    if rest.is_empty() {
+        return taken;
+    }
+    if owed.len().saturating_add(rest.len()) > UNSENT_BYTES || owed.try_reserve(rest.len()).is_err()
+    {
+        connection.gone = true;
+        owed.clear();
+        return taken;
+    }
+    owed.extend_from_slice(rest);
+    taken
+}
+
+/// Send what this connection still owes from earlier passes, oldest byte
+/// first, as far as the transport takes it. A gone peer's bytes are dropped.
+fn send_owed(
+    t: &mut impl Transport,
+    index: usize,
+    connection: &mut Connection,
+    owed: &mut Vec<u8>,
+) -> usize {
+    if connection.gone {
+        owed.clear();
+        return 0;
+    }
+    let mut taken = 0;
+    while !owed.is_empty() {
+        match t.write(index as u32, owed.as_slice()) {
+            Ok(0) => break,
+            Ok(n) => {
+                let n = n.min(owed.len());
+                owed.copy_within(n.., 0);
+                owed.truncate(owed.len() - n);
+                taken += n;
+            }
+            Err(_) => {
+                connection.gone = true;
+                owed.clear();
+                break;
+            }
+        }
+    }
+    taken
+}
+
+/// Frame one event into the second half of `output` and return its length,
+/// or `None` when the event writes nothing. `held` is the connection's text
+/// adoption (`Connection::text_id`); `last` ends the response body.
+fn frame_event(
+    event: &Event,
+    last: bool,
+    held: u32,
+    output: &mut Vec<u8>,
+    text: &mut impl FnMut(&Event, &mut [u8]) -> Option<usize>,
+    decode: &mut impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
+) -> Result<Option<usize>> {
+    // A token produced by an adopted request frames from the text
+    // component, which hands back the whole `data: {...}` frame for
+    // that token; the caller's hook frames anything else.
+    if held != 0 {
+        let mut payload = None;
+        // The terminal successful Event includes its last token.
+        // Feed it once, then serialize the completed cumulative IDs.
+        if !event.cancelled {
+            payload = decode_frame(
+                event.request,
+                16,
+                event.sequence,
+                event.token,
+                output,
+                &mut *decode,
+            )?;
+        }
+        if event.terminal {
+            payload = decode_frame(
+                event.request,
+                17,
+                event.sequence,
+                u32::from(event.cancelled),
+                output,
+                &mut *decode,
+            )?;
+        }
+        if let Some(n) = payload {
+            let half = output.len() / 2;
+            let (piece_at, frame_at) = output.split_at_mut(half);
+            let mut bytes = http::chunk(&piece_at[..n], frame_at).ok_or(Error::Capacity)?;
+            if last {
+                bytes += event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
+            }
+            return Ok(Some(bytes));
+        }
+    }
+    let half = output.len() / 2;
+    let (piece_at, frame_at) = output.split_at_mut(half);
+    let Some(n) = text(event, piece_at) else {
+        // No text for this event. The body's last terminal still ends the
+        // body, or its peer would wait on a stream that never ends.
+        return match last {
+            true => event::terminal(frame_at).map(Some).ok_or(Error::Capacity),
+            false => Ok(None),
+        };
+    };
+    let mut wire_event = *event;
+    wire_event.terminal = last;
+    // A frame that does not fit is never skipped: a skipped token is one
+    // the client did not get.
+    frame(&wire_event, &piece_at[..n], frame_at)
+        .map(Some)
+        .ok_or(Error::Capacity)
+}
+
 fn drain_with_decoder(
     t: &mut (impl Transport + Flush),
     connections: &mut [Connection],
+    unsent: &mut [Vec<u8>],
     events: &[Option<Event>],
     output: &mut Vec<u8>,
     mut text: impl FnMut(&Event, &mut [u8]) -> Option<usize>,
@@ -479,21 +636,21 @@ fn drain_with_decoder(
     mut decode: impl FnMut(u32, u32, u32, u32, &mut [u8]) -> Result<Option<usize>>,
     mut drop_decoder: impl FnMut(u32),
 ) -> Result<usize> {
+    let unsent = unsent.get_mut(..connections.len()).ok_or(Error::Capacity)?;
     let mut written = 0;
-    for index in 0..connections.len() {
-        let connection = &mut connections[index];
-        if !connection.used || connection.phase != Phase::Stream {
+    for (index, (connection, owed)) in connections.iter_mut().zip(unsent.iter_mut()).enumerate() {
+        if !connection.used {
+            continue;
+        }
+        // What an earlier pass framed and the transport had no room for
+        // leaves before anything new, so every frame reaches the peer whole
+        // and in order.
+        written += send_owed(&mut *t, index, connection, owed);
+        if connection.phase != Phase::Stream {
             continue;
         }
         if !connection.head_sent {
-            if !connection.gone {
-                match t.write(index as u32, http::SSE_HEAD) {
-                    Ok(n) => written += n,
-                    // The peer is gone: `cancel_gone` stops its Requests,
-                    // and the other connections still stream.
-                    Err(_) => connection.gone = true,
-                }
-            }
+            written += send(&mut *t, index, connection, owed, http::SSE_HEAD);
             connection.head_sent = true;
         }
         // The token's text and the whole frame are separate regions of the
@@ -508,70 +665,33 @@ fn drain_with_decoder(
             {
                 continue;
             }
-            // A token produced by an adopted request frames from the text
-            // component, which hands back the whole `data: {...}` frame for
-            // that token; the caller's hook frames anything else.
-            let held = connection.text_id;
-            let mut bytes = 0;
             let last = event.terminal && connection.ended + 1 >= connection.count.max(1);
-            if held != 0 {
-                let mut payload = None;
-                // The terminal successful Event includes its last token.
-                // Feed it once, then serialize the completed cumulative IDs.
-                if !event.cancelled {
-                    payload = decode_frame(
-                        event.request,
-                        16,
-                        event.sequence,
-                        event.token,
-                        output,
-                        &mut decode,
-                    )?;
-                }
-                if event.terminal {
-                    payload = decode_frame(
-                        event.request,
-                        17,
-                        event.sequence,
-                        u32::from(event.cancelled),
-                        output,
-                        &mut decode,
-                    )?;
-                }
-                if let Some(n) = payload {
-                    let half = output.len() / 2;
-                    let (piece_at, frame_at) = output.split_at_mut(half);
-                    bytes = http::chunk(&piece_at[..n], frame_at).ok_or(Error::Capacity)?;
-                    if last {
-                        bytes += event::terminal(&mut frame_at[bytes..]).ok_or(Error::Capacity)?;
-                    }
-                }
-            }
-            if bytes == 0 {
-                let half = output.len() / 2;
-                let (piece_at, frame_at) = output.split_at_mut(half);
-                let Some(n) = text(event, piece_at) else {
-                    continue;
-                };
-                let mut wire_event = *event;
-                wire_event.terminal = last;
-                match frame(&wire_event, &piece_at[..n], frame_at) {
-                    Some(n) => bytes = n,
-                    None => continue,
-                }
-            }
             if !connection.gone {
-                match t.write(index as u32, &output[output.len() / 2..][..bytes]) {
-                    Ok(sent) => {
-                        written += sent;
-                        if sent != bytes {
-                            return Err(Error::State);
-                        }
+                match frame_event(
+                    event,
+                    last,
+                    connection.text_id,
+                    output,
+                    &mut text,
+                    &mut decode,
+                ) {
+                    Ok(Some(bytes)) => {
+                        let at = output.len() / 2;
+                        written += send(&mut *t, index, connection, owed, &output[at..at + bytes]);
                     }
-                    Err(_) => connection.gone = true,
+                    Ok(None) => {}
+                    // A frame that cannot be built leaves the stream unable
+                    // to go on whole: it is written no more, its Requests are
+                    // cancelled (`cancel_gone`) and it is reset once they
+                    // release. The other connections still drain this pass.
+                    Err(_) => {
+                        connection.gone = true;
+                        owed.clear();
+                    }
                 }
             }
-
+            // A terminal row is recorded whatever its frame did, so its
+            // Request always releases.
             if event.terminal {
                 let row = connection
                     .framed_rows
@@ -597,10 +717,14 @@ fn drain_with_decoder(
     t.flush()?;
     // The owner already acknowledged the token publication. Only after the
     // transport owns all encoded bytes may this separate acknowledgement
-    // release the terminal Request and its private KV/input reservation.
+    // release the terminal Request and its private KV/input reservation, so
+    // a connection that still owes bytes keeps its rows for a later pass.
     // Failed flush/release retains the exact handle for a later pass; it
     // neither repeats the token nor invents a new Request reference.
-    for connection in connections.iter_mut().filter(|c| c.used) {
+    for (connection, owed) in connections.iter_mut().zip(unsent.iter()) {
+        if !connection.used || (!connection.gone && !owed.is_empty()) {
+            continue;
+        }
         for row in 0..crate::server::body::MAX_REQUESTS {
             let pending = if row == 0 {
                 &mut connection.retiring
@@ -632,9 +756,16 @@ fn drain_with_decoder(
             connection.ended = 0;
             connection.admitted_rows = 0;
             connection.framed_rows.fill(None);
+            // A stream whose peer left, or that could not go on whole, is
+            // reset (`retire_connections`): its peer reads an error, never a
+            // quiet end of a response that did not finish.
+            connection.phase = if connection.gone {
+                Phase::Lost
+            } else {
+                Phase::Head
+            };
             connection.gone = false;
             connection.cancelled = false;
-            connection.phase = Phase::Head;
         }
     }
     Ok(written)

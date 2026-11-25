@@ -213,6 +213,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
         Err(crate::Error::Capacity)
     );
     assert_eq!(live.connections.len(), MIN_CONNECTIONS);
+    assert_eq!(live.unsent.len(), MIN_CONNECTIONS);
     assert_eq!(live.engine.events.len(), 32);
     assert_eq!(&live.input[start..start + 7], b"partial");
     let mut decoder_slots = MIN_CONNECTIONS;
@@ -232,6 +233,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     );
     assert_eq!(decoder_slots, live.connections.len());
     assert_eq!(live.connections.len(), 289);
+    assert_eq!(live.unsent.len(), 289, "one unsent buffer per connection");
     assert_eq!(live.engine.events.len(), 144);
     assert_eq!(live.connections[3].session, 55);
     assert_eq!(live.connections[3].have, 7);

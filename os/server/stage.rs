@@ -17,6 +17,7 @@ use alloc::{vec, vec::Vec};
 /// one to drift from the other, and `pass_once` must link in both builds.
 pub fn drain(
     connections: &mut [Connection],
+    unsent: &mut [Vec<u8>],
     events: &[Option<crate::Event>],
     output: &mut Vec<u8>,
     now: u64,
@@ -33,6 +34,7 @@ pub fn drain(
         crate::server::serve::drain(
             &mut net,
             connections,
+            unsent,
             events,
             output,
             |_, _| None,
@@ -51,7 +53,7 @@ pub fn drain(
     }
     #[cfg(not(all(feature = "kernel", not(test))))]
     {
-        let _ = (connections, events, output, now);
+        let _ = (connections, unsent, events, output, now);
         false
     }
 }
@@ -376,6 +378,9 @@ pub struct Live {
     words: Vec<u32>,
     handles: [crate::Handle; crate::server::body::MAX_REQUESTS],
     output: Vec<u8>,
+    /// Per connection, the framed bytes its transport has not taken yet
+    /// (`serve::drain`); they leave before any later frame.
+    unsent: Vec<Vec<u8>>,
     /// The next session number, so two connections never share one.
     session: u64,
     last_engine_error: Option<crate::Error>,
@@ -401,6 +406,7 @@ impl Live {
                 generation: 0,
             }; crate::server::body::MAX_REQUESTS],
             output: vec![0; OUTPUT_BYTES],
+            unsent: vec![Vec::new(); MIN_CONNECTIONS],
             session: 1,
             last_engine_error: None,
         }
@@ -432,9 +438,13 @@ impl Live {
             .events
             .try_reserve_exact(events - self.engine.events.len())
             .map_err(|_| crate::Error::Capacity)?;
+        self.unsent
+            .try_reserve_exact(connections - self.unsent.len())
+            .map_err(|_| crate::Error::Capacity)?;
         grow_text(connections)?;
         grow_net(connections)?;
         self.connections.resize(connections, Connection::EMPTY);
+        self.unsent.resize_with(connections, Vec::new);
         self.input.resize(bytes, 0);
         self.engine.events.resize(events, None);
         Ok(true)
@@ -548,7 +558,13 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
             &live.engine.events[..]
         }
     };
-    let drained = drain(&mut live.connections, events, &mut live.output, now);
+    let drained = drain(
+        &mut live.connections,
+        &mut live.unsent,
+        events,
+        &mut live.output,
+        now,
+    );
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 

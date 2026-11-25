@@ -693,6 +693,7 @@ fn drive_instance<'a>(
             serve::drain(
                 &mut Transport,
                 &mut [connection],
+                &mut [Vec::new()],
                 &events,
                 &mut vec![0u8; 1024],
                 |_, _| Some(0),
