@@ -422,14 +422,20 @@ pub struct Stats {
 struct Pending {
     destination: Location,
     version: u64,
-    uncertain: bool,
 }
+/// One Object's record: its placement, pins and pending Move, and the
+/// ledger's fact of the Instance that holds it. The owner fits the Entry's
+/// former size, so the boot table's capacity is unchanged.
 #[derive(Clone, Copy)]
 struct Entry {
     generation: u32,
     object: Option<Object>,
     pins: u32,
     pending: Option<Pending>,
+    /// The pending Move's transport failed; only resolve_fenced ends it.
+    uncertain: bool,
+    /// The holding Instance (0: the system's own memory).
+    owner: u32,
 }
 impl Entry {
     const EMPTY: Self = Self {
@@ -437,7 +443,16 @@ impl Entry {
         object: None,
         pins: 0,
         pending: None,
+        uncertain: false,
+        owner: 0,
     };
+}
+
+/// Instances whose evicted Images hold RAM back for their wakes.
+pub const HOLDS: usize = 32;
+
+fn owner_word(owner: u64) -> u32 {
+    u32::try_from(owner).unwrap_or(u32::MAX)
 }
 
 /// An in-flight Op pins the current version; consume this once after its fence.
@@ -461,10 +476,17 @@ pub const fn object_capacity_for_metadata(bytes: usize) -> usize {
 /// Use a distinct namespace per table. All methods are single-owner calls.
 /// R bounds live ranges in EACH tier, including pending move destinations.
 /// Capacity/NoSpace are admission failures, never a fallback to Linux memory.
+///
+/// The one physical-memory ledger. Each Object records the Instance that
+/// holds it (the Instance the owner is acting for when it is allocated,
+/// `act_for`), and RAM held back for an evicted Instance's wake is a hold
+/// here (`hold`).
 pub struct ObjectMemory<const O: usize, const R: usize> {
     namespace: u64,
     entries: [Entry; O],
     pools: [RangeAllocator<R>; 3],
+    holds: [(u64, u64); HOLDS],
+    acting: u64,
 }
 impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     pub const fn new(namespace: u64) -> Self {
@@ -473,7 +495,74 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             namespace,
             entries: [Entry::EMPTY; O],
             pools: [const { RangeAllocator::new() }; 3],
+            holds: [(0, 0); HOLDS],
+            acting: 0,
         }
+    }
+    /// The Instance the owner acts for now: Objects allocated from here on
+    /// belong to it. Returns the previous one, for the caller to restore.
+    pub fn act_for(&mut self, owner: u64) -> u64 {
+        core::mem::replace(&mut self.acting, owner)
+    }
+    pub fn acting(&self) -> u64 {
+        self.acting
+    }
+    /// The Instance that holds this Object (0: the system).
+    pub fn owner(&self, id: ObjectId) -> Result<u64> {
+        Ok(u64::from(self.entries[self.index(id)?].owner))
+    }
+    /// Hand an Object to another holder, as a wake hands retained stages.
+    pub fn set_owner(&mut self, id: ObjectId, owner: u64) -> Result<()> {
+        let at = self.index(id)?;
+        self.entries[at].owner = owner_word(owner);
+        Ok(())
+    }
+    /// How many Objects `owner` holds in `tier`, and their bytes.
+    pub fn owned(&self, owner: u64, tier: Tier) -> (usize, u64) {
+        let owner = owner_word(owner);
+        self.entries
+            .iter()
+            .filter(|e| e.owner == owner)
+            .filter_map(|e| e.object)
+            .filter(|o| o.location.tier == tier)
+            .fold((0, 0), |(count, bytes), o| (count + 1, bytes + o.bytes))
+    }
+    /// Hold `bytes` of RAM back for `owner`'s wake: what its evicted Image
+    /// needs back. Zero ends the hold. The RAM caches size their pools from
+    /// the free RAM less every hold (`held`).
+    pub fn hold(&mut self, owner: u64, bytes: u64) -> Result<()> {
+        if owner == 0 {
+            return Err(Error::Invalid);
+        }
+        if let Some(hold) = self.holds.iter_mut().find(|h| h.0 == owner) {
+            *hold = if bytes == 0 { (0, 0) } else { (owner, bytes) };
+            return Ok(());
+        }
+        if bytes == 0 {
+            return Ok(());
+        }
+        let free = self
+            .holds
+            .iter_mut()
+            .find(|h| h.0 == 0)
+            .ok_or(Error::Capacity)?;
+        *free = (owner, bytes);
+        Ok(())
+    }
+    pub fn release_holds(&mut self) {
+        self.holds = [(0, 0); HOLDS];
+    }
+    /// RAM held back for every evicted Instance's wake.
+    pub fn held(&self) -> u64 {
+        self.holds
+            .iter()
+            .fold(0u64, |sum, h| sum.saturating_add(h.1))
+    }
+    pub fn held_for(&self, owner: u64) -> u64 {
+        self.holds
+            .iter()
+            .find(|h| owner != 0 && h.0 == owner)
+            .map_or(0, |h| h.1)
     }
     pub fn add_range(&mut self, tier: Tier, range: Range) -> Result<()> {
         self.pools[tier as usize].add_range(range)
@@ -582,6 +671,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             }),
             pins: 0,
             pending: None,
+            uncertain: false,
+            owner: owner_word(self.acting),
         };
         id
     }
@@ -769,8 +860,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         self.entries[at].pending = Some(Pending {
             destination,
             version: object.version,
-            uncertain: false,
         });
+        self.entries[at].uncertain = false;
         Ok(Move::reserved(object, destination))
     }
     /// Exchange the sole mapping lease for a move reservation, atomically.
@@ -818,15 +909,16 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// granularity. Core schedules its copy Op; this never moves bytes itself.
     pub fn begin_move_at(&mut self, id: ObjectId, destination: Location) -> Result<Move> {
         let (at, object) = self.movable(id)?;
-        self.pools[destination.tier as usize].reserve(Range {
+        let range = Range {
             address: destination.address,
             bytes: object.bytes,
-        })?;
+        };
+        self.pools[destination.tier as usize].reserve(range)?;
         self.entries[at].pending = Some(Pending {
             destination,
             version: object.version,
-            uncertain: false,
         });
+        self.entries[at].uncertain = false;
         Ok(Move::reserved(object, destination))
     }
     fn pending(&self, plan: &Move) -> Result<usize> {
@@ -844,7 +936,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// both allocations. Only resolve_fenced() may release either range now.
     pub fn quarantine(&mut self, plan: &Move) -> Result<()> {
         let at = self.pending(plan)?;
-        self.entries[at].pending.as_mut().unwrap().uncertain = true;
+        self.entries[at].uncertain = true;
         Ok(())
     }
     /// Caller guarantees all data-copy AND GPU page-table/TLB operations have
@@ -874,7 +966,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             Ok(at) => at,
             Err(e) => return Err((e, plan)),
         };
-        if self.entries[at].pending.unwrap().uncertain && !recovered {
+        if self.entries[at].uncertain && !recovered {
             return Err((Error::Uncertain, plan));
         }
         let release = if commit {
@@ -894,6 +986,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             o.version += 1;
         }
         self.entries[at].pending = None;
+        self.entries[at].uncertain = false;
         Ok(())
     }
 }
@@ -1471,6 +1564,86 @@ mod tests {
         memory.free(a).unwrap();
         memory.free(b).unwrap();
         assert_eq!(memory.free_aligned_bytes(Tier::Ram, 4096).unwrap(), 8192);
+    }
+
+    const MIB: u64 = 1 << 20;
+    fn ledger() -> ObjectMemory<16, 32> {
+        let mut m = ObjectMemory::new(5);
+        for (tier, address) in [(Tier::Ram, 1 << 30), (Tier::Vram, 0), (Tier::Disk, 0)] {
+            m.add_range(
+                tier,
+                Range {
+                    address,
+                    bytes: 64 * MIB,
+                },
+            )
+            .unwrap();
+        }
+        m
+    }
+    #[test]
+    fn owner_records_follow_park_wake_and_shrink() {
+        let mut m = ledger();
+        // Flash (1) adopts a pool of two chunks; the 27B (2) reads its body.
+        m.act_for(1);
+        let kept = m
+            .allocate(Kind::Expert, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        let surplus = m
+            .allocate(Kind::Expert, Tier::Ram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(m.act_for(2), 1);
+        let body = m
+            .allocate(Kind::Tensor, Tier::Ram, 16 * MIB, 2 * MIB)
+            .unwrap();
+        let weights = m
+            .allocate(Kind::Tensor, Tier::Vram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(m.owned(1, Tier::Ram), (2, 8 * MIB));
+        assert_eq!(m.owned(2, Tier::Ram), (1, 16 * MIB));
+        assert_eq!(m.owner(body), Ok(2));
+        // Park: the VRAM goes, the body stays retained under its owner.
+        m.free(weights).unwrap();
+        assert_eq!(m.owned(2, Tier::Vram), (0, 0));
+        assert_eq!(m.owned(2, Tier::Ram), (1, 16 * MIB));
+        // RAM eviction: the body goes back and its wake's need is held.
+        m.free(body).unwrap();
+        m.hold(2, 16 * MIB).unwrap();
+        assert_eq!(m.owned(2, Tier::Ram), (0, 0));
+        assert_eq!(
+            (m.held(), m.held_for(2), m.held_for(1)),
+            (16 * MIB, 16 * MIB, 0)
+        );
+        assert_eq!(m.hold(0, MIB), Err(Error::Invalid));
+        // Shrink: Flash gives its surplus chunk back.
+        m.act_for(1);
+        m.free(surplus).unwrap();
+        assert_eq!(m.owned(1, Tier::Ram), (1, 4 * MIB));
+        assert_eq!(m.owner(kept), Ok(1));
+        // Wake: the body comes back under its owner and the hold ends.
+        m.act_for(2);
+        let body = m
+            .allocate(Kind::Tensor, Tier::Ram, 16 * MIB, 2 * MIB)
+            .unwrap();
+        m.hold(2, 0).unwrap();
+        assert_eq!(m.owned(2, Tier::Ram), (1, 16 * MIB));
+        assert_eq!(m.held(), 0);
+        // A handoff names the new holder; a Move keeps it.
+        m.set_owner(body, 3).unwrap();
+        let plan = m.begin_move(body, Tier::Vram, 2 * MIB).unwrap();
+        m.commit_move(plan).unwrap();
+        assert_eq!(m.owned(3, Tier::Vram), (1, 16 * MIB));
+        m.release_holds();
+        for owner in 1..=HOLDS as u64 {
+            m.hold(owner, MIB).unwrap();
+        }
+        assert_eq!(m.hold(HOLDS as u64 + 1, MIB), Err(Error::Capacity));
+        assert_eq!(m.held(), HOLDS as u64 * MIB);
+    }
+    #[test]
+    fn the_ledger_keeps_the_entry_size() {
+        // The boot table's Object capacity comes from the Entry's size.
+        assert_eq!(core::mem::size_of::<Entry>(), 96);
     }
 }
 

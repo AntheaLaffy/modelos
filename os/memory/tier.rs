@@ -32,6 +32,14 @@ use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{AtomicU64, Ordering},
 };
+/// The free RAM and the RAM held back for evicted Instances' wakes, both
+/// from the one ledger (`ObjectMemory::held`).
+///
+/// # Safety
+/// The owner core, as every `objects::with_memory` call.
+unsafe fn ram_room() -> (u64, u64) {
+    objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.held()))
+}
 
 /// Slots per chunk and total charged address-table capacity. Given chunks
 /// can join the free suffix; owned RAM uses the same capacity and reserve.
@@ -46,23 +54,17 @@ pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
 /// the minimum, and the fill each round pays for comes from that.
 pub const POOL_RESERVE: u64 = 1 << 30;
-/// RAM the activation owner holds back for evicted Images' wakes
-/// (`Retained::wake_reserve`): the RAM side of one budget across models.
-/// design.md: "each Instance has its own VRAM and RAM budget, so one model
-/// cannot take memory" another needs. Without it a Flash pool adopted every
-/// free byte, and the 27B's wake beside it waited out its 120 s RAM
-/// admission (`q27-shared-agent-full-context-functional`, R5).
-static WAKE_RESERVE: AtomicU64 = AtomicU64::new(0);
-/// Set the RAM held back for wakes; the owner recomputes it every pass.
-pub fn reserve_for_wakes(bytes: u64) {
-    WAKE_RESERVE.store(bytes, Ordering::Release);
-}
-pub fn wake_reserve() -> u64 {
-    WAKE_RESERVE.load(Ordering::Acquire)
-}
 /// The slots a pool takes from `free` RAM: what is left after the tier's own
 /// reserve and the RAM held back for other Images' wakes, never below the
 /// Image's maximum miss set and never past the address tables.
+///
+/// The held-back RAM is the ledger's holds (`ObjectMemory::hold`), which the
+/// activation owner writes for evicted Images and wakes in flight: the RAM
+/// side of one budget across models. design.md: "each Instance has its own
+/// VRAM and RAM budget, so one model cannot take memory" another needs.
+/// Without it a Flash pool adopted every free byte, and the 27B's wake
+/// beside it waited out its 120 s RAM admission
+/// (`q27-shared-agent-full-context-functional`, R5).
 fn pool_slots(free: u64, held_back: u64, stride: u64, minimum: usize) -> usize {
     ((free.saturating_sub(POOL_RESERVE).saturating_sub(held_back) / stride) as usize)
         .max(minimum)
@@ -268,8 +270,8 @@ impl RamTier {
             return None;
         }
         let layout = Tables::new(keys)?;
-        let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-        let want = pool_slots(free, wake_reserve(), stride, minimum);
+        let (free, held_back) = ram_room();
+        let want = pool_slots(free, held_back, stride, minimum);
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -326,8 +328,8 @@ impl RamTier {
         if stride == 0 || !self.ready() {
             return 0;
         }
-        let free = objects::with_memory(|m| m.stats(Tier::Ram).free_bytes);
-        let want = pool_slots(free, wake_reserve(), stride, self.minimum_slots.get());
+        let (free, held_back) = ram_room();
+        let want = pool_slots(free, held_back, stride, self.minimum_slots.get());
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;
@@ -372,7 +374,7 @@ impl RamTier {
     }
     /// The leading chunks a live pool keeps when it holds more than its share
     /// of RAM now: the size `adopt` would take from the free RAM plus the
-    /// pool's own chunks, less the RAM held back for wakes (`wake_reserve`),
+    /// pool's own chunks, less the RAM held back for wakes (`held`),
     /// never below the Image's miss set and never past a chunk a reader
     /// holds. `None`: nothing to give back.
     pub fn surplus(&self) -> Option<usize> {
@@ -401,9 +403,9 @@ impl RamTier {
                 busy = index + 1;
             }
         }
-        let free = unsafe { objects::with_memory(|m| m.stats(Tier::Ram).free_bytes) };
+        let (free, held_back) = unsafe { ram_room() };
         let minimum = self.minimum_slots.get();
-        let target = pool_slots(free.saturating_add(held), wake_reserve(), stride, minimum);
+        let target = pool_slots(free.saturating_add(held), held_back, stride, minimum);
         let present = slots.iter().take_while(|&&n| n != 0).count();
         let keep = kept_chunks(&slots[..present], target, minimum, busy);
         (keep < present).then_some(keep)

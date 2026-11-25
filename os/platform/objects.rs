@@ -61,6 +61,24 @@ pub unsafe fn with_memory<T>(run: impl FnOnce(&mut ObjectMemory<OBJECTS, RANGES>
     run(&mut *core::ptr::addr_of_mut!(MEMORY))
 }
 
+/// Act for Instance `owner`: Objects allocated from here on belong to it
+/// in the ledger (`ObjectMemory::act_for`). Returns the Instance acted for
+/// before, for the caller to restore. The kernel's owner loop calls it as it
+/// serves each Instance; host tests act on their own tables, so a host
+/// build leaves the shared table alone.
+pub fn act_for(owner: u64) -> u64 {
+    #[cfg(all(feature = "kernel", not(test)))]
+    {
+        // SAFETY: the one owner core between its other table borrows.
+        unsafe { with_memory(|memory| memory.act_for(owner)) }
+    }
+    #[cfg(not(all(feature = "kernel", not(test))))]
+    {
+        let _ = owner;
+        0
+    }
+}
+
 /// Add one usable RAM range, the kernel's own image excluded by the caller.
 /// Called by the boot's memory stage before any object exists.
 ///

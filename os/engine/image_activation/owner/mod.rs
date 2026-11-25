@@ -405,7 +405,16 @@ impl Owner {
     }
     pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
         self.gpu_settled = gpu_settled;
+        // What a stage allocates belongs to the Instance it activates.
+        let instance = self
+            .native_image
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|i| i.instance())
+            .unwrap_or(0);
+        let previous = crate::platform::objects::act_for(instance);
         STAGES[index](self);
+        crate::platform::objects::act_for(previous);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
         self.mark_stages();
@@ -1182,7 +1191,7 @@ impl Owner {
             Ok(false) => {
                 if body.ram_demand().is_some() {
                     if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_ram_reclaim();
+                        images.request_room(crate::memory::Tier::Ram, body.instance());
                     }
                 }
             }
@@ -1248,7 +1257,7 @@ impl Owner {
                     && image::activation::upload::Upload::needs_room(body).unwrap_or(false)
                 {
                     if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_pressure(body.instance());
+                        images.request_room(crate::memory::Tier::Vram, body.instance());
                     }
                     return;
                 }
@@ -1453,7 +1462,7 @@ impl Owner {
                 };
                 if image::activation::code::Code::needs_room(body).unwrap_or(false) {
                     if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_pressure(body.instance());
+                        images.request_room(crate::memory::Tier::Vram, body.instance());
                     }
                     return;
                 }
@@ -1557,7 +1566,7 @@ impl Owner {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if resources.restore_needs_room().unwrap_or(false) {
                         if let Some(images) = self.retained_activations.as_mut() {
-                            images.request_pressure(code.instance());
+                            images.request_room(crate::memory::Tier::Vram, code.instance());
                         }
                         return;
                     }
@@ -1613,11 +1622,7 @@ impl Owner {
                         }
                         (true, Ok(None)) => {
                             if let Some(images) = self.retained_activations.as_mut() {
-                                if first == crate::memory::Tier::Ram {
-                                    images.request_ram_reclaim();
-                                } else {
-                                    images.request_pressure(code.instance());
-                                }
+                                images.request_room(first, code.instance());
                             }
                             return;
                         }
@@ -1656,7 +1661,10 @@ impl Owner {
                                 Ok(Some(state)) => self.restore_growth = Some(state),
                                 Ok(None) => {
                                     if let Some(images) = self.retained_activations.as_mut() {
-                                        images.request_ram_reclaim();
+                                        images.request_room(
+                                            crate::memory::Tier::Ram,
+                                            code.instance(),
+                                        );
                                     }
                                     return;
                                 }
@@ -1677,7 +1685,7 @@ impl Owner {
                 .unwrap_or(false)
                 {
                     if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_pressure(code.instance());
+                        images.request_room(crate::memory::Tier::Vram, code.instance());
                     }
                     return;
                 }
@@ -1806,7 +1814,7 @@ impl Owner {
                         .unwrap_or(false)
                     {
                         if let Some(images) = self.retained_activations.as_mut() {
-                            images.request_pressure(resources.instance());
+                            images.request_room(crate::memory::Tier::Vram, resources.instance());
                         }
                         return;
                     }

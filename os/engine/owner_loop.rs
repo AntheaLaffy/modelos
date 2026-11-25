@@ -977,6 +977,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut candidates[..count],
         &mut live.training,
         |training, id| {
+            // What the Instance's own work allocates is its own (the ledger).
+            crate::platform::objects::act_for(if id == TRAINING { 0 } else { id });
             if id == TRAINING {
                 return training
                     .as_deref_mut()
@@ -992,6 +994,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
         &mut live.post_cursor,
         now,
     );
+    crate::platform::objects::act_for(0);
     if let Err(_error) = result.as_ref() {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {

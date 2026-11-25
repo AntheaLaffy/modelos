@@ -36,7 +36,7 @@ pub struct Completed {
     evicting_ram: bool,
     /// RAM the stages held when pressure evicted them: what this Image's
     /// wake needs back, held out of other models' RAM caches until it is
-    /// resident again (`Retained::wake_reserve`). Zero while resident.
+    /// resident again (`Retained::write_holds`). Zero while resident.
     wake_ram: u64,
     /// A live pool giving chunks back (`shrink_pool`): the chunks it keeps,
     /// and whether the tier has stopped naming the rest.
@@ -298,12 +298,8 @@ impl Completed {
         if !self.evicting_ram && !self.pressure && !self.retiring {
             self.map_pool(space);
             if self.operation.is_none() && !self.growing {
-                let idle = !instance.step_in_flight()
-                    && matches!(
-                        instance.state(),
-                        crate::InstanceState::Ready | crate::InstanceState::Retained
-                    );
-                self.shrink_pool(space, idle, instance.engine.serial)?;
+                let boundary = at_step_boundary(instance.step_in_flight(), instance.state());
+                self.shrink_pool(space, boundary, instance.engine.serial)?;
             }
         }
         if self.evicting_ram {
@@ -553,14 +549,15 @@ impl Completed {
         true
     }
     /// Give a live pool's chunks back while its Instance keeps running: the
-    /// tier stops naming them between the Instance's Steps (`idle`), so no
-    /// Step compiled later reads them; each chunk's GPU mapping is retired
-    /// and fenced; only then is its RAM freed (`memory::tier::shrink_step`).
-    /// Memory the GPU may still read is never freed.
+    /// tier stops naming them at the Instance's Step boundary (`boundary`,
+    /// `at_step_boundary`), so no Step compiled later reads them; each
+    /// chunk's GPU mapping is retired and fenced; only then is its RAM freed
+    /// (`memory::tier::shrink_step`). Memory the GPU may still read is never
+    /// freed.
     unsafe fn shrink_pool(
         &mut self,
         space: &mut crate::gpu::device::space::Space<'_>,
-        idle: bool,
+        boundary: bool,
         serial: u64,
     ) -> Result<()> {
         use crate::memory::tier::{shrink_step, Shrink};
@@ -575,7 +572,7 @@ impl Completed {
         let mapped = memory.pool.as_ref().map_or(0, Residency::progress);
         match shrink_step(keep, detached, mapped, body.ram_tier_chunks()) {
             Shrink::Detach => {
-                if !idle {
+                if !boundary {
                     return Ok(());
                 }
                 if !unsafe { body.detach_ram_tier(keep) } {
@@ -939,22 +936,28 @@ impl Retained {
         self.slots.push(completed);
         Ok(())
     }
-    /// RAM held back for evicted Images and for wakes in flight: the RAM
-    /// side of one budget across models. The RAM tier sizes its pool from
-    /// what is left (`memory::tier::reserve_for_wakes`).
-    pub fn wake_reserve(&self) -> u64 {
-        let evicted = self
-            .slots
-            .iter()
-            .fold(0u64, |sum, owner| sum.saturating_add(owner.wake_ram));
-        self.waking
-            .iter()
-            .fold(evicted, |sum, &(_, bytes)| sum.saturating_add(bytes))
+    /// RAM held back for evicted Images and for wakes in flight, each as its
+    /// Instance's hold in the one ledger (`ObjectMemory::hold`): the RAM side
+    /// of one budget across models. The RAM tier sizes its pool from the free
+    /// RAM less every hold. Written each pass, between Steps.
+    /// # Safety
+    /// The serialized owner, as every `objects::with_memory` call.
+    pub unsafe fn write_holds(&self) {
+        crate::platform::objects::with_memory(|memory| {
+            memory.release_holds();
+            let evicted = self
+                .slots
+                .iter()
+                .map(|owner| (owner.instance, owner.wake_ram));
+            for (instance, bytes) in evicted.chain(self.waking.iter().copied()) {
+                let _ = memory.hold(instance, bytes);
+            }
+        });
     }
     /// Whether a neighbour's pressure park or its RAM eviction is still
     /// under way. Its VRAM and RAM come back only once it finishes, so a
     /// placement decided before then sees a part of what it frees.
-    pub fn pressure_in_progress(&self, exclude: u64) -> bool {
+    pub fn settling(&self, exclude: u64) -> bool {
         neighbour_settling(
             self.slots.iter().map(|owner| {
                 (
@@ -1028,6 +1031,8 @@ impl Retained {
         let mut moved = false;
         for i in 0..self.slots.len() {
             let exclude = (*self.slots.as_ptr().add(i)).instance;
+            // What this owner's stages allocate is its Instance's (the ledger).
+            let previous = crate::platform::objects::act_for(exclude);
             let waiting_save = {
                 let owner = &mut *self.slots.as_mut_ptr().add(i);
                 match owner.poll(space, copy) {
@@ -1042,15 +1047,16 @@ impl Retained {
                 }
                 owner.park_needs_ram()
             };
+            crate::platform::objects::act_for(previous);
             // Saving retained state has the same real RAM admission as a
             // Body. Keep this Image's original state/channel while an OTHER
-            // idle Image drains; a still-activating neighbour may become that
+            // Image yields RAM; a still-activating neighbour may become that
             // victim on a later pass. Prefix/device work keeps progressing.
             if waiting_save {
-                moved |= self.request_pressure(exclude);
+                moved |= self.request_room(crate::memory::Tier::Ram, exclude);
             }
         }
-        crate::memory::tier::reserve_for_wakes(self.wake_reserve());
+        self.write_holds();
         self.write_vram_shares();
         moved
     }
@@ -1144,35 +1150,42 @@ impl Retained {
             }
         }
     }
-    /// A failed RAM admission asks the same owner for one parked body or an
-    /// idle Instance. Accepted Request, copy and DMA users drain first.
-    /// # Safety
-    /// Serialized with this retained table and the canonical registry.
-    pub unsafe fn request_ram_reclaim(&mut self) -> bool {
-        // A live neighbour's pool past its share gives chunks back first,
-        // while its Instance keeps running (`Completed::shrink_pool`), so the
-        // asking Image need not wait for that neighbour to idle. A shrink
-        // still waiting for a gap between its Instance's Steps leaves the
-        // park path open.
-        let mut waiting = false;
-        for owner in &self.slots {
-            match owner.shrinking {
-                Some((_, true)) => return true,
-                Some((_, false)) => waiting = true,
-                None => {}
-            }
-        }
-        if !waiting && self.slots.iter_mut().any(Completed::start_shrink) {
-            return true;
-        }
-        self.request_pressure(0)
-    }
-    /// One idle Image yields its original VRAM and RAM. Existing
-    /// pressure retirement runs to completion before selecting another victim.
-    /// Live Requests, pending copies and the requesting Instance are excluded.
+    /// The one path by which a failed admission in `tier` asks other
+    /// Instances for memory they hold; `exclude` is the asking Instance.
+    /// Each change it starts happens in that neighbour's own pass, at its
+    /// Step boundary (`at_step_boundary`): a pool shrink detaches there,
+    /// a park drains first, and a RAM eviction frees only a parked body.
+    /// For RAM, a live neighbour's pool past its share gives chunks back
+    /// first, while its Instance keeps running (`Completed::shrink_pool`), so
+    /// the asker need not wait for that neighbour to idle; a shrink still
+    /// waiting for its Step boundary leaves the park path open. Otherwise,
+    /// and for VRAM, one idle Image yields its original VRAM and RAM: a
+    /// neighbour's park or eviction under way finishes before another victim
+    /// is chosen. Live Requests, pending copies and the asker are excluded.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    pub unsafe fn request_pressure(&mut self, exclude: u64) -> bool {
+    pub unsafe fn request_room(&mut self, tier: crate::memory::Tier, exclude: u64) -> bool {
+        if tier == crate::memory::Tier::Ram {
+            let mut waiting = false;
+            for owner in self.slots.iter().filter(|owner| owner.instance != exclude) {
+                match owner.shrinking {
+                    Some((_, true)) => return true,
+                    Some((_, false)) => waiting = true,
+                    None => {}
+                }
+            }
+            if !waiting
+                && self
+                    .slots
+                    .iter_mut()
+                    .any(|owner| owner.instance != exclude && owner.start_shrink())
+            {
+                return true;
+            }
+        }
+        if self.settling(exclude) {
+            return true;
+        }
         let now = crate::platform::envelope::role_now_ns();
         let mut idle = [crate::engine::policy::budget::Candidate {
             slot: 0,
@@ -1180,12 +1193,6 @@ impl Retained {
             value: None,
         }; 32];
         let mut found = 0usize;
-        for index in 0..self.slots.len() {
-            let owner = &*self.slots.as_ptr().add(index);
-            if owner.instance != exclude && (owner.evicting_ram || owner.pressure) {
-                return true;
-            }
-        }
         for index in 0..self.slots.len() {
             let owner = &mut *self.slots.as_mut_ptr().add(index);
             if owner.instance == exclude
@@ -1203,7 +1210,10 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 continue;
             }
+            // A parked Image stands at its Step boundary for good: its RAM
+            // eviction starts now, in its own pass (`evict_ram`).
             if instance.state() == crate::InstanceState::Retained
+                && at_step_boundary(instance.step_in_flight(), instance.state())
                 && owner.upload.is_none()
                 && owner.code.as_ref().is_none_or(|code| code.parked())
                 && owner
@@ -1396,8 +1406,20 @@ impl Retained {
     }
 }
 
-/// `Retained::pressure_in_progress` over (instance, pressure, RAM eviction,
-/// failed) rows: a failed owner settles nothing further.
+/// The protocol every change to memory another Instance holds goes through
+/// (its wake hold, its pool's shrink, reclaim and pressure, its park and RAM
+/// eviction): it changes only at that Instance's Step boundary, no Step in
+/// flight while it is Ready or Retained.
+fn at_step_boundary(step_in_flight: bool, state: crate::InstanceState) -> bool {
+    !step_in_flight
+        && matches!(
+            state,
+            crate::InstanceState::Ready | crate::InstanceState::Retained
+        )
+}
+
+/// `Retained::settling` over (instance, pressure, RAM eviction, failed)
+/// rows: a failed owner settles nothing further.
 fn neighbour_settling(owners: impl Iterator<Item = (u64, bool, bool, bool)>, exclude: u64) -> bool {
     owners
         .into_iter()

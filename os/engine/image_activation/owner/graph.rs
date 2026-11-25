@@ -334,10 +334,9 @@ impl Owner {
                 if let Ok((sizes, groups)) = vram_groups(&classes, |_, _, _, _| {}) {
                     let wanted = within_room(&sizes[..groups], room.get());
                     if !holds_all(&sizes[..wanted], reserve, remaining)
-                        && self
-                            .retained_activations
-                            .as_mut()
-                            .is_some_and(|images| images.request_pressure(body.instance()))
+                        && self.retained_activations.as_mut().is_some_and(|images| {
+                            images.request_room(crate::memory::Tier::Vram, body.instance())
+                        })
                     {
                         return;
                     }
@@ -349,7 +348,7 @@ impl Owner {
                 if self
                     .retained_activations
                     .as_ref()
-                    .is_some_and(|images| images.pressure_in_progress(body.instance()))
+                    .is_some_and(|images| images.settling(body.instance()))
                 {
                     return;
                 }

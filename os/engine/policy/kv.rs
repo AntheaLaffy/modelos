@@ -5,7 +5,7 @@
 //! between Steps (`memory::access::Usage`, at `Instance::observe`) is folded
 //! into that Instance's row here: its KV access heat, which halves every
 //! `HALF_LIFE_NS` of owner time. The VRAM pressure path
-//! (`Retained::request_pressure`) reads the rows: when an idle Instance must
+//! (`Retained::request_room`) reads the rows: when an idle Instance must
 //! give its VRAM back, and with it move its KV to RAM, the coldest KV goes
 //! first (`coldest_first`) and the hottest stays in VRAM longest.
 //!

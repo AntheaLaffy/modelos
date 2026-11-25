@@ -41,6 +41,8 @@ const EXPERTS: u32 = 512;
 const SPARE: u64 = 20 * MIB;
 /// What B's body held when it was RAM-evicted: its wake reserve.
 const WAKE: u64 = 4 * MIB;
+/// B's Instance, whose hold that is.
+const B: u64 = 2;
 /// The page-table root, in device memory the simulated MMU's words stand for.
 const ROOT: Location = Location {
     tier: Tier::Vram,
@@ -48,13 +50,6 @@ const ROOT: Location = Location {
 };
 const STEPS: u32 = 24;
 
-/// The wake reserve is one static: leave it as the owner's first pass finds it.
-struct WakeReserve;
-impl Drop for WakeReserve {
-    fn drop(&mut self) {
-        tier::reserve_for_wakes(0);
-    }
-}
 /// One of A's pool chunks as the GPU reader maps it.
 struct Chunk {
     mapping: Mapping,
@@ -84,7 +79,6 @@ struct World {
     shrunk: usize,
     body: Vec<RamBuffer>,
     reused: bool,
-    _wakes: WakeReserve,
     _pool: HostPool,
 }
 impl World {
@@ -107,8 +101,9 @@ impl World {
         }
         .unwrap();
         // B was loaded first, parked and RAM-evicted (r14c lines 55-57):
-        // its body's RAM is free and held back for its wake.
-        tier::reserve_for_wakes(WAKE);
+        // its body's RAM is free and held back for its wake, as B's hold in
+        // the ledger of this test's own table.
+        unsafe { objects::with_memory(|m| m.hold(B, WAKE)) }.unwrap();
         Self {
             tier: RamTier::new(),
             cpu: core::array::from_fn(|_| AtomicU64::new(0)),
@@ -122,7 +117,6 @@ impl World {
             shrunk: 0,
             body: Vec::new(),
             reused: false,
-            _wakes: WakeReserve,
             _pool: pool,
         }
     }
@@ -313,7 +307,7 @@ impl World {
     }
     /// One pass of B's Body: its next piece of RAM, every page written as
     /// its disk read writes it. With no RAM left it asks for RAM reclaim
-    /// (`Retained::request_ram_reclaim`): a live neighbour's pool past its
+    /// (`Retained::request_room`): a live neighbour's pool past its
     /// share gives chunks back first (`Completed::start_shrink`).
     fn wake_pass(&mut self) {
         let largest =

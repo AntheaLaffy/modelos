@@ -2,7 +2,7 @@
 //! The cross-model VRAM budget's first table (docs/osdi/experiments.md RQ1:
 //! "one VRAM budget across Instances as a policy table ... park and wake by
 //! it"): the order in which idle Instances yield their memory when another
-//! needs room. The mechanism (`Retained::request_pressure`) reads it.
+//! needs room. The mechanism (`Retained::request_room`) reads it.
 
 /// What the engine measured of one idle Instance, the inputs of its value
 /// (`Instance::budget_measured`).
