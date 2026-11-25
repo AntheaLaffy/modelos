@@ -368,3 +368,91 @@ source = "https://huggingface.co/Qwen/Qwen3Guard-Gen-8B"
 revision = "Official full-weight Qwen3Guard-Gen fine-tune of Qwen3-8B; provider revision and base_model retained in upstream-model.json"
 size_gib = 16.0
 note = "Public full causal-LM fine-tune, not a quantization copy or LoRA-only adapter. Single canonical local_dir snapshot. Guard-task model, not a general-chat quality baseline; route IDs in mixed corpus remain trace labels. Downloadr2 completed0; eval/bench/evidence/rq1-finetune-download.json. Native function pending; no capacity curve claim."
+
+[data.corpus_rq1_count_2]
+path = "bench/corpora/rq1-count-2.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "2 models at 0.5 requests a second each over 600 s, 600 requests, input median 43 and output median 233 tokens"
+size_gib = 0.0005
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_count_4]
+path = "bench/corpora/rq1-count-4.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "4 models at 0.5 requests a second each over 600 s, 1200 requests, input median 43 and output median 237 tokens"
+size_gib = 0.0010
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_count_6]
+path = "bench/corpora/rq1-count-6.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "6 models at 0.5 requests a second each over 600 s, 1800 requests, input median 43 and output median 238 tokens"
+size_gib = 0.0015
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_count_8]
+path = "bench/corpora/rq1-count-8.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 0.5 requests a second each over 600 s, 2400 requests, input median 43 and output median 244 tokens"
+size_gib = 0.0021
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_count_12]
+path = "bench/corpora/rq1-count-12.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "12 models at 0.5 requests a second each over 600 s, 3600 requests, input median 43 and output median 246 tokens"
+size_gib = 0.0031
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_count_16]
+path = "bench/corpora/rq1-count-16.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "16 models at 0.5 requests a second each over 600 s, 4800 requests, input median 42 and output median 249 tokens"
+size_gib = 0.0041
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_rate_0_125]
+path = "bench/corpora/rq1-rate-0_125.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 0.125 requests a second each over 600 s, 600 requests, input median 43 and output median 241 tokens"
+size_gib = 0.0005
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_rate_0_25]
+path = "bench/corpora/rq1-rate-0_25.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 0.25 requests a second each over 600 s, 1200 requests, input median 43 and output median 243 tokens"
+size_gib = 0.0010
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_rate_1]
+path = "bench/corpora/rq1-rate-1.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 1 requests a second each over 600 s, 4800 requests, input median 41 and output median 246 tokens"
+size_gib = 0.0040
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_rate_2]
+path = "bench/corpora/rq1-rate-2.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 2 requests a second each over 600 s, 9600 requests, input median 41 and output median 251 tokens"
+size_gib = 0.0079
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
+
+[data.corpus_rq1_rate_4]
+path = "bench/corpora/rq1-rate-4.jsonl"
+kind = "corpus"
+source = "derived from {azure_conv}, /workspaces/datasets/traces/burst-first20000.csv and /workspaces/engine/data/ShareGPT.json by eval/traces/rq1.py"
+revision = "8 models at 4 requests a second each over 600 s, 19200 requests, input median 40 and output median 249 tokens"
+size_gib = 0.0157
+note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT requests. The file lives in /workspaces/modelos/assets/rq1/corpora with its manifest (every window, dilation and phase); the tree keeps symlinks."
