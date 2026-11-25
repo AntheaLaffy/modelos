@@ -4,7 +4,8 @@
  "served_model": "perf",
  "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
  "port": 8000,
- "corpus": "bench/corpora/agent-swesmith-flash-wake.jsonl",
+ "corpus": "bench/corpora/agentx-wake-flash.jsonl",
+ "traffic": "one AgentX request (W1, quote 431): the eval split's shortest session opening, ax-24-1176, 448 input tokens, 16 output tokens (eval/traces/agentx.py --wake)",
  "open_rates": [],
  "open_repeats": 1,
  "open_duration": 20,
@@ -21,14 +22,14 @@
  "client_environment": "{data:venv_sglang}",
  "artifacts": [
   {
-   "path": "bench/corpora/agent-swesmith-flash-wake.jsonl"
+   "path": "bench/corpora/agentx-wake-flash.jsonl"
   }
  ],
  "scene": {
   "model": "Qwen3.8-Flash-Next",
   "activation_samples": 5,
   "activation_storage": "ram",
-  "activation_corpus": "bench/corpora/agent-swesmith-flash-wake.jsonl",
+  "activation_corpus": "bench/corpora/agentx-wake-flash.jsonl",
   "unload_models": [
    "Qwen3-0.6B"
   ],

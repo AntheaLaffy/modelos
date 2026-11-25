@@ -16,7 +16,8 @@
   }
  },
  "profile": "offload",
- "corpus": "bench/corpora/agent-swesmith-27b-flash.jsonl",
+ "corpus": "bench/corpora/agentx-eval-c2-27b-flash.jsonl",
+ "traffic": "AgentX eval split (W1, quote 431), its two-lane selection: sessions 8 to 19, 464 requests (392 in subagents), each sent to both models on their own two lanes, four agent lanes in all, 928 requests (eval/traces/agentx.py --models 27b,flash --clients 2)",
  "data_disks": [
   {
    "path": "{data:strata_pack}"
@@ -24,14 +25,14 @@
  ],
  "request_timeout_ms": 1800000,
  "ready_timeout_s": 900,
- "boundary": "One ModelOS owner, one guest, TWO model Images: the 27B NVFP4 as the default native source (vda) and Qwen3.8-Flash-Next as the graph Image (vdb/vdc). `source_copies` names the graph Image's device so the second Instance is activated from it, and `model_names` gives each request its Image; the same 61 recorded SWE-smith turns go to both. This is the scene numbers 1, 7 and 9 name.",
+ "boundary": "One ModelOS owner, one guest, TWO model Images: the 27B NVFP4 as the default native source (vda) and Qwen3.8-Flash-Next as the graph Image (vdb/vdc). `source_copies` names the graph Image's device so the second Instance is activated from it, and `model_names` gives each request its Image; the same AgentX requests go to both, each model's copy on its own lanes. This is the scene numbers 1, 7 and 9 name.",
  "artifacts": [
   {
    "path": "{data:strata_pack}",
    "immutable": true
   },
   {
-   "path": "bench/corpora/agent-swesmith-27b-flash.jsonl"
+   "path": "bench/corpora/agentx-eval-c2-27b-flash.jsonl"
   }
  ],
  "strata_baseline_reference": "/workspaces/modelos/jobs/bench-strata-agent-1client-1795332917434832902/strata-baseline"

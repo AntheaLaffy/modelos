@@ -261,3 +261,27 @@ source = "derived from the AgentX eval split (bench/corpora/agentx-eval-flash.js
 revision = "48 sessions (all) on 16 lanes, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens"
 size_gib = 0.1720
 note = "RQ4 concurrency sweep (docs/osdi/experiments.md): N agent lanes at once, six sessions a lane as in the eight-lane eval corpus, except 16 lanes, which spread the same 48 sessions. The file lives in /workspaces/modelos/assets/agentx/corpora; the tree keeps a symlink."
+
+[data.corpus_agentx_eval_c2_27b_flash]
+path = "bench/corpora/agentx-eval-c2-27b-flash.jsonl"
+kind = "corpus"
+source = "derived from the AgentX eval split (bench/corpora/agentx-eval-27b.jsonl) by eval/traces/agentx.py --models 27b,flash --from-corpus eval/bench/corpora/agentx-eval-27b.jsonl --clients 2"
+revision = "12 sessions (8 to 19) on 2 lanes per model, 928 requests (784 in subagents), input median 27,648 and max 239,488 tokens"
+size_gib = 0.1435
+note = "Numbers 1, 7 and 9 (agent-27b-flash-modelos): the 27B and Flash on one GPU, each with its own copy of every request. The file lives in /workspaces/modelos/assets/agentx/corpora; the tree keeps a symlink."
+
+[data.corpus_agentx_wake_27b]
+path = "bench/corpora/agentx-wake-27b.jsonl"
+kind = "corpus"
+source = "derived from the AgentX eval split (bench/corpora/agentx-eval-27b.jsonl) by eval/traces/agentx.py --model 27b --from-corpus eval/bench/corpora/agentx-eval-27b.jsonl --wake"
+revision = "1 request: ax-24-1176 (448 input tokens), the eval split's shortest session opening, 16 output tokens"
+size_gib = 0.000002
+note = "Number 3 (activation-modelos-27b): the request that proves each wake. The file lives in /workspaces/modelos/assets/agentx/corpora; the tree keeps a symlink."
+
+[data.corpus_agentx_wake_flash]
+path = "bench/corpora/agentx-wake-flash.jsonl"
+kind = "corpus"
+source = "derived from the AgentX eval split (bench/corpora/agentx-eval-flash.jsonl) by eval/traces/agentx.py --model flash --from-corpus eval/bench/corpora/agentx-eval-flash.jsonl --wake"
+revision = "1 request: ax-24-1176 (448 input tokens), the eval split's shortest session opening, 16 output tokens"
+size_gib = 0.000002
+note = "Number 3 (activation-modelos-flash, flash-parkwake): the request that proves each wake. The file lives in /workspaces/modelos/assets/agentx/corpora; the tree keeps a symlink."

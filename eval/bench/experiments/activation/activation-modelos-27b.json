@@ -4,7 +4,8 @@
  "served_model": "perf",
  "inputs": "models/qwen3_5/boot.json",
  "port": 8000,
- "corpus": "bench/corpora/agent-swesmith-27b-wake.jsonl",
+ "corpus": "bench/corpora/agentx-wake-27b.jsonl",
+ "traffic": "one AgentX request (W1, quote 431): the eval split's shortest session opening, ax-24-1176, 448 input tokens, 16 output tokens (eval/traces/agentx.py --wake)",
  "open_rates": [],
  "open_repeats": 1,
  "open_duration": 20,
@@ -21,14 +22,14 @@
  "client_environment": "{data:venv_sglang}",
  "artifacts": [
   {
-   "path": "bench/corpora/agent-swesmith-27b-wake.jsonl"
+   "path": "bench/corpora/agentx-wake-27b.jsonl"
   }
  ],
  "scene": {
   "model": "Qwen3.8-27B-NVFP4",
   "activation_samples": 5,
   "activation_storage": "ram",
-  "activation_corpus": "bench/corpora/agent-swesmith-27b-wake.jsonl",
+  "activation_corpus": "bench/corpora/agentx-wake-27b.jsonl",
   "policy": "round-robin"
  },
  "profile": "offload",

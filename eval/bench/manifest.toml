@@ -239,7 +239,7 @@ runtime = "~20 min"
 tolerance = "median activate-to-ready within 15%"
 backs = "docs/numbers.md number 3 on Flash"
 baseline = "vLLM sleep level 1 wake for the 27B; Strata has no park, its start is number 2"
-note = "Five park-and-wake samples (activation_storage ram), each proved by the first agent turn with 16 output tokens"
+note = "Five park-and-wake samples (activation_storage ram), each proved by one AgentX request with 16 output tokens: the eval split's shortest session opening (ax-24-1176, 448 input tokens), eval/traces/agentx.py --wake"
 
 [experiment.activation-modelos-27b]
 claim = "Activation to ready (number 3)"
@@ -249,7 +249,7 @@ runtime = "~20 min"
 tolerance = "median activate-to-ready within 15%"
 backs = "docs/numbers.md number 3 on the 27B"
 baseline = "vLLM sleep level 1 wake for the 27B; Strata has no park, its start is number 2"
-note = "Five park-and-wake samples (activation_storage ram), each proved by the first agent turn with 16 output tokens"
+note = "Five park-and-wake samples (activation_storage ram), each proved by one AgentX request with 16 output tokens: the eval split's shortest session opening (ax-24-1176, 448 input tokens), eval/traces/agentx.py --wake"
 
 [experiment.flash-sharegpt-4clients]
 claim = "Single-model floor"
@@ -282,11 +282,11 @@ baseline = "none: this is the baseline"
 claim = "Numbers 1, 7 and 9: what a GPU holds at the SLO, two models on one GPU, and the gain only an OS policy gives"
 kind = "perf"
 case = "agent-27b-flash-modelos"
-runtime = "~25 min (one guest, the 27B and Flash)"
+runtime = "~60 min (one guest, the 27B and Flash)"
 tolerance = "report-only: the two Images do different work per token, so the count of models at the SLO and each model's own quantiles are the readings"
 backs = "docs/numbers.md numbers 1, 7 and 9"
-baseline = "strata-agent-1client (Strata serves one model a process) and agent-swesmith-27b-modelos (the same turns on the 27B alone)"
-note = "The same 61 recorded SWE-smith turns on four closed-loop clients, each turn sent to the 27B on vda and to a Flash Instance activated from the graph Image on vdb; needs build['model_disks'] with both, from inputs-27b-and-flash.json"
+baseline = "strata-agent-1client (Strata serves one model a process) and agentx-27b-modelos (the 27B alone on the whole AgentX eval split)"
+note = "AgentX eval split, sessions 8 to 19 (464 requests, 392 in subagents), each request sent to the 27B on vda and to a Flash Instance activated from the graph Image on vdb, each model on its own two closed-loop lanes (eval/traces/agentx.py --models 27b,flash --clients 2); needs build['model_disks'] with both, from inputs-27b-and-flash.json"
 
 [experiment.flash-qwen-strata]
 claim = "Result 1: two models on one GPU"
