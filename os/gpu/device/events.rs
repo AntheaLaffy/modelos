@@ -3,11 +3,12 @@
 //! fault ring (C369, `gpu::fault_buffer`) and access counter 0's notify
 //! buffer (C365, `gpu::access`), both over the domain MMU's BAR0 port.
 //!
-//! A fault is drained, decoded and reported; a first-touch mapping
-//! (`page_tables::demand`) needs a range an Image declares as demand KV, and
-//! until one does the fault stays the Step's own failure, which its fence
-//! deadline reports. An access notification is drained and counted, so the
-//! hot spans the counters name reach the policy's tables.
+//! A fault is drained, decoded, reported and handed to the owner, which
+//! with `demand-faults` places it in the KV tail its Instance declared
+//! (`page_tables::demand::Tail`); outside a declared tail the fault stays
+//! the Step's own failure, which its fence deadline reports. An access
+//! notification is drained and counted, so the hot spans the counters name
+//! reach the policy's tables.
 use crate::{
     gpu::{
         access,
@@ -23,7 +24,7 @@ use core::sync::atomic::{fence, Ordering};
 /// The replayable fault ring's entries: 32 KiB.
 const FAULT_ENTRIES: usize = 1024;
 /// The most entries one pass drains from each ring, so a pass stays bounded.
-const PER_PASS: usize = 64;
+pub const PER_PASS: usize = 64;
 /// `MMU_FAULT_STATUS`: bit 30 (BUSY) is clear once the fault unit wrote
 /// nothing more.
 const FAULT_STATUS: u64 = 0xb83094;
@@ -140,11 +141,13 @@ impl Events {
         Ok(())
     }
     /// One bounded action a pass: bring the fault ring up, then drain up to
-    /// `PER_PASS` entries from each ring.
+    /// `PER_PASS` entries from each ring. Each fault is reported and handed
+    /// to `faulted`, where a declared demand range can place it.
     pub fn service<B: gsp::Registers>(
         &mut self,
         port: &mut Port<'_, B>,
         mut observed: impl FnMut(access::Event, Option<access::Configuration>),
+        mut faulted: impl FnMut(Fault),
     ) -> Counts {
         if let Some(faults) = self.faults.as_mut() {
             match faults.progress(port) {
@@ -159,6 +162,7 @@ impl Events {
                                 self.counts.faults += 1;
                                 self.counts.last_fault = Some(fault);
                                 report(&fault);
+                                faulted(fault);
                             }
                             Ok(None) => break,
                             Err(_) => {

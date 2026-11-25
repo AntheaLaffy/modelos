@@ -737,12 +737,14 @@ impl<'a> Space<'a> {
     /// # Safety
     /// The serialized owner pass; nothing else holds this domain's MMU.
     pub unsafe fn service_events(&mut self) -> memory::Result<super::events::Counts> {
-        self.service_events_with(|_, _, _, _| {})
+        self.service_events_with(|_, _, _, _| {}, |_, _| {})
     }
     /// A sample is delivered only under the original active clear/drain epoch,
-    /// observed configuration and an actual rooted channel identity.
+    /// observed configuration and an actual rooted channel identity. A fault
+    /// goes to `faulted` with the binding of the channel instance it names;
+    /// one no binding names is only reported.
     /// # Safety
-    /// Same serialized owner as service_events. The callback reads retained
+    /// Same serialized owner as service_events. The callbacks read retained
     /// mappings only and cannot change this Space's mappings/config/epoch.
     pub unsafe fn service_events_with(
         &mut self,
@@ -752,6 +754,7 @@ impl<'a> Space<'a> {
             crate::gpu::access::Configuration,
             u64,
         ),
+        mut faulted: impl FnMut(crate::gpu::fault::Fault, crate::gpu::fault::Binding),
     ) -> memory::Result<super::events::Counts> {
         self.live()?;
         let s = &mut *self.state;
@@ -765,10 +768,9 @@ impl<'a> Space<'a> {
             .version()
             .filter(|_| s.counter_epoch.active());
         let bindings = s.bindings;
-        Ok(s.events
-            .as_mut()
-            .unwrap()
-            .service(&mut port, |event, configuration| {
+        Ok(s.events.as_mut().unwrap().service(
+            &mut port,
+            |event, configuration| {
                 let (Some(epoch), Some(configuration)) = (epoch, configuration) else {
                     return;
                 };
@@ -778,7 +780,73 @@ impl<'a> Space<'a> {
                 }) {
                     observed(event, *binding, configuration, epoch);
                 }
-            }))
+            },
+            |fault| {
+                if let Some(binding) = bindings.iter().flatten().find(|binding| {
+                    binding.instance == fault.instance
+                        && binding.aperture == fault.instance_aperture
+                }) {
+                    faulted(fault, *binding);
+                }
+            },
+        ))
+    }
+    /// Serve one drained fault in the KV tail its Instance declared
+    /// (`demand::Tail::fault`) through this Space's page tables and MMU, in
+    /// the one object memory, with the channel binding the fault names and
+    /// this domain's root.
+    /// # Safety
+    /// The serialized owner pass; `tail` is the faulting Instance's own
+    /// declaration over its KV `pool`.
+    #[cfg(feature = "demand-faults")]
+    pub unsafe fn place_fault<const W: usize, const P: usize>(
+        &mut self,
+        tail: &mut crate::gpu::page_tables::demand::Tail<W>,
+        pool: &crate::memory::state::kv::KvPool<P>,
+        fault: crate::gpu::fault::Fault,
+    ) -> memory::Result<crate::gpu::page_tables::demand::Served> {
+        self.live()?;
+        let s = &mut *self.state;
+        // The Space's own binding, in its metadata for the domain's life,
+        // which the pending demand's context keeps until its replay.
+        let binding: &'static crate::gpu::fault::Binding = &*(s
+            .bindings
+            .iter()
+            .flatten()
+            .find(|binding| {
+                binding.instance == fault.instance && binding.aperture == fault.instance_aperture
+            })
+            .ok_or(memory::Error::Invalid)?
+            as *const _);
+        let (address, aperture) = s.domain.root();
+        let root = Location {
+            tier: if aperture == 0 { Tier::Ram } else { Tier::Vram },
+            address,
+        };
+        let context = crate::gpu::page_tables::demand::Context::inherit(binding, root)?;
+        objects::with_memory(|memory| {
+            tail.fault(
+                pool,
+                s.tables.as_mut().unwrap(),
+                memory,
+                s.mmu.as_mut().unwrap(),
+                context,
+                fault,
+            )
+        })
+    }
+    /// Advance the replay of a declared tail's placed extents one step
+    /// (`demand::Tail::poll`): how many extents a finished replay served.
+    /// # Safety
+    /// The serialized owner pass.
+    #[cfg(feature = "demand-faults")]
+    pub unsafe fn replay_faults<const W: usize>(
+        &mut self,
+        tail: &mut crate::gpu::page_tables::demand::Tail<W>,
+    ) -> memory::Result<usize> {
+        self.live()?;
+        let s = &mut *self.state;
+        tail.poll(s.tables.as_mut().unwrap(), s.mmu.as_mut().unwrap())
     }
     pub fn counter_epoch(&self) -> memory::Result<(Option<u64>, bool)> {
         let epoch = &self.live()?.counter_epoch;

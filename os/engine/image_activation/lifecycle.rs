@@ -1125,6 +1125,61 @@ impl Retained {
             let _ = registry::write_policy_vram_share(id, bytes);
         }
     }
+    /// Serve the faults the GPU's ring drained this pass (`demand-faults`):
+    /// each goes to the Instance whose channel its binding names, whose
+    /// Resources place it in the KV tail they declared, owned by that
+    /// Instance in the memory ledger; then every declared tail's replay
+    /// advances one step. Each placement and each refusal is one line.
+    /// # Safety
+    /// Same serialized owner, Space and retained-stage table as poll.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) unsafe fn serve_faults(
+        &mut self,
+        space: &mut crate::gpu::device::space::Space<'_>,
+        faults: &[Option<(crate::gpu::fault::Fault, crate::gpu::fault::Binding)>],
+    ) {
+        use crate::log::{puts, role_hex};
+        for (fault, binding) in faults.iter().flatten() {
+            for owner in &mut self.slots {
+                let Some(resources) = owner.resources.as_mut() else {
+                    continue;
+                };
+                if !resources.access_channel(binding) {
+                    continue;
+                }
+                let previous = crate::platform::objects::act_for(owner.instance);
+                let served = resources.serve_fault(space, *fault);
+                crate::platform::objects::act_for(previous);
+                match served {
+                    Ok(crate::gpu::page_tables::demand::Served::Mapped) => {
+                        puts(c"ROLE_GPU_FAULT placed instance=");
+                    }
+                    Ok(_) => continue,
+                    Err(code) => {
+                        puts(c"ROLE_GPU_FAULT place_refused code=");
+                        role_hex(code as u64);
+                        puts(c" instance=");
+                    }
+                }
+                role_hex(owner.instance);
+                puts(c" address=");
+                role_hex(fault.address);
+                puts(c"\n");
+            }
+        }
+        for owner in &mut self.slots {
+            let Some(resources) = owner.resources.as_mut() else {
+                continue;
+            };
+            if let Err(code) = resources.replay_faults(space) {
+                puts(c"ROLE_GPU_FAULT replay_refused code=");
+                role_hex(code as u64);
+                puts(c" instance=");
+                role_hex(owner.instance);
+                puts(c"\n");
+            }
+        }
+    }
     /// Attribute through each original Resources owner's retained KV alias.
     /// No policy table is changed while its accepted Step is running.
     pub(crate) unsafe fn observe_access(

@@ -236,10 +236,7 @@ enum Phase {
 /// uncertain member retains the whole batch and does not release any mapping.
 pub struct Batch<'a, 'b, F> {
     demands: &'a mut [Demand<'b, F>],
-    root: Location,
-    phase: Phase,
-    fence: Option<F>,
-    error: Option<Error>,
+    replays: Replays<F>,
 }
 impl<'a, 'b, F> Batch<'a, 'b, F> {
     pub fn new(demands: &'a mut [Demand<'b, F>]) -> Result<Self, Error> {
@@ -249,10 +246,7 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
         }
         Ok(Self {
             demands,
-            root,
-            phase: Phase::Maps,
-            fence: None,
-            error: None,
+            replays: Replays::new(root),
         })
     }
     pub fn poll<const T: usize, H: Replay<Fence = F>>(
@@ -260,27 +254,61 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
         tables: &mut PageTables<T>,
         hw: &mut H,
     ) -> Result<Progress, Error> {
+        self.replays.poll(self.demands.iter_mut(), tables, hw)
+    }
+}
+/// One replay's progress across owner passes: the phase its demands are in
+/// and the replay's fence. `Batch` drives it over a borrowed array; the
+/// owner of a declared tail keeps it beside the demands it holds (`Tail`).
+struct Replays<F> {
+    root: Location,
+    phase: Phase,
+    fence: Option<F>,
+    error: Option<Error>,
+}
+impl<F> Replays<F> {
+    fn new(root: Location) -> Self {
+        Self {
+            root,
+            phase: Phase::Maps,
+            fence: None,
+            error: None,
+        }
+    }
+    fn poll<'d, 'b: 'd, const T: usize, H: Replay<Fence = F>>(
+        &mut self,
+        demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
+        tables: &mut PageTables<T>,
+        hw: &mut H,
+    ) -> Result<Progress, Error>
+    where
+        F: 'd,
+    {
         if let Some(error) = self.error {
             return Err(error);
         }
         if tables.root != self.root {
             return Err(Error::Stale);
         }
-        let result = self.advance(tables, hw);
+        let result = self.advance(demands, tables, hw);
         if let Err(error) = result {
             self.error = Some(error);
         }
         result
     }
-    fn advance<const T: usize, H: Replay<Fence = F>>(
+    fn advance<'d, 'b: 'd, const T: usize, H: Replay<Fence = F>>(
         &mut self,
+        demands: impl Iterator<Item = &'d mut Demand<'b, F>>,
         tables: &mut PageTables<T>,
         hw: &mut H,
-    ) -> Result<Progress, Error> {
+    ) -> Result<Progress, Error>
+    where
+        F: 'd,
+    {
         match self.phase {
             Phase::Maps => {
                 let mut ready = true;
-                for demand in self.demands.iter_mut() {
+                for demand in demands {
                     ready &= demand.map(tables, hw)?;
                 }
                 if ready {
@@ -297,7 +325,7 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
             },
             Phase::Wait => match hw.completed(self.fence.as_ref().unwrap()) {
                 Ok(true) => {
-                    for demand in self.demands.iter_mut() {
+                    for demand in demands {
                         demand.replayed = true;
                     }
                     self.phase = Phase::Done;
@@ -520,5 +548,378 @@ impl<const WORDS: usize> Declared<WORDS> {
                 Err(error)
             }
         }
+    }
+}
+
+/// Demands one replay serves at most: an owner pass drains at most this
+/// many faults from the ring (`gpu::device::events::PER_PASS`).
+pub const PER_REPLAY: usize = 64;
+
+/// What one drained fault did against a declared tail (`Tail::fault`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Served {
+    /// A fresh extent was placed and mapped; the next replay serves it.
+    Mapped,
+    /// Its extent was placed already; that extent's replay serves it.
+    Repeated,
+    /// Outside the declared tail: the Step's own failure.
+    Outside,
+}
+
+/// What the owner keeps for one declared tail: the declaration and its
+/// placed set (`Declared`), the demands mapped since the replay in flight
+/// was posted (`next`), the demands that replay serves (`flight`) and its
+/// progress, and each replayed extent's Mapping at its index
+/// (`Touch::index`) in caller-charged storage, kept until the tail retires.
+/// The owner drains the GPU's fault ring each pass, hands each fault of the
+/// tail's channel to `fault`, then advances the replay with `poll`. A replay
+/// that fails keeps every demand and Mapping and serves no further fault.
+pub struct Tail<const WORDS: usize> {
+    declared: Declared<WORDS>,
+    next: [Option<Demand<'static, u64>>; PER_REPLAY],
+    flight: [Option<Demand<'static, u64>>; PER_REPLAY],
+    replays: Option<Replays<u64>>,
+    mapped: &'static mut [Option<Mapping>],
+    failed: Option<Error>,
+}
+impl<const WORDS: usize> Tail<WORDS> {
+    /// `mapped` holds an empty slot for every extent the tail can place.
+    pub fn new(
+        declared: Declared<WORDS>,
+        mapped: &'static mut [Option<Mapping>],
+    ) -> Result<Self, Error> {
+        if (mapped.len() as u64) < declared.range().extents() || mapped.iter().any(Option::is_some)
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            declared,
+            next: [const { None }; PER_REPLAY],
+            flight: [const { None }; PER_REPLAY],
+            replays: None,
+            mapped,
+            failed: None,
+        })
+    }
+    pub fn range(&self) -> KvTail {
+        self.declared.range()
+    }
+    /// The replayed Mapping of the extent holding `address`.
+    pub fn mapping(&self, address: u64) -> Option<&Mapping> {
+        let touch = self.declared.range().touch(address)?;
+        self.mapped.get(touch.index as usize)?.as_ref()
+    }
+    /// Nothing placed: no Mapping kept and no demand waiting for a replay.
+    pub fn is_empty(&self) -> bool {
+        self.next.iter().chain(&self.flight).all(Option::is_none)
+            && self.mapped.iter().all(Option::is_none)
+    }
+    /// Serve one drained fault: a fresh extent of the tail is placed into
+    /// `pool` and mapped (`Declared::place`) and waits for the next replay
+    /// (`poll`); a placed one and a fault outside the tail map nothing.
+    /// More fresh extents than one replay serves wait in the ring's next
+    /// pass: Capacity, before anything is placed.
+    /// # Safety
+    /// As `Declared::place`; `context` is the Space's own binding and root.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn fault<
+        const T: usize,
+        const O: usize,
+        const R: usize,
+        const P: usize,
+        H: Hardware<Fence = u64>,
+    >(
+        &mut self,
+        pool: &KvPool<P>,
+        tables: &mut PageTables<T>,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        context: Context<'static>,
+        fault: Fault,
+    ) -> Result<Served, Error> {
+        if let Some(error) = self.failed {
+            return Err(error);
+        }
+        let fresh = self.declared.range().touch(fault.address).is_some()
+            && !self.declared.placed(fault.address);
+        let free = self.next.iter().position(Option::is_none);
+        if fresh && free.is_none() {
+            return Err(Error::Capacity);
+        }
+        if self
+            .next
+            .iter()
+            .chain(&self.flight)
+            .flatten()
+            .any(|waiting| waiting.context.root != context.root)
+        {
+            return Err(Error::Stale);
+        }
+        match self
+            .declared
+            .place(pool, tables, memory, hw, context, fault)?
+        {
+            Placed::Mapped(demand) => {
+                // Only a fresh extent maps, so `free` names an empty slot.
+                let slot = free.unwrap_or(0);
+                debug_assert!(self.next[slot].is_none());
+                self.next[slot] = Some(demand);
+                Ok(Served::Mapped)
+            }
+            Placed::Repeated => Ok(Served::Repeated),
+            Placed::Outside => Ok(Served::Outside),
+        }
+    }
+    /// One step of the replay a pass: the replay in flight advances (its
+    /// mappings fence, then one replay is posted and fenced); once done,
+    /// its extents' Mappings are kept and the demands mapped since start
+    /// the next one. Returns how many extents a finished replay served; a
+    /// failure is returned once, and the tail then holds what it has.
+    pub fn poll<const T: usize, H: Replay<Fence = u64>>(
+        &mut self,
+        tables: &mut PageTables<T>,
+        hw: &mut H,
+    ) -> Result<usize, Error> {
+        if self.failed.is_some() {
+            return Ok(0);
+        }
+        let result = self.advance(tables, hw);
+        if let Err(error) = result {
+            self.failed = Some(error);
+        }
+        result
+    }
+    fn advance<const T: usize, H: Replay<Fence = u64>>(
+        &mut self,
+        tables: &mut PageTables<T>,
+        hw: &mut H,
+    ) -> Result<usize, Error> {
+        if self.replays.is_none() {
+            let Some(root) = self.next.iter().flatten().map(|d| d.context.root).next() else {
+                return Ok(0);
+            };
+            core::mem::swap(&mut self.next, &mut self.flight);
+            self.replays = Some(Replays::new(root));
+        }
+        let Some(replays) = self.replays.as_mut() else {
+            return Ok(0);
+        };
+        if replays.poll(self.flight.iter_mut().flatten(), tables, hw)? == Progress::Pending {
+            return Ok(0);
+        }
+        self.replays = None;
+        let range = self.declared.range();
+        let mut served = 0;
+        for slot in &mut self.flight {
+            let Some(demand) = slot.take() else {
+                continue;
+            };
+            let kept = range
+                .touch(demand.fault().address)
+                .and_then(|touch| self.mapped.get_mut(touch.index as usize))
+                .filter(|kept| kept.is_none());
+            let Some(kept) = kept else {
+                *slot = Some(demand);
+                return Err(Error::Stale);
+            };
+            match demand.into_mapping() {
+                Ok(mapping) => {
+                    *kept = Some(mapping);
+                    served += 1;
+                }
+                Err(demand) => {
+                    *slot = Some(demand);
+                    return Err(Error::Uncertain);
+                }
+            }
+        }
+        Ok(served)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    //! The owner's side of a declared tail (`Tail`), over the host tests'
+    //! simulated MMU: what `Space::place_fault` and `replay_faults` run.
+    extern crate std;
+    use super::*;
+    use crate::gpu::simulated::Mmu;
+    use crate::model::StateLayout;
+    use std::vec::Vec;
+    const VA: u64 = 0x4000000;
+    const ROOT: Location = Location {
+        tier: Tier::Vram,
+        address: 0x80000,
+    };
+    static BINDING: Binding = Binding {
+        version: 1,
+        channel: 9,
+        instance: 0x400000,
+        bytes: 4096,
+        aperture: 0,
+        roots: 1,
+        owned: 1,
+        reserved: 0,
+    };
+    // Two planes (one layer's K and V): 255 tokens at the envelope (64 KiB
+    // planes), 32 backed (a 12 KiB head each), placed 16 KiB at a time.
+    fn layout(tokens: u32, stride: u64) -> StateLayout {
+        StateLayout {
+            kv_tokens: tokens,
+            kv_stride: stride,
+            kv_bytes: stride * 2,
+            input_bytes: 0,
+            metadata_bytes: 0,
+            page_tokens: 1,
+        }
+    }
+    struct Fixture {
+        memory: ObjectMemory<32, 64>,
+        tables: PageTables<16>,
+        mmu: Mmu,
+        pool: KvPool<4>,
+        tail: Tail<1>,
+    }
+    fn fixture() -> Fixture {
+        let mut memory = ObjectMemory::new(78);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 0x100000,
+                    bytes: 0x100000,
+                },
+            )
+            .unwrap();
+        let tables = PageTables::new(
+            ROOT,
+            Range {
+                address: VA,
+                bytes: 0x800000,
+            },
+        )
+        .unwrap();
+        // The pool's backed part: the two heads.
+        let pool = KvPool::allocate(&mut memory, Tier::Vram, 0x6000, PAGE, 64, 1).unwrap();
+        let range = KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
+            .unwrap()
+            .unwrap();
+        let mapped = (0..range.extents())
+            .map(|_| None)
+            .collect::<Vec<Option<Mapping>>>()
+            .leak();
+        let tail = Tail::new(Declared::new(range).unwrap(), mapped).unwrap();
+        Fixture {
+            memory,
+            tables,
+            mmu: Mmu::default(),
+            pool,
+            tail,
+        }
+    }
+    fn fault(address: u64) -> Fault {
+        Fault {
+            address,
+            instance: BINDING.instance,
+            instance_aperture: BINDING.aperture,
+            info: 0xc0000082,
+            ..Fault::default()
+        }
+    }
+    impl Fixture {
+        fn fault(&mut self, address: u64) -> Result<Served, Error> {
+            unsafe {
+                let context = Context::inherit(&BINDING, ROOT).unwrap();
+                self.tail.fault(
+                    &self.pool,
+                    &mut self.tables,
+                    &mut self.memory,
+                    &mut self.mmu,
+                    context,
+                    fault(address),
+                )
+            }
+        }
+        /// Owner passes until the replay in flight is done.
+        fn replay(&mut self) -> usize {
+            (0..4)
+                .map(|_| self.tail.poll(&mut self.tables, &mut self.mmu).unwrap())
+                .sum()
+        }
+        fn blocks(&self) -> Vec<Object> {
+            self.memory
+                .objects()
+                .filter(|o| o.kind == Kind::KvBlock)
+                .filter(|o| self.pool.extents().iter().all(|e| e.id != o.id))
+                .collect()
+        }
+    }
+    #[test]
+    fn a_fault_on_the_declared_tail_is_placed_in_the_pool_mapped_and_replayed() {
+        let mut f = fixture();
+        f.memory.act_for(7);
+        // Plane 1's second extent: VA + 0x17000, 16 KiB.
+        assert_eq!(f.fault(VA + 0x18123), Ok(Served::Mapped));
+        let [block] = f.blocks()[..] else {
+            panic!("one block");
+        };
+        assert_eq!((block.location.tier, block.bytes), (f.pool.tier(), 0x4000));
+        // The ledger: owned by the Instance the owner acts for, one live
+        // mapping, no DMA (a KV row needs no initial copy).
+        assert_eq!(f.memory.owner(block.id), Ok(7));
+        assert_eq!(f.memory.ledger(block.id), Ok((1, 0)));
+        // Mapped, and one replay serves the faulted work.
+        assert_eq!(f.replay(), 1);
+        assert_eq!(f.mmu.replays, 1);
+        for page in 0..4 {
+            assert_eq!(
+                f.mmu.translate(ROOT, VA + 0x17000 + page * PAGE),
+                Some(Location {
+                    tier: block.location.tier,
+                    address: block.location.address + page * PAGE,
+                })
+            );
+        }
+        let mapping = f.tail.mapping(VA + 0x18123).unwrap();
+        assert_eq!(
+            (mapping.object(), mapping.virtual_address(), mapping.bytes()),
+            (block.id, VA + 0x17000, 0x4000)
+        );
+        // The same extent again places, maps and replays nothing.
+        assert_eq!(f.fault(VA + 0x1a000), Ok(Served::Repeated));
+        assert_eq!(f.replay(), 0);
+        assert_eq!((f.blocks().len(), f.mmu.replays), (1, 1));
+        assert!(!f.tail.is_empty());
+    }
+    #[test]
+    fn a_fault_outside_the_declared_tail_is_refused() {
+        let mut f = fixture();
+        // Below the pool, in plane 0's and plane 1's backed heads, and past
+        // the pool: the Step's own failure.
+        for address in [VA - PAGE, VA + 0x1000, VA + 0x12000, VA + 0x20000] {
+            assert_eq!(f.fault(address), Ok(Served::Outside));
+        }
+        // Inside the tail, but another channel's instance: refused before
+        // anything is placed.
+        let other = Fault {
+            instance: BINDING.instance + 0x1000,
+            ..fault(VA + 0x4000)
+        };
+        let refused = unsafe {
+            let context = Context::inherit(&BINDING, ROOT).unwrap();
+            f.tail.fault(
+                &f.pool,
+                &mut f.tables,
+                &mut f.memory,
+                &mut f.mmu,
+                context,
+                other,
+            )
+        };
+        assert_eq!(refused, Err(Error::Stale));
+        assert_eq!(f.replay(), 0);
+        assert!(f.blocks().is_empty());
+        assert!(f.mmu.words.is_empty() && f.mmu.replays == 0);
+        assert!(f.tail.is_empty() && f.tail.mapping(VA + 0x4000).is_none());
     }
 }

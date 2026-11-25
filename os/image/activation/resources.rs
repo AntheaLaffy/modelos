@@ -59,6 +59,10 @@ const fn is_kv_slot(slot: usize) -> bool {
 /// Allocation slots: the format roles, the park backup and the KV's
 /// extents after its first.
 const SLOTS: usize = MAPS + KV_EXTENTS;
+/// The words of a declared KV tail's placed set (`demand::Declared`): at
+/// most 4,096 first-touch extents, 8 GiB in 2 MiB chunks.
+#[cfg(feature = "demand-faults")]
+const TAIL_WORDS: usize = 64;
 
 /// VRAM held by the distinct Objects behind `ids`, each counted once.
 fn held_vram<const O: usize, const R: usize>(
@@ -633,6 +637,15 @@ pub struct Resources<'c> {
     kv_extents: [u64; KV_EXTENTS],
     kv_count: usize,
     kv_usage: Option<crate::memory::access::KvUsage>,
+    /// The layout the KV pool is laid out at and backs (`declare_tail`).
+    #[cfg(feature = "demand-faults")]
+    kv_layout: crate::model::StateLayout,
+    /// The KV tail this activation declared, in `tail_buffer` beside one
+    /// Mapping slot for each extent it can place.
+    #[cfg(feature = "demand-faults")]
+    tail: Option<&'static mut crate::gpu::page_tables::demand::Tail<TAIL_WORDS>>,
+    #[cfg(feature = "demand-faults")]
+    tail_buffer: Option<RamBuffer>,
     input_bytes: usize,
     native_bytes: u64,
     windows: [Option<Reservation>; 2],
@@ -884,6 +897,12 @@ impl<'c> Resources<'c> {
             kv_extents: [0; KV_EXTENTS],
             kv_count: 0,
             kv_usage: None,
+            #[cfg(feature = "demand-faults")]
+            kv_layout: state,
+            #[cfg(feature = "demand-faults")]
+            tail: None,
+            #[cfg(feature = "demand-faults")]
+            tail_buffer: None,
             input_bytes,
             native_bytes,
             windows: [None, None],
@@ -1157,6 +1176,8 @@ impl<'c> Resources<'c> {
             }
             if i == 4 {
                 self.reserve_kv(space)?;
+                #[cfg(feature = "demand-faults")]
+                self.declare_tail()?;
                 continue;
             }
             let (id, _bytes, align) = if i == 8 {
@@ -1231,6 +1252,92 @@ impl<'c> Resources<'c> {
             (*self.slots.add(kv_slot(k))).reservation = reservation;
         }
         Ok(())
+    }
+    /// The KV tail this activation declares (`demand::declare_kv_tail`):
+    /// its pool at the KV's VA, laid out at `kv_layout`, of which it backs
+    /// that same layout's tokens. A pool that backs every token of the
+    /// layout it is laid out at declares nothing, so this declares a tail
+    /// only once the activation lays the pool out at the model's envelope
+    /// with the startup tokens backed. A declared tail lives in its own RAM
+    /// with one Mapping slot for each extent it can place.
+    #[cfg(feature = "demand-faults")]
+    unsafe fn declare_tail(&mut self) -> Result<()> {
+        use crate::gpu::page_tables::demand::{declare_kv_tail, Declared, Tail};
+        let va = (*self.slots.add(4))
+            .reservation
+            .as_ref()
+            .ok_or(Error::State)?
+            .range()
+            .address;
+        let Some(range) =
+            declare_kv_tail(va, &self.kv_layout, &self.kv_layout).map_err(|_| Error::Invalid)?
+        else {
+            return Ok(());
+        };
+        let declared = Declared::<TAIL_WORDS>::new(range).map_err(|_| Error::Capacity)?;
+        let extents = usize::try_from(range.extents()).map_err(|_| Error::Capacity)?;
+        let (tail, end) = region(
+            0,
+            1,
+            size_of::<Tail<TAIL_WORDS>>(),
+            align_of::<Tail<TAIL_WORDS>>(),
+        )?;
+        let (mapped, end) = region(
+            end,
+            extents,
+            size_of::<Option<Mapping>>(),
+            align_of::<Option<Mapping>>(),
+        )?;
+        let alignment = align_of::<Tail<TAIL_WORDS>>().max(align_of::<Option<Mapping>>());
+        let buffer =
+            RamBuffer::allocate(4, end as u64, alignment as u64).map_err(|_| Error::Capacity)?;
+        let slots = buffer.pointer().add(mapped).cast::<Option<Mapping>>();
+        for i in 0..extents {
+            slots.add(i).write(None);
+        }
+        let mut buffer = Some(buffer);
+        match Tail::new(declared, core::slice::from_raw_parts_mut(slots, extents)) {
+            Ok(value) => {
+                let at = buffer.as_ref().unwrap().pointer().add(tail).cast();
+                ptr::write(at, value);
+                self.tail = Some(&mut *at);
+                self.tail_buffer = buffer;
+                Ok(())
+            }
+            Err(_) => {
+                super::retirement::buffer(&mut buffer)?;
+                Err(Error::Invalid)
+            }
+        }
+    }
+    /// Place one drained fault of this activation's channel in the KV tail
+    /// it declared (`Space::place_fault`); Outside while it declared none.
+    /// # Safety
+    /// The serialized owner pass, with this activation's Space.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) unsafe fn serve_fault(
+        &mut self,
+        space: &mut Space<'_>,
+        fault: crate::gpu::fault::Fault,
+    ) -> memory::Result<crate::gpu::page_tables::demand::Served> {
+        let Some(tail) = self.tail.as_deref_mut() else {
+            return Ok(crate::gpu::page_tables::demand::Served::Outside);
+        };
+        let Some(pool) = self.pool.as_ref().and_then(Option::as_ref) else {
+            return Ok(crate::gpu::page_tables::demand::Served::Outside);
+        };
+        space.place_fault(tail, pool, fault)
+    }
+    /// Advance the replay of the declared tail's placed extents one step
+    /// (`Space::replay_faults`).
+    /// # Safety
+    /// As `serve_fault`.
+    #[cfg(feature = "demand-faults")]
+    pub(crate) unsafe fn replay_faults(&mut self, space: &mut Space<'_>) -> memory::Result<usize> {
+        match self.tail.as_deref_mut() {
+            Some(tail) => space.replay_faults(tail),
+            None => Ok(0),
+        }
     }
     /// Map the KV's extents, each at its offset in the KV's one VA range:
     /// `Ok(true)` once every extent's mapping is fenced. An error names the
@@ -2048,6 +2155,12 @@ impl<'c> Resources<'c> {
         {
             return Err(Error::State);
         }
+        // A declared tail's placed extents are mapped beside the pool, and
+        // their retirement is not wired: nothing is freed under them.
+        #[cfg(feature = "demand-faults")]
+        if self.tail.as_deref().is_some_and(|tail| !tail.is_empty()) {
+            return Err(Error::State);
+        }
         self.done = false;
         // The KV's extents after its first, mapped with slot 4 as one unit.
         for k in (1..KV_EXTENTS).rev() {
@@ -2078,6 +2191,11 @@ impl<'c> Resources<'c> {
         super::retirement::buffer(&mut self.readback_arena)?;
         super::retirement::buffer(&mut self.backup)?;
         super::retirement::buffer(&mut self.metadata)?;
+        #[cfg(feature = "demand-faults")]
+        {
+            self.tail = None;
+            super::retirement::buffer(&mut self.tail_buffer)?;
+        }
         Ok(true)
     }
 }

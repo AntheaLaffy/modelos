@@ -432,19 +432,39 @@ impl Owner {
         self.service_counter_clear();
         // The GPU's fault ring and access counters, every pass: a fault is
         // reported as it lands, not only by the Step deadline it stalls.
+        // With `demand-faults` each fault of a bound channel then goes to
+        // the KV tail its Instance declared (`Retained::serve_faults`).
         if let Some(Ok(space)) = self.gpu_space.as_mut() {
             let retained = &mut self.retained_activations;
-            if let Err(code) = space.service_events_with(|event, binding, configuration, epoch| {
-                if let Some(images) = retained.as_mut() {
-                    images.observe_access(event, &binding, configuration, epoch);
-                }
-            }) {
+            #[cfg(feature = "demand-faults")]
+            let mut faults = [None; crate::gpu::device::events::PER_PASS];
+            #[cfg(feature = "demand-faults")]
+            let mut drained = 0;
+            let serviced = space.service_events_with(
+                |event, binding, configuration, epoch| {
+                    if let Some(images) = retained.as_mut() {
+                        images.observe_access(event, &binding, configuration, epoch);
+                    }
+                },
+                |_fault, _binding| {
+                    #[cfg(feature = "demand-faults")]
+                    if let Some(slot) = faults.get_mut(drained) {
+                        *slot = Some((_fault, _binding));
+                        drained += 1;
+                    }
+                },
+            );
+            if let Err(code) = serviced {
                 if !self.events_refused {
                     self.events_refused = true;
                     puts(c"ROLE_GPU_EVENTS start_refused code=");
                     envelope::role_hex(code as u64);
                     puts(c"\n");
                 }
+            }
+            #[cfg(feature = "demand-faults")]
+            if let Some(images) = self.retained_activations.as_mut() {
+                images.serve_faults(space, &faults[..drained]);
             }
         }
         let placed = match (self.retained_activations.as_mut(), self.gpu_space.as_mut()) {
