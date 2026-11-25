@@ -476,6 +476,11 @@ impl KvReservation {
     pub fn object(&self) -> ObjectId {
         self.object
     }
+    /// The pool's extents in VA order, each pinned by this reservation; the
+    /// first names the pool.
+    pub fn extents(&self) -> impl Iterator<Item = ObjectId> + '_ {
+        self.pins.leases.iter().flatten().map(Lease::object)
+    }
     /// Exact Request capability for which this private span was reserved.
     pub fn handle(&self) -> Handle {
         self.handle

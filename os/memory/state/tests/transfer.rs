@@ -422,3 +422,78 @@ fn a_range_over_a_run_of_mappings_resolves_through_each_extent() {
         Err(Error::Invalid)
     ));
 }
+#[test]
+fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
+    use crate::memory::state::kv::KvPool;
+    let mut world = World::new();
+    // VRAM free as three 16 MiB holes: a 40 MiB pool in three extents.
+    let mut held = [None; 6];
+    for (slot, mib) in held.iter_mut().zip([16u64, 2, 16, 2, 16, 12]) {
+        *slot = Some(
+            world
+                .memory
+                .allocate(Kind::Tensor, Tier::Vram, mib << 20, 2 << 20)
+                .unwrap(),
+        );
+    }
+    for hole in [0, 2, 4] {
+        world.memory.free(held[hole].unwrap()).unwrap();
+    }
+    let mut pool =
+        KvPool::<4>::allocate(&mut world.memory, Tier::Vram, 40 << 20, 2 << 20, 8192, 1).unwrap();
+    assert_eq!(pool.extents().len(), 3);
+    let reservation = pool
+        .reserve(
+            &mut world.memory,
+            crate::resources::Handle {
+                slot: 0,
+                generation: 1,
+            },
+            1,
+            7,
+            1,
+        )
+        .unwrap();
+    assert_eq!(
+        reservation.extents().collect::<Vec<_>>(),
+        pool.extents().iter().map(|e| e.id).collect::<Vec<_>>()
+    );
+    // Mapped back to back in VA, where Space::reserve_run places them.
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    let mut va = 4 << 30;
+    let mut maps = Vec::new();
+    for extent in pool.extents() {
+        maps.push(
+            world
+                .tables
+                .map(&mut world.memory, &mut world.hw, extent.id, va, &quiet)
+                .unwrap()
+                .finish(&mut world.tables, &mut world.hw)
+                .ok()
+                .unwrap(),
+        );
+        va += extent.bytes;
+    }
+    let other = world.map(8, 4096, Tier::Ram);
+    // The first extent's Mapping anywhere, the others one after another.
+    let live = [&maps[0], &other, &maps[1], &maps[2]];
+    let kv = MappedRange::of_kv(&live, &reservation).unwrap();
+    assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
+    assert_eq!(kv.more().len(), 2);
+    let apart = [&maps[0], &maps[1], &other, &maps[2]];
+    assert!(matches!(
+        MappedRange::of_kv(&apart, &reservation),
+        Err(Error::Missing)
+    ));
+    let twice = [&maps[0], &maps[0], &maps[1], &maps[2]];
+    assert!(matches!(
+        MappedRange::of_kv(&twice, &reservation),
+        Err(Error::Invalid)
+    ));
+    let none = [&other];
+    assert!(matches!(
+        MappedRange::of_kv(&none, &reservation),
+        Err(Error::Missing)
+    ));
+    pool.release(&mut world.memory, reservation).ok().unwrap();
+}
