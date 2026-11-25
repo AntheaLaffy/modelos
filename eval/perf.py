@@ -626,6 +626,9 @@ def scene(job, inputs, cfg):
             # Recorded agents: each client's next turn waits for its last answer.
             closed_clients=bool(cfg['scene'].get('closed_clients')),
             think_s=float(cfg['scene'].get('think_s') or 0),
+            # Per-model TTFT and time-a-token targets times one scale (RQ1); the client judges and
+            # sends each request's deadline by them. Absent, the fixed interactive/server tiers stand.
+            slo=cfg['scene'].get('slo'),
             model_map=_model_routes(base, cases, cfg, active['models']),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),

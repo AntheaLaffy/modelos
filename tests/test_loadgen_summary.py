@@ -230,6 +230,39 @@ class MixedReplayTest(unittest.TestCase):
             server.shutdown();server.server_close();thread.join()
 
 
+class ScaledSloTest(unittest.TestCase):
+    def test_each_model_is_judged_by_its_own_targets_times_the_scale(self):
+        from eval.loadgen.client import model_slo, request_headers
+
+        def made(model, ttft_ms, tpot_ms):
+            case = Case(dict(case_id=f"{model}-{ttft_ms}", text="t", shape="1/3"), reference_engine="sglang",
+                        final_text_gate=False, url="http://local", model="m")
+            case.model_id = model
+            r = Request(case, 0)
+            r.due = r.dispatched = r.enqueued = 0
+            r.first = int(ttft_ms * 1e6)
+            r.last = r.done = r.first + int(2 * tpot_ms * 1e6)
+            r.complete, r.output_count = True, 3
+            return r
+        requests = [made("small", 400, 20), made("small", 1200, 20), made("large", 900, 60)]
+        targets = dict(ttft_ms=2000, tpot_ms=100)
+        config = dict(slo=dict(scale=0.5, models=dict(small=targets, large=targets)))
+        self.assertEqual(model_slo([r.case for r in requests], config), 0.5)
+        result = summarize(requests, 10, None, 1, final_text_gate=False, replay=True)
+        rows = {row["model_id"]: row for row in result["models"]}
+        self.assertEqual((rows["small"]["slo_target_ttft_ms"], rows["small"]["slo_target_tpot_ms"]), (1000, 50))
+        self.assertEqual((rows["small"]["slo_target_requests"], rows["large"]["slo_target_requests"]), (1, 0))
+        self.assertEqual((result["scaled_slo"]["met"], result["scaled_slo"]["requests"]), (1, 3))
+        self.assertEqual(result["scaled_slo"]["models_at_90pct"], 0)
+        self.assertEqual(request_headers({}, "modelos", requests[0].case.slo[0])["X-Deadline-Ms"], "1000")
+        with self.assertRaises(ValueError):
+            model_slo([made("other", 1, 1).case], config)
+        self.assertIsNone(model_slo([made("small", 1, 1).case], {}))
+        plain = summarize([made("small", 400, 20)], 10, None, 1, final_text_gate=False, replay=True)
+        self.assertNotIn("scaled_slo", plain)
+        self.assertNotIn("slo_target_requests", plain["models"][0])
+
+
 class DeadlineHeaderTest(unittest.TestCase):
     def test_modelos_requests_carry_the_interactive_first_token_deadline(self):
         from eval.loadgen.client import INTERACTIVE_TTFT_MS, request_headers

@@ -62,7 +62,8 @@ class Case:
 
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
                  "prefix_group", "client", "input_tokens", "tool_ns", "after", "url", "model",
-                 "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine")
+                 "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine",
+                 "slo")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
         self.id = str(row.get("case_id", ""))
@@ -87,6 +88,9 @@ class Case:
         self.url = url
         self.model = model
         self.protocol = self.engine = ""
+        # (TTFT ms, time-a-token ms) this request is judged by when the run
+        # names per-model targets (`slo`); None keeps the fixed tiers only.
+        self.slo = None
         reference = (row.get("references") or {}).get(reference_engine)
         self.reference = ids(reference.get("output_ids")) if reference else []
         self.reference_text = str(reference.get("output_text", "")) if reference else ""
@@ -259,14 +263,37 @@ def sse(request, line, protocol, engine):
 INTERACTIVE_TTFT_MS = 500
 
 
-def request_headers(headers, engine):
+def request_headers(headers, engine, deadline_ms=INTERACTIVE_TTFT_MS):
     """The headers one request is sent with. ModelOS wakes a parked Instance
     by its waiting requests' deadlines (`X-Deadline-Ms`, os/server/http.rs
-    `deadline_ms`): the first-token target the interactive SLO judges this
-    request by. Other engines get the run's headers unchanged."""
+    `deadline_ms`): the first-token target this request is judged by, the
+    interactive SLO's unless the run names per-model targets. Other engines
+    get the run's headers unchanged."""
     if engine != "modelos":
         return headers
-    return dict(headers, **{"X-Deadline-Ms": str(INTERACTIVE_TTFT_MS)})
+    return dict(headers, **{"X-Deadline-Ms": str(round(deadline_ms))})
+
+
+def model_slo(cases, config):
+    """Each logical model's TTFT and time-a-token targets times the run's scale.
+
+    `slo` = {"scale": s, "models": {model_id: {"ttft_ms": t, "tpot_ms": p}}}
+    (docs/osdi/experiments.md RQ1: targets per model, tightened by a scale).
+    Every logical model of the run needs its own targets. Returns the scale,
+    or None when the run names no targets and only the fixed tiers apply."""
+    slo = config.get("slo")
+    if not slo:
+        return None
+    scale = float(slo.get("scale", 1))
+    require(math.isfinite(scale) and scale > 0, "Positive finite slo scale required")
+    models = slo.get("models") or {}
+    for case in cases:
+        target = models.get(case.model_id)
+        require(isinstance(target, dict)
+                and all(isinstance(target.get(k), (int, float)) and target[k] > 0 for k in ("ttft_ms", "tpot_ms")),
+                "Each logical model needs positive slo ttft_ms and tpot_ms: " + case.model_id)
+        case.slo = (target["ttft_ms"] * scale, target["tpot_ms"] * scale)
+    return scale
 
 
 def body_for(request, protocol, engine, model):
@@ -332,8 +359,9 @@ def run_request(request, protocol, engine, headers, timeout):
     case = request.case
     protocol = case.protocol or protocol;engine = case.engine or engine
     body = json.dumps(body_for(request, protocol, engine, case.model)).encode()
+    deadline = case.slo[0] if case.slo else INTERACTIVE_TTFT_MS
     message = urllib.request.Request(case.url, data=body,
-                                     headers=request_headers(headers, engine), method="POST")
+                                     headers=request_headers(headers, engine, deadline), method="POST")
     try:
         with urllib.request.urlopen(message, timeout=timeout) as response:
             request.status = response.status
@@ -380,7 +408,8 @@ def models_rows(requests, seconds):
     by_model = {}
     for request in requests:
         row = by_model.setdefault(request.case.model_id, dict(
-            requests=0, complete=0, ttft=[], end=[], slo=0, slo_tight=0))
+            requests=0, complete=0, ttft=[], end=[], slo=0, slo_tight=0, target=0,
+            slo_target=request.case.slo))
         row["requests"] += 1
         if request.complete:
             row["complete"] += 1
@@ -394,6 +423,8 @@ def models_rows(requests, seconds):
             row["slo"] += 1
         if request.complete and request.ttft() <= 100 and request.tpot() <= 30:
             row["slo_tight"] += 1
+        if met_target(request):
+            row["target"] += 1
     rows = []
     for model_id, row in by_model.items():
         count = row["requests"]
@@ -413,7 +444,34 @@ def models_rows(requests, seconds):
             fraction_slo_100ms=row["slo_tight"] / count if count else None,
             meets_slo_100ms=row["slo_tight"] >= 0.99 * count,
         ))
+        if row["slo_target"]:
+            rows[-1].update(
+                slo_target_ttft_ms=row["slo_target"][0],
+                slo_target_tpot_ms=row["slo_target"][1],
+                slo_target_requests=row["target"],
+                fraction_slo_target=row["target"] / count if count else None)
     return rows
+
+
+def met_target(request):
+    """A complete stream within its own model's scaled TTFT and time-a-token targets."""
+    target = request.case.slo
+    return bool(target) and request.complete and request.ttft() <= target[0] and request.tpot() <= target[1]
+
+
+def target_row(requests, rows):
+    """Attainment of the per-model targets over the run, and the models at 90%
+    (the capacity rule docs/osdi/experiments.md RQ1 takes from Aegaeon)."""
+    judged = [request for request in requests if request.case.slo]
+    if not judged:
+        return None
+    met = sum(met_target(request) for request in judged)
+    return dict(
+        boundary=("each request against its own model's TTFT and time-a-token targets times "
+                  "the run's scale; a failed or short stream never meets them"),
+        requests=len(judged), met=met, attainment=met / len(judged),
+        models=sum(1 for row in rows if "fraction_slo_target" in row),
+        models_at_90pct=sum(1 for row in rows if (row.get("fraction_slo_target") or 0) >= 0.9))
 
 
 def jobs_row(requests, gpus):
@@ -540,6 +598,9 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
                 None if offered_unavailable else slo_exact[index] >= 0.99 * total),
         )
     summary["models"] = models_rows(requests, seconds)
+    targets = target_row(requests, summary["models"])
+    if targets is not None:
+        summary["scaled_slo"] = targets
     summary["jobs"] = jobs_row(requests, gpus)
     return summary
 
@@ -693,6 +754,7 @@ def main(argv=None):
     cases, final_text_gate = parse_cases(config, replay)
     if replay:
         route_models(cases, config, protocol)
+    scale = model_slo(cases, config)
     plan, duration = schedule(cases, config, replay, duration)
 
     headers = {"Content-Type": "application/json", "Accept": "text/event-stream"}
@@ -789,6 +851,8 @@ def main(argv=None):
         gpus=int(config.get("gpus", 1)))
     summary["config"] = config
     summary["replay_time_scale"] = float(config.get("replay_time_scale", 1))
+    if scale is not None:
+        summary["scaled_slo"]["scale"] = scale
     # A unit fixture runs on the host's own cores, so its affinity is a
     # fixture's, not the plan's; a real run pins the plan's four cores.
     summary["plan_affinity_qualified"] = not fixture
