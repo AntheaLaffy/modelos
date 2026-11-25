@@ -32,6 +32,8 @@ demand-faults = []
 no-copy-engines = []
 no-runlist-priority = []
 no-compute-preemption = []
+# The diagnostic trace of positions and Step Objects (log/trace.rs); off by default.
+trace = []
 [package.metadata.modelos]
 unit-features = ["role-block"]
 

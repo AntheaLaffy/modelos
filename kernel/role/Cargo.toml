@@ -13,6 +13,7 @@ modelos-models = { path = "../../models", features = ["kernel"] }
 no-copy-engines = ["modelos-core/no-copy-engines"]
 no-runlist-priority = ["modelos-core/no-runlist-priority"]
 no-compute-preemption = ["modelos-core/no-compute-preemption"]
+trace = ["modelos-core/trace"]
 [profile.release]
 opt-level = 2
 panic = "abort"

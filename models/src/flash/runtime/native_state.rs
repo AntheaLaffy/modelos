@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Native state continuation on the existing open Step and Memory transfer path.
 use super::*;
+use modelos_core::log::trace;
 use modelos_core::memory::state::{self, transfer::Direction, Commit};
 
 /// Inputs selected by the existing between-Step tables; no borrowed scratch.
@@ -389,41 +390,44 @@ pub(super) fn publish(
     // These are actual immutable inputs, not target IDs or newly emitted text.
     let tokens = window.inputs().tokens();
     commit_inputs(r, frame, tokens, tail.keep)?;
-    // Temporary correctness trace: these are the original fenced head outputs
-    // and the actual accepted-prefix Commit, not a second inference or sampler.
-    note(
-        b"ROLE_GRAPH_NATIVE_WINDOW position=",
-        &[
-            (b"", u64::from(r.position)),
-            (b" rows=", u64::from(r.rows)),
-            (b" keep=", u64::from(tail.keep)),
-            (b" known=", u64::from(tail.known)),
-            (b" generated=", u64::from(tail.generated)),
-            (b" lookup=", u64::from(tail.lookup.is_some())),
-            (b" matched=", tail.lookup.unwrap_or(0) as u64),
-            (b" bank=", r.bank as u64),
-        ],
-    );
-    if !tail.known {
-        for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
-            note(
-                b"ROLE_GRAPH_NATIVE_ROW position=",
-                &[
-                    (b"", u64::from(r.position) + row as u64),
-                    (b" input=", u64::from(input)),
-                    (b" target=", u64::from(target)),
-                    (b" kept=", u64::from(row < tail.keep as usize)),
-                ],
-            );
-        }
-        for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate() {
-            note(
-                b"ROLE_GRAPH_NATIVE_DRAFT position=",
-                &[
-                    (b"", end as u64 + row as u64 + 1),
-                    (b" token=", u64::from(draft)),
-                ],
-            );
+    // The diagnostic trace (`modelos_core::log::trace`, off by default): the
+    // original fenced head outputs and the accepted-prefix Commit of this
+    // window, not a second inference or sampler.
+    if trace::ON {
+        trace::positions(
+            b"TRACE_WINDOW position=",
+            &[
+                (b"", u64::from(r.position)),
+                (b" rows=", u64::from(r.rows)),
+                (b" keep=", u64::from(tail.keep)),
+                (b" known=", u64::from(tail.known)),
+                (b" generated=", u64::from(tail.generated)),
+                (b" lookup=", u64::from(tail.lookup.is_some())),
+                (b" matched=", tail.lookup.unwrap_or(0) as u64),
+                (b" bank=", r.bank as u64),
+            ],
+        );
+        if !tail.known {
+            for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
+                trace::positions(
+                    b"TRACE_ROW position=",
+                    &[
+                        (b"", u64::from(r.position) + row as u64),
+                        (b" input=", u64::from(input)),
+                        (b" target=", u64::from(target)),
+                        (b" kept=", u64::from(row < tail.keep as usize)),
+                    ],
+                );
+            }
+            for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate() {
+                trace::positions(
+                    b"TRACE_DRAFT position=",
+                    &[
+                        (b"", end as u64 + row as u64 + 1),
+                        (b" token=", u64::from(draft)),
+                    ],
+                );
+            }
         }
     }
     // Everything below was validated above; publication cannot fail halfway.
@@ -442,19 +446,7 @@ pub(super) fn publish(
     request.drafts_at = end as u32;
     frame.release_saved(r.bank as u32);
     frame.published(r.bank as u32);
-    // The public Version view intentionally hides a retained recovery bank.
-    // Observe it only after the existing successful publication releases it.
-    if let Some(version) = frame.version(r.bank as u32) {
-        note(
-            b"ROLE_GRAPH_NATIVE_COMMIT before=",
-            &[
-                (b"", saved.version.position),
-                (b" after=", version.position),
-                (b" end=", end as u64),
-                (b" bank=", r.bank as u64),
-            ],
-        );
-    }
+    trace_commit(frame, r, end);
     out[0] = answer;
     Ok(())
 }
@@ -478,8 +470,30 @@ fn publish_prefix(
     request.drafts_at = end as u32;
     frame.release_saved(r.bank as u32);
     frame.published(r.bank as u32);
+    trace_commit(frame, r, end);
     out[0] = answer;
     Ok(())
+}
+
+/// The diagnostic trace's Commit line (off by default): the bank's Version
+/// position before this Step (`r.position`, which the Commit checked) and
+/// after its publication. The public Version view hides a bank still
+/// retained for recovery, so this runs only after publication released it.
+fn trace_commit(frame: &NativeExecutionFrame<'_>, r: &PromptRound<'_>, end: usize) {
+    if !trace::ON {
+        return;
+    }
+    if let Some(version) = frame.version(r.bank as u32) {
+        trace::positions(
+            b"TRACE_COMMIT before=",
+            &[
+                (b"", u64::from(r.position)),
+                (b" after=", version.position),
+                (b" end=", end as u64),
+                (b" bank=", r.bank as u64),
+            ],
+        );
+    }
 }
 
 fn commit_inputs(

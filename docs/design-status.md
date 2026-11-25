@@ -100,6 +100,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 
 First touch from replayable faults (`370b57782`, Cargo feature `demand-faults`, off by default): a native Image's activation can declare its KV pool's tail beyond the startup tokens (`page_tables::demand::declare_kv_tail`, a `KvTail` from the model's envelope and startup `StateLayout`s), and a missing-translation fault in it allocates one `KvBlock` from the same object memory and maps it through the same MMU owner (`Declared::place`, `first_touch`, one `Batch` replay); host-tested. Pending: the activation laying its pool out at the envelope stride and calling it, the owner pass routing the drained ring to `Declared::place`, and the GPU boot with the range.
 
+- **One diagnostic trace (2026-11-25, coordinator, this commit "One switchable diagnostic trace replaces the temporary native Flash notes"):** `os/log/trace.rs`, Cargo feature `trace` (`tools/build.py --trace`), off by default and then compiled away: each native Flash Step prints its window (`TRACE_STEP`: owner activation, position, rows, bank) and, for every distinct Object behind its operand mappings, its owner, slot, kind, tier, physical range and placement version (`TRACE_OBJECT`); publication prints `TRACE_WINDOW`, `TRACE_ROW`, `TRACE_DRAFT` and the Version before and after each Commit (`TRACE_COMMIT`, prefix windows included). It replaces the temporary `ROLE_GRAPH_NATIVE_*` notes of `0126b6309` and `8854d30f0`; Flash's `note` and its line formatter are now the OS's one `log::note` and `log::fields`.
+
 ## 9. Kernels
 
 - **Design:** "no kernel, stand-in or fusion is written by us (quotes 204, 205)."

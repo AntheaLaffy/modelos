@@ -40,6 +40,79 @@ fn a_hex_field_is_sixteen_digits_as_role_hex_writes_them() {
 }
 
 #[test]
+fn the_trace_off_records_nothing() {
+    let _guard = RING_TEST.lock().unwrap();
+    empty();
+    trace::record(
+        false,
+        b"TRACE_WINDOW position=",
+        &[(b"", 7), (b" rows=", 2)],
+    );
+    assert!(ring::recorded().is_empty());
+    if !trace::ON {
+        // The default build: every entry is a no-op.
+        trace::positions(b"TRACE_COMMIT before=", &[(b"", 1)]);
+        unsafe { trace::step_objects(1, 2, &[]) };
+        assert!(ring::recorded().is_empty());
+    }
+}
+
+#[test]
+fn the_trace_on_prints_an_objects_owner_tier_and_physical_range() {
+    use crate::memory::{Kind, Location, Object, ObjectId, Tier};
+    let _guard = RING_TEST.lock().unwrap();
+    empty();
+    let object = Object {
+        id: ObjectId {
+            namespace: 1,
+            slot: 5,
+            generation: 2,
+        },
+        kind: Kind::KvBlock,
+        bytes: 2 << 20,
+        location: Location {
+            tier: Tier::Vram,
+            address: 1 << 32,
+        },
+        version: 3,
+    };
+    trace::record(
+        true,
+        b"TRACE_OBJECT step=",
+        &trace::object_fields(9, 4, &object),
+    );
+    trace::record(
+        true,
+        b"TRACE_COMMIT before=",
+        &[(b"", 0x10), (b" after=", 0x12)],
+    );
+    assert_eq!(
+        ring::recorded(),
+        b"TRACE_OBJECT step=0000000000000009 owner=0000000000000004 \
+object=0000000000000005 kind=0000000000000001 tier=0000000000000001 \
+address=0000000100000000 bytes=0000000000200000 version=0000000000000003\n\
+TRACE_COMMIT before=0000000000000010 after=0000000000000012\n"
+    );
+    // The widest positions line, `TRACE_WINDOW`, fits whole.
+    let mut line = [0u8; trace::LINE];
+    let names: [&[u8]; 8] = [
+        b"",
+        b" rows=",
+        b" keep=",
+        b" known=",
+        b" generated=",
+        b" lookup=",
+        b" matched=",
+        b" bank=",
+    ];
+    let values = names.map(|name| (name, u64::MAX));
+    let at = fields(&mut line, b"TRACE_WINDOW position=", &values);
+    assert_eq!(at, 204);
+    assert!(line[..at].ends_with(b" bank=ffffffffffffffff\n"));
+    empty();
+}
+
+#[test]
 fn a_put_stops_at_the_end_of_the_buffer() {
     let mut line = [0u8; 4];
     let at = put(&mut line, 0, b"abcdef");

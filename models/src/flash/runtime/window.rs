@@ -129,6 +129,22 @@ impl<'a> FlashSlot<'a> {
         filler.open_round(false, false);
         let source =
             filler.prepare_prompt_inputs(self.model(), inputs.ple_rows, inputs.ple_output)?;
+        if modelos_core::log::trace::ON {
+            // The diagnostic trace (off by default): this Step's window, then
+            // every Object its Programs read or write through its operands.
+            modelos_core::log::trace::positions(
+                b"TRACE_STEP serial=",
+                &[
+                    (b"", serial),
+                    (b" owner=", self.activation_id),
+                    (b" position=", u64::from(work.position)),
+                    (b" rows=", u64::from(frame.inputs().rows())),
+                    (b" bank=", bank as u64),
+                    (b" reset=", u64::from(reset)),
+                ],
+            );
+            modelos_core::log::trace::step_objects(serial, self.activation_id, operands);
+        }
         self.native = Some(PromptRound {
             batch,
             banked,

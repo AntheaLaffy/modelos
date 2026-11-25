@@ -143,11 +143,13 @@ def main():
     p.add_argument("--disable-copy-engines",action="store_true",help="Use compute contexts for data copies; retain control-copy ownership")
     p.add_argument("--disable-runlist-priority",action="store_true",help="Assign new latency and batch Instances to the original Low compute context")
     p.add_argument("--disable-compute-preemption",action="store_true",help="Request WFI instead of CTA in the initial live GSP schedule")
+    p.add_argument("--trace",action="store_true",help="Diagnostic trace: native window/Commit/Version positions and each Step Object's owner, tier and physical range (os/log/trace.rs)")
     a=p.parse_args();build=a.out.resolve()
-    cargo_features=[name for name,disabled in [
+    cargo_features=[name for name,chosen in [
         ("no-copy-engines",a.disable_copy_engines),
         ("no-runlist-priority",a.disable_runlist_priority),
-        ("no-compute-preemption",a.disable_compute_preemption)] if disabled]
+        ("no-compute-preemption",a.disable_compute_preemption),
+        ("trace",a.trace)] if chosen]
     if a.observe_stages:
         a.debug_info=True
     if build!=paths["build"].resolve():
