@@ -815,7 +815,7 @@ case = "bench-headline-qwen4-kvcached"
 runtime = "one recorded-arrival replay; not measured"
 tolerance = "completion and per-model SLO fractions reported, no output or timing gate"
 backs = "docs/osdi/experiments.md RQ1, Prism kvcached baseline preparation"
-baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native extension installed and98 Python host tests pass; actual function startup refuses vLLM0.32.0 (upstream has no runner adapter). No request or measured capacity result."
+baseline = "kvcached 0.1.6 on existing vLLM 0.32.0, four 0.6B private processes, original qwen4 trace. Same-checkpoint copy control, not distinct-weight capacity. Native extension installed; historical function startup refuses vLLM0.32.0 (upstream has no runner adapter). Author-supported0.30 setup is in progress. No request or measured capacity result."
 
 [experiment.headline-azure6-kvcached]
 claim = "Many-model heterogeneous elastic KV control"

@@ -1,0 +1,11 @@
+{
+ "correction": "The Python98/98 result ran only tests/test_framework.py and provides no evidence that these baseline scenes start or serve.",
+ "framework_receipt": "/workspaces/.agent-state/lanes/ws/base/pyunit-r2.log",
+ "baseline_evidence": {
+  "kvcached": "base-kvcached-function-r1: startup refusal on0.32; supported0.30 setup in progress",
+  "ktransformers": "ktransformers-v0.7.2-architecture.json: source-only support decision",
+  "mps_timeslice": "mps-timeslice-cpu.json: shell syntax and scene dry runs only",
+  "hicache": "sglang-27b-hicache-mtp-cpu.json: shell chain and scene dry run only"
+ },
+ "eviction": "No base process was running at the23:49 eviction: the0.30 metadata query had completed; supported-engine installation was not yet started. Subsequent installer has a new PID and marker."
+}
