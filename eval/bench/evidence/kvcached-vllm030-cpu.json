@@ -9,7 +9,7 @@
     "tokenspeed-mla": "0.1.8",
     "humming-kernels": "0.1.12"
   },
-  "dependency_metadata": "vLLM non-extra declared requirements satisfied after installing Cutlass DSL base/cu12/cu13 4.7.1 libraries",
+  "dependency_metadata": "Declared runtime requirements resolved through the inherited site-packages; own Cutlass base/core/cu12/cu13 libraries pinned4.7.1. UV pip check sees only overlay distributions and falsely reports inherited packages missing; its raw report is not a runtime dependency verdict.",
   "architectures": [
     {
       "model": "27B",
@@ -38,5 +38,16 @@
     "headline-qwen4-kvcached": 0,
     "headline-azure6-kvcached": 0
   },
-  "pending": "GPU function on actual 0.6B/8B fine-tunes; 27B/Flash weight loading and kvcached architecture compatibility"
+  "pending": "GPU function on actual 0.6B/8B fine-tunes; 27B/Flash weight loading and kvcached architecture compatibility",
+  "additional_cpu_receipts": {
+    "cutlass.cute import": {
+      "exit": 0,
+      "raw": "/workspaces/.agent-state/lanes/ws/base/cutlass-import-r1.log"
+    },
+    "enabled kvcached server --help": {
+      "exit": 1,
+      "raw": "/workspaces/.agent-state/lanes/ws/base/kvcached-vllm030-help-r1.log",
+      "result": "Upstream kvcached applies its vLLM patches, then vLLM fails to infer a device on the GPU-invisible host. Not a GPU function or model-architecture rejection."
+    }
+  }
 }
