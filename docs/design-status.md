@@ -94,6 +94,8 @@ Kept by the coordinator, who does the work alone (operator quotes 370, 371, 375)
 | GPU replayable faults | `os/gpu/fault.rs`, `fault_buffer.rs`, `page_tables/demand.rs`, restored from `f90d61d1^`; the ring is brought up and drained every owner pass (`gpu/device/events.rs`) | first-touch mapping waits for an Image that declares a demand range; no boot has run the ring yet |
 | GPU access counters | `os/gpu/access.rs` (access counter 0's notify buffer at NVIDIA's published GB100 VF offsets), `os/memory/access.rs` (`KvUsage`); drained and counted every owner pass | since `998d87ade` the counts reach a policy table (`engine/policy/kv.rs`: each Instance's KV access heat, halving every second of owner time), and VRAM pressure parks the idle Instance whose KV is coldest first (`request_pressure`); GPU verification is pending, and the buffer's aperture (the register has no aperture field) is checked by the first boot |
 
+First touch from replayable faults (`370b57782`, Cargo feature `demand-faults`, off by default): a native Image's activation can declare its KV pool's tail beyond the startup tokens (`page_tables::demand::declare_kv_tail`, a `KvTail` from the model's envelope and startup `StateLayout`s), and a missing-translation fault in it allocates one `KvBlock` from the same object memory and maps it through the same MMU owner (`Declared::place`, `first_touch`, one `Batch` replay); host-tested. Pending: the activation laying its pool out at the envelope stride and calling it, the owner pass routing the drained ring to `Declared::place`, and the GPU boot with the range.
+
 ## 9. Kernels
 
 - **Design:** "no kernel, stand-in or fusion is written by us (quotes 204, 205)."
