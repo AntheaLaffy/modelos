@@ -590,16 +590,7 @@ impl Draft<'_, '_> {
         let k = f.kv_heads.checked_mul(f.head_dim).ok_or(Error::Bounds)?;
         let stride = 2 * q + 2 * k;
         let packed = s.get(B::Packed)?;
-        let view = |offset: u64, bytes: u64| -> Result<MappedRange<'_>> {
-            if offset > packed.bytes() || bytes > packed.bytes() - offset {
-                return Err(Error::Bounds);
-            }
-            MappedRange::new(
-                packed.mapping(),
-                packed.address() - packed.mapping().virtual_address() + offset,
-                bytes,
-            )
-        };
+        let view = |offset: u64, bytes: u64| crate::flash::program::sub(packed, offset, bytes);
         let tail = ((rows as u64 - 1) * stride as u64 + k as u64) * 2;
         let key = view(4 * q as u64, tail)?;
         let value = view((2 * q + k) as u64 * 2, tail)?;

@@ -23,6 +23,12 @@ use std::collections::BTreeMap;
 mod snapshot_disk;
 #[path = "support/gpu_program.rs"]
 mod support;
+/// The KV's whole Mapping as the one range a model binds.
+fn whole(
+    m: &modelos_core::gpu::page_tables::Mapping,
+) -> modelos_core::memory::state::transfer::MappedRange<'_> {
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+}
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published metadata"),
@@ -165,7 +171,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     assert_ne!(source.slot(0).unwrap(), target.slot(0).unwrap());
     let mut slots = vec![0; source.capacity() as usize];
     source.write_slots(&mut slots).unwrap();
-    let assignment = KvAssignment::from_memory(&source, &slots, &mapped).unwrap();
+    let assignment = KvAssignment::from_memory(&source, &slots, whole(&mapped)).unwrap();
     let mut original = vec![Region::default(); 128];
     assert_eq!(
         geometry
@@ -589,7 +595,7 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
         );
         let mut slots = vec![0; source.capacity() as usize];
         source.write_slots(&mut slots).unwrap();
-        let assignment = KvAssignment::from_memory(&source, &slots, &map).unwrap();
+        let assignment = KvAssignment::from_memory(&source, &slots, whole(&map)).unwrap();
         let mut sparse = vec![Region::default(); regions.len()];
         assert_eq!(
             geometry

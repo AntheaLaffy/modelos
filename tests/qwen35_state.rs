@@ -14,6 +14,12 @@ use modelos_models::{
 mod hybrid_input;
 #[path = "support/gpu_program.rs"]
 mod support;
+/// The KV's whole Mapping as the one range a model binds.
+fn whole(
+    m: &modelos_core::gpu::page_tables::Mapping,
+) -> modelos_core::memory::state::transfer::MappedRange<'_> {
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+}
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original source Image preview"),
@@ -113,7 +119,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     unsafe { r.commit_after_fence(9, &[10, 11, 12], 3) }.unwrap();
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
-    let assignment = KvAssignment::from_memory(&r, &slots, &map).unwrap();
+    let assignment = KvAssignment::from_memory(&r, &slots, whole(&map)).unwrap();
     let empty = modelos_core::memory::Region {
         address: 99,
         ..Default::default()
@@ -509,4 +515,179 @@ fn accepted_mtp_columns_promote_recurrence_convolution_and_true_hidden_together(
         assert_eq!(emitted, 0);
     }
     owner.retire(map);
+}
+
+#[test]
+#[ignore = "reads the sole published hybrid Image metadata; no GPU or payload copy"]
+fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
+    use modelos_core::{
+        memory::{Kind, Region},
+        Work,
+    };
+    use modelos_models::{qwen3::native::metadata::Metadata, qwen3_5::metadata as hybrid};
+    let (page, directory, data) = hybrid_input::input();
+    let header =
+        NativeHeader::parse(&page, u64::from_le_bytes(page[16..24].try_into().unwrap())).unwrap();
+    let schema = Schema::parse(&data, header.bind(&directory).unwrap()).unwrap();
+    let state = Layout::for_tokens(&schema, 16).unwrap();
+    let layout = hybrid::Layout::for_model(&schema, 16).unwrap();
+    let mut owner = support::Owner::new();
+    // VRAM free only as three holes of a third of the state each, apart:
+    // the pool takes three pieces (`KvBacking::reserve`).
+    let third = state.bytes().div_ceil(3).next_multiple_of(2 << 20);
+    let mut holes = Vec::new();
+    for _ in 0..3 {
+        holes.push(
+            owner
+                .memory
+                .allocate(Kind::Tensor, Tier::Vram, third, 2 << 20)
+                .unwrap(),
+        );
+        owner
+            .memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+            .unwrap();
+    }
+    let mut fill = Vec::new();
+    loop {
+        let free = owner.memory.stats(Tier::Vram).largest_free;
+        if free == 0 {
+            break;
+        }
+        fill.push(
+            owner
+                .memory
+                .allocate(Kind::Tensor, Tier::Vram, free, 4096)
+                .unwrap(),
+        );
+    }
+    for hole in holes {
+        owner.memory.free(hole).unwrap();
+    }
+    let mut pool = KvPool::<4>::allocate(
+        &mut owner.memory,
+        Tier::Vram,
+        state.bytes(),
+        2 << 20,
+        16,
+        16,
+    )
+    .unwrap();
+    for f in fill {
+        owner.memory.free(f).unwrap();
+    }
+    let handle = Handle {
+        slot: 0,
+        generation: 1,
+    };
+    let r = pool.reserve(&mut owner.memory, handle, 7, 3, 1).unwrap();
+    // EMULATED initialization/data fences only; no hardware readiness claim.
+    unsafe { r.initialize_after_fence() }.unwrap();
+    r.begin_write(9, 0, 3).unwrap();
+    unsafe { r.commit_after_fence(9, &[10, 11, 12], 3) }.unwrap();
+    let extents: Vec<_> = r.extents().collect();
+    assert_eq!(extents.len(), 3);
+    // Mapped back to back in VA, where Space::reserve_run places them.
+    let mut maps = Vec::new();
+    let mut va = 0x400000000u64;
+    for &id in &extents {
+        let m = owner.map_object(id, va);
+        va += m.bytes();
+        maps.push(m);
+    }
+    let mut slots = vec![0; r.capacity() as usize];
+    r.write_slots(&mut slots).unwrap();
+    let destination = owner.map(0x800000000, layout.bytes());
+    let source = owner.map_in(Tier::Ram, 0xc00000000, layout.bytes());
+    {
+        let more = [&maps[1], &maps[2]];
+        let kv = MappedRange::over(&maps[0], &more, 0, state.bytes()).unwrap();
+        let first = MappedRange::new(&maps[0], 0, maps[0].bytes()).unwrap();
+        assert!(KvAssignment::from_memory(&r, &slots, first).is_err());
+        let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
+        // The hybrid state's planes bind over every extent: a GDN plane runs
+        // across a seam and the attention planes lie past the first extent.
+        let (mut across, mut later) = (0, 0);
+        for layer in 0..256 {
+            if let Ok((conv, recurrent)) = state.gdn(&schema, layer, kv) {
+                across += usize::from(!conv.more().is_empty());
+                across += usize::from(!recurrent.more().is_empty());
+            }
+            if let Ok((key, value)) = state.kv(&schema, layer, kv) {
+                later += usize::from(!core::ptr::eq(key.mapping(), &maps[0]));
+                later += usize::from(!core::ptr::eq(value.mapping(), &maps[0]));
+            }
+        }
+        assert!(across > 0 && later > 0, "across={across} later={later}");
+        // The metadata port initializes over the KV; a decode round binds the
+        // Request's assignment to it. The first extent alone is refused.
+        let cells: Vec<_> = (0..layout.bytes())
+            .map(|_| std::cell::UnsafeCell::new(0u8))
+            .collect();
+        let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
+        let input = MappedRange::new(&source, 0, layout.bytes()).unwrap();
+        assert!(
+            unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, first) }.is_err()
+        );
+        let port = unsafe { hybrid::Port::after_mapping(layout, input, &cells, dest, kv) }.unwrap();
+        let work = [Work {
+            handle,
+            request: 7,
+            position: 3,
+            count: 1,
+            token: 5,
+        }];
+        let prompts = vec![0; schema.facts().sequence as usize];
+        let common = || Metadata {
+            work: &work,
+            decode_rows: 1,
+            vocabulary: schema.facts().vocab,
+            context: schema.facts().sequence,
+            kv_slots: 17,
+            prompt_words: &prompts,
+            prompt_stride: schema.facts().sequence,
+            assignments: &assignments,
+        };
+        let mut out = vec![0; layout.bytes() as usize];
+        let round = |kv| hybrid::Round {
+            common: common(),
+            kv,
+            chunk: None,
+        };
+        assert!(round(first).write(&layout, &mut out).is_err());
+        round(kv).write(&layout, &mut out).unwrap();
+        let prepared = unsafe { port.prepare(common(), None) }.unwrap();
+        assert!(prepared.bytes > 0);
+        // The Request's checkpoint resolves through every extent.
+        let mut regions = vec![Region::default(); 1024];
+        let (count, payload) = state
+            .checkpoint_regions(&schema, 1, &assignments[0], &mut regions)
+            .unwrap();
+        let snapshot = owner.map_in(Tier::Ram, 0x900000000, payload);
+        let live = [&maps[0], &maps[1], &maps[2]];
+        let copy = CopyPlan::new(
+            &regions[..count],
+            &live,
+            MappedRange::new(&snapshot, 0, payload).unwrap(),
+            Direction::Save,
+        )
+        .unwrap();
+        assert_eq!(copy.payload_bytes(), payload);
+        assert!(CopyPlan::new(
+            &regions[..count],
+            &live[..1],
+            MappedRange::new(&snapshot, 0, payload).unwrap(),
+            Direction::Save,
+        )
+        .is_err());
+        drop(copy);
+        owner.retire(snapshot);
+    }
+    owner.retire(destination);
+    owner.retire(source);
+    pool.release(&mut owner.memory, r).ok().unwrap();
+    for m in maps {
+        owner.unmap(m);
+    }
+    pool.retire(&mut owner.memory).ok().unwrap();
 }

@@ -517,11 +517,6 @@ impl Layout {
         if s.bytes == 0 {
             return Err(Error::Missing);
         }
-        let base = range.address() - range.mapping().virtual_address();
-        MappedRange::new(
-            range.mapping(),
-            base.checked_add(s.offset).ok_or(Error::Bounds)?,
-            s.bytes,
-        )
+        crate::flash::program::sub(range, s.offset, s.bytes)
     }
 }

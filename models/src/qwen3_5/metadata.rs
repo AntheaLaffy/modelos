@@ -5,7 +5,7 @@
 use super::{forward, image::Schema, plan, prompt, prompt_tables, state, workspace};
 use crate::qwen3::native::metadata as common;
 use core::{mem::MaybeUninit, slice};
-use modelos_core::gpu::{page_tables::Mapping, Error, Result};
+use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
 #[derive(Clone, Copy, Debug)]
 #[repr(usize)]
@@ -176,17 +176,13 @@ impl Layout {
     }
     fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> Result<MappedRange<'a>> {
         let s = self.spans[field as usize];
-        let base = range.address() - range.mapping().virtual_address();
-        MappedRange::new(
-            range.mapping(),
-            base.checked_add(s.offset).ok_or(Error::Bounds)?,
-            s.bytes,
-        )
+        crate::flash::program::sub(range, s.offset, s.bytes)
     }
 }
 pub struct Round<'a> {
     pub common: common::Metadata<'a>,
-    pub pool: &'a Mapping,
+    /// The KV's one range over every extent (`Model::initialize_metadata`).
+    pub kv: MappedRange<'a>,
     /// None is direct attention; Some is the original split-KV chunk size.
     pub chunk: Option<u32>,
 }
@@ -287,8 +283,9 @@ impl Round<'_> {
             || b.vocabulary != l.vocab
             || b.kv_slots != l.tokens as u64 + 1
             || self.chunk == Some(0)
-            || self.pool.object_offset() != 0
-            || self.pool.bytes() < l.state_bytes
+            || self.kv.address() != self.kv.mapping().virtual_address()
+            || self.kv.mapping().object_offset() != 0
+            || self.kv.bytes() < l.state_bytes
         {
             return Err(Error::Bounds);
         }
@@ -334,7 +331,7 @@ impl Round<'_> {
             if w.count == 0
                 || w.handle.slot >= l.rows
                 || end > l.context
-                || !core::ptr::eq(a.pool(), self.pool)
+                || !crate::flash::program::same(a.kv(), self.kv)
                 || b.work[..i]
                     .iter()
                     .any(|previous| previous.handle.slot == w.handle.slot)
@@ -665,7 +662,7 @@ pub struct Port<'a> {
     source: MappedRange<'a>,
     destination: MappedRange<'a>,
     cpu: &'a [core::cell::UnsafeCell<u8>],
-    pool: &'a Mapping,
+    kv: MappedRange<'a>,
 }
 pub struct Prepared<'a> {
     pub bound: Bound<'a>,
@@ -679,8 +676,8 @@ impl<'a> Port<'a> {
     pub(crate) fn destination(&self) -> MappedRange<'a> {
         self.destination
     }
-    pub(crate) fn pool(&self) -> &'a Mapping {
-        self.pool
+    pub(crate) fn kv(&self) -> MappedRange<'a> {
+        self.kv
     }
     pub(crate) fn tokens(&self) -> u32 {
         self.layout.tokens
@@ -689,13 +686,13 @@ impl<'a> Port<'a> {
     /// `cpu` is the exact coherent RAM alias of source after its MMU fence.
     /// The owner retains every allocation and excludes metadata writers until
     /// the previous accepted Step drains, including recovery and retirement.
-    /// No data initialization of destination or pool follows from this call.
+    /// No data initialization of destination or KV follows from this call.
     pub unsafe fn after_mapping(
         layout: Layout,
         source: MappedRange<'a>,
         cpu: &'a [core::cell::UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<Self> {
         let same = core::ptr::eq(source.mapping(), destination.mapping())
             && source.address() == destination.address();
@@ -706,10 +703,13 @@ impl<'a> Port<'a> {
             || source.address() % 16 != 0
             || destination.address() % 16 != 0
             || (!same && modelos_core::gpu::program::overlap(source, destination))
-            || pool.bytes() < layout.state_bytes
-            || pool.object_offset() != 0
-            || pool.object() == source.mapping().object()
-            || pool.object() == destination.mapping().object()
+            || kv.bytes() < layout.state_bytes
+            || kv.address() != kv.mapping().virtual_address()
+            || kv.mapping().object_offset() != 0
+            || crate::flash::program::mappings(kv).any(|m| {
+                m.object() == source.mapping().object()
+                    || m.object() == destination.mapping().object()
+            })
         {
             return Err(Error::Bounds);
         }
@@ -718,7 +718,7 @@ impl<'a> Port<'a> {
             source,
             destination,
             cpu,
-            pool,
+            kv,
         })
     }
     /// # Safety
@@ -776,7 +776,7 @@ impl<'a> Port<'a> {
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
         let round = Round {
             common,
-            pool: self.pool,
+            kv: self.kv,
             chunk,
         };
         let written = match (verification, draft) {

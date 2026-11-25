@@ -17,7 +17,8 @@ pub struct NativeInputs<'a> {
     range: MappedRange<'a>,
     source: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
-    pool: &'a Mapping,
+    /// The KV's one range over every extent (`Model::initialize_metadata`).
+    kv: MappedRange<'a>,
 }
 impl<'a> NativeInputs<'a> {
     /// Bind the charged coherent source, GPU destination and KV reservations.
@@ -32,7 +33,7 @@ impl<'a> NativeInputs<'a> {
         source: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         range: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<Self> {
         let coherent =
             core::ptr::eq(source.mapping(), range.mapping()) && source.address() == range.address();
@@ -42,7 +43,6 @@ impl<'a> NativeInputs<'a> {
             || source.address() & 15 != 0
             || !coherent && overlap(source, range)
             || range.address() & 15 != 0
-            || pool.bytes() == 0
         {
             return Err(Error::Invalid);
         }
@@ -50,7 +50,7 @@ impl<'a> NativeInputs<'a> {
             range,
             source,
             cpu,
-            pool,
+            kv,
         })
     }
     pub(super) fn source_range(&self) -> MappedRange<'a> {
@@ -59,8 +59,8 @@ impl<'a> NativeInputs<'a> {
     pub(super) fn range(&self) -> MappedRange<'a> {
         self.range
     }
-    pub(super) fn pool(&self) -> &'a Mapping {
-        self.pool
+    pub(super) fn kv(&self) -> MappedRange<'a> {
+        self.kv
     }
     pub(super) fn prepare(
         &self,
@@ -79,15 +79,15 @@ impl<'a> NativeInputs<'a> {
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Capacity)?;
         for a in assignments {
-            if a.pool().object() == self.range.mapping().object()
-                || a.pool().object() == self.source.mapping().object()
+            // Every extent of the one KV: apart from the input arena, the
+            // same for each Request and retained by this Program's operands.
+            let kv = a.kv();
+            if crate::flash::program::mappings(kv).any(|m| {
+                m.object() == self.range.mapping().object()
+                    || m.object() == self.source.mapping().object()
+            }) || !crate::flash::program::same(kv, assignments[0].kv())
+                || !crate::flash::program::retained(c.mappings, kv)
             {
-                return Err(Error::Invalid);
-            }
-            if !core::ptr::eq(a.pool(), assignments[0].pool()) {
-                return Err(Error::Invalid);
-            }
-            if !c.mappings.iter().any(|m| core::ptr::eq(*m, a.pool())) {
                 return Err(Error::Invalid);
             }
             for layer in forward.layers {

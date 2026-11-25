@@ -349,28 +349,10 @@ impl<'a, 'image> Compiled<'a, 'image> {
         }
     }
 }
-/// Exact retained Mapping lookup for copy operands, shared by native recipes.
-pub(crate) fn retained_range<'a>(
-    maps: &[&'a Mapping],
-    address: u64,
-    bytes: u64,
-) -> Result<modelos_core::memory::state::transfer::MappedRange<'a>> {
-    let mut result = None;
-    for &mapping in maps {
-        if address >= mapping.virtual_address() {
-            let offset = address - mapping.virtual_address();
-            if offset < mapping.bytes() && bytes <= mapping.bytes() - offset {
-                if result.is_some() {
-                    return Err(gpu::Error::Invalid);
-                }
-                result = Some(modelos_core::memory::state::transfer::MappedRange::new(
-                    mapping, offset, bytes,
-                )?);
-            }
-        }
-    }
-    result.ok_or(gpu::Error::Missing)
-}
+/// Retained Mapping lookup for copy operands, shared by native recipes: the
+/// bank binding's own resolution, so a copy across a KV's extents resolves
+/// through each extent's Mapping.
+pub(crate) use modelos_core::image::retained_range;
 impl Model<'_> {
     pub(crate) fn validate_registry(&self, registry: Registry<'_>) -> Result<()> {
         // An uploaded kernel can call any callable-only module admitted by

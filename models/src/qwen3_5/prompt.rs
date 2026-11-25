@@ -29,16 +29,6 @@ pub struct Gdn<'m, 'a> {
     pub tables: Tables<'a>,
     pub shape: Shape,
 }
-fn slice<'a>(v: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > v.bytes() || bytes > v.bytes() - offset {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(
-        v.mapping(),
-        v.address() - v.mapping().virtual_address() + offset,
-        bytes,
-    )
-}
 fn strided<'a>(
     v: MappedRange<'a>,
     offset: u64,
@@ -54,7 +44,7 @@ fn strided<'a>(
         .and_then(|n| n.checked_add(width as u64))
         .and_then(|n| n.checked_mul(2))
         .ok_or(Error::Bounds)?;
-    slice(v, offset, bytes)
+    crate::flash::program::sub(v, offset, bytes)
 }
 pub(super) fn clear(
     destination: u64,

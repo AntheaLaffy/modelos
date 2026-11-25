@@ -228,6 +228,12 @@ fn dynamic_257_real_request_pins_use_the_existing_broker_capacity() {
 
 #[path = "support/gpu_program.rs"]
 mod support;
+/// The KV's whole Mapping as the one range a model binds.
+fn whole(
+    m: &modelos_core::gpu::page_tables::Mapping,
+) -> modelos_core::memory::state::transfer::MappedRange<'_> {
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+}
 #[test]
 fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position() {
     use modelos_core::Work;
@@ -241,12 +247,12 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
         .unwrap();
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
-    assert!(KvAssignment::from_memory(&r, &slots, &mapping).is_err()); // No initialized Version yet.
+    assert!(KvAssignment::from_memory(&r, &slots, whole(&mapping)).is_err()); // No initialized Version yet.
     unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
     let mut bad = slots.clone();
     bad.swap(0, 1);
-    assert!(KvAssignment::from_memory(&r, &bad, &mapping).is_err());
-    let assignments = [KvAssignment::from_memory(&r, &slots, &mapping).unwrap()];
+    assert!(KvAssignment::from_memory(&r, &bad, whole(&mapping)).is_err());
+    let assignments = [KvAssignment::from_memory(&r, &slots, whole(&mapping)).unwrap()];
     let w = [Work {
         handle: handle(0),
         request: 17,
@@ -410,4 +416,146 @@ fn failed_backing_handoff_returns_its_exact_owner_and_no_initialization_claim() 
     assert_eq!(error, Error::Stale);
     assert_eq!(backing.object(), id);
     backing.retire(&mut m).ok().unwrap();
+}
+
+/// A 6 MiB KV pool in three 2 MiB extents, none physically after the one
+/// before it: VRAM is left free only as three 2 MiB holes, so the pool takes
+/// pieces (`KvBacking::reserve`); then the rest of VRAM is free again.
+fn split_pool(owner: &mut support::Owner) -> KvPool<4> {
+    use modelos_core::memory::Kind;
+    let mut holes = Vec::new();
+    for _ in 0..3 {
+        holes.push(
+            owner
+                .memory
+                .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+                .unwrap(),
+        );
+        owner
+            .memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 << 20, 2 << 20)
+            .unwrap();
+    }
+    let mut fill = Vec::new();
+    loop {
+        let free = owner.memory.stats(Tier::Vram).largest_free;
+        if free == 0 {
+            break;
+        }
+        fill.push(
+            owner
+                .memory
+                .allocate(Kind::Tensor, Tier::Vram, free, 4096)
+                .unwrap(),
+        );
+    }
+    for hole in holes {
+        owner.memory.free(hole).unwrap();
+    }
+    let pool =
+        KvPool::<4>::allocate(&mut owner.memory, Tier::Vram, 6 << 20, 2 << 20, 64, 16).unwrap();
+    for f in fill {
+        owner.memory.free(f).unwrap();
+    }
+    pool
+}
+
+#[test]
+fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent() {
+    use modelos_core::{memory::state::transfer::MappedRange, Work};
+    use modelos_models::qwen3::{
+        execution::NativeInputs,
+        native::metadata::{KvAssignment, Layout, Metadata},
+    };
+    let mut owner = support::Owner::new();
+    let mut pool = split_pool(&mut owner);
+    let r = pool
+        .reserve(&mut owner.memory, handle(0), 17, 4, 2)
+        .unwrap();
+    let extents: Vec<_> = r.extents().collect();
+    assert_eq!(extents.len(), 3);
+    let physical: Vec<u64> = extents
+        .iter()
+        .map(|&id| owner.memory.get(id).unwrap().location.address)
+        .collect();
+    assert!(
+        physical.windows(2).all(|p| p[1] != p[0] + (2 << 20)),
+        "no extent follows the one before it"
+    );
+    // Mapped back to back in VA, where Space::reserve_run places them.
+    let base = 0x100000000u64;
+    let maps: Vec<_> = extents
+        .iter()
+        .enumerate()
+        .map(|(k, &id)| owner.map_object(id, base + k as u64 * (2 << 20)))
+        .collect();
+    let mut slots = vec![0; r.capacity() as usize];
+    r.write_slots(&mut slots).unwrap();
+    unsafe { r.initialize_after_fence() }.unwrap(); // Simulated data/init fence only.
+    let w = [Work {
+        handle: handle(0),
+        request: 17,
+        position: 0,
+        count: 4,
+        token: 0,
+    }];
+    let layout = Layout::for_work(&w, 0).unwrap();
+    let input = owner.map_in(Tier::Ram, 0x300000000, layout.bytes);
+    {
+        // As Resources hands the KV to the model: the first extent's Mapping
+        // and the Mappings after it, one VA range.
+        let more = [&maps[1], &maps[2]];
+        let kv = MappedRange::over(&maps[0], &more, 0, 6 << 20).unwrap();
+        // Its first extent alone, or the KV short of its last extent, is not
+        // this reservation's pool.
+        let first = MappedRange::new(&maps[0], 0, 2 << 20).unwrap();
+        assert!(KvAssignment::from_memory(&r, &slots, first).is_err());
+        let short = [&maps[1]];
+        let short = MappedRange::over(&maps[0], &short, 0, 4 << 20).unwrap();
+        assert!(KvAssignment::from_memory(&r, &slots, short).is_err());
+        let assignments = [KvAssignment::from_memory(&r, &slots, kv).unwrap()];
+        // A layer's K or V plane across a seam binds through both extents.
+        let seam = base + (2 << 20);
+        let plane = assignments[0].contains(seam - 4096, 8192).unwrap();
+        assert_eq!(
+            (plane.address(), plane.bytes(), plane.more().len()),
+            (seam - 4096, 8192, 1)
+        );
+        assert!(core::ptr::eq(plane.mapping(), &maps[0]));
+        assert!(core::ptr::eq(plane.more()[0], &maps[1]));
+        let last = assignments[0].contains(base + (4 << 20), 2 << 20).unwrap();
+        assert!(core::ptr::eq(last.mapping(), &maps[2]) && last.more().is_empty());
+        assert!(assignments[0].contains(base + (6 << 20) - 4, 8).is_err());
+        assert!(assignments[0].contains(base - 4096, 4096).is_err());
+        // The native metadata port initializes over the same KV range.
+        let cells: Vec<_> = (0..layout.bytes)
+            .map(|_| std::cell::UnsafeCell::new(0u8))
+            .collect();
+        let source = MappedRange::new(&input, 0, layout.bytes).unwrap();
+        unsafe { NativeInputs::after_mapping(source, &cells, source, kv) }.unwrap();
+        let prompt = [9, 10, 11, 12, 0, 0];
+        let metadata = Metadata {
+            work: &w,
+            decode_rows: 0,
+            vocabulary: 100,
+            context: 6,
+            kv_slots: 65,
+            prompt_words: &prompt,
+            prompt_stride: 6,
+            assignments: &assignments,
+        };
+        let mut out = vec![0; layout.bytes as usize];
+        metadata.write(&mut out).unwrap();
+        let at = layout.slots as usize;
+        assert_eq!(
+            u64::from_le_bytes(out[at..at + 8].try_into().unwrap()),
+            u64::from(slots[0])
+        );
+    }
+    owner.retire(input);
+    pool.release(&mut owner.memory, r).ok().unwrap();
+    for m in maps {
+        owner.unmap(m);
+    }
+    pool.retire(&mut owner.memory).ok().unwrap();
 }

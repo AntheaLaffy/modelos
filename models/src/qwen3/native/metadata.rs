@@ -2,31 +2,41 @@
 //! Original native Qwen token/causal metadata from known prompts and reserved
 //! KV token assignments. No allocator, slot policy, transfer or owner loop.
 use super::{Error, Result};
+use crate::flash::program;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{gpu::page_tables::Mapping, Handle, Work};
+use modelos_core::{Handle, Work};
 
 /// Memory's already-reserved logical tokens in one actual mapped KV pool.
-/// The borrowed table and Mapping remain held through every reader's fence.
+/// The borrowed table and Mappings remain held through every reader's fence.
 pub struct KvAssignment<'a> {
     handle: Handle,
     request: u32,
     slots: &'a [u32],
-    pool: &'a Mapping,
+    kv: MappedRange<'a>,
     reservation: &'a modelos_core::memory::KvReservation,
 }
 impl<'a> KvAssignment<'a> {
-    /// Bind the SAME Memory reservation and actual mapped Object generation.
+    /// Bind the SAME Memory reservation and the KV's one range over every
+    /// extent's actual mapped Object generation, in the reservation's order
+    /// (`Model::initialize_metadata`); its first extent alone is refused.
     /// This borrows its non-Copy pin; it cannot be released while this view
     /// lives. IDs must be the exact private span emitted by Memory, not caller
     /// integers. Valid Version still depends on the provider's actual fences.
     pub fn from_memory(
         reservation: &'a modelos_core::memory::KvReservation,
         slots: &'a [u32],
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<Self> {
-        if reservation.object() != pool.object()
-            || slots.len() != reservation.capacity() as usize
-            || reservation.writer().is_some()
+        let mut extents = reservation.extents();
+        let mut mapped = program::mappings(kv);
+        let held = loop {
+            match (extents.next(), mapped.next()) {
+                (None, None) => break true,
+                (Some(extent), Some(m)) if m.object() == extent => {}
+                _ => break false,
+            }
+        };
+        if !held || slots.len() != reservation.capacity() as usize || reservation.writer().is_some()
         {
             return Err(Error::Invalid);
         }
@@ -43,7 +53,7 @@ impl<'a> KvAssignment<'a> {
             handle: reservation.handle(),
             request: reservation.request(),
             slots,
-            pool,
+            kv,
             reservation,
         })
     }
@@ -92,7 +102,7 @@ impl<'a> KvAssignment<'a> {
     }
     /// Check writes against another reservation's complete consumed context.
     pub(crate) fn write_conflicts(&self, w: Work, other: &Self, previous: Work) -> Result<bool> {
-        if self.pool.object() != other.pool.object() {
+        if self.kv.mapping().object() != other.kv.mapping().object() {
             return Ok(false);
         }
         let end = w.position.checked_add(w.count).ok_or(Error::Bounds)? as usize;
@@ -113,16 +123,18 @@ impl<'a> KvAssignment<'a> {
                 .iter()
                 .any(|slot| mine.contains(slot)))
     }
-    /// Actual non-Copy MMU-fenced pool owner, including Object generation.
-    pub fn pool(&self) -> &'a Mapping {
-        self.pool
+    /// The KV's one range over every extent's actual MMU-fenced Mapping,
+    /// each pinning its Object generation.
+    pub fn kv(&self) -> MappedRange<'a> {
+        self.kv
     }
-    /// Verify each layer's K/V full logical pool belongs to this SAME mapping.
+    /// Verify each layer's K/V full logical pool lies in this SAME KV, over
+    /// every extent it crosses (`program::sub`).
     pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
         let offset = address
-            .checked_sub(self.pool.virtual_address())
+            .checked_sub(self.kv.address())
             .ok_or(Error::Invalid)?;
-        MappedRange::new(self.pool, offset, bytes)
+        program::sub(self.kv, offset, bytes)
     }
 }
 

@@ -467,18 +467,6 @@ pub struct MtpVerification<'a, 'r> {
     pub recurrent_slots: u32,
     pub gdn: MtpBuffers<'a>,
 }
-fn subview<'a>(v: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > v.bytes() || bytes > v.bytes() - offset {
-        return Err(Error::Bounds);
-    }
-    MappedRange::new(
-        v.mapping(),
-        (v.address() - v.mapping().virtual_address())
-            .checked_add(offset)
-            .ok_or(Error::Bounds)?,
-        bytes,
-    )
-}
 impl MtpVerification<'_, '_> {
     /// The enclosing Program initializes fresh rows, retains all operands and
     /// publishes only the accepted prefix after completion. Histories remain
@@ -614,7 +602,8 @@ impl MtpVerification<'_, '_> {
             let mut v = [b.qkv; 6];
             for (i, width) in widths.into_iter().enumerate() {
                 let bytes = product(&[width, 2])?;
-                v[i] = subview(inputs[i], product(&[token as u64, bytes])?, bytes)?;
+                v[i] =
+                    crate::flash::program::sub(inputs[i], product(&[token as u64, bytes])?, bytes)?;
             }
             s.convolution(
                 1,
@@ -623,7 +612,11 @@ impl MtpVerification<'_, '_> {
                     projected_ba: v[1],
                     state: b.state,
                     weight: b.weight,
-                    indices: subview(b.indices, product(&[request as u64, 4])?, 4)?,
+                    indices: crate::flash::program::sub(
+                        b.indices,
+                        product(&[request as u64, 4])?,
+                        4,
+                    )?,
                     qkv: v[2],
                     z: v[3],
                     b: v[4],

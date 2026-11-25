@@ -74,17 +74,6 @@ pub struct Wave<'m, 'a> {
     /// Only newly admitted Request slots from this exact retained metadata.
     pub initialize_slots: &'m [u32],
 }
-fn slice<'a>(v: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > v.bytes() || bytes > v.bytes() - offset {
-        return Err(Error::Bounds);
-    }
-    let base = v.address() - v.mapping().virtual_address();
-    MappedRange::new(
-        v.mapping(),
-        base.checked_add(offset).ok_or(Error::Bounds)?,
-        bytes,
-    )
-}
 fn double(words: &[u32]) -> f64 {
     f64::from_bits(words[0] as u64 | ((words[1] as u64) << 32))
 }
@@ -132,12 +121,12 @@ impl Wave<'_, '_> {
         }
         let (program, qk) = table.qk_rope()?;
         let packed_view = s.get(B::Packed)?;
-        let key = slice(
+        let key = crate::flash::program::sub(
             packed_view,
             2 * q as u64 * 2,
             ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
         )?;
-        let value = slice(
+        let value = crate::flash::program::sub(
             packed_view,
             (2 * q + k) as u64 * 2,
             ((rows - 1) as u64 * packed as u64 + k as u64) * 2,

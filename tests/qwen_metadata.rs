@@ -12,6 +12,12 @@ use modelos_core::{
 use modelos_models::qwen3::native::metadata::{KvAssignment, Layout, Metadata};
 #[path = "support/gpu_program.rs"]
 mod support;
+/// The KV's whole Mapping as the one range a model binds.
+fn whole(
+    m: &modelos_core::gpu::page_tables::Mapping,
+) -> modelos_core::memory::state::transfer::MappedRange<'_> {
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+}
 fn work(slot: u32, request: u32, position: u32, count: u32) -> Work {
     Work {
         handle: Handle {
@@ -63,8 +69,8 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     advance(&b, 1);
     let slots = [ids(&a), ids(&b)];
     let assignments = [
-        KvAssignment::from_memory(&a, &slots[0], &pool).unwrap(),
-        KvAssignment::from_memory(&b, &slots[1], &pool).unwrap(),
+        KvAssignment::from_memory(&a, &slots[0], whole(&pool)).unwrap(),
+        KvAssignment::from_memory(&b, &slots[1], whole(&pool)).unwrap(),
     ];
     let mut prompts = vec![0; 32];
     prompts[8..16].copy_from_slice(&[10, 11, 12, 13, 14, 15, 16, 17]);
@@ -145,20 +151,20 @@ fn late_stale_alias_token_and_extent_errors_never_change_private_payload() {
         .reserve(&mut owner.memory, w[1].handle, w[1].request, 4, 1)
         .unwrap();
     let slots = [ids(&a), ids(&b)];
-    assert!(KvAssignment::from_memory(&a, &slots[0], &pool).is_err()); // uninitialized
+    assert!(KvAssignment::from_memory(&a, &slots[0], whole(&pool)).is_err()); // uninitialized
     advance(&a, 2);
     advance(&b, 1);
     let mut permuted = slots[0].clone();
     permuted.swap(0, 1);
-    assert!(KvAssignment::from_memory(&a, &permuted, &pool).is_err());
-    assert!(KvAssignment::from_memory(&a, &[0, 2, 3], &pool).is_err());
+    assert!(KvAssignment::from_memory(&a, &permuted, whole(&pool)).is_err());
+    assert!(KvAssignment::from_memory(&a, &[0, 2, 3], whole(&pool)).is_err());
     let foreign = owner.map(0x300000000, 4096);
-    assert!(KvAssignment::from_memory(&a, &slots[0], &foreign).is_err());
+    assert!(KvAssignment::from_memory(&a, &slots[0], whole(&foreign)).is_err());
     let mut prompts = vec![2; 16];
     let mut out = vec![0xa5; 8192];
     let assignments = [
-        KvAssignment::from_memory(&a, &slots[0], &pool).unwrap(),
-        KvAssignment::from_memory(&b, &slots[1], &alias).unwrap(),
+        KvAssignment::from_memory(&a, &slots[0], whole(&pool)).unwrap(),
+        KvAssignment::from_memory(&b, &slots[1], whole(&alias)).unwrap(),
     ];
     let metadata = Metadata {
         work: &w,
@@ -234,7 +240,7 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, &pool).unwrap())
+        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&pool)).unwrap())
         .collect();
     let metadata = Metadata {
         work: &w,
@@ -276,7 +282,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
         .unwrap();
     advance(&reservation, 0); // Pool initialization/visibility is simulated.
     let slots = ids(&reservation);
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, &mapped).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped)).unwrap()];
     let prompt: Vec<_> = (0..256).map(|i| i % 50).collect();
     let bytes = Layout::capacity(128, 1, broker.tokens()).unwrap() as usize;
     let mut output = vec![0xa5; bytes + 16];
@@ -313,7 +319,7 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     .unwrap();
     assert_eq!(reservation.version().position, 128);
     let decode = [work(0, 17, 128, 1)];
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, &mapped).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped)).unwrap()];
     let metadata = Metadata {
         work: &decode,
         decode_rows: 1,

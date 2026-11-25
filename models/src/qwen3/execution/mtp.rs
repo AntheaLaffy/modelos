@@ -66,12 +66,7 @@ fn view<'a>(range: MappedRange<'a>, first: u64, bytes: u64) -> Result<MappedRang
     {
         return Err(Error::Capacity);
     }
-    MappedRange::new(
-        range.mapping(),
-        range.address() - range.mapping().virtual_address() + first,
-        bytes,
-    )
-    .map_err(|_| Error::Invalid)
+    crate::flash::program::sub(range, first, bytes).map_err(|_| Error::Invalid)
 }
 fn node(key: Key) -> Node<'static> {
     Node {
@@ -258,7 +253,7 @@ impl<'a> Native<'a> {
         let assignments = unsafe {
             self.compiler
                 .inputs
-                .prepare_assignments(&original[..round.active], rounds.pool())
+                .prepare_assignments(&original[..round.active], rounds.kv())
         }?;
         round.whole_work = round.work;
         round.whole_engine = round.engine;

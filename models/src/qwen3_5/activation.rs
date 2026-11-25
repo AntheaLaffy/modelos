@@ -160,7 +160,7 @@ struct Metadata<'a> {
     source: MappedRange<'a>,
     cpu: &'a [UnsafeCell<u8>],
     destination: MappedRange<'a>,
-    pool: &'a Mapping,
+    kv: MappedRange<'a>,
 }
 impl<'a> Context<'a> {
     fn live(&self) -> Result<&Model<'a>> {
@@ -249,8 +249,7 @@ impl<'a> port::Model<'a> for Context<'a> {
             source,
             cpu,
             destination,
-            // Its checkpoint and kernels read the KV's first extent's Mapping.
-            pool: kv.mapping(),
+            kv,
         });
         Ok(())
     }
@@ -319,7 +318,7 @@ impl<'a> port::Model<'a> for Context<'a> {
                     metadata.source,
                     metadata.cpu,
                     metadata.destination,
-                    metadata.pool,
+                    metadata.kv,
                 )
                 .map_err(invalid)?,
             );

@@ -375,10 +375,10 @@ impl<'a> Inputs<'a> {
     pub(super) unsafe fn prepare_assignments(
         &mut self,
         work: &[Work],
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<&'a [KvAssignment<'a>]> {
         if self.assigned != 0
-            || pool.object() != self.source.object()
+            || kv.mapping().object() != self.source.object()
             || work.len() > self.layout.count
         {
             return Err(Error::State);
@@ -397,7 +397,7 @@ impl<'a> Inputs<'a> {
                     .add(i * self.layout.sequence),
                 r.capacity() as usize,
             );
-            let a = match KvAssignment::from_memory(r, ids, pool) {
+            let a = match KvAssignment::from_memory(r, ids, kv) {
                 Ok(a) => a,
                 Err(_) => {
                     self.clear_assignments();

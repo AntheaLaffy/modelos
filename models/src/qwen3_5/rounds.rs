@@ -10,7 +10,7 @@ use crate::qwen3::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{page_tables::Mapping, Error, Result},
+    gpu::{Error, Result},
     Work,
 };
 #[derive(Clone, Copy)]
@@ -52,8 +52,8 @@ impl<'a> Rounds<'a> {
         )?;
         if layers.len() != model.facts().layers as usize
             || state.bytes() < layout.bytes()
-            || state.address() != state.mapping().virtual_address()
-            || !core::ptr::eq(state.mapping(), metadata.pool())
+            || !crate::flash::program::view(metadata.kv(), state.bytes())
+                .is_ok_and(|kv| crate::flash::program::same(state, kv))
             || metadata.tokens() != layout.kv_tokens()
             || device.compute_units == 0
             || device.max_threads_per_sm == 0
@@ -71,8 +71,9 @@ impl<'a> Rounds<'a> {
             device,
         })
     }
-    pub(crate) fn pool(&self) -> &'a Mapping {
-        self.state.mapping()
+    /// The KV's one range over every extent, which each assignment binds.
+    pub(crate) fn kv(&self) -> MappedRange<'a> {
+        self.metadata.kv()
     }
     pub(crate) fn geometry(&self) -> state::Layout {
         self.layout

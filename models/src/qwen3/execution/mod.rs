@@ -753,11 +753,8 @@ impl<'a> Native<'a> {
             if (phase == Phase::Prefill) != extend {
                 return Err(Error::Invalid);
             }
-            let assignments = unsafe {
-                self.compiler
-                    .inputs
-                    .prepare_assignments(batch, rounds.pool())
-            }?;
+            let assignments =
+                unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.kv()) }?;
             let prepared = unsafe {
                 rounds.prepare(
                     batch,
@@ -823,7 +820,7 @@ impl<'a> Native<'a> {
             let assignments = unsafe {
                 self.compiler
                     .inputs
-                    .prepare_assignments(batch, plan.inputs.pool())
+                    .prepare_assignments(batch, plan.inputs.kv())
             }?;
             let prepared = plan
                 .inputs

@@ -552,11 +552,26 @@ pub(crate) fn sub<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result
 pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
     sub(range, 0, bytes)
 }
+/// Every Mapping `range` runs through, in VA order: its first, then `more`.
+pub(crate) fn mappings<'a>(range: MappedRange<'a>) -> impl Iterator<Item = &'a Mapping> + 'a {
+    core::iter::once(range.mapping()).chain(range.more().iter().copied())
+}
 /// Whether `operands` retain every Mapping `range` runs through.
 pub(crate) fn retained(operands: &[&Mapping], range: MappedRange<'_>) -> bool {
-    core::iter::once(range.mapping())
-        .chain(range.more().iter().copied())
-        .all(|m| operands.iter().any(|&o| core::ptr::eq(o, m)))
+    mappings(range).all(|m| operands.iter().any(|&o| core::ptr::eq(o, m)))
+}
+/// Whether `a` and `b` are the same bytes over the same Mappings, each taken
+/// to the Mappings its bytes cross (`view`).
+pub(crate) fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
+    let (Ok(a), Ok(b)) = (view(a, a.bytes()), view(b, b.bytes())) else {
+        return false;
+    };
+    a.address() == b.address()
+        && a.bytes() == b.bytes()
+        && mappings(a).count() == mappings(b).count()
+        && mappings(a)
+            .zip(mappings(b))
+            .all(|(x, y)| core::ptr::eq(x, y))
 }
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,

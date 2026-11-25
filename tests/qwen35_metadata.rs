@@ -16,6 +16,12 @@ use modelos_models::{
 };
 #[path = "support/gpu_program.rs"]
 mod support;
+/// The KV's whole Mapping as the one range a model binds.
+fn whole(
+    m: &modelos_core::gpu::page_tables::Mapping,
+) -> modelos_core::memory::state::transfer::MappedRange<'_> {
+    modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
+}
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let p = std::path::PathBuf::from(
         std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("original Image metadata"),
@@ -83,7 +89,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, &map).unwrap())
+        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)).unwrap())
         .collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let mut out = vec![0xa5; layout.bytes() as usize];
@@ -98,7 +104,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: None,
     };
     let written = round(&work, 0).write(&layout, &mut out).unwrap();
@@ -198,7 +204,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
             MappedRange::new(&source, 0, layout.bytes()).unwrap(),
             &cells,
             dest,
-            &map,
+            whole(&map),
         )
     }
     .unwrap();
@@ -278,7 +284,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, p)| KvAssignment::from_memory(r, p, &map).unwrap())
+        .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)).unwrap())
         .collect();
     let mut prompts = vec![0; 16 * schema.facts().sequence as usize];
     for (i, w) in work.iter().enumerate() {
@@ -311,7 +317,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: None,
     }
     .write(&layout, &mut out)
@@ -384,7 +390,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: Some(2),
     }
     .write(&layout, &mut out)
@@ -534,7 +540,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let assignments: Vec<_> = reservations
             .iter()
             .zip(&slots)
-            .map(|(r, p)| KvAssignment::from_memory(r, p, &map).unwrap())
+            .map(|(r, p)| KvAssignment::from_memory(r, p, whole(&map)).unwrap())
             .collect();
         let destination = owner.map(0x800000000, layout.bytes());
         let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
@@ -551,7 +557,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         };
         let written = Round {
             common: common(&work),
-            pool: &map,
+            kv: whole(&map),
             chunk: None,
         }
         .write(&layout, &mut out)
@@ -653,7 +659,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         wrong.last_mut().unwrap().handle.generation += 1;
         assert!(Round {
             common: common(&wrong),
-            pool: &map,
+            kv: whole(&map),
             chunk: None
         }
         .write(&layout, &mut out)
@@ -664,7 +670,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
             .unwrap();
         assert!(Round {
             common: common(&work),
-            pool: &map,
+            kv: whole(&map),
             chunk: None
         }
         .write(&layout, &mut out)
@@ -673,7 +679,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         unsafe { reservations[0].abort_after_fence(999) }.unwrap();
         assert!(Round {
             common: common(&work),
-            pool: &map,
+            kv: whole(&map),
             chunk: Some(64)
         }
         .write(&layout, &mut out)
@@ -730,7 +736,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         }
         let mut slots = vec![0; reservation.capacity() as usize];
         reservation.write_slots(&mut slots).unwrap();
-        let assignments = [KvAssignment::from_memory(&reservation, &slots, &map).unwrap()];
+        let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
         let work = [Work {
             handle,
             request: 17,
@@ -753,7 +759,7 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         };
         let written = Round {
             common,
-            pool: &map,
+            kv: whole(&map),
             chunk: None,
         }
         .write(&layout, &mut out)
@@ -866,7 +872,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     let assignments: Vec<_> = reservations
         .iter()
         .zip(&slots)
-        .map(|(r, s)| KvAssignment::from_memory(r, s, &map).unwrap())
+        .map(|(r, s)| KvAssignment::from_memory(r, s, whole(&map)).unwrap())
         .collect();
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
@@ -883,7 +889,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: None,
     };
     let candidates = [101, 102, 103, 201, 202];
@@ -1055,7 +1061,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     unsafe { reservation.initialize_after_fence() }.unwrap();
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, &map).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
     reservation.begin_write(77, 0, 3).unwrap();
     let destination = owner.map(0x800000000, layout.bytes());
     let dest = MappedRange::new(&destination, 0, layout.bytes()).unwrap();
@@ -1078,7 +1084,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: None,
     };
     let shifted_ids = [102, 103, 201];
@@ -1222,7 +1228,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     unsafe { reservation.commit_after_fence(77, &prefix, 262141) }.unwrap();
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
-    let assignments = [KvAssignment::from_memory(&reservation, &slots, &map).unwrap()];
+    let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];
     let work = [Work {
         handle,
         request: 1,
@@ -1241,7 +1247,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             prompt_stride: f.sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: Some(
             plan::decode_chunk_size(
                 core::iter::once(262144),
@@ -1316,7 +1322,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
             prompt_stride: f.sequence,
             assignments: &assignments,
         },
-        pool: &map,
+        kv: whole(&map),
         chunk: Some(chunk),
     }
     .write(&layout, &mut out)

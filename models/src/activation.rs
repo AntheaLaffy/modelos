@@ -98,9 +98,9 @@ impl<'a> Qwen<'a> {
         range: MappedRange<'a>,
         cpu: &'a [UnsafeCell<u8>],
         destination: MappedRange<'a>,
-        pool: &'a Mapping,
+        kv: MappedRange<'a>,
     ) -> Result<Metadata<'a>> {
-        qwen::NativeInputs::after_mapping(range, cpu, destination, pool).map(Metadata::Qwen3)
+        qwen::NativeInputs::after_mapping(range, cpu, destination, kv).map(Metadata::Qwen3)
     }
     /// # Safety
     /// Same exact coherent alias, exclusion and retention contract as the OS port.
@@ -1415,11 +1415,10 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         if (*self.metadata.get()).is_some() {
             return Err(Error::State);
         }
-        // Qwen's native inputs read the KV's first extent's Mapping.
         *self.metadata.get() =
             Some(
                 self.live()?
-                    .initialize_metadata(range, cpu, destination, kv.mapping())?,
+                    .initialize_metadata(range, cpu, destination, kv)?,
             );
         Ok(())
     }
