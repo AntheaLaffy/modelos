@@ -27,6 +27,8 @@ modelos-policy-abi = { path = "policy-abi" }
 [features]
 role-block = []
 kernel = []
+# A native activation declares its KV tail as a first-touch range (demand.rs).
+demand-faults = []
 no-copy-engines = []
 no-runlist-priority = []
 no-compute-preemption = []

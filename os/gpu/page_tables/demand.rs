@@ -306,3 +306,199 @@ impl<'a, 'b, F> Batch<'a, 'b, F> {
         Ok(Progress::Pending)
     }
 }
+
+/// First-touch extents of a declared range: 2 MiB, one large leaf.
+pub const KV_CHUNK: u64 = LARGE;
+
+/// The demand range a native Image's activation declares: its KV pool laid
+/// out at the Image's envelope (`Model::state_layout`), `planes` K and V
+/// planes of `stride` bytes. Each plane's first `head` bytes, slot zero and
+/// the startup tokens (`state_layout_for_tokens`), are backed at activation;
+/// the rest of every plane, the tokens beyond startup, has no backing until a
+/// GPU fault touches it, and then gets it one `chunk` at a time.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KvTail {
+    va: u64,
+    stride: u64,
+    planes: u64,
+    head: u64,
+    chunk: u64,
+}
+/// One first-touch extent inside a declared range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touch {
+    pub va: u64,
+    pub bytes: u64,
+    /// Position over every plane's extents, for the owner's placed set.
+    pub index: u64,
+}
+impl KvTail {
+    /// The tail beyond `startup`; both layouts are the same model's. A
+    /// startup plane that, rounded up to a page, fills the envelope's plane
+    /// declares nothing.
+    pub fn from_layouts(
+        va: u64,
+        startup: &crate::model::StateLayout,
+        envelope: &crate::model::StateLayout,
+        chunk: u64,
+    ) -> Result<Option<Self>, Error> {
+        let stride = envelope.kv_stride;
+        if stride == 0
+            || chunk == 0
+            || startup.kv_stride == 0
+            || startup.kv_stride > stride
+            || startup.kv_tokens > envelope.kv_tokens
+            || (va | stride | chunk) & (PAGE - 1) != 0
+            || envelope.kv_bytes % stride != 0
+            || startup.kv_bytes % startup.kv_stride != 0
+            || envelope.kv_bytes / stride != startup.kv_bytes / startup.kv_stride
+            || va
+                .checked_add(envelope.kv_bytes)
+                .is_none_or(|end| end > 1 << 57)
+        {
+            return Err(Error::Invalid);
+        }
+        let head = (startup.kv_stride + PAGE - 1) & !(PAGE - 1);
+        if head >= stride {
+            return Ok(None);
+        }
+        Ok(Some(Self {
+            va,
+            stride,
+            planes: envelope.kv_bytes / stride,
+            head,
+            chunk,
+        }))
+    }
+    pub fn virtual_address(&self) -> u64 {
+        self.va
+    }
+    /// The whole pool's VA, backed heads included.
+    pub fn bytes(&self) -> u64 {
+        self.stride * self.planes
+    }
+    fn per_plane(&self) -> u64 {
+        (self.stride - self.head).div_ceil(self.chunk)
+    }
+    /// Every extent a fault can place.
+    pub fn extents(&self) -> u64 {
+        self.planes * self.per_plane()
+    }
+    /// The extent holding `address`; `None` outside the pool or inside a
+    /// plane's backed head, where a fault stays the Step's own failure.
+    pub fn touch(&self, address: u64) -> Option<Touch> {
+        let offset = address.checked_sub(self.va)?;
+        let plane = offset / self.stride;
+        if plane >= self.planes {
+            return None;
+        }
+        let index = (offset % self.stride).checked_sub(self.head)? / self.chunk;
+        let start = self.head + index * self.chunk;
+        Some(Touch {
+            va: self.va + plane * self.stride + start,
+            bytes: core::cmp::min(self.chunk, self.stride - start),
+            index: plane * self.per_plane() + index,
+        })
+    }
+}
+/// The range a native Image's activation declares with the `demand-faults`
+/// feature: its KV pool at `va` at the model's envelope layout, with
+/// `startup_tokens` backed. Off by default, so current boots declare nothing.
+#[cfg(feature = "demand-faults")]
+pub fn declare_kv_tail(
+    model: &dyn crate::model::Model<'_>,
+    startup_tokens: u32,
+    va: u64,
+) -> crate::Result<Option<KvTail>> {
+    let envelope = model.state_layout()?;
+    let startup = model.state_layout_for_tokens(startup_tokens)?;
+    KvTail::from_layouts(va, &startup, &envelope, KV_CHUNK).map_err(|_| crate::Error::Invalid)
+}
+/// What one replayable fault did against a declared range.
+#[must_use = "A Mapped demand retains its KV block until its Batch replays"]
+pub enum Placed<'a, F> {
+    /// A fresh KV block from the owner's object memory, its mapping posted:
+    /// retain it in a `Batch` until the replay completes.
+    Mapped(Demand<'a, F>),
+    /// The extent was already placed: its one replay serves this fault too,
+    /// and nothing is allocated or mapped again.
+    Repeated,
+    /// Outside the declared tail: reported, and the Step's own failure.
+    Outside,
+}
+/// A declared range and the extents the owner already placed, in `WORDS`
+/// fixed words, so the owner's state never grows.
+pub struct Declared<const WORDS: usize> {
+    range: KvTail,
+    placed: [u64; WORDS],
+}
+impl<const WORDS: usize> Declared<WORDS> {
+    pub fn new(range: KvTail) -> Result<Self, Error> {
+        if range.extents() > WORDS as u64 * 64 {
+            return Err(Error::Capacity);
+        }
+        Ok(Self {
+            range,
+            placed: [0; WORDS],
+        })
+    }
+    pub fn range(&self) -> KvTail {
+        self.range
+    }
+    /// Whether the extent holding `address` was placed.
+    pub fn placed(&self, address: u64) -> bool {
+        self.range
+            .touch(address)
+            .is_some_and(|t| self.placed[(t.index / 64) as usize] & 1 << (t.index % 64) != 0)
+    }
+    /// Place the extent a missing-translation fault names: one KV block from
+    /// the same object memory (`PageTables::allocate`), mapped by the same
+    /// MMU owner (`first_touch`). A fault the binding does not accept is
+    /// refused before any allocation; one outside the tail places nothing.
+    /// # Safety
+    /// As `first_touch`, and this range is the selected Image's own
+    /// declaration. A KV row has no initial value the model reads: attention
+    /// reads only rows its own Steps wrote, so the faulting Step produces
+    /// every byte read later.
+    pub unsafe fn place<'a, const T: usize, const O: usize, const R: usize, H: Hardware>(
+        &mut self,
+        tables: &mut PageTables<T>,
+        memory: &mut ObjectMemory<O, R>,
+        hw: &mut H,
+        context: Context<'a>,
+        fault: Fault,
+    ) -> Result<Placed<'a, H::Fence>, Error> {
+        let Some(touch) = self.range.touch(fault.address) else {
+            return Ok(Placed::Outside);
+        };
+        context.binding.accepts(&fault)?;
+        let (word, bit) = ((touch.index / 64) as usize, 1u64 << (touch.index % 64));
+        if self.placed[word] & bit != 0 {
+            return Ok(Placed::Repeated);
+        }
+        let alignment = if touch.bytes >= LARGE && touch.va & (LARGE - 1) == 0 {
+            LARGE
+        } else {
+            PAGE
+        };
+        let id = tables.allocate(memory, Kind::KvBlock, touch.bytes, alignment)?;
+        let ready = match DataReady::after_data_fence(memory, id) {
+            Ok(ready) => ready,
+            Err(error) => {
+                let _ = memory.free(id);
+                return Err(error);
+            }
+        };
+        match tables.first_touch(memory, hw, context, fault, ready, touch.va, Role::Kv) {
+            Ok(demand) => {
+                self.placed[word] |= bit;
+                Ok(Placed::Mapped(demand))
+            }
+            Err((error, _)) => {
+                // Unpublished: first_touch already released its lease.
+                let _ = memory.free(id);
+                Err(error)
+            }
+        }
+    }
+}

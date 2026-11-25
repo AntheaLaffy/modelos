@@ -1693,4 +1693,215 @@ mod tests {
         m.free(id).unwrap();
         assert_eq!(m.stats(Tier::Ram).allocated_bytes, 0);
     }
+    /// `demand.rs`: a KV tail declared from the model's state layouts and
+    /// placed on first touch through the same object memory and MMU owner.
+    mod first_touch {
+        use super::{setup, Device};
+        use crate::gpu::fault::{Binding, Fault};
+        use crate::gpu::page_tables::demand::{
+            Batch, Context, Declared, KvTail, Placed, Progress, Replay, Touch,
+        };
+        use crate::gpu::page_tables::{at, PAGE};
+        use crate::memory::{Error, Kind, Location, ObjectMemory, Tier};
+        use crate::model::StateLayout;
+        impl Replay for Device {
+            fn replay(&mut self, _: Location) -> Result<u64, Error> {
+                Ok(9)
+            }
+        }
+        const VA: u64 = 0x4000000;
+        const BINDING: Binding = Binding {
+            version: 1,
+            channel: 9,
+            instance: 0x400000,
+            bytes: 4096,
+            aperture: 0,
+            roots: 1,
+            owned: 1,
+            reserved: 0,
+        };
+        // Two planes (one layer's K and V) of 256-byte rows with slot zero.
+        fn layout(tokens: u32, stride: u64) -> StateLayout {
+            StateLayout {
+                kv_tokens: tokens,
+                kv_stride: stride,
+                kv_bytes: stride * 2,
+                input_bytes: 0,
+                metadata_bytes: 0,
+                page_tokens: 1,
+            }
+        }
+        // 255 tokens at the envelope (64 KiB planes), 32 at startup (0x2100,
+        // a 12 KiB head), placed 16 KiB at a time: 52 KiB of tail a plane.
+        fn tail() -> KvTail {
+            KvTail::from_layouts(VA, &layout(32, 0x2100), &layout(255, 0x10000), 0x4000)
+                .unwrap()
+                .unwrap()
+        }
+        fn fault(address: u64) -> Fault {
+            Fault {
+                address,
+                instance: 0x400000,
+                instance_aperture: 0,
+                info: 0xc0000082,
+                ..Fault::default()
+            }
+        }
+        fn context() -> Context<'static> {
+            unsafe { Context::inherit(&BINDING, at(Tier::Vram, 0x80000)) }.unwrap()
+        }
+        fn blocks(m: &ObjectMemory<32, 64>) -> usize {
+            m.objects().filter(|o| o.kind == Kind::KvBlock).count()
+        }
+        #[test]
+        fn the_kv_tail_is_every_plane_beyond_the_startup_tokens() {
+            let t = tail();
+            assert_eq!(
+                (t.virtual_address(), t.bytes(), t.extents()),
+                (VA, 0x20000, 8)
+            );
+            // Plane 1's second extent; a plane's last extent is its 4 KiB rest.
+            assert_eq!(
+                t.touch(VA + 0x18123),
+                Some(Touch {
+                    va: VA + 0x17000,
+                    bytes: 0x4000,
+                    index: 5
+                })
+            );
+            assert_eq!(
+                t.touch(VA + 0xffff),
+                Some(Touch {
+                    va: VA + 0xf000,
+                    bytes: 0x1000,
+                    index: 3
+                })
+            );
+            // The backed heads and everything beyond the pool are no extent.
+            for address in [
+                VA - 1,
+                VA,
+                VA + 0x2fff,
+                VA + 0x10000,
+                VA + 0x12fff,
+                VA + 0x20000,
+            ] {
+                assert_eq!(t.touch(address), None);
+            }
+            let full = layout(255, 0x10000);
+            assert_eq!(KvTail::from_layouts(VA, &full, &full, 0x4000), Ok(None));
+            let startup = layout(32, 0x2100);
+            let unaligned = layout(255, 0x10100);
+            assert_eq!(
+                KvTail::from_layouts(VA, &startup, &unaligned, 0x4000),
+                Err(Error::Invalid)
+            );
+            let mut three = full;
+            three.kv_bytes = 0x30000;
+            assert_eq!(
+                KvTail::from_layouts(VA, &startup, &three, 0x4000),
+                Err(Error::Invalid)
+            );
+            assert_eq!(Declared::<0>::new(t).err(), Some(Error::Capacity));
+        }
+        #[test]
+        fn a_fault_in_the_tail_maps_one_kv_block_and_one_replay_serves_it() {
+            let (mut m, mut pt, mut hw, _) = setup();
+            hw.ready = true;
+            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let placed =
+                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x18000)) };
+            let Ok(Placed::Mapped(demand)) = placed else {
+                panic!("not mapped");
+            };
+            assert_eq!(blocks(&m), 1);
+            assert!(declared.placed(VA + 0x1a000) && !declared.placed(VA + 0x1b000));
+            let mut demands = [demand];
+            let mut batch = Batch::new(&mut demands).unwrap();
+            let mut progress = Progress::Pending;
+            for _ in 0..4 {
+                progress = batch.poll(&mut pt, &mut hw).unwrap();
+            }
+            assert_eq!(progress, Progress::Replayed);
+            let [demand] = demands;
+            let mapping = demand.into_mapping().ok().unwrap();
+            assert_eq!(
+                (
+                    mapping.virtual_address(),
+                    mapping.bytes(),
+                    mapping.granule_bytes()
+                ),
+                (VA + 0x17000, 0x4000, PAGE)
+            );
+            let block = m.get(mapping.object()).unwrap();
+            assert_eq!(block.kind, Kind::KvBlock);
+            // Each of its four pages is a VRAM leaf to the new block.
+            for page in 0..4 {
+                let leaf = (block.location.address + page * PAGE) | 1;
+                assert!(hw.words.values().any(|word| *word == leaf));
+            }
+        }
+        #[test]
+        fn a_fault_outside_the_tail_is_reported_and_places_nothing() {
+            let (mut m, mut pt, mut hw, _) = setup();
+            let mut declared = Declared::<1>::new(tail()).unwrap();
+            for address in [VA - PAGE, VA + 0x1000, VA + 0x11000, VA + 0x20000] {
+                let placed =
+                    unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(address)) };
+                assert!(matches!(placed, Ok(Placed::Outside)));
+            }
+            // A protection fault inside the tail is no first touch either.
+            let mut protection = fault(VA + 0x4000);
+            protection.info = 0xc0000081;
+            let placed = unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), protection) };
+            assert!(matches!(placed, Err(Error::Invalid)));
+            assert_eq!((blocks(&m), hw.writes), (0, 0));
+            assert!(!declared.placed(VA + 0x4000));
+        }
+        #[test]
+        fn a_repeated_fault_in_a_placed_extent_allocates_and_maps_nothing_again() {
+            let (mut m, mut pt, mut hw, _) = setup();
+            hw.ready = true;
+            let mut declared = Declared::<1>::new(tail()).unwrap();
+            let placed =
+                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x3000)) };
+            let Ok(Placed::Mapped(first)) = placed else {
+                panic!("not mapped");
+            };
+            let (writes, records) = (hw.writes, m.objects().count());
+            for address in [VA + 0x3000, VA + 0x6000] {
+                let placed =
+                    unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(address)) };
+                assert!(matches!(placed, Ok(Placed::Repeated)));
+            }
+            assert_eq!((hw.writes, m.objects().count()), (writes, records));
+            // The neighbouring extent is a second block; one replay serves both.
+            let placed =
+                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x7000)) };
+            let Ok(Placed::Mapped(second)) = placed else {
+                panic!("not mapped");
+            };
+            assert_eq!(blocks(&m), 2);
+            let mut demands = [first, second];
+            let mut batch = Batch::new(&mut demands).unwrap();
+            let mut progress = Progress::Pending;
+            for _ in 0..4 {
+                progress = batch.poll(&mut pt, &mut hw).unwrap();
+            }
+            assert_eq!(progress, Progress::Replayed);
+            let [first, second] = demands;
+            let (first, second) = (
+                first.into_mapping().ok().unwrap(),
+                second.into_mapping().ok().unwrap(),
+            );
+            assert_eq!(
+                (first.virtual_address(), second.virtual_address()),
+                (VA + 0x3000, VA + 0x7000)
+            );
+            let placed =
+                unsafe { declared.place(&mut pt, &mut m, &mut hw, context(), fault(VA + 0x3000)) };
+            assert!(matches!(placed, Ok(Placed::Repeated)));
+            assert_eq!(blocks(&m), 2);
+        }
+    }
 }
