@@ -347,6 +347,11 @@ pub struct Filler {
     seed: UnsafeCell<Option<Seeding>>,
     #[cfg(any(feature = "kernel", test))]
     seed_error: Cell<Option<Error>>,
+    /// The share of the RAM tier's pool the profile's ranked seed may keep,
+    /// as the Instance's placement table writes it (`Placement::ram_keep`):
+    /// the table at activation (`adopt`), then each later one
+    /// (`set_placement`). Nothing is kept before a table names a share.
+    ram_keep: Cell<u16>,
     /// The RAM tier: its pool, tables and eviction policy.
     tier: modelos_core::memory::tier::RamTier,
     /// The entries of the request being served that need a read.
@@ -454,6 +459,7 @@ impl Filler {
             seed: UnsafeCell::new(None),
             #[cfg(any(feature = "kernel", test))]
             seed_error: Cell::new(None),
+            ram_keep: Cell::new(0),
             tier: modelos_core::memory::tier::RamTier::new(),
             need: UnsafeCell::new([0; MAX_MISSES]),
             need_count: Cell::new(0),
@@ -554,6 +560,7 @@ impl Filler {
         model: &super::Model<'_>,
         reader: WeightReader,
         resident: &[u32],
+        ram_keep: u16,
     ) -> core::result::Result<(), WeightReader> {
         let mut stride = 0u64;
         for layer in 0..model.live().residency.layers {
@@ -594,6 +601,9 @@ impl Filler {
             self.ple_base.set(ple.logical);
             self.probe_pending.set(true);
         }
+        // The seed keeps the share of the Instance's table at activation; a
+        // later table can lower it (`hold_keep_share`).
+        self.ram_keep.set(ram_keep);
         self.seed_error
             .set(self.prepare_seed(model, resident).err());
         Ok(())
@@ -626,7 +636,9 @@ impl Filler {
         // read borrows metadata after its cursor has been dropped.
         let ranked = core::slice::from_raw_parts(ranked.as_ptr(), count);
         state.cursor = Some(modelos_core::memory::tier::seed::Seed::new(
-            &self.tier, ranked,
+            &self.tier,
+            ranked,
+            self.ram_keep.get(),
         )?);
         Ok(())
     }
@@ -653,7 +665,10 @@ impl Filler {
             }
             super::runtime::note(
                 b"ROLE_GRAPH_RAM_SEED kept=",
-                &[(b"", u64::from(seed.kept()))],
+                &[
+                    (b"", u64::from(seed.kept())),
+                    (b" share=", u64::from(self.ram_keep.get())),
+                ],
             );
             state.cursor = None;
         }
@@ -1067,7 +1082,8 @@ impl Filler {
     /// place at about 19 GB/s against the CPU workers' 53 (4 of 8 made the
     /// GPU window 110 to 123 ms a round, `graph-native-route-co19`; 1 of 8 a
     /// warm first token 2.32 s against 2.09, `co22`), so the policies'
-    /// default share is 0.
+    /// default share is 0. The seed's keep share (`ram_keep`) is taken here
+    /// and applied by `hold_keep_share`.
     pub fn set_placement(&self, table: modelos_core::engine::policy::Placement) {
         self.tier.set_lru(table.lru);
         self.fills.pcie_num.store(
@@ -1083,6 +1099,48 @@ impl Filler {
         self.fills
             .tail_skip
             .store(u32::from(table.tail_skip), Ordering::Relaxed);
+        self.ram_keep.set(table.ram_keep);
+    }
+    /// The keep share `set_placement` took, between Steps: a seed still
+    /// running stops at it (`Seed::limit`), and kept blobs past it go back
+    /// to the clock, the coldest by the profile's rank first and a slot a
+    /// request pins excepted (`tier::seed::return_surplus`). Returns how
+    /// many went back.
+    ///
+    /// # Safety
+    /// Owner core with no round or seed poll in flight, as the Instance
+    /// writes a table between Steps.
+    pub unsafe fn hold_keep_share(&self, model: &super::Model<'_>) -> u32 {
+        let share = self.ram_keep.get();
+        #[cfg(any(feature = "kernel", test))]
+        {
+            if let Some(seed) = (*self.seed.get())
+                .as_mut()
+                .and_then(|state| state.cursor.as_mut())
+            {
+                seed.limit(&self.tier, share);
+            }
+        }
+        let experts = model.experts();
+        let per = experts.experts().max(1);
+        let returned = modelos_core::memory::tier::seed::return_surplus(&self.tier, share, |key| {
+            let key = key as u32;
+            experts
+                .initial(key / per, key % per)
+                .ok()
+                .and_then(|initial| initial.preferred.checked_sub(1))
+                .unwrap_or(u32::MAX)
+        });
+        if returned != 0 {
+            super::runtime::note(
+                b"ROLE_GRAPH_RAM_KEEP share=",
+                &[
+                    (b"", u64::from(share)),
+                    (b" returned=", u64::from(returned)),
+                ],
+            );
+        }
+        returned
     }
     /// The current round's table-written PCIe share, with its Image default.
     pub fn prompt_pcie(&self) -> u32 {

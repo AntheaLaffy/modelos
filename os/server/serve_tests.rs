@@ -1671,6 +1671,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
             pcie_auto: None,
             prefill: false,
             tail_skip: 0,
+            ram_keep: 0,
         },
     }));
     let mut input = [0u8; 1];

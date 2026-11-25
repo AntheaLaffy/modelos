@@ -146,6 +146,9 @@ impl Policy {
     /// `pcie_num`, `docs/algorithms.md` F4) and Strata's route tail skip at
     /// its default rank, 7
     /// (`docs/algorithms.md` F5; quote 386: "strate 之类的算法必须基本上一直").
+    ///
+    /// Every policy lets the profile's ranked RAM seed keep a quarter of the
+    /// pool (`policy::RAM_KEEP`, reasoned there; `docs/algorithms.md` F3).
     pub const fn placement(self) -> crate::engine::policy::Placement {
         crate::engine::policy::Placement {
             lru: matches!(self, Self::Lru),
@@ -153,6 +156,7 @@ impl Policy {
             pcie_auto: None,
             prefill: true,
             tail_skip: 7,
+            ram_keep: crate::engine::policy::RAM_KEEP,
         }
     }
     /// Whether any policy this build runs lets the owner pick a model's

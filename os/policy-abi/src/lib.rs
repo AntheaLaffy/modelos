@@ -15,7 +15,7 @@
 
 /// The ABI's version. A loader refuses a policy built for a different one:
 /// the tables' layout is the contract.
-pub const VERSION: u32 = 5;
+pub const VERSION: u32 = 6;
 
 /// OK, and the tables it was handed are the ones the mechanism reads now.
 pub const OK: i32 = 0;
@@ -184,6 +184,8 @@ pub struct Placement {
     pub prefill: u32,
     /// The route rank from which a missed Expert is neither read nor computed.
     pub tail_skip: u32,
+    /// The share of the RAM tier's pool the ranked seed may keep, in 256ths.
+    pub ram_keep: u32,
 }
 impl Placement {
     /// A table with no field set: what a fresh policy is handed.
@@ -193,6 +195,7 @@ impl Placement {
         pcie_auto: -1,
         prefill: 0,
         tail_skip: 0,
+        ram_keep: 0,
     };
     /// The share `pcie_num` names, if it names one.
     pub fn share(self) -> Option<u16> {

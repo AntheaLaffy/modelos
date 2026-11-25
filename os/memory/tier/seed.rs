@@ -2,6 +2,10 @@
 //! Fill the profile's RAM complement through the original weight reader.
 //! The caller supplies ranked keys after excluding the actually filled GPU
 //! cache. A blob becomes kept only after all three original parts land.
+//! How many stay kept is the placement table's share
+//! (`policy::Placement::ram_keep`) through one rule, `budget`: the cursor
+//! reads it at its start and at a later table (`Seed::limit`), and a smaller
+//! share gives its surplus back to the clock (`return_surplus`).
 use super::{resident::SlotReads, ChunkAddresses, RamTier, CLASS, KEPT};
 use crate::{image::FileRange, model::CachePart, Error, Result};
 
@@ -19,6 +23,97 @@ impl SlotReads for crate::disk::weights::WeightReader {
     unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
         self.read(source, to, tag)
     }
+}
+
+/// A keep share's denominator: `Placement::ram_keep` is in 256ths of the
+/// pool's usable slots, as `pcie_num` is of a layer's misses.
+pub const WHOLE: u16 = 256;
+
+/// The blobs a keep share lets the pool hold kept: `share` 256ths of its
+/// usable slots (the last chunk can contain an invalid suffix), and at most
+/// all of them less the Image's maximum miss set, which a Step's cold reads
+/// take from the clock (the rule before the share, `WHOLE` now). The one
+/// budget rule: the cursor's start (`Seed::new`), a later table
+/// (`Seed::limit`) and a smaller share's surplus (`return_surplus`).
+pub fn budget(tier: &RamTier, share: u16) -> usize {
+    let Some((_, _, clock)) = tier.tier() else {
+        return 0;
+    };
+    let valid = clock[..tier.slots() as usize]
+        .iter()
+        .filter(|state| **state & CLASS != 3)
+        .count();
+    (valid * usize::from(share.min(WHOLE)) / usize::from(WHOLE))
+        .min(valid.saturating_sub(tier.minimum_slots.get()))
+}
+
+/// The pool's kept blobs now, a pinned one included.
+fn kept_now(tier: &RamTier) -> usize {
+    tier.tier().map_or(0, |(_, _, clock)| {
+        clock[..tier.slots() as usize]
+            .iter()
+            .filter(|state| **state & KEPT != 0)
+            .count()
+    })
+}
+
+/// Give a smaller share's surplus back to the clock: kept blobs past
+/// `budget(share)` lose the kept bit and become released slots (class 1),
+/// holding their blob until the clock takes the slot for another key. The
+/// coldest go first by `rank` (a key's rank, lower is hotter; the
+/// profile's for Flash). A slot a request pins (class 2) keeps its bit, so
+/// fewer return when only pinned ones are left. Returns how many returned.
+/// Owner core between Steps: no assignment or reader runs alongside.
+pub fn return_surplus(tier: &RamTier, share: u16, rank: impl Fn(usize) -> u32) -> u32 {
+    let surplus = kept_now(tier).saturating_sub(budget(tier, share));
+    let Some((_, keys, clock)) = tier.tier() else {
+        return 0;
+    };
+    if surplus == 0 {
+        return 0;
+    }
+    let slots = tier.slots() as usize;
+    let released = |state: u8| (state & (KEPT | CLASS)) == (KEPT | 1);
+    let rank_of = |slot: usize| rank(keys[slot].saturating_sub(1));
+    // The rank to return from: the lowest `from` with at most `surplus`
+    // released kept blobs colder than it. Those return, then blobs of rank
+    // `from` until the surplus is met.
+    let colder = |clock: &[u8], from: u32| {
+        (0..slots)
+            .filter(|&slot| released(clock[slot]) && rank_of(slot) > from)
+            .count()
+    };
+    let mut low = 0u32;
+    let mut high = (0..slots)
+        .filter(|&slot| released(clock[slot]))
+        .map(|slot| rank_of(slot))
+        .max()
+        .unwrap_or(0);
+    while low < high {
+        let middle = low + (high - low) / 2;
+        if colder(&*clock, middle) <= surplus {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    let mut returned = 0;
+    for ties in [false, true] {
+        for slot in 0..slots {
+            if returned == surplus {
+                break;
+            }
+            if !released(clock[slot]) {
+                continue;
+            }
+            let rank = rank_of(slot);
+            if (ties && rank == low) || (!ties && rank > low) {
+                clock[slot] = 1;
+                returned += 1;
+            }
+        }
+    }
+    returned as u32
 }
 
 #[derive(Clone, Copy)]
@@ -46,20 +141,14 @@ pub struct Seed<'a> {
     done: bool,
 }
 impl<'a> Seed<'a> {
-    pub fn new(tier: &RamTier, keys: &'a [u32]) -> Result<Self> {
-        if !tier.ready() || tier.experts() == 0 {
+    /// A cursor over `keys` that keeps what the table's `share` allows
+    /// (`budget`), the blobs kept already counted. There is no additional
+    /// reserve or pool.
+    pub fn new(tier: &RamTier, keys: &'a [u32], share: u16) -> Result<Self> {
+        if !tier.ready() || tier.experts() == 0 || tier.tier().is_none() {
             return Err(Error::State);
         }
-        let (_, _, clock) = tier.tier().ok_or(Error::State)?;
-        // The last chunk can contain an invalid suffix. Count actual usable
-        // slots, then leave the Image's existing maximum miss set available
-        // for ordinary cold reads. There is no additional reserve or pool.
-        let clock = &clock[..tier.slots() as usize];
-        let valid = clock.iter().filter(|state| **state & CLASS != 3).count();
-        let kept = clock.iter().filter(|state| **state & KEPT != 0).count();
-        let remaining = valid
-            .saturating_sub(tier.minimum_slots.get())
-            .saturating_sub(kept);
+        let remaining = budget(tier, share).saturating_sub(kept_now(tier));
         Ok(Self {
             keys,
             next: 0,
@@ -74,6 +163,17 @@ impl<'a> Seed<'a> {
     /// Blobs newly kept by this cursor, not a device-work completion count.
     pub fn kept(&self) -> u32 {
         self.kept
+    }
+    /// Take the share a later placement table writes (`budget`, the blobs
+    /// kept already counted). A smaller one stops the cursor: no further
+    /// key starts, the blob being read posts no further part, and once its
+    /// accepted parts drain `poll` gives its slot back to the clock unkept.
+    /// Blobs kept already stay until `return_surplus`.
+    pub fn limit(&mut self, tier: &RamTier, share: u16) {
+        self.remaining = budget(tier, share).saturating_sub(kept_now(tier));
+        if self.remaining == 0 && self.pending.is_none() {
+            self.done = true;
+        }
     }
     unsafe fn landed(&mut self, reader: &mut impl SlotReads) -> Result<()> {
         while let Some(tag) = reader.landed()? {
@@ -124,6 +224,21 @@ impl<'a> Seed<'a> {
         }
         let result = (|| {
             self.landed(reader)?;
+            if self.remaining == 0 {
+                // `limit` stopped the cursor while this blob was read: no
+                // further part posts, and once the accepted ones drain its
+                // slot goes back to the clock, holding the blob only when
+                // all three parts landed.
+                if reader.busy() {
+                    return Ok(false);
+                }
+                if let Some(pending) = self.pending.take() {
+                    let need: &[usize] = if pending.needed { &[0] } else { &[] };
+                    tier.release(&[pending.slot], need, pending.landed != 7);
+                }
+                self.done = true;
+                return Ok(true);
+            }
             if self.pending.is_none() {
                 if reader.busy() {
                     return Err(Error::State);
@@ -349,7 +464,7 @@ mod tests {
     fn ranked_seeding_waits_for_payload_fences_and_leaves_the_whole_miss_set() {
         pool(512, 509, |tier, addresses| unsafe {
             let keys = [5, 5, 100, 511, 60];
-            let mut seed = Seed::new(tier, &keys).unwrap();
+            let mut seed = Seed::new(tier, &keys, WHOLE).unwrap();
             let mut reader = Reads::new();
             assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 2);
@@ -389,7 +504,7 @@ mod tests {
                 assert!(tier.kept(tier.slot_of(0, key).unwrap()));
             }
             tier.release(&slots, &need, false);
-            let mut again = Seed::new(tier, &keys).unwrap();
+            let mut again = Seed::new(tier, &keys, WHOLE).unwrap();
             assert_eq!(again.poll(tier, addresses, &mut reader, parts), Ok(true));
             assert_eq!(again.kept(), 0);
             assert_eq!(reader.accepted, 9);
@@ -400,7 +515,7 @@ mod tests {
     fn cancellation_and_a_later_read_refusal_retain_the_accepted_target_until_drainage() {
         for fail_at in [None, Some(1)] {
             pool(512, 509, |tier, addresses| unsafe {
-                let mut seed = Seed::new(tier, &[3, 4]).unwrap();
+                let mut seed = Seed::new(tier, &[3, 4], WHOLE).unwrap();
                 let mut reader = Reads::new();
                 reader.fail_at = fail_at;
                 let result = seed.poll(tier, addresses, &mut reader, parts);
@@ -434,14 +549,14 @@ mod tests {
     fn the_invalid_chunk_tail_is_not_a_seed_budget_and_bad_parts_do_not_pin_a_slot() {
         pool(17, 17, |tier, addresses| unsafe {
             assert_eq!(tier.slots(), super::super::POOL_CHUNK as u32);
-            let mut seed = Seed::new(tier, &[3]).unwrap();
+            let mut seed = Seed::new(tier, &[3], WHOLE).unwrap();
             let mut reader = Reads::new();
             assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
             assert_eq!(seed.kept(), 0);
             assert_eq!(reader.accepted, 0);
         });
         pool(512, 509, |tier, addresses| unsafe {
-            let mut seed = Seed::new(tier, &[3]).unwrap();
+            let mut seed = Seed::new(tier, &[3], WHOLE).unwrap();
             let mut reader = Reads::new();
             assert_eq!(
                 seed.poll(tier, addresses, &mut reader, |l, e| {
@@ -454,6 +569,120 @@ mod tests {
             assert_eq!(reader.accepted, 0);
             assert_eq!(tier.slot_of(0, 3), None);
             assert_eq!(seed.cancel(tier, &mut reader), Ok(true));
+        });
+    }
+
+    /// Seed every key of a 512-slot pool, hottest first, at `share`: the
+    /// cursor's kept count, the pool's kept blobs and the reads it started.
+    fn seed_all(tier: &RamTier, addresses: &ChunkAddresses<'_>, share: u16) -> (u32, usize, usize) {
+        let keys: Vec<u32> = (0..512).collect();
+        let mut seed = Seed::new(tier, &keys, share).unwrap();
+        let mut reader = Reads::new();
+        reader.ready = true;
+        assert!(
+            (0..4096).any(|_| unsafe { seed.poll(tier, addresses, &mut reader, parts) }.unwrap())
+        );
+        (seed.kept(), kept_now(tier), reader.accepted)
+    }
+
+    #[test]
+    fn the_share_limits_the_kept_count_and_a_share_of_zero_keeps_nothing() {
+        for (share, want) in [(0, 0), (64, 128), (128, 256), (WHOLE, 509), (1024, 509)] {
+            pool(512, 3, |tier, addresses| {
+                assert_eq!(budget(tier, share), want);
+                let (kept, held, reads) = seed_all(tier, addresses, share);
+                assert_eq!((kept as usize, held, reads), (want, want, 3 * want));
+                for key in 0..512u32 {
+                    let kept = tier.slot_of(0, key).is_some_and(|slot| tier.kept(slot));
+                    assert_eq!(kept, (key as usize) < want, "the hottest are kept");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn the_policies_default_share_keeps_a_quarter_of_the_pool() {
+        use crate::engine::{objects::Policy, policy::RAM_KEEP};
+        assert_eq!(RAM_KEEP, 64);
+        for policy in [Policy::RoundRobin, Policy::Deadline, Policy::Lru] {
+            assert_eq!(policy.placement().ram_keep, RAM_KEEP);
+        }
+        pool(512, 3, |tier, addresses| {
+            assert_eq!(budget(tier, RAM_KEEP), 128, "a quarter of 512 slots");
+            assert_eq!(seed_all(tier, addresses, RAM_KEEP).1, 128);
+        });
+        // The Image's miss set still bounds it in a pool that barely holds it.
+        pool(512, 509, |tier, _| assert_eq!(budget(tier, RAM_KEEP), 3));
+    }
+
+    #[test]
+    fn a_later_smaller_share_returns_the_coldest_surplus_and_never_a_pinned_slot() {
+        pool(512, 3, |tier, addresses| {
+            let rank = |key: usize| key as u32;
+            let slot = |key: u32| tier.slot_of(0, key).unwrap() as usize;
+            let state = |key: u32| tier.tier().unwrap().2[slot(key)];
+            assert_eq!(seed_all(tier, addresses, 128).1, 256);
+            // A request pins the coldest kept blob, key 255, as a fill does
+            // while the walk reads it.
+            let (mut pinned, mut need) = ([0], [0]);
+            assert_eq!(tier.assign(0, &[255], &mut pinned, &mut need), Ok(0));
+            assert_eq!(state(255), KEPT | 2);
+            // A later table halves the share: 128 stay kept. The pinned blob
+            // stays, so the 128 coldest released ones, 127 to 254, go back.
+            assert_eq!(return_surplus(tier, 64, rank), 128);
+            assert_eq!(state(255), KEPT | 2);
+            for key in 0..=126 {
+                assert!(tier.kept(slot(key) as u32));
+            }
+            for key in 127..=254 {
+                assert_eq!(state(key), 1, "released on the clock, its blob in place");
+            }
+            assert_eq!(kept_now(tier), 128);
+            // A returned blob is an ordinary hit until the clock takes it.
+            let (mut hit, mut none) = ([0], [0]);
+            assert_eq!(tier.assign(0, &[200], &mut hit, &mut none), Ok(0));
+            tier.release(&hit, &[], false);
+            assert_eq!(state(200), 1);
+            // The same share again returns nothing; a share of 0 returns
+            // every released kept blob, the pinned one still excepted.
+            assert_eq!(return_surplus(tier, 64, rank), 0);
+            assert_eq!(return_surplus(tier, 0, rank), 127);
+            assert_eq!(state(255), KEPT | 2);
+            tier.release(&pinned, &[], false);
+            assert_eq!(state(255), KEPT | 1);
+            assert_eq!(return_surplus(tier, 0, rank), 1);
+            assert_eq!(kept_now(tier), 0);
+        });
+    }
+
+    #[test]
+    fn a_smaller_share_stops_the_cursor_and_drains_the_blob_in_flight() {
+        pool(512, 3, |tier, addresses| unsafe {
+            let keys: Vec<u32> = (0..512).collect();
+            let mut seed = Seed::new(tier, &keys, WHOLE).unwrap();
+            let mut reader = Reads::new();
+            reader.ready = true;
+            while seed.kept() < 2 {
+                assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            }
+            reader.ready = false;
+            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(reader.accepted, 8, "two parts of key 2 in flight");
+            // The table's share drops to nothing while key 2 is read.
+            seed.limit(tier, 0);
+            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            reader.ready = true;
+            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
+            assert_eq!(reader.accepted, 8, "its third part and key 3 start no read");
+            assert_eq!(
+                tier.slot_of(0, 2),
+                None,
+                "a partial blob leaves its slot empty"
+            );
+            assert_eq!((seed.kept(), kept_now(tier)), (2, 2));
+            // The blobs kept before stay until the surplus goes back.
+            assert_eq!(return_surplus(tier, 0, |key| key as u32), 2);
+            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
         });
     }
 }

@@ -63,6 +63,7 @@ fn activation_seeds_only_the_actual_gpu_complement_and_retires_rank_storage() {
             let filler = Filler::new();
             let _pool = filler.test_seed_pool(&model);
             let free = objects::free_bytes();
+            filler.ram_keep.set(modelos_core::memory::tier::seed::WHOLE);
             filler.prepare_seed(&model, &resident).unwrap();
             let state = (*filler.seed.get()).as_ref().unwrap();
             let metadata = state.metadata.as_ref().unwrap();
@@ -119,6 +120,7 @@ fn cancellation_holds_rank_and_partial_target_until_source_fences() {
             let filler = Filler::new();
             let _pool = filler.test_seed_pool(&model);
             let free = objects::free_bytes();
+            filler.ram_keep.set(modelos_core::memory::tier::seed::WHOLE);
             filler.prepare_seed(&model, &[]).unwrap();
             let mut reads = Reads::default();
             assert!(!filler.poll_seed(&model, &mut reads).unwrap());
@@ -135,6 +137,56 @@ fn cancellation_holds_rank_and_partial_target_until_source_fences() {
             assert_eq!(reads.accepted, 2, "cancellation starts no third part");
             assert!((*filler.seed.get()).is_none());
             assert_eq!(objects::free_bytes(), free);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn a_smaller_table_share_returns_the_colder_kept_blob_to_the_clock() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            let input = crate::flash::runtime::tests::physical_parts_from(
+                "/local-nvme/model-disks/flash-parts.raw",
+            )
+            .expect("Workspace native Flash parts");
+            let model = super::super::Model::parse(&input).unwrap();
+            let experts = model.experts().experts();
+            let keys = (model.experts().layers() * experts) as usize;
+            let mut ranked = vec![0; keys];
+            model.experts().profile_slots(&mut ranked).unwrap();
+            let filler = Filler::new();
+            let _pool = filler.test_seed_pool(&model);
+            // The table at activation names the whole pool: two of its three
+            // slots are kept, the Image's one-slot miss set is not.
+            filler.ram_keep.set(modelos_core::memory::tier::seed::WHOLE);
+            filler.prepare_seed(&model, &[]).unwrap();
+            let mut reads = Reads {
+                ready: true,
+                ..Reads::default()
+            };
+            assert!((0..16).any(|_| filler.poll_seed(&model, &mut reads).unwrap()));
+            let slot = |key: u32| filler.tier.slot_of(key / experts, key % experts).unwrap();
+            let (hot, cold) = (slot(ranked[0]), slot(ranked[1]));
+            assert!(filler.tier.kept(hot) && filler.tier.kept(cold));
+            // A later table halves the share: one blob stays kept, and the
+            // colder by the profile's rank goes back to the clock, its blob
+            // still cached there.
+            filler.set_placement(modelos_core::engine::policy::Placement {
+                ram_keep: 128,
+                ..Default::default()
+            });
+            assert_eq!(filler.hold_keep_share(&model), 1);
+            assert!(filler.tier.kept(hot));
+            assert!(!filler.tier.kept(cold));
+            assert_eq!(slot(ranked[1]), cold);
+            assert_eq!(filler.hold_keep_share(&model), 0, "the same share again");
+            // A share of 0 gives back the last one.
+            filler.set_placement(modelos_core::engine::policy::Placement::default());
+            assert_eq!(filler.hold_keep_share(&model), 1);
+            assert!(!filler.tier.kept(hot));
         })
         .unwrap()
         .join()

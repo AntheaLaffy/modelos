@@ -552,6 +552,7 @@ impl<'a> Gpu<'a> {
                 pcie_auto: None,
                 prefill: false,
                 tail_skip: 0,
+                ram_keep: 0,
             },
             pending: None,
             released: None,

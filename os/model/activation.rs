@@ -326,9 +326,16 @@ pub trait Model<'a> {
     }
     /// The weight source disk after the activation's own loads, for a model
     /// that reads its own logical ranges later (Flash's missed Experts). A
-    /// model that keeps none hands it back.
+    /// model that keeps none hands it back. `table` is the Instance's
+    /// placement table, which those reads follow (Flash's ranked RAM seed
+    /// keeps the share it names, `Placement::ram_keep`).
     #[cfg(feature = "kernel")]
-    fn adopt_weights(&self, reader: crate::WeightReader) -> Option<crate::WeightReader> {
+    fn adopt_weights(
+        &self,
+        reader: crate::WeightReader,
+        table: crate::engine::policy::Placement,
+    ) -> Option<crate::WeightReader> {
+        let _ = table;
         Some(reader)
     }
     /// Progress preparation through an adopted weight reader before the

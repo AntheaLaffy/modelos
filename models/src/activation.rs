@@ -525,6 +525,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn adopt_weights(
         &self,
         reader: modelos_core::image::activation::body::WeightReader,
+        table: modelos_core::engine::policy::Placement,
     ) -> Option<modelos_core::image::activation::body::WeightReader> {
         unsafe {
             self.filler
@@ -532,6 +533,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     &self.model,
                     reader,
                     &(&*self.cache_index.get())[..self.cache_filled.get() as usize],
+                    table.ram_keep,
                 )
                 .err()
         }

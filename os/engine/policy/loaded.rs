@@ -518,6 +518,7 @@ pub fn to_abi(p: crate::engine::policy::Placement) -> abi::Placement {
         pcie_auto: p.pcie_auto.map_or(-1, i32::from),
         prefill: u32::from(p.prefill),
         tail_skip: u32::from(p.tail_skip),
+        ram_keep: u32::from(p.ram_keep),
     }
 }
 
@@ -530,6 +531,7 @@ pub fn from_abi(p: abi::Placement) -> crate::engine::policy::Placement {
         pcie_auto: u16::try_from(p.pcie_auto).ok(),
         prefill: p.prefill != 0,
         tail_skip: p.tail_skip.min(u32::from(u8::MAX)) as u8,
+        ram_keep: p.ram_keep.min(u32::from(crate::memory::tier::seed::WHOLE)) as u16,
     }
 }
 
@@ -844,6 +846,7 @@ mod tests {
             pcie_auto: None,
             prefill: false,
             tail_skip: 0,
+            ram_keep: 0,
         }
     }
 

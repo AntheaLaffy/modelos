@@ -1975,6 +1975,7 @@ fn an_attached_policy_writes_the_table_the_mechanism_reads() {
         pcie_auto: None,
         prefill: false,
         tail_skip: 0,
+        ram_keep: crate::engine::policy::RAM_KEEP,
     };
     assert_eq!(instance.policy_table(), written);
     assert_eq!(instance.engine.table, written);

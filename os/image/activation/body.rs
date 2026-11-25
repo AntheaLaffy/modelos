@@ -2159,11 +2159,15 @@ impl Body {
     /// Hand the weight source disk, once every load drained, to the model
     /// for its own later reads (`Model::adopt_weights`); true when the model
     /// kept it. A model that keeps none hands it back and this body retains
-    /// it.
+    /// it. `table` is the Instance's placement table, which the model's own
+    /// reads follow.
     ///
     /// # Safety
     /// Owner core, after `poll` reported every load drained.
-    pub unsafe fn hand_over_weights(&mut self) -> Result<bool> {
+    pub unsafe fn hand_over_weights(
+        &mut self,
+        table: crate::engine::policy::Placement,
+    ) -> Result<bool> {
         if !self.done {
             return Err(Error::State);
         }
@@ -2181,7 +2185,7 @@ impl Body {
             self.retained = Some(reader);
             return Err(Error::State);
         }
-        match self.model.ok_or(Error::State)?.adopt_weights(reader) {
+        match self.model.ok_or(Error::State)?.adopt_weights(reader, table) {
             None => Ok(true),
             Some(back) => {
                 self.retained = Some(back);

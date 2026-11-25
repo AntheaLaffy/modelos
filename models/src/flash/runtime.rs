@@ -2784,7 +2784,12 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     fn set_placement(&mut self, table: modelos_core::engine::policy::Placement) {
         if let Some(filler) = self.filler {
-            filler.set_placement(table)
+            filler.set_placement(table);
+            // The Instance writes a table between Steps on the owner core,
+            // where a smaller keep share gives its surplus back.
+            if let Some(model) = self.model {
+                unsafe { filler.hold_keep_share(model) };
+            }
         }
     }
     fn join_policy(&self) -> Option<modelos_core::model::join::Bank<'_>> {

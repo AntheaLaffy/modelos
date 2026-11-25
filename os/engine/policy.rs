@@ -487,6 +487,11 @@ mod hook_tests {
 /// `pcie_auto` is the share the placement policy refined for one-Request
 /// windows from the CPU pool's rate (Strata's `PcieAuto`, `PlacementState`),
 /// `None` until it reads one; a fixed `pcie_num` holds over it.
+/// `ram_keep` is how much of the RAM tier's pool the profile's ranked seed
+/// may keep (`docs/algorithms.md` F3), in 256ths of the pool's usable slots
+/// (`memory::tier::seed::budget`: 0 keeps nothing, 256 all but the Image's
+/// miss set); a smaller share written later gives the surplus back to the
+/// clock (`memory::tier::seed::return_surplus`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub lru: bool,
@@ -494,7 +499,32 @@ pub struct Placement {
     pub pcie_auto: Option<u16>,
     pub prefill: bool,
     pub tail_skip: u8,
+    pub ram_keep: u16,
 }
+
+/// The keep share every policy writes (`Placement::ram_keep`): a quarter of
+/// the RAM tier's pool, 64 of 256, for the profile's ranked seed (F3), and
+/// three quarters for the clock. The clock is the only RAM cache of the
+/// Experts the seed leaves unkept (Strata reads those through the OS page
+/// cache; ModelOS has none), and a decode working set spans many rounds, so
+/// the share is sized for that working set to stay in RAM. Measured on the
+/// Part-12 scene flash-sharegpt-1client (0.6B and Flash, one slot):
+///
+/// - 256, all but one miss set (the rule before this share): 6,351 of 6,656
+///   slots kept, decode misses cycling through the other 305 and read from
+///   disk again each round (19 to 345 parts at about 2.6 ms each), about
+///   430 ms a token (`bench-flash-sharegpt-1client-1795634078369469322`).
+/// - 0, every slot on the clock, as on 11-22: 5,632 slots, 82% of the
+///   pool's lookups after the first 20 rounds hit (88,373 against 19,239
+///   blob reads), 49 ms a token (`...-1795323243055384228`). Since
+///   `f4a907728` the GPU reads in place only a kept blob, so this share also
+///   leaves the PCIe share of a layer's misses with no blob to take.
+/// - 64: today's 6,656 slots keep the profile's hottest 1,664 and leave
+///   4,992 on the clock, 16 times the 305 that cycled and 89% of the clock
+///   that served 11-22's decode at 49 ms, with the hottest keys held apart
+///   so they take none of it; the kept quarter is Strata's pinned set for
+///   the GPU's in-place reads.
+pub const RAM_KEEP: u16 = 64;
 
 /// The round a Step's prompt rows run as.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

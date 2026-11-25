@@ -1852,7 +1852,14 @@ impl Owner {
                     if self.native_acceptance.as_ref().is_some_and(|a| a.is_ok()) {
                         if let Some(Ok(body)) = self.body.as_mut() {
                             if !body.is_native() {
-                                match body.hand_over_weights() {
+                                // The model's own reads follow the Instance's
+                                // placement table: Flash's ranked seed keeps
+                                // the share it names (`Placement::ram_keep`).
+                                let table =
+                                    crate::engine::owner::registry::get(resources.instance())
+                                        .map(|instance| instance.policy_table())
+                                        .unwrap_or_default();
+                                match body.hand_over_weights(table) {
                                     Ok(adopted) => {
                                         puts(c"ROLE_GRAPH_WEIGHTS adopted=");
                                         envelope::role_hex(adopted as u64);
