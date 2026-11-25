@@ -168,6 +168,12 @@ class RequestConnection(unittest.TestCase):
         self.assertFalse(result['complete']);self.assertEqual(len(result['connect_attempts']),1)
 
     def test_overall_deadline_interrupts_an_http_stream_still_receiving_bytes(self):
+        self.run_deadline_stream(dribble=True)
+
+    def test_overall_deadline_interrupts_a_silent_read_after_a_partial_event(self):
+        self.run_deadline_stream(dribble=False)
+
+    def run_deadline_stream(self, *, dribble):
         import socket
         import tempfile
         import threading
@@ -186,13 +192,20 @@ class RequestConnection(unittest.TestCase):
                 connection,_=listener.accept()
                 with connection:
                     connection.recv(4096)
+                    # Leave less of the overall budget than the socket's
+                    # original timeout before either form of pending read.
+                    if stop.wait(.25):
+                        return
                     connection.sendall(b'HTTP/1.1 200 OK\r\nConnection: close\r\n'
                         b'Content-Type: text/event-stream\r\n\r\n'+raw)
-                    # A never-finished SSE comment keeps each individual read
-                    # alive. Only the original overall deadline may end it.
-                    until=time.monotonic()+3
-                    while time.monotonic()<until and not stop.wait(.02):
-                        connection.sendall(b':')
+                    if dribble:
+                        # A never-finished comment keeps individual reads alive.
+                        until=time.monotonic()+3
+                        while time.monotonic()<until and not stop.wait(.02):
+                            connection.sendall(b':')
+                    else:
+                        # R13 stopped receiving bytes after its partial event.
+                        stop.wait(3)
             except OSError:
                 pass
         server=threading.Thread(target=serve,daemon=True);server.start()
@@ -205,8 +218,13 @@ class RequestConnection(unittest.TestCase):
                     input_ids=[1,2,3],output_tokens=2),boundary='CPU HTTP deadline',endpoint='/generate/17')
                 with patch.object(native_request.http.client,'HTTPConnection',
                         side_effect=lambda host,unused,**kw:original(host,port,**kw)):
+                    started=time.monotonic()
                     result=native_request.run(SimpleNamespace(host='127.0.0.1'),job,
-                        config,time.monotonic()+.35)
+                        config,started+.35)
+                    elapsed=time.monotonic()-started
+                self.assertLess(elapsed,.5,
+                    'The original .35s deadline must interrupt the read, not wait '
+                    'for its reset socket timeout or the server three-second close')
                 self.assertFalse(result['pass_']);self.assertFalse(result['complete'])
                 self.assertIn('Original request deadline',result['error'])
                 self.assertTrue(result['request_submitted'])
