@@ -312,39 +312,12 @@ impl<'a> Channels<'a> {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::memory::{ObjectMemory, Range};
-    use std::{boxed::Box, vec};
+    use std::boxed::Box;
 
     #[test]
     fn shared_compute_views_never_consume_or_relabel_copy_contexts() {
         unsafe {
-            struct Pool {
-                saved: Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>,
-                _backing: Box<[u64]>,
-                _serial: std::sync::MutexGuard<'static, ()>,
-            }
-            impl Drop for Pool {
-                fn drop(&mut self) {
-                    unsafe {
-                        objects::with_memory(|m| *m = self.saved.take().unwrap());
-                    }
-                }
-            }
-            let serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-            let saved = objects::with_memory(|m| {
-                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
-            });
-            let mut backing = vec![0u64; 16384].into_boxed_slice();
-            objects::add_ram(Range {
-                address: backing.as_mut_ptr() as u64,
-                bytes: (backing.len() * 8) as u64,
-            })
-            .unwrap();
-            let _pool = Pool {
-                saved: Some(saved),
-                _backing: backing,
-                _serial: serial,
-            };
+            let _pool = objects::HostPool::new(16384 * 8);
             let metadata =
                 RamBuffer::allocate(4, (4 * size_of::<Slot>()) as u64, align_of::<Slot>() as u64)
                     .unwrap();

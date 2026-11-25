@@ -49,33 +49,12 @@ pub(super) unsafe fn plan<const O: usize, const R: usize>(
 pub(super) mod tests {
     extern crate std;
     use super::*;
+    /// The host tests' one simulated MMU, named here for the resident tier's tests.
+    pub(crate) use crate::gpu::simulated::Mmu;
     use crate::{
-        gpu::page_tables::{Hardware, PageTables, Quiescent},
+        gpu::page_tables::{PageTables, Quiescent},
         memory::{self, Kind, Location, Range},
     };
-    use std::collections::BTreeMap;
-
-    #[derive(Default)]
-    pub(crate) struct Mmu(BTreeMap<(u32, u64), u64>);
-    impl Hardware for Mmu {
-        type Fence = ();
-        fn read(&mut self, at: Location) -> memory::Result<u64> {
-            Ok(*self.0.get(&(at.tier as u32, at.address)).unwrap_or(&0))
-        }
-        fn write(&mut self, at: Location, value: u64) -> memory::Result<()> {
-            self.0.insert((at.tier as u32, at.address), value);
-            Ok(())
-        }
-        fn flush(&mut self) -> memory::Result<()> {
-            Ok(())
-        }
-        fn invalidate(&mut self, _: Location) -> memory::Result<()> {
-            Ok(())
-        }
-        fn completed(&mut self, _: &()) -> memory::Result<bool> {
-            Ok(true)
-        }
-    }
     #[test]
     fn resident_copy_borrows_real_mapping_pins_and_preserves_object_offsets() {
         let mut memory = ObjectMemory::<32, 64>::new(91);

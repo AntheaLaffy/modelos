@@ -5,32 +5,14 @@ extern crate std;
 use super::*;
 use crate::{
     engine::{Node, Step},
-    gpu::page_tables::{Hardware, PageTables, Quiescent},
-    memory::{self, Kind, Location, ObjectMemory, Range, Tier},
+    gpu::{
+        page_tables::{PageTables, Quiescent},
+        simulated::Mmu,
+    },
+    memory::{Kind, Location, ObjectMemory, Range, Tier},
     resources::{Completion, Device, Op, Posted, Status, Ticket},
 };
-use std::{cell::Cell, collections::BTreeMap, vec, vec::Vec};
-#[derive(Default)]
-struct Mmu(BTreeMap<(u32, u64), u64>);
-impl Hardware for Mmu {
-    type Fence = u64;
-    fn read(&mut self, p: Location) -> memory::Result<u64> {
-        Ok(*self.0.get(&(p.tier as u32, p.address)).unwrap_or(&0))
-    }
-    fn write(&mut self, p: Location, v: u64) -> memory::Result<()> {
-        self.0.insert((p.tier as u32, p.address), v);
-        Ok(())
-    }
-    fn flush(&mut self) -> memory::Result<()> {
-        Ok(())
-    }
-    fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
-        Ok(1)
-    }
-    fn completed(&mut self, _: &u64) -> memory::Result<bool> {
-        Ok(true)
-    }
-}
+use std::{cell::Cell, vec, vec::Vec};
 struct World {
     memory: ObjectMemory<128, 128>,
     tables: PageTables<128>,

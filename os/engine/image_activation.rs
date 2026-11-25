@@ -9,6 +9,9 @@ mod lifecycle;
 /// Instances, so it is the engine's, and `os/image` never names the
 /// registry.
 pub(crate) mod owner;
+/// Two Instances over one ObjectMemory, the shared scene without a GPU.
+#[cfg(test)]
+mod shared_memory_tests;
 use crate::image::activation::registration::{Description, Registration};
 pub(crate) use lifecycle::GraphMemory;
 pub use lifecycle::{Completed, Retained};

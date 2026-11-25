@@ -89,35 +89,7 @@ pub struct Space<'a> {
 mod tests {
     extern crate std;
     use super::*;
-    use crate::gpu::page_tables::Hardware;
-    use std::collections::BTreeMap;
-    #[derive(Default)]
-    struct Mmu {
-        words: BTreeMap<(u32, u64), u64>,
-        refuse_read: bool,
-    }
-    impl Hardware for Mmu {
-        type Fence = u64;
-        fn read(&mut self, p: Location) -> memory::Result<u64> {
-            if self.refuse_read {
-                return Err(memory::Error::Uncertain);
-            }
-            Ok(*self.words.get(&(p.tier as u32, p.address)).unwrap_or(&0))
-        }
-        fn write(&mut self, p: Location, value: u64) -> memory::Result<()> {
-            self.words.insert((p.tier as u32, p.address), value);
-            Ok(())
-        }
-        fn flush(&mut self) -> memory::Result<()> {
-            Ok(())
-        }
-        fn invalidate(&mut self, _: Location) -> memory::Result<u64> {
-            Ok(1)
-        }
-        fn completed(&mut self, _: &u64) -> memory::Result<bool> {
-            Ok(true)
-        }
-    }
+    use crate::gpu::simulated::Mmu;
     #[test]
     fn ram_graph_bank_tails_keep_large_leaves_beside_a_live_instance() {
         use crate::image::activation::residency::Part;

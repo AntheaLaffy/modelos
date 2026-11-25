@@ -327,52 +327,66 @@ pub unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Resu
     Ok(())
 }
 
+/// A host test's own boot pool: the canonical table is swapped for an empty
+/// one under `SERIAL` for the fixture's life, and `bytes` of host memory, if
+/// any, become its RAM (a host allocation's address is its physical address
+/// here, `map_base` being 0); a pool of numerical ranges passes 0. Dropping
+/// restores the table and the id counter, also after a failed assertion, so
+/// no test's ranges stay in the table later tests allocate from and
+/// dereference; only then does the host memory go.
+#[cfg(test)]
+pub(crate) struct HostPool {
+    saved: Option<ObjectMemory<OBJECTS, RANGES>>,
+    next_slot: u32,
+    _backing: std::boxed::Box<[u64]>,
+    _serial: std::sync::MutexGuard<'static, ()>,
+}
+#[cfg(test)]
+impl HostPool {
+    pub(crate) fn new(bytes: usize) -> Self {
+        let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        let mut backing = std::vec![0u64; bytes.div_ceil(8)].into_boxed_slice();
+        let range = Range {
+            address: backing.as_mut_ptr() as u64,
+            bytes: (backing.len() * 8) as u64,
+        };
+        // SAFETY: SERIAL is held, and drop swaps the saved table back.
+        let pool = unsafe {
+            Self {
+                saved: Some(core::mem::replace(
+                    &mut *core::ptr::addr_of_mut!(MEMORY),
+                    ObjectMemory::new(NAMESPACE),
+                )),
+                next_slot: core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0),
+                _backing: backing,
+                _serial: serial,
+            }
+        };
+        if range.bytes != 0 {
+            unsafe { add_ram(range) }.unwrap();
+        }
+        pool
+    }
+}
+#[cfg(test)]
+impl Drop for HostPool {
+    fn drop(&mut self) {
+        unsafe {
+            core::ptr::addr_of_mut!(MEMORY).write(self.saved.take().unwrap());
+            core::ptr::addr_of_mut!(NEXT_SLOT).write(self.next_slot);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     extern crate std;
     use super::*;
     use crate::resources::Error;
 
-    // These port tests deliberately use numerical physical addresses without
-    // host backing. They must not leave those ranges in the table from which
-    // registry/boot tests later allocate and dereference real Instances.
-    // SERIAL alone prevents concurrent access, not that ordering dependency.
-    struct PoolFixture {
-        saved: Option<ObjectMemory<OBJECTS, RANGES>>,
-        next_slot: u32,
-        _serial: std::sync::MutexGuard<'static, ()>,
-    }
-    impl PoolFixture {
-        fn new() -> Self {
-            let serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-            unsafe {
-                let saved = core::mem::replace(
-                    &mut *core::ptr::addr_of_mut!(MEMORY),
-                    ObjectMemory::new(NAMESPACE),
-                );
-                let next_slot = core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0);
-                Self {
-                    saved: Some(saved),
-                    next_slot,
-                    _serial: serial,
-                }
-            }
-        }
-    }
-    impl Drop for PoolFixture {
-        fn drop(&mut self) {
-            // All test-local buffers/leases are gone before this last guard.
-            // Restore even after an assertion panic, while SERIAL is held.
-            unsafe {
-                core::ptr::addr_of_mut!(MEMORY).write(self.saved.take().unwrap());
-                core::ptr::addr_of_mut!(NEXT_SLOT).write(self.next_slot);
-            }
-        }
-    }
-
     #[test]
     fn dma_buffer_keeps_original_pin_and_separates_physical_from_direct_alias() {
-        let _pool = PoolFixture::new();
+        let _pool = HostPool::new(0);
         unsafe {
             add_ram(Range {
                 address: 0x90000000,
@@ -401,7 +415,7 @@ mod tests {
 
     #[test]
     fn ram_owner_hands_off_its_exact_pin_without_freeing_and_recovers_without_repinning() {
-        let _pool = PoolFixture::new();
+        let _pool = HostPool::new(0);
         unsafe {
             add_ram(Range {
                 address: 0xa0000000,
@@ -434,7 +448,7 @@ mod tests {
     /// Port calls within this test share its isolated physical-range table.
     #[test]
     fn an_object_is_its_own_address_until_freed() {
-        let _pool = PoolFixture::new();
+        let _pool = HostPool::new(0);
         unsafe {
             // The one boot pool; a test adds its own non-overlapping range.
             add_ram(Range {
@@ -465,7 +479,7 @@ mod tests {
 
     #[test]
     fn an_unknown_kind_and_a_bad_alignment_are_the_callers_error() {
-        let _pool = PoolFixture::new();
+        let _pool = HostPool::new(0);
         unsafe {
             assert_eq!(ram_alloc(9, 64, 64), Err(Error::Invalid));
             assert_eq!(ram_alloc(0, 64, 48), Err(Error::Invalid));
@@ -474,7 +488,7 @@ mod tests {
 
     #[test]
     fn a_freed_extent_is_reused_by_the_next_object() {
-        let _pool = PoolFixture::new();
+        let _pool = HostPool::new(0);
         unsafe {
             add_ram(Range {
                 address: 0x8000_0000,
