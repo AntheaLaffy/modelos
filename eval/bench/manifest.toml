@@ -879,3 +879,12 @@ runtime = "native store preparation and recorded mixed replay"
 tolerance = "completion/refusals reported; no output or timing gate"
 backs = "docs/osdi/experiments.md RQ1 ServerlessLLM preparation"
 baseline = "ServerlessLLM0.8 real native store/loader + TransformersBackend, common lifecycle admission. CPU dry only. Ray autoscaling/migration are not exercised; full policy baseline remains open."
+
+[experiment.headline-finetune2-kvcached]
+claim = "Many-model elastic KV preparation"
+kind = "perf"
+case = "bench-headline-finetune2-kvcached"
+runtime = "two native backends then original mixed recorded replay"
+tolerance = "completion/refusals reported; no timing or output gate"
+backs = "docs/osdi/experiments.md RQ1 mixes of0.6B/8B fine-tunes"
+baseline = "kvcached0.1.6 on authors-supported vLLM0.30.0; official full Qwen3Guard-Gen0.6B/8B guard-task fine-tunes; unchanged mixed trace. CPU dry preparation, download/function pending; no full capacity curve."

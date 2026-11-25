@@ -349,3 +349,19 @@ source = "https://github.com/ServerlessLLM/ServerlessLLM/tree/v0.8.0"
 revision = "Pre-existing ServerlessLLM0.8.0 source used by installed environment"
 size_gib = 0.0
 note = "Read in place, no clone/source copy or upstream edit."
+
+[data.qwen3guard-0_6b_hf]
+path = "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B"
+kind = "model"
+source = "https://huggingface.co/Qwen/Qwen3Guard-Gen-0.6B"
+revision = "Official full-weight Qwen3Guard-Gen fine-tune of Qwen3-0.6B; provider revision and base_model retained in upstream-model.json"
+size_gib = 1.2
+note = "Public full causal-LM fine-tune, not a quantization copy or LoRA-only adapter. Single canonical local_dir snapshot. Guard-task model, not a general-chat quality baseline; route IDs in mixed corpus remain trace labels. Download r2 completion/function receipt is pending; no capacity curve claim."
+
+[data.qwen3guard-8b_hf]
+path = "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B"
+kind = "model"
+source = "https://huggingface.co/Qwen/Qwen3Guard-Gen-8B"
+revision = "Official full-weight Qwen3Guard-Gen fine-tune of Qwen3-8B; provider revision and base_model retained in upstream-model.json"
+size_gib = 16.0
+note = "Public full causal-LM fine-tune, not a quantization copy or LoRA-only adapter. Single canonical local_dir snapshot. Guard-task model, not a general-chat quality baseline; route IDs in mixed corpus remain trace labels. Download r2 completion/function receipt is pending; no capacity curve claim."
