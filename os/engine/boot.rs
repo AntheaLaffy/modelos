@@ -115,6 +115,18 @@ impl Owner {
         self.schedule_table = table;
         self.images.set_schedule_table(table);
     }
+    /// ModelOS's own runlist schedule (`owner_loop::schedule_plan`), posted
+    /// on the restored GPU's GSP queue once its initial schedule is ready
+    /// (`Restore::replace_schedule`). Without a GPU nothing is posted; a
+    /// refused control stays in the posting and `runlists` keeps the levels
+    /// the device acknowledged.
+    pub fn post_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) {
+        if let Some(Ok(gpu)) = self.restore.as_mut() {
+            if gpu.ready() {
+                let _ = gpu.replace_schedule(lists);
+            }
+        }
+    }
     fn progress(&self) -> u32 {
         positions(&[self.disk_done, self.payloads_done, self.restore_done])
             | (self.images.progress() << STAGES.len())

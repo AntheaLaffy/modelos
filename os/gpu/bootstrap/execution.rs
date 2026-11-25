@@ -940,12 +940,14 @@ impl<'a, H: Hardware> Booted<'a, H> {
 
     /// The original channel order/roles and live acknowledged compute modes.
     /// An absent mode stays fence-only; no RPC is issued by reading this table.
+    /// ModelOS's own schedule replaces the order's levels once all its
+    /// replies are in (`replace_schedule`).
     pub fn runlists(&self) -> crate::gpu::runlist::Runlists {
-        crate::gpu::runlist::Runlists::of(
+        let order = crate::gpu::runlist::Runlists::of(
             (0..self.program.contexts.len())
                 .filter_map(|at| self.program.contexts.get(at).ok().map(|c| c.role())),
-        )
-        .with_preemption(|at| {
+        );
+        self.levels().unwrap_or(order).with_preemption(|at| {
             self.program
                 .contexts
                 .get(at)
@@ -1000,21 +1002,58 @@ impl<'a, H: Hardware> Booted<'a, H> {
             return Err(Error::Missing);
         }
         if self.posting.is_none() {
-            let handles = self.schedule_handles();
-            self.posting = Some(super::posting::Posting::prepare(
-                lists,
-                handles.client().ok_or(Error::Missing)?,
-                |at| handles.channel(at),
-                |at| handles.group(at),
-                handles.subdevice().ok_or(Error::Missing)?,
-                self.next_sequence,
-            )?);
+            self.posting = Some(self.prepare_schedule(lists)?);
         }
         let result = self.poll_schedule();
         if let Err(error) = result {
             self.posting.as_mut().unwrap().failed = Some(error);
         }
         result
+    }
+    fn prepare_schedule(
+        &self,
+        lists: &crate::gpu::runlist::Runlists,
+    ) -> Result<super::posting::Posting> {
+        let handles = self.schedule_handles();
+        super::posting::Posting::prepare(
+            lists,
+            handles.client().ok_or(Error::Missing)?,
+            |at| handles.channel(at),
+            |at| handles.group(at),
+            handles.subdevice().ok_or(Error::Missing)?,
+            self.next_sequence,
+        )
+    }
+    /// ModelOS's own schedule (`engine::owner_loop::schedule_plan`) replaces
+    /// one whose controls all have their replies: the same
+    /// `Runlists::controls` encoding, posted by `post_schedule` on the same
+    /// queue at the next sequence. A plan equal to the held one posts
+    /// nothing; a schedule still in flight finishes first, and a refused one
+    /// stays refused. `schedule_ready` stays true throughout, since the GSP
+    /// handoff happened with the first schedule.
+    pub fn replace_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
+        if self.ring == 0 {
+            return Err(Error::Missing);
+        }
+        let posting = self.posting.as_ref().ok_or(Error::Missing)?;
+        if posting.complete() && posting.plan != *lists {
+            let held = self.levels().unwrap_or(posting.plan);
+            let mut next = self.prepare_schedule(lists)?;
+            next.settled = Some(held);
+            self.posting = Some(next);
+        }
+        self.post_schedule(lists)
+    }
+    /// The levels of ModelOS's own schedule: the replacement once all its
+    /// replies are in, else the schedule it replaces. None before one.
+    fn levels(&self) -> Option<crate::gpu::runlist::Runlists> {
+        let posting = self.posting.as_ref()?;
+        let held = posting.settled?;
+        Some(if posting.complete() {
+            posting.plan
+        } else {
+            held
+        })
     }
     fn poll_schedule(&mut self) -> Result<bool> {
         let posting = self.posting.as_mut().ok_or(Error::Missing)?;
@@ -1047,7 +1086,9 @@ impl<'a, H: Hardware> Booted<'a, H> {
     /// All initial controls have their actual successful replies collected.
     /// This is GSP handoff readiness, not a model initialization grant.
     pub fn schedule_ready(&self) -> bool {
-        self.posting.as_ref().is_some_and(|p| p.complete())
+        self.posting
+            .as_ref()
+            .is_some_and(|p| p.complete() || p.settled.is_some())
     }
     /// Borrow the SAME fenced hardware for a serialized resource handoff.
     /// This does not release original GSP/RAM/BAR owners or grant model Ready.

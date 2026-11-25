@@ -330,4 +330,16 @@ impl<'a, S: BlockQueue> Restore<'a, S> {
     pub fn ready(&self) -> bool {
         self.failed.is_none() && self.booted.as_ref().is_some_and(|b| b.schedule_ready())
     }
+    /// ModelOS's own schedule replaces the initial one on the SAME GSP queue
+    /// once that one is ready (`Booted::replace_schedule`).
+    pub fn replace_schedule(&mut self, lists: &crate::gpu::runlist::Runlists) -> Result<bool> {
+        if !self.ready() {
+            return Err(Error::State);
+        }
+        self.booted
+            .as_mut()
+            .ok_or(Error::State)?
+            .replace_schedule(lists)
+            .map_err(|_| Error::Engine)
+    }
 }

@@ -176,6 +176,12 @@ mod kernel_entry {
                     if let Some(actual) = activation.runlists() {
                         *runlists = actual;
                     }
+                    // ModelOS's own runlist schedule from the priority
+                    // table, posted when it differs from the acknowledged one.
+                    if let Some(plan) = crate::engine::owner_loop::schedule_plan(schedule, runlists)
+                    {
+                        activation.post_schedule(&plan);
+                    }
                     moved
                 },
             ))

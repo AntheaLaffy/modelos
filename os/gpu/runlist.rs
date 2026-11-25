@@ -77,7 +77,7 @@ impl Runlist {
 
 /// The runlists one Image's Instances use, by the order the owner names them.
 /// Sized for the provisioned set: two compute and two copy.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Runlists {
     lists: [Option<Runlist>; Runlists::MAX],
 }
@@ -100,6 +100,17 @@ impl Runlists {
         for (at, list) in self.lists.iter_mut().enumerate() {
             if let Some(list) = list.as_mut().filter(|list| list.engine == Engine::Compute) {
                 list.preemption = mode(at).unwrap_or(Preemption::Fence);
+            }
+        }
+        self
+    }
+    /// Set each compute list's level in the same channel-index namespace,
+    /// for ModelOS's own schedule (`engine::policy::schedule::plan`); copy
+    /// lists keep theirs.
+    pub(crate) fn with_priority(mut self, mut level: impl FnMut(usize) -> Priority) -> Self {
+        for (at, list) in self.lists.iter_mut().enumerate() {
+            if let Some(list) = list.as_mut().filter(|list| list.engine == Engine::Compute) {
+                list.priority = level(at);
             }
         }
         self

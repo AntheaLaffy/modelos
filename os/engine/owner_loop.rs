@@ -36,6 +36,57 @@ fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<
     runlists.get(channel).map(|_| channel)
 }
 
+/// ModelOS's own runlist schedule (experiments.md RQ3): the priority table
+/// (`policy::schedule::Table::choose`) picks, among the Instances bound to a
+/// compute channel, the one whose runlist is High, and `policy::schedule::plan`
+/// raises the list that holds its channel. None while `held`, the schedule
+/// the device acknowledged, already is that plan, or the table chooses none.
+///
+/// # Safety
+/// Serialized registry owner, as for `pass_once`.
+pub unsafe fn schedule_plan(
+    table: &crate::engine::policy::schedule::Table,
+    held: &crate::gpu::runlist::Runlists,
+) -> Option<crate::gpu::runlist::Runlists> {
+    use crate::engine::policy::schedule::{Class, Contender};
+    let mut contenders = [Contender {
+        id: 0,
+        class: Class::Latency,
+        deadline: None,
+    }; MAX_INSTANCES];
+    let mut lists = [0usize; MAX_INSTANCES];
+    let mut count = 0;
+    let mut after = 0;
+    while let Ok(Some(info)) = crate::engine::owner::registry::next(after) {
+        after = info.id;
+        if count == MAX_INSTANCES {
+            break;
+        }
+        let Ok(instance) = crate::engine::owner::registry::get(info.id) else {
+            continue;
+        };
+        let channel =
+            <crate::step::Gpu as crate::engine::objects::Engine>::channel(&instance.engine);
+        let class = crate::engine::owner::registry::workload_class(info.id);
+        let (Some(at), Ok(class)) = (runlist_of(held, channel), class) else {
+            continue;
+        };
+        contenders[count] = Contender {
+            id: info.id,
+            class,
+            deadline: instance.waiting_deadline(),
+        };
+        lists[count] = at;
+        count += 1;
+    }
+    let choice = table.choose(&contenders[..count])?;
+    let index = contenders[..count]
+        .iter()
+        .position(|c| c.id == choice.high)?;
+    let plan = crate::engine::policy::schedule::plan(choice, lists[index], held)?;
+    (plan != *held).then_some(plan)
+}
+
 /// One pass over every Instance: poll each, then post where a channel is free.
 ///
 /// Polling comes first for both reasons: a fence publishes tokens *and* frees

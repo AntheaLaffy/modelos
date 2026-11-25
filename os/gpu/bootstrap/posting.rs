@@ -12,6 +12,11 @@ pub(super) struct Posting {
     at: usize,
     pub(super) waiting: bool,
     pub(super) failed: Option<Error>,
+    /// The runlists this posting makes the device's schedule.
+    pub(super) plan: Runlists,
+    /// The schedule this one replaces (`Booted::replace_schedule`), whose
+    /// levels hold until this one's replies are all in. None: the first.
+    pub(super) settled: Option<Runlists>,
 }
 impl Posting {
     /// Encode the whole original control set before its first publication.
@@ -45,6 +50,8 @@ impl Posting {
             at: 0,
             waiting: false,
             failed: None,
+            plan: *lists,
+            settled: None,
         };
         for (at, &control) in controls[..count].iter().enumerate() {
             let object = match control {

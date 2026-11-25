@@ -400,3 +400,70 @@ fn disabling_preemption_posts_wfi_and_reports_only_collected_modes() {
         );
     }
 }
+
+#[test]
+fn a_policy_table_change_posts_modelos_own_schedule() {
+    use crate::engine::policy::schedule::{plan, Class, Contender, Table};
+    use crate::gpu::runlist::Priority;
+    let mut b = booted();
+    let handles = b.schedule_handles();
+    let initial = b.runlists();
+    // Nothing to replace before the initial schedule is posted.
+    assert_eq!(b.replace_schedule(&initial), Err(Error::Missing));
+    finish(&mut b, &initial);
+    assert_eq!(b.hardware.posted.len(), 5);
+    // The table gives High to the Latency Instance; its channel is on list
+    // 0, which the bring-up's order made Low.
+    let agent = Contender {
+        id: 1,
+        class: Class::Batch,
+        deadline: None,
+    };
+    let chat = Contender {
+        id: 2,
+        class: Class::Latency,
+        deadline: Some(40),
+    };
+    let choice = Table::DEFAULT.choose(&[agent, chat]).unwrap();
+    assert_eq!(choice.high, 2);
+    let moved = plan(choice, 0, &b.runlists()).unwrap();
+    assert_eq!(b.replace_schedule(&moved), Ok(false));
+    assert!(
+        b.schedule_ready(),
+        "the GSP handoff stays ready while it posts"
+    );
+    assert_eq!(
+        b.runlists(),
+        initial,
+        "the held levels stand until every reply"
+    );
+    for _ in 0..12 {
+        if b.posting.as_ref().is_some_and(|p| p.waiting) {
+            acknowledge(&mut b);
+        }
+        if b.replace_schedule(&moved) == Ok(true) {
+            break;
+        }
+    }
+    assert_eq!(b.hardware.posted.len(), 10);
+    assert_eq!(b.next_sequence(), 710);
+    // The same controls: list 0's group now at the High level, list 1's Low.
+    let level = |i: usize| {
+        let frame = Frame::parse(&b.hardware.posted[i]).unwrap();
+        (w32(frame.payload(), 36), w32(frame.payload(), 72))
+    };
+    assert_eq!(
+        level(6),
+        (handles.group(0).unwrap(), rm::INTERLEAVE_LEVEL_HIGH)
+    );
+    assert_eq!(
+        level(8),
+        (handles.group(1).unwrap(), rm::INTERLEAVE_LEVEL_LOW)
+    );
+    assert_eq!(b.runlists().get(0).unwrap().priority, Priority::High);
+    assert_eq!(b.runlists().get(1).unwrap().priority, Priority::Low);
+    assert_eq!(b.runlists(), moved);
+    // An unchanged table posts nothing.
+    assert_eq!(b.replace_schedule(&moved), Ok(true));
+    assert_eq!(b.hardware.posted.len(), 10);
+}
