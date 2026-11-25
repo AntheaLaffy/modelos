@@ -897,3 +897,12 @@ runtime = "native Ray cluster/store preparation then recorded mixed replay"
 tolerance = "completion/refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 ServerlessLLM0.8"
 baseline = "Real ServerlessLLM0.8 controller, storage-aware scheduler, routers and autoscaler on one GPU. Live text callback observer supplies SSE without completed-text replay. Base-model mixed control, CPU preparation only; native policy GPU function pending."
+
+[experiment.flash-sharegpt-1client-function]
+claim = "Diagnostic: serving correctness"
+kind = "perf"
+case = "flash-sharegpt-5-1client-function"
+runtime = "~20 min plus GPU queue"
+tolerance = "all five requests complete with coherent text; no latency threshold"
+backs = "docs/design-status.md part 12, item 1 (Flash function on the composed native path)"
+baseline = "none; a function check, read by hand"

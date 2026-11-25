@@ -1,0 +1,29 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
+  "policy": "round-robin"
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/flash-sharegpt-5.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 900000,
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/flash-sharegpt-5.jsonl"
+  }
+ ],
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "comment": "Function only (design-status part 12, item 1): the five ShareGPT requests of flash-sharegpt-1client, one client, with a 900 s client timeout so every request's whole text can be read for coherence. No first-token, TPOT, SLO or capacity claim; the timed scene stays flash-sharegpt-1client."
+}
