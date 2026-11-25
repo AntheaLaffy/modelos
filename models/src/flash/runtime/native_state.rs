@@ -389,6 +389,54 @@ pub(super) fn publish(
     // These are actual immutable inputs, not target IDs or newly emitted text.
     let tokens = window.inputs().tokens();
     commit_inputs(r, frame, tokens, tail.keep)?;
+    // Temporary correctness trace: these are the original fenced head outputs
+    // and the actual accepted-prefix Commit, not a second inference or sampler.
+    note(
+        b"ROLE_GRAPH_NATIVE_WINDOW position=",
+        &[
+            (b"", u64::from(r.position)),
+            (b" rows=", u64::from(r.rows)),
+            (b" keep=", u64::from(tail.keep)),
+            (b" known=", u64::from(tail.known)),
+            (b" generated=", u64::from(tail.generated)),
+            (b" lookup=", u64::from(tail.lookup.is_some())),
+            (b" matched=", tail.lookup.unwrap_or(0) as u64),
+            (b" bank=", r.bank as u64),
+        ],
+    );
+    if let Some(version) = frame.version(r.bank as u32) {
+        note(
+            b"ROLE_GRAPH_NATIVE_COMMIT before=",
+            &[
+                (b"", saved.version.position),
+                (b" after=", version.position),
+                (b" end=", end as u64),
+                (b" bank=", r.bank as u64),
+            ],
+        );
+    }
+    if !tail.known {
+        for (row, (&input, &target)) in tokens.iter().zip(targets).enumerate() {
+            note(
+                b"ROLE_GRAPH_NATIVE_ROW position=",
+                &[
+                    (b"", u64::from(r.position) + row as u64),
+                    (b" input=", u64::from(input)),
+                    (b" target=", u64::from(target)),
+                    (b" kept=", u64::from(row < tail.keep as usize)),
+                ],
+            );
+        }
+        for (row, &draft) in drafts.iter().take(tail.generated as usize).enumerate() {
+            note(
+                b"ROLE_GRAPH_NATIVE_DRAFT position=",
+                &[
+                    (b"", end as u64 + row as u64 + 1),
+                    (b" token=", u64::from(draft)),
+                ],
+            );
+        }
+    }
     // Everything below was validated above; publication cannot fail halfway.
     if tail.known {
         if end == request.count {
