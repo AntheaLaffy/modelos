@@ -103,6 +103,20 @@ def main():
                 self.send_error(404)
                 return
             with serving:
+                if not body.get('stream', False):
+                    backend.inf_status = InferenceStatus(backend.status)
+                    try:
+                        reply = backend.generate(body)
+                        code = 200 if 'error' not in reply else 500
+                    except Exception as error:
+                        reply, code = {'error': repr(error)}, 500
+                    payload = json.dumps(reply).encode()
+                    self.send_response(code)
+                    self.send_header('Content-Type', 'application/json')
+                    self.send_header('Content-Length', str(len(payload)))
+                    self.end_headers()
+                    self.wfile.write(payload)
+                    return
                 text = TextIteratorStreamer(backend.tokenizer, skip_prompt=True,
                                             skip_special_tokens=True, timeout=900)
                 backend.inf_status = Status(text)
