@@ -218,6 +218,17 @@ against their floors) are in the lane log as input for this step.
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives).
 
+## Coordinator work list (quote 458, 2026-11-25)
+
+Quote 458: every item done and tested with data; full design conformance, good code quality that makes optimization easy, no optimization numbers; every experiment in eval that can run, run.
+
+1. KV backing over several physical extents mapped into one contiguous GPU VA range (today KvPool and Resources slot 4 assume one Object, so a growth needs one extent of the full size: R14c, R14d).
+2. The demand-fault wiring on it: the activation declares the KV tail (`declare_kv_tail`), the owner routes drained faults to `Declared::place`; behind `demand-faults`.
+3. The native weight Upload reads the Instance's VRAM share.
+4. Motivation M4: a microbenchmark of Linux's UVM fault path against an explicit copy of the same bytes.
+5. Flash's drift at position 33,810 (c22ddaf16), from the r13-boundary-r4 Commit trace; then R14f (27B and Flash, both whole outputs coherent).
+6. Then every runnable experiment of `docs/osdi/experiments.md` in its order (M1-M4, RQ1 with RQ3's budget bar, RQ3, RQ2, RQ4, RQ5), one at a time on the GPU lease, each with its receipt.
+
 ## Coordinator
 
 - Baselines, 11-25 00:27 storage freeze applied: no further downloads/environment or image copies. Removed only finished software download caches and two derived boot archives, preserving installed packages/source trees, fine-tunes and every raw receipt; eval/bench/evidence/storage-copy-cleanup-20261125.json. kvcached function awaits an eligible GPU gap; XSched fetch/build is blocked by the explicit download freeze. Assigned order remains kvcached function, XSched Lv1/xserver, libsmctrl sm_120, Aegaeon policy reimplementation.
