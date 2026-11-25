@@ -536,12 +536,12 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
             Management::State => (),
             Management::FlushPrefix => instance.flush_prefix()?,
             Management::Park => match instance.state() {
+                // The park pressure takes (`Instance::park_idle`): an idle
+                // Ready Instance parks, one holding a Request is refused.
                 InstanceState::Ready => {
-                    if instance.accounting().live != 0 || instance.step_in_flight() {
+                    if !instance.park_idle()? {
                         return Err(Error::State);
                     }
-                    instance.quiesce()?;
-                    instance.park()?;
                 }
                 InstanceState::Drained => instance.park()?,
                 InstanceState::Parking | InstanceState::Retained => (),

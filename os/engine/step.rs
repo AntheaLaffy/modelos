@@ -1169,8 +1169,7 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         ticket: u64,
     ) -> Result<crate::gpu::channel::Channel<'a>> {
         if self.state() != crate::InstanceState::Parking
-            || self.accounting().live != 0
-            || self.step_in_flight()
+            || self.holds_requests()
             || self.placement_ticket() != Some(ticket)
             || self.engine.placement_request()
                 != Some(PlacementRequest {

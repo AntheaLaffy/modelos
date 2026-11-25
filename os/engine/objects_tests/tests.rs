@@ -938,6 +938,63 @@ fn pressure_park_excludes_live_requests_and_keeps_the_original_placement_fence()
     c.admit(admission(2, 20), &[3]).unwrap();
 }
 #[test]
+fn every_park_path_waits_for_a_live_request_which_then_finishes_and_the_instance_wakes() {
+    // R14j: Flash was parked and its RAM evicted only after its Request had
+    // been cancelled; no path parks an Instance that holds one. Every park,
+    // wake and RAM release asks `holds_requests`: the Request runs to its
+    // terminal event with its whole output, then the Instance parks, no
+    // Request becomes live while it is parked, and it wakes to serve again.
+    let mut c = instance(Policy::Deadline, 1);
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    assert!(c.holds_requests());
+    assert_eq!(c.park_idle(), Ok(false));
+    assert_eq!(c.park(), Err(Error::State));
+    assert_eq!(c.release_prefix_ram(), Err(Error::State));
+    c.quiesce().unwrap();
+    assert_eq!(
+        c.state(),
+        InstanceState::Quiescing,
+        "admission closes, the Request runs on"
+    );
+    assert_eq!(c.park(), Err(Error::State));
+    assert_eq!(c.retain(), Err(Error::State));
+    assert_eq!(c.engine.placement, [0, 0], "no placement was posted");
+    let mut events = [None; TEST_ROWS];
+    let (mut tokens, mut ended) = (0u32, 0u32);
+    while c.accounting().live != 0 {
+        let n = c.advance(&mut events).unwrap();
+        for e in events[..n].iter().flatten() {
+            assert!(!e.cancelled);
+            tokens += 1;
+            ended += u32::from(e.terminal);
+        }
+        c.acknowledge(1, h, 1).unwrap();
+    }
+    assert_eq!((tokens, ended), (admission(1, 10).output, 1));
+    assert_eq!(c.state(), InstanceState::Drained);
+    assert!(!c.holds_requests());
+    c.park().unwrap();
+    assert_eq!(c.engine.placement, [1, 0]);
+    assert_eq!(c.poll_placement(), Ok(true));
+    assert_eq!(c.state(), InstanceState::Retained);
+    assert_eq!(
+        c.admit(admission(2, 20), &[3]),
+        Err(Error::State),
+        "a parked Instance takes no Request"
+    );
+    assert!(
+        !c.holds_requests(),
+        "so its RAM release never drops a live Request's state"
+    );
+    c.release_prefix_ram().unwrap();
+    c.activate().unwrap();
+    assert_eq!(c.poll_placement(), Ok(true));
+    assert_eq!(c.state(), InstanceState::Ready);
+    let again = c.admit(admission(2, 20), &[3]).unwrap();
+    finish(&mut c, again);
+    assert_eq!(c.accounting().live, 0);
+}
+#[test]
 fn uncertain_activation_retains_reservations_and_blocks_retirement() {
     use crate::step::*;
     let mut c = instance(Policy::Deadline, 1);

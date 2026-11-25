@@ -1067,8 +1067,7 @@ impl<E: Engine> Instance<E> {
         if !matches!(
             self.state,
             InstanceState::Retained | InstanceState::Restoring | InstanceState::Retired
-        ) || self.accounting.live != 0
-            || self.flight.is_some()
+        ) || self.holds_requests()
             || self.engine.prefix_host_bytes() != 0
         {
             return Err(Error::State);
@@ -1371,30 +1370,44 @@ impl<E: Engine> Instance<E> {
     /// Park a drained Instance while retaining its existing memory/channels.
     /// This first lifecycle keeps allocation reservations, not true eviction.
     pub fn retain(&mut self) -> Result<()> {
-        if self.state != InstanceState::Drained
-            || self.accounting.live != 0
-            || self.flight.is_some()
-        {
+        if self.state != InstanceState::Drained || self.holds_requests() {
             return Err(Error::State);
         }
         self.state = InstanceState::Retained;
         Ok(())
     }
+    /// A live Request (admitted and not yet acknowledged) or a Step in
+    /// flight. Every park, wake and RAM release asks this one question
+    /// (`retain`, `park_from`, `release_prefix_ram`, `placement_weights`,
+    /// `detach_placement_channel`), so no park takes a live Request's state
+    /// with it: the Request runs to its terminal event, then the Instance
+    /// parks idle.
+    pub fn holds_requests(&self) -> bool {
+        self.accounting.live != 0 || self.flight.is_some()
+    }
     /// Park only after Request/output work has drained. The engine's actual
     /// empty-batch Step owns placement; metadata alone cannot complete it.
     pub fn park(&mut self) -> Result<()> {
-        if self.state != InstanceState::Drained
-            || self.accounting.live != 0
-            || self.flight.is_some()
-            || self.activation.is_some()
-        {
+        self.park_from(InstanceState::Drained)
+    }
+    /// Pressure, and a control `park`, close admission only on an already
+    /// idle Ready Instance. A refused engine placement leaves it Ready; an
+    /// accepted one still needs the original empty-batch placement fence
+    /// before becoming Retained.
+    pub(crate) fn park_idle(&mut self) -> Result<bool> {
+        match self.park_from(InstanceState::Ready) {
+            Ok(()) => Ok(true),
+            Err(Error::State) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+    /// The one park: from `from`, holding no Request and no placement.
+    fn park_from(&mut self, from: InstanceState) -> Result<()> {
+        if self.state != from || self.holds_requests() || self.activation.is_some() {
             return Err(Error::State);
         }
         self.post_park()
     }
-    /// Pressure closes admission only on an already idle Ready Instance.
-    /// A refused engine placement leaves it Ready; an accepted one still
-    /// needs the original empty-batch placement fence before becoming Retained.
     /// When this Instance last had ready work (0: never), for the VRAM
     /// budget's park order.
     pub fn last_active_ns(&self) -> u64 {
@@ -1443,20 +1456,6 @@ impl<E: Engine> Instance<E> {
     pub fn note_waiting_deadline(&mut self, deadline: u64) {
         if deadline != 0 && (self.waiting_deadline == 0 || deadline < self.waiting_deadline) {
             self.waiting_deadline = deadline;
-        }
-    }
-    pub(crate) fn park_idle(&mut self) -> Result<bool> {
-        if self.state != InstanceState::Ready
-            || self.accounting.live != 0
-            || self.flight.is_some()
-            || self.activation.is_some()
-        {
-            return Ok(false);
-        }
-        match self.post_park() {
-            Ok(()) => Ok(true),
-            Err(Error::State) => Ok(false),
-            Err(error) => Err(error),
         }
     }
     fn post_park(&mut self) -> Result<()> {
@@ -1806,8 +1805,7 @@ impl<E: Engine> Instance<E> {
             .checked_add(self.prefix_charged)
             .ok_or(Error::Capacity)?;
         if !matches!(self.state, InstanceState::Retained | InstanceState::Ready)
-            || self.accounting.live != 0
-            || self.flight.is_some()
+            || self.holds_requests()
             || charged > self.host_limit()
             || device > self.image.bounds.device
         {
