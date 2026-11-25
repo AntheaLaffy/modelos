@@ -65,9 +65,79 @@ fn kv_over_room(kv: u64, others: [u64; 3], share: u64) -> bool {
     kv > crate::memory::tier::share_room(share, others)
 }
 
+/// The Objects a live activation keeps besides its KV, which a growth
+/// replaces: `kept` (its code's mappings and buffers) and every Resources
+/// slot but the KV's (slot 4).
+fn besides_kv(
+    kept: impl Iterator<Item = memory::ObjectId>,
+    slots: impl Iterator<Item = Option<memory::ObjectId>>,
+) -> alloc::vec::Vec<memory::ObjectId> {
+    kept.chain(
+        slots
+            .enumerate()
+            .filter_map(|(slot, id)| id.filter(|_| slot != 4)),
+    )
+    .collect()
+}
+
 #[cfg(test)]
 mod pressure_tests {
     use super::*;
+    #[test]
+    fn grown_kv_beyond_the_share_starts_in_ram_beside_what_the_activation_keeps() {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(99);
+        for tier in [Tier::Vram, Tier::Ram] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let weights = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
+            .unwrap();
+        let templates = memory
+            .allocate(Kind::Tensor, Tier::Ram, 2 << 20, ZERO_BYTES)
+            .unwrap();
+        let local = memory
+            .allocate(Kind::Program, Tier::Vram, 2 << 20, ZERO_BYTES)
+            .unwrap();
+        let native = memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 << 20, ZERO_BYTES)
+            .unwrap();
+        let current = Resources::reserve_state(&mut memory, 8 << 20, 8192, 1, Tier::Vram).unwrap();
+        assert_eq!(current.tier(), Tier::Vram);
+        // Slots: templates, local, two absent, the current KV, three absent,
+        // native metadata; the weights sit behind two mappings.
+        let slots = [
+            Some(templates),
+            Some(local),
+            None,
+            None,
+            Some(current.object()),
+            None,
+            None,
+            None,
+            Some(native),
+        ];
+        let kept = besides_kv([weights, weights].into_iter(), slots.into_iter());
+        assert!(!kept.contains(&current.object()), "the replaced KV");
+        // 16 MiB of weights once, 2 + 2 MiB local and metadata; RAM: nothing.
+        let held = held_vram(&memory, &kept);
+        assert_eq!(held, 20 << 20);
+        // A 32 MiB share leaves 12 MiB beside them: the grown KV takes the
+        // current 8 MiB's place.
+        assert!(!kv_over_room(12 << 20, [held, 0, 0], 32 << 20));
+        assert!(kv_over_room(16 << 20, [held, 0, 0], 32 << 20));
+        assert!(!kv_over_room(1 << 40, [held, 0, 0], 0), "no share, no cap");
+        let grown = Resources::reserve_state(&mut memory, 16 << 20, 16384, 1, Tier::Ram).unwrap();
+        assert_eq!(grown.tier(), Tier::Ram);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 36 << 20);
+    }
     #[test]
     fn kv_beyond_the_share_starts_in_ram_while_vram_is_free() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
@@ -1431,6 +1501,8 @@ impl<'c> Resources<'c> {
     /// Select and charge growth from actual pending demand and free Memory.
     /// NoSpace leaves the initialized pool untouched; no other owner is evicted.
     /// This capability is not a mapped/initialized state or Ready Instance.
+    /// KV its Instance's VRAM share cannot hold beside what the activation
+    /// keeps starts in RAM (`growth_over_share`).
     pub(crate) fn reserve_growth(
         &self,
         reserved_tokens: u64,
@@ -1465,22 +1537,24 @@ impl<'c> Resources<'c> {
             }
             Err(error) => return Err(error),
         };
-        Self::reserve_state_layout(self.model.facts().key, layout, Some(self.instance))
+        // The Instance's VRAM share (design.md 6, quote 186; 0 names none).
+        // Serialized with the registry owner, as this owner pass is.
+        let share =
+            unsafe { crate::engine::owner::registry::vram_share(self.instance) }.unwrap_or(0);
+        let first = if self.growth_over_share(layout, share)? {
+            Tier::Ram
+        } else {
+            Tier::Vram
+        };
+        Self::reserve_state_layout_in(self.model.facts().key, layout, Some(self.instance), first)
     }
     /// Charge the existing replacement-state capability from a layout the
     /// original model queried. A cold wake has no old pool to retain or copy.
     /// This reserves backing only; initialization and MMU fences stay with
-    /// the same Resources construction below.
-    pub(crate) fn reserve_state_layout(
-        key: u64,
-        layout: crate::model::StateLayout,
-        _diagnostic_instance: Option<u64>,
-    ) -> Result<Option<ReservedState>> {
-        Self::reserve_state_layout_in(key, layout, _diagnostic_instance, Tier::Vram)
-    }
-    /// The same reservation starting at `first`: a native activation starts
-    /// at RAM when its Instance's VRAM share cannot hold the KV beside what
-    /// the activation already holds (`kv_over_share`).
+    /// the same Resources construction below. The reservation starts at
+    /// `first`: a native activation starts at RAM when its Instance's VRAM
+    /// share cannot hold the KV beside what the activation already holds
+    /// (`kv_over_share`, and `growth_over_share` for a live growth).
     pub(crate) fn reserve_state_layout_in(
         key: u64,
         layout: crate::model::StateLayout,
@@ -1572,6 +1646,29 @@ impl<'c> Resources<'c> {
             .collect();
         let held = unsafe { objects::with_memory(|m| held_vram(m, &ids)) };
         Ok(kv_over_room(kv.0, [held, local.0, metadata.0], share))
+    }
+    /// Whether this live activation's KV grown to `state` goes straight to
+    /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the
+    /// VRAM the activation keeps besides the KV the growth replaces (its
+    /// code, weight and rotary mappings, its shader-local storage, native
+    /// metadata and every other slot and buffer, each Object once), cannot
+    /// hold it. No share (0): never.
+    fn growth_over_share(&self, state: crate::model::StateLayout, share: u64) -> Result<bool> {
+        if share == 0 || !self.done {
+            return Ok(false);
+        }
+        let kv = Self::device_bytes(state, self.local_bytes, false)?[0].0;
+        let kept = besides_kv(
+            self.upstream
+                .iter()
+                .chain(self.tensors)
+                .map(|mapping| mapping.object())
+                .chain(self.metadata.as_ref().map(|buffer| buffer.object())),
+            // `done`: construction filled every slot.
+            (0..MAPS).map(|i| unsafe { (*self.slots.add(i)).id }),
+        );
+        let held = unsafe { objects::with_memory(|m| held_vram(m, &kept)) };
+        Ok(kv_over_room(kv, [held, 0, 0], share))
     }
     /// Usable token capacity of this exact initialized backing.
     pub(crate) fn kv_tokens(&self) -> u32 {
