@@ -20,6 +20,7 @@
  ],
  "comment": "The standard Qwen3-8B B16 closed measurement, with the 8B selected from the carrier's SECOND native Image (device vdb) rather than being the carrier's default. The carrier stays the published Qwen3-0.6B so the same kernel and Image are reused; the 8B is activated from its own disk by `copies/post/<source>` and every request is routed by numeric Instance (`/generate/<id>`). Codex Turn87 asks for exactly this: source selection, not a body-model alias and not merely an attached disk.",
  "corpus": "bench/corpora/qwen3-8b-closed.jsonl",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-8b.json",
  "engine": "modelos",
  "expected_model": {
   "catalog": {

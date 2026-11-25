@@ -1,0 +1,35 @@
+{
+ "native_boot": {
+  "directory": "/local-nvme/assets/native-capacity-boot-r3/input",
+  "program": {
+   "directory": "/local-nvme/assets/native-capacity-boot-r3/bringup"
+  }
+ },
+ "catalog": "models/catalog/qwen3-0.6b.toml",
+ "native_models": [
+  {
+   "directory": "/local-nvme/assets/qwen3-0.6b-native-image-runtime-v3-r1",
+   "disk_device": "vda",
+   "tokenizer": "/local-nvme/models/qwen3-0.6b/hf/tokenizer.json"
+  },
+  {
+   "directory": "/local-nvme/assets/qwen3-8b-native-image-runtime-v3-r1",
+   "disk_device": "vdb",
+   "tokenizer": "/local-nvme/models/qwen3-8b-hf/tokenizer.json"
+  }
+ ],
+ "text_reference": "/workspaces/modelos/references/text-reference.json",
+ "graph_models": [],
+ "boot_arenas": [
+  [
+   1073741824,
+   536870912,
+   4
+  ],
+  [
+   17179869184,
+   2147483648,
+   4
+  ]
+ ]
+}

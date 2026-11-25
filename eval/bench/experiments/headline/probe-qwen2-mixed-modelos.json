@@ -7,6 +7,7 @@
  ],
  "boundary": "FOUR requests, two per Image, 2 s apart. The 8B requests use a 2048-token prompt because the family composes prefill only at 128 or 2048 rows (native-vllm-owner.c:81) and its Image declares prefill_rows 2048; the trace's 181/388-token prompts land on a 43-row final chunk and return -EOPNOTSUPP. This is a LOAD-PATH probe, not a measurement: it answers whether one guest activates an Instance from the second native Image (device 2), loads it, routes Request traffic to it, and composes its forward step.",
  "corpus": "bench/corpora/mixed-probe-4.jsonl",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-8b.json",
  "engine": "modelos",
  "measurement_policy": "load-path probe: does an Instance activate from the second Image and serve it; not a performance measurement",
  "profile": "small",

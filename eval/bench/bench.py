@@ -254,7 +254,8 @@ def cmd_run(a, entry=None):
     scene = absolute(scene)
     from tools.bench_identity import validate_expected_model, validate_closed_references
     if getattr(a, "dry_run", False):
-        validate_expected_model(scene, a.build)
+        # The run builds the scene's own input set first; the dry run checks that set.
+        validate_expected_model(scene, a.build, planned=True)
     validate_closed_references(scene)
     if scene.get("timeline_capture"):
         # The observer is a host build dependency, not another guest/kernel.

@@ -7,6 +7,7 @@
  ],
  "boundary": "One ModelOS owner, ONE guest, TWO different model Images built into the boot Image as two native sources (device 1 = Qwen3-0.6B 1,381,466,112 B, device 2 = Qwen3-8B 16,453,160,960 B). The default Instance serves the 0.6B from device 1; `source_copies` activates a second Instance FROM device 2, resolved through the guest's own `/modelos/control/native-images` enumeration rather than a hardcoded source token, and each request carries its own Image name (`model_names`). The same 178 original trace requests and nominal arrival shape as headline-qwen4-modelos, split by the trace's own copy index (111 to the 0.6B, 67 to the 8B), arrivals x 1/6 (compressed, not shortened). Answers 'can one host serve different models at one SLO', not a latency: the two Images do different work per token. Not a park/park policy comparison; both Instances stay resident.",
  "corpus": "bench/corpora/qwen2-mixed-trace-hour.jsonl",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-8b.json",
  "engine": "modelos",
  "expected_model": {
   "catalog": {

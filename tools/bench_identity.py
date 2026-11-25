@@ -2,6 +2,30 @@
 import json
 from pathlib import Path
 
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def planned_receipt(inputs):
+    """The native catalogue a scene's own input set builds, read from that set's Images.
+
+    `bench run` builds a scene's `inputs` before it checks the selection, so a dry run
+    checks against that set, not against whichever set the build directory last
+    carried. The rows come from the build's own catalogue admission (device order,
+    self-describing disks, unique identities); nothing is built or attached.
+    """
+    from kernels.capture.image.model_disk import catalog_inputs
+    spec = json.loads(Path(inputs).read_text())
+    def absolute(name):
+        return str(ROOT / name) if name and not Path(name).is_absolute() else name
+    models = spec.get('native_models') or [spec['native_model']]
+    spec = dict(spec, native_models=[dict(row, catalog=absolute(row['catalog'])) if row.get('catalog') else row
+                                     for row in models])
+    rows = catalog_inputs(spec, default_catalog=absolute(spec.get('catalog')))
+    catalog = [dict(device=row['disk']['device'], directory=str(Path(row['model']['directory'])),
+                    catalog=row['manifest'].get('catalog', {})) for row in rows]
+    return dict(pass_=True, image_inputs=str(Path(inputs).resolve()), catalog=catalog[0]['catalog'],
+                native_model=dict(directory=catalog[0]['directory']), native_catalog=catalog)
+
 
 def native_receipt(receipt):
     """Read identities from the retained native disks/text catalogue.
@@ -67,14 +91,25 @@ def validate_closed_references(scene):
                 raise ValueError(f'Missing closed-loop {engine} reference: {shape} B{batch}; corpus/long_corpus must contain original-worker outputs. reference_corpus alone supplies only the open-loop pool')
 
 
-def validate_expected_model(scene, build_dir):
+def validate_expected_model(scene, build_dir, planned=False):
+    """Check the Images a scene expects against the carrier it runs on.
+
+    `planned` is the dry run: a scene that names its own `inputs` is checked against
+    the catalogue that input set builds when the build directory carries another set.
+    """
     expected=scene.get('expected_model')
     if expected is None:return
     if scene.get('engine') not in ('modelos','modelos-control') or not isinstance(expected,dict):
         raise ValueError('expected_model requires a ModelOS scene and explicit identity')
     if not expected.get('catalog') or not expected.get('configuration'):
         raise ValueError('Expected model needs catalog identity and checkpoint dimensions')
-    receipt=native_receipt(json.loads((Path(build_dir)/'build-done.json').read_text()))
+    receipt=json.loads((Path(build_dir)/'build-done.json').read_text())
+    inputs=scene.get('inputs')
+    if planned and inputs:
+        inputs=Path(inputs) if Path(inputs).is_absolute() else ROOT/inputs
+        if receipt.get('image_inputs')!=str(inputs.resolve()):
+            receipt=planned_receipt(inputs)
+    receipt=native_receipt(receipt)
     if receipt.get('pass_') is not True:raise ValueError('Canonical Image build did not pass')
     for key,value in expected['catalog'].items():
         if receipt.get('catalog',{}).get(key)!=value:
