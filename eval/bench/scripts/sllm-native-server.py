@@ -66,7 +66,7 @@ class Cluster:
                   Path(__file__).with_name('sllm-transformers-server.py'))
         helper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(helper)
-        helper.ensure_store(storage)
+        helper.ensure_store(storage, Path(self.cfg['job_root']) / 'sllm-native-store-runtime')
         for model in self.cfg['cluster_models']:
             convert_model(storage, model['name'], model['path'])
         self.spawn('head', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--head', '--port=6379',

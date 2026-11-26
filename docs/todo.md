@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: While MPS runs, queued both sleep0.6B real park/wake controls and native ServerlessLLM function, each dry0 and serialized on GPUlease. Native function stages converted checkpoint store on dedicated writable NVMe share, with per-job daemon pid/log separate from persistent weights; eval/bench/evidence/sllm-native-nvme-function-cpu.json. Native scripts help/AST0; runtime/six-model capacity/full RQ1 integration not claimed.
+
 - Baselines, 11-26: XSchedr3 documented CUDA aliases reproduce r2 graph-capture segfault inside upstream Lv1 launch worker; real priority1 queues exist but0.6B never becomes ready,27B not launched. eval/bench/evidence/xsched-function-r3.json. Exact XSched1.2.0/vLLM0.32/driver615.78.08/5090 graph configuration is not functioning; no universal unsupported claim or paired RQ3 number. Preserve graphs and advance other baseline functions.
 
 - Baselines, 11-26: XSchedr2 on5090 creates real priority1 queues and loads0.6B, then segfaults in upstream launch worker at CUDAgraphcapture; later xserver PID-watcher assertion separately retained. eval/bench/evidence/xsched-function-r2.json. r3 retries released CUDA LD_LIBRARY_PATH aliases withoutLD_PRELOAD, preserving Lv1/graphs/models/fullcontext; wrapper/scene dry0, no function success claimed.

@@ -20,17 +20,19 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def ensure_store(storage):
+def ensure_store(storage, runtime=None):
     """One native store per disposable guest, retained across backend restarts."""
     storage.mkdir(parents=True, exist_ok=True)
-    with (storage / 'startup.lock').open('a') as lock:
+    runtime = storage if runtime is None else runtime
+    runtime.mkdir(parents=True, exist_ok=True)
+    with (runtime / 'startup.lock').open('a') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        pidfile = storage / 'server.pid'
+        pidfile = runtime / 'server.pid'
         if pidfile.exists():
             # Only the exact daemon this runner started is reused.
             os.kill(int(pidfile.read_text()), 0)
             return
-        with (storage / 'server.log').open('ab') as log:
+        with (runtime / 'server.log').open('ab') as log:
             child = subprocess.Popen(
                 ['/workspaces/venvs/sllm312/bin/sllm-store', 'start',
                  '--storage-path', str(storage), '--port', '8073',
@@ -44,7 +46,7 @@ def ensure_store(storage):
                     return
             except OSError:
                 if child.poll() is not None or time.monotonic() > deadline:
-                    raise RuntimeError('ServerlessLLM store failed; see ' + str(storage / 'server.log'))
+                    raise RuntimeError('ServerlessLLM store failed; see ' + str(runtime / 'server.log'))
                 time.sleep(.1)
 
 

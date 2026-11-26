@@ -1,0 +1,24 @@
+{
+  "scope": "CPU fixture preparation and script syntax/help only; queued GPU function not a pass",
+  "function": "sllm-native r1",
+  "storage": "/local-nvme/timing/inputs/baselines/sllm-store",
+  "mount": "Dedicated writable9Pshare over an existing guest-visible localtiming directory; original checkpoint models share remains read-only. Only this function fixture adds the share; no full bench harness integration claim.",
+  "reason": "Native ServerlessLLM converts0.6B/8B checkpoints to store format; large staging belongs onlocalNVMe, not97%-fullworkspace. One canonical store reused across retries.",
+  "daemon_metadata": "Per-job sllm-native-store-runtime pid/lock/log, separate from persistent converted weights, so a previous guest PID is not reused from the durable store.",
+  "guest_memory_mib": 49152,
+  "worker_budget_mib": 57344,
+  "unchanged": "Native0.8 controller/storage-aware scheduler/routers/autoscaler, original two models, original requests/outputlimits; no measured replay or native-policy success inferred from preparation.",
+  "checks": {
+    "sllm-native r1 --dry": 0,
+    "sleep1 r1 --dry": 0,
+    "sleep2 r1 --dry": 0,
+    "native script --help": 0,
+    "component script --help": 0,
+    "three Python AST parses": 0
+  },
+  "raw_help": [
+    "/workspaces/.agent-state/lanes/ws/base/sllm-native-help-r2.log",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-component-help-r3.log"
+  ],
+  "remaining": "Native cluster/store/model loading, real streamed replies and later full RQ1 scene storage integration"
+}
