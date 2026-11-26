@@ -1,0 +1,227 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "{data:venv_vllm}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "port": 18000,
+ "corpus": "bench/corpora/rq1-count-4.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 7200,
+ "request_timeout_ms": 120000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq1-count-4.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "rq1-m00",
+    "model_id": "rq1-m00",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18000,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-4.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "18000",
+     "--gpu-memory-utilization",
+     "0.1"
+    ],
+    "env": {
+     "VLLM_PORT": "28000",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-resident-0",
+     "MPS_START_DAEMON": "1",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps"
+    },
+    "gpu_memory_utilization": 0.1
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m01",
+    "model_id": "rq1-m01",
+    "path": "{data:qwen3-8b-hf}",
+    "port": 18001,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-4.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen3-8b-hf}",
+     "--port",
+     "18001",
+     "--gpu-memory-utilization",
+     "0.6"
+    ],
+    "env": {
+     "VLLM_PORT": "28001",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-resident-1",
+     "MPS_START_DAEMON": "0",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps"
+    },
+    "gpu_memory_utilization": 0.6
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m02",
+    "model_id": "rq1-m02",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18002,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-4.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen3guard-0_6b_hf}",
+     "--port",
+     "18002",
+     "--gpu-memory-utilization",
+     "0.1"
+    ],
+    "env": {
+     "VLLM_PORT": "28002",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-resident-2",
+     "MPS_START_DAEMON": "0",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps"
+    },
+    "gpu_memory_utilization": 0.1
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m03",
+    "model_id": "rq1-m03",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18003,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-4.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-shared-mps.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "18003",
+     "--gpu-memory-utilization",
+     "0.1"
+    ],
+    "env": {
+     "VLLM_PORT": "28003",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-resident-3",
+     "MPS_START_DAEMON": "0",
+     "MPS_LOG_DIRECTORY": "{job}/lifecycle/mps"
+    },
+    "gpu_memory_utilization": 0.1
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  },
+  "closed_clients": false,
+  "think_s": 0
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-4.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-4.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3guard-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-mps.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:nvidia_mps}",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "vLLM0.32 mps",
+  "diagnostic": true,
+  "original_point": "bench/experiments/rq1/rq1-count-4-modelos.json",
+  "weight_bound_receipt": "eval/bench/evidence/rq1-resident-weight-bounds-cpu.json",
+  "boundary": "RQ1 count4 static-share candidate: exact original requests/modelIDs/checkpoints/arrivals/SLO, original vLLM0.32 private resident processes. One8B plus three0.6B BF16 models; fixed0.60 share for8B and0.10 per0.6B (aggregate0.90), no sweep or adaptive budgets. Driver-matched native MPS with one private daemon; original controller/client settings retained. Native weight metadata lower bound is below32GiB; this is necessary, not proof the KV/graphs/contexts fit. Dry only, no count4 GPU startup or SLO/capacity measurement. Count>=6 weight lower bounds separately exceed32GiB; no fakezeroSLO result."
+ },
+ "slo": {
+  "scale": 1.0,
+  "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+  "models": {
+   "rq1-m00": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m01": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m02": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m03": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   }
+  }
+ },
+ "boundary": "RQ1 count4 static-share candidate: exact original requests/modelIDs/checkpoints/arrivals/SLO, original vLLM0.32 private resident processes. One8B plus three0.6B BF16 models; fixed0.60 share for8B and0.10 per0.6B (aggregate0.90), no sweep or adaptive budgets. Driver-matched native MPS with one private daemon; original controller/client settings retained. Native weight metadata lower bound is below32GiB; this is necessary, not proof the KV/graphs/contexts fit. Dry only, no count4 GPU startup or SLO/capacity measurement. Count>=6 weight lower bounds separately exceed32GiB; no fakezeroSLO result.",
+ "closed_clients": false,
+ "think_s": 0
+}

@@ -1,0 +1,182 @@
+{
+  "scope": "CPU checkpoint metadata and candidate scene dry only; no GPU/SLO/capacity result",
+  "device_upper_bound_bytes": 34359738368,
+  "method": "Read only safetensors headers and model configs, sum serialized BF16 bytes for each logical process; deduct a duplicate lm_head when config ties embeddings and both tensors are stored. Ignore all non-BF16 storage and all runtime overhead to keep a conservative lower bound. Repeated checkpoints are independent private resident processes, not weight-sharing IPC.",
+  "checkpoints": {
+    "qwen3-0_6b_hf": {
+      "bf16_tensor_lower_bound_bytes": 1192099840,
+      "tie_deduction_bytes": 311164928,
+      "serialized_bytes_by_dtype": {
+        "BF16": 1503264768
+      },
+      "files": [
+        {
+          "file": "/local-nvme/models/qwen3-0.6b/hf/model.safetensors",
+          "bf16_tensor_bytes": 1503264768
+        }
+      ]
+    },
+    "qwen3-8b-hf": {
+      "bf16_tensor_lower_bound_bytes": 16381470720,
+      "tie_deduction_bytes": 0,
+      "serialized_bytes_by_dtype": {
+        "BF16": 16381470720
+      },
+      "files": [
+        {
+          "file": "/local-nvme/models/qwen3-8b-hf/model-00001-of-00005.safetensors",
+          "bf16_tensor_bytes": 3996241408
+        },
+        {
+          "file": "/local-nvme/models/qwen3-8b-hf/model-00002-of-00005.safetensors",
+          "bf16_tensor_bytes": 3993146880
+        },
+        {
+          "file": "/local-nvme/models/qwen3-8b-hf/model-00003-of-00005.safetensors",
+          "bf16_tensor_bytes": 3959591936
+        },
+        {
+          "file": "/local-nvme/models/qwen3-8b-hf/model-00004-of-00005.safetensors",
+          "bf16_tensor_bytes": 3187830784
+        },
+        {
+          "file": "/local-nvme/models/qwen3-8b-hf/model-00005-of-00005.safetensors",
+          "bf16_tensor_bytes": 1244659712
+        }
+      ]
+    },
+    "qwen3guard-0_6b_hf": {
+      "bf16_tensor_lower_bound_bytes": 1192099840,
+      "tie_deduction_bytes": 311164928,
+      "serialized_bytes_by_dtype": {
+        "BF16": 1503264768
+      },
+      "files": [
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B/model.safetensors",
+          "bf16_tensor_bytes": 1503264768
+        }
+      ]
+    },
+    "qwen3guard-8b_hf": {
+      "bf16_tensor_lower_bound_bytes": 16381470720,
+      "tie_deduction_bytes": 0,
+      "serialized_bytes_by_dtype": {
+        "BF16": 16381470720
+      },
+      "files": [
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model-00001-of-00005.safetensors",
+          "bf16_tensor_bytes": 3996241408
+        },
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model-00002-of-00005.safetensors",
+          "bf16_tensor_bytes": 3993146880
+        },
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model-00003-of-00005.safetensors",
+          "bf16_tensor_bytes": 3959591936
+        },
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model-00004-of-00005.safetensors",
+          "bf16_tensor_bytes": 3187830784
+        },
+        {
+          "file": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B/model-00005-of-00005.safetensors",
+          "bf16_tensor_bytes": 1244659712
+        }
+      ]
+    }
+  },
+  "points": {
+    "rq1-count-12-modelos": {
+      "private_resident_processes": 12,
+      "weight_lower_bound_bytes": 59873310720,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-count-16-modelos": {
+      "private_resident_processes": 16,
+      "weight_lower_bound_bytes": 79831080960,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-count-2-modelos": {
+      "private_resident_processes": 2,
+      "weight_lower_bound_bytes": 17573570560,
+      "weight_bound_exceeds_32GiB": false,
+      "boundary": "Weight bound below32GiB is necessary only; actual KV/graphs/contexts fit/function and replay are unverified for this RQ1 scene."
+    },
+    "rq1-count-4-modelos": {
+      "private_resident_processes": 4,
+      "weight_lower_bound_bytes": 19957770240,
+      "weight_bound_exceeds_32GiB": false,
+      "boundary": "Weight bound below32GiB is necessary only; actual KV/graphs/contexts fit/function and replay are unverified for this RQ1 scene."
+    },
+    "rq1-count-6-modelos": {
+      "private_resident_processes": 6,
+      "weight_lower_bound_bytes": 37531340800,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-count-8-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-rate-0_125-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-rate-0_25-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-rate-1-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-rate-2-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-rate-4-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-slo-0_3-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    },
+    "rq1-slo-0_5-modelos": {
+      "private_resident_processes": 8,
+      "weight_lower_bound_bytes": 39915540480,
+      "weight_bound_exceeds_32GiB": true,
+      "boundary": "Full BF16 private resident weights alone exceed32GiB; no GPU startup attempted and no zeroSLO point."
+    }
+  },
+  "count4_deployment": "One8B fraction0.60 plus three0.6B fraction0.10, aggregate0.90. Explicit fixed deployment chosen without GPU tuning; ordinary resident/time-slice and nativeMPS candidates.",
+  "raw_dry_logs": [
+    "lane/rq1-count-4-resident-timeslice-dry.log (initial manifest entry missing, preparation fixed before run)",
+    "lane/rq1-count-4-resident-timeslice-dry-r2.log",
+    "lane/rq1-count-4-mps-dry.log"
+  ],
+  "limits": "Requested full-private-resident configurations above the weight bound do not fit, as coordinator requested. This is not a native startup receipt, SLO or system-wide capacity result. Count2/4 need actual same-input replays when authorized; no extra GPU run queued.",
+  "count4_dry_exit": {
+    "resident-timeslice": 0,
+    "mps": 0
+  }
+}
