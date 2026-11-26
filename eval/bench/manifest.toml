@@ -873,6 +873,7 @@ runtime = "six sequential backend initializations, then recorded replay"
 tolerance = "completion and setup refusals reported; no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1, vLLM sleep level 2"
 baseline = "Actual vLLM0.32 sleep level2 and original Strata restart, unchanged Azure6 copy-control corpus; guest OOM and cancellation receipts are setup evidence, not capacity/SLO results."
+function_receipt = "eval/bench/evidence/vllm-sleep2-function-r1.json: real0.6Blevel2sleep/wake/reload_weights/replyexit0, notAzure6capacity"
 
 [experiment.headline-qwen2-sllm]
 claim = "Many-model host component control"

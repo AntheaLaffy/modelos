@@ -1,0 +1,29 @@
+{
+  "scope": "One-model real level2 sleep/wake/weight reload/request only; not six-model capacity or latency data",
+  "scene": "headline-azure6-sleep2",
+  "job": "/workspaces/modelos/jobs/base-sleep2-function-r1",
+  "exit": 0,
+  "source_record": "/workspaces/modelos/jobs/base-sleep2-function-r1/source.txt",
+  "model": "First declaredQwen3-0.6B-copy0 BF16 onvLLM0.32.0",
+  "case_id": "azure-functions-48022",
+  "mechanism": "Original CuMem backend; POST/sleep?level=2, POST/wake_up, POST/collective_rpc methodreload_weights, then original completion. No simulated swap.",
+  "http_receipts": {
+    "sleep_level2": 200,
+    "wake_up": 200,
+    "collective_rpc_reload_weights": 200,
+    "completion": 200
+  },
+  "raw_server_log": "lifecycle/model-0/server.log (nativeCuMem and control endpoint records)",
+  "replies": [
+    {
+      "model_id": "qwen3-0.6b-copy0",
+      "case_id": "azure-functions-48022",
+      "text": "ite,\" underscoring the profound and enigmatic nature of these commands. The language employed is not merely descriptive but also serves to evoke a sense of awe and reverence, making the instructions seem as if they are part of",
+      "finish_reason": "length"
+    }
+  ],
+  "manual_text_review": "Readable prompt continuation, original output limit; no quality or output-identity claim.",
+  "boundary": "Only first0.6B backend of declared six-model scene ran for this function. Historical Azure6 startup/cancellation/memory records retained; no six-model feasibility or measured SLO inferred. No timing extracted.",
+  "related_level1": "eval/bench/evidence/vllm-sleep1-function-r1.json",
+  "remaining": "Full RQ1 multi-model workload curves and native ServerlessLLM/27B comparison functions are separate."
+}

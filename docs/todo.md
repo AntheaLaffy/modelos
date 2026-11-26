@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: vLLM sleep2 functionr1 exit0 on first0.6B backend: actual level2 park, wake, collective_rpc reload_weights and original request all HTTP200/readabletext; eval/bench/evidence/vllm-sleep2-function-r1.json. Together with independent sleep1 receipt, proves one-model mechanisms only; full six-model startup/capacity remains separate, no timings extracted.
+
 - Baselines, 11-26: Native ServerlessLLM store conversion is one-time preparation; added explicit --prepare-only before server readiness, original save_model and canonical NVMe store reused. eval/bench/evidence/sllm-store-preparation-cpu.json; native help/AST0. r1 later exits1 while8B conversion incomplete beforeRay/request; eval/bench/evidence/sllm-native-function-r1.json. r2 will prepare before ordinary readiness; no native-policy success claimed.
 
 - Baselines, 11-26: vLLM sleep1 functionr1 exit0 on first0.6B backend: upstream CuMem park(level1), wake and original Azure6 request all HTTP200, readable text; eval/bench/evidence/vllm-sleep1-function-r1.json. Single-model mechanism only, historical six-model guest OOM/capacity unresolved; no timings extracted. NativeServerlessLLM currently haslease, other queued functions remain pending.
