@@ -2395,37 +2395,63 @@ impl<'c> Resources<'c> {
         if wanted <= u64::from(self.kv_tokens) {
             return Ok(None);
         }
-        let target = wanted
-            .max(u64::from(self.kv_tokens).saturating_mul(2))
-            .min(u64::from(u32::MAX)) as u32;
-        let layout = match self.model.state_layout_for_tokens(target) {
-            Ok(layout) if layout.kv_tokens > self.kv_tokens => layout,
-            Ok(_) | Err(Error::Capacity) => {
-                #[cfg(target_os = "none")]
-                {
-                    crate::log::puts(c"ROLE_STATE_GROWTH layout_wait instance=");
-                    unsafe { crate::log::role_hex(self.instance) };
-                    crate::log::puts(c" tokens=");
-                    unsafe { crate::log::role_hex(u64::from(target)) };
-                    crate::log::puts(c" current=");
-                    unsafe { crate::log::role_hex(u64::from(self.kv_tokens)) };
-                    crate::log::puts(c"\n");
+        for target in Self::growth_targets(wanted, self.kv_tokens)
+            .into_iter()
+            .flatten()
+        {
+            let layout = match self.model.state_layout_for_tokens(target) {
+                Ok(layout) if layout.kv_tokens > self.kv_tokens => layout,
+                Ok(_) | Err(Error::Capacity) => {
+                    #[cfg(target_os = "none")]
+                    {
+                        crate::log::puts(c"ROLE_STATE_GROWTH layout_wait instance=");
+                        unsafe { crate::log::role_hex(self.instance) };
+                        crate::log::puts(c" tokens=");
+                        unsafe { crate::log::role_hex(u64::from(target)) };
+                        crate::log::puts(c" current=");
+                        unsafe { crate::log::role_hex(u64::from(self.kv_tokens)) };
+                        crate::log::puts(c"\n");
+                    }
+                    continue;
                 }
-                return Ok(None);
+                Err(error) => return Err(error),
+            };
+            let layout = KvLayout::over(self.model, layout)?;
+            // The Instance's VRAM share (design.md 6, quote 186; 0 names none).
+            // Serialized with the registry owner, as this owner pass is.
+            let share =
+                unsafe { crate::engine::owner::registry::vram_share(self.instance) }.unwrap_or(0);
+            let first = if self.growth_over_share(layout, share)? {
+                Tier::Ram
+            } else {
+                Tier::Vram
+            };
+            if let Some(reserved) = Self::reserve_state_layout_in(
+                self.model.facts().key,
+                layout,
+                Some(self.instance),
+                first,
+            )? {
+                return Ok(Some(reserved));
             }
-            Err(error) => return Err(error),
-        };
-        let layout = KvLayout::over(self.model, layout)?;
-        // The Instance's VRAM share (design.md 6, quote 186; 0 names none).
-        // Serialized with the registry owner, as this owner pass is.
-        let share =
-            unsafe { crate::engine::owner::registry::vram_share(self.instance) }.unwrap_or(0);
-        let first = if self.growth_over_share(layout, share)? {
-            Tier::Ram
+        }
+        Ok(None)
+    }
+    /// The state sizes a growth tries, in order: twice the current pool (it
+    /// amortizes repeated growth), then the demand itself when that is
+    /// smaller. With the doubled size alone, an AgentX turn on the 27B asked
+    /// for 262,144 tokens (17 GB) and waited for good while its own demand
+    /// had backing (bench-agentx-27b-modelos-1795651445017431891).
+    pub(crate) fn growth_targets(wanted: u64, current: u32) -> [Option<u32>; 2] {
+        let exact = wanted.min(u64::from(u32::MAX)) as u32;
+        let doubled = wanted
+            .max(u64::from(current).saturating_mul(2))
+            .min(u64::from(u32::MAX)) as u32;
+        if doubled > exact {
+            [Some(doubled), Some(exact)]
         } else {
-            Tier::Vram
-        };
-        Self::reserve_state_layout_in(self.model.facts().key, layout, Some(self.instance), first)
+            [Some(exact), None]
+        }
     }
     /// Charge the existing replacement-state capability from a layout the
     /// original model queried. A cold wake has no old pool to retain or copy.
@@ -2744,5 +2770,31 @@ impl<'c> Resources<'c> {
             super::retirement::buffer(&mut self.tail_buffer)?;
         }
         Ok(true)
+    }
+}
+
+#[cfg(test)]
+mod growth_target_tests {
+    use super::Resources;
+
+    #[test]
+    fn a_growth_tries_twice_the_pool_then_the_demand_itself() {
+        // 131,072 tokens held, 140,000 wanted: 262,144 first, then 140,000.
+        assert_eq!(
+            Resources::growth_targets(140_000, 131_072),
+            [Some(262_144), Some(140_000)]
+        );
+        // A demand past twice the pool is tried once, as itself.
+        assert_eq!(
+            Resources::growth_targets(300_000, 131_072),
+            [Some(300_000), None]
+        );
+        // A tiny pool doubles past a small demand, then falls back to it.
+        assert_eq!(Resources::growth_targets(3, 2), [Some(4), Some(3)]);
+        // Clamped to the u32 range the layouts take.
+        assert_eq!(
+            Resources::growth_targets(u64::MAX, 1),
+            [Some(u32::MAX), None]
+        );
     }
 }
