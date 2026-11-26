@@ -30,5 +30,6 @@
     "eval/bench/scripts/vllm-27b-prebuild.sh bash -n0; original Ninja -n0",
     "/workspaces/.agent-state/lanes/ws/base/vllm27-function-r2-dry.json"
   ],
-  "boundary": "No architecture unsupported claim, no output quality/SLO/capacity or full720-row AgentX comparison. Separate SGLang memory refusal retained. No timing extracted."
+  "boundary": "No architecture unsupported claim, no output quality/SLO/capacity or full720-row AgentX comparison. Separate SGLang memory refusal retained. No timing extracted.",
+  "subsequent_prebuild": "eval/bench/evidence/vllm-27b-prebuild-r2.json records host budget interruption, unique r3 retry; no compiler or architecture refusal."
 }

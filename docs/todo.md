@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: vLLM27 prebuildr2 stopped at hostRSS8GiB budget under two native compile jobs, not a compiler/model error; no functionr2 launched. eval/bench/evidence/vllm-27b-prebuild-r2.json. Same-cache prebuildr3 uses one compile job and16GiB total/host budget, script/Ninja dry0; original model/context/MTP/graphs/request settings preserved.
+
 - Baselines, 11-26: libsmctrl author artifact builds unchanged with existingCUDA13.5 and sm120; library plus original global/next/stream test programs exist, buildexit0 and object caches removed. eval/bench/evidence/libsmctrl-ecrts25-cpu.json. Original native tests dry0 and detached onGPUlease; compilation is not masking support, no LithOS equivalence or performance claim.
 
 - Baselines, 11-26: NativeSLLM r2 never booted:48GiB guest plus launcher reserve could not fit current host memory, while it heldGPUlease. Saved admission receipt, stopped only own waiting supervisor and releasedlease; eval/bench/evidence/sllm-native-function-r2.json. Function-only nativeSLLM r3 and existing vLLM27 retry use original32GiB stock guest (dry0), same models/policy/context/MTP/requests; historical48GiB attempt retained, no policy refusal/function pass inferred.
