@@ -28,6 +28,17 @@
   "validation": {
     "python_AST": 0,
     "native_scene_dry": 0,
-    "RQ1_scene_dry": 0
+    "RQ1_scene_dry": 0,
+    "framework_confirmation": {
+      "exit": 0,
+      "tests": 99,
+      "failures": 0,
+      "errors": 0,
+      "source_commit": "4ad396c55",
+      "result": "/workspaces/.agent-state/lanes/ws/base/sllm-r4-framework-confirm-r1.json",
+      "log": "/workspaces/.agent-state/lanes/ws/base/sllm-r4-framework-confirm-r1.log",
+      "memory_receipt": "/workspaces/modelos/jobs/base-sllm-r4-framework-confirm-r1/memory.json",
+      "scope": "Existing tests/test_framework.py only; not native SLLM inference, actor lifetime runtime or scene qualification"
+    }
   }
 }

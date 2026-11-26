@@ -263,6 +263,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Post-fix framework confirmation on4ad396c55 exits0,99/99 existing tests/test_framework.py, no guest and shared8GiB host supervision. Added raw log/result/memory references to eval/bench/evidence/sllm-native-function-r4.json. Framework evidence only; no native actor-lifetime runtime, inference, stream or capacity qualification and no GPU rerun.
+
 - Baselines, 11-26: NativeSLLM functionr4 exits1: real Ray cluster/store hardware and both checkpoint registrations complete, then GCS reports controller has no references and destroys its routers; first generationHTTP500, no reply. eval/bench/evidence/sllm-native-function-r4.json. Keep the same controller handle on Cluster after start returns (also inherited by RQ1); native/RQ1 scene dry0 and AST0. No successful inference or capacity claim; r4 is not rerun under the once-only grant.
 
 - Baselines, 11-26: CPU-only r8 native constructor check exits0: original controller/store manager/storage-aware scheduler plus16 original routers all ready on20CPU/2control head; both nodes0GPU, every actor CUDA visibility empty/initializationFalse. eval/bench/evidence/sllm-native-actors-cpu-r8.json. Confirms corrected logical admission and worker-hook imports only: controller models/store hardware remain empty, no policy/register/daemon/model/inference. Guest32GiB fit/native GPU function remain unverified; no new GPU queue.
