@@ -33,6 +33,13 @@ BUILD = paths["build"]
 DISK_BASE = paths["snapshots"]
 ORACLE = None
 
+
+# The host side of a job's RSS budget, beside the guest RAM and QEMU's loader ROMs:
+# the worker, the load generator and its corpus. 2 GiB held until 11-25, when the
+# AgentX client alone reached 2.16 GB and the watchdog stopped agentx-27b-modelos
+# 60 MB over its budget (bench-agentx-27b-modelos-1795649025102710809).
+HOST_ALLOWANCE_MIB = 4096
+
 def build_record(build_dir):
     """What a job records about the build it runs, and the paths it needs.
 
@@ -973,7 +980,7 @@ def supervise(job):
     code, memory = bounded(
         job,
         [sys.executable, str(Path(__file__).resolve()), "prepare", str(job)],
-        budget_mib=guest_mib + 2048 + loader_mib,
+        budget_mib=guest_mib + HOST_ALLOWANCE_MIB + loader_mib,
     )
     memory["budget_inputs_error"] = budget_error
     memory["loader_memory_mib"] = loader_mib

@@ -728,7 +728,7 @@ finally:os.close(fd)
                 memory, "supervise", return_value=(1, dict(worker_returncode=1))
             ) as bounded:
                 self.assertEqual(job.supervise(root), 1)
-            self.assertEqual(bounded.call_args.kwargs["budget_mib"], 45056 + 2048 + 3073)
+            self.assertEqual(bounded.call_args.kwargs["budget_mib"], 45056 + 4096 + 3073)
             self.assertEqual(
                 json.loads((root / "done.json").read_text())["memory"]["loader_memory_mib"], 3073
             )
