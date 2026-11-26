@@ -161,14 +161,15 @@
       "scene": null,
       "receipt": "eval/bench/evidence/aegaeon-policy-preparation-cpu.json",
       "actual_exit": null,
-      "observed_scope": "Policy components and synchronous selected-request step adapter implemented; CPU regressions and installed InprocClient/Request interface callback checks only.",
-      "beyond_observation": "No real EngineCore/model/GPU inference, physical KV/weight handoff, scene, calibrated cost data or full baseline. CPU callback/interface checks do not prove device state correctness.",
+      "observed_scope": "Policy, synchronous batch-step and active KV checkpoint/connector/residency components implemented; CPU tensor/native API tests only.",
+      "beyond_observation": "No physical GPU KV/weight handoff, real inference, serving scene, calibrated costs or full baseline qualification.",
       "preparation_receipts": [
         "eval/bench/evidence/aegaeon-offload-api-cpu.json",
         "eval/bench/evidence/aegaeon-policy-components-cpu-r1.json",
-        "eval/bench/evidence/aegaeon-stepper-cpu-r1.json"
+        "eval/bench/evidence/aegaeon-stepper-cpu-r1.json",
+        "eval/bench/evidence/aegaeon-kv-checkpoint-cpu-r1.json"
       ],
-      "next": "Integrate group/batch lifecycle and real KV/weight transition before a function/scene; no GPU run submitted."
+      "next": "Integrate model-worker control and full group/batch lifecycle; validate actual GPU checkpoint/sleep/restore before a scene."
     }
   ],
   "shared_workload_preparation": {

@@ -1,0 +1,23 @@
+{
+  "scope": "Active KV checkpoint/connector/residency code with CPU tensor and native interface validation only",
+  "implementation": [
+    "Copies only the computed blocks through native byte placement views, deduplicates shared source blocks and keeps the previous checkpoint generation until all copies complete.",
+    "Connector restores full computed boundaries including partial blocks to newly allocated native block IDs; ready is published only after copying and synchronization.",
+    "Residency pauses keep/clear_cacheFalse, captures and acknowledges all workers, then uses native preemption with reset_connectorFalse, trims stopped elastic pools, and offloads native sleep-enabled weights. Wake resumes the native connector load path. Failed backup before release resumes unchanged requests."
+  ],
+  "validation": {
+    "kv_tests": 10,
+    "kv_exit": 0,
+    "kv_log": "/workspaces/modelos/jobs/base-aegaeon-kv-confirm-r1/kv-tests.log",
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-kv-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limitations": [
+    "Tests copy real CPU tensor bytes and use the installed connector base/factory; model execution, scheduler/worker RPC and device synchronization are CPU substitutes. No EngineCore/model/GPU construction, inference, physical memory release or sampler proof.",
+    "Initial connector scope is one FullAttentionSpec group; no hybrid/MTP support or serving scene is claimed. Native request state remains owned by the original engine.",
+    "Live GPU tensor placement, actual worker registration, load completion behavior and weight/KV restoration still need an authorized function. No extra GPU check, profile, benchmark-setting change or performance data."
+  ],
+  "next": "Wire group/batch lifecycle, model worker RPC and cost inputs into the named serving adapter, then obtain its real function receipt before registering scenes."
+}
