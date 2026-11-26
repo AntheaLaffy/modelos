@@ -22,7 +22,8 @@
   "engine": "SGLang 0.5.23 NEXTN MTP with HiCache",
   "diagnostic": true,
   "source": "https://docs.sglang.io/docs/advanced_features/hicache_best_practices",
-  "boundary": "Original AgentX 27B corpus, four closed-loop clients and recorded gaps; original NVFP4 checkpoint. Trained context 262144, NEXTN steps3/topk1/drafttokens4, static fraction0.92 and8 running requests as the accepted AgentX MTP wrapper. HiCache page64 and memory-aware host sizing, hybrid-state support from installed SGLang. No disk backend, no context truncation or fallback to non-MTP. Context ceiling is not proof a 256K active request fits on32GiB. No GPU smoke or measurement yet."
+  "boundary": "Original AgentX 27B corpus, the original closed-loop clients and recorded gaps; original NVFP4 checkpoint. Trained context 262144, NEXTN steps3/topk1/drafttokens4, static fraction0.92 and8 running requests as the accepted AgentX MTP wrapper. HiCache page64 and memory-aware host sizing, hybrid-state support from installed SGLang. No disk backend, no context truncation or fallback to non-MTP. Context ceiling is not proof a 256K active request fits on32GiB. Functionr1 loads target and MTP weights but fails before HTTP readiness: hybrid-state cache holds1slot while each request needs5, giving max_num_reqs0. No AgentX request was sent, and no SLO/capacity or universal support result is inferred.",
+  "function_receipt": "eval/bench/evidence/sglang-27b-hicache-function-r1.json"
  },
  "artifacts": [
   {

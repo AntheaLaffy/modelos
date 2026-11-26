@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Corrected stale scene provenance for time slicing and fine-tune kvcached (actual independent function receipts pass) and27B HiCache (actual state-cache refusal before request). Each scene now links its existing receipt and dry recheck passes; deployment/workload unchanged, no new GPU run or replay/SLO/capacity claim.
+
 - Baselines, 11-26: kvcached RQ1 scene preparation now covers all13 existing points (count2 previously plus12 new count/rate/SLO scenes), supportedvLLM0.30, original checkpoint/model IDs/corpora/arrivals/targets; all12 new scene dry checks exit0. eval/bench/evidence/rq1-kvcached-points-cpu.json. No replay submitted or memory-fit/SLO/capacity result; public lifecycle slo forwarding remains open.
 
 - Baselines, 11-26: Prepared count-2 RQ1 scenes for kvcached, resident/time slicing, MPS and sleep1/2 on the exact existing corpus/base0.6B+8B, rq1-m00/m01, arrivals and SLO; no replay submitted. Shared eval/lifecycle.py recorded_together client config currently omits slo (unlike eval/perf.py), so scaled-SLO evaluation remains open; scene dry checks are preparation only. NativeServerlessLLM and larger-count points remain next after native function/storage wiring.

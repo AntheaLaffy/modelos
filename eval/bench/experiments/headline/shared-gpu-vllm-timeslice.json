@@ -101,6 +101,7 @@
  "oracle_provenance": {
   "engine": "vLLM 0.32.0 timeslice",
   "diagnostic": true,
-  "boundary": "Two independent resident servers share GPU0, Qwen3-0.6B and Qwen3-8B BF16, fixed memory fractions 0.20/0.70. Existing mixed trace, original lengths and arrivals at sixfold compression, same recorded-arrival client. Ordinary CUDA context time slicing; no MPS controller. No GPU smoke or measurement yet."
+  "boundary": "Two independent resident servers share GPU0, Qwen3-0.6B and Qwen3-8B BF16, fixed memory fractions 0.20/0.70. Existing mixed trace, original lengths and arrivals at sixfold compression, same recorded-arrival client. Ordinary CUDA context time slicing; no MPS controller. Functionr2 answers one original request from each resident backend; 8B text is repetitive. This is function evidence only, without workload replay, timing, SLO or capacity data.",
+  "function_receipt": "eval/bench/evidence/timeslice-function-r2.json"
  }
 }
