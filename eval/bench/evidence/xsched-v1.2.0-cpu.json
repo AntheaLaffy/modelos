@@ -55,10 +55,10 @@
     "./modelos bench run rq3-xsched-chat-agent --dry": 0
   },
   "limitations": [
-    "Native CUDA build is resource queued; install is not yet claimed",
     "Actual XQueue attachment and graph operation on sm_120 need GPU function",
     "Fixed memory shares may refuse full262144 context beside chat; do not shrink/truncate to claim success",
-    "Existing recorded_together arrival replay does not forward closed_clients, so prepared corpus is not yet a full session/tool-gap RQ3 measurement"
+    "Existing recorded_together arrival replay does not forward closed_clients, so prepared corpus is not yet a full session/tool-gap RQ3 measurement",
+    "Installed build is not a functional sm_120/graph/priority result; XSched pair functionr1 submitted separately."
   ],
   "build_recipe": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.sh",
   "build_log": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log",
@@ -72,9 +72,13 @@
     },
     {
       "attempt": "r2",
-      "status": "queued/running, outcome pending",
+      "status": "CUDA build/install/ldd/build-cache clean all completed; combined job exit1 from subsequent framework suite",
       "repair": "Fetched exact release-pinned IPC nestedboost-ipc archive2950588bytes into existing source tree, no build configuration/runtime substitution",
-      "raw": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log"
+      "raw": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log",
+      "build_successful": true,
+      "installed_path": "/workspaces/modelos/assets/xsched/output",
+      "installed_disk_size": "7.0MiB",
+      "remaining_build_tree": "3.7MiB after clean target"
     }
   ],
   "upstream_vllm_caveat": {
@@ -85,5 +89,16 @@
       "/workspaces/modelos/assets/xsched/issue-22.json",
       "/workspaces/modelos/assets/xsched/issue-22-comments.json"
     ]
+  },
+  "framework_suite": {
+    "scope": "tests/test_framework.py only; does not cover kvcached/XSched/other baseline scene behavior",
+    "attempt": "r3",
+    "exit": 1,
+    "tests": 99,
+    "errors": 1,
+    "failures": 0,
+    "cause": "Build recipe PATH restricted to CUDA/bin:/usr/bin:/bin, so shutil.which(chroot) returnedNone; /usr/sbin/chroot exists. No test/runtime code failure inferred.",
+    "repair": "r4 runs under GPUlease with no guest using normal systemPATH including/usr/sbin; raw result pending",
+    "raw": "/workspaces/.agent-state/lanes/ws/base/pyunit-r3.log"
   }
 }
