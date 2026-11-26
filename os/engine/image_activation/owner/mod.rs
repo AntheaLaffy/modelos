@@ -1957,7 +1957,13 @@ impl Owner {
                             envelope::role_hex(resources.instance());
                             puts(c"; binding_pending\n");
                         }
-                        Ok(false) => {}
+                        Ok(false) => {
+                            if let Some(tier) = resources.map_waiting() {
+                                if let Some(images) = self.retained_activations.as_mut() {
+                                    images.request_room(tier, resources.instance());
+                                }
+                            }
+                        }
                         Err(error) => {
                             self.native_resources_done = true;
                             self.boot.fail(envelope::role_now_ns());

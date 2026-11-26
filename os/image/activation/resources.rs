@@ -860,6 +860,25 @@ fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(us
         .ok_or(Error::Capacity)?;
     Ok((start, end))
 }
+/// Only an unposted map can run out of Object records without a device
+/// reference escaping: PageTables rolls its prepared directory transaction
+/// back. Keep its original object/VA and ask the existing RAM reclaim path
+/// for records before retrying. A refused finish or uncertain write stays an
+/// error, never a new fence or a completed mapping.
+fn mapping_progress(
+    waiting: &mut Option<Tier>,
+    result: core::result::Result<bool, (memory::Error, bool, usize)>,
+) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+    *waiting = None;
+    match result {
+        Err((memory::Error::Capacity, false, _)) => {
+            *waiting = Some(Tier::Ram);
+            Ok(false)
+        }
+        other => other,
+    }
+}
+
 fn page(bytes: u64) -> Result<u64> {
     bytes
         .checked_add(4095)
@@ -1152,6 +1171,7 @@ pub struct Resources<'c> {
     state_nodes: [u16; retained::SPANS],
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
+    map_waiting: Option<Tier>,
     entry_error: Option<gpu::Error>,
     done: bool,
     started: u64,
@@ -1386,6 +1406,7 @@ impl<'c> Resources<'c> {
             state_nodes: [0; retained::SPANS],
             failed: None,
             mmu_error: None,
+            map_waiting: None,
             entry_error: None,
             done: false,
             started: now,
@@ -1987,7 +2008,20 @@ impl<'c> Resources<'c> {
                     .map_step(space)
                     .map_err(|(e, finish)| (e, finish, index))
             };
-            match step {
+            if matches!(step, Err((memory::Error::Capacity, false, _)))
+                && self.map_waiting.is_none()
+            {
+                let slot = &*self.slots.add(index);
+                super::retirement::refusal(
+                    c"state_map_wait",
+                    memory::Error::Capacity,
+                    slot.id,
+                    slot.id
+                        .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
+                        .map_or(0, |object| object.bytes),
+                );
+            }
+            match mapping_progress(&mut self.map_waiting, step) {
                 Ok(true) => self.mapped += 1,
                 Ok(false) => return Ok(false),
                 Err((e, finish, index)) => {
@@ -2720,6 +2754,11 @@ impl<'c> Resources<'c> {
             self.native_bytes,
         ]
     }
+    /// An unposted map is waiting for the existing RAM reclaim path to
+    /// free Object records. Its original reserved KV and VA remain owned.
+    pub(crate) fn map_waiting(&self) -> Option<Tier> {
+        self.map_waiting
+    }
     /// Exact retained admission/map diagnostics.
     pub fn errors(&self) -> (usize, Option<memory::Error>, Option<gpu::Error>) {
         (self.mapped, self.mmu_error, self.entry_error)
@@ -2873,5 +2912,124 @@ mod growth_target_tests {
             [Some(200_000), Some(140_000)]
         );
         assert_eq!(Resources::growth_targets(9, 16, 262_144), [None, None]);
+    }
+}
+
+#[cfg(test)]
+mod mapping_pressure_tests {
+    use super::*;
+    use crate::gpu::page_tables::{PageTables, Quiescent};
+    use crate::gpu::simulated::Mmu;
+    use crate::memory::{AddressReservations, Location, ObjectMemory, Range};
+
+    #[test]
+    fn a_reserved_growth_keeps_its_kv_and_va_after_map_capacity_then_fences_after_reclaim() {
+        let mut memory = ObjectMemory::<16, 32>::new(973);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: ZERO_BYTES,
+                    bytes: 4 << 30,
+                },
+            )
+            .unwrap();
+        // The four-model failure's actual reserved 16,384-token KV size.
+        let kv =
+            KvBacking::reserve(&mut memory, Tier::Ram, 0x90200000, ZERO_BYTES, 16384, 1).unwrap();
+        let object = kv.extents()[0];
+        let retained: alloc::vec::Vec<_> = (0..9)
+            .map(|_| {
+                memory
+                    .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                    .unwrap()
+            })
+            .collect();
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 4 << 30,
+        };
+        let mut addresses = AddressReservations::<32>::new(managed).unwrap();
+        let lease = addresses.reserve(object.bytes, ZERO_BYTES).unwrap();
+        let root = Location {
+            tier: Tier::Ram,
+            address: 0x1000,
+        };
+        let mut tables = PageTables::<16>::new_in(root, managed, Tier::Ram).unwrap();
+        let mut mmu = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let before = memory.occupancy();
+        let refused = tables
+            .map(
+                &mut memory,
+                &mut mmu,
+                object.id,
+                lease.range.address,
+                &quiet,
+            )
+            .map(|_| true)
+            .map_err(|error| (error, false, 4));
+        assert_eq!(refused, Err((memory::Error::Capacity, false, 4)));
+        let mut waiting = None;
+        assert_eq!(mapping_progress(&mut waiting, refused), Ok(false));
+        assert_eq!(waiting, Some(Tier::Ram));
+        assert_eq!(memory.get(object.id), Ok(object));
+        assert_eq!(memory.occupancy(), before, "unpublished tables rolled back");
+        assert!(!tables.uncertain());
+        assert!(mmu.words.is_empty(), "no PTE publication or completion");
+        assert_eq!(mmu.translate(root, lease.range.address), None);
+        let reserved_va = addresses.stats();
+        // The policy frees idle cached Objects, not the KV or its lease.
+        for id in retained {
+            memory.free(id).unwrap();
+        }
+        let pending = tables
+            .map(
+                &mut memory,
+                &mut mmu,
+                object.id,
+                lease.range.address,
+                &quiet,
+            )
+            .unwrap();
+        assert_eq!(mapping_progress(&mut waiting, Ok(false)), Ok(false));
+        assert_eq!(waiting, None, "a posted map waits for its own fence");
+        let mapped = pending.finish(&mut tables, &mut mmu).ok().unwrap();
+        assert_eq!(mapping_progress(&mut waiting, Ok(true)), Ok(true));
+        assert_eq!(addresses.stats(), reserved_va);
+        assert_eq!(
+            (mapped.object(), mapped.virtual_address(), mapped.bytes()),
+            (object.id, lease.range.address, 0x90200000)
+        );
+        assert_eq!(
+            mmu.translate(root, lease.range.address + object.bytes - 4096),
+            Some(Location {
+                address: object.location.address + object.bytes - 4096,
+                tier: Tier::Ram
+            })
+        );
+        assert_eq!(memory.free(object.id), Err(memory::Error::Busy));
+        tables
+            .unmap(&mut memory, &mut mmu, mapped, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut memory, &mut tables, &mut mmu)
+            .ok()
+            .unwrap();
+        addresses.release(lease.ticket).unwrap();
+        assert!(kv.retire(&mut memory).is_ok());
+    }
+    #[test]
+    fn a_refused_finish_or_uncertain_map_never_becomes_a_capacity_wait() {
+        for (error, finish) in [
+            (memory::Error::Capacity, true),
+            (memory::Error::Uncertain, false),
+            (memory::Error::Stale, false),
+        ] {
+            let mut waiting = Some(Tier::Ram);
+            let refused = Err((error, finish, 4));
+            assert_eq!(mapping_progress(&mut waiting, refused), refused);
+            assert_eq!(waiting, None);
+        }
     }
 }
