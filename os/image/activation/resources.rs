@@ -248,6 +248,47 @@ mod pressure_tests {
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
     }
     #[test]
+    fn a_growth_reserved_in_ram_moves_to_the_vram_its_park_gave_back() {
+        // The 27B's growth was reserved while its old KV filled VRAM and
+        // stayed in RAM after the park (agentx-27b-modelos on da73fecb9).
+        let mut memory = memory::ObjectMemory::<16, 32>::new(97);
+        for (tier, bytes) in [(Tier::Vram, 16 << 20), (Tier::Ram, 64 << 20)] {
+            memory
+                .add_range(
+                    tier,
+                    memory::Range {
+                        address: ZERO_BYTES,
+                        bytes,
+                    },
+                )
+                .unwrap();
+        }
+        let old_kv = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, ZERO_BYTES)
+            .unwrap();
+        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Vram).unwrap();
+        assert!(held
+            .extents()
+            .iter()
+            .all(|extent| extent.location.tier == Tier::Ram));
+        // While the old KV still holds VRAM, nothing moves.
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).is_none());
+        // The park gives the old KV's VRAM back.
+        memory.free(old_kv).unwrap();
+        let fresh = Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).unwrap();
+        assert!(fresh
+            .extents()
+            .iter()
+            .all(|extent| extent.location.tier == Tier::Vram));
+        assert_eq!(fresh.bytes(), held.bytes());
+        held.retire(&mut memory).ok().unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 64 << 20);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
+        // A KV already wholly in VRAM stays as it is.
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &fresh).is_none());
+        fresh.retire(&mut memory).ok().unwrap();
+    }
+    #[test]
     fn state_growth_keeps_its_head_in_vram_and_takes_ram_pieces_for_the_rest() {
         // R14c and R14d: a 9.13 GB KV, 3.29 GB of VRAM free and 25.75 GB of
         // RAM free whose largest extent was 6.80 GB. Scaled: a 20 MiB KV,
@@ -1298,6 +1339,38 @@ impl<'c> Resources<'c> {
         let kv_tokens = state.kv_tokens;
         let kv_stride = state.kv_stride;
         let kv_bytes = kv.backing().map_err(|e| (e, None))?;
+        // A growth reserved while VRAM was full went to RAM; its park gave
+        // that VRAM back. The wake places it again from VRAM first when the
+        // Instance's VRAM share holds it (`kv_over_share`, as for a cold
+        // activation), and gives the RAM reservation back.
+        if let Some(held) = reserved.as_mut() {
+            let share = crate::engine::owner::registry::vram_share(code.instance()).unwrap_or(0);
+            let (bytes, tokens, granule) = (
+                held.layout.backing().unwrap_or(0),
+                held.layout.state.kv_tokens,
+                held.layout.state.page_tokens,
+            );
+            let fresh = match (
+                held.backing.as_ref(),
+                Self::kv_over_share(code, held.layout, share),
+            ) {
+                (Some(backing), Ok(false)) if bytes != 0 => {
+                    objects::with_memory(|m| Self::more_in_vram(m, bytes, tokens, granule, backing))
+                }
+                _ => None,
+            };
+            if let Some(fresh) = fresh {
+                if let Some(old) = held.backing.replace(fresh) {
+                    if let Err((_, old)) = objects::with_memory(|m| old.retire(m)) {
+                        // The RAM one cannot be given back: keep it, and
+                        // give back the new one instead.
+                        if let Some(fresh) = held.backing.replace(old) {
+                            let _ = objects::with_memory(|m| fresh.retire(m));
+                        }
+                    }
+                }
+            }
+        }
         let kv_tier = reserved
             .as_ref()
             .and_then(|held| held.backing.as_ref())
@@ -2598,6 +2671,41 @@ impl<'c> Resources<'c> {
         first: Tier,
     ) -> memory::Result<KvBacking> {
         KvBacking::reserve_from(memory, first, bytes, ZERO_BYTES, tokens, granule)
+    }
+    /// The held growth reserved again from VRAM first, by the rule a growth
+    /// itself follows (`reserve_state`), when that holds more of it in VRAM;
+    /// `None` keeps the held one. A growth is reserved while the KV it
+    /// replaces still holds its VRAM, so with VRAM full it lands in RAM, and
+    /// the park that applies it gives that VRAM back. agentx-27b-modelos on
+    /// da73fecb9 kept the 27B's 262,144-token KV in 17 GB of RAM beside about
+    /// 30 GB of free VRAM after that park, and every MTP round read it over
+    /// PCIe (7,887 rounds in 5.8 hours).
+    pub(crate) fn more_in_vram<const O: usize, const R: usize>(
+        memory: &mut memory::ObjectMemory<O, R>,
+        bytes: u64,
+        tokens: u32,
+        granule: u32,
+        held: &KvBacking,
+    ) -> Option<KvBacking> {
+        let in_vram = |backing: &KvBacking| -> u64 {
+            backing
+                .extents()
+                .iter()
+                .filter(|extent| extent.location.tier == Tier::Vram)
+                .map(|extent| extent.bytes)
+                .sum()
+        };
+        let before = in_vram(held);
+        if before >= held.bytes() {
+            return None;
+        }
+        let fresh = Self::reserve_state(memory, bytes, tokens, granule, Tier::Vram).ok()?;
+        if in_vram(&fresh) > before {
+            Some(fresh)
+        } else {
+            let _ = fresh.retire(memory);
+            None
+        }
     }
     /// Whether a native activation's KV of `state` goes straight to RAM: its
     /// Instance's VRAM share (design.md 6, quote 186), less the VRAM its
