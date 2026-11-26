@@ -370,6 +370,15 @@ mod backing_tests {
 
     #[test]
     fn retired_ram_kv_extents_return_staging_room_after_request_and_mmu_fences() {
+        retired_kv_extents_return_staging_room(false);
+    }
+
+    #[test]
+    fn retired_mixed_tier_kv_returns_each_direct_grant_after_request_and_mmu_fences() {
+        retired_kv_extents_return_staging_room(true);
+    }
+
+    fn retired_kv_extents_return_staging_room(mixed: bool) {
         let mut memory = ObjectMemory::<128, 256>::new(193);
         for tier in [Tier::Ram, Tier::Vram] {
             memory
@@ -382,26 +391,48 @@ mod backing_tests {
                 )
                 .unwrap();
         }
+        let (hole_a_mib, neighbour_mib, hole_b_mib, guard_mib) = if mixed {
+            (12, 32, 4, 16)
+        } else {
+            (8, 36, 8, 12)
+        };
         let hole_a = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, ALIGN)
+            .allocate(Kind::Tensor, Tier::Ram, hole_a_mib * MIB, ALIGN)
             .unwrap();
         let neighbour = memory
-            .allocate(Kind::Tensor, Tier::Ram, 36 * MIB, ALIGN)
+            .allocate(Kind::Tensor, Tier::Ram, neighbour_mib * MIB, ALIGN)
             .unwrap();
         let hole_b = memory
-            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, ALIGN)
+            .allocate(Kind::Tensor, Tier::Ram, hole_b_mib * MIB, ALIGN)
             .unwrap();
         let guard = memory
-            .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, ALIGN)
+            .allocate(Kind::Tensor, Tier::Ram, guard_mib * MIB, ALIGN)
             .unwrap();
         let neighbour_pin = memory.pin(neighbour).unwrap();
         memory.free(hole_a).unwrap();
         memory.free(hole_b).unwrap();
         let baseline = (memory.stats(Tier::Ram), memory.occupancy());
-        let backing = KvBacking::reserve(&mut memory, Tier::Ram, 12 * MIB, ALIGN, 8192, 1).unwrap();
+        let backing = if mixed {
+            KvBacking::reserve_split(
+                &mut memory,
+                &[Tier::Vram, Tier::Ram],
+                &[8 * MIB, 12 * MIB],
+                ALIGN,
+                8192,
+                1,
+            )
+            .unwrap()
+        } else {
+            KvBacking::reserve(&mut memory, Tier::Ram, 12 * MIB, ALIGN, 8192, 1).unwrap()
+        };
         let mut pool = KvPool::<32>::from_backing(&memory, backing).ok().unwrap();
         let extents = pool.extents().to_vec();
         assert_eq!(extents.len(), 2);
+        assert_eq!(
+            extents[0].location.tier,
+            if mixed { Tier::Vram } else { Tier::Ram }
+        );
+        assert_eq!(extents[1].location.tier, Tier::Ram);
         let mut slots: alloc::vec::Vec<_> = extents
             .iter()
             .map(|extent| {
@@ -422,6 +453,7 @@ mod backing_tests {
                 96,
             )
             .unwrap();
+        let mut request = Some(request);
         assert_eq!(
             memory.allocate(Kind::Tensor, Tier::Ram, 8 * MIB, ALIGN),
             Err(memory::Error::NoSpace)
@@ -470,7 +502,11 @@ mod backing_tests {
             assert_eq!(error, memory::Error::Busy);
             unmaps.push(pending);
         }
-        pool.release(&mut memory, request).ok().unwrap();
+        if !mixed {
+            pool.release(&mut memory, request.take().unwrap())
+                .ok()
+                .unwrap();
+        }
         for (slot, extent) in slots.iter_mut().zip(&extents) {
             assert_eq!(
                 slot.release_backing(*extent, |id| memory.free(id)),
@@ -486,6 +522,26 @@ mod backing_tests {
                 .ok()
                 .unwrap();
         }
+        if let Some(request) = request.take() {
+            // The mixed Request survives the MMU fence. Its pins still
+            // prevent either backing from being returned to the allocator.
+            for (slot, extent) in slots.iter_mut().zip(&extents) {
+                assert_eq!(
+                    slot.release_backing(*extent, |id| memory.free(id)),
+                    Err(memory::Error::Busy)
+                );
+                assert_eq!(slot.id, Some(extent.id));
+                assert!(slot.owns_object);
+            }
+            pool.release(&mut memory, request).ok().unwrap();
+        }
+        let held_records = memory.occupancy();
+        let held_vram_free = memory.stats(Tier::Vram).free_bytes;
+        let owned_vram: u64 = extents
+            .iter()
+            .filter(|extent| extent.location.tier == Tier::Vram)
+            .map(|extent| extent.bytes)
+            .sum();
         for (slot, extent) in slots.iter_mut().zip(&extents) {
             slot.release_backing(*extent, |id| memory.free(id)).unwrap();
             assert!(slot.id.is_none());
@@ -496,14 +552,25 @@ mod backing_tests {
         // It must not need a second pool retire to return the physical grants.
         drop(pool);
         assert_eq!(memory.stats(Tier::Ram), baseline.0);
+        assert_eq!(
+            memory.stats(Tier::Vram).free_bytes,
+            held_vram_free + owned_vram
+        );
+        assert_eq!(
+            memory.occupancy(),
+            (
+                held_records.0 - extents.len(),
+                held_records.1 + extents.len()
+            )
+        );
         let staging_a = memory
             .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, ALIGN)
             .unwrap();
         let staging_b = memory
             .allocate(Kind::Tensor, Tier::Ram, 4 * MIB, ALIGN)
             .unwrap();
-        assert_eq!(memory.get(neighbour).unwrap().bytes, 36 * MIB);
-        assert_eq!(memory.get(guard).unwrap().bytes, 12 * MIB);
+        assert_eq!(memory.get(neighbour).unwrap().bytes, neighbour_mib * MIB);
+        assert_eq!(memory.get(guard).unwrap().bytes, guard_mib * MIB);
         memory.free(staging_a).unwrap();
         memory.free(staging_b).unwrap();
         memory.unpin(neighbour_pin).unwrap();
