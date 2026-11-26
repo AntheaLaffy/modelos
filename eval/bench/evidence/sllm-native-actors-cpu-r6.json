@@ -1,0 +1,63 @@
+{
+  "scope": "CPU-only constructor-admission integration attempt for the original native classes. Not model initialization, controller start/register, native policy, CUDA store, request, performance or capacity evidence.",
+  "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r6",
+  "exit": 1,
+  "source_record": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r6/source.txt",
+  "planned_configuration": {
+    "gpu": false,
+    "ray_nodes": 2,
+    "gpu_resources_each": 0,
+    "models": 0,
+    "head_port": 26379,
+    "memory_budget_mib": 16384,
+    "variant": "native-actors",
+    "head_logical_cpus": 18,
+    "head_control_units": 2,
+    "native_router_constructors": 16,
+    "scope": "CPU prerequisite diagnostic only, no store daemon/controller start/model initialization/inference"
+  },
+  "observed": "Existing supervisor terminated the CPU worker tree at the inherited8GiB host sub-limit. Recorded peak host RSS9553616896B exceeded8589934592B, although below the17179869184B total. No completed constructor readiness record was produced.",
+  "memory": {
+    "mode": "rss-watchdog",
+    "kernel_memory_limit": false,
+    "budget_bytes": 17179869184,
+    "host_budget_bytes": 8589934592,
+    "peak_tree_rss_bytes": 9553616896,
+    "peak_host_rss_bytes": 9553616896,
+    "peak_guest_rss_bytes": 0,
+    "worker_returncode": -15,
+    "error": "Job process-tree RSS exceeded its admitted budget"
+  },
+  "raw_receipts": [
+    "memory.json",
+    "process-rss.jsonl",
+    "head.log",
+    "worker.log",
+    "sllm-native-ray/ray/session_latest/logs",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r6.log"
+  ],
+  "fix": "CPU fixture only: native-actors variant now uses24GiB shared admission/tree/host budgets and existing worker address-space bound; small two-node topology variant unchanged. No native server/scene/policy or physical guest setting changed.",
+  "next_attempt": {
+    "attempt": "r7",
+    "driver_pid": 756355,
+    "dry": {
+      "gpu": false,
+      "ray_nodes": 2,
+      "gpu_resources_each": 0,
+      "models": 0,
+      "head_port": 26379,
+      "memory_budget_mib": 24576,
+      "host_budget_mib": 24576,
+      "variant": "native-actors",
+      "head_logical_cpus": 18,
+      "head_control_units": 2,
+      "native_router_constructors": 16,
+      "scope": "CPU prerequisite diagnostic only, no store daemon/controller start/model initialization/inference"
+    },
+    "marker": "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r7.exit",
+    "log": "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r7.log",
+    "status": "Detached CPU job submitted; no result claimed."
+  },
+  "implementation_scope": "Native classes may be constructed with existing Ray actor reservations and actual16 logical model names. Controller.start/register, StoreManager.initialize_cluster, Router.start/inference, backend/model construction and CUDA serving are never invoked. SDK actor-ready/state metadata are not a synthetic model response.",
+  "gpu_order": "No GPU lock acquisition, guest/server/model run or queue. Coordinator hold remains."
+}

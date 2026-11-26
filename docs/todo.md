@@ -262,6 +262,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Started real CPU-only native constructor/admission check for count16 head slots, both Ray nodes0GPU; no controller start/register, model/store/inference. r6 was terminated by inherited8GiB host sub-limit below its16GiB tree budget, not a native scheduling/GPU failure; eval/bench/evidence/sllm-native-actors-cpu-r6.json. CPU-onlyr7 uses consistent24GiB admission/host/tree limits, AST/dry0, detached; no readiness/function result claimed. GPU hold unchanged.
+
 - Baselines, 11-26: Curated existing function/source/preparation receipts in eval/bench/evidence/baseline-function-receipts.json. It records actual tested scope for each baseline: two-model kvcached/time-slice/MPS, one-model sleep mechanisms, exact startup refusals and pending native-policy/mask/27B work. Framework tests and scene dry do not qualify native functions; no full RQ1/AgentX comparison is inferred. Report-only links, not a gate or new test/run. GPU hold remains unchanged.
 
 - Baselines, 11-26: Prepared next native-function fixtures on CPU after store/config changes; five own helper dry commands0, eval/bench/evidence/baseline-next-functions-cpu.json. Mask helper now selects fresh r2 job/marker instead of hard-coded canceled r1; vLLM prebuild has safe --dry r4 before lease, and SLLM r4/RQ1 r1 show prepared-store20GB configuration. No helper was run, compiled or queued on GPU; future attempts still require release and retain raw canceled attempts.
