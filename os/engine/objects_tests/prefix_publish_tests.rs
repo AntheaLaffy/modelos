@@ -420,6 +420,16 @@ fn dynamic_snapshot_ram_allowance_preserves_request_geometry_and_survives_placem
     c.set_prefix_ram(5).unwrap();
     assert_eq!(c.prefix_ram_grant, Some(150));
     c.refresh_prefix_charge().unwrap();
+    // A save admitted since the last refresh already holds its frame. The
+    // ceiling covers what the Store holds now, so the next poll's charge
+    // refresh passes: in rq1-count-2-modelos Instance 2's Store grew between
+    // refreshes as its share fell to 0, the ceiling stayed at the older
+    // charge, and every engine pass failed with Capacity.
+    c.engine.storage = 180;
+    c.set_prefix_ram(5).unwrap();
+    assert_eq!(c.prefix_ram_grant, Some(180));
+    c.refresh_prefix_charge().unwrap();
+    assert_eq!(c.prefix_charged, 180);
     c.engine.storage = 10;
     c.refresh_prefix_charge().unwrap();
     c.set_prefix_ram(200).unwrap();

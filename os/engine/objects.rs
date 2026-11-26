@@ -1045,8 +1045,11 @@ impl<E: Engine> Instance<E> {
         {
             return Err(Error::State);
         }
+        // What the Store holds now, not only its last refreshed charge: a
+        // save admitted since that refresh already holds its frame.
         let bytes = bytes
             .max(self.prefix_charged)
+            .max(self.engine.prefix_host_bytes())
             .max(self.accounting.host.saturating_sub(self.image.bounds.host));
         self.image
             .bounds
