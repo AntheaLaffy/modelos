@@ -392,14 +392,16 @@ fn wait_cause(stats: crate::memory::Stats, wanted: u64) -> WaitCause {
 #[derive(Default)]
 struct ReservationWait {
     refused: u64,
+    by_cause: [u64; 3],
     cause: Option<WaitCause>,
 }
 impl ReservationWait {
     fn refused(&mut self, cause: WaitCause) -> bool {
         self.refused = self.refused.saturating_add(1);
-        let changed = self.cause != Some(cause);
+        let count = &mut self.by_cause[cause as usize - 1];
+        *count = count.saturating_add(1);
         self.cause = Some(cause);
-        changed || self.refused.is_power_of_two()
+        count.is_power_of_two()
     }
     fn resumed(&mut self) -> bool {
         self.cause.take().is_some()
@@ -1280,6 +1282,21 @@ mod reservation_wait_tests {
         assert!(observer.refused(WaitCause::Fragmented));
         assert!(observer.resumed());
         assert!(!observer.resumed());
-        assert!(observer.refused(WaitCause::Tokens));
+        assert!(!observer.refused(WaitCause::Tokens));
+        let mut alternating = ReservationWait::default();
+        let printed = (0..128)
+            .filter(|i| {
+                alternating.refused(if i % 2 == 0 {
+                    WaitCause::Tokens
+                } else {
+                    WaitCause::Fragmented
+                })
+            })
+            .count();
+        assert_eq!(
+            printed, 14,
+            "two independent 1,2,4,8,16,32,64 series, not128 changes"
+        );
+        assert_eq!(alternating.refused, 128);
     }
 }

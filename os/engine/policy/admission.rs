@@ -91,7 +91,10 @@ pub fn late(now: u64, p: &Pending) -> bool {
 /// The order: requests that can still meet their deadline, by `start_by`
 /// (a parked model's request ranks by when its wake must start, so its wake
 /// time counts); then late ones, by deadline; then requests without a
-/// deadline. Ties go by key.
+/// deadline. Ties go by key. This assigns the inter-Instance positions and
+/// wake decisions. Within those positions, each Instance tries its own
+/// earliest deadline first, including one already missed: a newly arriving
+/// on-time request must not keep taking a freed slot from an older waiter.
 ///
 /// A resident model's request is admitted. A parked model's request wakes
 /// its Instance now unless a request ahead of it that can still meet its
@@ -132,6 +135,22 @@ pub fn table(now: u64, rows: &mut [Row]) {
         rows[at].decision = decision;
         ahead |= p.deadline.is_some() && !rows[at].late && decision != Decision::Defer;
     }
+    order_within_instances(rows);
+}
+/// Preserve every Instance's positions in the cross-model order, and each
+/// row's already-decided wake/late observation; reorder only its own attempts.
+fn order_within_instances(rows: &mut [Row]) {
+    for at in 0..rows.len() {
+        let instance = rows[at].pending.instance;
+        let oldest = (at..rows.len())
+            .filter(|&i| rows[i].pending.instance == instance)
+            .min_by_key(|&i| {
+                let p = &rows[i].pending;
+                (p.deadline.is_none(), p.deadline.unwrap_or(0), p.key)
+            })
+            .unwrap();
+        rows.swap(at, oldest);
+    }
 }
 
 #[cfg(test)]
@@ -163,11 +182,11 @@ mod tests {
             decided(100, rows),
             [(1, Admit, false), (2, Admit, false), (0, Admit, false)]
         );
-        // Past two deadlines: the one that can still meet its own goes
-        // first, then the late ones by deadline, all still admitted.
+        // Model 1 keeps its cross-model positions, but its older missed
+        // deadline takes its own first slot before its newer on-time one.
         assert_eq!(
             decided(700, rows),
-            [(0, Admit, false), (1, Admit, true), (2, Admit, true)]
+            [(2, Admit, true), (1, Admit, true), (0, Admit, false)]
         );
     }
     #[test]
@@ -249,6 +268,90 @@ mod tests {
         assert_eq!(
             decided(0, [second, resident, first]),
             [(0, Wake, false), (1, Admit, false), (2, Wake, false)]
+        );
+    }
+    #[test]
+    fn an_older_missed_deadline_gets_the_next_real_request_slot_before_a_new_arrival() {
+        use crate::server::{admit::admit, body::Request};
+        let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 4);
+        let prompt = [1u32];
+        let mut id = 1;
+        while instance.available_admissions() > 1 {
+            let request = [Request {
+                id,
+                tokens: 1,
+                budget: 1,
+                prompt: &prompt,
+            }];
+            let mut handles = [crate::Handle {
+                slot: 0,
+                generation: 0,
+            }];
+            assert_eq!(
+                admit(&mut instance, 1, 0, None, &request, &mut handles)
+                    .unwrap()
+                    .0,
+                1
+            );
+            id += 1;
+        }
+        assert_eq!(instance.available_admissions(), 1);
+        let mut pending = [
+            row(10, 1, Some(10), false, 0),
+            row(20, 1, Some(1000), false, 0),
+        ];
+        table(100, &mut pending);
+        let mut accepted = alloc::vec::Vec::new();
+        for row in pending {
+            let request = [Request {
+                id: row.pending.key as u32,
+                tokens: 1,
+                budget: 1,
+                prompt: &prompt,
+            }];
+            let mut handles = [crate::Handle {
+                slot: 0,
+                generation: 0,
+            }];
+            let (count, refused) = admit(
+                &mut instance,
+                2,
+                100,
+                row.pending.deadline,
+                &request,
+                &mut handles,
+            )
+            .unwrap();
+            if count == 1 {
+                accepted.push(row.pending.key);
+            } else {
+                assert_eq!(refused, Some((0, crate::Error::Capacity)));
+            }
+        }
+        assert_eq!(accepted, alloc::vec![10]);
+        assert_eq!(instance.available_admissions(), 0);
+        assert_eq!(instance.state(), crate::InstanceState::Ready);
+    }
+    #[test]
+    fn local_deadline_order_keeps_cross_model_positions_and_original_wake_decisions() {
+        let mut pending = [
+            row(0, 1, Some(10), true, 50),
+            row(1, 1, Some(500), true, 50),
+            row(2, 2, Some(200), false, 0),
+            row(3, 3, None, true, 50),
+        ];
+        table(100, &mut pending);
+        // Global order before local repair is [2,1,0,3]. Model 1's earlier
+        // deadline takes its own first position; the on-time model 2 stays
+        // first, and both model-1 rows keep their common Defer decision.
+        assert_eq!(
+            pending.map(|r| (r.pending.key, r.decision, r.late)),
+            [
+                (2, Admit, false),
+                (0, Defer, true),
+                (1, Defer, false),
+                (3, Defer, false)
+            ]
         );
     }
 }

@@ -211,6 +211,13 @@ pub fn fields(line: &mut [u8], label: &[u8], values: &[(&[u8], u64)]) -> usize {
     at + 1
 }
 
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+fn record_note(line: &[u8], mut flush: impl FnMut()) {
+    flush();
+    ring::record(line);
+    flush();
+}
+
 /// One rare-event line (a round's preparation, its refusal and its fence, an
 /// activation's placement): kept in the deferred ring and flushed with it to
 /// the serial line at once. Nothing on a host.
@@ -226,9 +233,9 @@ pub fn note(label: &[u8], values: &[(&[u8], u64)]) {
         // holds every call to this size.
         let mut line = [0u8; NOTE_LINE];
         let at = fields(&mut line, label, values);
-        ring::record(&line[..at]);
-        // Safety: the owner core, the ring's one writer and the port's.
-        unsafe { ring::flush() };
+        // A rare event must not be dropped because earlier deferred round
+        // lines filled the ring. Keep their order and the same fixed storage.
+        record_note(&line[..at], || unsafe { ring::flush() });
     }
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
     let _ = (label, values);

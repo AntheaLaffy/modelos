@@ -119,3 +119,25 @@ fn a_put_stops_at_the_end_of_the_buffer() {
     assert_eq!(at, 4);
     assert_eq!(&line, b"abcd");
 }
+
+#[test]
+fn a_rare_event_survives_a_full_round_ring_in_original_order() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        super::ring::flush_port_free();
+    }
+    let full = alloc::vec![b'x';super::ring::BYTES];
+    super::ring::record(&full);
+    let event = b"ROLE_REQUEST_ADMITTED session=1\n";
+    let mut received = alloc::vec::Vec::new();
+    super::record_note(event, || {
+        received.extend_from_slice(super::ring::recorded());
+        unsafe {
+            super::ring::flush_port_free();
+        }
+    });
+    assert_eq!(&received[..full.len()], full.as_slice());
+    assert_eq!(&received[full.len()..], event);
+    assert_eq!(super::ring::dropped(), 0);
+    assert!(super::ring::recorded().is_empty());
+}

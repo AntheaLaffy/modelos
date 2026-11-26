@@ -931,6 +931,27 @@ pub struct Instance<E: Engine> {
     prefix_sources: [u64; 3],
 }
 impl<E: Engine> Instance<E> {
+    /// Publish the existing failure transition with its entry point. This is
+    /// a failure receipt, never a substitute for an activation/work fence.
+    fn fail_at(&mut self, label: &[u8], error: Error) {
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        crate::log::note(
+            label,
+            &[
+                (b"", self.image.identity().layout),
+                (b" state=", self.state as u64),
+                (b" live=", self.accounting.live),
+                (b" ticket=", self.activation.unwrap_or(0)),
+                (b" error=", error as u64),
+                (b" now_ns=", unsafe {
+                    crate::platform::envelope::role_now_ns()
+                }),
+            ],
+        );
+        let _ = (label, error);
+        self.state = InstanceState::Failed;
+    }
+
     /// Initialize persistent Instance storage without a batch-sized stack copy.
     ///
     /// # Safety
@@ -1523,7 +1544,10 @@ impl<E: Engine> Instance<E> {
     fn post_park(&mut self) -> Result<()> {
         let ticket = self.engine.post_placement(false)?;
         if ticket == 0 {
-            self.state = InstanceState::Failed;
+            self.fail_at(
+                b"ROLE_INSTANCE_FAILED step=post_park image_layout=",
+                Error::Quarantined,
+            );
             return Err(Error::Quarantined);
         }
         self.activation = Some(ticket);
@@ -1641,7 +1665,10 @@ impl<E: Engine> Instance<E> {
         let resident = !matches!(self.route(), Some(crate::engine::policy::SELECT_CPU));
         let ticket = self.engine.post_placement(resident)?;
         if ticket == 0 {
-            self.state = InstanceState::Failed;
+            self.fail_at(
+                b"ROLE_INSTANCE_FAILED step=activate image_layout=",
+                Error::Quarantined,
+            );
             return Err(Error::Quarantined);
         }
         self.activation = Some(ticket);
@@ -1673,11 +1700,17 @@ impl<E: Engine> Instance<E> {
             }
             ActivationState::Cancelled => Err(Error::State),
             ActivationState::Failed(error) => {
-                self.state = InstanceState::Failed;
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=complete_activation image_layout=",
+                    Error::Quarantined,
+                );
                 Err(error)
             }
             ActivationState::Quarantined => {
-                self.state = InstanceState::Failed;
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=complete_activation image_layout=",
+                    Error::Quarantined,
+                );
                 Err(Error::Quarantined)
             }
         }
@@ -1748,8 +1781,11 @@ impl<E: Engine> Instance<E> {
                 };
                 Ok(true)
             }
-            Err(_) => {
-                self.state = InstanceState::Failed;
+            Err(error) => {
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=poll_placement image_layout=",
+                    error,
+                );
                 Err(Error::Quarantined)
             }
         }
@@ -1798,7 +1834,10 @@ impl<E: Engine> Instance<E> {
                 Err(error)
             }
             ActivationState::Quarantined => {
-                self.state = InstanceState::Failed;
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=poll_restore image_layout=",
+                    Error::Quarantined,
+                );
                 Err(Error::Quarantined)
             }
         }
@@ -1886,7 +1925,10 @@ impl<E: Engine> Instance<E> {
         image.publishes_prefix = self.image.publishes_prefix();
         image.validate(self.image.identity)?;
         if self.engine.load(&image).is_err() {
-            self.state = InstanceState::Failed;
+            self.fail_at(
+                b"ROLE_INSTANCE_FAILED step=reload image_layout=",
+                Error::Quarantined,
+            );
             return Err(Error::Quarantined);
         }
         image.state = ImageState::Available;
@@ -2092,7 +2134,10 @@ impl<E: Engine> Instance<E> {
     }
     fn quarantine_restore(&mut self, slot: usize) -> Error {
         self.requests[slot].as_mut().unwrap().state = RequestState::Quarantined;
-        self.state = InstanceState::Failed;
+        self.fail_at(
+            b"ROLE_INSTANCE_FAILED step=quarantine_restore image_layout=",
+            Error::Quarantined,
+        );
         Error::Quarantined
     }
     fn accept_prefix_restore(&mut self, slot: usize, result: PrefixRestore) -> Result<()> {
@@ -2259,7 +2304,10 @@ impl<E: Engine> Instance<E> {
         }
         if self.engine.release(r.work()).is_err() {
             self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Quarantined;
-            self.state = InstanceState::Failed;
+            self.fail_at(
+                b"ROLE_INSTANCE_FAILED step=acknowledge image_layout=",
+                Error::Quarantined,
+            );
             return Err(Error::Quarantined);
         }
         // The terminal transport reference has been acknowledged and the
@@ -2361,7 +2409,10 @@ impl<E: Engine> Instance<E> {
                 .unwrap()
                 .state = RequestState::Quarantined;
         }
-        self.state = InstanceState::Failed;
+        self.fail_at(
+            b"ROLE_INSTANCE_FAILED step=quarantine_batch image_layout=",
+            Error::Quarantined,
+        );
         Error::Quarantined
     }
     /// Publish one step. Admission may continue while its fence is outstanding.
@@ -2945,7 +2996,10 @@ impl<E: Engine> Instance<E> {
                 )
                 .is_err()
             {
-                self.state = InstanceState::Failed;
+                self.fail_at(
+                    b"ROLE_INSTANCE_FAILED step=retire image_layout=",
+                    Error::Quarantined,
+                );
                 return Err(Error::Quarantined);
             }
             let cache = self.prefix.take().unwrap();
@@ -2953,7 +3007,10 @@ impl<E: Engine> Instance<E> {
             self.accounting.device -= cache.device;
         }
         if self.engine.unload().is_err() {
-            self.state = InstanceState::Failed;
+            self.fail_at(
+                b"ROLE_INSTANCE_FAILED step=retire image_layout=",
+                Error::Quarantined,
+            );
             return Err(Error::Quarantined);
         }
         self.state = InstanceState::Retired;
