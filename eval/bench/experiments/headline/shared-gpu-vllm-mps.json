@@ -109,6 +109,6 @@
  "oracle_provenance": {
   "engine": "vLLM 0.32.0 mps",
   "diagnostic": true,
-  "boundary": "Two independent resident servers share GPU0, Qwen3-0.6B and Qwen3-8B BF16, fixed memory fractions 0.20/0.70. Existing mixed trace, original lengths and arrivals at sixfold compression, same recorded-arrival client. NVIDIA 615.78.08 MPS controller, one private pipe directory, no active-thread cap or priority tuning. No GPU smoke or measurement yet."
+  "boundary": "Two independent resident servers share GPU0, Qwen3-0.6B and Qwen3-8B BF16, fixed memory fractions 0.20/0.70. Existing mixed trace, original lengths and arrivals at sixfold compression, same recorded-arrival client. NVIDIA 615.78.08 MPS controller, one private pipe directory, no active-thread cap or priority tuning. Functionr1 confirms real native driver MPS attachment and both original replies (8B repetitive); eval/bench/evidence/mps-function-r1.json. No workload/latency/SLO/capacity measurement."
  }
 }

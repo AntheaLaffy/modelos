@@ -1,0 +1,46 @@
+{
+  "scope": "Function and native driver attachment only; not latency/throughput, SLO, priority benefit or model capacity evidence",
+  "scene": "shared-gpu-vllm-mps",
+  "exit": 0,
+  "source_record": "/workspaces/modelos/jobs/base-vllm-mps-function-r1/source.txt",
+  "raw_job": "/workspaces/modelos/jobs/base-vllm-mps-function-r1",
+  "raw_replies": "/workspaces/modelos/jobs/base-vllm-mps-function-r1/replies.json",
+  "native_clients_receipt": "/workspaces/modelos/jobs/base-vllm-mps-function-r1/mps-clients.txt",
+  "native_control_exit": 0,
+  "attachment": {
+    "server_pid": 359,
+    "client_pids": [
+      318,
+      643
+    ],
+    "client_commands": [
+      "VLLM::EngineCore",
+      "VLLM::EngineCore"
+    ],
+    "gpu": "NVIDIAGeForceRTX5090",
+    "protocol": "MPSV2, compatibility mode enabled",
+    "proof": "Native control ps lists both EngineCore clients on server359; processes.txt maps318/643 to the two vLLM trees,359 to nvidia-cuda-mps-server; native server log records both connected."
+  },
+  "deployment": "Two original BF16Qwen3-0.6B/8B resident servers on GPU0, fixed0.20/0.70, privateMPSpipe, no thread cap/priority tuning. One original request per model at its original output limit.",
+  "manual_text_review": "Both replies are readable prompt continuations;8B repeats schoolwork/friends sentences. Limited functional text check, no quality guarantee.",
+  "replies": [
+    {
+      "model_id": "qwen3-0.6b-half",
+      "case_id": "copy2-0",
+      "text": " goes, \"A man who has a job and a home is a man who has a home.\" \n\nI have a strong sense of responsibility to my family and my community. I believe that the most important thing is to be a good person, and that being a good person is the foundation of a good life. I want to make a difference in my community and help others in need. \n\nI am currently working as a full-time job, and",
+      "finish_reason": "length"
+    },
+    {
+      "model_id": "qwen3-8b-half",
+      "case_id": "copy3-0",
+      "text": " been paying attention. I was also trying to keep up with my friends, but I was always behind. I was trying to keep up with my schoolwork, but I was always behind. I was trying to keep up with my friends, but I was always behind. I was trying to keep up with my schoolwork, but I was always behind. I was trying to keep up with my friends, but I was always behind. I was trying to keep up with my schoolwork, but I was always behind. I was trying to keep up with my friends, but I was always behind. I was trying to keep up with my schoolwork, but I was always behind. I was trying to keep up with my friends, but I was always behind. I",
+      "finish_reason": "length"
+    }
+  ],
+  "native_logs": [
+    "/workspaces/modelos/jobs/base-vllm-mps-function-r1/lifecycle/mps/control.log",
+    "/workspaces/modelos/jobs/base-vllm-mps-function-r1/lifecycle/mps/server.log"
+  ],
+  "log_boundary": "Native logs include invalid-current-context query warnings during startup and client-exit/RPC messages after the deliberate backend stop. Preserve them; successful HTTP alone is not the MPS attachment proof.",
+  "remaining": "Recorded multi-model workload, SLO/capacity curves and priority settings have not been measured."
+}

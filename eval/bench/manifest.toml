@@ -842,7 +842,7 @@ case = "bench-shared-gpu-vllm-mps"
 runtime = "one original mixed-trace replay; not measured"
 tolerance = "completion and per-model SLO reported, no timing or output gate"
 backs = "docs/osdi/experiments.md RQ1 and RQ3, MPS baseline"
-baseline = "Same two deployments/trace/memory fractions as time slicing, under NVIDIA 615.78.08 MPS with one private controller pipe. No thread cap or priority tuning. Controller and coherent request require a GPU function check."
+baseline = "Same two deployments/trace/memory fractions as time slicing, under NVIDIA 615.78.08 MPS with one private controller pipe. No thread cap or priority tuning. Functionr1 exit0: two original replies (8B repetitive) and native controller ps confirms both engine clients on one MPSserver, eval/bench/evidence/mps-function-r1.json. No replay/SLO/capacity/priority benefit result."
 
 [experiment.agentx-27b-sglang-mtp-hicache]
 claim = "Single-model floor on long-context agent sessions"

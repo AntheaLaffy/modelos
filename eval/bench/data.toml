@@ -159,7 +159,7 @@ kind = "engine"
 source = "https://download.nvidia.com/XFree86/Linux-x86_64/615.78.08/NVIDIA-Linux-x86_64-615.78.08.run"
 revision = "NVIDIA 615.78.08, same extracted driver package as the stock guest's libcuda and kernel module"
 size_gib = 0.001
-note = "Existing nvidia-cuda-mps-control and nvidia-cuda-mps-server reused in place; no second driver or toolkit. Both are supplied by the pre-existing driver download. No controller started on host; guest MPS function remains unverified."
+note = "Existing nvidia-cuda-mps-control and nvidia-cuda-mps-server reused in place; no second driver or toolkit. Both are supplied by the pre-existing driver download. No controller started on host. Guest functionr1 exit0: both original requests answered, native control lists bothvLLMEngineCore clients318/643 on MPSserver359; eval/bench/evidence/mps-function-r1.json.8B text repetitive; no SLO/capacity/priority benefit measured."
 
 [data.venv_ktransformers]
 path = "/workspaces/venvs/perf-ktransformers"
