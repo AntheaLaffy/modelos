@@ -147,7 +147,7 @@ fn cumulative_decoder_frames_grow_the_same_buffer_and_release_after_terminal_flu
 
 #[test]
 fn a_complete_head_moves_the_connection_to_its_body() {
-    let mut input = [0u8; 4096];
+    let mut input = std::vec![std::vec::Vec::new(); 2];
     let mut connections = [Connection::EMPTY; 2];
     let mut t = wired(b"POST /generate HTTP/1.1\r\nContent-Length: 4\r\n\r\n");
     assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(1));
@@ -165,7 +165,7 @@ fn a_complete_head_moves_the_connection_to_its_body() {
 fn an_unknown_route_is_read_not_refused() {
     // A well-formed head on a route the owner does not serve still moves to
     // its body: the owner answers 404 for it rather than dropping the read.
-    let mut input = [0u8; 512];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut connections = [Connection::EMPTY; 1];
     let mut t = wired(b"GET /nothing HTTP/1.1\r\n\r\n");
     accept(&mut t, &mut connections, 1, 100).unwrap();
@@ -177,7 +177,7 @@ fn an_unknown_route_is_read_not_refused() {
 
 #[test]
 fn a_full_connection_table_keeps_the_socket_waiting() {
-    let mut input = [0u8; 64];
+    let mut input = std::vec![0u8; 64];
     let mut connections = [Connection::EMPTY; 1];
     let mut t = Wired {
         streams: std::vec![b"a".to_vec(), b"b".to_vec()],
@@ -346,7 +346,7 @@ fn a_body_after_its_head_decodes_and_admits() {
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
     let words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
     let head = b"POST /generate HTTP/1.1\r\n\r\n";
-    let mut input = [0u8; 256];
+    let mut input = std::vec![0u8; 256];
     input[..head.len()].copy_from_slice(head);
     for (at, w) in words.iter().enumerate() {
         input[head.len() + at * 4..head.len() + at * 4 + 4].copy_from_slice(&w.to_le_bytes());
@@ -387,7 +387,7 @@ fn a_body_after_its_head_decodes_and_admits() {
 
 #[test]
 fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     struct Short {
         bytes: std::vec::Vec<u8>,
         again: bool,
@@ -448,7 +448,7 @@ fn control_plane_reply_survives_short_writes_and_again_without_a_model() {
 
 #[test]
 fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let _serial = crate::platform::objects::SERIAL
         .lock()
         .unwrap_or_else(|e| e.into_inner());
@@ -544,7 +544,7 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
 }
 #[test]
 fn an_unhandled_control_path_answers_404_and_no_receipt() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     // Every control path a scene writes, handled or not, must produce an
     // answer: a silent owner is a client waiting out its timeout, and a 200
     // is a client that believes a verb it asked for happened.
@@ -565,7 +565,7 @@ fn an_unhandled_control_path_answers_404_and_no_receipt() {
 }
 #[test]
 fn the_native_images_route_lists_what_the_boot_published() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     // Two rows, in the boot's own order. `source` is `slot + 1` because that
     // is the token `POST /modelos/control/copies/post/<source>` names, and a
     // scene that reads this list must be able to use a row without a second
@@ -600,7 +600,7 @@ fn the_native_images_route_lists_what_the_boot_published() {
 
 #[test]
 fn stats_reply_does_not_admit_generate_or_claim_model_readiness() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut c = [Connection::EMPTY];
     c[0].used = true;
     c[0].phase = Phase::Body;
@@ -629,7 +629,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     let head = b"POST /generate HTTP/1.1\r\nContent-Length: 32\r\n\r\n";
     let next = b"GET /modelos_stats HTTP/1.1\r\n\r\n";
     let mut t = wired(head);
-    let mut input = [0u8; 512];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut connections = [Connection::EMPTY; 1];
     accept(&mut t, &mut connections, 1, 41).unwrap();
     read(&mut t, &mut connections, &mut input, 2).unwrap();
@@ -656,7 +656,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
             41,
             3,
             &mut connections[0],
-            &mut input,
+            &mut input[0],
             &mut requests,
             &mut words,
             &mut handles
@@ -679,7 +679,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
             41,
             4,
             &mut connections[0],
-            &mut input,
+            &mut input[0],
             &mut requests,
             &mut words,
             &mut handles
@@ -688,7 +688,7 @@ fn fragmented_body_admits_without_consuming_the_pipelined_request() {
     );
     assert_eq!(connections[0].phase, Phase::Stream);
     assert_eq!(instance.accounting().live, 1);
-    assert_eq!(&input[end..end + next.len()], next);
+    assert_eq!(t.streams[0], next);
 }
 
 #[test]
@@ -797,7 +797,7 @@ fn interleaved_bodies_keep_each_connections_original_bytes() {
         fail_flush: false,
     };
     let mut connections = [Connection::EMPTY; 2];
-    let mut input = [0u8; 1024];
+    let mut input = std::vec![std::vec::Vec::new(); 2];
     assert_eq!(accept(&mut t, &mut connections, 1, 100), Ok(2));
     read(&mut t, &mut connections, &mut input, 2).unwrap();
     t.streams[0].extend_from_slice(b"AB");
@@ -811,7 +811,7 @@ fn interleaved_bodies_keep_each_connections_original_bytes() {
         .iter()
         .enumerate()
     {
-        let own = &input[i * 512..(i + 1) * 512];
+        let own = &input[i];
         assert_eq!(&own[body_range(&connections[i]).unwrap()], *expected);
     }
 }
@@ -966,12 +966,12 @@ fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
         );
     }
     let wire = [body::MAGIC, body::VERSION, 16, 1, 7, 1, 3, 42];
-    let mut input = [0u8; 512];
+    let mut input = std::vec![0u8; 512];
     input[0] = b'H';
     for (at, word) in wire.iter().enumerate() {
         input[1 + at * 4..1 + at * 4 + 4].copy_from_slice(&word.to_le_bytes());
     }
-    let original = input;
+    let original = input.clone();
     let mut conn = Connection::EMPTY;
     conn.used = true;
     conn.phase = Phase::Body;
@@ -1043,7 +1043,7 @@ fn a_full_instance_retains_the_original_body_until_a_slot_is_released() {
 #[test]
 fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot() {
     let wire = [body::MAGIC, body::VERSION, 16, 1, 7, 1, 3, 42];
-    let mut input = [0u8; 512];
+    let mut input = std::vec![0u8; 512];
     input[0] = b'H';
     input[1..3].copy_from_slice(b"{}");
     let mut conn = Connection::EMPTY;
@@ -1081,7 +1081,7 @@ fn a_waiting_adopter_reuses_its_exact_wire_and_text_slot() {
 #[test]
 fn completed_http_eof_reuses_one_slot_beyond_the_service_capacity() {
     let mut connections = [Connection::EMPTY];
-    let mut input = [0u8; 512];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut output = std::vec![0u8; 1024];
     let mut closed = std::vec::Vec::new();
     for session in 1..=crate::server::stage::MIN_CONNECTIONS * 3 {
@@ -1399,12 +1399,12 @@ fn partial_batch_retries_only_its_unadmitted_suffix_while_streaming() {
         4,
         43,
     ];
-    let mut input = [0u8; 512];
+    let mut input = std::vec![0u8; 512];
     input[0] = b'H';
     for (at, w) in wire.iter().enumerate() {
         input[1 + 4 * at..5 + 4 * at].copy_from_slice(&w.to_le_bytes());
     }
-    let original = input;
+    let original = input.clone();
     let mut c = Connection::EMPTY;
     c.used = true;
     c.phase = Phase::Body;
@@ -1485,11 +1485,11 @@ fn decoder_ids_from_grown_credit_reach_the_original_instance() {
         // The text side already adopted this single row. Only its identifier
         // is large, not its row count or the receiving Image's envelope.
         let wire = [body::MAGIC, body::VERSION, 16, 1, id, 1, 3, 42];
-        let mut input = [0u8; 128];
+        let mut input = std::vec![0u8; 128];
         for (at, word) in wire.iter().enumerate() {
             input[1 + at * 4..5 + at * 4].copy_from_slice(&word.to_le_bytes());
         }
-        let original = input;
+        let original = input.clone();
         let mut connection = Connection::EMPTY;
         connection.used = true;
         connection.phase = Phase::Adopt;
@@ -1537,8 +1537,9 @@ fn a_policy_object_body_waits_for_its_whole_object_then_attaches() {
     c[0].length = 48;
     c[0].body = 4;
     c[0].have = 52;
-    let mut input = [0u8; 4096];
-    input[48..52].copy_from_slice(b"junk");
+    let mut input = std::vec![std::vec::Vec::new(); 1];
+    input[0].resize(52, 0);
+    input[0][48..52].copy_from_slice(b"junk");
     let mut out = std::vec![0u8; 512];
     let mut t = wired(b"");
     control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
@@ -1626,7 +1627,7 @@ fn a_posted_policy_object_attaches_to_the_instance_it_names() {
     wire.extend_from_slice(object);
     let mut t = wired(&wire);
     let mut connections = [Connection::EMPTY; 1];
-    let mut input = [0u8; 8 << 10];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut out = std::vec![0u8; 4096];
     accept(&mut t, &mut connections, 1, 100).unwrap();
     read(&mut t, &mut connections, &mut input, 101).unwrap();
@@ -1674,7 +1675,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
             ram_keep: 0,
         },
     }));
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut t = wired(b"");
     let mut out = std::vec![0u8; 1024];
     for _ in 0..100 {
@@ -1724,7 +1725,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
 
 #[test]
 fn a_policy_reply_parses_as_the_json_the_client_reads() {
-    let mut input = [0u8; 1];
+    let mut input = std::vec![std::vec::Vec::new(); 1];
     // The reply's bytes, not its fields: a scene parses this with
     // `json.loads` and a boot dies on the first malformed byte (two boots did,
     // `…1795114468180305384` and `…1795115005277445206`). So the writer's own
@@ -1915,7 +1916,7 @@ fn workload_class_unknown_instance_is_an_explicit_refusal() {
         c[0].phase = Phase::Body;
         c[0].route = route;
         let mut t = wired(b"");
-        let mut input = [0; 1];
+        let mut input = std::vec![std::vec::Vec::new(); 1];
         let mut out = std::vec![0; 512];
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
         let text = std::string::String::from_utf8(t.written).unwrap();
@@ -2351,7 +2352,7 @@ fn a_request_past_the_most_kv_its_instance_holds_is_answered_400_and_never_waits
     // The model lays out one token of KV at most; this request's prompt and
     // output take four, so it can never run.
     instance.note_state_ceiling(1);
-    let mut input = [0u8; 256];
+    let mut input = std::vec![0u8; 256];
     let mut conn = generate_body(&mut input, 1, 3);
     let mut requests: [Request<'static>; 2] = [Request {
         id: 0,
@@ -2408,7 +2409,7 @@ fn requests_whose_sum_passes_the_most_kv_are_each_admitted_on_their_own_demand()
     let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 4);
     instance.note_state_ceiling(6);
     for session in [5u64, 6, 7] {
-        let mut input = [0u8; 256];
+        let mut input = std::vec![0u8; 256];
         let mut conn = generate_body(&mut input, 1, 3);
         let mut requests: [Request<'static>; 2] = [Request {
             id: 0,
@@ -2436,4 +2437,49 @@ fn requests_whose_sum_passes_the_most_kv_are_each_admitted_on_their_own_demand()
         assert_eq!(conn.phase, Phase::Stream);
     }
     assert_eq!(instance.request_counts().0, 3);
+}
+
+#[test]
+fn on_demand_input_reads_the_full_four_mib_body() {
+    let bytes = crate::server::http::BODY_BYTES;
+    let head = std::format!("POST /generate HTTP/1.1\r\nContent-Length: {bytes}\r\n\r\n");
+    let mut t = wired(head.as_bytes());
+    let mut connections = [Connection::EMPTY; 2];
+    let mut input = std::vec![std::vec::Vec::new(); 2];
+    accept(&mut t, &mut connections, 1, 1).unwrap();
+    read(&mut t, &mut connections, &mut input, 2).unwrap();
+    assert_eq!(connections[0].phase, Phase::Body);
+    assert_eq!(connections[0].body, bytes);
+    assert_eq!(input[0].len(), head.len() + bytes);
+    assert!(input[0].capacity() <= crate::server::stage::INPUT_BYTES);
+    assert_eq!(input[1].capacity(), 0);
+    t.streams[0].resize(bytes, b'x');
+    read(&mut t, &mut connections, &mut input, 3).unwrap();
+    let range = body_range(&connections[0]).unwrap();
+    assert_eq!(range.len(), bytes);
+    assert!(input[0][range].iter().all(|&byte| byte == b'x'));
+    assert!(t.streams[0].is_empty());
+    connections[0].restart();
+    crate::server::stage::release_inputs(&connections, &mut input);
+    assert_eq!(input[0].capacity(), 0);
+}
+
+#[test]
+fn fragmented_head_grows_without_reducing_the_parser_capacity() {
+    let head = std::format!(
+        "GET /server_info HTTP/1.1\r\nX-Padding: {}\r\n\r\n",
+        "p".repeat(3000)
+    );
+    let mut t = wired(head.as_bytes());
+    let mut connections = [Connection::EMPTY];
+    let mut input = std::vec![std::vec::Vec::new()];
+    accept(&mut t, &mut connections, 1, 1).unwrap();
+    read(&mut t, &mut connections, &mut input, 2).unwrap();
+    assert_eq!(connections[0].phase, Phase::Head);
+    assert_eq!(input[0].len(), 1024);
+    read(&mut t, &mut connections, &mut input, 3).unwrap();
+    assert_eq!(connections[0].phase, Phase::Head);
+    read(&mut t, &mut connections, &mut input, 4).unwrap();
+    assert_eq!(connections[0].phase, Phase::Body);
+    assert_eq!(input[0].len(), head.len());
 }

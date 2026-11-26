@@ -297,9 +297,8 @@ pub const NAMED_BYTES: usize = 64;
 pub const BATCH: usize = 64;
 /// Connections the owner keeps open; sized from the Image's batch at start.
 pub const MIN_CONNECTIONS: usize = 32;
-/// The most connections the owner grows to under open-loop pressure. Each
-/// slot retains a 144 KiB input span, so this is 144 MiB of wire storage at
-/// the ceiling and nothing until a burst defers a SYN.
+/// The most connections the owner grows to under open-loop pressure.
+/// Empty slots reserve table entries only, without input payload storage.
 pub const MAX_CONNECTIONS: usize = 1024;
 /// An idle connection is closed after this long.
 pub const DEADLINE_NS: u64 = 30_000_000_000;
@@ -385,7 +384,7 @@ pub fn frames(budget: u32) -> u32 {
 
 /// The buffers the serving stage keeps between passes.
 ///
-/// The role's original allocator retains a disjoint input span per socket.
+/// The role's original allocator retains only each socket's in-flight input.
 /// Serving and
 /// the engine each keep their own: the server's are the wire's, and
 /// `owner_loop::Live` holds what a pass advances.
@@ -394,7 +393,7 @@ pub struct Live {
     /// The connections this stage serves, and the buffers one read admits
     /// from. Growth retains existing sessions and partial input.
     connections: Vec<Connection>,
-    input: Vec<u8>,
+    input: Vec<Vec<u8>>,
     requests: [crate::server::body::Request<'static>; crate::server::body::MAX_REQUESTS],
     /// The body's words, aligned: a body follows a variable-length head, so
     /// it cannot be read as words in place.
@@ -416,7 +415,7 @@ impl Live {
         Self {
             engine: crate::engine::OwnerLive::new(),
             connections: vec![Connection::EMPTY; MIN_CONNECTIONS],
-            input: vec![0; INPUT_BYTES * MIN_CONNECTIONS],
+            input: vec![Vec::new(); MIN_CONNECTIONS],
             requests: [crate::server::body::Request {
                 id: 0,
                 tokens: 0,
@@ -434,9 +433,9 @@ impl Live {
             last_engine_error: None,
         }
     }
-    /// Reserve all three tables before changing logical sizes. The callback
+    /// Reserve the connection tables before changing logical sizes. The callback
     /// grows decoder credits and then the same NIC stack; failure leaves
-    /// every existing connection, input span and publication available.
+    /// every existing connection, in-flight input and publication available.
     pub fn grow(
         &mut self,
         required: Capacity,
@@ -448,14 +447,11 @@ impl Live {
         if connections == self.connections.len() && events == self.engine.events.len() {
             return Ok(false);
         }
-        let bytes = connections
-            .checked_mul(INPUT_BYTES)
-            .ok_or(crate::Error::Capacity)?;
         self.connections
             .try_reserve_exact(connections - self.connections.len())
             .map_err(|_| crate::Error::Capacity)?;
         self.input
-            .try_reserve_exact(bytes - self.input.len())
+            .try_reserve_exact(connections - self.input.len())
             .map_err(|_| crate::Error::Capacity)?;
         self.engine
             .events
@@ -468,7 +464,7 @@ impl Live {
         grow_net(connections)?;
         self.connections.resize(connections, Connection::EMPTY);
         self.unsent.resize_with(connections, Vec::new);
-        self.input.resize(bytes, 0);
+        self.input.resize_with(connections, Vec::new);
         self.engine.events.resize(events, None);
         Ok(true)
     }
@@ -588,6 +584,7 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
         &mut live.output,
         now,
     );
+    release_inputs(&live.connections, &mut live.input);
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
@@ -657,17 +654,14 @@ unsafe fn required_capacity() -> crate::Result<Capacity> {
     }
     Capacity::from_images([(requests, events)])
 }
-/// The disjoint input span retained by one connection. Tests can supply
-/// smaller buffers; a parser uses that span's actual capacity.
-pub fn input_range(bytes: usize, slots: usize, index: usize) -> Option<core::ops::Range<usize>> {
-    if slots == 0 || index >= slots {
-        return None;
+/// Release a completed request's bytes, including its allocation. Partial
+/// reads and encoded requests awaiting admission retain their own buffer.
+pub fn release_inputs(connections: &[Connection], input: &mut [Vec<u8>]) {
+    for (connection, bytes) in connections.iter().zip(input) {
+        if !connection.used || connection.have == 0 {
+            *bytes = Vec::new();
+        }
     }
-    let stride = bytes / slots;
-    if stride == 0 {
-        return None;
-    }
-    Some(index * stride..(index + 1) * stride)
 }
 
 /// What the stage buffers for one connection's frames.
@@ -681,7 +675,7 @@ pub const OUTPUT_BYTES: usize = 8 << 10;
 #[cfg(all(feature = "kernel", not(test)))]
 pub fn serve(
     connections: &mut [Connection],
-    input: &mut [u8],
+    input: &mut [Vec<u8>],
     requests: &mut [crate::server::body::Request<'static>],
     words: &mut [u32],
     handles: &mut [crate::Handle],
@@ -841,7 +835,7 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
 /// (`ROLE_ADMIT_LATE`) and still served.
 pub fn admit_ready(
     connections: &mut [Connection],
-    input: &mut [u8],
+    input: &mut [Vec<u8>],
     requests: &mut [crate::server::body::Request<'static>],
     words: &mut [u32],
     handles: &mut [crate::Handle],
@@ -950,7 +944,7 @@ pub fn admit_ready(
             instance.note_waiting_deadline(connections[index].request_deadline);
         }
         let session = connections[index].session;
-        let Some(range) = input_range(input.len(), connections.len(), index) else {
+        let Some(own) = input.get_mut(index) else {
             continue;
         };
         let outcome = crate::server::serve::admit_body(
@@ -958,7 +952,7 @@ pub fn admit_ready(
             session,
             now,
             &mut connections[index],
-            &mut input[range],
+            own,
             requests,
             words,
             handles,
@@ -1011,7 +1005,7 @@ pub fn admit_ready(
 #[cfg(any(not(feature = "kernel"), test))]
 pub fn serve(
     _connections: &mut [Connection],
-    _input: &mut [u8],
+    _input: &mut [Vec<u8>],
     _requests: &mut [crate::server::body::Request<'static>],
     _words: &mut [u32],
     _handles: &mut [crate::Handle],

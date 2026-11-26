@@ -564,7 +564,7 @@ fn a_whole_generate_body_reaches_the_instance_through_the_loop() {
     // A body with one Request: magic, version, payload, count, then
     // id, tokens, budget, and the prompt word.
     let body_words: [u32; 8] = [MAGIC, VERSION, 16, 1, 7, 1, 3, 42];
-    let mut input = [0u8; 512];
+    let mut input = std::vec![0u8; 512];
     let head = b"POST /generate HTTP/1.1\r\n\r\n";
     input[..head.len()].copy_from_slice(head);
     for (at, word) in body_words.iter().enumerate() {

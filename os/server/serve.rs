@@ -16,61 +16,85 @@ use crate::server::stage::{Connection, Phase};
 use crate::{Error, Result};
 use alloc::vec::Vec;
 
-/// Read what arrived, and parse a head when it is complete.
-///
-/// Returns how many connections changed phase. `Ok(0)` means nothing was
-/// ready; the caller may idle.
+/// Grow only this request's storage. A refused allocation is retryable;
+/// callers have not consumed the socket bytes that need this extra room.
+fn input_resize(input: &mut Vec<u8>, bytes: usize) -> bool {
+    if bytes > crate::server::stage::INPUT_BYTES {
+        return false;
+    }
+    if bytes > input.len() && input.try_reserve_exact(bytes - input.len()).is_err() {
+        return false;
+    }
+    input.resize(bytes, 0);
+    true
+}
+
+/// Read into each connection's own buffer and parse a complete head.
+/// Returns the number of connections that changed phase.
 pub fn read(
     t: &mut impl Transport,
     connections: &mut [Connection],
-    input: &mut [u8],
+    input: &mut [Vec<u8>],
     now: u64,
 ) -> Result<usize> {
+    use crate::server::stage::{release_inputs, INPUT_BYTES};
+    release_inputs(connections, input);
     let mut moved = 0;
-    for index in 0..connections.len() {
-        if !connections[index].used {
+    for (index, connection) in connections.iter_mut().enumerate() {
+        if !connection.used || !matches!(connection.phase, Phase::Head | Phase::Body) {
             continue;
         }
-        match connections[index].phase {
-            Phase::Head | Phase::Body => {}
-            _ => continue,
+        let own = input.get_mut(index).ok_or(Error::Capacity)?;
+        let want = if connection.phase == Phase::Body {
+            connection
+                .length
+                .checked_add(connection.body)
+                .ok_or(Error::Capacity)?
+                .max(connection.have)
+        } else if connection.have == own.len() {
+            own.len().saturating_mul(2).max(1024).min(INPUT_BYTES)
+        } else {
+            own.len()
+        };
+        if !input_resize(own, want) {
+            continue;
         }
-        // Each socket retains its own head/body until admission. A read on
-        // another socket must never overwrite a partial or waiting request.
-        let range = crate::server::stage::input_range(input.len(), connections.len(), index)
-            .ok_or(Error::Capacity)?;
-        let own = &mut input[range];
-        // Read after this connection's already retained bytes.
-        let have = connections[index].have;
-        match t.read(index as u32, &mut own[have..]) {
-            Ok(0) => {
-                connections[index].read_eof = true;
-                continue;
-            }
-            Ok(n) => {
-                connections[index].have += n;
-                connections[index].arrival = now;
-            }
-            // Nothing yet: the socket has no bytes, which is not an error.
-            Err(Error::State) => continue,
-            Err(error) => {
-                connections[index].phase = Phase::Lost;
-                return Err(error);
+        // A complete body needs no further read (an empty slice is not EOF).
+        if connection.have < own.len() {
+            match t.read(index as u32, &mut own[connection.have..]) {
+                Ok(0) => {
+                    connection.read_eof = true;
+                    if connection.have == 0 {
+                        *own = Vec::new();
+                    }
+                    continue;
+                }
+                Ok(n) => {
+                    connection.have += n;
+                    connection.arrival = now;
+                }
+                Err(Error::State) => {
+                    if connection.have == 0 {
+                        *own = Vec::new();
+                    }
+                    continue;
+                }
+                Err(error) => {
+                    connection.phase = Phase::Lost;
+                    return Err(error);
+                }
             }
         }
-        if connections[index].phase == Phase::Head {
-            let have = connections[index].have;
-            match http::head(&own[..have], have, own.len()) {
+        if connection.phase == Phase::Head {
+            match http::head(&own[..connection.have], connection.have, INPUT_BYTES) {
                 Progress::Complete { route, body, used } => {
-                    connections[index].length = used;
-                    connections[index].route = route;
-                    connections[index].body = body;
-                    connections[index].request_deadline =
+                    connection.length = used;
+                    connection.route = route;
+                    connection.body = body;
+                    connection.request_deadline =
                         crate::server::stage::request_deadline(&own[..used], now);
-                    connections[index].phase = Phase::Body;
-                    // A lifecycle route named its Instance by model: keep the
-                    // name bytes, because the registry is not readable here.
-                    connections[index].named = 0;
+                    connection.phase = Phase::Body;
+                    connection.named = 0;
                     if let http::Route::Park(http::Name::Key)
                     | http::Route::Activate(http::Name::Key)
                     | http::Route::Instance(http::Name::Key)
@@ -79,15 +103,18 @@ pub fn read(
                     | http::Route::Load(http::Name::Key)
                     | http::Route::Unload(http::Name::Key) = route
                     {
-                        let key = http::named_key(&own[..connections[index].length]);
-                        let keep = key.len().min(connections[index].name.len());
-                        connections[index].name[..keep].copy_from_slice(&key[..keep]);
-                        connections[index].named = keep;
+                        let key = http::named_key(&own[..used]);
+                        let keep = key.len().min(connection.name.len());
+                        connection.name[..keep].copy_from_slice(&key[..keep]);
+                        connection.named = keep;
                     }
+                    // Keep already-read pipelined bytes, but do not reserve a
+                    // maximum body for a small Content-Length.
+                    let _ = input_resize(own, (used + body).max(connection.have));
                     moved += 1;
                 }
                 Progress::Invalid => {
-                    connections[index].phase = Phase::Lost;
+                    connection.phase = Phase::Lost;
                     moved += 1;
                 }
                 Progress::Pending => {}
@@ -184,13 +211,16 @@ pub fn body_range(connection: &Connection) -> Option<core::ops::Range<usize>> {
 /// JSON/tokenizer work or adopting another text slot.
 fn retain_wire(
     connection: &mut Connection,
-    input: &mut [u8],
+    input: &mut Vec<u8>,
     words: &mut [u32],
     encode: impl FnOnce(&[u8], &mut [u32]) -> Result<(usize, u32)>,
 ) -> Result<usize> {
     if connection.phase == Phase::Body {
         let range = body_range(connection).ok_or(Error::State)?;
-        let capacity = input.len().checked_sub(range.start).ok_or(Error::Invalid)? / 4;
+        let capacity = crate::server::stage::INPUT_BYTES
+            .checked_sub(range.start)
+            .ok_or(Error::Invalid)?
+            / 4;
         let capacity = capacity.min(words.len());
         let (count, id) = encode(
             input.get(range).ok_or(Error::Invalid)?,
@@ -205,6 +235,10 @@ fn retain_wire(
             .length
             .checked_add(bytes)
             .ok_or(Error::Capacity)?;
+        let required = end.max(input.len());
+        if !input_resize(input, required) {
+            return Err(Error::Capacity);
+        }
         for (at, word) in words[..count].iter().enumerate() {
             input[connection.length + at * 4..connection.length + at * 4 + 4]
                 .copy_from_slice(&word.to_le_bytes());
@@ -244,7 +278,7 @@ pub fn admit_body<E>(
     session: u64,
     now: u64,
     connection: &mut Connection,
-    input: &mut [u8],
+    input: &mut Vec<u8>,
     scratch: &mut [Request<'static>],
     scratch_words: &mut [u32],
     handles: &mut [Handle],
@@ -962,13 +996,10 @@ fn instance_class_reply(
 pub fn control_reply(
     t: &mut impl Transport,
     connections: &mut [Connection],
-    input: &mut [u8],
+    input: &mut [Vec<u8>],
     out: &mut [u8],
 ) -> Result<usize> {
     let mut moved = 0;
-    // The input table's stride is fixed before the loop borrows the
-    // connections, because one route (`policy-object`) reads a body.
-    let slots = connections.len();
     for (index, c) in connections.iter_mut().enumerate() {
         if !c.used || c.phase != Phase::Body {
             continue;
@@ -1205,15 +1236,12 @@ pub fn control_reply(
                 // between Steps, so it runs from the next Step on. The body
                 // is the object itself, which is why this route carries one
                 // and no other control route does.
-                let bytes = crate::server::stage::input_range(input.len(), slots, index).and_then(
-                    |range| {
-                        let own = input.get(range)?;
-                        let end = c.length.checked_add(c.body)?;
-                        (end <= c.have.min(own.len()))
-                            .then(|| own.get(c.length..end))
-                            .flatten()
-                    },
-                );
+                let bytes = input.get(index).and_then(|own| {
+                    let end = c.length.checked_add(c.body)?;
+                    (end <= c.have.min(own.len()))
+                        .then(|| own.get(c.length..end))
+                        .flatten()
+                });
                 c.attach_reply = Some(match bytes {
                     Some(bytes) => unsafe { crate::engine::attach_policy(instance, bytes) },
                     None => Err(Error::Invalid),

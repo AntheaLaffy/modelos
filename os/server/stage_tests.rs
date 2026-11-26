@@ -163,8 +163,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     live.connections[3].session = 55;
     live.connections[3].have = 7;
     live.connections[3].phase = Phase::Body;
-    let start = 3 * INPUT_BYTES;
-    live.input[start..start + 7].copy_from_slice(b"partial");
+    live.input[3] = b"partial".to_vec();
     let event = Event {
         handle: Handle {
             slot: 1,
@@ -215,7 +214,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     assert_eq!(live.connections.len(), MIN_CONNECTIONS);
     assert_eq!(live.unsent.len(), MIN_CONNECTIONS);
     assert_eq!(live.engine.events.len(), 32);
-    assert_eq!(&live.input[start..start + 7], b"partial");
+    assert_eq!(&live.input[3][..], b"partial");
     let mut decoder_slots = MIN_CONNECTIONS;
     assert_eq!(
         live.grow(
@@ -239,11 +238,13 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     assert_eq!(live.connections[3].have, 7);
     assert_eq!(live.connections[3].retiring.unwrap().handle, event.handle);
     assert_eq!(live.engine.events[2].unwrap().token, 17);
-    assert_eq!(&live.input[start..start + 7], b"partial");
-    assert_eq!(
-        input_range(live.input.len(), live.connections.len(), 3),
-        Some(start..start + INPUT_BYTES)
-    );
+    assert_eq!(&live.input[3][..], b"partial");
+    assert_eq!(live.input.len(), 289);
+    assert!(live
+        .input
+        .iter()
+        .enumerate()
+        .all(|(i, bytes)| i == 3 || bytes.capacity() == 0));
     assert_eq!(
         live.grow(
             Capacity::from_images([]).unwrap(),
@@ -273,4 +274,44 @@ fn pending_state_demand_counts_each_retained_wire_once_and_excludes_active_reque
     assert_eq!(pending_state_tokens(&c, 0), 0);
     c[0].phase = Phase::Response;
     assert_eq!(pending_state_tokens(&c, 7), 0);
+}
+
+#[test]
+fn growing_1089_connections_allocates_no_input_payload() {
+    let mut live = Live::new();
+    assert!(live.input.iter().all(|bytes| bytes.capacity() == 0));
+    assert_eq!(
+        live.grow(
+            Capacity {
+                connections: 1089,
+                events: 544
+            },
+            |_| Ok(()),
+            |_| Ok(())
+        ),
+        Ok(true)
+    );
+    assert_eq!(live.connections.len(), 1089);
+    assert_eq!(live.input.len(), 1089);
+    assert!(live
+        .input
+        .iter()
+        .all(|bytes| bytes.len() == 0 && bytes.capacity() == 0));
+}
+
+#[test]
+fn completed_and_closed_inputs_return_their_allocation() {
+    let mut connections = [Connection::EMPTY; 3];
+    connections[0].used = true;
+    connections[0].have = 7;
+    connections[0].phase = Phase::Adopt;
+    connections[1].used = true;
+    let mut input = vec![b"partial".to_vec(); 3];
+    release_inputs(&connections, &mut input);
+    assert_eq!(input[0], b"partial");
+    assert_eq!(input[1].capacity(), 0);
+    assert_eq!(input[2].capacity(), 0);
+    connections[0].restart();
+    release_inputs(&connections, &mut input);
+    assert_eq!(input[0].capacity(), 0);
 }

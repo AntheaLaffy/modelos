@@ -320,7 +320,7 @@ fn full_listener_defers_syn_without_resetting_existing_connections() {
         pump(&mut iface, &mut nic, &mut sockets, &mut now);
     }
     let mut connections = vec![crate::server::stage::Connection::EMPTY; 17];
-    let mut input = vec![0u8; 17 * 512];
+    let mut input = vec![Vec::new(); 17];
     let mut output = [0u8; 1024];
     for sequence in 0..17 + 96 {
         if sequence == 17 {

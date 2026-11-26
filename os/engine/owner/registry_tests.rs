@@ -555,7 +555,7 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             bytes: std::vec::Vec::new(),
             again: true,
         };
-        let mut input = [0; 1];
+        let mut input = [std::vec::Vec::new()];
         let mut out = [0; 512];
         assert_eq!(
             crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out),
