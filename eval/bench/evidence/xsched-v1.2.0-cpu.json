@@ -59,7 +59,8 @@
     "Actual XQueue attachment and graph operation on sm_120 need GPU function",
     "Fixed memory shares may refuse full262144 context beside chat; do not shrink/truncate to claim success",
     "Existing recorded_together arrival replay does not forward closed_clients, so prepared corpus is not yet a full session/tool-gap RQ3 measurement",
-    "Installed build is not a functional sm_120/graph/priority result; XSched pair functionr1 submitted separately."
+    "Installed build is not a functional sm_120/graph/priority result; XSched pair functionr1 submitted separately.",
+    "Released CUDA alias +vLLM0.32 graph configuration failed functionr3 on5090. Neither completepair nor universalhardwareunsupported result."
   ],
   "build_recipe": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.sh",
   "build_log": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log",
@@ -124,7 +125,9 @@
     },
     {
       "attempt": "r3",
-      "status": "pending, documentedCUDAaliasinterceptionwithoutpreload"
+      "exit": 1,
+      "cause": "DocumentedCUDAaliaswithoutpreload; samecuLaunchKernel/Lv1LaunchWorkersegfaultatfirstpiecewisegraphcapture; realpriority1queuescreated",
+      "receipt": "eval/bench/evidence/xsched-function-r3.json"
     }
   ]
 }

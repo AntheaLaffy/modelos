@@ -1,0 +1,28 @@
+{
+  "scope": "Failed released CUDA-alias GPU function configuration; not a performance/SLO result or universal hardware verdict",
+  "job": "/workspaces/modelos/jobs/base-xsched-function-r3",
+  "exit": 1,
+  "versions": {
+    "xsched": "1.2.0",
+    "vllm": "0.32.0",
+    "driver": "615.78.08",
+    "gpu": "RTX5090 sm_120"
+  },
+  "deployment": "Upstream HPF/GLB/Lv1, documented LD_LIBRARY_PATH libcuda.so alias (noLD_PRELOAD), real driver path explicit; original0.6B/share0.10, defaultpiecewise CUDAgraphs, no sourcepatch/eagerworkaround.",
+  "observed": [
+    "Real EngineCore324 XQueues and priority1 set in xserver log",
+    "0.6B weight loading and warm-up completed",
+    "Segfault at first piecewise CUDA graph capture,0/35; no server readiness or request;27B process not started"
+  ],
+  "primary_receipt": "lifecycle/model-0/server.log:47-54",
+  "stack": [
+    "cuLaunchKernel",
+    "CudaKernelLaunchCommand::Launch",
+    "CudaCommand::LaunchWrapper",
+    "CudaQueueLv1::Launch",
+    "LaunchWorker::WorkerLoop"
+  ],
+  "prior_comparison": "r2 with explicitLD_PRELOAD had the same graph-capture stack. r3 did not show r2 laterPID-watcher assertion in its finalserverlines; no inference that injectionmode explains the kernel fault.",
+  "result": "This exact released XSched1.2.0/Lv1/vLLM0.32/CUDAgraph configuration is not functioning on this5090; no paired RQ3 result.",
+  "next": "Keep receipt, no unchanged retry or graph-disabling substitution. Continue other ordered baseline functions; alternate engines/configurations require separately named evidence."
+}
