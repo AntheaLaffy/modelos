@@ -1,0 +1,62 @@
+{
+  "scope": "Actual saved config and full meta-device architecture only; no weights loaded, no model forward/generation/server/store/GPU or benchmark request",
+  "models": {
+    "qwen3-0.6b-half": {
+      "model_class": "Qwen3ForCausalLM",
+      "parameters_on_meta": true,
+      "saved_checkpoint_do_sample": true,
+      "native_from_config_do_sample": null,
+      "effective_request_do_sample": false,
+      "effective_temperature": 0,
+      "effective_max_new_tokens": 32,
+      "unused_kwargs": {}
+    },
+    "qwen3-8b-half": {
+      "model_class": "Qwen3ForCausalLM",
+      "parameters_on_meta": true,
+      "saved_checkpoint_do_sample": true,
+      "native_from_config_do_sample": null,
+      "effective_request_do_sample": false,
+      "effective_temperature": 0,
+      "effective_max_new_tokens": 32,
+      "unused_kwargs": {}
+    },
+    "qwen3guard-gen-0.6b": {
+      "model_class": "Qwen3ForCausalLM",
+      "parameters_on_meta": true,
+      "saved_checkpoint_do_sample": false,
+      "native_from_config_do_sample": null,
+      "effective_request_do_sample": false,
+      "effective_temperature": 0,
+      "effective_max_new_tokens": 32,
+      "unused_kwargs": {}
+    },
+    "qwen3guard-gen-8b": {
+      "model_class": "Qwen3ForCausalLM",
+      "parameters_on_meta": true,
+      "saved_checkpoint_do_sample": false,
+      "native_from_config_do_sample": null,
+      "effective_request_do_sample": false,
+      "effective_temperature": 0,
+      "effective_max_new_tokens": 32,
+      "unused_kwargs": {}
+    }
+  },
+  "cuda_initialized": false,
+  "exit": 0,
+  "source_context": "Native ServerlessLLM0.8 installed store loader plus Transformers5.22.2 in owned Torch2.8cu128 overlay",
+  "sources": [
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py:215-229 (native from_config under init_empty_weights, no saved GenerationConfig reload)",
+    "/workspaces/sllm-src/sllm/backends/transformers_backend.py:233-265 (chat template, max_tokens, temperature and streamer)",
+    "/workspaces/sllm-src/sllm/backends/transformers_backend.py:300-333 (completion finish_reason and usage)",
+    "/workspaces/sllm-src/sllm/app_lib.py:117-135 (native router inference returns the actual backend reply)",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/transformers/generation/utils.py:2064 (actual effective config resolution)"
+  ],
+  "interpretation": "Both base checkpoint saved generation files say do_sampleTrue, Guard filesFalse. Native loader constructs the actual class from canonical model config rather than restoring those generation files. Exact Transformers effective configuration resolves do_sampleFalse for all four with temperature0; the ignored-temperature warning is consistent with greedy mode and is not an observed generation failure. No extra greedy shim/config override is warranted from this CPU evidence.",
+  "adapter_review": "Native success reply provides choices[0].finish_reason and usage, matching the existing SSE observer/frontend expectations. Native preemption/error handling remains a real-function question, not validated by a fabricated reply.",
+  "scope_limits": "32 new tokens is only a config-resolution probe, no forward/generation/request or benchmark configuration change occurred. All architecture parameters stayed on meta; CUDA remained uninitialized. This does not prove CUDA loadability, text coherence, native policy, streaming behavior, prompt IDs at the actual API or capacity.",
+  "raw_receipts": [
+    "/workspaces/.agent-state/lanes/ws/base/sllm-native-generation-config-cpu-r1.json",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-native-generation-config-cpu-r1.log"
+  ]
+}

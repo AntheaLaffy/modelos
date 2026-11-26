@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: CPU review of nativeSLLM reply/config path found success usage/finish_reason compatible with the existing adapter. Actual four canonical full architectures on meta resolve temperature0 to do_sampleFalse through the installed native from_config path, despite base checkpoint sampling files; eval/bench/evidence/sllm-native-generation-config-cpu.json. No weights/forward/CUDA/request, no extra generation shim or behavior change. Native GPU/stream/policy functions remain next after release.
+
 - Baselines, 11-26: CPU-only RQ1 --prepare-only completed0: all four native canonical base/Guard0.6B/8B formats and16 logical aliases exist and match every original scene; CUDA uninitialized, no daemon/Ray/GPU lease. eval/bench/evidence/sllm-rq1-store-prepared-cpu.json; raw job retained. Guest CUDA/read-only-store/policy function still pending. Framework99/99 ran with no guest and is recorded only as framework evidence, not scene qualification.
 
 - Baselines, 11-26: NativeSLLM RQ1 head had insufficient logical Ray reservations from8 models: each upstream router reserves1 CPU/0.1 control, alongside controller/store/scheduler. Scenes now supply explicit head logical slots (N8:10 CPUs/2 control; N16:18/2), keeping physical guest CPU/RAM, worker GPU and native policy unchanged. All14 native scene dry checks0; eval/bench/evidence/sllm-ray-logical-slots-cpu.json. This is source/configuration evidence, not runtime16-model/RAM fit or capacity.
