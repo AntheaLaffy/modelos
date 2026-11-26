@@ -1,0 +1,19 @@
+{
+  "scope": "Real CPU Ray startup diagnostic with0GPU nodes only; no native SLLM/inference/model or benchmark results",
+  "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r1",
+  "exit": 1,
+  "raw_receipts": [
+    "cpu-topology.json",
+    "head.log",
+    "memory.json"
+  ],
+  "error": "Ray AF_UNIX socket path exceeds107bytes under the long diagnostic job/RAY_TMPDIR path. Native Backend.start also sets a long per-backend TMPDIR, which Ray uses by default (ray/_common/utils.py:202-217).",
+  "observed": "Head CLI stops before worker was launched; this is the CPU fixture and a production path risk, not a GPU failure or native policy result.",
+  "fix": "ray_tmpdir creates a short/tmp directory alias pointing to the real per-job Ray directory. Production cluster uses RAY_TMPDIR alias; logs stay in the existing job tree, no new image/base or copied environment. Same helper used in CPU-onlyr2.",
+  "cpu_validation": [
+    "Updated helper/server AST0 and server--help0",
+    "lane/sllm-ray-cpu-r2-dry.json: two nodes, both num_gpus0, no models,4GiB memory admission; detachedr2 running",
+    "lane/sllm-torch-build-cpu.json: installedTorch2.8+cu126 only advertisesSM50..90; GPU compatibility still unproven, no device probe requested"
+  ],
+  "gpu_order": "15:58Z correction applied: removed stale rq1h wait pointer; no GPU queue/guest/vLLM/SGLang started. Only real CPU diagnostic job may be used as a wait marker."
+}

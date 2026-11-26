@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: CPU-only Ray startup diagnostic (both nodes0GPU, no model/controller/inference) exposes AF_UNIX path-length failure before worker launch; eval/bench/evidence/sllm-ray-cpu-r1.json. Native Backend also supplies longTMPDIR. Added short Ray directory alias retaining all logs in job; help/AST/dry0, CPU r2 detached. No GPU resource/wait used; stale rq1h pointer removed per15:58Z order.
+
 - Baselines, 11-26: NativeSLLM r3 exit1 after both base-format stores completed: Ray head fails localhost resolution before worker/controller/HTTP/request because stock root lacks hosts. eval/bench/evidence/sllm-native-function-r3.json. Added private-process/etc hosts preparation; CPU namespace probe using stock/etc resolves127.0.0.1, help/AST0, Ray usage opt-out verified. Native policy/RQ1/store runtime still pending; no GPU retry queued until explicit GPU yours.
 
 - Baselines, 11-26: Coordinator3aba8c6b3 recorded-client wiring observed on CPU for56 RQ1 baseline scenes:0 differences in original SLO/open-loop/pacing/time-scale/timeout fields and model routes. eval/bench/evidence/rq1-recorded-client-config-cpu.json. Stopped actual function before first control call/client launch; no synthetic counters/measurements or GPU. All56 changed scene dry checks exit0; earlier wiring-gap receipts now link this follow-up.

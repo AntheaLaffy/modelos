@@ -1,12 +1,25 @@
 """Local deployment helpers for the installed ServerlessLLM 0.8 backend."""
 import importlib
 import importlib.util
+import json
 import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import types
 from pathlib import Path
+
+
+def ray_tmpdir(job):
+    """Keep Ray's Unix socket addresses short and its logs in the job."""
+    target = job / 'sllm-native-ray'
+    target.mkdir(exist_ok=True)
+    alias = Path(tempfile.mkdtemp(prefix='sr-', dir='/tmp')) / 'data'
+    alias.symlink_to(target, target_is_directory=True)
+    (job / 'sllm-ray-path.json').write_text(
+        json.dumps({'alias': str(alias), 'directory': str(target)}, indent=2) + '\n')
+    return str(alias)
 
 
 def ensure_local_hosts(job, source_etc=Path('/etc')):
