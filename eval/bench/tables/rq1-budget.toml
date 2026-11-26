@@ -1,0 +1,888 @@
+title = "RQ1 budget policy and equal fixed shares: recorded per-model SLO"
+mode = "numbers"
+columns = ["Scene", "Models at 90%", "Models with traffic", "Complete", "Offered", "Scaled SLO attainment", "Raw receipts"]
+note = "All thirteen original RQ1 points and their fixed-share twins, from the latest indexed non-invalid receipts. Each request is judged against its own model targets and scale; failed or short streams remain in the offered denominator. Models at 90% counts per-model attainment, not resident Instances or aggregate attainment. A capacity point requires all its participating models at 90%; this inventory does not infer a capacity from incomplete or failed runs. Missing fields print a dash and are not zero-SLO measurements. Raw receipts identify the producing jobs; an old or failed receipt remains historical evidence, not qualification of the current build. No benchmark setting is changed."
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-2-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-2-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-2-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-2-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-2-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-2-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-2-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-2-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-2-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-2-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-2-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-2-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-2-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-2-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-4-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-4-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-4-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-4-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-4-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-4-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-4-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-4-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-4-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-4-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-4-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-4-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-4-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-4-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-6-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-6-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-6-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-6-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-6-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-6-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-6-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-6-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-6-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-6-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-6-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-6-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-6-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-6-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-8-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-8-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-8-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-8-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-8-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-8-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-8-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-8-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-8-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-8-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-8-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-8-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-8-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-8-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-12-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-12-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-12-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-12-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-12-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-12-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-12-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-12-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-12-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-12-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-12-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-12-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-12-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-12-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-16-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-16-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-16-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-16-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-16-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-16-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-16-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-count-16-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-count-16-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-count-16-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-count-16-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-count-16-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-count-16-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-count-16-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-0_125-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-0_125-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-0_125-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-0_125-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-0_125-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-0_125-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-0_125-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-0_125-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-0_125-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-0_25-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-0_25-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-0_25-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-0_25-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-0_25-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-0_25-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-0_25-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-0_25-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-0_25-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-1-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-1-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-1-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-1-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-1-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-1-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-1-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-1-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-1-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-2-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-2-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-2-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-2-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-2-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-2-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-2-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-2-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-2-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-4-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-4-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-4-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-4-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-4-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-4-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-4-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-rate-4-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-rate-4-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-slo-0_5-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-slo-0_5-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-slo-0_5-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-slo-0_5-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-slo-0_5-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-slo-0_5-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-slo-0_5-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-slo-0_5-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-slo-0_5-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-slo-0_3-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-slo-0_3-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-slo-0_3-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-slo-0_3-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-slo-0_3-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-slo-0_3-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-slo-0_3-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1
+
+[[rows]]
+[rows.cells]
+"Scene" = "rq1-slo-0_3-fixed-modelos"
+[rows.cells."Models at 90%"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["scaled_slo.models_at_90pct"]
+format = "%.0f"
+scale = 1
+[rows.cells."Models with traffic"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["scaled_slo.models"]
+format = "%.0f"
+scale = 1
+[rows.cells."Complete"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["complete"]
+format = "%.0f"
+scale = 1
+[rows.cells."Offered"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["requests"]
+format = "%.0f"
+scale = 1
+[rows.cells."Scaled SLO attainment"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["scaled_slo.attainment"]
+format = "%.2f%%"
+scale = 100
+[rows.cells."Raw receipts"]
+line = "rq1-slo-0_3-fixed-modelos"
+field = ["raw_data"]
+format = "%s"
+scale = 1

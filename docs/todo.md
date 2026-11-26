@@ -222,6 +222,8 @@ measurement.
 | 5 | First token and time a token | 10 | Free VRAM before a model loads |
 
 - 17. `./modelos bench report numbers` builds this table from the receipts.
+- RQ1 budget receipt report (11-26): `./modelos bench report rq1-budget` reads all13 policy points and13 fixed-share twins, with per-model scaled-SLO counts, completion/offers, attainment and raw-job paths. Failed offers stay in the scorer denominator; missing fields print a dash. No capacity is inferred from partial recovery or old receipts. Renderer/summary host tests and the real report pass; no new GPU run or benchmark setting change.
+
 - Form of step 3 (quote 423, `docs/osdi/eval-gaps.md`): curves, not points (SLO attainment against model count, rate and a tightened SLO, as Aegaeon); same-kind baselines run, not simulated (Prism's kvcached and ServerlessLLM for many models; time slicing and MPS for one GPU shared; KTransformers and llama.cpp beside Strata for Flash); one ablation per OS mechanism of story 3.5 (as LithOS); switch and activation CDFs by stage; ShareGPT beside the agent sessions; the OS's own cost against Linux. Coordinator sets up the baselines while step 2 closes.
 
 - Serving input memory (11-26): per-connection buffers start empty, grow only for in-flight reads/encoded requests, and return their allocation on reset/close; table growth to1089 slots reserves no input payload. The4MiB body contract and retained partial-admission/control-object paths stay. New1089-slot/full4MiB/fragmented-head/release fixtures plus existing serving/TCP fixtures, all three OS lib variants (kernel/plain/kernel+demand-faults), and freestanding rc0/warnings0 pass; no GPU or benchmark result claimed.
