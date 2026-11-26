@@ -182,6 +182,7 @@ baseline = "the other two agentx-27b scenes on the same requests"
 note = "AgentX eval split (SemiAnalysis Claude Code traces, Apache-2.0): 48 sessions, 720 requests (436 in subagents), input median 28,544 and max 239,488 tokens, eight lanes, recorded gaps cut at 120 s: eval/traces/agentx.py --model 27b --split eval --clients 8"
 
 [experiment.agentx-27b-sglang-mtp]
+function_receipt = "eval/bench/evidence/sglang-27b-mtp-function-r1.json"
 claim = "RQ4, the single-model floor on AgentX (quote 431)"
 kind = "perf"
 case = "agentx-27b-sglang-mtp"

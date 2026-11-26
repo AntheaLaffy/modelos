@@ -1,0 +1,41 @@
+{
+  "scope": "Independent full-context SGLang MTP startup refusal without HiCache; no AgentX response or performance comparison",
+  "scene": "agentx-27b-sglang-mtp",
+  "job": "/workspaces/modelos/jobs/base-sglang27-function-r1",
+  "exit": 1,
+  "source_record": "/workspaces/modelos/jobs/base-sglang27-function-r1/source.txt",
+  "raw_receipts": [
+    "lifecycle/model-0/server.log:77-117",
+    "reply-error.json"
+  ],
+  "deployment": {
+    "context_length": 262144,
+    "enable_hierarchical_cache": false,
+    "page_size": 1,
+    "kv_cache_dtype": "auto",
+    "mem_fraction_static": 0.92,
+    "max_running_requests": 8,
+    "mamba_full_memory_ratio": 0.9,
+    "speculative_algorithm": "EAGLE",
+    "speculative_num_steps": 3,
+    "speculative_eagle_topk": 1,
+    "speculative_num_draft_tokens": 4
+  },
+  "checkpoint": "Original RadixArk ModelOpt mixed NVFP4/FP8 target and native Qwen3_5ForCausalLMMTP draft",
+  "loader_memory_log_GB": {
+    "target": 20.14,
+    "mtp_draft": 5.53,
+    "available_after_draft": 5.05
+  },
+  "error": "Hybrid (mamba/linear-attention) state cache is too small to serve any requests. max_mamba_cache_size=1, mamba_ratio=5, resulting max_num_reqs=0.",
+  "observed": "Target and MTP weight loading complete. The hybrid state pool holds one slot but needs five per request, reducing runnable requests to zero before HTTP readiness. No request was sent and no response was produced.",
+  "planned_request": {
+    "case_id": "ax-0-123",
+    "corpus": "Same original AgentX eval corpus as the ModelOS and vLLM 27B scenes; first case only for this function fixture",
+    "input_tokens": 70656,
+    "original_output_limit": 1176
+  },
+  "decision": "Record the exact original deployment refusal. Keep context, MTP, precision and admission/memory settings; no unchanged retry or truncated/eager/non-MTP substitute.",
+  "boundary": "Independent raw result confirms this non-HiCache configuration fails too; not inferred from the separate HiCache result. Not a universal claim about SGLang or all configurations. No zero SLO or capacity data, no timing extracted. The complete 720-row same-input comparison has not run.",
+  "related_hicache_receipt": "eval/bench/evidence/sglang-27b-hicache-function-r1.json"
+}
