@@ -75,5 +75,6 @@
  },
  "kernel_times": false,
  "component_shapes": [],
- "measurement_boundary": "First ModelOS8B 128/128 B1 result, one closed Request, original production entries; subsequent full baseline is a distinct job."
+ "measurement_boundary": "First ModelOS8B 128/128 B1 result, one closed Request, original production entries; subsequent full baseline is a distinct job.",
+ "inputs": "kernels/capture/image/inputs-qwen3-8b.json"
 }

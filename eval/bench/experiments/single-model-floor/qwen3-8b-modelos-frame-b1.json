@@ -80,5 +80,6 @@
    1
   ]
  ],
- "measurement_boundary": "Affected128/128 B1 frame-upload check only: three closed groups, separate one warmed component Request, unchanged original references; full baseline retained from native-r6."
+ "measurement_boundary": "Affected128/128 B1 frame-upload check only: three closed groups, separate one warmed component Request, unchanged original references; full baseline retained from native-r6.",
+ "inputs": "kernels/capture/image/inputs-qwen3-8b.json"
 }

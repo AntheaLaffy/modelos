@@ -95,5 +95,6 @@
    "128/128",
    16
   ]
- ]
+ ],
+ "inputs": "kernels/capture/image/inputs-qwen3-8b.json"
 }
