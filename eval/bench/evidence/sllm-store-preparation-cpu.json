@@ -1,0 +1,18 @@
+{
+  "scope": "CPU preparation-path fix, not a completed native policy function",
+  "change": "sllm-native-server.py --prepare-only calls original native save_model/store preparation without starting Ray/HTTP; normalstart reuses completed conversion then starts original controller/policy.",
+  "reason": "First0.6B conversion completed,8B native conversion still in progress near standard Backend.start1200s readiness allowance. Expensive one-time preparation should precede server readiness/request measurements.",
+  "function_fixture": "Dedicated preparation subprocess in guest with5400s operational deadline, writes sllm-store-prepare.log. Then existing Backend.start readiness remains unchanged. Parentguest remains bounded7200s/48GiB; no workload/SLO deadline or request text/output change.",
+  "conversion_safety": "Author save_dict writes tensor_index.json after native tensor saving completes. Incomplete8B conversion has no tensor_index, so retry rewrites the same canonical derived store via author API; completed0.6B is reused. Original HF checkpoints and raw receipts are retained.",
+  "upstream_source": [
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/torch.py:64",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py:83"
+  ],
+  "checks": {
+    "native --help": 0,
+    "native script AST": 0,
+    "function helper AST": 0
+  },
+  "raw_help": "/workspaces/.agent-state/lanes/ws/base/sllm-native-help-r3.log",
+  "pending": "r1 actual terminal result; new attempt only after consuming that result. No duplicated live converter, no native policy/loader success claim."
+}
