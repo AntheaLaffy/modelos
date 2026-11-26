@@ -411,6 +411,12 @@ def recorded_together(job,cfg,activation):
     first=next(iter(routes.values()))
     config=dict(engine='mixed',protocol='openai',model=first['model'],url=first['url'],
         replay=mode['corpus'],replay_time_scale=mode.get('replay_time_scale',1),model_map=routes,
+        # The same per-model SLO and recorded-agent pacing as a ModelOS scene (eval/perf.py): the
+        # client judges and sends each request's deadline by them. RQ1's baseline scenes keep the
+        # block in `lifecycle` (and at the top); without it they were judged by the fixed tiers.
+        slo=mode.get('slo',cfg.get('slo')),
+        closed_clients=bool(mode.get('closed_clients',cfg.get('closed_clients'))),
+        think_s=float(mode.get('think_s',cfg.get('think_s')) or 0),
         allow_missing_reference=True,diagnostic=True,timeout_ms=cfg.get('request_timeout_ms',120000),
         qemu_pids=activation.get('qemu_pids',[]),launcher_manifest=activation.get('launcher'),
         headers=cfg.get('headers',{}),output=str(job/'requests.json'),raw_output=str(job/'requests-observed.jsonl'))
