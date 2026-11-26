@@ -47,6 +47,16 @@ fn drive_mtp_case(
     parallel: Option<(u32, u32)>,
     mtp_keep: Option<u32>,
 ) {
+    drive_mtp_case_with_kv(rows, cancel, project, parallel, mtp_keep, false)
+}
+fn drive_mtp_case_with_kv(
+    rows: u32,
+    cancel: bool,
+    project: bool,
+    parallel: Option<(u32, u32)>,
+    mtp_keep: Option<u32>,
+    split_kv: bool,
+) {
     let mixed = mtp_keep == Some(4);
     let short = mtp_keep == Some(5);
     let mixed_prefill = mtp_keep == Some(6);
@@ -201,16 +211,44 @@ fn drive_mtp_case(
         );
     }
     assert!(model.state_layout_for_tokens(0).is_err());
-    let mut pool = KvPool::<32>::allocate(
-        &mut owner.memory,
-        memory::Tier::Vram,
-        state.kv_bytes,
-        2 << 20,
-        state.kv_tokens,
-        1,
-    )
-    .unwrap();
+    let mut pool = if split_kv {
+        let first = (state.kv_bytes / 2) & !((2 << 20) - 1);
+        assert!(first > 0 && first < state.kv_bytes);
+        let backing = memory::KvBacking::reserve_split(
+            &mut owner.memory,
+            &[memory::Tier::Vram, memory::Tier::Ram],
+            &[first, state.kv_bytes - first],
+            2 << 20,
+            state.kv_tokens,
+            1,
+        )
+        .unwrap();
+        KvPool::<32>::from_backing(&owner.memory, backing)
+            .ok()
+            .unwrap()
+    } else {
+        KvPool::<32>::allocate(
+            &mut owner.memory,
+            memory::Tier::Vram,
+            state.kv_bytes,
+            2 << 20,
+            state.kv_tokens,
+            1,
+        )
+        .unwrap()
+    };
     let kv = owner.map_object(pool.object(), 0x2000000000);
+    let mut at = kv.virtual_address() + kv.bytes();
+    let kv_tail: Vec<_> = pool.extents()[1..]
+        .iter()
+        .map(|extent| {
+            let mapping = owner.map_object(extent.id, at);
+            at += mapping.bytes();
+            mapping
+        })
+        .collect();
+    let kv_more: Vec<_> = kv_tail.iter().collect();
+    let kv_range = MappedRange::over(&kv, &kv_more, 0, state.kv_bytes).unwrap();
     let metadata_source = owner.map_in(memory::Tier::Ram, 0x3000000000, state.metadata_bytes);
     let metadata_dest = owner.map(0x3100000000, state.metadata_bytes);
     let cells: Vec<_> = (0..state.metadata_bytes)
@@ -252,6 +290,7 @@ fn drive_mtp_case(
         &template_frame,
     ];
     mappings.extend(code_refs.iter().copied());
+    mappings.extend(kv_more.iter().copied());
     let mut source = unsafe { PoolSource::after_pool_init(&mut owner.memory, &mut pool) }.unwrap();
     // Preserve the production Resources -> Acceptance initialization order.
     unsafe {
@@ -267,7 +306,7 @@ fn drive_mtp_case(
                 MappedRange::new(&metadata_source, 0, state.metadata_bytes).unwrap(),
                 &cells,
                 MappedRange::new(&metadata_dest, 0, state.metadata_bytes).unwrap(),
-                MappedRange::new(&kv, 0, kv.bytes()).unwrap(),
+                kv_range,
             )
             .unwrap();
         model
@@ -277,12 +316,7 @@ fn drive_mtp_case(
             )
             .unwrap();
         model
-            .initialize_arguments(
-                registry,
-                argument_bytes,
-                MappedRange::new(&kv, 0, state.kv_bytes).unwrap(),
-                state.kv_stride,
-            )
+            .initialize_arguments(registry, argument_bytes, kv_range, state.kv_stride)
             .unwrap();
     }
     let storage = Storage {
@@ -1149,6 +1183,19 @@ fn mtp_prompt_budget_spans_original_waves_and_commits_once() {
             // A tile boundary runs through one Request and the next one's
             // start. Assignments, output rows and initialization stay local.
             drive_mtp_case(2, false, false, Some((3001, 3001)), Some(8));
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata; mixed-tier owners and Engine, EMULATED math/fences"]
+fn mixed_tier_kv_drives_original_mtp_rounds_on_the_same_engine() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            drive_mtp_case_with_kv(1, false, false, Some((3, 3)), Some(3), true);
         })
         .unwrap()
         .join()

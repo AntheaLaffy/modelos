@@ -457,6 +457,14 @@ fn hybrid_snapshot_retains_its_version_through_disk_flush_and_fresh_ram_readback
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; Snapshot/CopyPlan metadata with emulated data fences"]
 fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_tail() {
+    mtp_checkpoint_with_tiers(false)
+}
+#[test]
+#[ignore = "set MODELOS_HYBRID_PREVIEW to MTP; mixed-tier metadata/copy commands, EMULATED data/fences"]
+fn mixed_tier_mtp_checkpoint_projects_and_copies_both_extents() {
+    mtp_checkpoint_with_tiers(true)
+}
+fn mtp_checkpoint_with_tiers(split_kv: bool) {
     for tokens in [1u32, 3] {
         let (p, d, s) = input();
         let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
@@ -465,18 +473,48 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
         let grown = state::Layout::for_tokens(&schema, 64).unwrap();
         assert!(geometry.has_mtp());
         let mut owner = support::Owner::new();
-        let mut source_pool = KvPool::<16>::allocate(
-            &mut owner.memory,
-            Tier::Vram,
-            geometry.bytes(),
-            2 << 20,
-            32,
-            1,
-        )
-        .unwrap();
-        let mut target_pool =
-            KvPool::<16>::allocate(&mut owner.memory, Tier::Vram, grown.bytes(), 2 << 20, 64, 1)
+        // Emulated address capacity only, not a new guest/production RAM budget.
+        if split_kv {
+            owner
+                .memory
+                .add_range(
+                    Tier::Ram,
+                    memory::Range {
+                        address: 16 << 30,
+                        bytes: 64 << 30,
+                    },
+                )
                 .unwrap();
+        }
+        let allocate = |owner: &mut support::Owner, bytes, tokens| {
+            if !split_kv {
+                return KvPool::<16>::allocate(
+                    &mut owner.memory,
+                    Tier::Vram,
+                    bytes,
+                    2 << 20,
+                    tokens,
+                    1,
+                )
+                .unwrap();
+            }
+            let first = 2 << 20;
+            assert!(bytes > first);
+            let backing = memory::KvBacking::reserve_split(
+                &mut owner.memory,
+                &[Tier::Vram, Tier::Ram],
+                &[first, bytes - first],
+                2 << 20,
+                tokens,
+                1,
+            )
+            .unwrap();
+            KvPool::<16>::from_backing(&owner.memory, backing)
+                .ok()
+                .unwrap()
+        };
+        let mut source_pool = allocate(&mut owner, geometry.bytes(), 32);
+        let mut target_pool = allocate(&mut owner, grown.bytes(), 64);
         let source = source_pool
             .reserve(
                 &mut owner.memory,
@@ -515,8 +553,22 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
             .unwrap();
         let map = owner.map_object(source_pool.object(), 0x400000000);
         let target_map = owner.map_object(target_pool.object(), 0x1400000000);
-        let range = MappedRange::new(&map, 0, geometry.bytes()).unwrap();
-        let target_range = MappedRange::new(&target_map, 0, grown.bytes()).unwrap();
+        let tail = split_kv.then(|| {
+            owner.map_object(
+                source_pool.extents()[1].id,
+                map.virtual_address() + map.bytes(),
+            )
+        });
+        let target_tail = split_kv.then(|| {
+            owner.map_object(
+                target_pool.extents()[1].id,
+                target_map.virtual_address() + target_map.bytes(),
+            )
+        });
+        let more: Vec<_> = tail.iter().collect();
+        let target_more: Vec<_> = target_tail.iter().collect();
+        let range = MappedRange::over(&map, &more, 0, geometry.bytes()).unwrap();
+        let target_range = MappedRange::over(&target_map, &target_more, 0, grown.bytes()).unwrap();
         let prompt = [10, 11, 12];
         unsafe { source.initialize_after_fence() }.unwrap();
         source.begin_write(41, 0, tokens).unwrap();
@@ -595,7 +647,7 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
         );
         let mut slots = vec![0; source.capacity() as usize];
         source.write_slots(&mut slots).unwrap();
-        let assignment = KvAssignment::from_memory(&source, &slots, whole(&map)).unwrap();
+        let assignment = KvAssignment::from_memory(&source, &slots, range).unwrap();
         let mut sparse = vec![Region::default(); regions.len()];
         assert_eq!(
             geometry
@@ -604,15 +656,41 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
             (regions.len(), l.space.payload_bytes)
         );
         assert_eq!(sparse, regions);
-        let mirror = owner.map(0x3000000000, l.space.payload_bytes);
+        let mirror = owner.map_in(
+            if split_kv { Tier::Ram } else { Tier::Vram },
+            0x3000000000,
+            l.space.payload_bytes,
+        );
         let payload = MappedRange::new(&mirror, 0, l.space.payload_bytes).unwrap();
-        let live = [&map, &target_map];
+        let live: Vec<_> = [&map, &target_map]
+            .into_iter()
+            .chain(tail.iter())
+            .chain(target_tail.iter())
+            .collect();
         let save = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
         let load = CopyPlan::new(&target_regions, &live, payload, Direction::Restore).unwrap();
         assert_eq!(
             (save.payload_bytes(), load.payload_bytes()),
             (l.space.payload_bytes, l.space.payload_bytes)
         );
+        let release_map = owner.map_in(Tier::Ram, 0x3400000000, 4096);
+        let release = MappedRange::new(&release_map, 0, 4).unwrap();
+        for plan in [&save, &load] {
+            let mut copies: Vec<DmaCopy> = (0..plan.copy_count())
+                .map(|_| DmaCopy {
+                    source: 0,
+                    destination: 0,
+                    release: 0,
+                    bytes: 0,
+                    value: 0,
+                })
+                .collect();
+            assert_eq!(
+                plan.descriptors(&mut copies, release, 1).unwrap(),
+                plan.copy_count()
+            );
+            assert!(copies.iter().all(|copy| copy.build().is_ok()));
+        }
         let mut unchanged = vec![
             Region {
                 address: 77,
@@ -630,6 +708,12 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
         drop(assignment);
         drop(restore);
         drop(view);
+        if let Some(tail) = tail {
+            owner.unmap(tail);
+        }
+        if let Some(tail) = target_tail {
+            owner.unmap(tail);
+        }
         owner.unmap(map);
         owner.unmap(target_map);
         source_pool.release(&mut owner.memory, source).ok().unwrap();
@@ -640,6 +724,7 @@ fn mtp_checkpoint_saves_canonical_state_and_excludes_the_next_token_dependent_ta
             .unwrap();
         source_pool.retire(&mut owner.memory).ok().unwrap();
         target_pool.retire(&mut owner.memory).ok().unwrap();
+        owner.retire(release_map);
         owner.retire(mirror);
     }
 }

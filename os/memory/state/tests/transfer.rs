@@ -497,3 +497,93 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     ));
     pool.release(&mut world.memory, reservation).ok().unwrap();
 }
+
+#[test]
+fn mixed_tier_range_copy_keeps_each_extent_aperture() {
+    let mut world = World::new();
+    // Two KV extents mapped back to back in VA.
+    let a = world.map(6, 16 << 20, Tier::Vram);
+    let b = world.map(7, 16 << 20, Tier::Ram);
+    let gap = world.map(9, 4096, Tier::Vram);
+    assert_eq!(b.virtual_address(), a.virtual_address() + a.bytes());
+    let root = Location {
+        tier: Tier::Ram,
+        address: 0x1000,
+    };
+    for mapping in [&a, &b] {
+        let object = world.memory.get(mapping.object()).unwrap();
+        for offset in [0, mapping.bytes() - 1] {
+            assert_eq!(
+                world.hw.translate(root, mapping.virtual_address() + offset),
+                Some(Location {
+                    tier: object.location.tier,
+                    address: object.location.address + offset
+                })
+            );
+        }
+    }
+    let more = [&b];
+    let kv = MappedRange::over(&a, &more, 0, 32 << 20).unwrap();
+    assert_eq!((kv.address(), kv.bytes()), (a.virtual_address(), 32 << 20));
+    assert!(core::ptr::eq(kv.mapping(), &a));
+    assert_eq!(kv.more().len(), 1);
+    assert!(
+        MappedRange::new(&a, 0, 32 << 20).is_err(),
+        "one extent holds 16 MiB"
+    );
+    let apart = [&gap];
+    assert!(matches!(
+        MappedRange::over(&a, &apart, 0, 4096),
+        Err(Error::Bounds)
+    ));
+    // A region across the extents' seam resolves through both Mappings.
+    let snapshot = world.map(10, 4 << 20, Tier::Ram);
+    let regions = [Region {
+        address: a.virtual_address() + (15 << 20),
+        bytes: 2 << 20,
+        ..Default::default()
+    }];
+    let live = [&a, &b];
+    let frame = MappedRange::new(&snapshot, 0, 2 << 20).unwrap();
+    let plan = CopyPlan::new_chunked(&regions, &live, frame, Direction::Save, 2 << 20).unwrap();
+    assert_eq!((plan.payload_bytes(), plan.copy_count()), (2 << 20, 1));
+    let release_map = world.map(11, 4096, Tier::Ram);
+    let release = MappedRange::new(&release_map, 0, 4).unwrap();
+    let mut descriptors = [DmaCopy {
+        source: 0,
+        destination: 0,
+        release: 0,
+        bytes: 0,
+        value: 0,
+    }];
+    assert_eq!(plan.descriptors(&mut descriptors, release, 1).unwrap(), 1);
+    assert_eq!(descriptors[0].source, regions[0].address);
+    assert_eq!(
+        world
+            .hw
+            .translate(root, descriptors[0].source)
+            .unwrap()
+            .tier,
+        Tier::Vram
+    );
+    assert_eq!(
+        world
+            .hw
+            .translate(root, descriptors[0].source + (1 << 20))
+            .unwrap()
+            .tier,
+        Tier::Ram
+    );
+
+    assert!(matches!(
+        CopyPlan::new(&regions, &[&a], frame, Direction::Save),
+        Err(Error::Missing)
+    ));
+    // The second extent backs the range too: a snapshot there aliases it.
+    let inside = MappedRange::over(&a, &more, 16 << 20, 2 << 20).unwrap();
+    assert_eq!(inside.address(), b.virtual_address());
+    assert!(matches!(
+        CopyPlan::new(&regions, &live, inside, Direction::Save),
+        Err(Error::Invalid)
+    ));
+}
