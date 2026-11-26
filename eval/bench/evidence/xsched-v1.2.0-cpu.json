@@ -48,7 +48,8 @@
       "result1-linux-sharegpt.jsonl",
       "agentx-eval-27b.jsonl"
     ],
-    "method": "Combine original arrivals/text/output limits; retokenize ShareGPT input lengths using0.6B tokenizer. Original AgentX metadata retained. Full derived corpus is staged onlocalNVMe, one symlink tracked."
+    "method": "Combine original arrivals/text/output limits; retokenize ShareGPT input lengths using0.6B tokenizer. Original AgentX metadata retained. Full derived corpus is staged onlocalNVMe, one symlink tracked.",
+    "staging": "Single file at /local-nvme/timing/inputs/baselines/xsched/rq3-xsched-chat-agent.jsonl; repository symlink and original assets path compatibility symlink point here. The existing localtiming guest share exposes it without an environment/source copy."
   },
   "checks": {
     "bash -n eval/bench/scripts/xsched-vllm.sh": 0,

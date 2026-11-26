@@ -1,0 +1,10 @@
+{
+  "scope": "Function guest staging failed before server launch; no XSched/GPU/model verdict",
+  "attempt": "r1",
+  "exit": 1,
+  "job": "/workspaces/modelos/jobs/base-xsched-function-r1",
+  "cause": "Corpus symlink resolved to/local-nvme/assets/xsched-corpora, outside the stock workspace/models/localtiming guest exports. Guest FileNotFoundError before Backend.start.",
+  "raw_receipt": "guest/eval-boot.log final Python traceback",
+  "repair": "Move the same single corpus file within localNVMe into the existing localtiming input share; update data/repository symlink, preserve original assets path via symlink. Explicit external_roots for resolved corpus in the function helper. No content change, truncation or environment copy.",
+  "pending": "Functionr2 actual server startup/graph/XQueue/priority/memory checks; r1 has no lifecycle server logs or reply-error because corpus read preceded backend setup."
+}

@@ -466,7 +466,7 @@ size_gib = 0.1
 note = "One source tree assets/xsched/source; CUDA-only build/install completed under existing GPUlease with no guest, existing CUDA13 headers, own single localNVMe build directory, two compilejobs. Installed output7MiB; build clean target leaves3.7MiB metadata. Native shim dependencies resolve in ldd. GPU function/graph/priority behavior pending, no runtime support claim from installation. Lv1 generic fallback on sm_120; no native interrupt support assumed. Exact source evidence and graph caveats in eval/bench/evidence/xsched-v1.2.0-cpu.json."
 
 [data.corpus_rq3_xsched_pair]
-path = "/local-nvme/assets/xsched-corpora/rq3-xsched-chat-agent.jsonl"
+path = "/local-nvme/timing/inputs/baselines/xsched/rq3-xsched-chat-agent.jsonl"
 kind = "corpus"
 source = "Local derivation of existing result1-linux-sharegpt.jsonl (five ShareGPT rows) and full AgentX eval27B corpus720 rows"
 revision = "Original arrivals/text/outputlimits; chat input counts retokenized with existing Qwen3-0.6B tokenizer"
