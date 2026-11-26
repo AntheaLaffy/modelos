@@ -1104,3 +1104,123 @@ tolerance = "Completion counts and per-model scaled SLO reported; text differenc
 backs = "docs/osdi/experiments.md RQ1; exact rq1-count-2-modelos requests and targets"
 baseline = "rq1-count-2-modelos"
 note = "Prepared only; no replay or SLO result. lifecycle client SLO forwarding remains open. Resident/time-slice names the same private-process fixed-share deployment."
+
+[experiment.rq1-count-12-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-12-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-count-12-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-count-16-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-16-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-count-16-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-count-4-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-4-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-count-4-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-count-6-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-6-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-count-6-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-count-8-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-8-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-count-8-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-rate-0_125-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-0_125-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-rate-0_125-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-rate-0_25-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-0_25-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-rate-0_25-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-rate-1-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-1-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-rate-1-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-rate-2-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-2-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-rate-2-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-rate-4-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-4-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-rate-4-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-slo-0_3-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-slo-0_3-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-slo-0_3-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."
+
+[experiment.rq1-slo-0_5-kvcached]
+claim = "RQ1 baselines on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-slo-0_5-kvcached"
+runtime = "600 s replay plus native preparation"
+tolerance = "Completion counts and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point requests and targets"
+baseline = "rq1-slo-0_5-modelos"
+note = "Prepared only; no replay/capacity/SLO result. Private processes use supported vLLM0.30 and original checkpoints. Public lifecycle SLO forwarding remains open."

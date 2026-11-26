@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: kvcached RQ1 scene preparation now covers all13 existing points (count2 previously plus12 new count/rate/SLO scenes), supportedvLLM0.30, original checkpoint/model IDs/corpora/arrivals/targets; all12 new scene dry checks exit0. eval/bench/evidence/rq1-kvcached-points-cpu.json. No replay submitted or memory-fit/SLO/capacity result; public lifecycle slo forwarding remains open.
+
 - Baselines, 11-26: Prepared count-2 RQ1 scenes for kvcached, resident/time slicing, MPS and sleep1/2 on the exact existing corpus/base0.6B+8B, rq1-m00/m01, arrivals and SLO; no replay submitted. Shared eval/lifecycle.py recorded_together client config currently omits slo (unlike eval/perf.py), so scaled-SLO evaluation remains open; scene dry checks are preparation only. NativeServerlessLLM and larger-count points remain next after native function/storage wiring.
 
 - Baselines, 11-26: vLLM27 full262144/MTP r1 exits1 when readiness expires during original FlashInfer sm120 FP4 JIT; target/draft and backbone compile succeeded, teardown interrupts Ninja before request. eval/bench/evidence/vllm-27b-mtp-function-r1.json. Same-cache host prebuild script bash/Ninja dry0 and functionr2 dry0; retry preserves all serving settings. No architecture refusal or AgentX comparison claimed.
