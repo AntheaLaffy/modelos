@@ -14,5 +14,6 @@
   "observed": "RSS watchdog stopped original two-job Ninja compilation after host process tree exceeded8GiB; Ninja interruption is cleanup, not a compiler or architecture diagnostic. No vLLM27r2 function was started.",
   "fix": "Same original generated Ninja cache/source/toolkit, one compile job, existing supervisor16GiB total and16GiB host budget. TakeGPUlease and require no guest before compile. Retry unique prebuildr3; after success launch original same-input vLLM27 functionr2 in standard32GiB stock guest.",
   "boundary": "No package/compiler/kernel source, serving precision/context/MTP/graphs, model inputs or benchmark settings changed. Actual memory mode is RSS watchdog plus per-worker virtual address limit; kernel cgroup unavailable as recorded. No build/function pass yet.",
-  "cpu_validation": "Trackedprebuildscript bash-n0 and originalNinja-n0; lanehelperAST0. Raw lane/vllm27-prebuild-r3-dry.log."
+  "cpu_validation": "Trackedprebuildscript bash-n0 and originalNinja-n0; lanehelperAST0. Raw lane/vllm27-prebuild-r3-dry.log.",
+  "r3_queue_cancellation": "Coordinator15:22Z priority order: prebuildr3 canceled while waiting on flock, driver143; no r3 build or vLLM27r2 guest started. Raw lane/gpu-order-20261126-1522.json. Wait for explicit GPU yours before resubmission."
 }

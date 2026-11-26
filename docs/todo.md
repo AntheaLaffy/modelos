@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26 15:22Z order applied: active nativeSLLM r3 continues, own waiting libsmctrl guest and vLLM prebuild-to-guest chain canceled before lease acquisition (driver143, no native test/build failure). Existing raw receipts retained; no further GPU run until explicit GPU yours. Continue CPU scenes/dry/replay configuration; coordinator slo-run supplies public client wiring.
+
 - Baselines, 11-26: vLLM27 prebuildr2 stopped at hostRSS8GiB budget under two native compile jobs, not a compiler/model error; no functionr2 launched. eval/bench/evidence/vllm-27b-prebuild-r2.json. Same-cache prebuildr3 uses one compile job and16GiB total/host budget, script/Ninja dry0; original model/context/MTP/graphs/request settings preserved.
 
 - Baselines, 11-26: libsmctrl author artifact builds unchanged with existingCUDA13.5 and sm120; library plus original global/next/stream test programs exist, buildexit0 and object caches removed. eval/bench/evidence/libsmctrl-ecrts25-cpu.json. Original native tests dry0 and detached onGPUlease; compilation is not masking support, no LithOS equivalence or performance claim.

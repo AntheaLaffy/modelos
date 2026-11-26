@@ -30,7 +30,7 @@
     }
   ],
   "decision": "Use this single author artifact tree, existing CUDA13.5 with sm_120 target, and upstream global/next/stream mask tests. Queue build under existing GPU lease, never compile beside a guest. No system-wide make install, source patch, MASK_OFF search, or second GPU context integration claimed.",
-  "remaining": "Native global/next/stream tests queued on RTX5090 after dry0. Only actual mask behavior can justify a TPC control; no LithOS atomization or multi-process inference support inferred.",
+  "remaining": "Original mask tests dry0, then canceled before acquiring GPUlease on coordinator15:22Z order. No native masking result. Resume only after explicit GPU yours; no LithOS equivalence or cross-process support inferred.",
   "build": {
     "exit": 0,
     "source_record": "/workspaces/.agent-state/lanes/ws/base/libsmctrl-build-r1-source.txt",
@@ -46,5 +46,10 @@
     "directory": "Original single canonical source directory; no system-wide install",
     "cache_cleanup": "Only libsmctrl.o and libsmctrl_test_mask_shared.o removed after linking; source and all raw receipts retained.",
     "boundary": "Original upstream Makefile and source unchanged; driver linked via existing stub for host build, real615.78.08 driver required inside testguest."
+  },
+  "queue_cancellation": {
+    "driver_exit": 143,
+    "phase": "Waiting on flock, no guest or kernel test started",
+    "receipt": "/workspaces/.agent-state/lanes/ws/base/gpu-order-20261126-1522.json"
   }
 }
