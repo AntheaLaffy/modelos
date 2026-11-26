@@ -457,8 +457,9 @@ impl<const R: usize> state::kv::Free for Snapshot<R> {
         if self.records == 0 {
             return Err(Error::Capacity);
         }
+        self.ranges.take(bytes, alignment)?;
         self.records -= 1;
-        self.ranges.take(bytes, alignment).map(|_| ())
+        Ok(())
     }
     fn largest(&self, alignment: u64) -> Result<u64> {
         if !alignment.is_power_of_two() {
@@ -1075,6 +1076,50 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             };
             match taken {
                 Ok(()) => {}
+                Err(Error::NoSpace | Error::Capacity) => return Ok(true),
+                Err(error) => return Err(error),
+            }
+        }
+        Ok(false)
+    }
+    /// Ordered shape admission across tiers sharing the same Object records.
+    /// Numerical snapshots use the original range/split mechanism; no IDs,
+    /// allocations or VA grants escape this query. `preceding` accounts for
+    /// original metadata/command records allocated before these targets.
+    pub(crate) fn needs_room_for_tiered_asks(
+        &self,
+        preceding: usize,
+        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
+    ) -> Result<bool> {
+        let Some(mut records) = self.occupancy().1.checked_sub(preceding) else {
+            return Ok(true);
+        };
+        let mut snapshots: [Snapshot<R>; TIERS] = core::array::from_fn(|i| {
+            let pool = &self.pools[i];
+            Snapshot {
+                ranges: RangeAllocator {
+                    regions: pool.regions,
+                    region_count: pool.region_count,
+                    live: pool.live,
+                    live_count: pool.live_count,
+                },
+                records,
+            }
+        });
+        for ask in asks {
+            let (tier, ask) = ask?;
+            if ask.bytes == 0 {
+                continue;
+            }
+            let snapshot = &mut snapshots[tier as usize];
+            snapshot.records = records;
+            let taken = if ask.pieces {
+                state::kv::split(snapshot, ask.bytes, ask.alignment).map(|_| ())
+            } else {
+                state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
+            };
+            match taken {
+                Ok(()) => records = snapshot.records,
                 Err(Error::NoSpace | Error::Capacity) => return Ok(true),
                 Err(error) => return Err(error),
             }

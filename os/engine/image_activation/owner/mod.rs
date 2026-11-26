@@ -135,6 +135,7 @@ pub(crate) struct Owner {
         >,
     >,
     native_upload_started: bool,
+    upload_wait: Option<(u64, [u64; 2], bool)>,
     native_upload_done: bool,
     native_code: Option<
         core::result::Result<
@@ -481,6 +482,7 @@ impl Owner {
             copies: copies::Copies::new(),
             native_upload: None,
             native_upload_started: false,
+            upload_wait: None,
             native_upload_done: false,
             native_code: None,
             native_code_started: false,
@@ -1102,6 +1104,7 @@ impl Owner {
         self.body_done = false;
         self.body_admitted = false;
         self.native_upload_started = false;
+        self.upload_wait = None;
         self.native_upload_done = false;
         self.native_code_started = false;
         self.native_code_done = false;
@@ -1882,8 +1885,38 @@ impl Owner {
                 if body.is_native()
                     && image::activation::upload::Upload::needs_room(body).unwrap_or(false)
                 {
-                    if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_room(crate::memory::Tier::Vram, body.instance());
+                    let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
+                        images.request_room(crate::memory::Tier::Vram, body.instance())
+                    });
+                    let bytes =
+                        image::activation::upload::Upload::device_bytes(body).unwrap_or([0; 2]);
+                    let key = (body.instance(), bytes, reclaiming);
+                    if self.upload_wait != Some(key) {
+                        self.upload_wait = Some(key);
+                        puts(c"ROLE_NATIVE_UPLOAD_WAIT instance=");
+                        envelope::role_hex(body.instance());
+                        puts(c" weights_bytes=");
+                        envelope::role_hex(bytes[0]);
+                        puts(c" rotary_bytes=");
+                        envelope::role_hex(bytes[1]);
+                        puts(c" reclaiming=");
+                        envelope::role_hex(u64::from(reclaiming));
+                        crate::platform::objects::with_memory(|memory| {
+                            for (tier, free, largest) in [
+                                (crate::memory::Tier::Vram, c" vram_free=", c" vram_largest="),
+                                (crate::memory::Tier::Ram, c" ram_free=", c" ram_largest="),
+                            ] {
+                                puts(free);
+                                envelope::role_hex(memory.stats(tier).free_bytes);
+                                puts(largest);
+                                envelope::role_hex(
+                                    memory.largest_free_aligned(tier, 2 << 20).unwrap_or(0),
+                                );
+                            }
+                            puts(c" free_records=");
+                            envelope::role_hex(memory.occupancy().1 as u64);
+                        });
+                        puts(c"; original_upload_target_admission\n");
                     }
                     return;
                 }
@@ -1977,6 +2010,10 @@ impl Owner {
                             envelope::role_hex(parts[0].source.bytes);
                             puts(c" rotary_bytes=");
                             envelope::role_hex(parts[1].source.bytes);
+                            puts(c" weights_extents=");
+                            envelope::role_hex((1 + parts[0].more.len()) as u64);
+                            puts(c" rotary_extents=");
+                            envelope::role_hex((1 + parts[1].more.len()) as u64);
                             puts(c"; code_kv_binding_pending\n");
                         }
                         Ok(false) => {}

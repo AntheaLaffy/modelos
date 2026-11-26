@@ -416,7 +416,7 @@ impl<'c> Code<'c> {
         let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (_, end) = region(
             end,
-            2,
+            super::upload::MAX_TARGETS,
             size_of::<&gpu::page_tables::Mapping>(),
             align_of::<&gpu::page_tables::Mapping>(),
         )?;
@@ -558,19 +558,27 @@ impl<'c> Code<'c> {
         let (bound, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
         let (refs, _) = region(
             end,
-            2,
+            super::upload::MAX_TARGETS,
             size_of::<&gpu::page_tables::Mapping>(),
             align_of::<&gpu::page_tables::Mapping>(),
         )?;
         let base = self.metadata.as_ref().ok_or(Error::State)?.pointer();
         let bound = base.add(bound).cast::<MappedPart>();
         let refs = base.add(refs).cast::<&'static gpu::page_tables::Mapping>();
+        let mut count = 0;
         for (i, p) in parts.iter().enumerate() {
             bound.add(i).write(MappedPart {
                 source: p.source,
                 mapping: p.mapping,
+                more: p.more,
             });
-            refs.add(i).write(p.mapping);
+            for mapping in core::iter::once(p.mapping).chain(p.more.iter().copied()) {
+                if count == super::upload::MAX_TARGETS {
+                    return Err(Error::Capacity);
+                }
+                refs.add(count).write(mapping);
+                count += 1;
+            }
         }
         let binding = NativeBinding::new(directory, core::slice::from_raw_parts(bound, 2))
             .map_err(|_| Error::Invalid)?;
@@ -578,7 +586,7 @@ impl<'c> Code<'c> {
             binding,
             core::slice::from_raw_parts_mut(base.add(model), layout.size()),
         )?);
-        self.operands = core::slice::from_raw_parts(refs, 2);
+        self.operands = core::slice::from_raw_parts(refs, count);
         self.parts = Some(parts);
         Ok(())
     }

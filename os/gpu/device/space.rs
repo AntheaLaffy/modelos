@@ -65,7 +65,7 @@ fn reserve_mapping<
 /// it ends: a KV built from several extents reads as one contiguous range.
 /// Each Object keeps `reserve_mapping`'s large-leaf check at its own offset;
 /// a refusal returns every lease it took.
-fn reserve_run<
+pub(crate) fn reserve_run<
     const A: usize,
     const T: usize,
     const O: usize,

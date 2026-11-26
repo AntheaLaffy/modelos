@@ -9,6 +9,8 @@ use crate::gpu::page_tables::Mapping;
 pub struct MappedPart<'a> {
     pub source: FileRange,
     pub mapping: &'a Mapping,
+    /// The rest of this part, in contiguous VA order, over original owners.
+    pub more: &'a [&'a Mapping],
 }
 #[derive(Clone, Copy, Debug)]
 pub struct BoundTensor<'a> {
@@ -26,18 +28,25 @@ impl<'a> NativeBinding<'a> {
         }
         for (i, p) in parts.iter().enumerate() {
             let m = p.mapping;
-            let object = m.object();
-            let (namespace, generation) = (object.namespace, object.generation);
-            if namespace == 0
-                || generation == 0
-                || !m.granule_bytes().is_power_of_two()
-                || m.virtual_address() % m.granule_bytes() != 0
-                || m.bytes() == 0
-                || m.bytes() % 4096 != 0
-                || p.source.bytes == 0
-                || p.source.bytes > m.bytes()
+            let mut total = 0u64;
+            for map in core::iter::once(m).chain(p.more.iter().copied()) {
+                let object = map.object();
+                if object.namespace == 0
+                    || object.generation == 0
+                    || !map.granule_bytes().is_power_of_two()
+                    || map.virtual_address() % map.granule_bytes() != 0
+                    || map.bytes() == 0
+                    || map.bytes() % 4096 != 0
+                {
+                    return Err(Error::Invalid);
+                }
+                total = total.checked_add(map.bytes()).ok_or(Error::Invalid)?;
+            }
+            crate::memory::state::transfer::MappedRange::over(m, p.more, 0, total)
+                .map_err(|_| Error::Invalid)?;
+            if p.source.bytes == 0
+                || p.source.bytes > total
                 || p.source.offset.checked_add(p.source.bytes).is_none()
-                || m.virtual_address().checked_add(m.bytes()).is_none()
             {
                 return Err(Error::Invalid);
             }
@@ -49,8 +58,13 @@ impl<'a> NativeBinding<'a> {
                     return Err(Error::Invalid);
                 }
                 let n = previous.mapping;
-                if m.virtual_address() < n.virtual_address() + n.bytes()
-                    && n.virtual_address() < m.virtual_address() + m.bytes()
+                let previous_bytes = core::iter::once(n)
+                    .chain(previous.more.iter().copied())
+                    .try_fold(0u64, |bytes, map| {
+                        bytes.checked_add(map.bytes()).ok_or(Error::Invalid)
+                    })?;
+                if m.virtual_address() < n.virtual_address() + previous_bytes
+                    && n.virtual_address() < m.virtual_address() + total
                 {
                     return Err(Error::Invalid);
                 }
@@ -66,10 +80,38 @@ impl<'a> NativeBinding<'a> {
         &self.directory
     }
     pub fn mappings(&self) -> impl Iterator<Item = &'a Mapping> + '_ {
-        self.parts.iter().map(|p| p.mapping)
+        self.parts
+            .iter()
+            .flat_map(|p| core::iter::once(p.mapping).chain(p.more.iter().copied()))
     }
     pub fn tensor_named(&self, name: &[u8]) -> Result<BoundTensor<'a>> {
         self.tensor(self.directory.tensor_named(name)?)
+    }
+    /// A tensor over all original extents of its native part. The returned
+    /// range retains the same mapping capabilities across a physical seam.
+    pub fn mapped_named(
+        &self,
+        name: &[u8],
+    ) -> Result<crate::memory::state::transfer::MappedRange<'a>> {
+        let tensor = self.directory.tensor_named(name)?;
+        let end = tensor
+            .offset
+            .checked_add(tensor.bytes)
+            .ok_or(Error::Invalid)?;
+        let part = self
+            .parts
+            .iter()
+            .find(|part| {
+                part.source.offset <= tensor.offset && end <= part.source.offset + part.source.bytes
+            })
+            .ok_or(Error::Invalid)?;
+        crate::memory::state::transfer::MappedRange::over(
+            part.mapping,
+            part.more,
+            tensor.offset - part.source.offset,
+            tensor.bytes,
+        )
+        .map_err(|_| Error::Invalid)
     }
     fn tensor(&self, source: Tensor<'a>) -> Result<BoundTensor<'a>> {
         let end = source

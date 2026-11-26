@@ -52,10 +52,12 @@ fn bind_all() {
         let rotary = owner.map(rotary_va, h.rotary().bytes);
         let parts = [
             MappedPart {
+                more: &[],
                 source: h.weights(),
                 mapping: &weights,
             },
             MappedPart {
+                more: &[],
                 source: h.rotary(),
                 mapping: &rotary,
             },
@@ -199,10 +201,12 @@ fn activation_binds_private_schema_from_the_directory_without_a_cpu_weight_alias
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },
@@ -246,10 +250,12 @@ fn original_prefill_ports_and_all_new_shapes_bind_in_the_same_model() {
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },
@@ -324,7 +330,7 @@ fn original_mtp_weights_and_programs_bind_without_another_embedding_or_readout()
         assert!(schema.named(b"mtp.embed_tokens.weight").is_err());assert!(schema.named(b"mtp.lm_head.weight").is_err());
         for (weights_va,rope_va)in[(0x100000000,0x1000000000),(0x1800000000,0x2400000000)]{
             let mut owner=support::Owner::new();let weights=owner.map(weights_va,h.weights().bytes);let rotary=owner.map(rope_va,h.rotary().bytes);
-            let parts=[MappedPart{source:h.weights(),mapping:&weights},MappedPart{source:h.rotary(),mapping:&rotary}];
+            let parts=[MappedPart{ more: &[], source:h.weights(),mapping:&weights},MappedPart{ more: &[], source:h.rotary(),mapping:&rotary}];
             let model=Model::bind_inline(NativeBinding::new(d,&parts).unwrap()).unwrap();let mtp=model.mtp().unwrap().unwrap();
             assert_eq!(mtp.fc.view().shape[..2],[5120,10240]);assert_eq!(mtp.qkv.view().shape[..2],[14336,5120]);
             assert_eq!((mtp.rotary.view().dtype,mtp.rotary.view().shape[..2].to_vec()),(0,vec![262144,64]));

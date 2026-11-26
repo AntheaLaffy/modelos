@@ -151,10 +151,12 @@ fn both_images_bind_their_own_layers_and_retain_exact_mapping_generations() {
         {
             let parts = [
                 MappedPart {
+                    more: &[],
                     source: header.weights(),
                     mapping: &weights,
                 },
                 MappedPart {
+                    more: &[],
                     source: header.rotary(),
                     mapping: &rotary,
                 },
@@ -202,6 +204,7 @@ fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tens
     let bind = |b: &Mapping| {
         let parts = [
             MappedPart {
+                more: &[],
                 source: FileRange {
                     bytes: split,
                     ..source
@@ -209,6 +212,7 @@ fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tens
                 mapping: &a,
             },
             MappedPart {
+                more: &[],
                 source: FileRange {
                     offset: source.offset + split,
                     bytes: source.bytes - split,
@@ -216,6 +220,7 @@ fn a_mixed_large_page_tail_is_valid_but_a_foreign_alias_is_not_a_contiguous_tens
                 mapping: b,
             },
             MappedPart {
+                more: &[],
                 source: header.rotary(),
                 mapping: &rope,
             },

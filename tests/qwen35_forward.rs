@@ -82,10 +82,12 @@ fn build_modes(record: bool, cold: bool, bridge: bool, verify: bool) {
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },

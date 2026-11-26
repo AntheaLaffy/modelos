@@ -20,8 +20,110 @@ use core::{
     mem::{align_of, size_of},
     ptr,
 };
-// Weights and rotary each need a source and destination, plus command RAM.
+// Weights and rotary each keep one VA range over original target extents,
+// plus their source mappings and command RAM.
 // These are format roles, never Request, prompt, model or module capacities.
+
+pub(crate) const MAX_TARGETS: usize = 2 * memory::state::kv::KV_EXTENTS;
+const LARGE: u64 = 2 << 20;
+struct TargetCharge<'a, const O: usize, const R: usize> {
+    memory: &'a mut memory::ObjectMemory<O, R>,
+    tier: Tier,
+    ids: [Option<ObjectId>; memory::state::kv::KV_EXTENTS],
+    count: usize,
+}
+impl<const O: usize, const R: usize> memory::state::kv::Free for TargetCharge<'_, O, R> {
+    fn take(&mut self, bytes: u64, alignment: u64) -> memory::Result<()> {
+        if self.count == self.ids.len() {
+            return Err(memory::Error::NoSpace);
+        }
+        let id = self
+            .memory
+            .allocate(Kind::Tensor, self.tier, bytes, alignment)?;
+        self.ids[self.count] = Some(id);
+        self.count += 1;
+        Ok(())
+    }
+    fn largest(&self, alignment: u64) -> memory::Result<u64> {
+        self.memory.largest_free_aligned(self.tier, alignment)
+    }
+}
+fn target_objects<const O: usize, const R: usize>(
+    memory: &mut memory::ObjectMemory<O, R>,
+    tier: Tier,
+    bytes: u64,
+) -> memory::Result<([Option<ObjectId>; memory::state::kv::KV_EXTENTS], usize)> {
+    let mut charge = TargetCharge {
+        memory,
+        tier,
+        ids: [None; memory::state::kv::KV_EXTENTS],
+        count: 0,
+    };
+    match memory::state::kv::split(&mut charge, bytes, LARGE) {
+        Ok(_) => Ok((charge.ids, charge.count)),
+        Err(error) => {
+            for id in charge.ids.into_iter().flatten() {
+                charge.memory.free(id)?;
+            }
+            Err(error)
+        }
+    }
+}
+/// Intersections of one fenced staging piece with the original target
+/// extents. Both the source and target are pinned by the caller's Move.
+fn target_moves<const O: usize, const R: usize>(
+    memory: &mut memory::ObjectMemory<O, R>,
+    source: ObjectId,
+    source_offset: u64,
+    targets: &[ObjectId],
+    destination: u64,
+    bytes: u64,
+) -> memory::Result<alloc::vec::Vec<memory::Move>> {
+    let end = destination
+        .checked_add(bytes)
+        .ok_or(memory::Error::Invalid)?;
+    let mut base = 0u64;
+    let mut done = 0u64;
+    let mut moves = alloc::vec::Vec::new();
+    moves
+        .try_reserve_exact(targets.len())
+        .map_err(|_| memory::Error::Capacity)?;
+    for &id in targets {
+        let target_end = base
+            .checked_add(memory.get(id)?.bytes)
+            .ok_or(memory::Error::Invalid)?;
+        let start = destination.max(base);
+        let stop = end.min(target_end);
+        if start < stop {
+            let from = memory.pin(source)?;
+            let to = match memory.pin(id) {
+                Ok(to) => to,
+                Err(error) => {
+                    let _ = memory.unpin(from);
+                    return Err(error);
+                }
+            };
+            let movement = unsafe {
+                memory.copy_range(
+                    &from,
+                    &to,
+                    source_offset + start - destination,
+                    start - base,
+                    stop - start,
+                )
+            };
+            let _ = memory.unpin(to);
+            let _ = memory.unpin(from);
+            moves.push(movement?);
+            done += stop - start;
+        }
+        base = target_end;
+    }
+    if done != bytes {
+        return Err(memory::Error::Invalid);
+    }
+    Ok(moves)
+}
 
 fn layout(at: usize, n: usize, a: usize) -> Result<(usize, usize)> {
     let start = at
@@ -205,6 +307,8 @@ pub struct Upload<'c> {
     sources: *mut LoadedPart,
     source_count: usize,
     weights_count: usize,
+    target_counts: [usize; 2],
+    source_appended: usize,
     copied: usize,
     map_count: usize,
     metadata: Option<RamBuffer>,
@@ -230,7 +334,7 @@ pub struct Upload<'c> {
     posted: bool,
     bytes_uploaded: u64,
     disk_outstanding_at_posts: usize,
-    /// A native upload's piece copies, one Memory Move a piece (its RAM
+    /// A native upload's piece copies, one Memory Move per source/target intersection (its RAM
     /// backing into its VRAM target), nodes of the body's Step. The
     /// capacity is the piece count, so a Move never moves while its node
     /// borrows it.
@@ -243,7 +347,7 @@ pub struct Upload<'c> {
     fence: Option<u64>,
 }
 impl<'c> Upload<'c> {
-    /// The two actual VRAM allocations this upload will request. The owner
+    /// The two aligned native target parts; each may span physical extents. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
     /// taking a channel or leaving a partly admitted upload on refusal.
     pub(crate) fn device_bytes(body: &Placed) -> Result<[u64; 2]> {
@@ -296,17 +400,17 @@ impl<'c> Upload<'c> {
         bytes: [u64; 2],
         tiers: [Tier; 2],
     ) -> Result<bool> {
-        // The two device parts are preceded by metadata and commands in RAM.
-        let records = 2 + bytes.iter().filter(|&&bytes| bytes != 0).count();
-        let mut room = false;
-        for tier in [Tier::Vram, Tier::Ram] {
-            let parts: [u64; 2] =
-                core::array::from_fn(|i| if tiers[i] == tier { bytes[i] } else { 0 });
-            room |= memory
-                .needs_room_for(tier, parts.map(|n| Ok((n, 2 << 20))))
-                .map_err(|_| Error::Capacity)?;
-        }
-        Ok(room || memory.occupancy().1 < records)
+        // The two device parts share records with preceding RAM metadata and
+        // commands. Count each piece by the same split used by target_objects.
+        memory
+            .needs_room_for_tiered_asks(
+                2,
+                bytes
+                    .into_iter()
+                    .zip(tiers)
+                    .map(|(bytes, tier)| Ok((tier, memory::Ask::kv(bytes, LARGE)))),
+            )
+            .map_err(|_| Error::Capacity)
     }
     /// Pressure may have returned every Body buffer to the Image. Its same
     /// admitted header still names the exact two target allocations, before
@@ -346,7 +450,7 @@ impl<'c> Upload<'c> {
             Some(n) => n,
             None => return Err((Error::Capacity, None, Some(taken))),
         };
-        let map_count = match source_count.checked_add(3) {
+        let map_count = match source_count.checked_add(MAX_TARGETS + 1) {
             Some(n) => n,
             None => return Err((Error::Capacity, None, Some(taken))),
         };
@@ -380,6 +484,8 @@ impl<'c> Upload<'c> {
             sources: ptr::null_mut(),
             source_count,
             weights_count,
+            target_counts: [0; 2],
+            source_appended: 0,
             copied: 0,
             map_count,
             metadata: None,
@@ -410,8 +516,14 @@ impl<'c> Upload<'c> {
             appended: 0,
             fence: None,
         };
-        if this.moves.try_reserve_exact(source_count).is_err()
-            || this.nodes.try_reserve_exact(source_count).is_err()
+        if this
+            .moves
+            .try_reserve_exact(source_count + MAX_TARGETS)
+            .is_err()
+            || this
+                .nodes
+                .try_reserve_exact(source_count + MAX_TARGETS)
+                .is_err()
         {
             return Err((Error::Capacity, Some(this), None));
         }
@@ -451,6 +563,8 @@ impl<'c> Upload<'c> {
                 return Err(Error::Invalid);
             }
         }
+        // Every target boundary may split one additional source copy.
+        count = count.checked_add(MAX_TARGETS).ok_or(Error::Capacity)?;
         let words = count
             .checked_mul(11)
             .and_then(|n| n.checked_add(6))
@@ -527,38 +641,56 @@ impl<'c> Upload<'c> {
         let parts = Self::device_bytes(body)?;
         let share = Self::share(body);
         let tiers = Self::part_tiers(parts, share);
-        for i in 0..3 {
-            let (id, alignment) = if i == 2 {
-                let c = self.command.as_ref().unwrap();
-                (c.object(), 4096)
-            } else {
-                let bytes = parts[i];
-                if tiers[i] == Tier::Ram {
-                    crate::log::note(
-                        b"ROLE_NATIVE_UPLOAD_RAM instance=",
-                        &[
-                            (b"", body.instance()),
-                            (b" part=", i as u64),
-                            (b" bytes=", bytes),
-                            (b" share=", share),
-                        ],
-                    );
-                }
-                let id = space
-                    .allocate(Kind::Tensor, tiers[i], bytes, 2 << 20)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
+        let mut at = 0;
+        for i in 0..2 {
+            if tiers[i] == Tier::Ram {
+                crate::log::note(
+                    b"ROLE_NATIVE_UPLOAD_RAM instance=",
+                    &[
+                        (b"", body.instance()),
+                        (b" part=", i as u64),
+                        (b" bytes=", parts[i]),
+                        (b" share=", share),
+                    ],
+                );
+            }
+            let (ids, count) =
+                objects::with_memory(|memory| target_objects(memory, tiers[i], parts[i])).map_err(
+                    |error| {
+                        self.mmu_error = Some(error);
                         Error::Capacity
-                    })?;
-                (id, 2 << 20)
-            };
-            let slot = &mut *self.slots.add(i);
-            slot.id = Some(id);
-            slot.reservation = Some(space.reserve_object(id, alignment).map_err(|e| {
-                self.mmu_error = Some(e);
-                Error::Capacity
-            })?);
+                    },
+                )?;
+            self.target_counts[i] = count;
+            let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
+            for (j, id) in ids.into_iter().take(count).enumerate() {
+                found[j] = id.ok_or(Error::State)?;
+                (*self.slots.add(at + j)).id = id;
+            }
+            let mut reservations =
+                core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);
+            space
+                .reserve_run(&found[..count], LARGE, &mut reservations)
+                .map_err(|error| {
+                    self.mmu_error = Some(error);
+                    Error::Capacity
+                })?;
+            for (j, reservation) in reservations.into_iter().take(count).enumerate() {
+                (*self.slots.add(at + j)).reservation = reservation;
+            }
+            at += count;
         }
+        let command = self.command.as_ref().ok_or(Error::State)?;
+        (*self.slots.add(at)).id = Some(command.object());
+        (*self.slots.add(at)).reservation = Some(
+            space
+                .reserve_object(command.object(), 4096)
+                .map_err(|error| {
+                    self.mmu_error = Some(error);
+                    Error::Capacity
+                })?,
+        );
+        self.map_count = at + 1 + self.source_count;
         Ok(())
     }
     /// Deferred graph payload uses the same inherited channel, command
@@ -617,6 +749,8 @@ impl<'c> Upload<'c> {
             sources: ptr::null_mut(),
             source_count: 0,
             weights_count: 0,
+            target_counts: [0; 2],
+            source_appended: 0,
             copied: 0,
             map_count: 1,
             metadata: None,
@@ -768,17 +902,20 @@ impl<'c> Upload<'c> {
             return Err(Error::State);
         }
         unsafe {
-            Ok([
+            let parts = core::array::from_fn(|part| {
+                let start = if part == 0 { 0 } else { self.target_counts[0] };
+                let count = self.target_counts[part];
                 MappedPart {
-                    source: self.ranges[0],
-                    mapping: (*self.slots.add(0)).mapped.as_ref().unwrap().mapping(),
-                },
-                MappedPart {
-                    source: self.ranges[1],
-                    mapping: (*self.slots.add(1)).mapped.as_ref().unwrap().mapping(),
-                },
-            ])
+                    source: self.ranges[part],
+                    mapping: (*self.slots.add(start)).mapped.as_ref().unwrap().mapping(),
+                    more: core::slice::from_raw_parts(self.refs.add(start + 1), count - 1),
+                }
+            });
+            Ok(parts)
         }
+    }
+    fn base_maps(&self) -> usize {
+        self.target_counts.iter().sum::<usize>() + 1
     }
     /// Exact hardware-fence failure, separate from the Step-level error.
     pub fn mmu_error(&self) -> Option<memory::Error> {
@@ -864,7 +1001,7 @@ impl<'c> Upload<'c> {
     /// every copy fenced.
     #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
     pub(crate) fn sources_mapped(&self) -> bool {
-        self.cache.is_none() && self.done && self.mapped > 3
+        self.cache.is_none() && self.done && self.mapped > self.base_maps()
     }
     /// Retire its last copy-source mapping, one MMU Step at a time while
     /// its Instance keeps running (no Step of the model reads those VAs),
@@ -930,7 +1067,7 @@ impl Upload<'static> {
             Ok(live) => live,
             Err(error) => return Err((error, self.taken.take())),
         };
-        let mover = match self.mover(live, 2) {
+        let mover = match self.mover(live, self.base_maps() - 1) {
             Ok(mover) => mover,
             Err(error) => return Err((error, self.taken.take())),
         };
@@ -1133,10 +1270,11 @@ impl Upload<'static> {
         }
         result
     }
-    /// Each mapped piece is one Memory Move from its RAM backing into its
+    /// Each mapped source piece supplies original Memory Moves from its RAM backing into its
     /// VRAM target, a node of the body's Step: the Image's loads and these
     /// copies are one Step of disk and DMA Ops, the copies on the channel's
-    /// copy engine (`gpu::device::mover`). Targets and command map first;
+    /// copy engine (`gpu::device::mover`). A staging piece crossing a target
+    /// extent becomes one Move per intersection. Targets and command map first;
     /// each source maps once its own load fenced.
     unsafe fn advance(
         &mut self,
@@ -1144,24 +1282,26 @@ impl Upload<'static> {
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<bool> {
-        if self.mapped < 3 + self.source_count {
+        if self.mapped < self.base_maps() + self.source_count {
             self.map_next(body, space)?;
         }
-        if self.mapped < 3 {
+        if self.mapped < self.base_maps() {
             return Ok(false);
         }
         let live = self.live()?;
         if !body.gpu_attached() {
-            let mover = self.mover(live, 2)?;
+            let mover = self.mover(live, self.base_maps() - 1)?;
             if let Err(mover) = body.attach_gpu(mover) {
                 self.device = mover.into_device().ok();
                 return Err(Error::State);
             }
         }
         body.set_gpu_live(live)?;
-        while self.appended + 3 < self.mapped {
-            let movement = self.piece_move(self.appended)?;
-            self.append_move(body, movement)?;
+        while self.source_appended + self.base_maps() < self.mapped {
+            for movement in self.piece_moves(self.source_appended)? {
+                self.append_move(body, movement)?;
+            }
+            self.source_appended += 1;
         }
         body.step_pass()?;
         if !self.posted && body.gpu_in_flight() {
@@ -1172,11 +1312,11 @@ impl Upload<'static> {
         while self.copied < self.appended && body.gpu_node_done(self.nodes[self.copied]) {
             self.bytes_uploaded = self
                 .bytes_uploaded
-                .checked_add((*self.sources.add(self.copied)).source.bytes)
+                .checked_add(self.moves[self.copied].object().bytes)
                 .ok_or(Error::Capacity)?;
             self.copied += 1;
         }
-        if self.copied < self.source_count {
+        if self.source_appended < self.source_count || self.copied < self.appended {
             return Ok(false);
         }
         // The channel's copy engine stays in the body's Step: Code appends
@@ -1201,8 +1341,8 @@ impl Upload<'static> {
     /// One mapping action a pass: the targets and command first, then each
     /// source once its own load fenced.
     unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped >= 3 && (*self.slots.add(self.mapped)).id.is_none() {
-            let index = self.mapped - 3;
+        if self.mapped >= self.base_maps() && (*self.slots.add(self.mapped)).id.is_none() {
+            let index = self.mapped - self.base_maps();
             let (kind, piece) = if index < self.weights_count {
                 (NativePart::Weights, index)
             } else {
@@ -1327,26 +1467,33 @@ impl Upload<'static> {
     }
     /// Piece `index` as a Memory Move: from its RAM backing at the piece's
     /// own offset into its VRAM target at the staged destination.
-    unsafe fn piece_move(&self, index: usize) -> Result<memory::Move> {
+    unsafe fn piece_moves(&self, index: usize) -> Result<alloc::vec::Vec<memory::Move>> {
         let part = &*self.sources.add(index);
         let target = usize::from(index >= self.weights_count);
         let base =
             crate::image::loading::StagingRanges::destination(self.ranges[target], part.source)?;
-        let from = (*self.slots.add(3 + index)).id.ok_or(Error::State)?;
-        let to = (*self.slots.add(target)).id.ok_or(Error::State)?;
-        objects::with_memory(|m| {
-            let source = m.pin(from)?;
-            let destination = m.pin(to)?;
-            let movement = m.copy_range(
-                &source,
-                &destination,
+        let source = (*self.slots.add(self.base_maps() + index))
+            .id
+            .ok_or(Error::State)?;
+        let start = if target == 0 {
+            0
+        } else {
+            self.target_counts[0]
+        };
+        let count = self.target_counts[target];
+        let mut ids = [source; memory::state::kv::KV_EXTENTS];
+        for (i, id) in ids.iter_mut().enumerate().take(count) {
+            *id = (*self.slots.add(start + i)).id.ok_or(Error::State)?;
+        }
+        objects::with_memory(|memory| {
+            target_moves(
+                memory,
+                source,
                 part.offset(),
+                &ids[..count],
                 base,
                 part.source.bytes,
-            );
-            let _ = m.unpin(destination);
-            let _ = m.unpin(source);
-            movement
+            )
         })
         .map_err(|_| Error::Invalid)
     }
@@ -1363,6 +1510,260 @@ mod pressure_tests {
             env!("CARGO_MANIFEST_DIR"),
             "/../tests/support/paths.rs"
         ));
+    }
+
+    #[test]
+    fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
+        use crate::gpu::{
+            page_tables::{PageTables, Quiescent},
+            simulated::Mmu,
+        };
+        use crate::memory::state::transfer::MappedRange;
+        use crate::memory::{AddressReservations, Location, Range};
+        use std::{
+            collections::BTreeMap,
+            io::{Seek, SeekFrom},
+        };
+        let mut file = File::open(paths::present(paths::native_image("8b"))).unwrap();
+        let mut page = [0; 4096];
+        file.read_exact(&mut page).unwrap();
+        let header =
+            crate::image::NativeHeader::parse(&page, file.metadata().unwrap().len()).unwrap();
+        let mut bytes = std::vec![0; header.directory().bytes as usize];
+        file.seek(SeekFrom::Start(header.directory().offset))
+            .unwrap();
+        file.read_exact(&mut bytes).unwrap();
+        let directory = header.bind(&bytes).unwrap();
+        let targets =
+            Upload::aligned_device_bytes(header.weights().bytes, header.rotary().bytes).unwrap();
+        assert_eq!(targets[0], 0x3d0800000);
+        let total = 0x7dc000000u64;
+        let free = 0x6f26c5000u64;
+        let largest = 0x38ce00000u64;
+        let mut memory = memory::ObjectMemory::<128, 256>::new(181);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: LARGE,
+                    bytes: total,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 1 << 30,
+                    bytes: 4 << 30,
+                },
+            )
+            .unwrap();
+        let first = memory
+            .allocate(Kind::Tensor, Tier::Vram, largest, LARGE)
+            .unwrap();
+        let neighbor = memory
+            .allocate(Kind::Tensor, Tier::Vram, total - free, 4096)
+            .unwrap();
+        memory.free(first).unwrap();
+        let stats = memory.stats(Tier::Vram);
+        assert_eq!((stats.free_bytes, stats.largest_free), (free, largest));
+        assert!(
+            Upload::needs_room_bytes(targets, stats).unwrap(),
+            "the former one-extent preflight waits"
+        );
+        assert!(
+            !Upload::target_demand(&memory, targets, [Tier::Vram; 2]).unwrap(),
+            "the same split as allocation fits"
+        );
+        assert_eq!(
+            memory.stats(Tier::Vram),
+            stats,
+            "the query grants no target or VA"
+        );
+        let metadata = memory
+            .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+            .unwrap();
+        let command = memory
+            .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+            .unwrap();
+        let (weights, count) = target_objects(&mut memory, Tier::Vram, targets[0]).unwrap();
+        assert_eq!(count, 2);
+        let ids = [weights[0].unwrap(), weights[1].unwrap()];
+        assert_eq!(memory.get(ids[0]).unwrap().bytes, largest);
+        assert!(ids
+            .iter()
+            .all(|&id| memory.get(id).unwrap().kind == Kind::Tensor));
+        let (rotary, count) = target_objects(&mut memory, Tier::Vram, targets[1]).unwrap();
+        assert_eq!(count, 1);
+        let rotary = rotary[0].unwrap();
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 64 << 30,
+        };
+        let root = Location {
+            tier: Tier::Ram,
+            address: 0x1000,
+        };
+        let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram).unwrap();
+        let mut addresses = AddressReservations::<128>::new(managed).unwrap();
+        let mut hw = Mmu::default();
+        let objects = ids.map(|id| memory.get(id).unwrap());
+        let mut leases = [None; 2];
+        crate::gpu::device::space::reserve_run(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            &objects,
+            LARGE,
+            &mut leases,
+        )
+        .unwrap();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let mut maps = std::vec::Vec::new();
+        for (id, lease) in ids.into_iter().zip(leases) {
+            let lease = lease.unwrap();
+            let mapping = tables
+                .map(&mut memory, &mut hw, id, lease.range.address, &quiet)
+                .unwrap()
+                .finish(&mut tables, &mut hw)
+                .ok()
+                .unwrap();
+            assert_eq!(
+                memory.free(id),
+                Err(memory::Error::Busy),
+                "original mapping pin holds its extent"
+            );
+            maps.push(mapping);
+        }
+        let rotary_va = addresses.reserve(targets[1], LARGE).unwrap();
+        maps.push(
+            tables
+                .map(
+                    &mut memory,
+                    &mut hw,
+                    rotary,
+                    rotary_va.range.address,
+                    &quiet,
+                )
+                .unwrap()
+                .finish(&mut tables, &mut hw)
+                .ok()
+                .unwrap(),
+        );
+        let more = [&maps[1]];
+        assert_eq!(
+            maps[1].virtual_address(),
+            maps[0].virtual_address() + maps[0].bytes()
+        );
+        let parts = [
+            MappedPart {
+                source: header.weights(),
+                mapping: &maps[0],
+                more: &more,
+            },
+            MappedPart {
+                source: header.rotary(),
+                mapping: &maps[2],
+                more: &[],
+            },
+        ];
+        let binding = crate::image::NativeBinding::new(directory, &parts).unwrap();
+        assert_eq!(binding.mappings().count(), 3);
+        for i in 0..directory.metadata().tensor_count {
+            let tensor = directory.tensor(i).unwrap();
+            let range = binding.mapped_named(tensor.name).unwrap();
+            assert_eq!(range.bytes(), tensor.bytes);
+        }
+        // An original fenced source piece crosses the target seam. CPU CE
+        // completion/data is emulated here; the actual target Copy plans and
+        // MMU/PTE walk are the production mechanisms, not a flat fake Mapping.
+        let source = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8192, 4096)
+            .unwrap();
+        let source_address = memory.get(source).unwrap().location.address;
+        let moves = target_moves(&mut memory, source, 0, &ids, largest - 4096, 8192).unwrap();
+        assert_eq!(moves.len(), 2);
+        assert_eq!(moves.iter().map(|m| m.object().bytes).sum::<u64>(), 8192);
+        let input: std::vec::Vec<u8> = (0..8192).map(|i| (i % 251) as u8).collect();
+        let mut device_bytes = BTreeMap::new();
+        for movement in &moves {
+            let from = (movement.object().location.address - source_address) as usize;
+            for i in 0..movement.object().bytes as usize {
+                device_bytes.insert(movement.destination().address + i as u64, input[from + i]);
+            }
+        }
+        let range = MappedRange::over(&maps[0], &more, largest - 4096, 8192).unwrap();
+        for (i, byte) in input.iter().enumerate() {
+            let physical = hw.translate(root, range.address() + i as u64).unwrap();
+            assert_eq!(physical.tier, Tier::Vram);
+            assert_eq!(device_bytes[&physical.address], *byte);
+        }
+        assert_eq!(memory.get(neighbor).unwrap().bytes, total - free);
+        memory.free(source).unwrap();
+        drop(binding);
+        for mapping in maps.into_iter().rev() {
+            tables
+                .unmap(&mut memory, &mut hw, mapping, &quiet)
+                .ok()
+                .unwrap()
+                .finish(&mut memory, &mut tables, &mut hw)
+                .ok()
+                .unwrap();
+        }
+        for id in ids.into_iter().chain([rotary, metadata, command, neighbor]) {
+            memory.free(id).unwrap();
+        }
+    }
+
+    #[test]
+    fn split_targets_count_shared_records_and_return_unposted_pieces_on_refusal() {
+        use crate::memory::Range;
+        let mut memory = memory::ObjectMemory::<8, 32>::new(182);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: LARGE,
+                        bytes: 16 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let first = memory
+            .allocate(Kind::Tensor, Tier::Vram, 8 << 20, LARGE)
+            .unwrap();
+        let middle = memory
+            .allocate(Kind::Tensor, Tier::Vram, LARGE, LARGE)
+            .unwrap();
+        memory.free(first).unwrap();
+        let retained: std::vec::Vec<_> = (0..3)
+            .map(|_| {
+                memory
+                    .allocate(Kind::Program, Tier::Ram, 4096, 4096)
+                    .unwrap()
+            })
+            .collect();
+        assert_eq!(memory.occupancy().1, 4);
+        assert!(
+            Upload::target_demand(&memory, [10 << 20, LARGE], [Tier::Vram, Tier::Ram]).unwrap(),
+            "two metadata records, two weights pieces and rotary share one table"
+        );
+        memory.free(retained[0]).unwrap();
+        assert!(
+            !Upload::target_demand(&memory, [10 << 20, LARGE], [Tier::Vram, Tier::Ram]).unwrap()
+        );
+        // The original split must roll back every fresh piece when aggregate
+        // room is still insufficient. A neighbor and its record stay intact.
+        let before = (memory.stats(Tier::Vram), memory.occupancy());
+        assert!(target_objects(&mut memory, Tier::Vram, 16 << 20).is_err());
+        assert_eq!((memory.stats(Tier::Vram), memory.occupancy()), before);
+        memory.free(middle).unwrap();
+        for id in &retained[1..] {
+            memory.free(*id).unwrap();
+        }
     }
 
     #[test]

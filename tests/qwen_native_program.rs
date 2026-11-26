@@ -144,10 +144,12 @@ fn actual_image_projection(
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },

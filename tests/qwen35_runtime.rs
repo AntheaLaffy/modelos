@@ -112,10 +112,12 @@ fn drive_mtp_case_with_kv(
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },
@@ -1076,10 +1078,12 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },
@@ -1160,10 +1164,12 @@ fn composition_factory_admits_qwen3_without_the_hybrid_tensor() {
     let rotary = owner.map(0x1000000000, h.rotary().bytes);
     let parts = [
         MappedPart {
+            more: &[],
             source: h.weights(),
             mapping: &weights,
         },
         MappedPart {
+            more: &[],
             source: h.rotary(),
             mapping: &rotary,
         },

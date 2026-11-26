@@ -343,14 +343,6 @@ impl<'a> Schema<'a> {
         if bound.source.offset != view.offset || bound.source.bytes != view.bytes {
             return Err(Error::Invalid);
         }
-        for m in binding.mappings() {
-            if bound.address >= m.virtual_address() {
-                let at = bound.address - m.virtual_address();
-                if at <= m.bytes() && view.bytes <= m.bytes() - at {
-                    return MappedRange::new(m, at, view.bytes);
-                }
-            }
-        }
-        Err(Error::Bounds)
+        binding.mapped_named(t.name).map_err(|_| Error::Bounds)
     }
 }
