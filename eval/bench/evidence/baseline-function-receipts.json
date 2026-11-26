@@ -1,0 +1,174 @@
+{
+  "scope": "Report-only index of existing receipts for this lane assigned baselines; no new gate, checker, run, measured performance or readiness verdict. Primary raw receipts remain authoritative.",
+  "framework_tests": "Historical99/99 test_framework.py is framework regression evidence only and qualifies none of these native scenes. Each row cites its own function/source/preparation evidence.",
+  "gpu_order": "15:58 coordinator hold remains; no GPU job/queue is submitted. Only explicit release permits the prepared next attempts.",
+  "functions": [
+    {
+      "baseline": "kvcached0.1.6 on authors-supported vLLM0.30",
+      "scene": "headline-finetune2-kvcached",
+      "receipt": "eval/bench/evidence/kvcached-function-r3.json",
+      "actual_exit": 0,
+      "observed_scope": "Two original requests answered by full Qwen3Guard0.6B/8B private resident servers with native patched KV allocation;8B prose repetitive.",
+      "beyond_observation": "No RQ1 replay/capacity/quality result;27B and Flash registry resolution is CPU-only, actual weights/plugin loading not yet checked.",
+      "preparation_receipts": [
+        "eval/bench/evidence/rq1-kvcached-points-cpu.json",
+        "eval/bench/evidence/kvcached-vllm030-cpu.json"
+      ],
+      "next": "Original13 RQ1 replay points after the earlier step permits measurement; additional model loaders need separate real receipts."
+    },
+    {
+      "baseline": "Always-resident private servers with time slicing",
+      "scene": "shared-gpu-vllm-timeslice",
+      "receipt": "eval/bench/evidence/timeslice-function-r2.json",
+      "actual_exit": 0,
+      "observed_scope": "Both declared base0.6B/8B servers resident together, original fixed0.20/0.70 GPU fractions, each answers one original prompt;8B text repetitive.",
+      "beyond_observation": "No full corpus or model-count curve. Higher-count full private weights have a CPU lower-bound receipt, not GPU OOM or zero SLO data.",
+      "preparation_receipts": [
+        "eval/bench/evidence/rq1-resident-weight-bounds-cpu.json"
+      ],
+      "next": "Original count2/4 recorded workloads; do not treat count4 candidate dry as fit proof."
+    },
+    {
+      "baseline": "Native MPS with private resident servers",
+      "scene": "shared-gpu-vllm-mps",
+      "receipt": "eval/bench/evidence/mps-function-r1.json",
+      "actual_exit": 0,
+      "observed_scope": "Both original base0.6B/8B requests answered; native MPS control and logs independently list both EngineCore clients attached.8B prose repetitive.",
+      "beyond_observation": "HTTP alone was not the attachment evidence; no priority/SLO/capacity benefit measured.",
+      "preparation_receipts": [
+        "eval/bench/evidence/rq1-resident-weight-bounds-cpu.json"
+      ],
+      "next": "Original count2/4 recorded workloads; higher-count private weight fit stays separate."
+    },
+    {
+      "baseline": "vLLM sleep level1",
+      "scene": "headline-azure6-sleep1",
+      "receipt": "eval/bench/evidence/vllm-sleep1-function-r1.json",
+      "actual_exit": 0,
+      "observed_scope": "Only the first0.6B backend performed native sleep1/wake and answered the original prompt.",
+      "beyond_observation": "Not a successful Azure6 startup or RQ1 multi-model function. Historical six-model memory failure remains raw.",
+      "preparation_receipts": [
+        "eval/bench/evidence/rq1-sleep-points-cpu.json",
+        "eval/bench/evidence/azure6-sleep-cpu.json"
+      ],
+      "next": "Multi-model memory/function qualification and original13-point replay, distinct from the one-model mechanism."
+    },
+    {
+      "baseline": "vLLM sleep level2",
+      "scene": "headline-azure6-sleep2",
+      "receipt": "eval/bench/evidence/vllm-sleep2-function-r1.json",
+      "actual_exit": 0,
+      "observed_scope": "Only the first0.6B backend performed native sleep2/wake/reload_weights and answered the original prompt.",
+      "beyond_observation": "Not a successful Azure6 startup or RQ1 multi-model function; no timing or resource-fit result.",
+      "preparation_receipts": [
+        "eval/bench/evidence/rq1-sleep-points-cpu.json",
+        "eval/bench/evidence/azure6-sleep-cpu.json"
+      ],
+      "next": "Multi-model qualification and original13-point replay."
+    },
+    {
+      "baseline": "ServerlessLLM0.8 native policy",
+      "scene": "headline-qwen2-sllm-native",
+      "receipt": "eval/bench/evidence/sllm-native-function-r3.json",
+      "actual_exit": 1,
+      "observed_scope": "Base formats completed; Ray head failed localhost resolution before worker/controller/HTTP/request.",
+      "beyond_observation": "No native policy or model request succeeded. Later CPU fixes/preparation are not a replacement GPU function.",
+      "preparation_receipts": [
+        "eval/bench/evidence/sllm-ray-cpu-r5.json",
+        "eval/bench/evidence/sllm-cu128-cpu.json",
+        "eval/bench/evidence/sllm-native-store-pool-cpu.json",
+        "eval/bench/evidence/sllm-ray-logical-slots-cpu.json",
+        "eval/bench/evidence/sllm-rq1-store-prepared-cpu.json",
+        "eval/bench/evidence/sllm-native-generation-config-cpu.json",
+        "eval/bench/evidence/rq1-sllm-points-cpu.json"
+      ],
+      "next": "Fresh native mixedr4, then native RQ1 callback/prompt/read-only-store functionr1 using completed canonical formats."
+    },
+    {
+      "baseline": "XSched1.2.0 released Lv1 on vLLM0.32",
+      "scene": "rq3-xsched-chat-agent",
+      "receipt": "eval/bench/evidence/xsched-function-r3.json",
+      "actual_exit": 1,
+      "observed_scope": "High-priority queues and0.6B load occurred, then upstream graph-capture launch worker segfaulted before HTTP;27B was not started.",
+      "beyond_observation": "This exact released configuration failed. Not a universal XSCHED/hardware verdict or a paired RQ3 run.",
+      "preparation_receipts": [
+        "eval/bench/evidence/xsched-v1.2.0-cpu.json"
+      ],
+      "next": "Keep exact graph-enabled refusal; any distinct configuration needs its own named evidence, no unchanged retake."
+    },
+    {
+      "baseline": "libsmctrl author TPC-mask control beside LithOS",
+      "scene": null,
+      "receipt": "eval/bench/evidence/libsmctrl-ecrts25-cpu.json",
+      "actual_exit": null,
+      "observed_scope": "Author sources and sm120/CUDA13.5 library/test build completed. Previous native-mask fixture was canceled before GPU acquisition.",
+      "beyond_observation": "Compilation is not effective TPC masking, cross-process support or LithOS equivalence.",
+      "preparation_receipts": [
+        "eval/bench/evidence/baseline-next-functions-cpu.json"
+      ],
+      "next": "Original author native tests in freshr2 after GPU release; no TPC partition scene claimed runnable before mask evidence."
+    },
+    {
+      "baseline": "KTransformers0.7.2 on required Flash GGUF architecture",
+      "scene": null,
+      "receipt": "eval/bench/evidence/ktransformers-v0.7.2-architecture.json",
+      "actual_exit": null,
+      "observed_scope": "Pinned source/distribution review finds no full qwen4exp GGUF server; generic fallback existence is separately acknowledged.",
+      "beyond_observation": "A source support decision for this pinned distribution, not an observed GPU loader error or universal project verdict. No substitute checkpoint/architecture/scene.",
+      "preparation_receipts": [],
+      "next": "Existing Strata and llama.cpp AgentX Flash controls stay separate; no fake KTransformers case is registered."
+    },
+    {
+      "baseline": "SGLang27B HiCache full-context MTP",
+      "scene": "agentx-27b-sglang-mtp-hicache",
+      "receipt": "eval/bench/evidence/sglang-27b-hicache-function-r1.json",
+      "actual_exit": 1,
+      "observed_scope": "Original target and MTP load; hybrid state pool has1 slot and requires5 per request, admitting0 before readiness/request at full262144 context.",
+      "beyond_observation": "Exact deployment refusal, not zero SLO/capacity data or universal HiCache unsupported.",
+      "preparation_receipts": [],
+      "next": "Preserve original configuration and raw refusal. No truncated/non-MTP success substituted."
+    },
+    {
+      "baseline": "SGLang27B full-context MTP without HiCache",
+      "scene": "agentx-27b-sglang-mtp",
+      "receipt": "eval/bench/evidence/sglang-27b-mtp-function-r1.json",
+      "actual_exit": 1,
+      "observed_scope": "Independent original target/draft load, same hybrid-state admission refusal before HTTP; no AgentX request sent.",
+      "beyond_observation": "Independent receipt, not inferred from HiCache. No full same-input corpus comparison or output-quality data.",
+      "preparation_receipts": [],
+      "next": "Preserve exact original deployment evidence; distinct deployments remain separately named."
+    },
+    {
+      "baseline": "vLLM27B full-context MTP",
+      "scene": "agentx-27b-vllm-mtp",
+      "receipt": "eval/bench/evidence/vllm-27b-mtp-function-r1.json",
+      "actual_exit": 1,
+      "observed_scope": "Original target/draft load and backbone compile completed; readiness teardown interrupted first native FP4 JIT before request.",
+      "beyond_observation": "Preparation interruption, not compiler diagnostic or unsupported architecture. Later prebuild budget cancellation is not a GPU inference result.",
+      "preparation_receipts": [
+        "eval/bench/evidence/vllm-27b-prebuild-r2.json",
+        "eval/bench/evidence/baseline-next-functions-cpu.json"
+      ],
+      "next": "Fresh prebuildr4 uses same cache, one compile job and16GiB host budget with no guest; on success original functionr2, after release."
+    },
+    {
+      "baseline": "Aegaeon policy, reimplemented",
+      "scene": null,
+      "receipt": "eval/bench/evidence/aegaeon-policy-preparation-cpu.json",
+      "actual_exit": null,
+      "observed_scope": "Author paper and installed step/state/offload interfaces reviewed on CPU only.",
+      "beyond_observation": "No implementation, simulation, server/scene, model function or calibrated cost data. Prefix/recompute offload is not an exact live-state swap proof.",
+      "preparation_receipts": [
+        "eval/bench/evidence/aegaeon-offload-api-cpu.json"
+      ],
+      "next": "Implementation/function after the earlier native-mask item; retain original RQ1 inputs and explicit single-device adaptation scope."
+    }
+  ],
+  "shared_workload_preparation": {
+    "recorded_client_fields": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+    "future_attempt_paths": "eval/bench/evidence/baseline-next-functions-cpu.json",
+    "full_rq1_baseline_replay": "Not run by this lane; no SLO/capacity curve inferred from a dry check or one request.",
+    "full_agentx_27b_comparison": "Not run by this lane; current27B function attempts produced no ready server/response.",
+    "flash_controls": "Existing agentx-flash-strata and agentx-flash-llamacpp were supplied by coordinator; this index does not invent or reassess their function receipts."
+  }
+}

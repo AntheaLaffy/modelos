@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Curated existing function/source/preparation receipts in eval/bench/evidence/baseline-function-receipts.json. It records actual tested scope for each baseline: two-model kvcached/time-slice/MPS, one-model sleep mechanisms, exact startup refusals and pending native-policy/mask/27B work. Framework tests and scene dry do not qualify native functions; no full RQ1/AgentX comparison is inferred. Report-only links, not a gate or new test/run. GPU hold remains unchanged.
+
 - Baselines, 11-26: Prepared next native-function fixtures on CPU after store/config changes; five own helper dry commands0, eval/bench/evidence/baseline-next-functions-cpu.json. Mask helper now selects fresh r2 job/marker instead of hard-coded canceled r1; vLLM prebuild has safe --dry r4 before lease, and SLLM r4/RQ1 r1 show prepared-store20GB configuration. No helper was run, compiled or queued on GPU; future attempts still require release and retain raw canceled attempts.
 
 - Baselines, 11-26: Traced installed0.30 SimpleCPUOffloadConnector on CPU for Aegaeon preparation: active confirmed-prefix stores/events and preemption synchronization exist, but best-effort aligned-prefix restore deliberately recomputes a suffix; native preemption requeues Request with computed count0. Elastic-pool touch/free ref handling is a candidate integration surface, not runtime proof; eval/bench/evidence/aegaeon-offload-api-cpu.json. No implementation, cache flag/scene change, GPU or simulation; actual state/weight transition remains open after the earlier mask function.
