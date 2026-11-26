@@ -101,14 +101,16 @@
     {
       "baseline": "libsmctrl author TPC-mask control beside LithOS",
       "scene": null,
-      "receipt": "eval/bench/evidence/libsmctrl-ecrts25-cpu.json",
-      "actual_exit": null,
-      "observed_scope": "Author sources and sm120/CUDA13.5 library/test build completed. Previous native-mask fixture was canceled before GPU acquisition.",
-      "beyond_observation": "Compilation is not effective TPC masking, cross-process support or LithOS equivalence.",
+      "receipt": "eval/bench/evidence/libsmctrl-function-r2.json",
+      "actual_exit": 1,
+      "observed_scope": "All three original native tests ran once and exit1: global/next TMD version0000 refusal; stream CUDA13040 unsupported without MASK_OFF. Guest/driver exit0 preserves individual failures.",
+      "beyond_observation": "Exact library/runtime masking refusal, not a universal hardware claim, LithOS equivalence or cross-process inference result.",
       "preparation_receipts": [
+        "eval/bench/evidence/libsmctrl-ecrts25-cpu.json",
         "eval/bench/evidence/baseline-next-functions-cpu.json"
       ],
-      "next": "Original author native tests in freshr2 after GPU release; no TPC partition scene claimed runnable before mask evidence."
+      "next": "TPC partition control not runnable on this exact stack; do not rerun these tests. Advance the separate Aegaeon policy baseline.",
+      "fixture_exit": 0
     },
     {
       "baseline": "KTransformers0.7.2 on required Flash GGUF architecture",

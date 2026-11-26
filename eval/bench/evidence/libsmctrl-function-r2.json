@@ -1,0 +1,39 @@
+{
+  "scope": "Original author global/next/stream mask tests on RTX5090/sm_120; all three native tests refuse this exact runtime configuration. Not a LithOS or inference benchmark.",
+  "job": "/workspaces/modelos/jobs/base-libsmctrl-function-r2",
+  "source_record": "/workspaces/modelos/jobs/base-libsmctrl-function-r2/source.txt",
+  "source_preparation": "eval/bench/evidence/libsmctrl-ecrts25-cpu.json",
+  "driver_exit": 0,
+  "guest_exit": 0,
+  "native_function_pass": false,
+  "tests": {
+    "libsmctrl_test_global_mask": {
+      "exit": 1,
+      "log": "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_global_mask.log",
+      "error": "libsmctrl: WARNING, TPC masking is untested on Hopper, and will likely yield incorrect results! Proceed with caution.\n./libsmctrl_test_global_mask:libsmctrl.c:123: TMD version 0000 is too old! This GPU does not support SM masking."
+    },
+    "libsmctrl_test_next_mask": {
+      "exit": 1,
+      "log": "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_next_mask.log",
+      "error": "libsmctrl: WARNING, TPC masking is untested on Hopper, and will likely yield incorrect results! Proceed with caution.\n./libsmctrl_test_next_mask:libsmctrl.c:123: TMD version 0000 is too old! This GPU does not support SM masking."
+    },
+    "libsmctrl_test_stream_mask": {
+      "exit": 1,
+      "log": "/workspaces/modelos/jobs/base-libsmctrl-function-r2/libsmctrl_test_stream_mask.log",
+      "error": "libsmctrl: WARNING, TPC masking is untested on Hopper, and will likely yield incorrect results! Proceed with caution.\n./libsmctrl_test_stream_mask:libsmctrl.c:453: Stream masking unsupported on this CUDA version (13040), and no fallback MASK_OFF set!"
+    }
+  },
+  "interpretation": [
+    "Global and next tests read TMD version0000 in the existing author callback and terminate. That is the library's descriptor interpretation on this stack, not proof that the hardware universally lacks masking.",
+    "Stream test reports CUDA version13040 unsupported without a fallback MASK_OFF. No offset was guessed, swept or supplied.",
+    "Guest/driver0 only mean the fixture completed and retained individual test exits; they do not mean masking succeeded.",
+    "This exact released-library/runtime configuration is not runnable as the planned TPC partition control beside LithOS. No TPC scene or cross-process inference comparison was submitted."
+  ],
+  "raw_receipts": [
+    "/workspaces/modelos/jobs/base-libsmctrl-function-r2/native-test-results.json",
+    "/workspaces/modelos/jobs/base-libsmctrl-function-r2/memory.json",
+    "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2-driver.exit",
+    "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2.exit"
+  ],
+  "remaining": "No rerun of these checks under the once-only grant. Aegaeon policy implementation remains a separate next baseline; it does not depend on effective TPC masking."
+}
