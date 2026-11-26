@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: libsmctrl author artifact builds unchanged with existingCUDA13.5 and sm120; library plus original global/next/stream test programs exist, buildexit0 and object caches removed. eval/bench/evidence/libsmctrl-ecrts25-cpu.json. Original native tests dry0 and detached onGPUlease; compilation is not masking support, no LithOS equivalence or performance claim.
+
 - Baselines, 11-26: NativeSLLM r2 never booted:48GiB guest plus launcher reserve could not fit current host memory, while it heldGPUlease. Saved admission receipt, stopped only own waiting supervisor and releasedlease; eval/bench/evidence/sllm-native-function-r2.json. Function-only nativeSLLM r3 and existing vLLM27 retry use original32GiB stock guest (dry0), same models/policy/context/MTP/requests; historical48GiB attempt retained, no policy refusal/function pass inferred.
 
 - Baselines, 11-26: Corrected stale scene provenance for time slicing and fine-tune kvcached (actual independent function receipts pass) and27B HiCache (actual state-cache refusal before request). Each scene now links its existing receipt and dry recheck passes; deployment/workload unchanged, no new GPU run or replay/SLO/capacity claim.

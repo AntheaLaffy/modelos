@@ -1,5 +1,5 @@
 {
-  "scope": "Author source fetched and inspected; no CUDA build, GPU masking support or LithOS-equivalence claim",
+  "scope": "Author source and CUDA13.5/sm_120 build verified; native masking and LithOS equivalence not claimed",
   "source": "http://rtsrv.cs.unc.edu/cgit/cgit.cgi/libsmctrl.git/",
   "author_instructions": "https://www.cs.unc.edu/~jbakita/rtas23-ae/",
   "upstream_branch": "ecrts25-ae",
@@ -30,5 +30,21 @@
     }
   ],
   "decision": "Use this single author artifact tree, existing CUDA13.5 with sm_120 target, and upstream global/next/stream mask tests. Queue build under existing GPU lease, never compile beside a guest. No system-wide make install, source patch, MASK_OFF search, or second GPU context integration claimed.",
-  "remaining": "Build; native mask checks on RTX5090 under gpu.lock; only if masking works prepare the named TPC-partitioning control. No LithOS kernel atomization reimplementation."
+  "remaining": "Native global/next/stream tests queued on RTX5090 after dry0. Only actual mask behavior can justify a TPC control; no LithOS atomization or multi-process inference support inferred.",
+  "build": {
+    "exit": 0,
+    "source_record": "/workspaces/.agent-state/lanes/ws/base/libsmctrl-build-r1-source.txt",
+    "log": "/workspaces/.agent-state/lanes/ws/base/libsmctrl-build-r1.log",
+    "toolkit": "Existing CUDA13.5.0, nvcc -arch=sm_120",
+    "outputs": [
+      "libsmctrl.so",
+      "libsmctrl.a",
+      "libsmctrl_test_global_mask",
+      "libsmctrl_test_next_mask",
+      "libsmctrl_test_stream_mask"
+    ],
+    "directory": "Original single canonical source directory; no system-wide install",
+    "cache_cleanup": "Only libsmctrl.o and libsmctrl_test_mask_shared.o removed after linking; source and all raw receipts retained.",
+    "boundary": "Original upstream Makefile and source unchanged; driver linked via existing stub for host build, real615.78.08 driver required inside testguest."
+  }
 }

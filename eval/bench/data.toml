@@ -479,4 +479,4 @@ kind = "source"
 source = "http://rtsrv.cs.unc.edu/cgit/cgit.cgi/libsmctrl.git/ (Joshua Bakita; author ecrts25-ae artifact)"
 revision = "85c0b374fefa5bc8a5c3036ab79ba3df78fa71d2"
 size_gib = 0.000074
-note = "Author sources only, 17 files/79217 bytes; build and sm_120 TPC masking unverified. CUDA13 per-stream offsets absent; global/next callback requires real test. CPU receipt eval/bench/evidence/libsmctrl-ecrts25-cpu.json. This is the planned TPC control beside LithOS, not LithOS itself."
+note = "Author sources17files/79217bytes; original CUDA13.5/sm_120 library and three mask test programs built in this one directory, buildexit0. Native TPC masking still unverified; CUDA13 per-stream offsets absent and global/next callback requires real test. CPU receipt eval/bench/evidence/libsmctrl-ecrts25-cpu.json. Planned TPC control beside LithOS, not LithOS itself."
