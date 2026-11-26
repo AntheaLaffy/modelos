@@ -380,26 +380,33 @@ impl<'a> Binding<'a> {
         })
     }
 }
-impl Compiler<'_> {
-    fn validate_input_range(&self, range: MappedRange<'_>) -> Result<()> {
-        let c = self;
-        if !c
-            .mappings
-            .iter()
-            .any(|m| core::ptr::eq(*m, range.mapping()))
+/// A binding input over the retained Mappings `mappings`: every Mapping the
+/// range runs through is retained, and no other retained Mapping overlaps
+/// it. A KV in several extents runs through several Mappings back to back.
+/// Before, only its first counted as its own, so its other extents were
+/// "other" Mappings that overlap it, and a 27B KV grown into RAM pieces
+/// never bound (agentx-27b-modelos on e0afe4191: bind_error code=0 after
+/// growths to 71,785 and 88,141 tokens).
+fn retained_alone(mappings: &[&Mapping], range: MappedRange<'_>) -> Result<()> {
+    if !crate::flash::program::retained(mappings, range) {
+        return Err(Error::Invalid);
+    }
+    for &m in mappings {
+        if !crate::flash::program::mappings(range).any(|own| core::ptr::eq(own, m))
+            && overlap(
+                range,
+                MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
+            )
         {
             return Err(Error::Invalid);
         }
-        for &m in c.mappings {
-            if !core::ptr::eq(m, range.mapping())
-                && overlap(
-                    range,
-                    MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,
-                )
-            {
-                return Err(Error::Invalid);
-            }
-        }
+    }
+    Ok(())
+}
+impl Compiler<'_> {
+    fn validate_input_range(&self, range: MappedRange<'_>) -> Result<()> {
+        let c = self;
+        retained_alone(c.mappings, range)?;
         let storage = &c.idle.as_ref().ok_or(Error::State)?.storage;
         for private in [
             storage.descriptors,
@@ -1201,3 +1208,6 @@ pub unsafe fn abort_kv_for_step(
         .abort_after_fence(step.step_id())
         .map_err(kv_error)
 }
+
+#[cfg(test)]
+mod input_range_tests;
