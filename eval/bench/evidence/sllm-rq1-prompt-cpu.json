@@ -1,0 +1,103 @@
+{
+  "scope": "CPU input-format audit only; no native policy/GPU/request/SLO result",
+  "source": "Native TransformersBackend.generate calls apply_chat_template at sllm/backends/transformers_backend.py:246-250; RQ1 corpus already contains eval/traces/sharegpt.py HEAD/TAIL with thinking off.",
+  "adapter": "Separate RQ1-only worker hook delegates all tokenizer operations and returns an already-rendered single-user Qwen prompt verbatim at the native chat-template boundary. Ordinary chat still delegates. Native backend tokenization/generation and controller policy remain original.",
+  "point_text_audit": {
+    "rq1-count-12-modelos": {
+      "requests": 3600,
+      "changed_prompts": 0
+    },
+    "rq1-count-16-modelos": {
+      "requests": 4800,
+      "changed_prompts": 0
+    },
+    "rq1-count-2-modelos": {
+      "requests": 600,
+      "changed_prompts": 0
+    },
+    "rq1-count-4-modelos": {
+      "requests": 1200,
+      "changed_prompts": 0
+    },
+    "rq1-count-6-modelos": {
+      "requests": 1800,
+      "changed_prompts": 0
+    },
+    "rq1-count-8-modelos": {
+      "requests": 2400,
+      "changed_prompts": 0
+    },
+    "rq1-rate-0_125-modelos": {
+      "requests": 600,
+      "changed_prompts": 0
+    },
+    "rq1-rate-0_25-modelos": {
+      "requests": 1200,
+      "changed_prompts": 0
+    },
+    "rq1-rate-1-modelos": {
+      "requests": 4800,
+      "changed_prompts": 0
+    },
+    "rq1-rate-2-modelos": {
+      "requests": 9600,
+      "changed_prompts": 0
+    },
+    "rq1-rate-4-modelos": {
+      "requests": 19200,
+      "changed_prompts": 0
+    },
+    "rq1-slo-0_3-modelos": {
+      "requests": 2400,
+      "changed_prompts": 0
+    },
+    "rq1-slo-0_5-modelos": {
+      "requests": 2400,
+      "changed_prompts": 0
+    }
+  },
+  "checkpoint_token_examples": {
+    "Qwen3-0.6B": {
+      "case_id": "rq1-m03-00294",
+      "path": "/local-nvme/models/qwen3-0.6b/hf",
+      "corpus_input_tokens": 38,
+      "native_chat_retemplated_tokens": 46,
+      "adapted_input_tokens": 38,
+      "reference_input_tokens": 38,
+      "adapted_token_mismatches": 0,
+      "verbatim_prompt": true
+    },
+    "Qwen3-8B": {
+      "case_id": "rq1-m01-00183",
+      "path": "/local-nvme/models/qwen3-8b-hf",
+      "corpus_input_tokens": 129,
+      "native_chat_retemplated_tokens": 137,
+      "adapted_input_tokens": 129,
+      "reference_input_tokens": 129,
+      "adapted_token_mismatches": 0,
+      "verbatim_prompt": true
+    },
+    "Qwen3Guard-Gen-0.6B": {
+      "case_id": "rq1-m10-00095",
+      "path": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-0.6B",
+      "corpus_input_tokens": 200,
+      "native_chat_retemplated_tokens": 497,
+      "adapted_input_tokens": 200,
+      "reference_input_tokens": 200,
+      "adapted_token_mismatches": 0,
+      "verbatim_prompt": true
+    },
+    "Qwen3Guard-Gen-8B": {
+      "case_id": "rq1-m05-00066",
+      "path": "/local-nvme/models/fine-tunes/Qwen3Guard-Gen-8B",
+      "corpus_input_tokens": 33,
+      "native_chat_retemplated_tokens": 330,
+      "adapted_input_tokens": 33,
+      "reference_input_tokens": 33,
+      "adapted_token_mismatches": 0,
+      "verbatim_prompt": true
+    }
+  },
+  "ordinary_chat_fallback": "ordinary-chat-fallback",
+  "boundary": "Default native deployment keeps sllm_native_observer.install. RQ1 opts into sllm_rq1_observer.install via explicit configuration. Existing active r3 uses default, unaffected. No weights/tokenizer files or corpora modified. Counts are input-audit data, not performance or a pass gate."
+}

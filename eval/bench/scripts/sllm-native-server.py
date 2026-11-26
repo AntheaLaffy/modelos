@@ -81,7 +81,8 @@ class Cluster:
                    '--resources={"worker_node":1,"worker_id_0":1}', '--block'])
         import ray
         ray.init(address='127.0.0.1:6379', runtime_env={
-            'worker_process_setup_hook': 'sllm_native_observer.install'})
+            'worker_process_setup_hook': self.cfg.get(
+                'worker_process_setup_hook', 'sllm_native_observer.install')})
         deadline = time.monotonic() + 180
         while not any(node.get('Resources', {}).get('worker_id_0') for node in ray.nodes()):
             if time.monotonic() >= deadline:
