@@ -480,3 +480,10 @@ source = "http://rtsrv.cs.unc.edu/cgit/cgit.cgi/libsmctrl.git/ (Joshua Bakita; a
 revision = "85c0b374fefa5bc8a5c3036ab79ba3df78fa71d2"
 size_gib = 0.000074
 note = "Author sources17files/79217bytes; original CUDA13.5/sm_120 library and three mask test programs built in this one directory, buildexit0. Native TPC masking still unverified; CUDA13 per-stream offsets absent and global/next callback requires real test. CPU receipt eval/bench/evidence/libsmctrl-ecrts25-cpu.json. Planned TPC control beside LithOS, not LithOS itself."
+
+[data.sllm_rq1_store]
+path = "/local-nvme/timing/inputs/baselines/sllm-store"
+kind = "model-store"
+source = "Original HF checkpoints converted by ServerlessLLM0.8 save_model; one canonical native-format store per checkpoint, logical models use directory symlinks"
+revision = "native tensor_index/tensor.data format; full preparation is pending, not a frozen completion receipt"
+note = "Base0.6B/8B staging is reused from native function fixture; Guard0.6B/8B native formats and logical aliases require --prepare-only with writable storage after GPU grant. Original HF weights remain read-only. Replays use prepared files; read-only-store runtime still needs its own function receipt."

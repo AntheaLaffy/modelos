@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: NativeSLLM RQ1 scene preparation covers original13 points, all dry0; eval/bench/evidence/rq1-sllm-points-cpu.json. Exact workloads/IDs/SLO and preformatted prompts retained, one canonical format per checkpoint plus logical aliases, original native policy. Guard formats/aliases and read-only store runtime need real preparation/function after GPU grant; no new conversion/guest queued. ModelOS fixed-share twins reuse these identical-workload baselines rather than duplicate runs.
+
 - Baselines, 11-26: Added separate nativeSLLM RQ1 prompt/store adapter. Existing RQ1 text is already Qwen-formatted; native chat retemplating changes it. CPU audit of all13 corpora preserves every prompt, four checkpoint tokenizer examples have0 token mismatches; eval/bench/evidence/sllm-rq1-prompt-cpu.json. Canonical store aliases avoid duplicate converted checkpoints. Original native policy/backend remain, default hook unchanged for active r3; no new GPU run or native-policy/function claim.
 
 - Baselines, 11-26: Count4 resident/time-slice and MPS candidates dry0, fixed0.60 for one8B plus0.10 each for three0.6B processes, aggregate0.90; no tuning/GPU startup. CPU safetensors metadata in eval/bench/evidence/rq1-resident-weight-bounds-cpu.json shows full private BF16 weights alone exceed32GiB at count>=6/all8model rate-SLO points. Those cells are weight-bound not-fitting, not zeroSLO data; count2/4 actual fit/replay remain separate.

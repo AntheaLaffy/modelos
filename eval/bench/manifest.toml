@@ -1616,3 +1616,133 @@ tolerance = "per-model scaled-SLO attainment within 5 points; completion counts 
 backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-slo-0_3-modelos"
 baseline = "rq1-slo-0_3-modelos: identical replay and SLOs with the cross-model budget policy"
 note = "Scene eval/bench/experiments/rq1/rq1-slo-0_3-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-slo-0_3-modelos."
+
+[experiment.rq1-count-12-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-12-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-12-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-count-16-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-16-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-16-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-count-2-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-2-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-2-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-count-4-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-4-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-4-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-count-6-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-6-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-6-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-count-8-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-count-8-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-count-8-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-rate-0_125-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-0_125-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-rate-0_125-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-rate-0_25-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-0_25-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-rate-0_25-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-rate-1-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-1-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-rate-1-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-rate-2-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-2-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-rate-2-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-rate-4-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-rate-4-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-rate-4-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-slo-0_3-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-slo-0_3-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-slo-0_3-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."
+
+[experiment.rq1-slo-0_5-sllm-native]
+claim = "RQ1 native ServerlessLLM on the unchanged count/rate/SLO workload"
+kind = "perf"
+case = "bench-rq1-slo-0_5-sllm-native"
+runtime = "600 s replay after one-time store preparation"
+tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
+backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
+baseline = "rq1-slo-0_5-modelos"
+note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy and recorded-client wiring require own receipts. No new GPU run until explicit grant."

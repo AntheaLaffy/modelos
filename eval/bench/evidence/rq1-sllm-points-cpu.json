@@ -1,0 +1,91 @@
+{
+  "scope": "Native ServerlessLLM13 RQ1 scene preparation only; no native RQ1 function or replay/SLO/capacity result",
+  "points": {
+    "rq1-count-12-sllm-native": {
+      "reference": "rq1-count-12-modelos",
+      "models": 12,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-count-16-sllm-native": {
+      "reference": "rq1-count-16-modelos",
+      "models": 16,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-count-2-sllm-native": {
+      "reference": "rq1-count-2-modelos",
+      "models": 2,
+      "canonical_checkpoints": 2,
+      "dry_exit": 0
+    },
+    "rq1-count-4-sllm-native": {
+      "reference": "rq1-count-4-modelos",
+      "models": 4,
+      "canonical_checkpoints": 3,
+      "dry_exit": 0
+    },
+    "rq1-count-6-sllm-native": {
+      "reference": "rq1-count-6-modelos",
+      "models": 6,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-count-8-sllm-native": {
+      "reference": "rq1-count-8-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_125-sllm-native": {
+      "reference": "rq1-rate-0_125-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_25-sllm-native": {
+      "reference": "rq1-rate-0_25-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-rate-1-sllm-native": {
+      "reference": "rq1-rate-1-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-rate-2-sllm-native": {
+      "reference": "rq1-rate-2-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-rate-4-sllm-native": {
+      "reference": "rq1-rate-4-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_3-sllm-native": {
+      "reference": "rq1-slo-0_3-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_5-sllm-native": {
+      "reference": "rq1-slo-0_5-modelos",
+      "models": 8,
+      "canonical_checkpoints": 4,
+      "dry_exit": 0
+    }
+  },
+  "dry_logs": "lane/<scene>-dry.log; 13original RQ1 scenes all exit0",
+  "input_adapter": "eval/bench/evidence/sllm-rq1-prompt-cpu.json: all13original corpora preserve text; four canonical tokenizer examples0 token mismatches. Native RQ1 hook explicit; original mixed-trace function remains default hook.",
+  "store": "One canonical original author-format store per checkpoint with logical-name directory symlinks. Existing baseformat store reused; Guard0.6B/8B formats and logical aliases require writable --prepare-only after GPU grant. Normal replay store on read-only share still requires real function verification. No model copies or conversion launched during this CPU increment.",
+  "policy": "Original0.8controller/storage-aware scheduler/routers/autoscaler/TransformersBackend, native num_gpus1 registration per logical model; no ReplayPool or simulated token output. Live observer forwarding overhead retained/disclosed.",
+  "replay_config": "Exact existing corpus/modelIDs/full checkpoints/arrivals/timeout/scaledSLO; explicit original closed_clientsFalse/think_s0. Coordinator client wiring3aba8c6b3 lands separately; CPU config boundary verification follows.",
+  "future_function": "lane/sllm-rq1-function-r1-dry.json, guest32768MiB/worker43008MiB, full original first request from each model with genuine native callback SSE; command only dry, no guest queued.",
+  "scope_decision": "Coordinator7259086f0 added ModelOS fixed-share ablation twins while preparing. They use identical workloads and do not require duplicated identical ServerlessLLM baselines. Only original13native scenes kept; raw extra dry logs retained, no raw data removed.",
+  "remaining": "Native RQ1 function, all four canonical format staging and aliases, read-only replay storage verification, then actual replay after explicit GPU yours. Current activeSLLMr3 may finish; no other GPU job submitted."
+}
