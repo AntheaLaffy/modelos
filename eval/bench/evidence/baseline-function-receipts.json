@@ -161,13 +161,14 @@
       "scene": null,
       "receipt": "eval/bench/evidence/aegaeon-policy-preparation-cpu.json",
       "actual_exit": null,
-      "observed_scope": "Author paper and installed step/state/offload interfaces reviewed on CPU only.",
-      "beyond_observation": "No implementation, simulation, server/scene, model function or calibrated cost data. Prefix/recompute offload is not an exact live-state swap proof.",
+      "observed_scope": "Policy components and synchronous selected-request step adapter implemented; CPU regressions and installed InprocClient/Request interface callback checks only.",
+      "beyond_observation": "No real EngineCore/model/GPU inference, physical KV/weight handoff, scene, calibrated cost data or full baseline. CPU callback/interface checks do not prove device state correctness.",
       "preparation_receipts": [
         "eval/bench/evidence/aegaeon-offload-api-cpu.json",
-        "eval/bench/evidence/aegaeon-policy-components-cpu-r1.json"
+        "eval/bench/evidence/aegaeon-policy-components-cpu-r1.json",
+        "eval/bench/evidence/aegaeon-stepper-cpu-r1.json"
       ],
-      "next": "Grouped-prefill/quota components have CPU unit checks; real execution-step, KV/weight transition and cost input integration remain before scene/function qualification."
+      "next": "Integrate group/batch lifecycle and real KV/weight transition before a function/scene; no GPU run submitted."
     }
   ],
   "shared_workload_preparation": {

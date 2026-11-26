@@ -1,0 +1,33 @@
+{
+  "scope": "Synchronous selected-request execution-step adapter; no model/EngineCore or GPU constructed",
+  "previous_attempt": {
+    "attempt": "r1",
+    "installed_api_exit": -11,
+    "tree_rss_peak_bytes": 1098620928,
+    "probe_virtual_peak_bytes": 8555720704,
+    "host_AS_limit_bytes": 8589934592,
+    "log": "/workspaces/modelos/jobs/base-aegaeon-stepper-confirm-r1/installed-api.log",
+    "interpretation": "Probe crashed near inherited8GiB address-space bound; CPU retry uses explicit24GiB AS/RSS supervisor budget and fault/progress tracing, not a model setting change. This observation alone does not identify the native fault cause."
+  },
+  "cpu_fixture_budget_mib": 24576,
+  "source_stack": "Installed vLLM0.30 InprocClient.get_output directly invokes engine_core.step_fn then post_step; core.step waits its model Future before returning. Adapter requires no overlapping batch queue.",
+  "files": [
+    "eval/bench/aegaeon_stepper.py",
+    "eval/bench/test_aegaeon_stepper.py"
+  ],
+  "behavior": "Mask non-selected running/waiting/skipped queues around one native get_output call, retaining Request objects and ownership; restore queues in finally without resurrecting finished/aborted requests. Atomic-step turn iteration yields executed outputs until quota or batch completion.",
+  "validation": {
+    "focused_tests": 14,
+    "focused_exit": 0,
+    "focused_log": "/workspaces/modelos/jobs/base-aegaeon-stepper-confirm-r1/focused.log",
+    "installed_api_exit": 0,
+    "installed_api_result": "/workspaces/.agent-state/lanes/ws/base/aegaeon-installed-step-cpu-r2.json",
+    "installed_api_log": "/workspaces/modelos/jobs/base-aegaeon-stepper-confirm-r2/installed-api.log",
+    "installed_api_scope": "Real installed InprocClient.get_output, Request and FCFSRequestQueue; no EngineCore/model construction. step_fn is explicitly a CPU callback inserting a controlled token, not GPU execution, KV contents or sampler correctness proof.",
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-stepper-confirm-r2/framework.log",
+    "framework_scope": "Existing tests/test_framework.py only"
+  },
+  "limits": "Does not reclaim or copy GPU KV/weights, validate physical state/sampling, load models or profile costs. Queues and model work are CPU substitutes even when actual installed Request/client classes are used. No serving scene, native inference or baseline qualification. Atomic steps may overrun a turn quota; completed output is delivered.",
+  "remaining": "Connect policy group/batch lifecycle to the real engine; implement and verify live KV/weight residency transitions and measured cost inputs before a named function/scene. No new GPU job authorized or submitted."
+}

@@ -264,6 +264,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Aegaeon synchronous batch-step adapter selects actual scheduler queues before InprocClient.get_output, restores ownership after native completion/error, and yields atomic-step outputs through a quota turn. Focused14/14 plus framework99/99 and installed-client/Request CPU callback pass; eval/bench/evidence/aegaeon-stepper-cpu-r1.json. No real EngineCore/model, GPU KV/weights handoff, scene, profiling or inference qualification; integration remains open.
+
 - Baselines, 11-26: First Aegaeon policy components implement accumulative grouped prefill and decoding quota rounds with explicit caller cost inputs; focused CPU regressions6/6 and existing framework99/99 pass. eval/bench/evidence/aegaeon-policy-components-cpu-r1.json. No engine/state/weight integration, profiled costs, server/scene, GPU or capacity claim; implementation continues before a runnable baseline is registered.
 
 - Baselines, 11-26: vLLM27 prebuildr4 compiles16 CUDA objects then fails final link locating -lcuda; native functionr2 never starts. eval/bench/evidence/vllm-27b-prebuild-r4.json. Build-only LIBRARY_PATH now selects existing CUDA13.5 driver stubs; bash syntax and compiler search query0, no runtime stub override or relink/rerun. Full262144/MTP request remains unverified, not an architecture refusal.
