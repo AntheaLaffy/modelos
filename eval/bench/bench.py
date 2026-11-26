@@ -726,7 +726,7 @@ def invalid_jobs():
 
 def cmd_report(a):
     tables = load("tables/%s.toml" % a.table)
-    rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for line in (ROOT / "results/index.jsonl").read_text().split("\n") if line.strip()]
     marked = invalid_jobs()
     if marked:
         rows = [row for row in rows

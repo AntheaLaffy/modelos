@@ -20,6 +20,15 @@ from eval.process import client_group
 
 
 class FrameworkReview(unittest.TestCase):
+    def test_a_corpus_record_with_a_line_separator_in_its_text_stays_one_record(self):
+        # JSON leaves U+2028 unescaped inside a string, and str.splitlines()
+        # breaks there: nine RQ1 corpora (ShareGPT text) failed to parse.
+        with tempfile.TemporaryDirectory() as root:
+            corpus = Path(root) / "corpus.jsonl"
+            rows = [dict(model_id="", text="a\u2028b"), dict(model_id="m1", text="c\u2029d\x85e")]
+            corpus.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+            self.assertEqual(perf._copy_model_ids(corpus, 1), ["m1"])
+
     def test_witness_status_queries_reuse_one_tcp_connection(self):
         import ast
         import http.client

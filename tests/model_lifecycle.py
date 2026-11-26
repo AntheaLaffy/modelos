@@ -138,7 +138,7 @@ def execute_sample(vm, job, target, scene, qwen_case):
         # Both local tokenizer namespaces may allocate ID1; the owner scopes it.
         child, output=start("both-models-128", [flash, qwen]);children.append(child)
         summary=finish(child, output, 2)
-        raw=[json.loads(line) for line in (target/"both-models-128-observed.jsonl").read_text().splitlines()]
+        raw=[json.loads(line) for line in (target/"both-models-128-observed.jsonl").read_text().split("\n") if line.strip()]
         first=next(row for row in raw if row["model_id"]==flash["model_id"])
         result["activation_to_first_token_ns"]=int(first["first_token_monotonic_ns"])-started
         # A short second Request uses the same warm Flash Model and fresh reset.
@@ -176,7 +176,7 @@ def execute_sample(vm, job, target, scene, qwen_case):
             warm["case_id"]="flash-after-cold-restore"
             child, output=start("flash-after-cold-restore",[warm]);children.append(child)
             finish(child,output,1)
-            raw=[json.loads(line) for line in (target/"flash-after-cold-restore-observed.jsonl").read_text().splitlines()]
+            raw=[json.loads(line) for line in (target/"flash-after-cold-restore-observed.jsonl").read_text().split("\n") if line.strip()]
             result["cold_park"]["restore_to_first_token_ns"]=int(raw[0]["first_token_monotonic_ns"])-restored_start
         status, response=control(vm,"POST","/modelos/control/unload/Qwen3.8-Flash-Next")
         result["unload_response"]=dict(status=status,response=response)

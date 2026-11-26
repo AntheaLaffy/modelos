@@ -59,7 +59,7 @@ def traffic(vm, job, root, case, loss=0):
             timeout=120,
         )
     summary = json.loads((root / "loadgen.json").read_text())
-    rows = [json.loads(line) for line in (root / "requests.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (root / "requests.jsonl").read_text().split("\n") if line.strip()]
     assert summary["requests"] == summary["complete"] == len(rows)
     assert summary["complete_output_tokens"] == len(rows) * 128
     for row in rows:assert row["complete"]

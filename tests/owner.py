@@ -110,7 +110,7 @@ def multi_image_smoke(job, cfg):
             assert all(row['storage'][key]==0 for key in ('working_tensor_vram_bytes','kv_vram_bytes','frames_vram_bytes'))
     assert len({r['storage']['owner'] for r in loaded_rows})==len(copies)
     result['initial_physical_storage']={str(r['instance']):r['storage'] for r in loaded_rows}
-    cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+    cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
     result.update(distinct_instances=len(copies), checkpoint_types=checkpoint_types, requests=len(cases), complete=0)
     # Functional timer, not an SLO or measured wake budget. Stats polling
     # must not refresh observed Model activity or it would prevent this park.

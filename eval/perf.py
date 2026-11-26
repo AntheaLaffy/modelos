@@ -215,7 +215,7 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
             # trace -- 178 requests per activation sample -- and then compared that count to the sample's cases.
             row['cases']=cases
             row['traffic']=requests(name,corpus) if corpus else requests(name)
-            observed=[json.loads(line) for line in (job/(name+'-observed.jsonl')).read_text().splitlines() if line.strip()]
+            observed=[json.loads(line) for line in (job/(name+'-observed.jsonl')).read_text().split('\n') if line.strip()]
             tokens=[item['first_token_monotonic_ns'] for item in observed if item.get('first_token_monotonic_ns')]
             row['activate_to_first_token_ns']=min(tokens)-begin if tokens else None
             row['observed']=observed
@@ -227,7 +227,7 @@ def activation_cost(control,requests,target,resident_corpus,samples,storage,job,
 
 def _copy_model_ids(corpus, copies):
     """Bind private copies to the actual replay IDs; the first ID uses default."""
-    rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
+    rows=[json.loads(line) for line in Path(corpus).read_text().split('\n') if line.strip()]
     if rows and all('model_id' not in row for row in rows):
         # A single-agent trace uses the client's default identity (""). Its
         # configured copies are resident controls, not extra traffic or agents.
@@ -607,7 +607,7 @@ def scene(job, inputs, cfg):
         control('POST', '/modelos_profile/reset')
         profile_start = control('GET', '/modelos/control/stats')
         save(job/'profile-start.json', profile_start)
-        cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().splitlines() if line.strip()]
+        cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
         # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
         # model by construction, and the standard closed client selects rows by shape. A replay maps each row
         # to its own Instance, so only a replay corpus needs routes (Codex Turn88's B16 scenes are closed).
@@ -650,7 +650,7 @@ def scene(job, inputs, cfg):
             current=dict(sample_base,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
             if corpus is not None:
                 current['replay']=corpus
-                rows=[json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()]
+                rows=[json.loads(line) for line in Path(corpus).read_text().split('\n') if line.strip()]
                 current['model_map']={} if closed_batch else _model_routes(base, rows, cfg, active['models'])
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')

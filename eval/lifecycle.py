@@ -440,7 +440,7 @@ def together(job,cfg,activation):
     mode=cfg['lifecycle'];host=urlsplit(activation['base']).hostname
     scale=float(mode.get('replay_time_scale',1))
     route={m['model_id']:m for m in mode['models']}
-    rows=[json.loads(line) for line in Path(mode['corpus']).read_text().splitlines() if line.strip()]
+    rows=[json.loads(line) for line in Path(mode['corpus']).read_text().split('\n') if line.strip()]
     sampling={'temperature':0,'seed':42,'presence_penalty':0,'frequency_penalty':0,'repetition_penalty':1}
     # The upstream completions reader indexes choices[0] of every chunk, so the
     # usage-only final chunk is requested from chat engines only.

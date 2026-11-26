@@ -52,7 +52,7 @@ def by_case(rows, key="case_id"):
 
 def from_observed(path, key="case_id"):
     """A ModelOS job's own request rows."""
-    rows = [json.loads(line) for line in Path(path).read_text().splitlines() if line.strip()]
+    rows = [json.loads(line) for line in Path(path).read_text().split("\n") if line.strip()]
     return by_case(rows, key)
 
 
@@ -79,12 +79,12 @@ def from_strata_receipt(path, corpus=None):
     rows = strata_rows(matrix_path)
     corpus_path = directory / "corpus.jsonl"
     if corpus_path.is_file():
-        cases = [json.loads(line) for line in corpus_path.read_text().splitlines() if line.strip()]
+        cases = [json.loads(line) for line in corpus_path.read_text().split("\n") if line.strip()]
         return strata_by(cases, rows, key="case_id")
     prompts_path = directory / "http-prompts.json"
     if prompts_path.is_file() and corpus is not None:
         cases = (corpus if isinstance(corpus, list)
-                 else [json.loads(line) for line in Path(corpus).read_text().splitlines() if line.strip()])
+                 else [json.loads(line) for line in Path(corpus).read_text().split("\n") if line.strip()])
         by_text = {case.get("text"): case.get("case_id") for case in cases}
         prompts = strata_prompts(prompts_path)
         keyed = [dict(case_id=by_text.get(prompt.get("text")))
