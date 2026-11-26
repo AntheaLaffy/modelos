@@ -24,7 +24,7 @@
     },
     {
       "question": "Shim and driver",
-      "finding": "Explicit LD_PRELOAD oflibshimcuda.so and lib directory; real driver specified by XSCHED_CUDA_LIB. Upstream CUDA example documents LD_LIBRARY_PATH shim alias; LD_PRELOAD is the same exported shim, needs real vLLM function proof.",
+      "finding": "Current wrapper follows released CUDA example LD_LIBRARY_PATH withlibcuda.so aliases; real driver specified via XSCHED_CUDA_LIB. InitialLD_PRELOADfunctionr2 createdXQueues butsegfaultedatgraphcapture; originalreceipt retained. Neitherinjectionmodeprovesruntimefunctionfromsourcealone.",
       "file": "examples/Linux/1_transparent_sched/README.md:128"
     },
     {
@@ -110,5 +110,21 @@
       "raw": "/workspaces/.agent-state/lanes/ws/base/pyunit-r4.log",
       "scope": "Framework tests only. No baseline scene, CUDA graph, sm_120 priority or function coverage inferred."
     }
-  }
+  },
+  "gpu_function_attempts": [
+    {
+      "attempt": "r1",
+      "exit": 1,
+      "cause": "Guestcorpusmountbeforebackend; receipt xsched-function-r1.json"
+    },
+    {
+      "attempt": "r2",
+      "exit": 1,
+      "cause": "RealXQueuespriority1, thenkernel-launchsegfaultatCUDAgraphcapture; receipt xsched-function-r2.json"
+    },
+    {
+      "attempt": "r3",
+      "status": "pending, documentedCUDAaliasinterceptionwithoutpreload"
+    }
+  ]
 }

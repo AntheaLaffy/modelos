@@ -1,0 +1,24 @@
+{
+  "scope": "Failed real GPU startup; not throughput/SLO/capacity data and not proof all XSched/engine configurations fail",
+  "job": "/workspaces/modelos/jobs/base-xsched-function-r2",
+  "exit": 1,
+  "configuration": "XSched1.2.0 GLB/HPF/Lv1, explicitlibshimcudaLD_PRELOAD plus libcuda alias path, stockvLLM0.32,0.6Bshare0.10, unchanged CUDAgraphcapture",
+  "observed": [
+    "0.6B model loaded on actual sm_120 GPU",
+    "xserver registered real EngineCoreXQueues and priority1",
+    "EngineCore segfaulted at first CUDAgraphcapture before HTTP readiness/request; agent27B not started",
+    "xserverlater reported pid-fd-not-found assertion and resource-deadlock exception while clients exited"
+  ],
+  "primary_receipt": "lifecycle/model-0/server.log:60-68",
+  "primary_stack": [
+    "cuLaunchKernel",
+    "xsched::cuda::CudaKernelLaunchCommand::Launch",
+    "xsched::cuda::CudaCommand::LaunchWrapper",
+    "xsched::cuda::CudaQueueLv1::Launch",
+    "xsched::preempt::LaunchWorker::WorkerLoop"
+  ],
+  "secondary_receipt": "lifecycle/xsched/xserver.log:401-403",
+  "boundary": "No claim that the later PID-watcher assertion caused the earlier engine segfault; no request/reply/latency result.",
+  "retry_decision": "Use the released CUDA example documented LD_LIBRARY_PATH libcuda.so alias interception without LD_PRELOAD. This avoids loading shim into CPU tools and exec-helper churn; no claim it fixes the graph fault until r3. Existing graphs/Lv1/model/context/memory shares unchanged.",
+  "upstream_documentation": "https://github.com/XpuOS/xsched/blob/v1.2.0/examples/Linux/1_transparent_sched/README.md"
+}
