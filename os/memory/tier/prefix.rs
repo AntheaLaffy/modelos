@@ -131,6 +131,22 @@ impl Frame {
             _ => Error::Engine,
         }
     }
+    /// Arena and shadow maps are optional snapshot admission too. A
+    /// directory allocation refused before posting is not a failed model or
+    /// copy engine. A finish refusal retains its accepted MMU ownership.
+    #[cfg(feature = "kernel")]
+    fn auxiliary_admission(
+        result: core::result::Result<bool, (memory::Error, bool)>,
+        space_live: bool,
+    ) -> Result<bool> {
+        result.map_err(|(error, finish)| {
+            if finish {
+                Error::Engine
+            } else {
+                Self::admission_error(error, space_live)
+            }
+        })
+    }
     #[cfg(feature = "kernel")]
     /// The frame's RAM backing, allocated once.
     unsafe fn backed(&mut self) -> Result<()> {
@@ -254,7 +270,10 @@ impl Shadows {
         if let Some(shadows) = ring.as_mut() {
             if shadows.slot >= bytes {
                 if shadows.mapping.mapped.is_none()
-                    && !shadows.mapping.map_step(space).map_err(|_| Error::Engine)?
+                    && !Frame::auxiliary_admission(
+                        shadows.mapping.map_step(space),
+                        space.domain().is_ok(),
+                    )?
                 {
                     return Ok(None);
                 }
@@ -368,7 +387,10 @@ impl Arena {
                 if arena.mapping.mapped.is_some() {
                     return Ok(true);
                 }
-                return arena.mapping.map_step(space).map_err(|_| Error::Engine);
+                return Frame::auxiliary_admission(
+                    arena.mapping.map_step(space),
+                    space.domain().is_ok(),
+                );
             }
             if arena.mapping.mapped.is_some() {
                 *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
@@ -2173,7 +2195,9 @@ mod tests {
         let (store, slot) = saved_in(&mut memory);
         (store, memory, slot)
     }
-    pub(super) fn saved_in(memory: &mut ObjectMemory<16, 32>) -> (Store, usize) {
+    pub(super) fn saved_in<const O: usize, const R: usize>(
+        memory: &mut ObjectMemory<O, R>,
+    ) -> (Store, usize) {
         unsafe {
             let owner = memory
                 .allocate(MemoryKind::Program, Tier::Ram, 4096, 4096)
@@ -2456,6 +2480,211 @@ mod admission_tests {
         }
         fn completed(&mut self, _: &u64) -> memory::Result<bool> {
             panic!("no fabricated MMU fence")
+        }
+    }
+    #[test]
+    fn a_growth_and_prefix_auxiliary_maps_share_records_without_failing_an_active_reader() {
+        use crate::gpu::simulated::Mmu;
+        use crate::memory::{state::kv::KvBacking, ObjectMemory};
+        unsafe {
+            let mut memory = ObjectMemory::<24, 64>::new(37);
+            memory
+                .add_range(
+                    Tier::Ram,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 4 << 30,
+                    },
+                )
+                .unwrap();
+            let (mut reader, reader_slot) = super::tests::saved_in(&mut memory);
+            let (mut writer, writer_slot) = super::tests::saved_in(&mut memory);
+            let original = reader.frames[reader_slot]
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .object();
+            let version = reader.frames[reader_slot]
+                .snapshot
+                .as_ref()
+                .unwrap()
+                .version();
+            let managed = Range {
+                address: 1 << 30,
+                bytes: 16 << 30,
+            };
+            let root = Location {
+                tier: Tier::Ram,
+                address: 0x1000,
+            };
+            let mut tables = PageTables::<32>::new_in(root, managed, Tier::Ram).unwrap();
+            let mut mmu = Mmu::default();
+            let quiet = Quiescent::after_work_fence();
+            let active = tables
+                .map(&mut memory, &mut mmu, original, managed.address, &quiet)
+                .unwrap()
+                .finish(&mut tables, &mut mmu)
+                .ok()
+                .unwrap();
+            assert_eq!(
+                reader.start_restore(super::tests::work(), &[9, 10, 11], 7, 91),
+                Ok(PrefixRestore::Pending(91))
+            );
+            let physical = memory.get(original).unwrap().location;
+            let growth =
+                KvBacking::reserve(&mut memory, Tier::Ram, 0x90200000, 2 << 20, 16384, 1).unwrap();
+            let auxiliary = memory
+                .allocate(MemoryKind::Program, Tier::Ram, 64 << 10, 4096)
+                .unwrap();
+            let mut idle = Vec::new();
+            while memory.occupancy().1 > 4 {
+                idle.push(
+                    memory
+                        .allocate(MemoryKind::Tensor, Tier::Ram, 4096, 4096)
+                        .unwrap(),
+                );
+            }
+            let before = mmu.words.clone();
+            assert_eq!(
+                tables
+                    .map(&mut memory, &mut mmu, growth.object(), 4 << 30, &quiet)
+                    .err(),
+                Some(memory::Error::Capacity)
+            );
+            assert_eq!(
+                mmu.words, before,
+                "growth admission publishes no partial tables"
+            );
+            // Growth reclaims idle records. The live prefix's Object, radix
+            // reader and mapping remain owned and unchanged throughout it.
+            for id in idle.drain(..) {
+                memory.free(id).unwrap();
+            }
+            let grown = tables
+                .map(&mut memory, &mut mmu, growth.object(), 4 << 30, &quiet)
+                .unwrap()
+                .finish(&mut tables, &mut mmu)
+                .ok()
+                .unwrap();
+            while memory.occupancy().1 > 1 {
+                idle.push(
+                    memory
+                        .allocate(MemoryKind::Tensor, Tier::Ram, 4096, 4096)
+                        .unwrap(),
+                );
+            }
+            // Another Store's arena or shadow needs directory records next.
+            // Neither optional refusal may fail that Store/Instance or take
+            // the first Store's accepted reader.
+            for role in ["command arena", "shadow"] {
+                let before = mmu.words.clone();
+                let error = tables
+                    .map(&mut memory, &mut mmu, auxiliary, 8 << 30, &quiet)
+                    .err()
+                    .unwrap();
+                assert_eq!(error, memory::Error::Capacity, "{role}");
+                assert_eq!(
+                    Frame::auxiliary_admission(Err((error, false)), !tables.uncertain()),
+                    Err(Error::Capacity),
+                    "{role} remains optional admission"
+                );
+                assert_eq!(mmu.words, before);
+                assert!(!tables.uncertain());
+                assert_eq!(reader.frames[reader_slot].entry.readers, 1);
+                assert_eq!(
+                    reader.frames[reader_slot]
+                        .snapshot
+                        .as_ref()
+                        .unwrap()
+                        .version(),
+                    version
+                );
+                assert_eq!(
+                    mmu.translate(root, active.virtual_address()),
+                    Some(physical)
+                );
+                assert_eq!(memory.free(original), Err(memory::Error::Busy));
+                assert!(reader.enabled);
+            }
+            writer.invalidate().unwrap();
+            let mut op = Pending {
+                kind: Kind::Save,
+                slot: writer_slot,
+                work: super::tests::work(),
+                ticket: 92,
+                cancelled: false,
+                done: false,
+                published: false,
+                source: Tier::Ram,
+                started: clock(),
+                mapped: 0,
+                copied: 0,
+                device_ns: 0,
+                lease: index::Lease {
+                    entry: ptr::null_mut(),
+                    epoch: 0,
+                },
+                transfer: None,
+                step: None,
+                completion: None,
+                shadowed: false,
+                ring: 0,
+                committed: false,
+                answered: false,
+                current: None,
+                mover: None,
+                lent: None,
+            };
+            let refused = Frame::auxiliary_admission(Err((memory::Error::Capacity, false)), true);
+            assert_eq!(
+                Store::mapping_admission(&mut writer.frames[writer_slot], &mut op, refused),
+                Ok(false)
+            );
+            assert!(op.done && !op.published && op.step.is_none());
+            writer.pending = Some(op);
+            assert_eq!(writer.poll_save(92), Ok(PrefixPublish::Skipped));
+            assert!(writer.enabled && reader.enabled);
+            assert_eq!(reader.frames[reader_slot].entry.readers, 1);
+            // A real finish refusal or uncertain transaction remains owned;
+            // no Skipped/Miss or completion is invented for it.
+            assert_eq!(
+                Frame::auxiliary_admission(Err((memory::Error::Capacity, true)), true),
+                Err(Error::Engine)
+            );
+            assert_eq!(
+                Frame::auxiliary_admission(Err((memory::Error::Capacity, false)), false),
+                Err(Error::Engine)
+            );
+            assert_eq!(
+                Frame::auxiliary_admission(Err((memory::Error::Uncertain, false)), true),
+                Err(Error::Engine)
+            );
+            let op = reader.pending.as_mut().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.done = true;
+            op.cancelled = true;
+            assert_eq!(reader.poll_restore(91), Ok(PrefixRestore::Miss));
+            for mapping in [grown, active] {
+                tables
+                    .unmap(&mut memory, &mut mmu, mapping, &quiet)
+                    .ok()
+                    .unwrap()
+                    .finish(&mut memory, &mut tables, &mut mmu)
+                    .ok()
+                    .unwrap();
+            }
+            growth.retire(&mut memory).ok().unwrap();
+            for id in idle {
+                memory.free(id).unwrap();
+            }
+            memory.free(auxiliary).unwrap();
+            reader.invalidate().unwrap();
+            for store in [&mut reader, &mut writer] {
+                memory
+                    .free(store.frames[0].snapshot.take().unwrap().into_object())
+                    .unwrap();
+                memory.free(store.owner).unwrap();
+            }
         }
     }
     #[test]
