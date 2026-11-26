@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: libsmctrl author ecrts25-ae source fetched via working HTTP cgit (17files/79KB), one tree, no fork/clone. eval/bench/evidence/libsmctrl-ecrts25-cpu.json records CUDA13 stream offsets absent and unverified global/next TMD layout onsm120. Native build/test queued under lease, no support or LithOS-equivalence claim.
+
 - Baselines, 11-26: Non-HiCache SGLang27B full262144/MTP functionr1 independently exits1 before HTTP: target and draft load, hybrid state pool1slot/5required gives max_num_reqs0. eval/bench/evidence/sglang-27b-mtp-function-r1.json. No AgentX request or full720-row comparison; original configuration preserved, no universal support verdict. vLLM27 and nativeSLLMr2 already queued.
 
 - Baselines, 11-26: vLLM sleep2 functionr1 exit0 on first0.6B backend: actual level2 park, wake, collective_rpc reload_weights and original request all HTTP200/readabletext; eval/bench/evidence/vllm-sleep2-function-r1.json. Together with independent sleep1 receipt, proves one-model mechanisms only; full six-model startup/capacity remains separate, no timings extracted.

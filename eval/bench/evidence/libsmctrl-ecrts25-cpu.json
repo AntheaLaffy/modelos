@@ -1,0 +1,34 @@
+{
+  "scope": "Author source fetched and inspected; no CUDA build, GPU masking support or LithOS-equivalence claim",
+  "source": "http://rtsrv.cs.unc.edu/cgit/cgit.cgi/libsmctrl.git/",
+  "author_instructions": "https://www.cs.unc.edu/~jbakita/rtas23-ae/",
+  "upstream_branch": "ecrts25-ae",
+  "revision": "85c0b374fefa5bc8a5c3036ab79ba3df78fa71d2",
+  "local_source": "/workspaces/modelos/assets/libsmctrl/source",
+  "download_receipt": "/workspaces/modelos/assets/libsmctrl/source-download.json",
+  "download": {
+    "files": 17,
+    "bytes": 79217,
+    "method": "Author cgit plain files at the Git commit above; HTTPS fails SSL negotiation, HTTP index/commit/tree/plain work. Snapshot endpoint returns HTTP400. No clone or fork used."
+  },
+  "evidence": [
+    {
+      "file": "README.md:164-185",
+      "finding": "Author lists known working compute capabilities3.5-8.9 and CUDA6.5-12.8; documents Hopper+ physical-mask mapping and same-context limitation. Does not certify sm_120."
+    },
+    {
+      "file": "libsmctrl.c:104-115",
+      "finding": "Global/next callback treats all TMD versions>=0x40 as V4 layout at offsets304-316. Blackwell correctness needs actual launch evidence; this source branch alone is not support proof."
+    },
+    {
+      "file": "libsmctrl.c:324-455",
+      "finding": "Per-stream offsets are selected through CUDA12.8; CUDA13.x has no version case and aborts without explicit MASK_OFF. Do not invent or sweep an offset."
+    },
+    {
+      "file": "libsmctrl_test_mask_shared.cu:41-155",
+      "finding": "Author tests launch a real smid-reading kernel before/after masks and assess constrained SM count/location. They are function tests, not timing benchmarks."
+    }
+  ],
+  "decision": "Use this single author artifact tree, existing CUDA13.5 with sm_120 target, and upstream global/next/stream mask tests. Queue build under existing GPU lease, never compile beside a guest. No system-wide make install, source patch, MASK_OFF search, or second GPU context integration claimed.",
+  "remaining": "Build; native mask checks on RTX5090 under gpu.lock; only if masking works prepare the named TPC-partitioning control. No LithOS kernel atomization reimplementation."
+}

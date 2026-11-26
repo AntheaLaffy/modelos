@@ -472,3 +472,11 @@ source = "Local derivation of existing result1-linux-sharegpt.jsonl (five ShareG
 revision = "Original arrivals/text/outputlimits; chat input counts retokenized with existing Qwen3-0.6B tokenizer"
 size_gib = 0.172
 note = "Original AgentX gap/session metadata retained; scene is an arrival-replay preparation, not a closed-session RQ3 measurement. No comparative result."
+
+[data.libsmctrl]
+path = "/workspaces/modelos/assets/libsmctrl/source"
+kind = "source"
+source = "http://rtsrv.cs.unc.edu/cgit/cgit.cgi/libsmctrl.git/ (Joshua Bakita; author ecrts25-ae artifact)"
+revision = "85c0b374fefa5bc8a5c3036ab79ba3df78fa71d2"
+size_gib = 0.000074
+note = "Author sources only, 17 files/79217 bytes; build and sm_120 TPC masking unverified. CUDA13 per-stream offsets absent; global/next callback requires real test. CPU receipt eval/bench/evidence/libsmctrl-ecrts25-cpu.json. This is the planned TPC control beside LithOS, not LithOS itself."
