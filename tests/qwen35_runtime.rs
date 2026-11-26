@@ -47,7 +47,13 @@ fn drive_mtp_case(
     parallel: Option<(u32, u32)>,
     mtp_keep: Option<u32>,
 ) {
-    drive_mtp_case_with_kv(rows, cancel, project, parallel, mtp_keep, false)
+    drive_mtp_case_with_kv(rows, cancel, project, parallel, mtp_keep, KvFixture::Device)
+}
+#[derive(Clone, Copy)]
+enum KvFixture {
+    Device,
+    Mixed,
+    FullMixed,
 }
 fn drive_mtp_case_with_kv(
     rows: u32,
@@ -55,8 +61,10 @@ fn drive_mtp_case_with_kv(
     project: bool,
     parallel: Option<(u32, u32)>,
     mtp_keep: Option<u32>,
-    split_kv: bool,
+    fixture: KvFixture,
 ) {
+    let split_kv = !matches!(fixture, KvFixture::Device);
+    let full_context = matches!(fixture, KvFixture::FullMixed);
     let mixed = mtp_keep == Some(4);
     let short = mtp_keep == Some(5);
     let mixed_prefill = mtp_keep == Some(6);
@@ -75,13 +83,22 @@ fn drive_mtp_case_with_kv(
         vec![101, 201]
     };
     let (h, d, data) = if mtp {
-        let (header, directory, _) = hybrid_input::input();
+        let (header, directory, _) = if full_context {
+            hybrid_input::published_input()
+        } else {
+            hybrid_input::input()
+        };
         let h = modelos_core::image::NativeHeader::parse(
             &header,
             u64::from_le_bytes(header[16..24].try_into().unwrap()),
         )
         .unwrap();
-        (h, directory, hybrid_input::preview_programs(h))
+        let data = if !full_context && std::env::var_os("MODELOS_HYBRID_PREVIEW").is_some() {
+            hybrid_input::preview_programs(h)
+        } else {
+            support::current(hybrid_input::image().to_str().unwrap()).2
+        };
+        (h, directory, data)
     } else {
         let path = std::env::var("MODELOS_QWEN35_IMAGE").expect("sole native Image");
         support::current(&path)
@@ -178,7 +195,9 @@ fn drive_mtp_case_with_kv(
     model.validate_registry(registry).unwrap();
     let execution = model.execution_layout(registry).unwrap();
     let state = model
-        .state_layout_for_tokens(if tiled_prefill {
+        .state_layout_for_tokens(if full_context {
+            facts.sequence
+        } else if tiled_prefill {
             16384
         } else if parallel.is_some() {
             8192
@@ -211,8 +230,32 @@ fn drive_mtp_case_with_kv(
         );
     }
     assert!(model.state_layout_for_tokens(0).is_err());
+    if full_context {
+        // Address capacity in the emulated allocator, not a guest RAM allocation.
+        owner
+            .memory
+            .add_range(
+                memory::Tier::Ram,
+                memory::Range {
+                    address: 16 << 30,
+                    bytes: 64 << 30,
+                },
+            )
+            .unwrap();
+    }
+    println!(
+        "mixed KV host layout sequence={} kv_tokens={} kv_bytes={}",
+        facts.sequence, state.kv_tokens, state.kv_bytes
+    );
+    if full_context {
+        assert_eq!(state.kv_tokens, 262144);
+    }
     let mut pool = if split_kv {
-        let first = (state.kv_bytes / 2) & !((2 << 20) - 1);
+        let first = if full_context {
+            12 << 30
+        } else {
+            (state.kv_bytes / 2) & !((2 << 20) - 1)
+        };
         assert!(first > 0 && first < state.kv_bytes);
         let backing = memory::KvBacking::reserve_split(
             &mut owner.memory,
@@ -431,7 +474,12 @@ fn drive_mtp_case_with_kv(
         // prefix gets its own emulated release; Version stays frozen until
         // the full Step (target + prime + two proposals) finishes.
         let mut next_input = 17;
-        let positions = if mixed_prefill {
+        let positions = if full_context {
+            (0..prompt_len)
+                .step_by(quantum as usize)
+                .chain([prompt_len, prompt_len + accepted])
+                .collect()
+        } else if mixed_prefill {
             assert!(
                 gpu.mixed_steps(),
                 "hybrid dispatch admits prompt and decode together"
@@ -511,7 +559,19 @@ fn drive_mtp_case_with_kv(
             }
             assert_eq!(
                 passes,
-                if tiled_prefill {
+                if full_context {
+                    if phase == Phase::Prefill {
+                        let count = (prompt_len - position).min(quantum);
+                        let wave = facts
+                            .rows
+                            .min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS);
+                        count.div_ceil(wave)
+                            + count.div_ceil(16)
+                            + u32::from(position + count == prompt_len)
+                    } else {
+                        3
+                    }
+                } else if tiled_prefill {
                     // A tile may divide a Request; every fragment primes its
                     // own hidden rows before the next original target pass.
                     let mut targets = 0;
@@ -550,7 +610,9 @@ fn drive_mtp_case_with_kv(
                 "one target, shifted prime groups, and following drafts"
             );
             assert!(out.iter().enumerate().all(|(index, &token)| token
-                == if mixed_prefill && position == 0 && index == 1 {
+                == if full_context && phase == Phase::Prefill && position + quantum < prompt_len {
+                    0
+                } else if mixed_prefill && position == 0 && index == 1 {
                     0 // This Request still has an unfinished prompt.
                 } else if position >= prompt_len && accepted == 1 {
                     19
@@ -565,7 +627,9 @@ fn drive_mtp_case_with_kv(
             for (index, w) in work.iter().enumerate() {
                 assert_eq!(
                     gpu.request_version(*w).unwrap().position,
-                    if mixed_prefill {
+                    if full_context && phase == Phase::Prefill {
+                        u64::from((position + quantum).min(prompt_len))
+                    } else if mixed_prefill {
                         u64::from(
                             w.position
                                 + if position != 0 && index == 0 {
@@ -579,6 +643,14 @@ fn drive_mtp_case_with_kv(
                     } else {
                         u64::from(w.position + if position == 0 { prompt_len } else { accepted })
                     }
+                );
+            }
+            if split_kv {
+                println!(
+                    "mixed KV original Step position={} committed={} drained_passes={}",
+                    position,
+                    gpu.request_version(work[0]).unwrap().position,
+                    passes
                 );
             }
             assert!(gpu.current_program().is_none());
@@ -1191,11 +1263,31 @@ fn mtp_prompt_budget_spans_original_waves_and_commits_once() {
 
 #[test]
 #[ignore = "retained MTP metadata; mixed-tier owners and Engine, EMULATED math/fences"]
+fn full_context_mixed_tier_kv_crosses_the_pre_growth_position() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            drive_mtp_case_with_kv(
+                1,
+                false,
+                false,
+                Some((49152, 4096)),
+                Some(3),
+                KvFixture::FullMixed,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "retained MTP metadata; mixed-tier owners and Engine, EMULATED math/fences"]
 fn mixed_tier_kv_drives_original_mtp_rounds_on_the_same_engine() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
-            drive_mtp_case_with_kv(1, false, false, Some((3, 3)), Some(3), true);
+            drive_mtp_case_with_kv(1, false, false, Some((3, 3)), Some(3), KvFixture::Mixed);
         })
         .unwrap()
         .join()

@@ -30,15 +30,11 @@ fn whole(
     modelos_core::memory::state::transfer::MappedRange::new(m, 0, m.bytes()).unwrap()
 }
 fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
-    let p = std::path::PathBuf::from(
-        std::env::var_os("MODELOS_HYBRID_PREVIEW").expect("published metadata"),
-    );
-    (
-        std::fs::read(p.join("header.bin")).unwrap(),
-        std::fs::read(p.join("directory.bin")).unwrap(),
-        std::fs::read(p.join("schema.bin")).unwrap(),
-    )
+    hybrid_input::input()
 }
+#[path = "support/hybrid_input.rs"]
+mod hybrid_input;
+
 fn freeze(r: &memory::KvReservation) {
     unsafe {
         r.initialize_after_fence().unwrap();
@@ -465,12 +461,27 @@ fn mixed_tier_mtp_checkpoint_projects_and_copies_both_extents() {
     mtp_checkpoint_with_tiers(true)
 }
 fn mtp_checkpoint_with_tiers(split_kv: bool) {
-    for tokens in [1u32, 3] {
-        let (p, d, s) = input();
+    mtp_checkpoint_case(split_kv, false)
+}
+#[test]
+#[ignore = "current Image; full-size growth codec/CopyPlan metadata, EMULATED data/fences"]
+fn full_size_growth_mtp_checkpoint_rebinds_a_mixed_tier_pool() {
+    mtp_checkpoint_case(true, true)
+}
+fn mtp_checkpoint_case(split_kv: bool, full: bool) {
+    let lengths: &[u32] = if full { &[45056] } else { &[1, 3] };
+    for &tokens in lengths {
+        let (p, d, s) = if full {
+            hybrid_input::published_input()
+        } else {
+            input()
+        };
+        let old_tokens = if full { 86365 } else { 32 };
+        let new_tokens = if full { 262144 } else { 64 };
         let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
         let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
-        let geometry = state::Layout::for_tokens(&schema, 32).unwrap();
-        let grown = state::Layout::for_tokens(&schema, 64).unwrap();
+        let geometry = state::Layout::for_tokens(&schema, old_tokens).unwrap();
+        let grown = state::Layout::for_tokens(&schema, new_tokens).unwrap();
         assert!(geometry.has_mtp());
         let mut owner = support::Owner::new();
         // Emulated address capacity only, not a new guest/production RAM budget.
@@ -487,7 +498,7 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
                 .unwrap();
         }
         let allocate = |owner: &mut support::Owner, bytes, tokens| {
-            if !split_kv {
+            if !split_kv || (full && bytes == geometry.bytes()) {
                 return KvPool::<16>::allocate(
                     &mut owner.memory,
                     Tier::Vram,
@@ -498,7 +509,7 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
                 )
                 .unwrap();
             }
-            let first = 2 << 20;
+            let first = if full { 12 << 30 } else { 2 << 20 };
             assert!(bytes > first);
             let backing = memory::KvBacking::reserve_split(
                 &mut owner.memory,
@@ -513,8 +524,8 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
                 .ok()
                 .unwrap()
         };
-        let mut source_pool = allocate(&mut owner, geometry.bytes(), 32);
-        let mut target_pool = allocate(&mut owner, grown.bytes(), 64);
+        let mut source_pool = allocate(&mut owner, geometry.bytes(), old_tokens);
+        let mut target_pool = allocate(&mut owner, grown.bytes(), new_tokens);
         let source = source_pool
             .reserve(
                 &mut owner.memory,
@@ -523,7 +534,7 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
                     generation: 1,
                 },
                 11,
-                3,
+                if full { 49152 } else { 3 },
                 2,
             )
             .unwrap();
@@ -547,13 +558,13 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
                     generation: 2,
                 },
                 13,
-                5,
+                if full { 49153 } else { 5 },
                 2,
             )
             .unwrap();
         let map = owner.map_object(source_pool.object(), 0x400000000);
         let target_map = owner.map_object(target_pool.object(), 0x1400000000);
-        let tail = split_kv.then(|| {
+        let tail = (source_pool.extents().len() > 1).then(|| {
             owner.map_object(
                 source_pool.extents()[1].id,
                 map.virtual_address() + map.bytes(),
@@ -569,25 +580,23 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
         let target_more: Vec<_> = target_tail.iter().collect();
         let range = MappedRange::over(&map, &more, 0, geometry.bytes()).unwrap();
         let target_range = MappedRange::over(&target_map, &target_more, 0, grown.bytes()).unwrap();
-        let prompt = [10, 11, 12];
+        let known: Vec<u32> = if full {
+            (0..49152).map(|n| 101 + n).collect()
+        } else {
+            vec![10, 11, 12]
+        };
+        let prompt: Vec<i32> = known.iter().map(|&n| n as i32).collect();
         unsafe { source.initialize_after_fence() }.unwrap();
         source.begin_write(41, 0, tokens).unwrap();
         unsafe { source.commit_after_fence(41, &prompt[..tokens as usize], tokens) }.unwrap();
         unsafe { target.initialize_after_fence() }.unwrap();
-        let view = Checkpoint::new(
-            &schema,
-            geometry,
-            range,
-            &source,
-            StateCopy::Save,
-            &[10, 11, 12],
-        )
-        .unwrap();
+        let view =
+            Checkpoint::new(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
         let (header, regions) = encode(&view);
         let l = view.layout();
         // A different next token after the shared prefix remains compatible:
         // MTP's last KV entry and normalized draft hidden are not in this codec.
-        let mut incoming = vec![10u32, 11, 12];
+        let mut incoming = known.clone();
         incoming.truncate(tokens as usize);
         incoming.push(99);
         let restore = Checkpoint::new(
@@ -667,6 +676,19 @@ fn mtp_checkpoint_with_tiers(split_kv: bool) {
             .chain(tail.iter())
             .chain(target_tail.iter())
             .collect();
+        println!("old_tokens={} new_tokens={} prefix={} old_bytes={} new_bytes={} old_extents={} new_extents={}", geometry.kv_tokens(), grown.kv_tokens(), tokens, geometry.bytes(), grown.bytes(), source_pool.extents().len(), target_pool.extents().len());
+        if full {
+            assert!(target_regions.iter().any(|region| {
+                target_range.mapping_at(region.address).is_some_and(|m| {
+                    owner.memory.get(m.object()).unwrap().location.tier == Tier::Ram
+                })
+            }));
+            assert!(target_regions.iter().any(|region| target_range
+                .mapping_at(region.address)
+                .is_some_and(
+                    |m| owner.memory.get(m.object()).unwrap().location.tier == Tier::Vram
+                )));
+        }
         let save = CopyPlan::new(&regions, &live, payload, Direction::Save).unwrap();
         let load = CopyPlan::new(&target_regions, &live, payload, Direction::Restore).unwrap();
         assert_eq!(

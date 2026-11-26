@@ -22,6 +22,9 @@ pub fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
             std::fs::read(root.join("schema.bin")).unwrap(),
         );
     }
+    published_input()
+}
+pub fn published_input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
     let mut file = File::open(image()).unwrap();
     let mut page = vec![0; 4096];
     file.read_exact(&mut page).unwrap();
