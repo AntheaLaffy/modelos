@@ -18,7 +18,7 @@ import urllib.request
 import urllib.error
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from sllm_runtime import transformers_imports, convert_model
+from sllm_runtime import transformers_imports, convert_model, ensure_local_hosts
 
 VENV = Path('/workspaces/venvs/perf-sllm')
 API = 'http://127.0.0.1:8343'
@@ -70,6 +70,8 @@ class Cluster:
             convert_model(storage, model['name'], model['path'])
 
     def start(self):
+        ensure_local_hosts(Path(self.cfg['job_root']))
+        os.environ['RAY_USAGE_STATS_ENABLED'] = '0'
         self.prepare_store()
         os.environ['RAY_ADDRESS'] = '127.0.0.1:6379'
         self.spawn('head', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--head', '--port=6379',

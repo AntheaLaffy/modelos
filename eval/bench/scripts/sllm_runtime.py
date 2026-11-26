@@ -1,9 +1,29 @@
 """Local deployment helpers for the installed ServerlessLLM 0.8 backend."""
 import importlib
 import importlib.util
+import os
+import shutil
+import subprocess
 import sys
 import types
 from pathlib import Path
+
+
+def ensure_local_hosts(job, source_etc=Path('/etc')):
+    """Give Ray a localhost entry when the stock read-only root lacks hosts.
+
+    Keep the original /etc contents and add only local name resolution in this
+    process's mount namespace. The base filesystem and sibling processes stay
+    as they were; Ray children inherit the prepared namespace.
+    """
+    if (source_etc / 'hosts').is_file():
+        return
+    runtime = job / 'sllm-native-etc'
+    shutil.copytree(source_etc, runtime, symlinks=True, dirs_exist_ok=True)
+    (runtime / 'hosts').write_text('127.0.0.1 localhost\n::1 localhost\n')
+    os.unshare(os.CLONE_NEWNS)
+    subprocess.run(['mount', '--make-rprivate', '/'], check=True)
+    subprocess.run(['mount', '--bind', str(runtime), '/etc'], check=True)
 
 
 def transformers_imports():

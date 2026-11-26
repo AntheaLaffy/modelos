@@ -1,0 +1,32 @@
+{
+  "scope": "Native store preparation completed, then local Ray head startup failure before policy/request; no GPU function/SLO/capacity result",
+  "scene": "headline-qwen2-sllm-native",
+  "job": "/workspaces/modelos/jobs/base-sllm-native-function-r3",
+  "source_record": "/workspaces/modelos/jobs/base-sllm-native-function-r3/source.txt",
+  "exit": 1,
+  "guest_memory_mib": 32768,
+  "worker_budget_mib": 43008,
+  "observed": "Both original base checkpoints now have native tensor_index files in one canonical NVMe store. Preparation finishes; native Ray head then exits before GCS readiness, worker/controller/HTTP startup and original requests.",
+  "format_completion": {
+    "qwen3-0.6b-half": true,
+    "qwen3-8b-half": true
+  },
+  "error": "Ray2.48 node.py:140 calls socket.gethostbyname(\"localhost\"); stock root lacks /etc/hosts and lookup raises socket.gaierror [Errno-3] Temporary failure in name resolution.",
+  "raw_receipts": [
+    "sllm-store-prepare.log",
+    "sllm-native-head.log",
+    "lifecycle/model-0/server.log",
+    "reply-error.json"
+  ],
+  "fix": "Native cluster owner prepares local hosts in a private process mount namespace: retain stock/etc configuration, add localhost mapping and bind that per-job directory as/etc. Original base and sibling process filesystems unchanged. Native Ray children inherit the namespace; no hostname API monkeypatch, custom DNS service or model/policy change. RAY_USAGE_STATS_ENABLED0 makes standard Ray startup noninteractive.",
+  "cpu_validation": {
+    "AST_four_scripts": 0,
+    "native_and_RQ1_help": 0,
+    "private_namespace_localhost_probe_exit": 0,
+    "probe_log": "/workspaces/.agent-state/lanes/ws/base/sllm-localhost-namespace-cpu-r1.log",
+    "probe_scope": "CPU child using the exact stock-root/etc contents; resolves localhost127.0.0.1 after private bind; no Ray/store/model/GPU launched.",
+    "ray_usage_stats_probe": "/workspaces/.agent-state/lanes/ws/base/ray-usage-disabled-cpu-r1.log returnsFalse via installed Ray usage API",
+    "rejected_probe": "lane/ray-hostaliases-cpu-r1/probe.json: HOSTALIASES numeric alias failed on CPU; rejected and not deployed. Raw failed probe preserved."
+  },
+  "remaining": "Native Ray/controller/backend/request still requires a new real function after explicit GPU yours. Separate RQ1 worker prompt adapter, Guard formats and aliases/read-only replay storage also remain unverified. No retry or guest queued during15:22Z order."
+}

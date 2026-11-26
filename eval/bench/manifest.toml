@@ -896,6 +896,7 @@ backs = "docs/osdi/experiments.md RQ1 mixes of0.6B/8B fine-tunes"
 baseline = "kvcached0.1.6 on authors-supported vLLM0.30.0; official full Qwen3Guard-Gen0.6B/8B guard-task fine-tunes; unchanged mixed trace. Both full snapshots downloaded; functionr3 exit0 with both servers resident and original requests answered (8B repetitive), eval/bench/evidence/kvcached-function-r3.json. No full capacity curve."
 
 [experiment.headline-qwen2-sllm-native]
+function_receipt = "eval/bench/evidence/sllm-native-function-r3.json"
 claim = "Many-model native policy preparation"
 kind = "perf"
 case = "bench-headline-qwen2-sllm-native"
