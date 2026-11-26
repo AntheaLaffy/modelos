@@ -287,13 +287,22 @@ mod pressure_tests {
         // A KV already wholly in VRAM stays as it is.
         assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &fresh).is_none());
         fresh.retire(&mut memory).ok().unwrap();
+        // VRAM that holds only part of it moves nothing.
+        let held = Resources::reserve_state(&mut memory, 12 << 20, 16384, 1, Tier::Ram).unwrap();
+        let part = memory
+            .allocate(Kind::Tensor, Tier::Vram, 8 << 20, ZERO_BYTES)
+            .unwrap();
+        assert!(Resources::more_in_vram(&mut memory, 12 << 20, 16384, 1, &held).is_none());
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
+        memory.free(part).unwrap();
+        held.retire(&mut memory).ok().unwrap();
     }
     #[test]
-    fn state_growth_keeps_its_head_in_vram_and_takes_ram_pieces_for_the_rest() {
+    fn state_growth_takes_ram_pieces_when_no_extent_of_either_tier_holds_it() {
         // R14c and R14d: a 9.13 GB KV, 3.29 GB of VRAM free and 25.75 GB of
         // RAM free whose largest extent was 6.80 GB. Scaled: a 20 MiB KV,
-        // 4 MiB of VRAM and RAM free as 12 and 10 MiB holes. The free VRAM
-        // holds the KV's head and RAM pieces hold the rest.
+        // 4 MiB of VRAM and RAM free as 12 and 10 MiB holes. A KV is one
+        // tier, so RAM pieces hold all of it.
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
         for (tier, bytes) in [(Tier::Vram, 4 << 20), (Tier::Ram, 32 << 20)] {
             memory
@@ -318,20 +327,16 @@ mod pressure_tests {
         memory.free(a).unwrap();
         memory.free(b).unwrap();
         let kv = Resources::reserve_state(&mut memory, 20 << 20, 16384, 1, Tier::Vram).unwrap();
-        assert_eq!(kv.tier(), Tier::Vram);
+        assert_eq!(kv.tier(), Tier::Ram);
         assert_eq!(
             kv.extents()
                 .iter()
                 .map(|extent| (extent.location.tier, extent.bytes))
                 .collect::<alloc::vec::Vec<_>>(),
-            [
-                (Tier::Vram, 4 << 20),
-                (Tier::Ram, 12 << 20),
-                (Tier::Ram, 4 << 20)
-            ]
+            [(Tier::Ram, 12 << 20), (Tier::Ram, 8 << 20)]
         );
         assert_eq!(kv.bytes(), 20 << 20);
-        assert_eq!(memory.stats(Tier::Vram).free_bytes, 0);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
         // The pool over both pieces serves the whole token range.
         let mut pool = Pool::from_backing(&memory, kv).ok().unwrap();
         let reservation = pool
@@ -2658,9 +2663,8 @@ impl<'c> Resources<'c> {
         }
     }
     /// Use the KV's pool and MMU owner in the fastest tier, from `first`,
-    /// that holds the requested state, in one extent or in pieces; a state
-    /// VRAM cannot hold whole keeps its head in VRAM and its rest in RAM
-    /// (`KvBacking::reserve_from`), all mapped as one VA range. RAM remains
+    /// that holds the requested state, in one extent or in pieces
+    /// (`KvBacking::reserve_from`) mapped as one VA range. RAM remains
     /// directly GPU-addressable; it neither changes KV precision nor adds a
     /// swap/copy execution path.
     pub(crate) fn reserve_state<const O: usize, const R: usize>(
@@ -2672,9 +2676,9 @@ impl<'c> Resources<'c> {
     ) -> memory::Result<KvBacking> {
         KvBacking::reserve_from(memory, first, bytes, ZERO_BYTES, tokens, granule)
     }
-    /// The held growth reserved again from VRAM first, by the rule a growth
-    /// itself follows (`reserve_state`), when that holds more of it in VRAM;
-    /// `None` keeps the held one. A growth is reserved while the KV it
+    /// The held growth reserved again in VRAM, by the rule a growth itself
+    /// follows (`reserve_state`), when VRAM holds all of it; `None` keeps the
+    /// held one (a KV is one tier, `KvBacking::reserve_from`). A growth is reserved while the KV it
     /// replaces still holds its VRAM, so with VRAM full it lands in RAM, and
     /// the park that applies it gives that VRAM back. agentx-27b-modelos on
     /// da73fecb9 kept the 27B's 262,144-token KV in 17 GB of RAM beside about
@@ -2700,7 +2704,7 @@ impl<'c> Resources<'c> {
             return None;
         }
         let fresh = Self::reserve_state(memory, bytes, tokens, granule, Tier::Vram).ok()?;
-        if in_vram(&fresh) > before {
+        if in_vram(&fresh) == fresh.bytes() {
             Some(fresh)
         } else {
             let _ = fresh.retire(memory);

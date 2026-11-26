@@ -167,64 +167,6 @@ impl Extents {
             result => result,
         }
     }
-    /// An Instance's KV (or state) from `first`: whole in `first` when its
-    /// extent or pieces hold it; a KV that VRAM cannot hold whole keeps its
-    /// head in VRAM and its rest in RAM (`reserve_spanning`). A first-touch
-    /// extent keeps `reserve_from`: it is one extent in one tier.
-    fn reserve_kv<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        first: Tier,
-        bytes: u64,
-        alignment: u64,
-    ) -> Result<Self> {
-        match Self::reserve(memory, first, bytes, alignment) {
-            Err(Error::NoSpace) if first == Tier::Vram => {
-                Self::reserve_spanning(memory, bytes, alignment)
-            }
-            result => result,
-        }
-    }
-    /// The head of a KV that VRAM cannot hold whole in VRAM, the rest in
-    /// RAM, all one VA range (each extent is its own Object, so its tier is
-    /// its own). The VRAM pieces are the largest free aligned extents, at
-    /// most `KV_EXTENTS - 1` so the rest has one; the rest goes to RAM by
-    /// `split`. With no VRAM piece this is the whole KV in RAM, as before.
-    /// Keeping every byte in RAM left that VRAM idle: agentx-27b-modelos
-    /// held 17 GB of KV in RAM beside about 11 GB of free VRAM, and every
-    /// Step's attention read the whole context over PCIe.
-    fn reserve_spanning<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        bytes: u64,
-        alignment: u64,
-    ) -> Result<Self> {
-        let mut charge = Charge {
-            memory,
-            tier: Tier::Vram,
-            extents: None,
-        };
-        let result: Result<()> = (|| {
-            let mut left = bytes;
-            while left != 0 && charge.extents.map_or(0, |extents| extents.count) < KV_EXTENTS - 1 {
-                let largest = match charge.largest(alignment) {
-                    Ok(largest) => largest,
-                    Err(Error::NoSpace) => 0,
-                    Err(error) => return Err(error),
-                };
-                let piece = left.min(largest & !(alignment - 1));
-                if piece == 0 {
-                    break;
-                }
-                charge.take(piece, alignment)?;
-                left -= piece;
-            }
-            if left != 0 {
-                charge.tier = Tier::Ram;
-                split(&mut charge, left, alignment)?;
-            }
-            Ok(())
-        })();
-        charge.finish(result)
-    }
     /// Exactly these extent sizes in order, each first-fit in its own tier:
     /// the split a parked KV had (a KV may span VRAM and RAM), so a
     /// restore's room check and its allocation agree.
@@ -353,9 +295,11 @@ impl KvBacking {
             granule,
         })
     }
-    /// `reserve` from `first`; a KV that no VRAM extent or pieces hold whole
-    /// keeps its head in VRAM and its rest in RAM (`Extents::reserve_kv`): a
-    /// growth or a cold activation past the free VRAM.
+    /// `reserve` from `first`, else in RAM (`Extents::reserve_from`): a
+    /// growth or a cold activation whose KV no VRAM extent or pieces hold.
+    /// A KV is one tier: on the 27B one across VRAM and RAM stopped its MTP
+    /// rounds (axprobe on f72582d3c, 0 rounds in the 600 s after its rebind),
+    /// so a head in VRAM with the rest in RAM waits until one serves.
     pub fn reserve_from<const O: usize, const A: usize>(
         memory: &mut ObjectMemory<O, A>,
         first: Tier,
@@ -366,7 +310,7 @@ impl KvBacking {
     ) -> Result<Self> {
         geometry(bytes, tokens, granule)?;
         Ok(Self {
-            extents: Extents::reserve_kv(memory, first, bytes, alignment)?,
+            extents: Extents::reserve_from(memory, first, bytes, alignment)?,
             tokens,
             granule,
         })
@@ -999,7 +943,7 @@ mod extent_tests {
         assert_eq!(memory.stats(Tier::Vram), before);
     }
     #[test]
-    fn a_kv_vram_cannot_hold_whole_puts_its_head_in_vram_and_its_rest_in_ram() {
+    fn a_kv_vram_cannot_hold_whole_is_one_tier_in_ram_and_a_split_keeps_its_tiers() {
         let mut memory = fragmented();
         memory
             .add_range(
@@ -1010,24 +954,20 @@ mod extent_tests {
                 },
             )
             .unwrap();
-        // 48 MiB of VRAM in three 16 MiB holes, 64 MiB asked from VRAM.
+        // 48 MiB of VRAM in three 16 MiB holes, 64 MiB asked from VRAM: the
+        // whole KV goes to RAM, one tier.
         let backing =
             KvBacking::reserve_from(&mut memory, Tier::Vram, 64 * MIB, 2 * MIB, 8192, 1).unwrap();
-        let tiers: alloc::vec::Vec<Tier> = backing
+        assert!(backing
             .extents()
             .iter()
-            .map(|extent| extent.location.tier)
-            .collect();
-        assert_eq!(
-            sizes(backing.extents()),
-            [16 * MIB, 16 * MIB, 16 * MIB, 16 * MIB]
-        );
-        assert_eq!(tiers, [Tier::Vram, Tier::Vram, Tier::Vram, Tier::Ram]);
-        assert_eq!((backing.bytes(), backing.tier()), (64 * MIB, Tier::Vram));
-        assert_eq!(memory.stats(Tier::Vram).free_bytes, 0);
-        // A parked span comes back in its own split, each extent in its tier.
-        let shape = sizes(backing.extents());
+            .all(|extent| extent.location.tier == Tier::Ram));
+        assert_eq!((backing.bytes(), backing.tier()), (64 * MIB, Tier::Ram));
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 48 * MIB);
         backing.retire(&mut memory).ok().unwrap();
+        // A parked split still comes back with each extent in the tier it names.
+        let tiers = [Tier::Vram, Tier::Vram, Tier::Vram, Tier::Ram];
+        let shape = [16 * MIB; 4];
         let again =
             KvBacking::reserve_split(&mut memory, &tiers, &shape, 2 * MIB, 8192, 1).unwrap();
         let back: alloc::vec::Vec<Tier> = again
@@ -1035,7 +975,10 @@ mod extent_tests {
             .iter()
             .map(|extent| extent.location.tier)
             .collect();
-        assert_eq!((sizes(again.extents()), back), (shape, tiers));
+        assert_eq!(
+            (sizes(again.extents()), back),
+            (shape.to_vec(), tiers.to_vec())
+        );
         again.retire(&mut memory).ok().unwrap();
         // With no VRAM free at all the whole KV is in RAM, as before.
         let fill = KvBacking::reserve(&mut memory, Tier::Vram, 48 * MIB, 2 * MIB, 8192, 1).unwrap();
