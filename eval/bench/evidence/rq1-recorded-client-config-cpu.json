@@ -1,0 +1,349 @@
+{
+  "scope": "CPU production configuration boundary only; no control HTTP, client binary, guest, response, measurement or pass result generated",
+  "harness_change": "3aba8c6b3 The recorded baseline client gets the scene SLO and agent pacing",
+  "method": "Call actual eval.lifecycle.recorded_together for each substituted scene, interrupt at first control call immediately after requests-config.json is saved. Compare frozen ModelOS point SLO, open-loop/pacing defaults, time scale, timeout and route IDs as data; no fake counters or measurements.",
+  "scenes": {
+    "rq1-count-12-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-12-kvcached/requests-config.json"
+    },
+    "rq1-count-12-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-12-sleep1/requests-config.json"
+    },
+    "rq1-count-12-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-12-sleep2/requests-config.json"
+    },
+    "rq1-count-12-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-12-sllm-native/requests-config.json"
+    },
+    "rq1-count-16-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-16-kvcached/requests-config.json"
+    },
+    "rq1-count-16-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-16-sleep1/requests-config.json"
+    },
+    "rq1-count-16-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-16-sleep2/requests-config.json"
+    },
+    "rq1-count-16-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-16-sllm-native/requests-config.json"
+    },
+    "rq1-count-2-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-kvcached/requests-config.json"
+    },
+    "rq1-count-2-mps": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-mps/requests-config.json"
+    },
+    "rq1-count-2-resident-timeslice": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-resident-timeslice/requests-config.json"
+    },
+    "rq1-count-2-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-sleep1/requests-config.json"
+    },
+    "rq1-count-2-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-sleep2/requests-config.json"
+    },
+    "rq1-count-2-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-2-sllm-native/requests-config.json"
+    },
+    "rq1-count-4-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-kvcached/requests-config.json"
+    },
+    "rq1-count-4-mps": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-mps/requests-config.json"
+    },
+    "rq1-count-4-resident-timeslice": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-resident-timeslice/requests-config.json"
+    },
+    "rq1-count-4-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-sleep1/requests-config.json"
+    },
+    "rq1-count-4-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-sleep2/requests-config.json"
+    },
+    "rq1-count-4-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-4-sllm-native/requests-config.json"
+    },
+    "rq1-count-6-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-6-kvcached/requests-config.json"
+    },
+    "rq1-count-6-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-6-sleep1/requests-config.json"
+    },
+    "rq1-count-6-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-6-sleep2/requests-config.json"
+    },
+    "rq1-count-6-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-6-sllm-native/requests-config.json"
+    },
+    "rq1-count-8-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-8-kvcached/requests-config.json"
+    },
+    "rq1-count-8-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-8-sleep1/requests-config.json"
+    },
+    "rq1-count-8-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-8-sleep2/requests-config.json"
+    },
+    "rq1-count-8-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-count-8-sllm-native/requests-config.json"
+    },
+    "rq1-rate-0_125-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_125-kvcached/requests-config.json"
+    },
+    "rq1-rate-0_125-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_125-sleep1/requests-config.json"
+    },
+    "rq1-rate-0_125-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_125-sleep2/requests-config.json"
+    },
+    "rq1-rate-0_125-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_125-sllm-native/requests-config.json"
+    },
+    "rq1-rate-0_25-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_25-kvcached/requests-config.json"
+    },
+    "rq1-rate-0_25-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_25-sleep1/requests-config.json"
+    },
+    "rq1-rate-0_25-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_25-sleep2/requests-config.json"
+    },
+    "rq1-rate-0_25-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-0_25-sllm-native/requests-config.json"
+    },
+    "rq1-rate-1-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-1-kvcached/requests-config.json"
+    },
+    "rq1-rate-1-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-1-sleep1/requests-config.json"
+    },
+    "rq1-rate-1-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-1-sleep2/requests-config.json"
+    },
+    "rq1-rate-1-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-1-sllm-native/requests-config.json"
+    },
+    "rq1-rate-2-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-2-kvcached/requests-config.json"
+    },
+    "rq1-rate-2-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-2-sleep1/requests-config.json"
+    },
+    "rq1-rate-2-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-2-sleep2/requests-config.json"
+    },
+    "rq1-rate-2-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-2-sllm-native/requests-config.json"
+    },
+    "rq1-rate-4-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-4-kvcached/requests-config.json"
+    },
+    "rq1-rate-4-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-4-sleep1/requests-config.json"
+    },
+    "rq1-rate-4-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-4-sleep2/requests-config.json"
+    },
+    "rq1-rate-4-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-rate-4-sllm-native/requests-config.json"
+    },
+    "rq1-slo-0_3-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_3-kvcached/requests-config.json"
+    },
+    "rq1-slo-0_3-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_3-sleep1/requests-config.json"
+    },
+    "rq1-slo-0_3-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_3-sleep2/requests-config.json"
+    },
+    "rq1-slo-0_3-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_3-sllm-native/requests-config.json"
+    },
+    "rq1-slo-0_5-kvcached": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_5-kvcached/requests-config.json"
+    },
+    "rq1-slo-0_5-sleep1": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_5-sleep1/requests-config.json"
+    },
+    "rq1-slo-0_5-sleep2": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_5-sleep2/requests-config.json"
+    },
+    "rq1-slo-0_5-sllm-native": {
+      "fields_different": {},
+      "route_ids_different": [],
+      "raw_config": "/workspaces/.agent-state/lanes/ws/base/client-config-cpu-r1/rq1-slo-0_5-sllm-native/requests-config.json"
+    }
+  },
+  "scene_count": 56,
+  "field_difference_count": 0,
+  "route_difference_count": 0,
+  "boundary": "CPU observation supersedes earlier missing-client-field notes on prior harness versions. All selected RQ1 points are open-loop with think_s0; this is not an agent-session pacing runtime validation or a native-policy/function/GPU result. Runtime input/store/weight/RAM/graphs feasibility and actual client outcomes remain separate.",
+  "scene_dry_after_metadata": {
+    "rq1-count-12-kvcached": 0,
+    "rq1-count-12-sleep1": 0,
+    "rq1-count-12-sleep2": 0,
+    "rq1-count-12-sllm-native": 0,
+    "rq1-count-16-kvcached": 0,
+    "rq1-count-16-sleep1": 0,
+    "rq1-count-16-sleep2": 0,
+    "rq1-count-16-sllm-native": 0,
+    "rq1-count-2-kvcached": 0,
+    "rq1-count-2-mps": 0,
+    "rq1-count-2-resident-timeslice": 0,
+    "rq1-count-2-sleep1": 0,
+    "rq1-count-2-sleep2": 0,
+    "rq1-count-2-sllm-native": 0,
+    "rq1-count-4-kvcached": 0,
+    "rq1-count-4-mps": 0,
+    "rq1-count-4-resident-timeslice": 0,
+    "rq1-count-4-sleep1": 0,
+    "rq1-count-4-sleep2": 0,
+    "rq1-count-4-sllm-native": 0,
+    "rq1-count-6-kvcached": 0,
+    "rq1-count-6-sleep1": 0,
+    "rq1-count-6-sleep2": 0,
+    "rq1-count-6-sllm-native": 0,
+    "rq1-count-8-kvcached": 0,
+    "rq1-count-8-sleep1": 0,
+    "rq1-count-8-sleep2": 0,
+    "rq1-count-8-sllm-native": 0,
+    "rq1-rate-0_125-kvcached": 0,
+    "rq1-rate-0_125-sleep1": 0,
+    "rq1-rate-0_125-sleep2": 0,
+    "rq1-rate-0_125-sllm-native": 0,
+    "rq1-rate-0_25-kvcached": 0,
+    "rq1-rate-0_25-sleep1": 0,
+    "rq1-rate-0_25-sleep2": 0,
+    "rq1-rate-0_25-sllm-native": 0,
+    "rq1-rate-1-kvcached": 0,
+    "rq1-rate-1-sleep1": 0,
+    "rq1-rate-1-sleep2": 0,
+    "rq1-rate-1-sllm-native": 0,
+    "rq1-rate-2-kvcached": 0,
+    "rq1-rate-2-sleep1": 0,
+    "rq1-rate-2-sleep2": 0,
+    "rq1-rate-2-sllm-native": 0,
+    "rq1-rate-4-kvcached": 0,
+    "rq1-rate-4-sleep1": 0,
+    "rq1-rate-4-sleep2": 0,
+    "rq1-rate-4-sllm-native": 0,
+    "rq1-slo-0_3-kvcached": 0,
+    "rq1-slo-0_3-sleep1": 0,
+    "rq1-slo-0_3-sleep2": 0,
+    "rq1-slo-0_3-sllm-native": 0,
+    "rq1-slo-0_5-kvcached": 0,
+    "rq1-slo-0_5-sleep1": 0,
+    "rq1-slo-0_5-sleep2": 0,
+    "rq1-slo-0_5-sllm-native": 0
+  }
+}

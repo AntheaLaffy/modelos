@@ -117,10 +117,11 @@
  "oracle_provenance": {
   "engine": "Prism kvcached0.1.6 on supported vLLM0.30, dynamic KV, no static shares or sleep",
   "diagnostic": true,
-  "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Prism kvcached0.1.6 on supported vLLM0.30, dynamic KV, no static shares or sleep. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Public lifecycle recorded_together currently does not forward slo to its client config (eval/lifecycle.py:414-416); SLO evaluation remains unverified until that shared wiring is fixed. No SLO, capacity or performance comparison claimed.",
-  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json"
+  "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Prism kvcached0.1.6 on supported vLLM0.30, dynamic KV, no static shares or sleep. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Coordinator3aba8c6b3 client fields are CPU-checked against the original point; runtime SLO outcomes remain unmeasured. No SLO, capacity or performance comparison claimed.",
+  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json",
+  "recorded_client_receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
  },
- "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Prism kvcached0.1.6 on supported vLLM0.30, dynamic KV, no static shares or sleep. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Public lifecycle recorded_together currently does not forward slo to its client config (eval/lifecycle.py:414-416); SLO evaluation remains unverified until that shared wiring is fixed. No SLO, capacity or performance comparison claimed.",
+ "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Prism kvcached0.1.6 on supported vLLM0.30, dynamic KV, no static shares or sleep. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Coordinator3aba8c6b3 client fields are CPU-checked against the original point; runtime SLO outcomes remain unmeasured. No SLO, capacity or performance comparison claimed.",
  "slo": {
   "scale": 1.0,
   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",

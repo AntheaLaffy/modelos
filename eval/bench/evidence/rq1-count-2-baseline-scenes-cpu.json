@@ -27,5 +27,10 @@
     "fact": "recorded_together constructs client configuration without slo; eval/perf.py:631 passes cfg.scene.slo for ModelOS. These scenes retain targets but do not yet prove client receives them.",
     "ownership": "Shared lifecycle implementation outside this baseline preparation ownership; reported for coordinator forward fix. No workaround, alternate SLO or fake passing result."
   },
-  "remaining": "NativeServerlessLLM storage/preparation integration and policy function, larger counts/rates/tightened-SLO scenes, and actual replays remain open. No GPU run submitted here."
+  "remaining": "NativeServerlessLLM storage/preparation integration and policy function, larger counts/rates/tightened-SLO scenes, and actual replays remain open. No GPU run submitted here.",
+  "client_wiring_followup": {
+    "commit": "3aba8c6b3",
+    "receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+    "scope": "Earlier missing-field/wiring remarks describe the original preparation version. Current production config fields observed on CPU:0 differences across56baseline scenes. No client, GPU or replay run."
+  }
 }

@@ -310,7 +310,8 @@
   "diagnostic": true,
   "original_point": "bench/experiments/rq1/rq1-count-8-modelos.json",
   "function_receipt": "eval/bench/evidence/vllm-sleep2-function-r1.json",
-  "boundary": "RQ1 same-point sleep2 preparation from rq1-count-8-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Public client SLO/closed_clients/think_s wiring lands separately in coordinator slo-run. No replay/GPU run submitted."
+  "boundary": "RQ1 same-point sleep2 preparation from rq1-count-8-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Coordinator3aba8c6b3 client fields are CPU-checked; runtime replay outcomes remain unmeasured. No replay/GPU run submitted.",
+  "recorded_client_receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
  },
  "slo": {
   "scale": 1.0,
@@ -350,7 +351,7 @@
    }
   }
  },
- "boundary": "RQ1 same-point sleep2 preparation from rq1-count-8-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Public client SLO/closed_clients/think_s wiring lands separately in coordinator slo-run. No replay/GPU run submitted.",
+ "boundary": "RQ1 same-point sleep2 preparation from rq1-count-8-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Coordinator3aba8c6b3 client fields are CPU-checked; runtime replay outcomes remain unmeasured. No replay/GPU run submitted.",
  "closed_clients": false,
  "think_s": 0.0
 }

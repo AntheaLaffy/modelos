@@ -185,7 +185,8 @@
   "diagnostic": true,
   "original_point": "bench/experiments/rq1/rq1-count-4-modelos.json",
   "weight_bound_receipt": "eval/bench/evidence/rq1-resident-weight-bounds-cpu.json",
-  "boundary": "RQ1 count4 static-share candidate: exact original requests/modelIDs/checkpoints/arrivals/SLO, original vLLM0.32 private resident processes. One8B plus three0.6B BF16 models; fixed0.60 share for8B and0.10 per0.6B (aggregate0.90), no sweep or adaptive budgets. Ordinary CUDA context time slicing; this is also the always-resident fixed-share control. Native weight metadata lower bound is below32GiB; this is necessary, not proof the KV/graphs/contexts fit. Dry only, no count4 GPU startup or SLO/capacity measurement. Count>=6 weight lower bounds separately exceed32GiB; no fakezeroSLO result."
+  "boundary": "RQ1 count4 static-share candidate: exact original requests/modelIDs/checkpoints/arrivals/SLO, original vLLM0.32 private resident processes. One8B plus three0.6B BF16 models; fixed0.60 share for8B and0.10 per0.6B (aggregate0.90), no sweep or adaptive budgets. Ordinary CUDA context time slicing; this is also the always-resident fixed-share control. Native weight metadata lower bound is below32GiB; this is necessary, not proof the KV/graphs/contexts fit. Dry only, no count4 GPU startup or SLO/capacity measurement. Count>=6 weight lower bounds separately exceed32GiB; no fakezeroSLO result.",
+  "recorded_client_receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
  },
  "slo": {
   "scale": 1.0,

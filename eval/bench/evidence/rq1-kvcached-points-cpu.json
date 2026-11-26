@@ -78,5 +78,10 @@
   "cpu_validation": "All12new ./modelos bench run <scene> --dry exit0; raw lane/<scene>-dry.log. Reference corpus path, modelIDs/full checkpoint routing, replay time scale, client timeout and scaled-SLO blocks reviewed against each exact unchanged ModelOS point. JSONL read with newline-only record boundaries; no corpus rewritten.",
   "mechanism": "Upstream kvcached0.1.6/vLLM0.30.0, one process per logical model, repeated checkpoint uses original HF directory, dynamic KV, no static fractions/sleep/offload/precision substitution. HTTP18000+i and internal28000+i are disjoint; private IPC per backend.",
   "limits": "Dry does not prove all native weights/KV/RAM or processes fit. An eventual startup refusal is not a measured zero-SLO point. Count2 separate function receipts do not cover these larger models/mixes. Shared eval/lifecycle.py still omits slo from recorded client config; no request has been submitted for these scenes.",
-  "remaining": "Native functions already queued; public SLO wiring; actual comparable RQ1 runs in authorized order; nativeServerlessLLM and other mechanisms larger points still open."
+  "remaining": "Native functions already queued; public SLO wiring; actual comparable RQ1 runs in authorized order; nativeServerlessLLM and other mechanisms larger points still open.",
+  "client_wiring_followup": {
+    "commit": "3aba8c6b3",
+    "receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+    "scope": "Earlier missing-field/wiring remarks describe the original preparation version. Current production config fields observed on CPU:0 differences across56baseline scenes. No client, GPU or replay run."
+  }
 }

@@ -87,5 +87,10 @@
   "replay_config": "Exact existing corpus/modelIDs/full checkpoints/arrivals/timeout/scaledSLO; explicit original closed_clientsFalse/think_s0. Coordinator client wiring3aba8c6b3 lands separately; CPU config boundary verification follows.",
   "future_function": "lane/sllm-rq1-function-r1-dry.json, guest32768MiB/worker43008MiB, full original first request from each model with genuine native callback SSE; command only dry, no guest queued.",
   "scope_decision": "Coordinator7259086f0 added ModelOS fixed-share ablation twins while preparing. They use identical workloads and do not require duplicated identical ServerlessLLM baselines. Only original13native scenes kept; raw extra dry logs retained, no raw data removed.",
-  "remaining": "Native RQ1 function, all four canonical format staging and aliases, read-only replay storage verification, then actual replay after explicit GPU yours. Current activeSLLMr3 may finish; no other GPU job submitted."
+  "remaining": "Native RQ1 function, all four canonical format staging and aliases, read-only replay storage verification, then actual replay after explicit GPU yours. Current activeSLLMr3 may finish; no other GPU job submitted.",
+  "client_wiring_followup": {
+    "commit": "3aba8c6b3",
+    "receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+    "scope": "Earlier missing-field/wiring remarks describe the original preparation version. Current production config fields observed on CPU:0 differences across56baseline scenes. No client, GPU or replay run."
+  }
 }

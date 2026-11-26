@@ -124,8 +124,9 @@
  "oracle_provenance": {
   "engine": "Original vLLM0.32 level1 weight backup and KV discard with ReplayPool admission",
   "diagnostic": true,
-  "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Original vLLM0.32 level1 weight backup and KV discard with ReplayPool admission. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Public lifecycle recorded_together currently does not forward slo to its client config (eval/lifecycle.py:414-416); SLO evaluation remains unverified until that shared wiring is fixed. No SLO, capacity or performance comparison claimed.",
-  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json"
+  "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Original vLLM0.32 level1 weight backup and KV discard with ReplayPool admission. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Coordinator3aba8c6b3 client fields are CPU-checked against the original point; runtime SLO outcomes remain unmeasured. No SLO, capacity or performance comparison claimed.",
+  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json",
+  "recorded_client_receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
  },
  "slo": {
   "scale": 1.0,
@@ -141,5 +142,5 @@
    }
   }
  },
- "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Original vLLM0.32 level1 weight backup and KV discard with ReplayPool admission. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Public lifecycle recorded_together currently does not forward slo to its client config (eval/lifecycle.py:414-416); SLO evaluation remains unverified until that shared wiring is fixed. No SLO, capacity or performance comparison claimed."
+ "boundary": "RQ1 count2 preparation: exact existing ModelOS corpus, rq1-m00/rq1-m01, base0.6B/8B BF16, original arrivals and SLO. Original vLLM0.32 level1 weight backup and KV discard with ReplayPool admission. No trace regeneration or rate compression. Scene dry preparation only; native mechanisms have separate function receipts, this 600-request replay has not run. Coordinator3aba8c6b3 client fields are CPU-checked against the original point; runtime SLO outcomes remain unmeasured. No SLO, capacity or performance comparison claimed."
 }

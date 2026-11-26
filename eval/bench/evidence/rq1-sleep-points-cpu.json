@@ -200,5 +200,10 @@
   "deployment": "Original vLLM0.32, full BF16 checkpoints, real native level1/2 fences and original ReplayPool admission, per-active-server0.20/0.70 caps; disjoint HTTP/internal ports and private IPC for16processes.",
   "memory_boundary": "No assertion that processes/KV or level1 CPU weight backups fit at highN. Level1 may run out of guest RAM; an eventual startup refusal is not a zeroSLO/capacity datapoint. Preserve original workload and separately record real outcome.",
   "public_harness": "Coordinator slo-run is assigned to pass slo,closed_clients,think_s to recorded client. Fields retained in top/lifecycle configs; no shared-code edit or assertion of runtime wiring here.",
-  "gpu_order": "CPU-only scene/dry work, no additional guest or vLLM/SGLang run queued under15:22Z order. Active SLLMr3 alone may finish."
+  "gpu_order": "CPU-only scene/dry work, no additional guest or vLLM/SGLang run queued under15:22Z order. Active SLLMr3 alone may finish.",
+  "client_wiring_followup": {
+    "commit": "3aba8c6b3",
+    "receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+    "scope": "Earlier missing-field/wiring remarks describe the original preparation version. Current production config fields observed on CPU:0 differences across56baseline scenes. No client, GPU or replay run."
+  }
 }
