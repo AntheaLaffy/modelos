@@ -148,12 +148,13 @@
       "receipt": "eval/bench/evidence/vllm-27b-mtp-function-r1.json",
       "actual_exit": 1,
       "observed_scope": "Original target/draft load and backbone compile completed; readiness teardown interrupted first native FP4 JIT before request.",
-      "beyond_observation": "Preparation interruption, not compiler diagnostic or unsupported architecture. Later prebuild budget cancellation is not a GPU inference result.",
+      "beyond_observation": "Original functionr1 readiness interruption remains distinct; prebuildr4 reached final link then failed locating -lcuda, functionr2 never started. Not an unsupported architecture or GPU inference verdict.",
       "preparation_receipts": [
         "eval/bench/evidence/vllm-27b-prebuild-r2.json",
-        "eval/bench/evidence/baseline-next-functions-cpu.json"
+        "eval/bench/evidence/baseline-next-functions-cpu.json",
+        "eval/bench/evidence/vllm-27b-prebuild-r4.json"
       ],
-      "next": "Fresh prebuildr4 uses same cache, one compile job and16GiB host budget with no guest; on success original functionr2, after release."
+      "next": "Build-only driver-stub search path fixed and CPU query resolves it; no r4 rerun. Await coordinator steering for a distinct build/function attempt."
     },
     {
       "baseline": "Aegaeon policy, reimplemented",

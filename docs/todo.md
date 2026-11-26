@@ -263,6 +263,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: vLLM27 prebuildr4 compiles16 CUDA objects then fails final link locating -lcuda; native functionr2 never starts. eval/bench/evidence/vllm-27b-prebuild-r4.json. Build-only LIBRARY_PATH now selects existing CUDA13.5 driver stubs; bash syntax and compiler search query0, no runtime stub override or relink/rerun. Full262144/MTP request remains unverified, not an architecture refusal.
+
 - Baselines, 11-26: libsmctrl native functionr2 ran original global/next/stream tests once; each exits1. Global/next callback reads TMD0000 and refuses; stream reports CUDA13040 unsupported without MASK_OFF. Guest/driver0 only preserve those failures. eval/bench/evidence/libsmctrl-function-r2.json. Exact stack TPC-mask control is not runnable; no universal hardware/LithOS or inference claim, guessed offsets or retake.
 
 - Baselines, 11-26: Post-fix framework confirmation on4ad396c55 exits0,99/99 existing tests/test_framework.py, no guest and shared8GiB host supervision. Added raw log/result/memory references to eval/bench/evidence/sllm-native-function-r4.json. Framework evidence only; no native actor-lifetime runtime, inference, stream or capacity qualification and no GPU rerun.

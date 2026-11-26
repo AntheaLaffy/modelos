@@ -1,0 +1,24 @@
+{
+  "scope": "Host preparation failed at final shared-library link; no vLLM27 function attempt was launched",
+  "job": "/workspaces/modelos/jobs/base-vllm27-prebuild-r4",
+  "source_record": "/workspaces/modelos/jobs/base-vllm27-prebuild-r4/source.txt",
+  "exit": 1,
+  "build_log": "/workspaces/modelos/jobs/base-vllm27-prebuild-r4/build.log",
+  "observed": "All16 original CUDA translation units reached their object compile steps; final17th step fails locating -lcuda. No CUDA compiler diagnostic or GPU model request is inferred.",
+  "error": "/usr/bin/ld: cannot find -lcuda: No such file or directory",
+  "function_started": false,
+  "function_job": "/workspaces/modelos/jobs/base-vllm27-function-r2",
+  "fix": "Build-only LIBRARY_PATH includes existing CUDA13.5 toolkit driver stub directory. No LD_LIBRARY_PATH/runtime stub override, new library copy, generated cache or model/scene setting change.",
+  "validation": {
+    "bash_syntax": 0,
+    "compiler_search_query": "/workspaces/modelos/assets/cuda-13.5.0/lib64/stubs/libcuda.so",
+    "probe_log": "/workspaces/.agent-state/lanes/ws/base/vllm27-libcuda-link-search-cpu-r1.log",
+    "scope": "g++ -print-file-name queries the search path; no compilation, relink or GPU performed"
+  },
+  "remaining": "Do not rerun r4 under the once-only grant. Future distinct build/function work needs coordinator steering; full-context/MTP inference remains unverified.",
+  "raw_receipts": [
+    "/workspaces/modelos/jobs/base-vllm27-prebuild-r4/memory.json",
+    "/workspaces/.agent-state/lanes/ws/base/vllm27-r4-driver.exit",
+    "/workspaces/.agent-state/lanes/ws/base/vllm27-prebuild-r4.exit"
+  ]
+}
