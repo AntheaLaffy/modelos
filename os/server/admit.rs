@@ -49,6 +49,19 @@ where
             deadline,
         ) {
             Ok(handle) => {
+                crate::log::note(
+                    b"ROLE_REQUEST_ADMITTED session=",
+                    &[
+                        (b"", session),
+                        (b" request=", u64::from(request.id)),
+                        (b" handle=", u64::from(handle.slot)),
+                        (b" generation=", u64::from(handle.generation)),
+                        (b" prompt=", request.prompt.len() as u64),
+                        (b" output=", u64::from(request.budget)),
+                        (b" now_ns=", now),
+                        (b" image_layout=", instance.image().identity().layout),
+                    ],
+                );
                 handles[admitted] = handle;
                 admitted += 1;
             }

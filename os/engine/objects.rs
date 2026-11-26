@@ -2262,6 +2262,27 @@ impl<E: Engine> Instance<E> {
             self.state = InstanceState::Failed;
             return Err(Error::Quarantined);
         }
+        // The terminal transport reference has been acknowledged and the
+        // engine released its actual reservation. Not an inferred completion
+        // from admission, a timeout, or a merely posted model Step.
+        crate::log::note(
+            b"ROLE_REQUEST_RETIRED session=",
+            &[
+                (b"", session),
+                (b" request=", u64::from(r.admission.request)),
+                (b" handle=", u64::from(h.slot)),
+                (b" generation=", u64::from(h.generation)),
+                (b" prompt=", u64::from(r.prompt)),
+                (b" output=", u64::from(r.admission.output)),
+                (b" sequence=", u64::from(r.sequence)),
+                (
+                    b" cancelled=",
+                    u64::from(r.state == RequestState::Cancelled),
+                ),
+                (b" now_ns=", now),
+                (b" image_layout=", self.image.identity().layout),
+            ],
+        );
         self.requests[h.slot as usize] = None;
         self.accounting.live -= 1;
         self.accounting.released += 1;
