@@ -1738,11 +1738,17 @@ impl Retained {
         if self.request_room(crate::memory::Tier::Ram, instance) {
             return true;
         }
+        let Ok(registered) = crate::engine::owner::registry::get(instance) else {
+            return false;
+        };
+        // A live Request still owns reusable KV capacity. This growth's
+        // aggregate demand can wait for it; only an idle pool's refusal
+        // establishes that the waiting demand needs an explicit error.
+        if !registered.refuse_state_demand(u64::from(tokens)) {
+            return false;
+        }
         for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
             owner.growth_wait = None;
-        }
-        if let Ok(registered) = crate::engine::owner::registry::get(instance) {
-            registered.refuse_state_demand(u64::from(tokens));
         }
         // The serial line is the guest's; a host test has none.
         #[cfg(not(all(target_os = "none", not(test))))]

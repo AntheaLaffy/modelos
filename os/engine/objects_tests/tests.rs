@@ -2105,3 +2105,63 @@ fn the_engines_counter_inputs_cross_to_an_attached_policy() {
     // the round that published it also handed it over.
     assert!(instance.policy_table().prefill);
 }
+
+#[test]
+fn a_refused_aggregate_growth_waits_for_owned_requests_and_reuses_the_pool() {
+    let mut c = instance(Policy::Deadline, 1);
+    let mut events = [None; TEST_ROWS];
+    // Count-4: every 507 request was at most 1,315 tokens, within the
+    // original 8K pool; only the sum of waiting wires needed a growth.
+    // Scaled, each seven-token request fits while their sum exceeds 32.
+    c.set_pending_state_tokens(7 * 6);
+    let first = c.admit(admission(1, 10), &[3, 4, 5, 6, 7]).unwrap();
+    assert!(c.holds_requests());
+    assert_eq!(c.reserved_state_tokens(1), Ok(7));
+    assert!(!c.refuse_state_demand(49));
+    assert!(!c.state_refused());
+    assert_eq!(c.pending_state_tokens(), 42);
+    assert_eq!(c.request_state(1, first), Ok(RequestState::Admitted));
+    assert_eq!(c.state(), InstanceState::Ready);
+    for sequence in 1..=2 {
+        assert!(c.submit_step().unwrap());
+        assert!(!c.refuse_state_demand(49), "the flight still owns KV");
+        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        assert_eq!(events[0].unwrap().handle, first);
+        assert!(
+            !c.refuse_state_demand(49),
+            "output still awaits acknowledgement"
+        );
+        c.acknowledge(1, first, sequence).unwrap();
+    }
+    assert_eq!(c.request_state(1, first), Ok(RequestState::Done));
+    assert!(
+        !c.refuse_state_demand(49),
+        "the final transport reference still owns KV"
+    );
+    c.acknowledge(1, first, 3).unwrap();
+    assert!(!c.holds_requests());
+    assert_eq!(c.reserved_state_tokens(1), Ok(0));
+    // The next waiter uses the same capacity, without a growth, quiesce,
+    // rejection or replacement of another Instance's original state.
+    c.set_pending_state_tokens(7 * 5);
+    let next = c.admit(admission(2, 20), &[8, 9, 10, 11, 12]).unwrap();
+    assert_ne!(next, first);
+    assert_eq!(c.reserved_state_tokens(1), Ok(7));
+    assert_eq!(c.accounting().live, 1);
+    assert_eq!(c.state(), InstanceState::Ready);
+    assert!(!c.refuse_state_demand(42));
+    assert!(!c.state_refused());
+    for sequence in 1..=2 {
+        assert!(c.submit_step().unwrap());
+        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        c.acknowledge(1, next, sequence).unwrap();
+    }
+    assert!(!c.refuse_state_demand(42));
+    c.acknowledge(1, next, 3).unwrap();
+    // An idle Instance with demand no reclaim can cover retains the
+    // existing explicit refusal, consumed once by the server.
+    assert!(!c.holds_requests());
+    assert!(c.refuse_state_demand(42));
+    assert_eq!(c.take_state_refusal(), Some(42));
+    assert_eq!(c.take_state_refusal(), None);
+}

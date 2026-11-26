@@ -1244,9 +1244,19 @@ impl<E: Engine> Instance<E> {
     /// A growth of this Instance's KV for `tokens` of demand that nothing
     /// reclaimable could back (`Retained::grow_room`): the server ends the
     /// largest request waiting for it with an explicit error
-    /// (`server::stage::end_refused`) instead of leaving it to wait.
-    pub fn refuse_state_demand(&mut self, tokens: u64) {
+    /// (`server::stage::end_refused`) instead of leaving it to wait. Returns
+    /// false while owned Requests can release existing KV slots: a failed
+    /// aggregate growth then keeps backpressure rather than refusing a waiter.
+    pub fn refuse_state_demand(&mut self, tokens: u64) -> bool {
+        // A growth includes still-owned reservations and the sum of waiting
+        // wires. No backing for that aggregate does not mean any one waiter
+        // cannot run: owned Requests can finish and release their KV slots.
+        // Keep admission open and retry through the existing pool first.
+        if self.holds_requests() {
+            return false;
+        }
         self.state_refusal = tokens.max(1);
+        true
     }
     /// Whether a refused growth waits for the server to end a request.
     pub fn state_refused(&self) -> bool {
