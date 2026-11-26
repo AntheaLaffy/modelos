@@ -10,7 +10,7 @@ export VLLM_SERVER_DEV_MODE=1 VLLM_NO_USAGE_STATS=1
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 TOKENIZERS_PARALLELISM=false
 export PYTHONDONTWRITEBYTECODE=1 MAX_JOBS=2
 export CUDA_HOME=/workspaces/build/perf/cuda/nvidia/cu13
-export PATH="/workspaces/venvs/perf-kvcached-vllm030/bin:$CUDA_HOME/bin:$PATH"
+export PATH="/workspaces/venvs/perf-kvcached-vllm030/bin:/workspaces/venvs/perf-vllm/bin:$CUDA_HOME/bin:$PATH"
 export LD_LIBRARY_PATH="/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/nvidia/cu13/lib:/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/lib:${LD_LIBRARY_PATH:-}"
 mkdir -p "${HOME:?}" "${TMPDIR:-/tmp}"
 exec /workspaces/venvs/perf-kvcached-vllm030/bin/python -m vllm.entrypoints.openai.api_server \

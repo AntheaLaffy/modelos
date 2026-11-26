@@ -1,0 +1,11 @@
+{
+  "scope": "Failed supported-engine function startup, not performance/capacity data",
+  "job": "/workspaces/modelos/jobs/base-kvcached-function-r2",
+  "exit": 1,
+  "versions": "kvcached0.1.6/vLLM0.30.0/Torch2.13",
+  "result": "Author adapter applies successfully,0.6B checkpoint loads and MRV2 persistent KV pools allocate; sampler warm-up then fails before server readiness or a request.8B not started.",
+  "root_cause": "FileNotFoundError: [Errno2] No such file or directory: 'ninja'",
+  "source_receipt": "lifecycle/model-0/server.log:185",
+  "repair": "Add unchanged base perf-vllm/bin (existing ninja executable) after own0.30 environment in launcher PATH; native environment/model/plugin guard unchanged.",
+  "pending": "New attempt r3 on the same two fine-tunes, no request or capacity success claim from r2"
+}
