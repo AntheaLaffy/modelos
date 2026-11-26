@@ -2918,7 +2918,13 @@ mod cold_tests {
                 c.state_tokens = tokens;
             }
             assert_eq!(crate::server::stage::end_refused(&mut connections), 1);
-            assert_eq!(connections[1].refusal, Some((id, 90_000)));
+            assert_eq!(
+                connections[1].refusal,
+                Some(crate::server::stage::Refusal::KvState {
+                    instance: id,
+                    tokens: 90_000
+                })
+            );
             assert_eq!(connections[1].state_tokens, 0);
             assert!(connections[0].refusal.is_none() && connections[2].refusal.is_none());
             assert_eq!(

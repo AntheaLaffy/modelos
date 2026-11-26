@@ -257,7 +257,7 @@ where
         return Err(Error::State);
     }
     connection.instance = identity;
-    let admission = (|| -> Result<(usize, Option<(usize, Error)>, usize)> {
+    let admission = (|| -> Result<(usize, Option<(usize, Error)>, usize, u64)> {
         let mut storage: [Request<'_>; 128] = [Request {
             id: 0,
             tokens: 0,
@@ -298,29 +298,50 @@ where
             .requests
             .get(connection.admitted_rows as usize..)
             .ok_or(Error::State)?;
-        // Validate the complete pending reservation before admitting any row.
-        let mut demand = pending.iter().try_fold(0u32, |sum, request| {
-            sum.checked_add(request.tokens)
-                .and_then(|n| n.checked_add(request.budget))
-                .ok_or(Error::Capacity)
-        })?;
+        // The pending reservation; a row past every bound saturates it, and
+        // the Instance refuses that row for good below.
+        let mut demand = pending.iter().fold(0u32, |sum, request| {
+            sum.saturating_add(request.tokens.saturating_add(request.budget))
+        });
         let deadline = (connection.request_deadline != 0).then_some(connection.request_deadline);
         let (admitted, refused) =
             super::admit::admit(instance, session, now, deadline, pending, handles)?;
         for row in &pending[..admitted] {
-            demand -= row.tokens + row.budget;
+            demand = demand.saturating_sub(row.tokens.saturating_add(row.budget));
         }
         connection.state_tokens = demand;
-        Ok((admitted, refused, decoded.requests.len()))
+        // The refused row's own prompt and output, for its answer.
+        let refused_demand = refused
+            .and_then(|(index, _)| pending.get(index))
+            .map_or(0, |row| u64::from(row.tokens) + u64::from(row.budget));
+        Ok((admitted, refused, decoded.requests.len(), refused_demand))
     })();
     #[cfg(feature = "kernel")]
     if admission.is_err() && connection.phase == Phase::Body && connection.text_id != 0 {
         crate::server::text_binding::drop(connection.text_id);
         connection.text_id = 0;
     }
-    let (admitted, refused, count) = admission?;
+    let (admitted, refused, count, refused_demand) = admission?;
     if refused.is_some_and(|(_, error)| !keeps_demand(error)) {
         connection.state_tokens = 0;
+    }
+    // A request its Instance refuses for good before any row of its body
+    // ran is answered with an explicit error (`refusal_reply`) instead of
+    // waiting: past the most its Instance can hold
+    // (`Instance::state_ceiling`), the answer says the context is exceeded.
+    if admitted == 0 && connection.admitted_rows == 0 {
+        if let Some((_, Error::Invalid)) = refused {
+            let ceiling = instance.state_ceiling();
+            connection.refusal = Some(if refused_demand > ceiling {
+                crate::server::stage::Refusal::Context {
+                    instance: identity,
+                    tokens: refused_demand,
+                    ceiling,
+                }
+            } else {
+                crate::server::stage::Refusal::Invalid { instance: identity }
+            });
+        }
     }
     connection.count = count as u32;
     connection.live += admitted as u32;
@@ -344,10 +365,13 @@ where
     Ok((admitted, usize::from(refused.is_some())))
 }
 
-/// Answer each `/generate` its Instance refused for good
-/// (`stage::end_refused`: no memory could back the KV growth it waits for)
-/// with `507 Insufficient Storage` and the refusal as JSON, written whole;
-/// the connection then serves again. No Request was admitted for it.
+/// Answer each `/generate` its Instance refused for good, with the
+/// refusal as JSON, written whole: `507 Insufficient Storage` when no
+/// memory could back the KV growth it waits for (`stage::end_refused`),
+/// `400 Bad Request` when its own prompt and output exceed what the
+/// Instance can hold (`context_exceeded`) or the Instance refused it
+/// otherwise (`admit_body`). The connection then serves again. No Request
+/// was admitted for it.
 pub fn refusal_reply(
     t: &mut impl Transport,
     connections: &mut [Connection],
@@ -355,21 +379,61 @@ pub fn refusal_reply(
 ) -> Result<usize> {
     let mut moved = 0;
     for (index, c) in connections.iter_mut().enumerate() {
-        let Some((instance, tokens)) = c.refusal else {
+        let Some(refusal) = c.refusal else {
             continue;
         };
         if !c.used || c.phase != Phase::Adopt {
             continue;
         }
-        let (mut a, mut b) = (itoa::Buffer::new(), itoa::Buffer::new());
-        let parts: [&[u8]; 5] = [
-            b"{\"error\":\"kv_state_refused\",\"instance\":",
-            a.format(instance).as_bytes(),
-            b",\"state_tokens\":",
-            b.format(tokens).as_bytes(),
-            b"}",
-        ];
-        let mut body = [0u8; 96];
+        let (mut a, mut b, mut d) = (
+            itoa::Buffer::new(),
+            itoa::Buffer::new(),
+            itoa::Buffer::new(),
+        );
+        let empty: &[u8] = b"";
+        let (status, parts): (&[u8], [&[u8]; 7]) = match refusal {
+            crate::server::stage::Refusal::KvState { instance, tokens } => (
+                http::INSUFFICIENT_STORAGE,
+                [
+                    &b"{\"error\":\"kv_state_refused\",\"instance\":"[..],
+                    a.format(instance).as_bytes(),
+                    &b",\"state_tokens\":"[..],
+                    b.format(tokens).as_bytes(),
+                    &b"}"[..],
+                    empty,
+                    empty,
+                ],
+            ),
+            crate::server::stage::Refusal::Context {
+                instance,
+                tokens,
+                ceiling,
+            } => (
+                http::BAD_REQUEST,
+                [
+                    &b"{\"error\":\"context_exceeded\",\"instance\":"[..],
+                    a.format(instance).as_bytes(),
+                    &b",\"state_tokens\":"[..],
+                    b.format(tokens).as_bytes(),
+                    &b",\"max_state_tokens\":"[..],
+                    d.format(ceiling).as_bytes(),
+                    &b"}"[..],
+                ],
+            ),
+            crate::server::stage::Refusal::Invalid { instance } => (
+                http::BAD_REQUEST,
+                [
+                    &b"{\"error\":\"request_refused\",\"instance\":"[..],
+                    a.format(instance).as_bytes(),
+                    &b"}"[..],
+                    empty,
+                    empty,
+                    empty,
+                    empty,
+                ],
+            ),
+        };
+        let mut body = [0u8; 192];
         let mut used = 0;
         for part in parts {
             body.get_mut(used..used + part.len())
@@ -377,8 +441,7 @@ pub fn refusal_reply(
                 .copy_from_slice(part);
             used += part.len();
         }
-        let head =
-            http::content_length(http::INSUFFICIENT_STORAGE, used, out).ok_or(Error::Capacity)?;
+        let head = http::content_length(status, used, out).ok_or(Error::Capacity)?;
         let bytes = head + used;
         if bytes > out.len() {
             return Err(Error::Capacity);

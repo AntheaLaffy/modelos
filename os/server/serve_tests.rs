@@ -2294,7 +2294,10 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
     c.phase = Phase::Adopt;
     c.session = 3;
     c.instance = 9;
-    c.refusal = Some((9, 262_144));
+    c.refusal = Some(crate::server::stage::Refusal::KvState {
+        instance: 9,
+        tokens: 262_144,
+    });
     let mut out = [0u8; 512];
     assert_eq!(refusal_reply(&mut t, &mut connections, &mut out), Ok(1));
     let text = std::str::from_utf8(&t.written).unwrap();
@@ -2317,4 +2320,120 @@ fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serv
         Ok(0),
         "answered once"
     );
+}
+
+/// A `/generate` body of one request, `tokens` of prompt and `budget` of
+/// output, read whole after its head and not yet admitted.
+fn generate_body(input: &mut [u8], tokens: u32, budget: u32) -> Connection {
+    use crate::server::body::{MAGIC, VERSION};
+    let head = b"POST /generate HTTP/1.1\r\n\r\n";
+    // The header's third word is the payload's bytes after it: the count,
+    // then each request's id, prompt length, budget and prompt.
+    let mut words = std::vec![MAGIC, VERSION, (3 + tokens) * 4, 1, 7, tokens, budget];
+    words.extend(std::iter::repeat(42).take(tokens as usize));
+    input[..head.len()].copy_from_slice(head);
+    for (at, w) in words.iter().enumerate() {
+        input[head.len() + at * 4..head.len() + at * 4 + 4].copy_from_slice(&w.to_le_bytes());
+    }
+    let mut conn = Connection::EMPTY;
+    conn.used = true;
+    conn.phase = Phase::Body;
+    conn.have = head.len() + words.len() * 4;
+    conn.length = head.len();
+    conn.body = words.len() * 4;
+    conn
+}
+
+#[test]
+fn a_request_past_the_most_kv_its_instance_holds_is_answered_400_and_never_waits() {
+    use crate::server::stage::Refusal;
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 2);
+    // The model lays out one token of KV at most; this request's prompt and
+    // output take four, so it can never run.
+    instance.note_state_ceiling(1);
+    let mut input = [0u8; 256];
+    let mut conn = generate_body(&mut input, 1, 3);
+    let mut requests: [Request<'static>; 2] = [Request {
+        id: 0,
+        tokens: 0,
+        budget: 0,
+        prompt: &[],
+    }; 2];
+    let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
+    let mut handles = [Handle {
+        slot: 0,
+        generation: 0,
+    }; 2];
+    let got = admit_body(
+        (19, &mut instance),
+        5,
+        10,
+        &mut conn,
+        &mut input,
+        &mut requests,
+        &mut words,
+        &mut handles,
+    );
+    assert_eq!(got, Ok((0, 1)));
+    assert_eq!(
+        conn.refusal,
+        Some(Refusal::Context {
+            instance: 19,
+            tokens: 4,
+            ceiling: 1
+        })
+    );
+    assert_eq!(conn.state_tokens, 0, "its demand leaves the Instance's");
+    assert_eq!(crate::server::stage::pending_state_tokens(&[conn], 19), 0);
+    let mut t = wired(b"");
+    let mut connections = [conn];
+    let mut out = [0u8; 512];
+    assert_eq!(refusal_reply(&mut t, &mut connections, &mut out), Ok(1));
+    let text = std::str::from_utf8(&t.written).unwrap();
+    assert!(text.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{text}");
+    assert!(
+        text.ends_with(
+            "\r\n\r\n{\"error\":\"context_exceeded\",\"instance\":19,\"state_tokens\":4,\"max_state_tokens\":1}"
+        ),
+        "{text}"
+    );
+    assert_eq!(connections[0].phase, Phase::Head);
+}
+
+#[test]
+fn requests_whose_sum_passes_the_most_kv_are_each_admitted_on_their_own_demand() {
+    // The model lays out six tokens of KV at most; three requests of four
+    // each wait, twelve in all. None is past six alone, so the first runs at
+    // once and each of the others as its own demand fits, none refused.
+    let mut instance = crate::engine::objects::tests::instance(crate::Policy::Deadline, 4);
+    instance.note_state_ceiling(6);
+    for session in [5u64, 6, 7] {
+        let mut input = [0u8; 256];
+        let mut conn = generate_body(&mut input, 1, 3);
+        let mut requests: [Request<'static>; 2] = [Request {
+            id: 0,
+            tokens: 0,
+            budget: 0,
+            prompt: &[],
+        }; 2];
+        let mut words = std::vec![0u32; crate::server::http::BODY_BYTES / 4];
+        let mut handles = [Handle {
+            slot: 0,
+            generation: 0,
+        }; 2];
+        let got = admit_body(
+            (19, &mut instance),
+            session,
+            10,
+            &mut conn,
+            &mut input,
+            &mut requests,
+            &mut words,
+            &mut handles,
+        );
+        assert_eq!(got, Ok((1, 0)), "session {session}");
+        assert!(conn.refusal.is_none());
+        assert_eq!(conn.phase, Phase::Stream);
+    }
+    assert_eq!(instance.request_counts().0, 3);
 }

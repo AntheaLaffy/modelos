@@ -2400,11 +2400,13 @@ impl<'c> Resources<'c> {
         let wanted = reserved_tokens
             .checked_add(pending)
             .ok_or(Error::Capacity)?;
-        if wanted <= u64::from(self.kv_tokens) {
-            return Ok(Growth::Unneeded);
-        }
+        // The waiting demand is a sum over requests that may each fit while
+        // the sum fits no layout: a growth asks at most for the largest one
+        // (agentx-27b-modelos: 1,004,316 tokens against 262,144, 47 lines of
+        // layout_wait with the pool already at 262,144).
+        let ceiling = self.state_ceiling();
         let mut lacking = Growth::Unneeded;
-        for target in Self::growth_targets(wanted, self.kv_tokens)
+        for target in Self::growth_targets(wanted, self.kv_tokens, ceiling)
             .into_iter()
             .flatten()
         {
@@ -2456,16 +2458,33 @@ impl<'c> Resources<'c> {
     /// amortizes repeated growth), then the demand itself when that is
     /// smaller. With the doubled size alone, an AgentX turn on the 27B asked
     /// for 262,144 tokens (17 GB) and waited for good while its own demand
-    /// had backing (bench-agentx-27b-modelos-1795651445017431891).
-    pub(crate) fn growth_targets(wanted: u64, current: u32) -> [Option<u32>; 2] {
-        let exact = wanted.min(u64::from(u32::MAX)) as u32;
+    /// had backing (bench-agentx-27b-modelos-1795651445017431891). Both
+    /// stop at `ceiling`, the largest layout (`state_ceiling`); with the
+    /// pool already there, none.
+    pub(crate) fn growth_targets(wanted: u64, current: u32, ceiling: u32) -> [Option<u32>; 2] {
+        let exact = wanted.min(u64::from(ceiling)) as u32;
+        if exact <= current {
+            return [None, None];
+        }
         let doubled = wanted
             .max(u64::from(current).saturating_mul(2))
-            .min(u64::from(u32::MAX)) as u32;
+            .min(u64::from(ceiling)) as u32;
         if doubled > exact {
             [Some(doubled), Some(exact)]
         } else {
             [Some(exact), None]
+        }
+    }
+    /// The most KV tokens the model lays out for this Image (its envelope,
+    /// `kv_slots - 1`), and never less than the pool it holds: no growth
+    /// asks past it, and a request whose own prompt and output take more
+    /// can never run (`Instance::admit` refuses it). A model whose state is
+    /// fixed lays out only its pool.
+    pub(crate) fn state_ceiling(&self) -> u32 {
+        let envelope = self.model.facts().kv_slots.saturating_sub(1);
+        match self.model.state_layout_for_tokens(envelope) {
+            Ok(layout) => layout.kv_tokens.max(self.kv_tokens),
+            Err(_) => self.kv_tokens,
         }
     }
     /// Charge the existing replacement-state capability from a layout the
@@ -2796,20 +2815,43 @@ mod growth_target_tests {
     fn a_growth_tries_twice_the_pool_then_the_demand_itself() {
         // 131,072 tokens held, 140,000 wanted: 262,144 first, then 140,000.
         assert_eq!(
-            Resources::growth_targets(140_000, 131_072),
+            Resources::growth_targets(140_000, 131_072, u32::MAX),
             [Some(262_144), Some(140_000)]
         );
         // A demand past twice the pool is tried once, as itself.
         assert_eq!(
-            Resources::growth_targets(300_000, 131_072),
+            Resources::growth_targets(300_000, 131_072, u32::MAX),
             [Some(300_000), None]
         );
         // A tiny pool doubles past a small demand, then falls back to it.
-        assert_eq!(Resources::growth_targets(3, 2), [Some(4), Some(3)]);
+        assert_eq!(
+            Resources::growth_targets(3, 2, u32::MAX),
+            [Some(4), Some(3)]
+        );
         // Clamped to the u32 range the layouts take.
         assert_eq!(
-            Resources::growth_targets(u64::MAX, 1),
+            Resources::growth_targets(u64::MAX, 1, u32::MAX),
             [Some(u32::MAX), None]
         );
+    }
+    #[test]
+    fn a_growth_stops_at_the_largest_layout_and_asks_nothing_past_it() {
+        // agentx-27b-modelos: 1,004,316 tokens waited in all, the 27B lays
+        // out 262,144 at most. From a smaller pool the growth asks for the
+        // largest layout; at it, for nothing (no layout_wait).
+        assert_eq!(
+            Resources::growth_targets(1_004_316, 8_192, 262_144),
+            [Some(262_144), None]
+        );
+        assert_eq!(
+            Resources::growth_targets(1_004_316, 262_144, 262_144),
+            [None, None]
+        );
+        // Twice the pool past the largest layout stops there, then the demand.
+        assert_eq!(
+            Resources::growth_targets(140_000, 131_072, 200_000),
+            [Some(200_000), Some(140_000)]
+        );
+        assert_eq!(Resources::growth_targets(9, 16, 262_144), [None, None]);
     }
 }

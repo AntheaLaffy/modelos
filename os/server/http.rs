@@ -566,6 +566,9 @@ pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
 /// A `/generate` whose KV growth no reclaimable memory could back
 /// (`serve::refusal_reply`).
 pub const INSUFFICIENT_STORAGE: &[u8] = b"HTTP/1.1 507 Insufficient Storage\r\n";
+/// A `/generate` its Instance refuses for good, its context exceeded among
+/// them (`serve::refusal_reply`).
+pub const BAD_REQUEST: &[u8] = b"HTTP/1.1 400 Bad Request\r\n";
 
 /// A complete JSON response with its `Content-Length`, under `status`.
 pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usize> {

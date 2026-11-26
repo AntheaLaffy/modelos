@@ -203,10 +203,28 @@ pub struct Connection {
     /// This request was reported late (`policy::admission::Row::late`),
     /// so the report is printed once per request.
     pub late: bool,
-    /// Its Instance refused the KV growth this request waits for
-    /// (`end_refused`): (Instance, state tokens). It is answered with an
-    /// explicit error (`serve::refusal_reply`) and never admitted.
-    pub refusal: Option<(u64, u32)>,
+    /// Why its Instance refused this request for good: it is answered with
+    /// an explicit error (`serve::refusal_reply`) and never admitted.
+    pub refusal: Option<Refusal>,
+}
+
+/// Why a waiting `/generate` is answered with an explicit error instead of
+/// waiting (`serve::refusal_reply`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// No reclaimable memory could back the KV growth it waits for
+    /// (`end_refused`): 507 Insufficient Storage.
+    KvState { instance: u64, tokens: u32 },
+    /// Its own prompt and output take more tokens than the most its
+    /// Instance can hold (`Instance::state_ceiling`): 400, context exceeded.
+    Context {
+        instance: u64,
+        tokens: u64,
+        ceiling: u64,
+    },
+    /// Its Instance refused it for good for another reason
+    /// (`Error::Invalid`): 400.
+    Invalid { instance: u64 },
 }
 
 impl Connection {
@@ -796,7 +814,10 @@ pub fn end_refused(connections: &mut [Connection]) -> usize {
         };
         let _ = instance.take_state_refusal();
         let c = &mut connections[at];
-        c.refusal = Some((id, c.state_tokens));
+        c.refusal = Some(Refusal::KvState {
+            instance: id,
+            tokens: c.state_tokens,
+        });
         c.state_tokens = 0;
         ended += 1;
     }

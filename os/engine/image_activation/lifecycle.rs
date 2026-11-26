@@ -1170,6 +1170,18 @@ impl Retained {
         // A woken Image is resident again: its RAM is its own, not held back.
         self.waking
             .retain(|&(instance, _)| instance != completed.instance);
+        // Its Instance learns the most KV its model lays out, which bounds
+        // every request it admits (`Instance::state_ceiling`).
+        if completed.graph.is_none() {
+            if let Some(resources) = completed.resources.as_ref() {
+                // SAFETY: the serialized owner, as every registry read here.
+                if let Ok(instance) =
+                    unsafe { crate::engine::owner::registry::get(completed.instance) }
+                {
+                    instance.note_state_ceiling(u64::from(resources.state_ceiling()));
+                }
+            }
+        }
         self.slots.push(completed);
         Ok(())
     }

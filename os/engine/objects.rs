@@ -921,6 +921,9 @@ pub struct Instance<E: Engine> {
     /// The demand of a KV growth nothing reclaimable could back
     /// (`refuse_state_demand`), until the server ends a request for it.
     state_refusal: u64,
+    /// The most KV tokens its model lays out (`note_state_ceiling`); 0
+    /// while none is known.
+    state_ceiling: u64,
     prefix: Option<PrefixReservation>,
     prefix_charged: u64,
     prefix_ram_grant: Option<u64>,
@@ -1017,6 +1020,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
+        core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
@@ -1249,6 +1253,23 @@ impl<E: Engine> Instance<E> {
     pub fn take_state_refusal(&mut self) -> Option<u64> {
         let tokens = core::mem::take(&mut self.state_refusal);
         (tokens != 0).then_some(tokens)
+    }
+    /// The most KV tokens its model lays out (`Resources::state_ceiling`),
+    /// noted when its activation is retained ready.
+    pub fn note_state_ceiling(&mut self, tokens: u64) {
+        self.state_ceiling = tokens;
+    }
+    /// The most tokens one request's prompt and output may take: the
+    /// Image's sequence bound and, once known, the model's largest KV
+    /// layout. A request past it can never run, so `admit` refuses it for
+    /// good (`Error::Invalid`) instead of leaving it to wait for room.
+    pub fn state_ceiling(&self) -> u64 {
+        let sequence = u64::from(self.image.bounds.max_sequence);
+        if self.state_ceiling == 0 {
+            sequence
+        } else {
+            sequence.min(self.state_ceiling)
+        }
     }
     /// The admission policy this Instance runs under. The name is what the
     /// owner reports and what a configuration change names, so it lives with
@@ -1977,6 +1998,7 @@ impl<E: Engine> Instance<E> {
                 .filter(|n| *n <= b.max_sequence)
                 .is_none()
             || prompt.iter().any(|t| *t >= b.vocab)
+            || u64::from(n) + u64::from(a.output) > self.state_ceiling()
         {
             return Err(Error::Invalid);
         }
