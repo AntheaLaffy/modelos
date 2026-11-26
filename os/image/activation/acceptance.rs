@@ -90,6 +90,7 @@ pub struct Acceptance {
     binding: Option<Binding<'static>>,
     refused_channel: Option<Taken<'static>>,
     failed: Option<Error>,
+    bind_step: &'static core::ffi::CStr,
     mmu_error: Option<crate::memory::Error>,
     instance: u64,
     image_key: u64,
@@ -198,6 +199,7 @@ impl Acceptance {
             binding: None,
             refused_channel: None,
             failed: None,
+            bind_step: c"prepare",
             mmu_error: None,
             instance: resources.instance(),
             image_key: resources.model().facts().key,
@@ -361,6 +363,7 @@ impl Acceptance {
             return Ok(true);
         }
         let result = (|| {
+            self.bind_step = c"instance";
             if resources.instance() != self.instance {
                 return Err(Error::Stale);
             }
@@ -375,6 +378,7 @@ impl Acceptance {
         result
     }
     fn prepare_weights(&mut self, now: u64, poll: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        self.bind_step = c"weights";
         if self.weights_done {
             return Ok(true);
         }
@@ -397,9 +401,11 @@ impl Acceptance {
         space: &mut Space<'_>,
         now: u64,
     ) -> Result<bool> {
+        self.bind_step = c"watchdog";
         if now.saturating_sub(self.started) > 120_000_000_000 {
             return Err(Error::Quarantined);
         }
+        self.bind_step = c"maps";
         while self.mapped < self.map_count() {
             let slot = &mut *self.slots.add(self.mapped);
             match slot.map_step(space) {
@@ -411,6 +417,7 @@ impl Acceptance {
                 }
             }
         }
+        self.bind_step = c"mapping_views";
         for (i, m) in self.upstream.iter().enumerate() {
             self.refs.add(i).write(*m);
         }
@@ -420,6 +427,7 @@ impl Acceptance {
                 .write(self.mapping(i)?);
         }
         let maps = core::slice::from_raw_parts(self.refs, self.upstream.len() + self.map_count());
+        self.bind_step = c"argument_mapping";
         if self.execution.frame().size() != 0 {
             resources.model().bind_argument_mapping(
                 MappedRange::new(
@@ -430,6 +438,7 @@ impl Acceptance {
                 .map_err(|_| Error::Invalid)?,
             )?;
         }
+        self.bind_step = c"command_storage";
         let desc = self.arenas[0].as_ref().unwrap();
         let push = self.arenas[1].as_ref().unwrap();
         let signal_offset = push.physical().bytes - 4;
@@ -471,25 +480,33 @@ impl Acceptance {
             local: resources.local()?,
             initialize_context: true,
         };
+        self.bind_step = c"storage_validate";
         storage.validate().map_err(|_| Error::Invalid)?;
         // CPU writes to the exact source/command aliases precede GPPut. The
         // same Program uploads descriptors to the retained VRAM Mapping and
         // acquires its real CE release before the first compute root.
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+        self.bind_step = c"workspace";
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes())
             .map_err(|_| Error::Invalid)?;
+        self.bind_step = c"resource_fence";
+        resources.completed_step()?;
+        self.bind_step = c"registry";
+        let registry = resources.registry()?;
+        self.bind_step = c"take_channel";
         let Taken {
             id,
             rm_handle,
             compute,
             channel,
         } = resources.take_channel()?;
+        self.bind_step = c"model_bind";
         let binding = match resources.model().bind_execution(
             resources.completed_step()?,
             channel,
             id,
             core::slice::from_raw_parts_mut(self.flights, self.depth),
-            resources.registry()?,
+            registry,
             storage,
             maps,
             scratch,
@@ -513,6 +530,7 @@ impl Acceptance {
         };
         self.binding = Some(binding);
         self.done = true;
+        self.bind_step = c"prepared";
         Ok(true)
     }
     /// Return the original model binding after every resource/MMU fence.
@@ -521,12 +539,14 @@ impl Acceptance {
         if !self.is_prepared() {
             return Err(Error::State);
         }
+        self.bind_step = c"take_binding";
         self.binding.take().ok_or(Error::State)
     }
     /// Retain the same failed publication, including its channel/operand views.
     pub(crate) fn refuse_binding(&mut self, error: Error, binding: Binding<'static>) {
         self.binding = Some(binding);
         self.failed = Some(error);
+        self.bind_step = c"publication";
     }
     /// This resource owner prepared the binding; only Engine may publish Ready.
     pub fn is_prepared(&self) -> bool {
@@ -556,6 +576,11 @@ impl Acceptance {
     }
     pub fn instance(&self) -> u64 {
         self.instance
+    }
+    /// Last real Acceptance operation, retained on failure on the existing
+    /// bind_error line. Map completion alone does not qualify a model bind.
+    pub(crate) fn bind_step(&self) -> &'static core::ffi::CStr {
+        self.bind_step
     }
     pub fn errors(&self) -> (usize, Option<crate::memory::Error>) {
         (self.mapped, self.mmu_error)

@@ -2119,6 +2119,12 @@ impl Retained {
         }) {
             return Err(Error::State);
         }
+        // Body takes the Image's returned reader and its next_step. A RAM
+        // refusal can leave this cursor behind a later resident ticket even
+        // though the common Owner cursor advances. Rebase only unposted work
+        // before taking any channel or removing this retained owner.
+        let owner = &mut self.slots[index];
+        owner.next = owner.image.resume_steps(owner.next.max(request.ticket))?;
         // An unload left the channel on the engine (`Gpu::released`), its
         // metadata with this owner. A deferred first activation has none.
         if self.slots[index].channel.is_none() && !self.slots[index].unbound {

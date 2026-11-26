@@ -487,6 +487,25 @@ impl Activation {
         state.directory.ok_or(Error::State)
     }
 
+    /// Resume the original Image's Step namespace after a later placement
+    /// ticket. Its returned reader supplies Body's next_step, not the common
+    /// pipeline's cursor. Refused RAM wakes may have advanced the ticket while
+    /// this Image stayed evicted; no completed/pending Step is renumbered.
+    pub(crate) fn resume_steps(&mut self, first: u64) -> Result<u64> {
+        if first == 0 || first.checked_add(2).is_none() {
+            return Err(Error::Capacity);
+        }
+        let state = unsafe { &mut *self.state };
+        if state.failed.is_some()
+            || state.read_live
+            || self.step.is_some()
+            || !matches!(state.phase, Phase::Done | Phase::Taken)
+        {
+            return Err(Error::State);
+        }
+        state.next = state.next.max(first);
+        Ok(state.next)
+    }
     /// Return the original fenced Body reader for a later activation. Retain the
     /// exact header/source pin and logical Instance; never reopen the device.
     pub(crate) fn return_parts(

@@ -40,6 +40,7 @@ fn preparation_fixture(started: u64) -> Acceptance {
         binding: None,
         refused_channel: None,
         failed: None,
+        bind_step: c"prepare",
         mmu_error: None,
         instance: 1,
         image_key: 1,
@@ -88,6 +89,7 @@ fn immediate_weight_defaults_and_refusals_keep_the_existing_acceptance_origin() 
         Err(Error::Engine)
     );
     assert_eq!(refused.started, 7);
+    assert_eq!(refused.bind_step(), c"weights");
     assert!(!refused.weights_done);
     assert!(!refused.is_prepared());
 }
@@ -343,6 +345,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         binding: Some(binding),
         refused_channel: None,
         failed: None,
+        bind_step: c"prepare",
         mmu_error: None,
         instance: 1,
         image_key: 1,
@@ -675,4 +678,16 @@ fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
         4096,
         "small native descriptors keep page alignment"
     );
+}
+
+#[test]
+fn completed_maps_do_not_mislabel_a_later_binding_failure() {
+    let mut stage = preparation_fixture(1);
+    stage.mapped = stage.map_count();
+    stage.bind_step = c"take_channel";
+    stage.failed = Some(Error::State);
+    assert_eq!(stage.errors().0, stage.map_count());
+    assert_eq!(stage.bind_step(), c"take_channel");
+    assert!(!stage.is_prepared());
+    assert!(!stage.has_binding());
 }

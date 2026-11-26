@@ -2120,6 +2120,10 @@ impl Owner {
         envelope::role_hex(error as u64);
         if let Some(Ok(a)) = self.native_acceptance.as_ref() {
             let (index, mmu) = a.errors();
+            puts(c" step=");
+            puts(a.bind_step());
+            puts(c" instance=");
+            envelope::role_hex(a.instance());
             puts(c" map_index=");
             envelope::role_hex(index as u64);
             if let Some(error) = mmu {
@@ -2394,6 +2398,54 @@ mod cold_tests {
             resources: None,
             graph: None,
         }
+    }
+    /// Exercise the original registry park/refuse/wake handoff with a
+    /// placement serial newer than the evicted Image and its reader.
+    unsafe fn delayed_wake_cursor(source: u64, tokens: u32, serial: u64) {
+        use crate::engine::owner::registry;
+        let _pool = crate::platform::objects::HostPool::new(32 << 20);
+        let mut entries = Entries(vec![]);
+        let mut waking = wake(source, tokens, &mut entries);
+        let id = waking.image.instance().unwrap();
+        let first = waking.request;
+        let instance = registry::get(id).unwrap();
+        // Same refusal as an evicted body whose RAM cannot be admitted:
+        // the Image stays retained while a later request advances the ticket.
+        instance.refuse_wake(first.ticket).unwrap();
+        instance.engine.serial = serial;
+        instance.activate().unwrap();
+        waking.request = instance.placement_request().unwrap();
+        assert!(waking.request.ticket > waking.next);
+        let request = waking.request;
+        let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+        owner.native_catalogue_done = true;
+        owner.retained_activations = Some(
+            crate::engine::image_activation::Retained::evicted_fixture(vec![waking]),
+        );
+        assert!(crate::engine::image_activation::service_creation(
+            &mut owner
+        ));
+        assert_eq!(owner.restoring, Some(request));
+        assert_eq!(owner.restore_tokens, tokens);
+        assert_eq!(owner.restore_channel.as_ref().unwrap().id, source as u32);
+        let image = owner.native_image.as_mut().unwrap().as_mut().ok().unwrap();
+        // This is the cursor take_parts/take_graph hand to Body. Looking at
+        // Owner.next_activation_step alone missed the failed cold rebind.
+        assert!(image.resume_steps(1).unwrap() >= request.ticket);
+        assert_eq!(
+            registry::get(id).unwrap().state(),
+            crate::InstanceState::Restoring
+        );
+        drop(owner);
+        drop(entries);
+    }
+    #[test]
+    fn an_evicted_ram_refused_wake_advances_the_returned_reader_past_its_new_ticket() {
+        unsafe { delayed_wake_cursor(971, 8192, 0x1333) }
+    }
+    #[test]
+    fn a_parked_growth_wakes_with_its_capacity_and_new_placement_serial() {
+        unsafe { delayed_wake_cursor(972, 16384, 0x4000) }
     }
     #[test]
     fn native_cold_wakes_share_one_pipeline_without_losing_instance_channel_or_grown_capacity() {
