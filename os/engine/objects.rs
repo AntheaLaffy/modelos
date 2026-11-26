@@ -1029,9 +1029,11 @@ impl<E: Engine> Instance<E> {
     /// ceiling, not a pin or allocation; every frame still reserves the same
     /// ObjectMemory bytes, and the Store gives back what a smaller share no
     /// longer covers (`Store::shed`). The ceiling never drops below what the
-    /// Store holds now, so a shrinking share never fails a charge the Store
-    /// has yet to give back. Image identity, declared Request slots and
-    /// tensor geometry stay intact.
+    /// Store holds now, nor below what the Instance's charges already take
+    /// past its declared host bytes, so a shrinking share never fails a
+    /// charge the Store has yet to give back, a Request admitted under a
+    /// larger one, or the radix entry of a save already admitted. Image
+    /// identity, declared Request slots and tensor geometry stay intact.
     pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
         if self.state != InstanceState::Ready
             || self.prefix.is_some()
@@ -1039,7 +1041,9 @@ impl<E: Engine> Instance<E> {
         {
             return Err(Error::State);
         }
-        let bytes = bytes.max(self.prefix_charged);
+        let bytes = bytes
+            .max(self.prefix_charged)
+            .max(self.accounting.host.saturating_sub(self.image.bounds.host));
         self.image
             .bounds
             .host

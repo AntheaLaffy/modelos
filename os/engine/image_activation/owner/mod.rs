@@ -2988,4 +2988,121 @@ mod cold_tests {
             drop(pool);
         }
     }
+
+    // rq1-count-2 after the RAM shares: Instance 3 evicted and Instance 4's
+    // deferred first activation held 17.9 GB of RAM back for wakes no
+    // request had asked for, while Instances 1 and 2 had requests waiting;
+    // their RAM shares were their floors and their prefix stores got none.
+    /// An idle Retained Instance: registered, deferred with `need` held
+    /// back for its wake, and no request behind it.
+    unsafe fn idle_hold(
+        source: u64,
+        need: u64,
+        entries: &mut Entries,
+        retained: &mut crate::engine::image_activation::Retained,
+    ) -> u64 {
+        let idle = fixture(source, 8192, entries, Stage::Registered);
+        let id = idle.image.instance().unwrap();
+        crate::engine::owner::registry::get(id)
+            .unwrap()
+            .defer_activation()
+            .unwrap();
+        retained.reserve().unwrap();
+        retained.defer(idle.image, idle.source, id, need, idle.next);
+        id
+    }
+    unsafe fn held_for(id: u64) -> u64 {
+        crate::platform::objects::with_memory(|m| m.held_for(id))
+    }
+    #[test]
+    fn an_idle_retained_instances_hold_yields_to_a_waiting_activation() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(32 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            // C was evicted and a request now waits for its wake.
+            let waking = fixture(1181, 8192, &mut entries, Stage::Waking);
+            let c = waking.image.instance().unwrap();
+            let mut retained =
+                crate::engine::image_activation::Retained::evicted_fixture(vec![waking]);
+            retained.hold_fixture(c, 3 * MIB);
+            // A and B hold RAM back for wakes nobody asked for.
+            let a = idle_hold(1182, 8 * MIB, &mut entries, &mut retained);
+            let b = idle_hold(1183, 6 * MIB, &mut entries, &mut retained);
+            retained.write_holds();
+            assert_eq!(
+                (held_for(a), held_for(b), held_for(c)),
+                (8 * MIB, 6 * MIB, 3 * MIB)
+            );
+            // C's wake asks for RAM: an idle hold is the first row of the
+            // table, one hold a call, the least valuable first.
+            assert_eq!(
+                crate::engine::policy::budget::RAM_RECLAIM[0],
+                crate::engine::policy::budget::Reclaim::IdleHolds
+            );
+            assert!(retained.request_room(crate::memory::Tier::Ram, c));
+            retained.write_holds();
+            assert_eq!((held_for(a), held_for(b)), (0, 6 * MIB));
+            assert!(retained.request_room(crate::memory::Tier::Ram, c));
+            retained.write_holds();
+            assert_eq!((held_for(a), held_for(b)), (0, 0));
+            // The waiting wake's own hold stands, and the yielded wakes still
+            // know what they need back.
+            assert_eq!(held_for(c), 3 * MIB);
+            assert_eq!(retained.wake_need(a), Some(8 * MIB));
+            // Nothing else here is reclaimable.
+            assert!(!retained.request_room(crate::memory::Tier::Ram, c));
+            for id in [a, b, c] {
+                assert_ne!(
+                    registry::get(id).unwrap().state(),
+                    crate::InstanceState::Failed
+                );
+            }
+            drop(retained);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_yielded_hold_returns_when_its_instance_gets_a_request() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(32 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let waking = fixture(1191, 8192, &mut entries, Stage::Waking);
+            let c = waking.image.instance().unwrap();
+            let mut retained =
+                crate::engine::image_activation::Retained::evicted_fixture(vec![waking]);
+            let a = idle_hold(1192, 8 * MIB, &mut entries, &mut retained);
+            assert!(retained.request_room(crate::memory::Tier::Ram, c));
+            retained.write_holds();
+            assert_eq!(held_for(a), 0);
+            // A request waits for A: its demand takes the hold back.
+            let idle = registry::get(a).unwrap();
+            idle.set_pending_state_tokens(421);
+            retained.write_holds();
+            assert_eq!(held_for(a), 8 * MIB);
+            // While it waits, the hold does not yield again.
+            assert!(!retained.request_room(crate::memory::Tier::Ram, c));
+            retained.write_holds();
+            assert_eq!(held_for(a), 8 * MIB);
+            // The request left; the hold yields again, and A's wake, posted
+            // for its next request, takes it back.
+            idle.set_pending_state_tokens(0);
+            assert!(retained.request_room(crate::memory::Tier::Ram, c));
+            retained.write_holds();
+            assert_eq!(held_for(a), 0);
+            idle.activate().unwrap();
+            retained.write_holds();
+            assert_eq!(held_for(a), 8 * MIB);
+            assert_eq!(retained.wake_need(a), Some(8 * MIB));
+            drop(retained);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
 }

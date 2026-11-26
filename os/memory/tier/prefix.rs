@@ -558,11 +558,15 @@ impl Store {
     /// The RAM its Instance's RAM share leaves this Store, written each
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
     /// the Store holds): a save is admitted only within it, never from all
-    /// free RAM, and `shed` gives back what a smaller share no longer
-    /// covers.
+    /// free RAM (`admits`), and `shed` gives back what a smaller share no
+    /// longer covers. The radix's own capacity stays the Instance's
+    /// headroom (`budget`): a save admitted under a larger share must still
+    /// enter the radix at its commit. rq1-count-2's 8B lost its Store, and
+    /// with it its placement, when a share that fell to 0 under a pending
+    /// save refused that save's radix entry (`ROLE_IMAGE
+    /// prefix_service_failed`, code 2).
     pub fn share(&mut self, bytes: u64) {
         self.share = bytes;
-        self.set_capacity();
     }
     /// The RAM a save may bring the Store to: its Instance's headroom
     /// (`budget`) within its RAM share (`share`).
@@ -576,7 +580,7 @@ impl Store {
             .is_some_and(|bytes| bytes <= self.ram_capacity())
     }
     fn set_capacity(&mut self) {
-        let bytes = self.ram_capacity();
+        let bytes = self.limit;
         for s in &mut self.scopes {
             s.cache.capacity[Tier::Ram as usize] = bytes;
         }
@@ -678,7 +682,7 @@ impl Store {
         };
         let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
         let mut capacity = [0; crate::memory::TIERS];
-        capacity[Tier::Ram as usize] = self.ram_capacity();
+        capacity[Tier::Ram as usize] = self.limit;
         capacity[Tier::Disk as usize] = self.disk_limit;
         let rc = unsafe {
             index::mos_prefix_cache_init(

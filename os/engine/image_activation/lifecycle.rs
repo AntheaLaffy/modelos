@@ -38,6 +38,11 @@ pub struct Completed {
     /// wake needs back, held out of other models' RAM caches until it is
     /// resident again (`Retained::write_holds`). Zero while resident.
     wake_ram: u64,
+    /// Whether that hold yielded to another Instance's need while no demand
+    /// stood behind it (`Reclaim::IdleHolds`): it is written as no hold
+    /// until this Instance has demand again (`Retained::write_holds`); its
+    /// wake still needs `wake_ram` back.
+    hold_yielded: bool,
     /// A live pool giving chunks back (`shrink_pool`): the chunks it keeps,
     /// and whether the tier has stopped naming the rest.
     shrinking: Option<(usize, bool)>,
@@ -211,6 +216,7 @@ impl Completed {
             returned: None,
             evicting_ram: false,
             wake_ram: 0,
+            hold_yielded: false,
             shrinking: None,
             pressure: false,
             retiring: false,
@@ -249,6 +255,7 @@ impl Completed {
             returned: None,
             evicting_ram: false,
             wake_ram: need,
+            hold_yielded: false,
             shrinking: None,
             pressure: false,
             retiring: false,
@@ -267,6 +274,15 @@ impl Completed {
             next,
             instance,
             failed: None,
+        }
+    }
+    /// The RAM this owner holds back for its wake in the ledger now: its
+    /// wake's need, or nothing while that hold has yielded.
+    fn hold(&self) -> u64 {
+        if self.hold_yielded {
+            0
+        } else {
+            self.wake_ram
         }
     }
     fn validate(&self) -> Result<()> {
@@ -1160,17 +1176,23 @@ impl Retained {
     /// RAM held back for evicted Images and for wakes in flight, each as its
     /// Instance's hold in the one ledger (`ObjectMemory::hold`): the RAM side
     /// of one budget across models. The RAM tier sizes its pool from the free
-    /// RAM less every hold. Written each pass, between Steps.
+    /// RAM less every hold. Written each pass, between Steps. A hold that
+    /// yielded (`Reclaim::IdleHolds`) is taken again here as soon as its
+    /// Instance has demand: a placement request, or a request waiting.
     /// # Safety
     /// The serialized owner, as every `objects::with_memory` call.
-    pub unsafe fn write_holds(&self) {
+    pub unsafe fn write_holds(&mut self) {
+        for owner in self.slots.iter_mut().filter(|owner| owner.hold_yielded) {
+            if has_demand(owner.instance) {
+                owner.hold_yielded = false;
+            }
+        }
+        let slots = &self.slots;
+        let waking = &self.waking;
         crate::platform::objects::with_memory(|memory| {
             memory.release_holds();
-            let evicted = self
-                .slots
-                .iter()
-                .map(|owner| (owner.instance, owner.wake_ram));
-            for (instance, bytes) in evicted.chain(self.waking.iter().copied()) {
+            let evicted = slots.iter().map(|owner| (owner.instance, owner.hold()));
+            for (instance, bytes) in evicted.chain(waking.iter().copied()) {
                 let _ = memory.hold(instance, bytes);
             }
         });
@@ -1211,6 +1233,7 @@ impl Retained {
                     returned: None,
                     evicting_ram: false,
                     wake_ram: 0,
+                    hold_yielded: false,
                     shrinking: None,
                     pressure: false,
                     retiring: false,
@@ -1351,8 +1374,9 @@ impl Retained {
     /// (`ObjectMemory::set_ram_share`) each pass. Each Instance of this
     /// table claims as its floor the RAM it holds besides its saved
     /// prefixes, plus, while it is evicted, the RAM its wake needs back
-    /// (its hold). The rest, which is the free RAM less every hold plus
-    /// what the prefix stores hold, goes in proportion to the value of each
+    /// (its hold, unless that yielded, `Reclaim::IdleHolds`). The rest,
+    /// which is the free RAM less every hold plus what the prefix stores
+    /// hold, goes in proportion to the value of each
     /// Instance's RAM per byte (`policy::budget::value` over the RAM it
     /// holds). Every RAM cache sizes by it (`ObjectMemory::cache_room`): a
     /// prefix store holds at most its Instance's part, a RAM tier pool grows
@@ -1387,7 +1411,7 @@ impl Retained {
             let prefixes = instance.engine.prefix.ram_bytes();
             ids[found] = owner.instance;
             claims[found] = budget::Claim {
-                floor: held.saturating_sub(prefixes).saturating_add(owner.wake_ram),
+                floor: held.saturating_sub(prefixes).saturating_add(owner.hold()),
                 value: budget::value(instance.budget_measured(now).in_ram(held)),
                 fixed: None,
             };
@@ -1746,6 +1770,7 @@ impl Retained {
         use crate::engine::policy::budget::{reclaim_order, Reclaim};
         for source in reclaim_order(tier) {
             let started = match source {
+                Reclaim::IdleHolds => self.yield_holds(exclude),
                 Reclaim::SavedPrefixes => self.shed_prefixes(exclude, false),
                 Reclaim::PoolSurplus => self.shrink_surplus(exclude),
                 Reclaim::OwnBodyCopy => self.drop_own_copy(exclude),
@@ -1757,6 +1782,63 @@ impl Retained {
             }
         }
         false
+    }
+    /// `Reclaim::IdleHolds`: the wake hold of another Retained Instance with
+    /// no demand pending yields, the one whose RAM is worth least per byte
+    /// first, the least recently active among equals
+    /// (`policy::budget::park_order` over the RAM its wake needs back). The
+    /// hold is written as none until that Instance has demand again, when
+    /// `write_holds` takes it back; its wake's need stays `wake_ram`. One
+    /// hold yields per call, and one `ROLE_RAM_HOLD yielded` line names it.
+    /// # Safety
+    /// Same serialized owner, registry and retained-stage table as poll.
+    unsafe fn yield_holds(&mut self, asker: u64) -> bool {
+        use crate::engine::{owner::registry, policy::budget};
+        let now = crate::platform::envelope::role_now_ns();
+        let mut order = [budget::Candidate {
+            slot: 0,
+            last_active_ns: 0,
+            value: None,
+        }; 32];
+        let mut found = 0usize;
+        for (index, owner) in self.slots.iter().enumerate() {
+            if owner.instance == asker
+                || owner.hold() == 0
+                || owner.failed.is_some()
+                || found == order.len()
+                || has_demand(owner.instance)
+            {
+                continue;
+            }
+            let Ok(instance) = registry::get(owner.instance) else {
+                continue;
+            };
+            order[found] = budget::Candidate {
+                slot: index,
+                last_active_ns: instance.last_active_ns(),
+                value: budget::value(instance.budget_measured(now).in_ram(owner.wake_ram)),
+            };
+            found += 1;
+        }
+        budget::park_order(&mut order[..found]);
+        let Some(first) = order[..found].first() else {
+            return false;
+        };
+        let owner = &mut self.slots[first.slot];
+        owner.hold_yielded = true;
+        // The serial line is the guest's; a host test has none.
+        #[cfg(all(target_os = "none", not(test)))]
+        {
+            use crate::log::{puts, role_hex};
+            puts(c"ROLE_RAM_HOLD yielded instance=");
+            role_hex(owner.instance);
+            puts(c" bytes=");
+            role_hex(owner.wake_ram);
+            puts(c" for=");
+            role_hex(asker);
+            puts(c"; no_demand_behind_it_taken_back_with_its_next_request\n");
+        }
+        true
     }
     /// `Reclaim::PoolSurplus`: a live neighbour's pool past its share gives
     /// chunks back while its Instance keeps running
@@ -2130,6 +2212,17 @@ impl Retained {
     pub fn len(&self) -> usize {
         self.slots.len()
     }
+}
+
+/// Whether demand stands behind Instance `instance`: a placement request
+/// it posted, or a request waiting for it (`Instance::pending_state_tokens`,
+/// which counts every body waiting for it, parked or not).
+/// # Safety
+/// The serialized owner and registry.
+unsafe fn has_demand(instance: u64) -> bool {
+    crate::engine::owner::registry::get(instance).is_ok_and(|registered| {
+        registered.placement_request().is_some() || registered.pending_state_tokens() != 0
+    })
 }
 
 /// The protocol every change to memory another Instance holds goes through
