@@ -297,9 +297,11 @@ impl KvBacking {
     }
     /// `reserve` from `first`, else in RAM (`Extents::reserve_from`): a
     /// growth or a cold activation whose KV no VRAM extent or pieces hold.
-    /// A KV is one tier: on the 27B one across VRAM and RAM stopped its MTP
-    /// rounds (axprobe on f72582d3c, 0 rounds in the 600 s after its rebind),
-    /// so a head in VRAM with the rest in RAM waits until one serves.
+    /// Keep a KV in one tier pending a mixed-tier GPU check with a client
+    /// receipt. The axprobe on f72582d3c did not establish a completed-round
+    /// count after rebind: deferred MTP records were lost, and the stopped
+    /// load generator left no client receipt. Host mixed-tier cases pass;
+    /// they do not prove device execution (see docs/todo.md).
     pub fn reserve_from<const O: usize, const A: usize>(
         memory: &mut ObjectMemory<O, A>,
         first: Tier,
