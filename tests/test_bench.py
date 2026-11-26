@@ -439,4 +439,36 @@ class BenchSubmission(unittest.TestCase):
         self.assertEqual(rows[0][3], '%.2fx' % (100.83 / 138.83))
 
 
+
+    def test_rq1_budget_report_keeps_source_paths_zero_results_and_missing_scenes(self):
+        # The numeric-only renderer silently discarded raw_data. Exercise
+        # the production template through cmd_report, not a stand-in table.
+        table = (bench.BENCH / 'tables/rq1-budget.toml').read_text()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            tables = root / 'bench/tables'
+            tables.mkdir(parents=True)
+            (tables / 'rq1-budget.toml').write_text(table)
+            source = '/original/jobs/count-two/done.json'
+            failed_source = '/original/jobs/all-timeouts/done.json'
+            def row(case, complete, offered, models, met, fraction, receipt):
+                return dict(case=case, raw_data=[receipt], values=dict(measurements=dict(
+                    measurements=dict(complete=complete, requests=offered, scaled_slo=dict(
+                        models=models, models_at_90pct=met, attainment=fraction)))))
+            rows = [row('rq1-count-2-modelos', 9, 10, 2, 1, .8, source),
+                    row('rq1-rate-0_125-modelos', 0, 600, 8, 0, 0.0, failed_source)]
+            (root / 'results').mkdir()
+            (root / 'results/index.jsonl').write_text('\n'.join(json.dumps(r) for r in rows) + '\n')
+            printed = []
+            with patch.object(bench, 'ROOT', root), patch.object(bench, 'BENCH', root / 'bench'), \
+                    patch('builtins.print', lambda *a, **k: printed.append(' '.join(map(str, a)))):
+                bench.cmd_report(argparse.Namespace(table='rq1-budget'))
+            text = '\n'.join(printed)
+            self.assertIn("| rq1-count-2-modelos | 1 | 2 | 9 | 10 | 0.8 | ['" + source + "'] |", text)
+            self.assertIn("| rq1-rate-0_125-modelos | 0 | 8 | 0 | 600 | 0.0 | ['" + failed_source + "'] |", text)
+            missing = next(line for line in printed if line.startswith('| rq1-count-2-fixed-modelos |'))
+            self.assertIn('not measured', missing)
+            self.assertNotIn('| 0 |', missing)
+
+
 if __name__=="__main__":unittest.main()
