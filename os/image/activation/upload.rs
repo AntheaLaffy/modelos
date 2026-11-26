@@ -665,7 +665,7 @@ impl<'c> Upload<'c> {
             let mut found = [ids[0].ok_or(Error::State)?; memory::state::kv::KV_EXTENTS];
             for (j, id) in ids.into_iter().take(count).enumerate() {
                 found[j] = id.ok_or(Error::State)?;
-                (*self.slots.add(at + j)).id = id;
+                (*self.slots.add(at + j)).adopt(found[j])?;
             }
             let mut reservations =
                 core::array::from_fn::<_, { memory::state::kv::KV_EXTENTS }, _>(|_| None);

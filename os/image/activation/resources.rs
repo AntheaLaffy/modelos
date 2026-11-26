@@ -1783,7 +1783,7 @@ impl<'c> Resources<'c> {
             ids[k] = extent.id;
             self.kv_extents[k] = extent.bytes;
             self.kv_tiers[k] = extent.location.tier;
-            (*self.slots.add(kv_slot(k))).id = Some(extent.id);
+            (*self.slots.add(kv_slot(k))).adopt(extent.id)?;
         }
         self.kv_count = extents.len();
         #[cfg(feature = "demand-faults")]
