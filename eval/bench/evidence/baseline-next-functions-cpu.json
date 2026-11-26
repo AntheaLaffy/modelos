@@ -1,0 +1,123 @@
+{
+  "scope": "CPU-only preparation of next function attempts after current scene/store changes. No GPU job, lock acquisition, kernel build, server or queue submission.",
+  "cause": "Mask fixture still hard-coded canceled r1 job/marker paths. A new r2 must select new receipt paths instead of reusing prior attempt names. Prebuild helper lacked a safe metadata-only dry branch.",
+  "changes": [
+    "Lane libsmctrl-function-r1.py now accepts explicit attempt argument, passes it to worker, and uses it in job/marker names; author test programs/limits/guest argv unchanged. Historical r1 cancellation and logs retained.",
+    "Lane vllm27-prebuild-r2.py now supports --dry <attempt> before entering its GPU exclusion lease; ordinary worker/build/function behavior unchanged.",
+    "Lane baseline-function-r2.py --dry now reports selected attempt/job/marker and actual native pool/head/store configuration. No request/model settings changed."
+  ],
+  "plans": {
+    "libsmctrl-r2": {
+      "attempt": "r2",
+      "job": "/workspaces/modelos/jobs/base-libsmctrl-function-r2",
+      "completion_marker": "/workspaces/.agent-state/lanes/ws/base/libsmctrl-function-r2.exit",
+      "function_only": true,
+      "tests": [
+        "libsmctrl_test_global_mask",
+        "libsmctrl_test_next_mask",
+        "libsmctrl_test_stream_mask"
+      ],
+      "source": "/workspaces/modelos/assets/libsmctrl/source",
+      "gpu": "RTX5090/sm_120",
+      "guest_memory_mib": 8192,
+      "worker_memory_mib": 16384,
+      "requires": "Successful existing libsmctrl-build-r1.exit before submission",
+      "boundary": "Native mask support only, no LithOS or cross-process inference support claim",
+      "job_directory_exists_at_preparation": false,
+      "completion_marker_exists_at_preparation": false
+    },
+    "sllm-native-r4": {
+      "scene": "headline-qwen2-sllm-native",
+      "attempt": "r4",
+      "job": "/workspaces/modelos/jobs/base-sllm-native-function-r4",
+      "completion_marker": "/workspaces/.agent-state/lanes/ws/base/sllm-native-function-r4.exit",
+      "native_store_config": {
+        "storage": "/local-nvme/timing/inputs/baselines/sllm-store",
+        "mem_pool_size": "20GB",
+        "ray_head_cpus": 8,
+        "ray_control_slots": 1
+      },
+      "models": [
+        "qwen3-0.6b-half",
+        "qwen3-8b-half"
+      ],
+      "function_only": true,
+      "guest_memory_mib": 32768,
+      "worker_budget_mib": 43008,
+      "first_case": "copy3-0",
+      "no_replay_or_performance_result": true,
+      "job_directory_exists_at_preparation": false,
+      "completion_marker_exists_at_preparation": false
+    },
+    "sllm-rq1-r1": {
+      "scene": "rq1-count-2-sllm-native",
+      "attempt": "r1",
+      "job": "/workspaces/modelos/jobs/base-sllm-rq1-function-r1",
+      "completion_marker": "/workspaces/.agent-state/lanes/ws/base/sllm-rq1-function-r1.exit",
+      "native_store_config": {
+        "storage": "/local-nvme/timing/inputs/baselines/sllm-store",
+        "mem_pool_size": "20GB",
+        "ray_head_cpus": 8,
+        "ray_control_slots": 1
+      },
+      "models": [
+        "rq1-m00",
+        "rq1-m01"
+      ],
+      "function_only": true,
+      "guest_memory_mib": 32768,
+      "worker_budget_mib": 43008,
+      "first_case": "rq1-m01-00183",
+      "no_replay_or_performance_result": true,
+      "job_directory_exists_at_preparation": false,
+      "completion_marker_exists_at_preparation": false
+    },
+    "vllm27-prebuild-r4": {
+      "attempt": "r4",
+      "job": "/workspaces/modelos/jobs/base-vllm27-prebuild-r4",
+      "completion_marker": "/workspaces/.agent-state/lanes/ws/base/vllm27-prebuild-r4.exit",
+      "host_compile_only": true,
+      "requires_no_guest": true,
+      "requires_gpu_release": true,
+      "parallel_jobs": 1,
+      "worker_budget_mib": 16384,
+      "host_budget_mib": 16384,
+      "on_success": "baseline-function-r2.py run vllm27 r2",
+      "boundary": "Existing kernel cache only; no new build or GPU function submitted by dry",
+      "job_directory_exists_at_preparation": false,
+      "completion_marker_exists_at_preparation": false
+    },
+    "vllm27-r2": {
+      "scene": "agentx-27b-vllm-mtp",
+      "attempt": "r2",
+      "job": "/workspaces/modelos/jobs/base-vllm27-function-r2",
+      "completion_marker": "/workspaces/.agent-state/lanes/ws/base/vllm27-function-r2.exit",
+      "native_store_config": null,
+      "models": [
+        "agentx-27b"
+      ],
+      "function_only": true,
+      "guest_memory_mib": 32768,
+      "worker_budget_mib": 43008,
+      "first_case": "ax-0-123",
+      "no_replay_or_performance_result": true,
+      "job_directory_exists_at_preparation": false,
+      "completion_marker_exists_at_preparation": false
+    }
+  },
+  "checks": {
+    "modified_helpers_ast": 0,
+    "libsmctrl_dry_r2": 0,
+    "vllm27_prebuild_dry_r4": 0,
+    "sllm_native_dry_r4": 0,
+    "sllm_rq1_dry_r1": 0,
+    "vllm27_dry_r2": 0
+  },
+  "raw_plan_directory": "/workspaces/.agent-state/lanes/ws/base/function-fixtures-cpu-r1",
+  "operational_notes": [
+    "These are planned native phase completion markers, not claims of active jobs. Future detached runs retain the standard outer bash driver marker so pre-launch failures/cancellations are also recorded.",
+    "Native mixed/RQ1 plans reuse completed canonical CPU formats and20GB upstream pool with original32GiB guest/43008MiB worker; runtime pinned-memory fit and real requests remain unverified.",
+    "VLLM prebuild plan is one compile job/16GiB host+worker, same existing kernel cache. It still needs an explicit GPU release and no guest before build; only successful build leads to the original27B function."
+  ],
+  "gpu_status": "Coordinator hold still in force. No marker is used as a wait pointer because none of these jobs is submitted."
+}
