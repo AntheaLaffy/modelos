@@ -54,6 +54,7 @@ enum KvFixture {
     Device,
     Mixed,
     FullMixed,
+    RestoredMixed,
 }
 fn drive_mtp_case_with_kv(
     rows: u32,
@@ -64,7 +65,8 @@ fn drive_mtp_case_with_kv(
     fixture: KvFixture,
 ) {
     let split_kv = !matches!(fixture, KvFixture::Device);
-    let full_context = matches!(fixture, KvFixture::FullMixed);
+    let full_context = matches!(fixture, KvFixture::FullMixed | KvFixture::RestoredMixed);
+    let restored_context = matches!(fixture, KvFixture::RestoredMixed);
     let mixed = mtp_keep == Some(4);
     let short = mtp_keep == Some(5);
     let mixed_prefill = mtp_keep == Some(6);
@@ -469,13 +471,36 @@ fn drive_mtp_case_with_kv(
         )
         .unwrap();
     }
+    if restored_context {
+        let consumed = 45056usize;
+        for w in &work {
+            let restored = modelos_core::memory::Version {
+                epoch: 7,
+                position: consumed as u64,
+                history: [
+                    input_tokens[consumed - 2] as i32,
+                    input_tokens[consumed - 1] as i32,
+                ],
+                valid: 1,
+                reserved: 0,
+            };
+            let destination = gpu.request_version(*w).unwrap();
+            // Original restore port; CPU-fenced fixture stands only for the emulated transfer.
+            unsafe { gpu.restore_request_prefix(*w, &restored, &model_owner::activation()) }
+                .unwrap();
+            // copy_version retains consumed history and advances this destination's own epoch.
+            let mut expected = restored;
+            expected.epoch = destination.epoch + 1;
+            assert_eq!(gpu.request_version(*w).unwrap(), expected);
+        }
+    }
     if mtp {
         // Verify three real target inputs in one engine Work. Each producing
         // prefix gets its own emulated release; Version stays frozen until
         // the full Step (target + prime + two proposals) finishes.
         let mut next_input = 17;
         let positions = if full_context {
-            (0..prompt_len)
+            ((if restored_context { 45056 } else { 0 })..prompt_len)
                 .step_by(quantum as usize)
                 .chain([prompt_len, prompt_len + accepted])
                 .collect()
@@ -1263,7 +1288,7 @@ fn mtp_prompt_budget_spans_original_waves_and_commits_once() {
 
 #[test]
 #[ignore = "retained MTP metadata; mixed-tier owners and Engine, EMULATED math/fences"]
-fn full_context_mixed_tier_kv_crosses_the_pre_growth_position() {
+fn restored_full_context_mixed_tier_kv_serves_original_mtp_rounds() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
@@ -1273,7 +1298,7 @@ fn full_context_mixed_tier_kv_crosses_the_pre_growth_position() {
                 false,
                 Some((49152, 4096)),
                 Some(3),
-                KvFixture::FullMixed,
+                KvFixture::RestoredMixed,
             );
         })
         .unwrap()
@@ -1288,6 +1313,26 @@ fn mixed_tier_kv_drives_original_mtp_rounds_on_the_same_engine() {
         .stack_size(16 << 20)
         .spawn(|| {
             drive_mtp_case_with_kv(1, false, false, Some((3, 3)), Some(3), KvFixture::Mixed);
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+#[ignore = "current Image; full-size mixed KV original Engine/MTP, EMULATED math/fences"]
+fn full_context_mixed_tier_kv_crosses_the_pre_growth_position() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| {
+            drive_mtp_case_with_kv(
+                1,
+                false,
+                false,
+                Some((49152, 4096)),
+                Some(3),
+                KvFixture::FullMixed,
+            );
         })
         .unwrap()
         .join()

@@ -139,6 +139,9 @@ pub(crate) struct Native<'a> {
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
     mtp: Option<mtp::MtpRound<'a>>,
+    /// First MTP serial and whether its first target was collected. Diagnostic
+    /// only, reset with this binding; later rounds keep the deferred log path.
+    first_mtp: Option<(u64, bool)>,
     fenced_peak: (u32, u64, u64),
     in_place_failed: bool,
 }
@@ -375,6 +378,7 @@ impl<'a> Binding<'a> {
             compiler: self.compiler,
             current: None,
             mtp: None,
+            first_mtp: None,
             fenced_peak: (0, 0, 0),
             in_place_failed: false,
         })
@@ -485,6 +489,7 @@ impl<'a> Native<'a> {
             compiler,
             current,
             mtp,
+            first_mtp,
             fenced_peak,
             in_place_failed,
         } = self;
@@ -501,6 +506,7 @@ impl<'a> Native<'a> {
                     compiler,
                     current,
                     mtp,
+                    first_mtp,
                     fenced_peak,
                     in_place_failed,
                 },

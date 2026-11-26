@@ -137,6 +137,33 @@ impl MtpRound<'_> {
     }
 }
 impl<'a> Native<'a> {
+    /// A bounded frontier receipt for the first round of each binding. The
+    /// normal per-round ring may not flush before a long request is stopped.
+    fn note_first_mtp(&self, label: &[u8], round: &MtpRound<'_>) {
+        let Some(rounds) = self.compiler.hybrid else {
+            return;
+        };
+        let kv = rounds.kv();
+        modelos_core::log::note(
+            label,
+            &[
+                (b" key=", rounds.model.facts().key),
+                (b" serial=", round.serial),
+                (b" phase=", round.phase as u64),
+                (b" kv_bytes=", kv.bytes()),
+                (b" kv_maps=", 1 + kv.more().len() as u64),
+                (b" first_position=", round.whole_work[0].position as u64),
+                (b" requests=", round.whole_active as u64),
+                (
+                    b" accepted_inputs=",
+                    round.whole_keep[..round.whole_active]
+                        .iter()
+                        .map(|&n| u64::from(n))
+                        .sum(),
+                ),
+            ],
+        );
+    }
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
@@ -148,6 +175,13 @@ impl<'a> Native<'a> {
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
         let result = self.prepare_mtp_inner(phase, batch, serial, nodes);
+        if result.is_ok() && self.first_mtp.is_none() {
+            if let Some(round) = self.mtp.as_ref() {
+                self.first_mtp = Some((serial, false));
+                // Prepared does not claim a device post or completion.
+                self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST prepared", round);
+            }
+        }
         if result.is_err()
             && self.current.is_none()
             && self.device.in_flight() == 0
@@ -518,7 +552,15 @@ impl<'a> Native<'a> {
                 return Err(Error::State);
             }
             match round.pass {
-                Pass::Target => self.finish_target(&mut round)?,
+                Pass::Target => {
+                    if self.first_mtp == Some((serial, false)) {
+                        self.first_mtp = Some((serial, true));
+                        // The original owner calls continue only after collecting
+                        // this target's device ticket; no polling or timer proof.
+                        self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST target_collected", &round);
+                    }
+                    self.finish_target(&mut round)?;
+                }
                 Pass::Prime {
                     request,
                     first,
@@ -726,6 +768,13 @@ impl<'a> Native<'a> {
             at = put_hex(&mut line, at, round.whole_active as u64);
             at = put(&mut line, at, b"\n");
             ring::record(&line[..at]);
+        }
+        if self
+            .first_mtp
+            .is_some_and(|(first, _)| first == round.serial)
+        {
+            // All producing passes drained and the canonical Commit succeeded.
+            self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST retired", round);
         }
         self.mtp = None;
         Ok(())
