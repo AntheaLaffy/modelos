@@ -79,13 +79,23 @@ class Cluster:
                    '--num-cpus=8', '--num-gpus=0', '--object-store-memory=268435456',
                    '--resources={"control_node":1}', '--block'])
         self.wait_port(6379)
-        self.spawn('worker', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--address=127.0.0.1:6379',
-                   '--num-cpus=12', '--num-gpus=1', '--object-store-memory=268435456',
-                   '--resources={"worker_node":1,"worker_id_0":1}', '--block'])
         import ray
         ray.init(address='127.0.0.1:6379', runtime_env={
             'worker_process_setup_hook': self.cfg.get(
                 'worker_process_setup_hook', 'sllm_native_observer.install')})
+        # GCS listens before the head raylet has bound its local sockets.
+        # Starting another local node then can choose the same Unix socket.
+        deadline = time.monotonic() + 180
+        while not any(node.get('Alive') and node.get('Resources', {}).get('control_node')
+                      for node in ray.nodes()):
+            if any(child.poll() is not None for child in self.children):
+                raise RuntimeError('Native Ray head exited; see sllm-native-head.log')
+            if time.monotonic() >= deadline:
+                raise RuntimeError('Native Ray control node did not register')
+            time.sleep(.1)
+        self.spawn('worker', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--address=127.0.0.1:6379',
+                   '--num-cpus=12', '--num-gpus=1', '--object-store-memory=268435456',
+                   '--resources={"worker_node":1,"worker_id_0":1}', '--block'])
         deadline = time.monotonic() + 180
         while not any(node.get('Resources', {}).get('worker_id_0') for node in ray.nodes()):
             if time.monotonic() >= deadline:

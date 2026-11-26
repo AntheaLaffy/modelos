@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: CPU-only native Ray deployment now registers both nodes and executes real remote tasks on control and worker resources, each with zero GPUs; eval/bench/evidence/sllm-ray-cpu-r5.json. Fixed GCS-port/head-raylet socket race by waiting for control-node registration before local worker launch. Native and RQ1 scenes dry0; no GPU inference or full native-policy function claimed.
+
 - Baselines, 11-26: CPU-only Ray startup diagnostic (both nodes0GPU, no model/controller/inference) exposes AF_UNIX path-length failure before worker launch; eval/bench/evidence/sllm-ray-cpu-r1.json. Native Backend also supplies longTMPDIR. Added short Ray directory alias retaining all logs in job; help/AST/dry0, CPU r2 detached. No GPU resource/wait used; stale rq1h pointer removed per15:58Z order.
 
 - Baselines, 11-26: NativeSLLM r3 exit1 after both base-format stores completed: Ray head fails localhost resolution before worker/controller/HTTP/request because stock root lacks hosts. eval/bench/evidence/sllm-native-function-r3.json. Added private-process/etc hosts preparation; CPU namespace probe using stock/etc resolves127.0.0.1, help/AST0, Ray usage opt-out verified. Native policy/RQ1/store runtime still pending; no GPU retry queued until explicit GPU yours.

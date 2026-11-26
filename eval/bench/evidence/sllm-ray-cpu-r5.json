@@ -1,0 +1,202 @@
+{
+  "scope": "CPU-only Ray deployment prerequisite, no model/controller/store/inference/benchmark result or GPU request",
+  "attempts": [
+    {
+      "attempt": "r2",
+      "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r2",
+      "exit": 1,
+      "observed": {
+        "scope": "Real CPU Ray topology only: zero GPUs on both nodes, no model/store/controller/inference or benchmark metric",
+        "commands": [
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--head",
+            "--port=16379",
+            "--num-cpus=8",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"control_node\":1}",
+            "--block"
+          ]
+        ],
+        "error": "RuntimeError('A Ray CLI child exited; see native CPU logs')",
+        "topology_ready": false
+      }
+    },
+    {
+      "attempt": "r3",
+      "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r3",
+      "exit": 0,
+      "observed": {
+        "scope": "Real CPU Ray topology only: zero GPUs on both nodes, no model/store/controller/inference or benchmark metric",
+        "commands": [
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--head",
+            "--port=26379",
+            "--num-cpus=8",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"control_node\":1}",
+            "--block"
+          ],
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--address=127.0.0.1:26379",
+            "--num-cpus=12",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"worker_node\":1,\"worker_id_0\":1}",
+            "--block"
+          ]
+        ],
+        "worker_call": {
+          "cpu_call": true,
+          "cuda_visible_devices": ""
+        },
+        "nodes": [
+          {
+            "alive": true,
+            "address": "10.42.10.200",
+            "resources": {
+              "node:10.42.10.200": 1.0,
+              "CPU": 12.0,
+              "object_store_memory": 268435456.0,
+              "worker_node": 1.0,
+              "worker_id_0": 1.0,
+              "memory": 47474327552.0,
+              "TPU": 1.0
+            }
+          }
+        ],
+        "topology_ready": true
+      }
+    },
+    {
+      "attempt": "r4",
+      "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r4",
+      "exit": 1,
+      "observed": {
+        "scope": "Real CPU Ray topology only: zero GPUs on both nodes, no model/store/controller/inference or benchmark metric",
+        "commands": [
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--head",
+            "--port=26379",
+            "--num-cpus=8",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"control_node\":1}",
+            "--block"
+          ],
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--address=127.0.0.1:26379",
+            "--num-cpus=12",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"worker_node\":1,\"worker_id_0\":1}",
+            "--block"
+          ]
+        ],
+        "error": "RuntimeError('A Ray CLI child exited; see native CPU logs')",
+        "topology_ready": false
+      }
+    },
+    {
+      "attempt": "r5",
+      "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r5",
+      "exit": 0,
+      "observed": {
+        "scope": "Real CPU Ray topology only: zero GPUs on both nodes, no model/store/controller/inference or benchmark metric",
+        "commands": [
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--head",
+            "--port=26379",
+            "--num-cpus=8",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"control_node\":1}",
+            "--block"
+          ],
+          [
+            "/workspaces/venvs/perf-sllm/bin/python",
+            "-m",
+            "ray.scripts.scripts",
+            "start",
+            "--address=127.0.0.1:26379",
+            "--num-cpus=12",
+            "--num-gpus=0",
+            "--object-store-memory=268435456",
+            "--resources={\"worker_node\":1,\"worker_id_0\":1}",
+            "--block"
+          ]
+        ],
+        "worker_call": {
+          "cpu_call": true,
+          "cuda_visible_devices": ""
+        },
+        "control_call": {
+          "cpu_call": true,
+          "cuda_visible_devices": ""
+        },
+        "nodes": [
+          {
+            "alive": true,
+            "address": "10.42.10.200",
+            "resources": {
+              "object_store_memory": 268435456.0,
+              "memory": 46984523776.0,
+              "TPU": 1.0,
+              "node:10.42.10.200": 1.0,
+              "control_node": 1.0,
+              "node:__internal_head__": 1.0,
+              "CPU": 8.0
+            }
+          },
+          {
+            "alive": true,
+            "address": "10.42.10.200",
+            "resources": {
+              "object_store_memory": 268435456.0,
+              "node:10.42.10.200": 1.0,
+              "worker_id_0": 1.0,
+              "memory": 46884225024.0,
+              "TPU": 1.0,
+              "CPU": 12.0,
+              "worker_node": 1.0
+            }
+          }
+        ],
+        "topology_ready": true
+      }
+    }
+  ],
+  "cause": "Native GCS port readiness precedes head raylet socket binding. Starting the second local Ray node then races Unix socket selection; r4 raylet.1.err aborts with bind Address already in use in Raylet constructor, worker CLI later reports missing plasma_store.1.",
+  "fix": "Wait for live control_node registration after ray.init and before starting the worker. Original native controller, scheduling policy, worker GPU declaration and benchmark settings unchanged.",
+  "validation": [
+    "Real CPU r5: both head/control and worker resources registered; real remote CPU tasks executed on each, CUDA_VISIBLE_DEVICES empty and num_gpus0 on each node.",
+    "Native scene headline-qwen2-sllm-native dry0, RQ1 scene rq1-count-2-sllm-native dry0, server AST/help0.",
+    "r3 exit0 only proved worker task; early snapshot lacked control node, so it was not accepted as full topology evidence. r2 was a diagnostic-only GCS port collision with Ray default worker range; native6379 unchanged."
+  ],
+  "gpu_status": "No GPU job or queue submitted under coordinator hold. Native model function still pending."
+}

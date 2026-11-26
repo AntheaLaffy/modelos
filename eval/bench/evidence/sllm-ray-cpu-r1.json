@@ -15,5 +15,6 @@
     "lane/sllm-ray-cpu-r2-dry.json: two nodes, both num_gpus0, no models,4GiB memory admission; detachedr2 running",
     "lane/sllm-torch-build-cpu.json: installedTorch2.8+cu126 only advertisesSM50..90; GPU compatibility still unproven, no device probe requested"
   ],
-  "gpu_order": "15:58Z correction applied: removed stale rq1h wait pointer; no GPU queue/guest/vLLM/SGLang started. Only real CPU diagnostic job may be used as a wait marker."
+  "gpu_order": "15:58Z correction applied: removed stale rq1h wait pointer; no GPU queue/guest/vLLM/SGLang started. Only real CPU diagnostic job may be used as a wait marker.",
+  "follow_up": "eval/bench/evidence/sllm-ray-cpu-r5.json: diagnostic r2 port collision, r4 native startup socket race fixed by head registration; r5 both zero-GPU nodes and actual remote CPU calls pass."
 }
