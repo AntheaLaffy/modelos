@@ -164,9 +164,10 @@
       "observed_scope": "Author paper and installed step/state/offload interfaces reviewed on CPU only.",
       "beyond_observation": "No implementation, simulation, server/scene, model function or calibrated cost data. Prefix/recompute offload is not an exact live-state swap proof.",
       "preparation_receipts": [
-        "eval/bench/evidence/aegaeon-offload-api-cpu.json"
+        "eval/bench/evidence/aegaeon-offload-api-cpu.json",
+        "eval/bench/evidence/aegaeon-policy-components-cpu-r1.json"
       ],
-      "next": "Implementation/function after the earlier native-mask item; retain original RQ1 inputs and explicit single-device adaptation scope."
+      "next": "Grouped-prefill/quota components have CPU unit checks; real execution-step, KV/weight transition and cost input integration remain before scene/function qualification."
     }
   ],
   "shared_workload_preparation": {

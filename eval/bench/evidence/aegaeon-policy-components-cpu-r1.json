@@ -1,0 +1,19 @@
+{
+  "scope": "First policy components only, not a runnable Aegaeon serving baseline",
+  "paper": "https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf",
+  "references": "Algorithms1/2, equations2/3; grouping and quota components",
+  "implementation": [
+    "Grouped prefill retains opaque request identities and lifetime admission count per group; one pop per request.",
+    "Decoding rounds accept caller supplied batch costs, preserve batch identities, group same-model batches and evaluate quota formula without local profiling or fabricated device costs."
+  ],
+  "validation": {
+    "policy_tests": 6,
+    "policy_exit": 0,
+    "policy_log": "/workspaces/modelos/jobs/base-cpu-baseline-increments-r1/policy-tests.log",
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-cpu-baseline-increments-r1/framework.log",
+    "framework_scope": "Existing tests/test_framework.py only"
+  },
+  "limits": "Not integrated with InprocClient, active-KV snapshots, weight swap or measured cost inputs. Zero transition estimate singularity remains an explicit unsupported input pending adapter decision. No server/scene/manifest, synthetic replay or GPU/profile/performance result.",
+  "next": "Implement real step-boundary execution and state/weight transition before registering baseline scenes; preserve existing workloads and label adaptation accurately."
+}

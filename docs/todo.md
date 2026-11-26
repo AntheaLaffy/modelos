@@ -263,6 +263,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: First Aegaeon policy components implement accumulative grouped prefill and decoding quota rounds with explicit caller cost inputs; focused CPU regressions6/6 and existing framework99/99 pass. eval/bench/evidence/aegaeon-policy-components-cpu-r1.json. No engine/state/weight integration, profiled costs, server/scene, GPU or capacity claim; implementation continues before a runnable baseline is registered.
+
 - Baselines, 11-26: vLLM27 prebuildr4 compiles16 CUDA objects then fails final link locating -lcuda; native functionr2 never starts. eval/bench/evidence/vllm-27b-prebuild-r4.json. Build-only LIBRARY_PATH now selects existing CUDA13.5 driver stubs; bash syntax and compiler search query0, no runtime stub override or relink/rerun. Full262144/MTP request remains unverified, not an architecture refusal.
 
 - Baselines, 11-26: libsmctrl native functionr2 ran original global/next/stream tests once; each exits1. Global/next callback reads TMD0000 and refuses; stream reports CUDA13040 unsupported without MASK_OFF. Guest/driver0 only preserve those failures. eval/bench/evidence/libsmctrl-function-r2.json. Exact stack TPC-mask control is not runnable; no universal hardware/LithOS or inference claim, guessed offsets or retake.
