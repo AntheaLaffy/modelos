@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Read-only CPU preparation for later Aegaeon policy implementation: author PDF/source/size recorded in data.toml, exact grouped-prefill/decode quota references and installed0.30/kvcached API findings in eval/bench/evidence/aegaeon-policy-preparation-cpu.json. In-process real stepping is available in source; ordinary async HTTP/manual stepping and KV-discard sleep are not a demonstrated live-state turn mechanism. Native offload connector integration remains untested. No code/scene/simulation/GPU qualification, no profiling; libsmctrl-before-Aegaeon implementation/function order retained.
+
 - Baselines, 11-26: CPU review of nativeSLLM reply/config path found success usage/finish_reason compatible with the existing adapter. Actual four canonical full architectures on meta resolve temperature0 to do_sampleFalse through the installed native from_config path, despite base checkpoint sampling files; eval/bench/evidence/sllm-native-generation-config-cpu.json. No weights/forward/CUDA/request, no extra generation shim or behavior change. Native GPU/stream/policy functions remain next after release.
 
 - Baselines, 11-26: CPU-only RQ1 --prepare-only completed0: all four native canonical base/Guard0.6B/8B formats and16 logical aliases exist and match every original scene; CUDA uninitialized, no daemon/Ray/GPU lease. eval/bench/evidence/sllm-rq1-store-prepared-cpu.json; raw job retained. Guest CUDA/read-only-store/policy function still pending. Framework99/99 ran with no guest and is recorded only as framework evidence, not scene qualification.

@@ -1,0 +1,68 @@
+{
+  "scope": "Read-only CPU paper/API preparation for the assigned later Aegaeon policy reimplementation. No implementation, policy simulation, server/scene, GPU job or performance data. Existing libsmctrl-before-Aegaeon implementation/function order retained.",
+  "paper": {
+    "source": "https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf",
+    "file": "/workspaces/modelos/assets/aegaeon/sosp25-aegaeon.pdf",
+    "bytes": 6893367,
+    "venue": "SOSP2025",
+    "doi": "10.1145/3731569.3764815",
+    "purpose": "Read-only CPU preparation of the assigned policy baseline; no implementation or GPU work"
+  },
+  "paper_policy": "Prefill and decode use separate GPU pools (section4.1). Prefill groups same-model requests with cumulative cap8, otherwise appends to the least-estimated-load queue, then executes one request (section4.2). Decode batches contain one model and respect KV capacity; same-model batches become adjacent each round. Let n_i=d/t_i, S=sum(1/n_i), alpha=max(c/(min(n_i)*QMAX)+S,0.5), q_i=c/(n_i*(alpha-S)), with QMAX=4 seconds (section4.3). Section5 reuses engines, manages weight/KV buffers, caches/prefetches weights, and synchronizes KV transfers with events. AppendixA.2 uses profiled cost coefficients.",
+  "paper_references": [
+    "PDFpage6/printed1035: section4.1,Algorithm1,Algorithm2,grouping semantics",
+    "PDFpage7/printed1036: section4.3,Equations2-3",
+    "PDFpages7-10/printed1036-1039: sections5.1-5.3",
+    "PDFpage16/printed1045: AppendixA.2"
+  ],
+  "installed_stack": {
+    "vllm": "0.30.0",
+    "kvcached": "0.1.6",
+    "vllm_source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/",
+    "kvcached_source": "/workspaces/venvs/perf-kvcached/lib/python3.12/site-packages/kvcached/"
+  },
+  "source_observations": [
+    {
+      "path": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/engine/core_client.py:333-364",
+      "fact": "InprocClient has no engine busy loop; get_output directly calls engine_core.step_fn/post_step. This is a potential actual execution-step control surface, not evidence that an ordinary HTTP output consumer controls execution."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/engine/core_client.py:91-129",
+      "fact": "asyncio with multiprocess_modeFalse explicitly raises NotImplementedError. The ordinary AsyncLLM HTTP path cannot simply be configured as an in-process manual-step engine."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/engine/core.py:841-889",
+      "fact": "keep mode pauses scheduling and can retain caches when clear_cacheFalse; level0 only pauses and does not release GPU memory."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/entrypoints/llm.py:803-824",
+      "fact": "Upstream sleep level1 offloads weights but discards KV; level2 discards all GPU memory. Using sleep alone is not proof of a live-request continuation across a model turn."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached/lib/python3.12/site-packages/kvcached/control.py:13-121",
+      "fact": "Control API divides a revisioned instance memory limit over registered elastic pools. It does not expose an active-request CPU snapshot/restore transaction."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached/lib/python3.12/site-packages/kvcached/kv_cache_manager.py:778-851",
+      "fact": "A memory limit uses the resize path and reports deferred/inuse_capacity_above_limit while live capacity cannot shrink. Elastic pool sizing alone does not establish live-KV evacuation."
+    },
+    {
+      "path": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py",
+      "fact": "A native CPU offload connector exists and is a candidate for further integration review; preservation of active batched decode state with this kvcached adapter is untested, not declared impossible."
+    }
+  ],
+  "preparation_decisions": {
+    "comparison_name": "Aegaeon policy, reimplemented (the label already assigned in todo); do not present a vLLM request-draining or KV-discard sleep runner as the completed mechanism.",
+    "single_gpu": "The existing RQ1 device count stays one. Separate logical phase queues on it would be an explicit single-device adaptation rather than the paper original physical GPU pools; no implementation or changed scene is made here.",
+    "execution_boundary": "Future code needs a real token-step execution boundary, retaining request IDs, generated IDs, sampler state and current KV across turns. Frontend SSE output pauses are not engine preemption.",
+    "cost_inputs": "The quota calculation needs this stack costs. None have been calibrated or fabricated here; paper example numbers are not a local measurement.",
+    "inputs": "Existing RQ1 corpus/model IDs/scaled SLOs stay as declared. Full baseline scene and manifest case remain pending actual runner plus own dry/function receipts."
+  },
+  "validation": {
+    "json_parse": 0,
+    "data_toml_parse": 0,
+    "source_access": "Installed Python sources read only; no engine/model constructed or device API called. Author PDF fetched once,6893367bytes, no digests or environment copies.",
+    "artifact_status": "Preparation receipt only, no baseline qualification."
+  },
+  "remaining": "Implement after the earlier libsmctrl function item; establish live KV preservation/reclamation and real model execution before registering full RQ1 scenes. GPU hold remains in force and no job is queued."
+}
