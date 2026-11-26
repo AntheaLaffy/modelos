@@ -454,7 +454,13 @@ impl Completed {
         copy: &mut crate::memory::tier::CopyEngine,
     ) -> Result<bool> {
         if self.failed.is_some() {
-            return Ok(false);
+            // A failed owner settles nothing further; the copy engine its
+            // Store holds lent goes back once the accepted Move fences, so
+            // the other Instances' saves go on.
+            let Ok(instance) = crate::engine::owner::registry::get(self.instance) else {
+                return Ok(false);
+            };
+            return Ok(instance.engine.return_prefix_copy(copy));
         }
         let instance = crate::engine::owner::registry::get(self.instance)?;
         // Same Image Space, same resource mappings, and the original model

@@ -1599,6 +1599,63 @@ impl Store {
         );
         Ok(())
     }
+    /// A failed owner settles nothing further, but its accepted Move still
+    /// runs on the copy engine the activation owner lends each Store in turn.
+    /// Once that Move fences, the engine goes back for the other Stores'
+    /// saves; this save stays with the failed Store. A channel that reports
+    /// an error stays here too, and the other Stores then copy on their
+    /// models' own channels (`CopyEngine::Absent`).
+    #[cfg(feature = "kernel")]
+    pub(crate) unsafe fn return_copy(&mut self, copy: &mut CopyEngine) -> bool {
+        use crate::gpu::device::channels::Taken;
+        let Some(op) = self.draining.first_mut() else {
+            return false;
+        };
+        if op.lent.is_none() || !matches!(copy, CopyEngine::Lent) {
+            return false;
+        }
+        let Some(mover) = op.mover.as_mut() else {
+            return false;
+        };
+        if mover.poll().is_err() {
+            crate::log::puts(
+                c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
+            );
+            *copy = CopyEngine::Absent;
+            return true;
+        }
+        let Some(mover) = op.mover.take() else {
+            return false;
+        };
+        let device = match mover.into_device() {
+            Ok(device) => device,
+            Err(mover) => {
+                op.mover = Some(mover);
+                return false;
+            }
+        };
+        let Some((id, rm_handle, compute)) = op.lent.take() else {
+            return false;
+        };
+        *copy = match device.into_channel() {
+            Ok(channel) => {
+                crate::log::puts(c"ROLE_PREFIX_COPY failed_owner returned\n");
+                CopyEngine::Free(Taken {
+                    id,
+                    rm_handle,
+                    compute,
+                    channel,
+                })
+            }
+            Err(_) => {
+                crate::log::puts(
+                    c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
+                );
+                CopyEngine::Absent
+            }
+        };
+        true
+    }
     /// Move committed saves' shadows to RAM on the copy engine, in order and
     /// one at a time; then publish each, and release its shadow and its
     /// frame's temporary mapping.
@@ -2033,6 +2090,21 @@ mod tests {
         state::{SchemaWorkspace, Version},
         Kind as MemoryKind, ObjectMemory, Range,
     };
+    #[cfg(feature = "kernel")]
+    #[test]
+    fn a_failed_store_without_a_lent_move_leaves_the_shared_copy_engine_alone() {
+        let _pool = objects::HostPool::new(32 << 20);
+        unsafe {
+            let mut store = Store::new();
+            // Another Store holds the engine lent: this one gives nothing back.
+            let mut copy = CopyEngine::Lent;
+            assert!(!store.return_copy(&mut copy));
+            assert!(matches!(copy, CopyEngine::Lent));
+            let mut copy = CopyEngine::Absent;
+            assert!(!store.return_copy(&mut copy));
+            assert!(matches!(copy, CopyEngine::Absent));
+        }
+    }
     #[test]
     fn two_instances_prefix_stores_stay_within_their_ram_shares() {
         let _pool = objects::HostPool::new(32 << 20);

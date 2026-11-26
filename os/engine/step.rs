@@ -677,6 +677,17 @@ impl<'a> Gpu<'a> {
             copy,
         )
     }
+    /// A failed owner's Store gives back the copy engine it holds lent once
+    /// its accepted Move fences; nothing else of the Store moves.
+    /// # Safety
+    /// The same owner pass and GPU Space as `service_prefix`.
+    #[cfg(feature = "kernel")]
+    pub(crate) unsafe fn return_prefix_copy(
+        &mut self,
+        copy: &mut crate::memory::tier::CopyEngine,
+    ) -> bool {
+        self.prefix.return_copy(copy)
+    }
     /// Query the bound model's state codec while no execution Step owns it.
     /// The returned layout grants no snapshot, transfer fence or cache hit.
     pub fn request_checkpoint_layout(
