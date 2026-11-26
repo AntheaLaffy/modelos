@@ -61,7 +61,8 @@
        "path": "{data:qwen3-8b-hf}",
        "canonical_name": "qwen3-8b-half"
       }
-     ]
+     ],
+     "mem_pool_size": "20GB"
     }
    },
    {

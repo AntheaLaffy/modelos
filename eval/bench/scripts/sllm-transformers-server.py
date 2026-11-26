@@ -20,7 +20,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 
-def ensure_store(storage, runtime=None):
+def ensure_store(storage, runtime=None, mem_pool_size='2GB'):
     """One native store per disposable guest, retained across backend restarts."""
     storage.mkdir(parents=True, exist_ok=True)
     runtime = storage if runtime is None else runtime
@@ -37,7 +37,7 @@ def ensure_store(storage, runtime=None):
                 ['/workspaces/venvs/perf-sllm/bin/python', '-c',
                  'from sllm_store.cli import main; main()', 'start',
                  '--storage-path', str(storage), '--port', '8073',
-                 '--mem-pool-size', '2GB'], stdout=log, stderr=subprocess.STDOUT,
+                 '--mem-pool-size', mem_pool_size], stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True)
         pidfile.write_text(str(child.pid))
         deadline = time.monotonic() + 180

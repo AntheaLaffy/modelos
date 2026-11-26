@@ -60,20 +60,24 @@ class Cluster:
     def prepare_store(self):
         storage = Path(self.cfg['storage'])
         os.environ['STORAGE_PATH'] = str(storage)
-        # Existing helper starts the native store at its upstream fixed port.
+        for model in self.cfg['cluster_models']:
+            convert_model(storage, model['name'], model['path'])
+
+    def start_store(self):
+        storage = Path(self.cfg['storage'])
         spec = importlib.util.spec_from_file_location('sllm_component',
                   Path(__file__).with_name('sllm-transformers-server.py'))
         helper = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(helper)
-        helper.ensure_store(storage, Path(self.cfg['job_root']) / 'sllm-native-store-runtime')
-        for model in self.cfg['cluster_models']:
-            convert_model(storage, model['name'], model['path'])
+        helper.ensure_store(storage, Path(self.cfg['job_root']) / 'sllm-native-store-runtime',
+                            self.cfg.get('mem_pool_size', '20GB'))
 
     def start(self):
         ensure_local_hosts(Path(self.cfg['job_root']))
         os.environ['RAY_USAGE_STATS_ENABLED'] = '0'
         os.environ['RAY_TMPDIR'] = ray_tmpdir(Path(self.cfg['job_root']))
         self.prepare_store()
+        self.start_store()
         os.environ['RAY_ADDRESS'] = '127.0.0.1:6379'
         self.spawn('head', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--head', '--port=6379',
                    '--num-cpus=8', '--num-gpus=0', '--object-store-memory=268435456',
@@ -143,7 +147,7 @@ def main():
     parser.add_argument('--port', type=int, required=True)
     parser.add_argument('--start-cluster', action='store_true')
     parser.add_argument('--prepare-only', action='store_true',
-                        help='Convert the canonical store before serving readiness; do not start Ray or HTTP')
+                        help='Convert the canonical store on CPU; do not start the store daemon, Ray or HTTP')
     args = parser.parse_args()
     cfg = json.loads(args.config.read_text())
     transformers_imports()

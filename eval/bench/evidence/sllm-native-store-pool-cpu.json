@@ -1,0 +1,30 @@
+{
+  "scope": "CPU deployment/preparation fix; no native CUDA or model-policy function result",
+  "cause": "Previous ensure_store hard-coded2GB (2147483648B). Actual canonical native8B tensor extent is16381470720B; the native LRU cannot load a model larger than the entire pool. Store startup allocates/pins its entire pool, so it must follow conversion rather than overlap CPU model materialization.",
+  "sources": [
+    "eval/bench/scripts/sllm-transformers-server.py:31 (previous2GB setting)",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py:75-91 (save_model usesCPU/save_dict)",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/torch.py:49-88 (CPU pointers/native save_tensors/index)",
+    "/workspaces/sllm-src/sllm_store/csrc/checkpoint/checkpoint.cpp:47-82 (writer over CPU tensor pointers)",
+    "/workspaces/sllm-src/sllm_store/csrc/sllm_store/pinned_memory_pool.cpp:23-48 (entire pool allocated and registered)",
+    "/workspaces/sllm-src/sllm/store_manager.py:179-214 (native whole-model LRU capacity)"
+  ],
+  "fix": "All14 native scenes declare20GB pinned store pool (21474836480B) via upstream CLI. Native prepare_store performsCPU conversion/aliases only; start_store follows preparation during normal serve. --prepare-only starts no daemon/Ray/HTTP. Component control default remains2GB and is not claimed qualified for8B.",
+  "cpu_validation": {
+    "scope": "Actual production --prepare-only on completed base canonical formats, no GPU/model generation/controller/store daemon",
+    "job": "/workspaces/modelos/jobs/base-sllm-cpu-prepare-existing-r1",
+    "canonical_tensor_extent_bytes": {
+      "qwen3-0.6b-half": 1192099840,
+      "qwen3-8b-half": 16381470720
+    },
+    "cuda_initialized": false,
+    "store_runtime_directory_created": false,
+    "ray_directory_created": false
+  },
+  "checks": [
+    "14 native scene own --dry checks0; logs lane/<scene>-store-pool-dry.log",
+    "Native and RQ1 wrapper help/AST0",
+    "Actual production --prepare-only on both completed base formats0, CUDA remains uninitialized and no store-runtime/Ray directory created"
+  ],
+  "pending": "Guard format preparation can now run as CPU-only work, using original save_model and one canonical NVMe store. Pinning20GB together with native Ray/model process memory in32GiB guest remains unverified; no resource-fit or capacity claim."
+}

@@ -20,11 +20,6 @@ class RQ1Cluster(native.Cluster):
     def prepare_store(self):
         storage = Path(self.cfg['storage'])
         os.environ['STORAGE_PATH'] = str(storage)
-        spec = importlib.util.spec_from_file_location(
-            'sllm_component', Path(__file__).with_name('sllm-transformers-server.py'))
-        helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(helper)
-        helper.ensure_store(storage, Path(self.cfg['job_root']) / 'sllm-native-store-runtime')
         canonical = {model['canonical_name']: model['path']
                      for model in self.cfg['cluster_models']}
         for name, source in canonical.items():
