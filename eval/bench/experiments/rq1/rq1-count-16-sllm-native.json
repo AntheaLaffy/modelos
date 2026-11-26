@@ -132,7 +132,9 @@
        "canonical_name": "qwen3guard-gen-0.6b"
       }
      ],
-     "mem_pool_size": "20GB"
+     "mem_pool_size": "20GB",
+     "ray_head_cpus": 18,
+     "ray_control_slots": 2
     }
    },
    {

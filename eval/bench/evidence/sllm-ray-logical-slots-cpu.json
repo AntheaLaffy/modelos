@@ -1,0 +1,156 @@
+{
+  "scope": "CPU source/configuration review and own scene dry checks only; no actor-capacity, native policy, GPU or memory-fit function result",
+  "cause": "Each model router reserves num_cpus1/control_node0.1, plus explicit controller1CPU/control_node0.1, native StoreManager0.1 and scheduler0.1. Eight routers need9 reservedCPUs and1.1 control units; old head8CPU/control1 cannot schedule all of them. Physical worker CPU slots cannot satisfy control_node placement.",
+  "fix": "Each scene explicitly supplies enough Ray logical head admission slots for its original model count, with one additional logical CPU for native actor startup. Physical guest CPU/RAM, worker topology/GPU count, upstream controller/router reservation options, policy, model weights and input settings are unchanged. No additional physicalCPU allocation is created.",
+  "sources": [
+    "/workspaces/sllm-src/sllm/controller.py:71-74 (StoreManager0.1 control)",
+    "/workspaces/sllm-src/sllm/controller.py:89-96 (scheduler0.1 control)",
+    "/workspaces/sllm-src/sllm/controller.py:148-157 (each router1CPU/0.1 control)",
+    "eval/bench/scripts/sllm-native-server.py:112-114 (controller1CPU/0.1 control)",
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/ray/actor.py (num_cpus/resources logical scheduling options)"
+  ],
+  "scenes": [
+    {
+      "scene": "rq1-count-12-sllm-native",
+      "models": 12,
+      "router_plus_controller_cpu_reservations": 13,
+      "native_control_resource_demand": 1.5,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 14,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-count-16-sllm-native",
+      "models": 16,
+      "router_plus_controller_cpu_reservations": 17,
+      "native_control_resource_demand": 1.9,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 18,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-count-2-sllm-native",
+      "models": 2,
+      "router_plus_controller_cpu_reservations": 3,
+      "native_control_resource_demand": 0.5,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 8,
+      "control_slots": 1
+    },
+    {
+      "scene": "rq1-count-4-sllm-native",
+      "models": 4,
+      "router_plus_controller_cpu_reservations": 5,
+      "native_control_resource_demand": 0.7,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 8,
+      "control_slots": 1
+    },
+    {
+      "scene": "rq1-count-6-sllm-native",
+      "models": 6,
+      "router_plus_controller_cpu_reservations": 7,
+      "native_control_resource_demand": 0.9,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 8,
+      "control_slots": 1
+    },
+    {
+      "scene": "rq1-count-8-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-rate-0_125-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-rate-0_25-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-rate-1-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-rate-2-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-rate-4-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-slo-0_3-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "rq1-slo-0_5-sllm-native",
+      "models": 8,
+      "router_plus_controller_cpu_reservations": 9,
+      "native_control_resource_demand": 1.1,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 10,
+      "control_slots": 2
+    },
+    {
+      "scene": "headline-qwen2-sllm-native",
+      "models": 2,
+      "router_plus_controller_cpu_reservations": 3,
+      "native_control_resource_demand": 0.5,
+      "previous_head_logical_cpus": 8,
+      "previous_control_slots": 1,
+      "head_logical_cpus": 8,
+      "control_slots": 1
+    }
+  ],
+  "validation": "14 own scene --dry checks plus native wrapper AST/help. Does not demonstrate16 native router constructors or full replay in32GiB RAM.",
+  "gpu_status": "No new GPU job/queue under hold. Only real CPU canonical-format preparation may be active."
+}

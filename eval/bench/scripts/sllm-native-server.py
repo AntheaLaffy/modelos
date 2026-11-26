@@ -80,8 +80,10 @@ class Cluster:
         self.start_store()
         os.environ['RAY_ADDRESS'] = '127.0.0.1:6379'
         self.spawn('head', [str(VENV / 'bin/python'), '-m', 'ray.scripts.scripts', 'start', '--head', '--port=6379',
-                   '--num-cpus=8', '--num-gpus=0', '--object-store-memory=268435456',
-                   '--resources={"control_node":1}', '--block'])
+                   '--num-cpus=' + str(self.cfg.get('ray_head_cpus', 8)),
+                   '--num-gpus=0', '--object-store-memory=268435456',
+                   '--resources=' + json.dumps({'control_node': self.cfg.get('ray_control_slots', 1)}),
+                   '--block'])
         self.wait_port(6379)
         import ray
         ray.init(address='127.0.0.1:6379', runtime_env={

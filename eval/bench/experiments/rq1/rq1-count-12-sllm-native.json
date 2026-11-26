@@ -112,7 +112,9 @@
        "canonical_name": "qwen3-0.6b-half"
       }
      ],
-     "mem_pool_size": "20GB"
+     "mem_pool_size": "20GB",
+     "ray_head_cpus": 14,
+     "ray_control_slots": 2
     }
    },
    {
