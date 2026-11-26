@@ -255,6 +255,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: kvcached0.1.6/vLLM0.30 functionr3 exit0 on both official full Qwen3Guard0.6B/8B fine-tunes resident together, patched MRV2 allocations and real completions; eval/bench/evidence/kvcached-function-r3.json. Both readable,8B repetitive. This is function evidence only; no RQ1 replay/capacity/quality claim. Next XSched build/function.
+
 - Baselines, 11-26: kvcached supported0.30 functionr2 reaches patched MRV2/KV allocation, then fails sampler warm-up because wrapper PATH lacks existing ninja; eval/bench/evidence/kvcached-function-r2.json. Fixed PATH to include unchanged base tools, scene dry0; request/function retry pending. XSched buildr1 configuration found missing nested IPC/boost-ipc; exact pinned nested source fetched, buildr2 queued. Open upstream issue22 confirms transparent-only vLLM support; no install/suite/GPU pass claimed.
 
 - Baselines, 11-26: kvcached r2 queued on GPUlease after refreshed dry0; own JSONL helper uses newline-only records. XSchedv1.2.0 source/pinned dependencies fetched (42MB), sm_120 genericLv1 and graph/shim source evidence in eval/bench/evidence/xsched-v1.2.0-cpu.json; CUDA build queued with no-guest discipline, install not yet claimed. RQ3 high-priority0.6B ShareGPT beside full-context27B AgentX scene/wrapper dry0; arrival-only/session and memory limitations explicit.
@@ -263,7 +265,7 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 - Baselines, 11-25: Native ServerlessLLM RQ1 runner headline-qwen2-sllm-native dry0; original controller/storage-aware scheduler/routers/autoscaler on documented local Ray topology, no ReplayPool policy. Live callback observer forwards text; integration overhead explicit. Own perf-sllm binary overlay fixes missing datasets; native backend/controller imports pass. eval/bench/evidence/sllm-native-cpu.json; GPU function/native behavior pending.
 
-- Baselines, 11-25: Initial distinct-fine-tune kvcached scene headline-finetune2-kvcached dry0, official full Qwen3Guard-Gen0.6B/8B sources catalogued. Guard-task scope explicit; trace IDs retained as routing labels. Canonical downloadr2 exit0 for both, receipt eval/bench/evidence/rq1-finetune-download.json; native function pending. This is not the full model-count curve.
+- Baselines, 11-25: Initial distinct-fine-tune kvcached scene headline-finetune2-kvcached dry0, official full Qwen3Guard-Gen0.6B/8B sources catalogued. Guard-task scope explicit; trace IDs retained as routing labels. Canonical downloadr2 exit0 for both, receipt eval/bench/evidence/rq1-finetune-download.json; native functionr3 exit0 on both fine-tunes, receipt eval/bench/evidence/kvcached-function-r3.json. This is not the full model-count curve.
 
 - Baselines, 11-25: ServerlessLLM0.8 native store/TransformersBackend recorded mixed runner scene prepared, headline-qwen2-sllm dry0 and Python syntax0. Streams real generation callbacks and accepts native non-streamed function requests; no synthetic throughput/load times. This is a component control with common lifecycle admission; full upstream Ray policy baseline and GPU function remain open.
 

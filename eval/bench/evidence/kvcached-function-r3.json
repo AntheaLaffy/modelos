@@ -1,0 +1,44 @@
+{
+  "scope": "Two actual completions only; not replay, latency/throughput, SLO, model quality or a capacity curve",
+  "scene": "headline-finetune2-kvcached",
+  "exit": 0,
+  "source_record": "/workspaces/modelos/jobs/base-kvcached-function-r3/source.txt",
+  "versions": {
+    "kvcached": "0.1.6",
+    "vllm": "0.30.0",
+    "torch": "2.13.0"
+  },
+  "raw_job": "/workspaces/modelos/jobs/base-kvcached-function-r3",
+  "raw_replies": "/workspaces/modelos/jobs/base-kvcached-function-r3/replies.json",
+  "models": [
+    "Qwen/Qwen3Guard-Gen-0.6B",
+    "Qwen/Qwen3Guard-Gen-8B"
+  ],
+  "deployment": "Two private servers resident together on GPU0, exact official full fine-tune checkpoints, no static memory shares or sleep/reload simulation. Upstream adapter applied and MRV2 persistent KV allocation visible for both. No plugin bypass.",
+  "manual_review": "Both replies are readable continuations of original prompts.8B repeats a paragraph; no model-quality claim. Guard-task fine-tunes and raw completions, not native guard-chat evaluation.",
+  "replies": [
+    {
+      "model_id": "qwen3-0.6b-half",
+      "case_id": "copy2-0",
+      "text": " goes, \"You can't have it both ways.\" My dad was in the hospital himself, and he was diagnosed with cancer in April of 2021. He was in the hospital for a month and then passed away in May of 2021.\n\nI was in the hospital for a month as well, and my mom was in the hospital for a month as well. I was diagnosed with cancer in June of 20",
+      "finish_reason": "length"
+    },
+    {
+      "model_id": "qwen3-8b-half",
+      "case_id": "copy3-0",
+      "text": " been paying attention. I was exhausted, but I was determined to make it work.\n\nI had always been a good student, but this year was different. I was overwhelmed with responsibilities and couldn't focus. I was also dealing with the stress of moving and starting over again. I was worried about my grades and how my new school would perceive me. I was also worried about my family's financial situation and whether we would be able to afford our new home.\n\nI was also dealing with the stress of moving and starting over again. I was worried about my grades and how my new school would perceive me. I was also worried about my family's financial situation and whether we would be able to afford our new home.\n\nI was also dealing with the stress of moving and starting",
+      "finish_reason": "length"
+    }
+  ],
+  "prior_attempts": [
+    {
+      "attempt": "r1",
+      "result": "Historical incompatible0.32 adapter refusal before request"
+    },
+    {
+      "attempt": "r2",
+      "result": "Supported0.30 loaded0.6B/persistentKV, then sampler warm-up could not find ninja. Fixed wrapper PATH; original raw receipt retained."
+    }
+  ],
+  "remaining": "Full RQ1 model-count/rate/SLO replay and27B/Flash weight-loader/plugin checks; CPU architecture resolution is not full loading."
+}
