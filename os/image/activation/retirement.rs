@@ -466,7 +466,7 @@ mod backing_tests {
             root,
             Range {
                 address: 1 << 30,
-                bytes: 16 * MIB,
+                bytes: pool.bytes(),
             },
             Tier::Vram,
         )
