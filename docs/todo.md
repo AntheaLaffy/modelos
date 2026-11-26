@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: vLLM27 full262144/MTP r1 exits1 when readiness expires during original FlashInfer sm120 FP4 JIT; target/draft and backbone compile succeeded, teardown interrupts Ninja before request. eval/bench/evidence/vllm-27b-mtp-function-r1.json. Same-cache host prebuild script bash/Ninja dry0 and functionr2 dry0; retry preserves all serving settings. No architecture refusal or AgentX comparison claimed.
+
 - Baselines, 11-26: libsmctrl author ecrts25-ae source fetched via working HTTP cgit (17files/79KB), one tree, no fork/clone. eval/bench/evidence/libsmctrl-ecrts25-cpu.json records CUDA13 stream offsets absent and unverified global/next TMD layout onsm120. Native build/test queued under lease, no support or LithOS-equivalence claim.
 
 - Baselines, 11-26: Non-HiCache SGLang27B full262144/MTP functionr1 independently exits1 before HTTP: target and draft load, hybrid state pool1slot/5required gives max_num_reqs0. eval/bench/evidence/sglang-27b-mtp-function-r1.json. No AgentX request or full720-row comparison; original configuration preserved, no universal support verdict. vLLM27 and nativeSLLMr2 already queued.

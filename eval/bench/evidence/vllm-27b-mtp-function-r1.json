@@ -1,0 +1,34 @@
+{
+  "scope": "Full-context vLLM MTP startup preparation interrupted before readiness; no response or performance result",
+  "scene": "agentx-27b-vllm-mtp",
+  "job": "/workspaces/modelos/jobs/base-vllm27-function-r1",
+  "exit": 1,
+  "source_record": "/workspaces/modelos/jobs/base-vllm27-function-r1/source.txt",
+  "deployment": {
+    "engine": "vLLM0.32.0",
+    "context_length": 262144,
+    "speculation": "method=mtp,num_speculative_tokens=2",
+    "checkpoint": "Original ModelOpt mixed NVFP4/FP8",
+    "kv_cache_dtype": "fp8_e4m3",
+    "gpu_memory_utilization": 0.85,
+    "max_num_seqs": 16,
+    "cuda_graphs": "Original full and piecewise, capture max16"
+  },
+  "raw_receipts": [
+    "lifecycle/model-0/server.log",
+    "reply-error.json"
+  ],
+  "observed": "Target and draft weights load, backbone torch.compile completes. First SM120 FP4 GEMM JIT build remains active when Backend.start readiness expires. Teardown sends SIGTERM; original Ninja reports build interrupted by user. No HTTP-ready/request/reply.",
+  "cause": "The fixed Backend.start preparation allowance expires during the first native kernel build; this is a preparation timeout, not a loader architecture refusal or compiler diagnostic. Native Ninja interruption is downstream of SIGTERM.",
+  "planned_request": {
+    "case_id": "ax-0-123",
+    "input_tokens": 70656,
+    "original_output_limit": 1176
+  },
+  "fix": "Complete the same FlashInfer-generated Ninja build on the host under gpu.lock with no guest, same cache/toolkit and2compile jobs, then retry original server/settings. No package or compiler source modification.",
+  "cpu_validation": [
+    "eval/bench/scripts/vllm-27b-prebuild.sh bash -n0; original Ninja -n0",
+    "/workspaces/.agent-state/lanes/ws/base/vllm27-function-r2-dry.json"
+  ],
+  "boundary": "No architecture unsupported claim, no output quality/SLO/capacity or full720-row AgentX comparison. Separate SGLang memory refusal retained. No timing extracted."
+}
