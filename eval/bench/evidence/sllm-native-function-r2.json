@@ -1,0 +1,37 @@
+{
+  "scope": "Function fixture blocked before guest launch, no native SLLM preparation or model/request result",
+  "pid": 600777,
+  "worker_pid": 643500,
+  "qemu_started": false,
+  "host_total_mib": 62382,
+  "host_available_mib": 42091,
+  "requested_guest_mib": 49152,
+  "qemu_overhead_mib": 2048,
+  "admission_margin_mib": 4096,
+  "memory_ledger": {
+    "capacity_bytes": 39838478336,
+    "entries": []
+  },
+  "gpu_lock_owner": "600777, exact own SLLM r2 parent",
+  "action": "Terminate own unlaunched function to release lease; use original32GiB stock guest for subsequent function-only fixtures, keeping model/checkpoint/policy/input settings unchanged.",
+  "job": "/workspaces/modelos/jobs/base-sllm-native-function-r2",
+  "exit": 1,
+  "exit_boundary": "Intentional SIGTERM to own waiting supervisor; cleanup completed. No QEMU launched, no store conversion, Ray, HTTP or request in this attempt.",
+  "raw_receipts": [
+    "admission-refusal.json",
+    "memory.json",
+    "source.txt"
+  ],
+  "next_fixture": {
+    "sllm_native_attempt": "r3",
+    "vllm27_attempt": "r2 after existing prebuild",
+    "guest_memory_mib": 32768,
+    "worker_budget_mib": 43008,
+    "boundary": "Function fixture only, standard stock guest size; original scene/engine/model/native policy/request settings unchanged. This is a distinct fixture, not retroactive success of48GiB r2."
+  },
+  "dry_receipts": [
+    "/workspaces/.agent-state/lanes/ws/base/sllm-native-function-r3-dry.json",
+    "/workspaces/.agent-state/lanes/ws/base/vllm27-function-r2-32g-dry.json"
+  ],
+  "remaining": "Actual native policy and real requests, fullRQ1 storage integration; no function/SLO/capacity claim."
+}

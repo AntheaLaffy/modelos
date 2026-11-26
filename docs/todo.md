@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: NativeSLLM r2 never booted:48GiB guest plus launcher reserve could not fit current host memory, while it heldGPUlease. Saved admission receipt, stopped only own waiting supervisor and releasedlease; eval/bench/evidence/sllm-native-function-r2.json. Function-only nativeSLLM r3 and existing vLLM27 retry use original32GiB stock guest (dry0), same models/policy/context/MTP/requests; historical48GiB attempt retained, no policy refusal/function pass inferred.
+
 - Baselines, 11-26: Corrected stale scene provenance for time slicing and fine-tune kvcached (actual independent function receipts pass) and27B HiCache (actual state-cache refusal before request). Each scene now links its existing receipt and dry recheck passes; deployment/workload unchanged, no new GPU run or replay/SLO/capacity claim.
 
 - Baselines, 11-26: kvcached RQ1 scene preparation now covers all13 existing points (count2 previously plus12 new count/rate/SLO scenes), supportedvLLM0.30, original checkpoint/model IDs/corpora/arrivals/targets; all12 new scene dry checks exit0. eval/bench/evidence/rq1-kvcached-points-cpu.json. No replay submitted or memory-fit/SLO/capacity result; public lifecycle slo forwarding remains open.

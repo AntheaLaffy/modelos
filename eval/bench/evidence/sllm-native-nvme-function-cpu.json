@@ -20,5 +20,6 @@
     "/workspaces/.agent-state/lanes/ws/base/sllm-native-help-r2.log",
     "/workspaces/.agent-state/lanes/ws/base/sllm-component-help-r3.log"
   ],
-  "remaining": "Native cluster/store/model loading, real streamed replies and later full RQ1 scene storage integration"
+  "remaining": "Native cluster/store/model loading, real streamed replies and later full RQ1 scene storage integration",
+  "later_function_fixture": "eval/bench/evidence/sllm-native-function-r2.json records canceled48GiB preboot admission and explicit32GiB r3 retry; original r1 RAM fields above remain historical."
 }
