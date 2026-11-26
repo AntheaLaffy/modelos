@@ -235,6 +235,9 @@ mod heap {
     /// them beside the elapsed time.
     static mut ALLOCATIONS: u64 = 0;
     static mut RELEASES: u64 = 0;
+    /// The last refused (size, alignment) and how many times in a row.
+    static mut REFUSED: (usize, usize) = (0, 0);
+    static mut REFUSALS: u64 = 0;
     fn header() -> usize {
         (size_of::<Chunk>() + 15) & !15
     }
@@ -296,6 +299,22 @@ mod heap {
                 return first;
             }
             if grow(layout).is_err() {
+                // The same refusal repeats while nothing frees: its first
+                // line prints, then one each time its count reaches a power
+                // of two. rq1-rate-0_125-modelos printed 417,406 lines on the
+                // owner core's serial line for one 4.6 GB reservation the
+                // stage asked for again every pass.
+                let key = (layout.size(), layout.align());
+                let last = REFUSED;
+                if last != key {
+                    REFUSED = key;
+                    REFUSALS = 0;
+                }
+                REFUSALS += 1;
+                let refusals = REFUSALS;
+                if !refusals.is_power_of_two() {
+                    return core::ptr::null_mut();
+                }
                 let (retained, free) = stats();
                 use crate::platform::envelope::{role_hex, write_str};
                 write_str(c"ROLE_TEXT_MEMORY_REFUSED bytes=".as_ptr().cast());
@@ -308,6 +327,8 @@ mod heap {
                 role_hex(free as u64);
                 write_str(c" original_ram_free=".as_ptr().cast());
                 role_hex(crate::platform::objects::free_bytes());
+                write_str(c" refusals=".as_ptr().cast());
+                role_hex(refusals);
                 write_str(c"\n".as_ptr().cast());
                 return core::ptr::null_mut();
             }

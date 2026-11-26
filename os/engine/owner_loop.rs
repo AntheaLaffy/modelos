@@ -26,6 +26,46 @@ pub const MAX_INSTANCES: usize = 64;
 /// slices; this initial profile is not an Image's dispatch capacity.
 pub const EVENTS: usize = 32;
 
+/// One pass failure that repeats pass after pass: its first line prints,
+/// then one each time its count reaches a power of two, with that count.
+/// The serial line is the owner core's own: rq1-count-2-modelos on
+/// 4b8f96e26 printed 514,832 ROLE_ENGINE_PASS_POLL lines for one Instance
+/// that failed every pass, and every other Instance waited behind them.
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+struct Repeats {
+    last: core::sync::atomic::AtomicU64,
+    count: core::sync::atomic::AtomicU64,
+}
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+impl Repeats {
+    const fn new() -> Self {
+        Self {
+            last: core::sync::atomic::AtomicU64::new(u64::MAX),
+            count: core::sync::atomic::AtomicU64::new(0),
+        }
+    }
+    /// The count to print beside this failure, or `None` to keep it quiet.
+    fn note(&self, key: u64) -> Option<u64> {
+        use core::sync::atomic::Ordering::Relaxed;
+        let n = if self.last.swap(key, Relaxed) == key {
+            self.count.fetch_add(1, Relaxed) + 1
+        } else {
+            self.count.store(1, Relaxed);
+            1
+        };
+        n.is_power_of_two().then_some(n)
+    }
+    /// A pass that succeeded: the next failure prints at once.
+    fn clear(&self) {
+        self.last
+            .store(u64::MAX, core::sync::atomic::Ordering::Relaxed);
+    }
+}
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+static POLL_REPEATS: Repeats = Repeats::new();
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+static SITE_REPEATS: Repeats = Repeats::new();
+
 /// The runlist a device channel belongs to, if the owner gave it one. A
 /// channel outside the set is unranked.
 fn runlist_of(runlists: &crate::gpu::runlist::Runlists, channel: i32) -> Option<usize> {
@@ -130,14 +170,18 @@ pub fn pass<S>(
                 Err(error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                     {
-                        use crate::log::{put, put_hex};
-                        let mut line = [0u8; 96];
-                        let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POLL id=");
-                        at = put_hex(&mut line, at, candidate.id);
-                        at = put(&mut line, at, b" code=");
-                        at = put_hex(&mut line, at, error as u64);
-                        at = put(&mut line, at, b"\n");
-                        unsafe { crate::log::write_bytes(&line[..at]) };
+                        if let Some(n) = POLL_REPEATS.note(candidate.id << 8 | error as u64) {
+                            use crate::log::{put, put_hex};
+                            let mut line = [0u8; 112];
+                            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_POLL id=");
+                            at = put_hex(&mut line, at, candidate.id);
+                            at = put(&mut line, at, b" code=");
+                            at = put_hex(&mut line, at, error as u64);
+                            at = put(&mut line, at, b" repeats=");
+                            at = put_hex(&mut line, at, n);
+                            at = put(&mut line, at, b"\n");
+                            unsafe { crate::log::write_bytes(&line[..at]) };
+                        }
                     }
                     return Err(error);
                 }
@@ -998,19 +1042,48 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> Result<Pass> {
     if let Err(_error) = result.as_ref() {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {
-            use crate::log::{put, put_hex};
-            let mut line = [0u8; 160];
-            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_SITE code=");
-            at = put_hex(&mut line, at, *_error as u64);
-            at = put(&mut line, at, b" count=");
-            at = put_hex(&mut line, at, count as u64);
-            at = put(&mut line, at, b" act=");
-            at = put_hex(&mut line, at, u64::from(activation));
-            unsafe { crate::log::write_bytes(&line[..at]) };
+            if let Some(n) = SITE_REPEATS.note(*_error as u64) {
+                use crate::log::{put, put_hex};
+                let mut line = [0u8; 192];
+                let mut at = put(&mut line, 0, b"ROLE_ENGINE_PASS_SITE code=");
+                at = put_hex(&mut line, at, *_error as u64);
+                at = put(&mut line, at, b" count=");
+                at = put_hex(&mut line, at, count as u64);
+                at = put(&mut line, at, b" act=");
+                at = put_hex(&mut line, at, u64::from(activation));
+                at = put(&mut line, at, b" repeats=");
+                at = put_hex(&mut line, at, n);
+                unsafe { crate::log::write_bytes(&line[..at]) };
+            }
+        }
+    }
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    {
+        if result.is_ok() {
+            POLL_REPEATS.clear();
+            SITE_REPEATS.clear();
         }
     }
     let mut result = result?;
     result.activation = activation;
     live.copy_table.preferred = result.free_copy;
     Ok(result)
+}
+
+#[cfg(test)]
+mod repeats_tests {
+    #[test]
+    fn a_repeated_pass_failure_prints_at_powers_of_two_and_a_new_one_at_once() {
+        let r = super::Repeats::new();
+        let printed: alloc::vec::Vec<u64> = (0..20).filter_map(|_| r.note(7)).collect();
+        assert_eq!(printed, [1, 2, 4, 8, 16]);
+        assert_eq!(r.note(9), Some(1), "another failure prints at once");
+        assert_eq!(r.note(9), Some(2));
+        r.clear();
+        assert_eq!(
+            r.note(9),
+            Some(1),
+            "after a good pass the same one does too"
+        );
+    }
 }
