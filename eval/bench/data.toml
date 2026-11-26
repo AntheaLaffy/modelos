@@ -340,10 +340,10 @@ note = "W2 of docs/osdi/experiments.md, the rate sweep of RQ4: rate r replays th
 [data.venv_sllm]
 path = "/workspaces/venvs/perf-sllm"
 kind = "environment"
-source = "https://github.com/ServerlessLLM/ServerlessLLM/releases/tag/v0.8.0 ; https://pypi.org/project/serverless-llm/0.8.0/ ; https://pypi.org/project/datasets/5.2.0/"
-revision = "serverless-llm0.8.0, serverless-llm-store0.8.0, Torch2.8.0+cu126, Transformers5.22.2, Ray2.48.0, own datasets5.2.0 overlay"
-size_gib = 0.0
-note = "Own perf-sllm overlay reuses unchanged coordinator sllm312 packages and native Torch2.8/store0.8 ABI. Binary datasets dependency closure added. Optional absent vLLM backend is lazily imported, so the actual upstream Transformers backend loads without an unused vLLM/Torch stack. Native controller/router/storage-aware scheduler and autoscaler scene plus separate component control; actual text callbacks stream through an observation hook. GPU store/loader/function unverified."
+source = "https://github.com/ServerlessLLM/ServerlessLLM/releases/tag/v0.8.0 ; https://pypi.org/project/serverless-llm/0.8.0/ ; https://pypi.org/project/datasets/5.2.0/ ; https://pytorch.org/get-started/previous-versions/ ; https://download.pytorch.org/whl/cu128"
+revision = "serverless-llm0.8.0, serverless-llm-store0.8.0, Torch2.8.0+cu128, Transformers5.22.2, Ray2.48.0, own datasets5.2.0 overlay"
+size_gib = 4.175
+note = "Own perf-sllm overlay inherits unchanged coordinator sllm312 packages/store0.8, with same-version official Torch2.8cu128/11 CUDA binary dependencies for compiled sm_120; exact matching cuDNN/cuSPARSELt/NCCL shared, Triton3.4 inherited. Native CLI/extension/controller/backend CPU imports pass, CUDA remains uninitialized; GPU operation unverified. eval/bench/evidence/sllm-cu128-cpu.json. Binary datasets dependency closure retained. Optional absent vLLM backend is lazily imported, so the actual upstream Transformers backend loads without an unused vLLM/Torch stack. Native controller/router/storage-aware scheduler and autoscaler scene plus separate component control; actual text callbacks stream through an observation hook. GPU store/loader/function unverified."
 
 [data.sllm_source]
 path = "/workspaces/sllm-src"

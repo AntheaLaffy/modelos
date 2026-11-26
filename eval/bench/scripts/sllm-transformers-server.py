@@ -34,7 +34,8 @@ def ensure_store(storage, runtime=None):
             return
         with (runtime / 'server.log').open('ab') as log:
             child = subprocess.Popen(
-                ['/workspaces/venvs/sllm312/bin/sllm-store', 'start',
+                ['/workspaces/venvs/perf-sllm/bin/python', '-c',
+                 'from sllm_store.cli import main; main()', 'start',
                  '--storage-path', str(storage), '--port', '8073',
                  '--mem-pool-size', '2GB'], stdout=log, stderr=subprocess.STDOUT,
                 start_new_session=True)

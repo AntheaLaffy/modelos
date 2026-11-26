@@ -1,0 +1,164 @@
+{
+  "scope": "Installed binary prerequisite and CPU validation only. No GPU device/context/kernel/model function or benchmark number.",
+  "before": {
+    "scope": "Installed build metadata only; CUDA visibility empty, no device/context/kernel request",
+    "torch": "2.8.0+cu126",
+    "cuda_build": "12.6",
+    "compiled_arch_flags": "sm_50 sm_60 sm_70 sm_75 sm_80 sm_86 sm_90"
+  },
+  "after": {
+    "scope": "CPU imports and tiny CPU tensor operation only; CUDA_VISIBLE_DEVICES empty. No CUDA device/context/kernel or model/server request.",
+    "torch": "2.8.0+cu128",
+    "torch_file": "/workspaces/venvs/perf-sllm/lib/python3.12/site-packages/torch/__init__.py",
+    "cuda_build": "12.8",
+    "compiled_arch_flags": "sm_70 sm_75 sm_80 sm_86 sm_90 sm_100 sm_120",
+    "cuda_initialized": false,
+    "imports": {
+      "sllm_store.cli": "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/cli.py",
+      "sllm_store._C": "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/_C.cpython-312-x86_64-linux-gnu.so",
+      "sllm_store._checkpoint_store": "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/_checkpoint_store.cpython-312-x86_64-linux-gnu.so",
+      "sllm_store.transformers": "/workspaces/venvs/sllm312/lib/python3.12/site-packages/sllm_store/transformers.py",
+      "sllm.backends.transformers_backend": "/workspaces/sllm-src/sllm/backends/transformers_backend.py",
+      "sllm.controller": "/workspaces/sllm-src/sllm/controller.py",
+      "sllm_native_observer": "/workspaces/repository/eval/bench/scripts/sllm_native_observer.py",
+      "sllm_rq1_observer": "/workspaces/repository/eval/bench/scripts/sllm_rq1_observer.py"
+    },
+    "cpu_matmul": [
+      [
+        7.0,
+        10.0
+      ],
+      [
+        15.0,
+        22.0
+      ]
+    ],
+    "versions": {
+      "serverless-llm": "0.8.0",
+      "serverless-llm-store": "0.8.0",
+      "transformers": "5.22.2",
+      "ray": "2.48.0",
+      "triton": "3.4.0",
+      "nvidia-cudnn-cu12": "9.10.2.21",
+      "nvidia-cusparselt-cu12": "0.7.1",
+      "nvidia-nccl-cu12": "2.27.3"
+    },
+    "loaded_library_files": [
+      "/workspaces/build/perf/cuda/nvidia/cu13/lib/libcudart.so.13",
+      "/workspaces/venvs/perf-sllm/lib/python3.12/site-packages/nvidia/cublas/lib/libcublas.so.12",
+      "/workspaces/venvs/perf-sllm/lib/python3.12/site-packages/nvidia/cuda_runtime/lib/libcudart.so.12",
+      "/workspaces/venvs/perf-sllm/lib/python3.12/site-packages/torch/lib/libtorch_cuda.so"
+    ]
+  },
+  "provenance": {
+    "scope": "Binary prerequisite preparation only; no GPU device/context or inference. Original sllm312 and vLLM0.32 unchanged.",
+    "sources": [
+      "https://pytorch.org/blog/pytorch-2-7/",
+      "https://pytorch.org/get-started/previous-versions/",
+      "https://download.pytorch.org/whl/cu128",
+      "https://pypi.org/simple"
+    ],
+    "torch": "2.8.0+cu128",
+    "changed_dependencies": [
+      "nvidia-cuda-nvrtc-cu12==12.8.93",
+      "nvidia-cuda-runtime-cu12==12.8.90",
+      "nvidia-cuda-cupti-cu12==12.8.90",
+      "nvidia-cublas-cu12==12.8.4.1",
+      "nvidia-cufft-cu12==11.3.3.83",
+      "nvidia-curand-cu12==10.3.9.90",
+      "nvidia-cusolver-cu12==11.7.3.90",
+      "nvidia-cusparse-cu12==12.5.8.93",
+      "nvidia-nvtx-cu12==12.8.90",
+      "nvidia-nvjitlink-cu12==12.8.93",
+      "nvidia-cufile-cu12==1.13.1.3"
+    ],
+    "reuse_exact_versions": [
+      "nvidia-cudnn-cu12==9.10.2.21",
+      "nvidia-cusparselt-cu12==0.7.1",
+      "nvidia-nccl-cu12==2.27.3"
+    ],
+    "download_directory": "/local-nvme/base-sllm-cu128-downloads",
+    "destination": "Existing own perf-sllm overlay; no environment copy. Install only after actual CPU topology diagnostic exits."
+  },
+  "downloads": {
+    "downloads": [
+      {
+        "filename": "nvidia_cuda_nvrtc_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "bytes": 88040029,
+        "unpacked_bytes": 222208780
+      },
+      {
+        "filename": "nvidia_cublas_cu12-12.8.4.1-py3-none-manylinux_2_27_x86_64.whl",
+        "bytes": 594346921,
+        "unpacked_bytes": 869571101
+      },
+      {
+        "filename": "nvidia_cufile_cu12-1.13.1.3-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 1197834,
+        "unpacked_bytes": 3347697
+      },
+      {
+        "filename": "nvidia_cusparse_cu12-12.5.8.93-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 288216466,
+        "unpacked_bytes": 388351850
+      },
+      {
+        "filename": "nvidia_cuda_cupti_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 10248621,
+        "unpacked_bytes": 42519186
+      },
+      {
+        "filename": "nvidia_nvjitlink_cu12-12.8.93-py3-none-manylinux2010_x86_64.manylinux_2_12_x86_64.whl",
+        "bytes": 39254836,
+        "unpacked_bytes": 94180576
+      },
+      {
+        "filename": "nvidia_nvtx_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 89954,
+        "unpacked_bytes": 367247
+      },
+      {
+        "filename": "nvidia_cuda_runtime_cu12-12.8.90-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 954765,
+        "unpacked_bytes": 4991977
+      },
+      {
+        "filename": "nvidia_cusolver_cu12-11.7.3.90-py3-none-manylinux_2_27_x86_64.whl",
+        "bytes": 267506905,
+        "unpacked_bytes": 405119140
+      },
+      {
+        "filename": "torch-2.8.0+cu128-cp312-cp312-manylinux_2_28_x86_64.whl",
+        "bytes": 889046175,
+        "unpacked_bytes": 1695209151
+      },
+      {
+        "filename": "nvidia_curand_cu12-10.3.9.90-py3-none-manylinux_2_27_x86_64.whl",
+        "bytes": 63619976,
+        "unpacked_bytes": 138917483
+      },
+      {
+        "filename": "nvidia_cufft_cu12-11.3.3.83-py3-none-manylinux2014_x86_64.manylinux_2_17_x86_64.whl",
+        "bytes": 193118695,
+        "unpacked_bytes": 281139226
+      }
+    ],
+    "total_unpacked_bytes": 4145923414
+  },
+  "install_exit": 0,
+  "own_overlay_bytes": 4483215706,
+  "validation": [
+    "sllm-store CLI through own Python --help0; bundled native checkpoint extension imports in upstream CLI load order0",
+    "CPU tensor matmul0, native store/controller/backend and both live observation hooks import0, cuda_initialized false",
+    "headline-qwen2-sllm-native --dry0 and rq1-count-2-sllm-native --dry0; component wrapper AST0"
+  ],
+  "details": [
+    "Original sllm312 and vLLM0.32 environments were not modified. Existing own perf-sllm now overlays Torch2.8cu128 and11 required binary CUDA packages.",
+    "Exactly matching cudnn9.10.2.21/cusparselt0.7.1/nccl2.27.3 directories symlink to original packages; Triton3.4 inherited. No copied environment or native build.",
+    "Native store daemon launched with own Python invoking original sllm_store.cli.main, so store and inference use the same Torch build.",
+    "Initial ad-hoc CPU import probe tried checkpoint_store before upstream server loaded bundled libglog and raised missing libglog.so.1; ordinary original CLI ordering passes without any package patch.",
+    "Both libtorch CUDA12.8 and existing native store extension CUDA13 runtime appear in process mappings. Import success proves loadability only; native CUDA/store operations remain untested."
+  ],
+  "download_cache_cleanup": "All12 installed wheel copies removed from dedicated NVMe download staging after CPU imports; filenames/sizes/versions, metadata, requirements and install logs retained. No raw receipts/model/store data deleted.",
+  "gpu_status": "Coordinator hold in force; fresh native r4 and RQ1 functions are not submitted."
+}

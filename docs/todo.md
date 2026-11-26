@@ -261,6 +261,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Own nativeSLLM overlay now uses official Torch2.8.0+cu128 with compiled sm_120 and11 binary CUDA dependencies; unchanged same-version cuDNN/cuSPARSELt/NCCL/Triton reused, original sllm312/vLLM0.32 untouched. CPU native CLI/extensions/controller/backend imports pass with CUDA uninitialized; eval/bench/evidence/sllm-cu128-cpu.json. Store entry point uses the same overlay Python; native/RQ1 scene dry0. Under5GiB installed/download limits, software wheel caches removed; GPU function still pending, no GPU queue under hold.
+
 - Baselines, 11-26: CPU-only native Ray deployment now registers both nodes and executes real remote tasks on control and worker resources, each with zero GPUs; eval/bench/evidence/sllm-ray-cpu-r5.json. Fixed GCS-port/head-raylet socket race by waiting for control-node registration before local worker launch. Native and RQ1 scenes dry0; no GPU inference or full native-policy function claimed.
 
 - Baselines, 11-26: CPU-only Ray startup diagnostic (both nodes0GPU, no model/controller/inference) exposes AF_UNIX path-length failure before worker launch; eval/bench/evidence/sllm-ray-cpu-r1.json. Native Backend also supplies longTMPDIR. Added short Ray directory alias retaining all logs in job; help/AST/dry0, CPU r2 detached. No GPU resource/wait used; stale rq1h pointer removed per15:58Z order.
