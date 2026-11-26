@@ -69,10 +69,10 @@
     {
       "baseline": "ServerlessLLM0.8 native policy",
       "scene": "headline-qwen2-sllm-native",
-      "receipt": "eval/bench/evidence/sllm-native-function-r3.json",
+      "receipt": "eval/bench/evidence/sllm-native-function-r4.json",
       "actual_exit": 1,
-      "observed_scope": "Base formats completed; Ray head failed localhost resolution before worker/controller/HTTP/request.",
-      "beyond_observation": "No native policy or model request succeeded. Later CPU fixes/preparation are not a replacement GPU function. Corrected logical resources now have a real19-actor CPU constructor receipt; policy/store/model GPU function remains unverified.",
+      "observed_scope": "Ray cluster and native store/model registration completed; controller last handle dropped on start return, GCS destroyed controller/routers; first generation HTTP500, no replies.",
+      "beyond_observation": "No successful native inference, policy, stream or capacity. Owner handle retained in wrapper now; no GPU rerun under once-only grant.",
       "preparation_receipts": [
         "eval/bench/evidence/sllm-ray-cpu-r5.json",
         "eval/bench/evidence/sllm-cu128-cpu.json",
@@ -83,7 +83,8 @@
         "eval/bench/evidence/rq1-sllm-points-cpu.json",
         "eval/bench/evidence/sllm-native-actors-cpu-r8.json"
       ],
-      "next": "Fresh native mixedr4, then native RQ1 callback/prompt/read-only-store functionr1 using completed canonical formats."
+      "next": "Separate RQ1 callback/prompt/store function remains unrun; recheck coordinator/q27/RQ1 priority before any launch. Native r4 will not be rerun.",
+      "previous_receipt": "eval/bench/evidence/sllm-native-function-r3.json"
     },
     {
       "baseline": "XSched1.2.0 released Lv1 on vLLM0.32",

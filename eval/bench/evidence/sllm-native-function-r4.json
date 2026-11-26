@@ -1,0 +1,33 @@
+{
+  "scope": "Native cluster/store initialization followed by loss of controller ownership before first generation; not a successful model request or native policy function",
+  "scene": "headline-qwen2-sllm-native",
+  "job": "/workspaces/modelos/jobs/base-sllm-native-function-r4",
+  "source_record": "/workspaces/modelos/jobs/base-sllm-native-function-r4/source.txt",
+  "exit": 1,
+  "guest_memory_mib": 32768,
+  "worker_budget_mib": 43008,
+  "observed": [
+    "Ray head and worker started; original controller and store manager initialized the worker and collected GPU hardware information.",
+    "Both canonical checkpoints registered in the native store; original controller worker logs confirm both model registrations.",
+    "First real generation returned HTTP500; app_lib could not find named Router qwen3-0.6b-half. reply-error.json has no completed replies.",
+    "GCS logs explicitly report controller has no references and destroy it and its child scheduler/store/router actors before request failure."
+  ],
+  "cause": "Cluster.start kept the non-detached controller handle only in a local variable. Returning from start dropped its last owner; a name alone does not preserve a non-detached Ray actor.",
+  "fix": "Keep that same upstream controller handle on the owning Cluster for its serving lifetime; native actor options, scheduler, scaler, models, requests and benchmark settings unchanged. RQ1Cluster inherits this fix.",
+  "raw_receipts": [
+    "reply-error.json",
+    "lifecycle/model-0/server.log",
+    "lifecycle/model-1/server.log",
+    "sllm-native-head.log",
+    "sllm-native-worker.log",
+    "sllm-native-ray/ray/session_2026-11-26_20-10-29_193810_298/logs/gcs_server.out",
+    "sllm-native-ray/ray/session_2026-11-26_20-10-29_193810_298/logs/worker-42a4492a0ffcc5f3ab08b249aeb43b8a0834376a723c05e4dc7a6871-01000000-1014.out",
+    "memory.json"
+  ],
+  "limits": "No coherent generation, native loading policy, stream, GPU backend or capacity qualification. Store initialization and GPU inventory are not inference. Later dashboard/raylet exit lines occur during teardown and are not established causes of the earlier missing Router. No rerun of r4; any future native GPU retry requires new coordinator steering. Separate RQ1 function has not run.",
+  "validation": {
+    "python_AST": 0,
+    "native_scene_dry": 0,
+    "RQ1_scene_dry": 0
+  }
+}

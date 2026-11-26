@@ -114,6 +114,8 @@ class Cluster:
         controller = ray.remote(SllmController).options(
             name='controller', num_cpus=1, resources={'control_node': .1}).remote(
             {'enable_storage_aware': True, 'enable_migration': False})
+        # Named Ray actors still need an owning handle after start returns.
+        self.controller = controller
         ray.get(controller.start.remote())
         for model in self.cfg['cluster_models']:
             ray.get(controller.register.remote({
