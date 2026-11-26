@@ -35,5 +35,6 @@
     "headline-azure6-sleep1 --dry": 0,
     "headline-azure6-sleep2 --dry": 0
   },
-  "pending": "Function check both levels; sleep1 offloaded-weight RAM demand may exceed fixed guest capacity"
+  "pending": "Function check both levels; sleep1 offloaded-weight RAM demand may exceed fixed guest capacity",
+  "sleep1_function_control": "eval/bench/evidence/vllm-sleep1-function-r1.json: exit0 on first0.6B backend only, reallevel1park/wake/originalreply; notsixmodelcapacity"
 }

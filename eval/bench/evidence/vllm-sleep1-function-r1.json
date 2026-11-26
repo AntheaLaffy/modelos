@@ -1,0 +1,27 @@
+{
+  "scope": "One-model real sleep/wake/request control only; not Azure6 startup, multi-model capacity or latency data",
+  "scene": "headline-azure6-sleep1",
+  "job": "/workspaces/modelos/jobs/base-sleep1-function-r1",
+  "exit": 0,
+  "source_record": "/workspaces/modelos/jobs/base-sleep1-function-r1/source.txt",
+  "model": "First declared Qwen3-0.6B-copy0 BF16 onvLLM0.32.0",
+  "case_id": "azure-functions-48022",
+  "mechanism": "Original upstream CuMem sleep backend, POST/sleep?level=1 then POST/wake_up then original completion; native log records weights backed up toCPU and KV discarded.",
+  "http_receipts": {
+    "sleep_level1": 200,
+    "wake_up": 200,
+    "completion": 200
+  },
+  "raw_server_log": "lifecycle/model-0/server.log:139-148",
+  "replies": [
+    {
+      "model_id": "qwen3-0.6b-copy0",
+      "case_id": "azure-functions-48022",
+      "text": "ite,\" underscoring the profound and enigmatic nature of these commands. The language employed is not merely descriptive but also serves to evoke a sense of awe and reverence, inviting the audience to contemplate the depth and complexity of",
+      "finish_reason": "length"
+    }
+  ],
+  "manual_text_review": "Readable continuation of the original supplied prompt, ended at its original output limit; no quality or output-identity verdict.",
+  "boundary": "Function helper intentionally runs only the first declared0.6B backend. Historical six-model sleep1 guest OOM remains unresolved and is not erased by this control. No timing values extracted.",
+  "remaining": "Level2 has its own queued function and receipt; full RQ1 model-count/rate/SLO runs are separate work."
+}

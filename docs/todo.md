@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: vLLM sleep1 functionr1 exit0 on first0.6B backend: upstream CuMem park(level1), wake and original Azure6 request all HTTP200, readable text; eval/bench/evidence/vllm-sleep1-function-r1.json. Single-model mechanism only, historical six-model guest OOM/capacity unresolved; no timings extracted. NativeServerlessLLM currently haslease, other queued functions remain pending.
+
 - Baselines, 11-26: 27B HiCache/full262144/NEXTN functionr1 exits1 before request: target+MTP weights loaded, hybrid state pool1slot versus5needed per request gives max_num_reqs0. eval/bench/evidence/sglang-27b-hicache-function-r1.json. Original context/MTP/precision/settings retained; exact setup refusal, not zero-SLO data or universal HiCache unsupported claim. Sleep/nativeSLLM/same-input jobs already queued.
 
 - Baselines, 11-26: MPS functionr1 exit0: both original0.6B/8B servers answer and native control ps lists both EngineCore clients318/643 on MPSserver359 on5090; eval/bench/evidence/mps-function-r1.json. Both readable,8B repetitive; actual MPS attachment confirmed separately from HTTP. No SLO/capacity/priority benefit measured. HiCache/sleep/nativeSLLM jobs already queued.
