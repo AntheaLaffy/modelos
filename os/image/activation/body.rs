@@ -366,6 +366,89 @@ impl Body {
         }
         Some(need)
     }
+    /// Reserve the original native staging geometry before accepting I/O.
+    /// A byte-only hold does not protect aligned extents or Object records.
+    /// On refusal, every unposted backing goes back; an existing read's
+    /// targets are never replaced or released by this admission.
+    pub(crate) unsafe fn reserve_native_ram(&mut self) -> Result<bool> {
+        if !self.is_native()
+            || self.prepared != 0
+            || self.step.is_some()
+            || !self.reserved_ram.is_empty()
+        {
+            return Ok(true);
+        }
+        let header = self.header_of();
+        let asks = [
+            (NativePart::Weights, header.weights()),
+            (NativePart::Rotary, header.rotary()),
+            (NativePart::Programs, header.programs()),
+        ]
+        .into_iter()
+        .flat_map(|(kind, whole)| {
+            let ranges = StagingRanges::new(kind, whole);
+            let count = ranges
+                .as_ref()
+                .map_err(|e| *e)
+                .and_then(|r| r.len())
+                .unwrap_or(1);
+            (0..count).map(move |index| {
+                let range = ranges.as_ref().map_err(|e| *e)?.get(index)?;
+                Self::staging(range).map(|(_, _, bytes, alignment)| (bytes, alignment))
+            })
+        });
+        Self::reserve_pieces(
+            &mut self.reserved_ram,
+            &mut self.waiting_ram,
+            &mut self.staging_refusal,
+            asks,
+        )
+    }
+    unsafe fn reserve_pieces(
+        held: &mut alloc::vec::Vec<Option<RamBuffer>>,
+        waiting: &mut Option<core::alloc::Layout>,
+        refusal: &mut Option<(u64, u64, u64, u64, u64, u64)>,
+        asks: impl IntoIterator<Item = Result<(u64, u64)>>,
+    ) -> Result<bool> {
+        for ask in asks {
+            let (bytes, alignment) = ask?;
+            let layout = core::alloc::Layout::from_size_align(bytes as usize, alignment as usize)
+                .map_err(|_| Error::Capacity)?;
+            let allocation = if held.try_reserve(1).is_err() {
+                Err(crate::memory::Error::Capacity)
+            } else {
+                RamBuffer::allocate(4, bytes, alignment)
+            };
+            match allocation {
+                Ok(buffer) => held.push(Some(buffer)),
+                Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
+                    *waiting = Some(layout);
+                    *refusal = Some(objects::with_memory(|m| {
+                        (
+                            bytes,
+                            alignment,
+                            m.stats(Tier::Ram).free_bytes,
+                            m.largest_free_aligned(Tier::Ram, alignment).unwrap_or(0),
+                            m.occupancy().1 as u64,
+                            held.len() as u64,
+                        )
+                    }));
+                    for buffer in held.iter_mut() {
+                        super::retirement::buffer(buffer)?;
+                    }
+                    held.clear();
+                    return Ok(false);
+                }
+                Err(_) => return Err(Error::Engine),
+            }
+        }
+        *waiting = None;
+        *refusal = None;
+        Ok(true)
+    }
+    pub(crate) fn staging_refusal(&self) -> Option<(u64, u64, u64, u64, u64, u64)> {
+        self.staging_refusal
+    }
     /// The RAM budget admitted this body's whole need before its first read
     /// (`policy::budget::admit_ram`): its admission deadline counts from
     /// here, not from the wait before it.
@@ -403,7 +486,11 @@ impl Body {
         let (leading, transfer, backing, alignment) = Self::staging(source)?;
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
             .map_err(|_| Error::Capacity)?;
-        let buffer = match RamBuffer::allocate(4, backing, alignment) {
+        let reserved = self.reserved_ram.get_mut(index).and_then(Option::take);
+        let buffer = match reserved
+            .map(Ok)
+            .unwrap_or_else(|| RamBuffer::allocate(4, backing, alignment))
+        {
             Ok(buffer) => buffer,
             Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
                 // This attempt accepted no I/O and initialized no descriptor.
@@ -805,6 +892,11 @@ impl Body {
             return Err(Error::State);
         }
         self.step = None;
+        if let Some(buffer) = self.reserved_ram.iter_mut().find(|buffer| buffer.is_some()) {
+            super::retirement::buffer(buffer)?;
+            return Ok(false);
+        }
+        self.reserved_ram.clear();
         if self.prepared != 0 {
             let read = &mut *self.reads.add(self.prepared - 1);
             super::retirement::buffer(&mut read.buffer)?;
@@ -816,7 +908,11 @@ impl Body {
     }
     /// Transfer the SAME drained reader back to its original Image owner.
     pub(crate) fn into_native_parts(self, next: u64) -> core::result::Result<Parts, (Error, Self)> {
-        if self.metadata.is_some() || self.prepared != 0 || self.step.is_some() {
+        if self.metadata.is_some()
+            || self.prepared != 0
+            || self.step.is_some()
+            || self.reserved_ram.iter().any(Option::is_some)
+        {
             return Err((Error::State, self));
         }
         let (Some(header), Some(directory)) = (self.bag_header, self.native_directory) else {
@@ -998,6 +1094,12 @@ pub struct Body {
     /// The backing admission a native read is waiting on, so the Engine can
     /// shed a drained parked body's RAM and retry.
     waiting_ram: Option<core::alloc::Layout>,
+    /// Original native staging backings, reserved before the first read and
+    /// consumed by the existing one-ahead read cursor in source order.
+    reserved_ram: alloc::vec::Vec<Option<RamBuffer>>,
+    // Failed bytes/alignment, free bytes, largest aligned span, free records
+    // and pieces already charged at refusal (before the unposted rollback).
+    staging_refusal: Option<(u64, u64, u64, u64, u64, u64)>,
     failed: Option<Error>,
     /// Loads the plan names from the weight source.
     weight: u32,
@@ -1194,6 +1296,8 @@ impl Body {
             gpu: None,
             prepared: 0,
             waiting_ram: None,
+            reserved_ram: alloc::vec::Vec::new(),
+            staging_refusal: None,
             failed: None,
             weight: 0,
             site: 0,
@@ -1294,6 +1398,8 @@ impl Body {
             gpu: None,
             prepared: 0,
             waiting_ram: None,
+            reserved_ram: alloc::vec::Vec::new(),
+            staging_refusal: None,
             failed: None,
             weight: 0,
             site: 0,
@@ -1438,6 +1544,8 @@ impl Body {
             gpu: None,
             prepared: 0,
             waiting_ram: None,
+            reserved_ram: alloc::vec::Vec::new(),
+            staging_refusal: None,
             failed: Some(Error::State),
             weight: 0,
             site: 1,
@@ -3459,5 +3567,89 @@ mod tests {
         assert_eq!(at(1000 + 4096, 8), None);
         // An undrained read is not a destination yet.
         assert_eq!(unsafe { super::code_at(base, 1, 0, 1000, 128) }, None);
+    }
+}
+
+#[cfg(test)]
+mod staging_reservation_tests {
+    use super::*;
+    #[test]
+    fn native_staging_reserves_its_shape_or_returns_every_unposted_piece() {
+        unsafe {
+            const M: u64 = 1 << 20;
+            let _pool = objects::HostPool::new(64 * M as usize);
+            let mut a = Some(RamBuffer::allocate(4, 16 * M, 2 * M).unwrap());
+            let mut b = Some(RamBuffer::allocate(4, 16 * M, 2 * M).unwrap());
+            let mut c = Some(RamBuffer::allocate(4, 16 * M, 2 * M).unwrap());
+            let mut d = Some(RamBuffer::allocate(4, 8 * M, 2 * M).unwrap());
+            super::super::retirement::buffer(&mut a).unwrap();
+            super::super::retirement::buffer(&mut c).unwrap();
+            let before = objects::with_memory(|m| m.stats(Tier::Ram));
+            assert!(before.free_bytes >= 40 * M);
+            assert!(
+                objects::with_memory(|m| m.largest_free_aligned(Tier::Ram, 2 * M)).unwrap()
+                    < 24 * M
+            );
+            let mut held = alloc::vec::Vec::new();
+            let mut waiting = None;
+            let mut refusal = None;
+            assert!(!Body::reserve_pieces(
+                &mut held,
+                &mut waiting,
+                &mut refusal,
+                [Ok((16 * M, 2 * M)), Ok((24 * M, 2 * M))]
+            )
+            .unwrap());
+            assert!(held.is_empty());
+            assert_eq!(waiting.unwrap().size(), (24 * M) as usize);
+            let (bytes, alignment, free, largest, _, pieces) = refusal.unwrap();
+            assert_eq!((bytes, alignment, pieces), (24 * M, 2 * M, 1));
+            assert!(
+                free >= 24 * M && largest < 24 * M,
+                "the refused geometry is observed BEFORE returning its first piece"
+            );
+            assert_eq!(
+                objects::with_memory(|m| m.stats(Tier::Ram)),
+                before,
+                "the first admitted piece rolls back when the second cannot fit"
+            );
+            super::super::retirement::buffer(&mut b).unwrap();
+            assert!(Body::reserve_pieces(
+                &mut held,
+                &mut waiting,
+                &mut refusal,
+                [Ok((16 * M, 2 * M)), Ok((24 * M, 2 * M))]
+            )
+            .unwrap());
+            assert!(waiting.is_none());
+            let ids: alloc::vec::Vec<_> =
+                held.iter().map(|b| b.as_ref().unwrap().object()).collect();
+            assert_eq!(
+                held.iter()
+                    .map(|b| b.as_ref().unwrap().physical().bytes)
+                    .sum::<u64>(),
+                40 * M
+            );
+            assert!(matches!(
+                objects::with_memory(|m| m.allocate(
+                    crate::memory::Kind::KvBlock,
+                    Tier::Ram,
+                    24 * M,
+                    2 * M
+                )),
+                Err(crate::memory::Error::NoSpace)
+            ));
+            for id in ids {
+                assert!(objects::with_memory(|m| m.get(id)).is_ok());
+            }
+            // The same capabilities supply the original ordered read targets.
+            let mut first = held[0].take();
+            assert_eq!(first.as_ref().unwrap().physical().bytes, 16 * M);
+            super::super::retirement::buffer(&mut first).unwrap();
+            for b in held.iter_mut() {
+                super::super::retirement::buffer(b).unwrap();
+            }
+            super::super::retirement::buffer(&mut d).unwrap();
+        }
     }
 }

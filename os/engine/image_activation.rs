@@ -70,6 +70,9 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     match images.creation_state() {
         CreationState::Catalogue => return false,
         CreationState::Occupied(current) => {
+            if images.retain_failed_native().unwrap_or(false) {
+                return true;
+            }
             if current.is_some_and(|id| {
                 loading::load_operation(id).is_ok_and(|op| op.state == loading::State::Failed)
             }) {

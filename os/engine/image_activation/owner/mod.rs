@@ -812,6 +812,115 @@ impl Owner {
         activation_stage(&mut self.timing, stage, instance, request.ticket);
     }
 
+    /// A failed cold native activation does not own the serving pipeline
+    /// forever. Move its original partial owners to Retained without retiring
+    /// accepted work, then let another Image wake. Boot failures before Serving
+    /// and graph/resource owners are not claimed by this native early-stage path.
+    pub(crate) unsafe fn retain_failed_native(&mut self) -> crate::Result<bool> {
+        if !self.restore_failed
+            || self.restoring.is_none()
+            || self.runtime_operation.is_some()
+            || self.graph_body
+            || self.native_resources.is_some()
+            || self.native_acceptance.is_some()
+            || self.boot.stage != Some(crate::platform::boot::Stage::Serving)
+        {
+            return Ok(false);
+        }
+        let Some(Ok(image)) = self.native_image.as_ref() else {
+            return Ok(false);
+        };
+        if image.graph().is_some() {
+            return Ok(false);
+        }
+        let instance = image.instance().ok_or(crate::Error::State)?;
+        let source = self.current_source.ok_or(crate::Error::State)?;
+        // There is exactly one free channel capability: still in restore,
+        // or returned by a refused Upload constructor. An Upload may itself
+        // retain its accepted channel and cannot be dismantled here.
+        if self.restore_channel.is_some()
+            && self
+                .native_upload
+                .as_ref()
+                .is_some_and(|upload| matches!(upload, Err((_, _, Some(_)))))
+        {
+            return Err(crate::Error::State);
+        }
+        let error = self
+            .body
+            .as_ref()
+            .and_then(|body| match body {
+                Ok(body) => body.failed_error(),
+                Err((error, _)) => Some(*error),
+            })
+            .or_else(|| {
+                self.native_upload
+                    .as_ref()
+                    .and_then(|u| u.as_ref().err())
+                    .map(|(e, _, _)| *e)
+            })
+            .or_else(|| {
+                self.native_code
+                    .as_ref()
+                    .and_then(|c| c.as_ref().err())
+                    .map(|(e, _)| *e)
+            });
+        let Some(error) = error else { return Ok(false) };
+        let retained = self
+            .retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?;
+        retained.reserve()?;
+        let Some(Ok(image)) = self.native_image.take() else {
+            unreachable!()
+        };
+        let body = self.body.take().map(|body| match body {
+            Ok(body) | Err((_, body)) => body,
+        });
+        let mut channel = self.restore_channel.take();
+        let upload = self.native_upload.take().and_then(|upload| match upload {
+            Ok(upload) => Some(upload),
+            Err((_, upload, returned)) => {
+                if returned.is_some() {
+                    channel = returned;
+                }
+                upload
+            }
+        });
+        let code = self.native_code.take().and_then(|code| match code {
+            Ok(code) => Some(code),
+            Err((_, code)) => code,
+        });
+        retained.keep_failed_native(
+            image,
+            source,
+            instance,
+            body,
+            upload,
+            code,
+            channel,
+            self.restore_growth.take(),
+            self.next_activation_step,
+            error,
+        );
+        self.restoring = None;
+        self.restore_failed = false;
+        self.current_source = None;
+        // The per-Image error remains in its failed retained entry and raw
+        // receipt. Do not poison a different Image's registration after boot
+        // already reached Serving; the boot origin/stage are unchanged.
+        self.boot.failed = None;
+        self.reset_image_stages();
+        #[cfg(all(target_os = "none", not(test)))]
+        {
+            puts(c"ROLE_IMAGE failed_native_retained instance=");
+            envelope::role_hex(instance);
+            puts(c" code=");
+            envelope::role_hex(error as u64);
+            puts(c"; original_partial_owners_retained_pipeline_vacant\n");
+        }
+        Ok(true)
+    }
     /// Return a stage refusal once; no control table is written by Image.
     pub(crate) fn creation_failure(
         &mut self,
@@ -1273,8 +1382,73 @@ impl Owner {
                     }
                 }
             }
-            if self.body.is_some() {
-                self.body_admitted = true;
+            if let Some(Ok(body)) = self.body.as_ref() {
+                self.body_admitted = !body.is_native();
+            }
+        }
+        // Admit the actual native backing geometry before the first disk
+        // read, for a cold wake as well as a first activation. A query/hold
+        // alone cannot keep another Instance's growth out of those extents.
+        if !self.body_admitted {
+            let admission = match self.body.as_mut() {
+                Some(Ok(body)) if body.is_native() => Some((
+                    body.instance(),
+                    body.ram_need().unwrap_or(0),
+                    body.reserve_native_ram(),
+                )),
+                _ => None,
+            };
+            if let Some((instance, need, admission)) = admission {
+                match admission {
+                    Ok(true) => {
+                        if let Some(Ok(body)) = self.body.as_mut() {
+                            body.admitted(envelope::role_now_ns());
+                        }
+                        self.body_admitted = true;
+                    }
+                    Ok(false) => {
+                        if !self.request_room_ram(instance) {
+                            let free = crate::platform::objects::free_bytes();
+                            let first = self.retained_activations.as_mut().is_some_and(|images| {
+                                images.refusal(c"native_staging", instance, need, free)
+                            });
+                            if first {
+                                if let Some(observation) = self
+                                    .body
+                                    .as_ref()
+                                    .and_then(|body| body.as_ref().ok())
+                                    .and_then(|body| body.staging_refusal())
+                                {
+                                    puts(c"ROLE_NATIVE_STAGING_REFUSED instance=");
+                                    envelope::role_hex(instance);
+                                    for (name, value) in [
+                                        (c" demand_bytes=", observation.0),
+                                        (c" demand_alignment=", observation.1),
+                                        (c" free_at_refusal=", observation.2),
+                                        (c" largest_aligned=", observation.3),
+                                        (c" free_records=", observation.4),
+                                        (c" unposted_pieces=", observation.5),
+                                    ] {
+                                        puts(name);
+                                        envelope::role_hex(value);
+                                    }
+                                    puts(c"; before_unposted_rollback_no_io_accepted\n");
+                                }
+                            }
+                            if self.restoring.is_some() {
+                                let _ = self.defer_cold_staging(need, free);
+                            } else if self.runtime_operation.is_none() {
+                                self.defer_activation(instance, need, free);
+                            }
+                        }
+                        return;
+                    }
+                    Err(error) => {
+                        if let Some(Ok(body)) = self.body.take() {
+                            self.body = Some(Err((error, body)));
+                        }
+                    }
+                }
             }
         }
         let Some(result) = self.body.as_mut() else {
@@ -1331,6 +1505,17 @@ impl Owner {
                 envelope::role_hex(body.span());
                 puts(c" extent_bytes=");
                 envelope::role_hex(body.extent_bytes());
+                if let Some(demand) = body.ram_demand() {
+                    puts(c" demand_bytes=");
+                    envelope::role_hex(demand.size() as u64);
+                    puts(c" demand_alignment=");
+                    envelope::role_hex(demand.align() as u64);
+                    puts(c" largest_aligned=");
+                    envelope::role_hex(crate::platform::objects::with_memory(|m| {
+                        m.largest_free_aligned(crate::memory::Tier::Ram, demand.align() as u64)
+                            .unwrap_or(0)
+                    }));
+                }
                 puts(c" ram_objects=");
                 envelope::role_hex(crate::platform::objects::with_memory(|m| {
                     m.objects()
@@ -1346,6 +1531,110 @@ impl Owner {
                 puts(c"; owners_retained\n");
             }
         }
+    }
+
+    /// Return a cold wake whose unposted staging reservation was refused.
+    unsafe fn defer_cold_staging(&mut self, need: u64, free: u64) -> crate::Result<()> {
+        if !matches!(self.native_image, Some(Ok(_))) || self.native_upload_started {
+            return Err(crate::Error::State);
+        }
+        self.retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?
+            .reserve()?;
+        let mut body = match self.body.take() {
+            Some(Ok(body)) => body,
+            other => {
+                self.body = other;
+                return Err(crate::Error::State);
+            }
+        };
+        let next = match body.next_step_id() {
+            Ok(next) => next.max(self.next_activation_step),
+            Err(error) => {
+                self.body = Some(Ok(body));
+                return Err(error);
+            }
+        };
+        match body.retire() {
+            Ok(true) => {}
+            Ok(false) => {
+                self.body = Some(Ok(body));
+                return Err(crate::Error::State);
+            }
+            Err(error) => {
+                self.body = Some(Ok(body));
+                return Err(error);
+            }
+        }
+        let parts = match body.into_parts(next) {
+            Ok(parts) => parts,
+            Err((error, body)) => {
+                self.body = Some(Ok(body));
+                return Err(error);
+            }
+        };
+        let Some(Ok(image)) = self.native_image.as_mut() else {
+            unreachable!()
+        };
+        match image.return_parts(parts) {
+            Ok(()) => {}
+            Err((error, parts)) => {
+                self.body = Some(image::activation::body::Body::new(
+                    parts,
+                    envelope::role_now_ns(),
+                ));
+                return Err(error);
+            }
+        }
+        self.next_activation_step = next;
+        self.return_unread_wake(need, free)
+    }
+    /// No Body, Upload or GPU work may remain when a wake returns to the
+    /// retained table. A later request takes the same Image/channel again.
+    unsafe fn return_unread_wake(&mut self, need: u64, free: u64) -> crate::Result<()> {
+        if self.body.is_some()
+            || self.native_upload_started
+            || self.native_upload.is_some()
+            || self.native_code.is_some()
+            || self.native_resources.is_some()
+            || self.native_acceptance.is_some()
+        {
+            return Err(crate::Error::State);
+        }
+        let instance = self
+            .native_image
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|image| image.instance())
+            .ok_or(crate::Error::State)?;
+        let request = self.restoring.ok_or(crate::Error::State)?;
+        let source = self.current_source.ok_or(crate::Error::State)?;
+        let retained = self
+            .retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?;
+        retained.reserve()?;
+        super::super::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
+        let Some(Ok(image)) = self.native_image.take() else {
+            unreachable!()
+        };
+        retained.return_unread_wake(
+            image,
+            source,
+            instance,
+            self.restore_channel.take(),
+            self.restore_tokens,
+            self.restore_growth.take(),
+            need,
+            self.next_activation_step,
+        );
+        let _ = retained.refusal(c"wake_staging", instance, need, free);
+        self.restoring = None;
+        self.restore_failed = false;
+        self.current_source = None;
+        self.reset_image_stages();
+        Ok(())
     }
 
     /// A catalogue Image's first activation whose RAM nothing reclaimable
@@ -1454,6 +1743,9 @@ impl Owner {
                 self.gpu_space.as_mut(),
                 self.native_channels.as_mut(),
             ) {
+                if body.is_native() && !self.body_admitted {
+                    return;
+                }
                 if !body.is_native() {
                     if !self.graph_residency_done || !self.body_done {
                         return;
@@ -2403,6 +2695,143 @@ mod cold_tests {
             code: None,
             resources: None,
             graph: None,
+        }
+    }
+    #[test]
+    fn an_unread_cold_wake_returns_its_channel_capacity_and_pipeline_on_staging_refusal() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let cold = wake(1591, 16384, &mut entries);
+            let id = cold.image.instance().unwrap();
+            let channel = cold.channel.as_ref().unwrap().id;
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![]),
+            );
+            owner.resume_wake(cold);
+            // An accepted stage must never use this unposted rollback path.
+            owner.native_upload_started = true;
+            assert_eq!(
+                owner.return_unread_wake(12 * MIB, 4 * MIB),
+                Err(crate::Error::State)
+            );
+            assert!(owner.native_image.is_some());
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+            owner.native_upload_started = false;
+            owner.return_unread_wake(12 * MIB, 4 * MIB).unwrap();
+            assert!(matches!(
+                owner.creation_state(),
+                crate::image::activation::registration::CreationState::Vacant
+            ));
+            assert!(owner.restoring.is_none() && owner.restore_channel.is_none());
+            let instance = crate::engine::owner::registry::get(id).unwrap();
+            assert_eq!(instance.state(), crate::InstanceState::Retained);
+            assert_eq!(owner.wake_need(id), 12 * MIB);
+            instance.activate().unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(owner.restore_tokens, 16384);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(id)
+            );
+            drop(owner);
+            drop(entries);
+        }
+    }
+    #[test]
+    fn a_failed_cold_native_activation_retains_its_channel_and_another_evicted_image_wakes() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let failed = wake(1592, 32768, &mut entries);
+            let other = wake(1593, 16384, &mut entries);
+            let failed_id = failed.image.instance().unwrap();
+            let other_id = other.image.instance().unwrap();
+            let channel = failed.channel.as_ref().unwrap().id;
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![other]),
+            );
+            owner.resume_wake(failed);
+            owner.boot.stage = Some(crate::platform::boot::Stage::Serving);
+            owner.boot.fail(50);
+            owner.native_code = Some(Err((crate::Error::Quarantined, None)));
+            // The same failure handoff consume performs, without pulling
+            // unrelated C text-registration entry points into this host case.
+            let failure = owner.creation_failure().unwrap();
+            assert_eq!(failure.instance, Some(failed_id));
+            crate::engine::owner::registry::get(failed_id)
+                .unwrap()
+                .fail_model_placement(failure.error);
+            assert!(owner.restore_failed);
+            assert!(matches!(
+                owner.creation_state(),
+                crate::image::activation::registration::CreationState::Occupied(_)
+            ));
+            // A boot failure before Serving cannot be reopened by this
+            // per-Image recovery path.
+            owner.boot.stage = Some(crate::platform::boot::Stage::GpuBootRestore);
+            assert!(!owner.retain_failed_native().unwrap());
+            assert!(owner.native_image.is_some() && owner.boot.stopped().is_some());
+            owner.boot.stage = Some(crate::platform::boot::Stage::Serving);
+            // First pass shelves the failed owner without releasing its
+            // channel or treating an uncertain operation as complete.
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert!(matches!(
+                owner.creation_state(),
+                crate::image::activation::registration::CreationState::Vacant
+            ));
+            assert_eq!(
+                owner
+                    .retained_activations
+                    .as_ref()
+                    .unwrap()
+                    .failed_channel(failed_id),
+                Some(channel)
+            );
+            assert!(owner.boot.stopped().is_none());
+            // The next pass selects the OTHER Image and keeps its capacity.
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(other_id)
+            );
+            assert_eq!(owner.restore_tokens, 16384);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, 1593);
+            assert_eq!(
+                owner
+                    .retained_activations
+                    .as_ref()
+                    .unwrap()
+                    .failed_channel(failed_id),
+                Some(channel)
+            );
+            drop(owner);
+            drop(entries);
         }
     }
     /// Exercise the original registry park/refuse/wake handoff with a

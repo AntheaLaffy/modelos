@@ -1476,6 +1476,40 @@ impl Retained {
             }
         }
     }
+    /// Preserve a failed cold native activation's partial owners. They may
+    /// contain accepted/uncertain work, so they are retained, never freed or
+    /// admitted as another wake. The caller reserved the table slot first.
+    pub(crate) fn keep_failed_native(
+        &mut self,
+        image: Activation,
+        source: u64,
+        instance: u64,
+        body: Option<Body>,
+        upload: Option<Upload<'static>>,
+        code: Option<Code<'static>>,
+        channel: Option<crate::gpu::device::channels::Taken<'static>>,
+        growth: Option<ReservedState>,
+        next: u64,
+        error: Error,
+    ) {
+        let mut owner = Completed::deferred(image, source, instance, 0, next);
+        owner.body = body;
+        owner.upload = upload;
+        owner.code = code;
+        owner.channel = channel;
+        owner.growth = growth;
+        owner.failed = Some(error);
+        self.waking.retain(|&(id, _)| id != instance);
+        self.slots.push(owner);
+    }
+    #[cfg(test)]
+    pub(crate) fn failed_channel(&self, instance: u64) -> Option<u32> {
+        self.slots
+            .iter()
+            .find(|owner| owner.instance == instance && owner.failed.is_some())
+            .and_then(|owner| owner.channel.as_ref())
+            .map(|channel| channel.id)
+    }
     /// The RAM a parked Instance's wake needs back now: what its stages
     /// held when pressure evicted them (its hold); 0 while its park kept
     /// them in RAM. `None`: no wakeable owner of that Instance here.
@@ -1570,6 +1604,28 @@ impl Retained {
         self.waking.retain(|&(id, _)| id != instance);
         self.slots
             .push(Completed::deferred(image, source, instance, need, next));
+    }
+    /// Put back a cold wake before its first body read. The caller reserved
+    /// this table slot first and returned the original reader; no accepted
+    /// stage or transfer is discarded. Keep its channel and grown capacity.
+    pub(crate) fn return_unread_wake(
+        &mut self,
+        image: Activation,
+        source: u64,
+        instance: u64,
+        channel: Option<crate::gpu::device::channels::Taken<'static>>,
+        tokens: u32,
+        growth: Option<ReservedState>,
+        need: u64,
+        next: u64,
+    ) {
+        let mut owner = Completed::deferred(image, source, instance, need, next);
+        owner.unbound = channel.is_none();
+        owner.channel = channel;
+        owner.state_tokens = tokens;
+        owner.growth = growth;
+        self.waking.retain(|&(id, _)| id != instance);
+        self.slots.push(owner);
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active
