@@ -258,6 +258,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: CPU preparation covers all13 RQ1 points for each native vLLM sleep level (24new scenes plus prior count2); all24 new scene dry checks exit0. eval/bench/evidence/rq1-sleep-points-cpu.json. Exact original corpus/checkpoints/IDs/arrivals/SLO retained, closed_clientsFalse/think_s0 explicit; highN RAM fit and public slo-run wiring remain separate. No new GPU run submitted under15:22Z order.
+
 - Baselines, 11-26 15:22Z order applied: active nativeSLLM r3 continues, own waiting libsmctrl guest and vLLM prebuild-to-guest chain canceled before lease acquisition (driver143, no native test/build failure). Existing raw receipts retained; no further GPU run until explicit GPU yours. Continue CPU scenes/dry/replay configuration; coordinator slo-run supplies public client wiring.
 
 - Baselines, 11-26: vLLM27 prebuildr2 stopped at hostRSS8GiB budget under two native compile jobs, not a compiler/model error; no functionr2 launched. eval/bench/evidence/vllm-27b-prebuild-r2.json. Same-cache prebuildr3 uses one compile job and16GiB total/host budget, script/Ninja dry0; original model/context/MTP/graphs/request settings preserved.

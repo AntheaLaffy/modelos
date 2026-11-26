@@ -1,0 +1,356 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "{data:venv_vllm}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "port": 18000,
+ "corpus": "bench/corpora/rq1-count-8.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 7200,
+ "request_timeout_ms": 120000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": false,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq1-count-8.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "rq1-m00",
+    "model_id": "rq1-m00",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18000,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "18000",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28000",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-0"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m01",
+    "model_id": "rq1-m01",
+    "path": "{data:qwen3-8b-hf}",
+    "port": 18001,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3-8b-hf}",
+     "--port",
+     "18001",
+     "--gpu-memory-utilization",
+     "0.7"
+    ],
+    "env": {
+     "VLLM_PORT": "28001",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-1"
+    },
+    "gpu_memory_utilization": 0.7
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m02",
+    "model_id": "rq1-m02",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18002,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3guard-0_6b_hf}",
+     "--port",
+     "18002",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28002",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-2"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m03",
+    "model_id": "rq1-m03",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18003,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "18003",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28003",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-3"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m04",
+    "model_id": "rq1-m04",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18004,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3guard-0_6b_hf}",
+     "--port",
+     "18004",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28004",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-4"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m05",
+    "model_id": "rq1-m05",
+    "path": "{data:qwen3guard-8b_hf}",
+    "port": 18005,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3guard-8b_hf}",
+     "--port",
+     "18005",
+     "--gpu-memory-utilization",
+     "0.7"
+    ],
+    "env": {
+     "VLLM_PORT": "28005",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-5"
+    },
+    "gpu_memory_utilization": 0.7
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m06",
+    "model_id": "rq1-m06",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18006,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "18006",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28006",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-6"
+    },
+    "gpu_memory_utilization": 0.2
+   },
+   {
+    "engine": "vllm",
+    "name": "rq1-m07",
+    "model_id": "rq1-m07",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18007,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq1-count-8.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-sleep.sh",
+     "--model",
+     "{data:qwen3guard-0_6b_hf}",
+     "--port",
+     "18007",
+     "--gpu-memory-utilization",
+     "0.2"
+    ],
+    "env": {
+     "VLLM_PORT": "28007",
+     "VLLM_RPC_BASE_PATH": "/run/rq1-sleep-7"
+    },
+    "gpu_memory_utilization": 0.2
+   }
+  ],
+  "slo": {
+   "scale": 0.3,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m04": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m05": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m06": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m07": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  },
+  "level": 2,
+  "closed_clients": false,
+  "think_s": 0.0
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq1-count-8.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-8.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-sleep.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-timeslice.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3guard-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3guard-8b_hf}",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "vLLM0.32 native sleep2",
+  "diagnostic": true,
+  "original_point": "bench/experiments/rq1/rq1-slo-0_3-modelos.json",
+  "function_receipt": "eval/bench/evidence/vllm-sleep2-function-r1.json",
+  "boundary": "RQ1 same-point sleep2 preparation from rq1-slo-0_3-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Public client SLO/closed_clients/think_s wiring lands separately in coordinator slo-run. No replay/GPU run submitted."
+ },
+ "slo": {
+  "scale": 0.3,
+  "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+  "models": {
+   "rq1-m00": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m01": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m02": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m03": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m04": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m05": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m06": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m07": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   }
+  }
+ },
+ "boundary": "RQ1 same-point sleep2 preparation from rq1-slo-0_3-modelos.json: exact unchanged requests, logical model IDs/full BF16 checkpoints, arrivals, scale and SLO. Original vLLM0.32 native sleep/wake/weight reload under the existing pinned-stream ReplayPool. Per-active-server caps0.20 for0.6B and0.70 for8B retained from the two-model control; caps are not simultaneous static reservations, and idle backends park at real fences. Private process per logical model, repeated checkpoints read original HF directory. Level1 CPU backups and per-process overhead may exceed32GiB guest RAM at larger counts; no memory-fit or native multi-model pass from dry. Public client SLO/closed_clients/think_s wiring lands separately in coordinator slo-run. No replay/GPU run submitted.",
+ "closed_clients": false,
+ "think_s": 0.0
+}

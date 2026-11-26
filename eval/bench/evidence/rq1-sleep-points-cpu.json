@@ -1,0 +1,204 @@
+{
+  "scope": "Sleep1/2 same-input RQ1 scene and recorded-client configuration preparation; no GPU or replay results",
+  "new_points": {
+    "rq1-count-12-sleep1": {
+      "reference": "rq1-count-12-modelos",
+      "models": 12,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-16-sleep1": {
+      "reference": "rq1-count-16-modelos",
+      "models": 16,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-4-sleep1": {
+      "reference": "rq1-count-4-modelos",
+      "models": 4,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-6-sleep1": {
+      "reference": "rq1-count-6-modelos",
+      "models": 6,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-8-sleep1": {
+      "reference": "rq1-count-8-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_125-sleep1": {
+      "reference": "rq1-rate-0_125-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_25-sleep1": {
+      "reference": "rq1-rate-0_25-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-1-sleep1": {
+      "reference": "rq1-rate-1-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-2-sleep1": {
+      "reference": "rq1-rate-2-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-4-sleep1": {
+      "reference": "rq1-rate-4-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_3-sleep1": {
+      "reference": "rq1-slo-0_3-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_5-sleep1": {
+      "reference": "rq1-slo-0_5-modelos",
+      "models": 8,
+      "level": 1,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-12-sleep2": {
+      "reference": "rq1-count-12-modelos",
+      "models": 12,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-16-sleep2": {
+      "reference": "rq1-count-16-modelos",
+      "models": 16,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-4-sleep2": {
+      "reference": "rq1-count-4-modelos",
+      "models": 4,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-6-sleep2": {
+      "reference": "rq1-count-6-modelos",
+      "models": 6,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-count-8-sleep2": {
+      "reference": "rq1-count-8-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_125-sleep2": {
+      "reference": "rq1-rate-0_125-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-0_25-sleep2": {
+      "reference": "rq1-rate-0_25-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-1-sleep2": {
+      "reference": "rq1-rate-1-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-2-sleep2": {
+      "reference": "rq1-rate-2-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-rate-4-sleep2": {
+      "reference": "rq1-rate-4-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_3-sleep2": {
+      "reference": "rq1-slo-0_3-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    },
+    "rq1-slo-0_5-sleep2": {
+      "reference": "rq1-slo-0_5-modelos",
+      "models": 8,
+      "level": 2,
+      "closed_clients": false,
+      "think_s": 0.0,
+      "dry_exit": 0
+    }
+  },
+  "previous_count2": "eval/bench/evidence/rq1-count-2-baseline-scenes-cpu.json",
+  "coverage": "All13existingpoints for each level, 26scenes including two previous count2 scenes. Only24new dry checks run here.",
+  "validation": "Every new ./modelos bench run <name> --dry exit0; raw lane/<name>-dry.log. Reference corpus, modelIDs/checkpoint class, arrivals/time scale, client timeout and SLO blocks reviewed against unchanged ModelOS point; explicit open-loop closed_clientsFalse/think_s0 match original defaults.",
+  "deployment": "Original vLLM0.32, full BF16 checkpoints, real native level1/2 fences and original ReplayPool admission, per-active-server0.20/0.70 caps; disjoint HTTP/internal ports and private IPC for16processes.",
+  "memory_boundary": "No assertion that processes/KV or level1 CPU weight backups fit at highN. Level1 may run out of guest RAM; an eventual startup refusal is not a zeroSLO/capacity datapoint. Preserve original workload and separately record real outcome.",
+  "public_harness": "Coordinator slo-run is assigned to pass slo,closed_clients,think_s to recorded client. Fields retained in top/lifecycle configs; no shared-code edit or assertion of runtime wiring here.",
+  "gpu_order": "CPU-only scene/dry work, no additional guest or vLLM/SGLang run queued under15:22Z order. Active SLLMr3 alone may finish."
+}
