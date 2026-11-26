@@ -144,6 +144,25 @@ impl<'a> Native<'a> {
             return;
         };
         let kv = rounds.kv();
+        // Mapping count alone does not distinguish fragmented one-tier KV
+        // from mixed backing. Read each retained Object's actual aperture.
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        let backing = unsafe {
+            modelos_core::platform::objects::with_memory(|memory| {
+                let mut bytes = [0u64; 3];
+                for mapping in core::iter::once(kv.mapping()).chain(kv.more().iter().copied()) {
+                    let at = match memory.get(mapping.object()) {
+                        Ok(object) if object.location.tier == modelos_core::memory::Tier::Vram => 0,
+                        Ok(object) if object.location.tier == modelos_core::memory::Tier::Ram => 1,
+                        _ => 2,
+                    };
+                    bytes[at] = bytes[at].saturating_add(mapping.bytes());
+                }
+                bytes
+            })
+        };
+        #[cfg(not(all(feature = "kernel", target_os = "none")))]
+        let backing = [0u64; 3];
         modelos_core::log::note(
             label,
             &[
@@ -152,6 +171,9 @@ impl<'a> Native<'a> {
                 (b" phase=", round.phase as u64),
                 (b" kv_bytes=", kv.bytes()),
                 (b" kv_maps=", 1 + kv.more().len() as u64),
+                (b" kv_vram=", backing[0]),
+                (b" kv_ram=", backing[1]),
+                (b" kv_unknown=", backing[2]),
                 (b" first_position=", round.whole_work[0].position as u64),
                 (b" requests=", round.whole_active as u64),
                 (
