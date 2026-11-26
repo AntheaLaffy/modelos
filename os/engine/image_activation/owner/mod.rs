@@ -157,6 +157,8 @@ pub(crate) struct Owner {
         >,
     >,
     native_resources_started: bool,
+    /// Last Resources admission site/demand reported for this activation.
+    resources_wait: Option<(u64, u8, u64, u64, u8, bool)>,
     native_resources_done: bool,
     native_acceptance: Option<
         core::result::Result<
@@ -247,6 +249,99 @@ fn native_kv_tier(
     }
 }
 
+/// Name the admission boundary before Resources owns a Step. The ordinary
+/// Resources watchdog cannot describe a wait that precedes construction.
+/// Observe the original ledger; this neither allocates nor changes admission.
+unsafe fn resources_wait(
+    last: &mut Option<(u64, u8, u64, u64, u8, bool)>,
+    instance: u64,
+    site: u8,
+    tokens: u64,
+    bytes: u64,
+    tier: crate::memory::Tier,
+    reclaiming: bool,
+) {
+    let key = (instance, site, tokens, bytes, tier as u8, reclaiming);
+    if *last == Some(key) {
+        return;
+    }
+    *last = Some(key);
+    #[cfg(all(target_os = "none", not(test)))]
+    {
+        puts(if site >= 5 {
+            c"ROLE_NATIVE_RESOURCES progress instance="
+        } else if site == 4 {
+            c"ROLE_NATIVE_RESOURCES admission instance="
+        } else {
+            c"ROLE_NATIVE_RESOURCES_WAIT instance="
+        });
+        envelope::role_hex(instance);
+        puts(c" site=");
+        puts(match site {
+            0 => c"parked_restore",
+            1 => c"cold_state",
+            2 => c"initial_state",
+            4 => c"cold_growth_declined",
+            5 => c"construct",
+            6 => c"prepared",
+            _ => c"device_arenas",
+        });
+        for (name, value) in [
+            (c" tokens=", tokens),
+            (c" bytes=", bytes),
+            (
+                if site >= 5 {
+                    c" device_tier="
+                } else {
+                    c" first_tier="
+                },
+                tier as u64,
+            ),
+            (c" reclaiming=", u64::from(reclaiming)),
+        ] {
+            puts(name);
+            envelope::role_hex(value);
+        }
+        let share = crate::engine::owner::registry::vram_share(instance).unwrap_or(0);
+        puts(c" vram_share=");
+        envelope::role_hex(share);
+        puts(c" pending_tokens=");
+        envelope::role_hex(
+            crate::engine::owner::registry::get(instance)
+                .map_or(0, |instance| instance.pending_state_tokens()),
+        );
+        crate::platform::objects::with_memory(|memory| {
+            for (tier, free, largest) in [
+                (crate::memory::Tier::Ram, c" ram_free=", c" ram_largest="),
+                (crate::memory::Tier::Vram, c" vram_free=", c" vram_largest="),
+            ] {
+                let stats = memory.stats(tier);
+                puts(free);
+                envelope::role_hex(stats.free_bytes);
+                puts(largest);
+                envelope::role_hex(stats.largest_free);
+                puts(if tier == crate::memory::Tier::Ram {
+                    c" own_ram="
+                } else {
+                    c" own_vram="
+                });
+                envelope::role_hex(memory.owned(instance, tier).1);
+            }
+            puts(c" free_records=");
+            envelope::role_hex(memory.occupancy().1 as u64);
+            puts(c" ram_held=");
+            envelope::role_hex(memory.held());
+        });
+        puts(if site == 4 {
+            c"; original_capacity_continues_live_growth_path_unchanged\n"
+        } else if site >= 5 {
+            c"; original_resources_construction_boundary\n"
+        } else {
+            c"; original_owners_retained_before_resources_start\n"
+        });
+    }
+}
+
 /// Only a cold Resources construction may choose a different capacity: a
 /// retained state or an already reserved growth extent keeps its own layout.
 fn pending_cold_state(
@@ -262,6 +357,30 @@ fn pending_cold_state(
         Ok(layout) if layout.kv_tokens > previous => Ok(Some(layout)),
         Ok(_) | Err(crate::Error::Capacity) => Ok(None),
         Err(error) => Err(error),
+    }
+}
+
+/// A cold Image has no live KV to copy. Pending aggregate demand may prefer
+/// a larger initial pool, but that is optional: refusing that larger backing
+/// must not block reconstruction of its already retained capacity. Otherwise
+/// the one pipeline can park every neighbour for an oversized queued pool.
+/// The normal live growth/admission path still serves the queued demand.
+enum ColdState<T> {
+    Original,
+    Expanded(T),
+}
+fn reserve_cold_state<T>(
+    previous: u32,
+    pending: u64,
+    query: impl FnOnce(u32) -> crate::Result<crate::model::StateLayout>,
+    reserve: impl FnOnce(crate::model::StateLayout) -> crate::Result<Option<T>>,
+) -> crate::Result<ColdState<T>> {
+    let Some(layout) = pending_cold_state(previous, pending, query)? else {
+        return Ok(ColdState::Original);
+    };
+    match reserve(layout)? {
+        Some(state) => Ok(ColdState::Expanded(state)),
+        None => Ok(ColdState::Original),
     }
 }
 
@@ -368,6 +487,7 @@ impl Owner {
             native_code_done: false,
             native_resources: None,
             native_resources_started: false,
+            resources_wait: None,
             native_resources_done: false,
             native_acceptance: None,
             native_acceptance_started: false,
@@ -986,6 +1106,7 @@ impl Owner {
         self.native_code_started = false;
         self.native_code_done = false;
         self.native_resources_started = false;
+        self.resources_wait = None;
         self.native_resources_done = false;
         self.native_acceptance_started = false;
         self.native_acceptance_done = false;
@@ -2070,9 +2191,18 @@ impl Owner {
             ) {
                 (Some(Ok(code)), Some(Ok(resources)), Some(Ok(space))) => {
                     if resources.restore_needs_room().unwrap_or(false) {
-                        if let Some(images) = self.retained_activations.as_mut() {
-                            images.request_room(crate::memory::Tier::Vram, code.instance());
-                        }
+                        let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
+                            images.request_room(crate::memory::Tier::Vram, code.instance())
+                        });
+                        resources_wait(
+                            &mut self.resources_wait,
+                            code.instance(),
+                            0,
+                            u64::from(resources.kv_tokens()),
+                            resources.kv_bytes(),
+                            crate::memory::Tier::Vram,
+                            reclaiming,
+                        );
                         return;
                     }
                     self.native_resources_started = true;
@@ -2099,47 +2229,56 @@ impl Owner {
                     let pending = crate::engine::owner::registry::get(code.instance())
                         .map(|instance| instance.pending_state_tokens())
                         .unwrap_or(0);
-                    let chosen = code.model().and_then(|model| {
-                        let layout = pending_cold_state(self.restore_tokens, pending, |tokens| {
-                            image::activation::resources::KvLayout::backed(model, tokens)
-                        })?;
-                        let layout = layout.map(|layout| {
-                            image::activation::resources::KvLayout::over(model, layout)
-                        });
-                        Ok((model.facts().key, layout.transpose()?))
+                    let mut attempted = None;
+                    let reservation = code.model().and_then(|model| {
+                        reserve_cold_state(
+                            self.restore_tokens,
+                            pending,
+                            |tokens| image::activation::resources::KvLayout::backed(model, tokens),
+                            |state| {
+                                let layout =
+                                    image::activation::resources::KvLayout::over(model, state)?;
+                                let first = native_kv_tier(code, layout);
+                                attempted = Some((
+                                    u64::from(layout.state.kv_tokens),
+                                    layout.backing()?,
+                                    first,
+                                ));
+                                image::activation::resources::Resources::reserve_state_layout_in(
+                                    model.facts().key,
+                                    layout,
+                                    None,
+                                    first,
+                                )
+                            },
+                        )
                     });
-                    let requested = chosen.as_ref().is_ok_and(|(_, layout)| layout.is_some());
-                    // KV the Instance's VRAM share cannot hold starts in RAM.
-                    let first = match &chosen {
-                        Ok((_, Some(layout))) => native_kv_tier(code, *layout),
-                        _ => crate::memory::Tier::Vram,
-                    };
-                    let reservation = match chosen {
-                        Ok((key, Some(layout))) => {
-                            image::activation::resources::Resources::reserve_state_layout_in(
-                                key, layout, None, first,
-                            )
-                        }
-                        Ok((_, None)) => Ok(None),
-                        Err(error) => Err(error),
-                    };
-                    match (requested, reservation) {
-                        (_, Ok(Some(state))) => {
+                    match reservation {
+                        Ok(ColdState::Expanded(state)) => {
                             self.restore_tokens = state.tokens();
                             self.restore_growth = Some(state);
                         }
-                        (true, Ok(None)) => {
-                            if let Some(images) = self.retained_activations.as_mut() {
-                                images.request_room(first, code.instance());
+                        Ok(ColdState::Original) => {
+                            if let Some((tokens, bytes, tier)) = attempted {
+                                resources_wait(
+                                    &mut self.resources_wait,
+                                    code.instance(),
+                                    4,
+                                    tokens,
+                                    bytes,
+                                    tier,
+                                    false,
+                                );
                             }
-                            return;
+                            // Keep the parked capacity and continue below. No
+                            // channel, original state or waiting Request was
+                            // surrendered to the declined optional growth.
                         }
-                        (_, Err(error)) => {
+                        Err(error) => {
                             self.native_resources_started = true;
                             self.native_resources = Some(Err((error, None)));
                             return;
                         }
-                        (false, Ok(None)) => {}
                     }
                 }
                 // A first activation's KV that the Instance's VRAM share
@@ -2166,12 +2305,22 @@ impl Owner {
                             ) {
                                 Ok(Some(state)) => self.restore_growth = Some(state),
                                 Ok(None) => {
-                                    if let Some(images) = self.retained_activations.as_mut() {
-                                        images.request_room(
-                                            crate::memory::Tier::Ram,
-                                            code.instance(),
-                                        );
-                                    }
+                                    let reclaiming =
+                                        self.retained_activations.as_mut().is_some_and(|images| {
+                                            images.request_room(
+                                                crate::memory::Tier::Ram,
+                                                code.instance(),
+                                            )
+                                        });
+                                    resources_wait(
+                                        &mut self.resources_wait,
+                                        code.instance(),
+                                        2,
+                                        u64::from(layout.state.kv_tokens),
+                                        layout.backing().unwrap_or(0),
+                                        crate::memory::Tier::Ram,
+                                        reclaiming,
+                                    );
                                     return;
                                 }
                                 Err(error) => {
@@ -2190,12 +2339,34 @@ impl Owner {
                 )
                 .unwrap_or(false)
                 {
-                    if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_room(crate::memory::Tier::Vram, code.instance());
-                    }
+                    let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
+                        images.request_room(crate::memory::Tier::Vram, code.instance())
+                    });
+                    resources_wait(
+                        &mut self.resources_wait,
+                        code.instance(),
+                        3,
+                        u64::from(self.restore_tokens),
+                        self.restore_growth
+                            .as_ref()
+                            .map_or(0, |state| state.bytes()),
+                        crate::memory::Tier::Vram,
+                        reclaiming,
+                    );
                     return;
                 }
                 self.native_resources_started = true;
+                resources_wait(
+                    &mut self.resources_wait,
+                    code.instance(),
+                    5,
+                    u64::from(self.restore_tokens),
+                    self.restore_growth
+                        .as_ref()
+                        .map_or(0, |state| state.bytes()),
+                    crate::memory::Tier::Vram,
+                    false,
+                );
                 self.native_resources =
                     Some(image::activation::resources::Resources::new_for_tokens(
                         code,
@@ -2204,6 +2375,17 @@ impl Owner {
                         self.restore_tokens,
                         &mut self.restore_growth,
                     ));
+                if let Some(Ok(resources)) = self.native_resources.as_ref() {
+                    resources_wait(
+                        &mut self.resources_wait,
+                        resources.instance(),
+                        6,
+                        u64::from(resources.kv_tokens()),
+                        resources.kv_bytes(),
+                        crate::memory::Tier::Vram,
+                        false,
+                    );
+                }
             }
         }
     }
@@ -2697,6 +2879,152 @@ mod cold_tests {
             graph: None,
         }
     }
+    #[test]
+    fn a_cold_wake_keeps_its_capacity_when_queued_growth_has_no_ram() {
+        use crate::engine::owner::registry;
+        use crate::image::activation::resources::{KvLayout, Resources};
+        use crate::memory::{Kind, ObjectMemory, Range, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            // The stopped count-four wake: Image key5 / Instance3 retained
+            // 0xd47c tokens. The other Images are parked/RAM-evicted.
+            let cold = wake(1751, 0xd47c, &mut entries);
+            let id = cold.image.instance().unwrap();
+            let channel = cold.channel.as_ref().unwrap().id;
+            let peers = [
+                wake(1752, 32768, &mut entries),
+                wake(1753, 37750, &mut entries),
+            ];
+            let peer_ids = peers.each_ref().map(|peer| peer.image.instance().unwrap());
+            for peer in &peers {
+                registry::get(peer.image.instance().unwrap())
+                    .unwrap()
+                    .refuse_wake(peer.request.ticket)
+                    .unwrap();
+            }
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(super::super::Retained::evicted_fixture(
+                peers.into_iter().chain(core::iter::once(cold)).collect(),
+            ));
+            let request = registry::get(id).unwrap().placement_request().unwrap();
+            owner.wake(id, request).unwrap();
+            // CPU fixture marks the Code boundary; no GPU fence or executable
+            // upload is invented. It drives the same post-Code capacity rule
+            // used by native_resources_start over real allocation geometry.
+            owner.native_code_done = true;
+            let original = owner.restore_tokens;
+            assert_eq!(original, 0xd47c);
+            let mut memory = ObjectMemory::<64, 128>::new(173);
+            for (tier, bytes) in [(Tier::Ram, 8u64 << 30), (Tier::Vram, 32u64 << 30)] {
+                memory
+                    .add_range(
+                        tier,
+                        Range {
+                            address: 2 << 20,
+                            bytes,
+                        },
+                    )
+                    .unwrap();
+            }
+            // RAM remains short of the enlarged aggregate pool even though
+            // the old capacity fits its VRAM share beside its own weights.
+            let retained = memory
+                .allocate(Kind::Tensor, Tier::Ram, 4 << 30, 2 << 20)
+                .unwrap();
+            let weights = memory
+                .allocate(Kind::Tensor, Tier::Vram, 0x48000000, 2 << 20)
+                .unwrap();
+            let shape = |tokens| crate::model::StateLayout {
+                kv_tokens: tokens,
+                kv_stride: 0x1c000,
+                kv_bytes: u64::from(tokens + 1) * 0x1c000,
+                input_bytes: 4096,
+                metadata_bytes: 4096,
+                page_tokens: 1,
+            };
+            let before = (memory.stats(Tier::Ram), memory.occupancy());
+            let choice = reserve_cold_state(
+                original,
+                98304,
+                |tokens| Ok(shape(tokens)),
+                |state| {
+                    let layout: KvLayout = state.into();
+                    match Resources::reserve_state(
+                        &mut memory,
+                        layout.backing()?,
+                        state.kv_tokens,
+                        state.page_tokens,
+                        Tier::Ram,
+                    ) {
+                        Ok(state) => Ok(Some(state)),
+                        Err(crate::memory::Error::NoSpace | crate::memory::Error::Capacity) => {
+                            Ok(None)
+                        }
+                        Err(_) => Err(crate::Error::Engine),
+                    }
+                },
+            )
+            .unwrap();
+            assert!(
+                matches!(choice, ColdState::Original),
+                "optional pending growth cannot occupy the one pipeline"
+            );
+            assert_eq!(
+                (memory.stats(Tier::Ram), memory.occupancy()),
+                before,
+                "all unposted enlarged pieces go back, other Images keep their RAM"
+            );
+            // Continue the exact old-capacity Resources backing admission,
+            // without reclaiming a neighbour for the optional larger pool.
+            let layout: KvLayout = shape(original).into();
+            let state = Resources::reserve_state(
+                &mut memory,
+                layout.backing().unwrap(),
+                original,
+                1,
+                Tier::Vram,
+            )
+            .unwrap();
+            assert_eq!(state.tier(), Tier::Vram);
+            assert_eq!(owner.restore_tokens, original);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+            assert_eq!(owner.restoring, Some(request));
+            for peer in peer_ids {
+                assert_eq!(
+                    registry::get(peer).unwrap().state(),
+                    crate::InstanceState::Retained
+                );
+                assert!(owner.parked_instances().any(|id| id == peer));
+            }
+            state.retire(&mut memory).ok().unwrap();
+            memory.free(weights).unwrap();
+            memory.free(retained).unwrap();
+            // Real reservation errors remain errors. This is only a NoSpace
+            // refusal of a pool that was never posted, not error suppression.
+            assert!(matches!(
+                reserve_cold_state::<()>(
+                    original,
+                    98304,
+                    |tokens| Ok(shape(tokens)),
+                    |_| Err(crate::Error::State)
+                ),
+                Err(crate::Error::State)
+            ));
+            let expanded = reserve_cold_state(
+                original,
+                98304,
+                |tokens| Ok(shape(tokens)),
+                |_| Ok(Some(77)),
+            )
+            .unwrap();
+            assert!(matches!(expanded, ColdState::Expanded(77)));
+            drop(owner);
+            drop(entries);
+        }
+    }
+
     #[test]
     fn an_unread_cold_wake_returns_its_channel_capacity_and_pipeline_on_staging_refusal() {
         unsafe {
