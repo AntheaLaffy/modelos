@@ -153,5 +153,6 @@
   ],
   "validation": "14 own scene --dry checks plus native wrapper AST/help. Does not demonstrate16 native router constructors or full replay in32GiB RAM.",
   "gpu_status": "No new GPU job/queue under hold. Only real CPU canonical-format preparation may be active.",
-  "constructor_integration_followup": "eval/bench/evidence/sllm-native-actors-cpu-r6.json: real CPU constructor fixture was stopped by its inherited8GiB host sub-limit, not a native scheduling result. Consistent24GiB CPU-onlyr7 submitted; no successful constructor result yet."
+  "constructor_integration_followup": "eval/bench/evidence/sllm-native-actors-cpu-r6.json: real CPU constructor fixture was stopped by its inherited8GiB host sub-limit, not a native scheduling result. Consistent24GiB CPU-onlyr7 submitted; no successful constructor result yet.",
+  "custom_resource_cpu_correction": "eval/bench/evidence/sllm-native-actors-cpu-r7.json: native CPU integration found StoreManager/scheduler defaultCPU1 under custom Ray resources. Earlier per-scene N+2 head values are historical estimates; current scenes use max(8,N+4), native lifetime demandN+3. Physical guest allocation unchanged."
 }

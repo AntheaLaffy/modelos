@@ -133,7 +133,7 @@
       }
      ],
      "mem_pool_size": "20GB",
-     "ray_head_cpus": 18,
+     "ray_head_cpus": 20,
      "ray_control_slots": 2
     }
    },

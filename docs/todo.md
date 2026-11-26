@@ -262,6 +262,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Actual zero-GPU native constructor check r7 exposed an omitted Ray default: custom-resource StoreManager/scheduler each retain1 CPU, making head demandN+3. Raw Ray head had18 CPUs exhausted with0.2 control units free; readiness never completed, not a memory/GPU failure. Corrected11 higher-count scenes to max(8,N+4) logical CPUs, physical guest/actor options unchanged; all14 native scene dry checks0 and CPU r8 dry20CPU/2control. eval/bench/evidence/sllm-native-actors-cpu-r7.json; real CPU retry next, GPU hold unchanged.
+
 - Baselines, 11-26: Started real CPU-only native constructor/admission check for count16 head slots, both Ray nodes0GPU; no controller start/register, model/store/inference. r6 was terminated by inherited8GiB host sub-limit below its16GiB tree budget, not a native scheduling/GPU failure; eval/bench/evidence/sllm-native-actors-cpu-r6.json. CPU-onlyr7 uses consistent24GiB admission/host/tree limits, AST/dry0, detached; no readiness/function result claimed. GPU hold unchanged.
 
 - Baselines, 11-26: Curated existing function/source/preparation receipts in eval/bench/evidence/baseline-function-receipts.json. It records actual tested scope for each baseline: two-model kvcached/time-slice/MPS, one-model sleep mechanisms, exact startup refusals and pending native-policy/mask/27B work. Framework tests and scene dry do not qualify native functions; no full RQ1/AgentX comparison is inferred. Report-only links, not a gate or new test/run. GPU hold remains unchanged.

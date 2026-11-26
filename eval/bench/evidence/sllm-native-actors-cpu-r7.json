@@ -1,0 +1,157 @@
+{
+  "scope": "Actual CPU-only native actor-construction attempt and Ray logical reservation correction; no model initialization, policy/register/store service/GPU inference result.",
+  "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r7",
+  "exit": 1,
+  "actor_ready_error": "GetTimeoutError('Get timed out: some object(s) not ready.')",
+  "topology_observed": "Both zero-GPU nodes and their remote CPU tasks completed; native actor readiness did not complete.",
+  "memory": {
+    "budget_bytes": 25769803776,
+    "host_budget_bytes": 25769803776,
+    "peak_tree_rss_bytes": 18564624384,
+    "peak_guest_rss_bytes": 0,
+    "worker_returncode": 1
+  },
+  "actual_resource_evidence": {
+    "raw": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r7/sllm-native-ray/ray/session_latest/logs/debug_state.txt",
+    "head_total_logical_cpu": 18,
+    "head_available_logical_cpu": 0,
+    "head_total_control_units": 2,
+    "head_available_control_units": 0.2,
+    "worker_available_logical_cpu": 12,
+    "meaning": "Worker CPU capacity cannot satisfy control_node placement. Native head-side demand exceeds its18 reservedCPU slots."
+  },
+  "cause": "Our earlier estimate counted controller/router CPU reservations but missed Ray custom-resource defaultCPU1 for native StoreManager and StorageAwareScheduler. Native lifetime head demand isN+3, notN+1; one more logicalCPU leaves room for default actor creation/method placement.",
+  "source_evidence": [
+    "/workspaces/venvs/sllm312/lib/python3.12/site-packages/ray/actor.py:1609-1624 (custom resources trigger default lifetimeCPU reservation)",
+    "/workspaces/sllm-src/sllm/controller.py:71-74,89-96 (store/scheduler custom control resource, no explicitCPU override)",
+    "/workspaces/modelos/jobs/base-sllm-ray-cpu-r7/sllm-native-ray/ray/session_latest/logs/debug_state.txt:4-38 (actualCPU exhaustion and remaining control units)"
+  ],
+  "fix": "Own scenes head logicalCPU=max(8,N+4); original native actor options, control units, physical guest CPU/RAM, workerGPU, models and workload stay unchanged. This corrects a deployment estimate, not the upstream scheduler.",
+  "corrected_scene_configurations": [
+    {
+      "scene": "rq1-count-12-sllm-native",
+      "models": 12,
+      "native_actor_lifetime_cpu_demand": 15,
+      "previous_head_logical_cpus": 14,
+      "corrected_head_logical_cpus": 16,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-count-16-sllm-native",
+      "models": 16,
+      "native_actor_lifetime_cpu_demand": 19,
+      "previous_head_logical_cpus": 18,
+      "corrected_head_logical_cpus": 20,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-count-2-sllm-native",
+      "models": 2,
+      "native_actor_lifetime_cpu_demand": 5,
+      "previous_head_logical_cpus": 8,
+      "corrected_head_logical_cpus": 8,
+      "control_units": 1
+    },
+    {
+      "scene": "rq1-count-4-sllm-native",
+      "models": 4,
+      "native_actor_lifetime_cpu_demand": 7,
+      "previous_head_logical_cpus": 8,
+      "corrected_head_logical_cpus": 8,
+      "control_units": 1
+    },
+    {
+      "scene": "rq1-count-6-sllm-native",
+      "models": 6,
+      "native_actor_lifetime_cpu_demand": 9,
+      "previous_head_logical_cpus": 8,
+      "corrected_head_logical_cpus": 10,
+      "control_units": 1
+    },
+    {
+      "scene": "rq1-count-8-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-rate-0_125-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-rate-0_25-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-rate-1-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-rate-2-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-rate-4-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-slo-0_3-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "rq1-slo-0_5-sllm-native",
+      "models": 8,
+      "native_actor_lifetime_cpu_demand": 11,
+      "previous_head_logical_cpus": 10,
+      "corrected_head_logical_cpus": 12,
+      "control_units": 2
+    },
+    {
+      "scene": "headline-qwen2-sllm-native",
+      "models": 2,
+      "native_actor_lifetime_cpu_demand": 5,
+      "previous_head_logical_cpus": 8,
+      "corrected_head_logical_cpus": 8,
+      "control_units": 1
+    }
+  ],
+  "validation": [
+    "All14 native scene own --dry checks0 after corrected config; native-actors CPU r8 dry0 will capture20CPU/2control for16routers.",
+    "No memory guard fired inr7; existing24GiB budgets retained for the CPU retry."
+  ],
+  "raw_receipts": [
+    "cpu-topology.json",
+    "memory.json",
+    "head.log",
+    "worker.log",
+    "sllm-native-ray/ray/session_latest/logs",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r7.log"
+  ],
+  "next": "Fresh CPU-onlyr8 constructor check, not a GPU-policy function. Coordinator GPU hold remains."
+}
