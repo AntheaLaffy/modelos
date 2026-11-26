@@ -64,5 +64,6 @@
     "source_access": "Installed Python sources read only; no engine/model constructed or device API called. Author PDF fetched once,6893367bytes, no digests or environment copies.",
     "artifact_status": "Preparation receipt only, no baseline qualification."
   },
-  "remaining": "Implement after the earlier libsmctrl function item; establish live KV preservation/reclamation and real model execution before registering full RQ1 scenes. GPU hold remains in force and no job is queued."
+  "remaining": "Implement after the earlier libsmctrl function item; establish live KV preservation/reclamation and real model execution before registering full RQ1 scenes. GPU hold remains in force and no job is queued.",
+  "offload_source_followup": "eval/bench/evidence/aegaeon-offload-api-cpu.json traces active confirmed-prefix saves, transfer refs/events and native request preemption. It identifies prefix/recompute vs exact state preservation semantics without claiming runtime incompatibility or implementing a substitute."
 }

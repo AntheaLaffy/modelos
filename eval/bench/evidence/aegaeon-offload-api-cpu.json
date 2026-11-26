@@ -1,0 +1,52 @@
+{
+  "scope": "Installed-source CPU trace only. No connector/engine/CUDA construction, synthetic replay, policy code or GPU result.",
+  "versions": {
+    "vllm": "0.30.0",
+    "kvcached": "0.1.6"
+  },
+  "observations": [
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/distributed/kv_transfer/kv_connector/v1/simple_cpu_offload_connector.py:60-72,141-147",
+      "fact": "Connector is a best-effort cache (requires_kv_deliveryFalse) and returns without handlers if prefix caching is disabled. This is not an acknowledged full live-request snapshot transaction."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/manager.py:320-371",
+      "fact": "Lookup starts on scheduler-block alignment, searches consecutive hash hits and limits restoration to request.num_tokens-1-num_computed_tokens, deliberately recomputing at least the last token."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/manager.py:798-845",
+      "fact": "Eager stores can read active requests, but select confirmed token ranges truncated to lookup alignment; the current unaligned suffix is not an arbitrary full-state snapshot. This is not a finished-requests-only cache, nor proof of lossless live-tail handoff."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/worker.py:276-305",
+      "fact": "Async GPU-to-CPU stores are ordered after a compute-done CUDA event before the copy is launched."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/worker.py:348-365",
+      "fact": "Preemption metadata can flush and synchronize pending transfers before preempted blocks are reused."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/simple_kv_offload/manager.py:1099-1116",
+      "fact": "The completion path frees temporary CPU/GPU block references after transfer; the normal successful path turns copies into cached prefixes."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached/lib/python3.12/site-packages/kvcached/integration/vllm/native_block_pool.py:83-109",
+      "fact": "Elastic pool touch/free_blocks retains ref counts for pending copies; these methods provide a potential transfer-lifetime integration surface. No offload+kvcached runtime compatibility was tested."
+    },
+    {
+      "source": "/workspaces/venvs/perf-kvcached-vllm030/lib/python3.12/site-packages/vllm/v1/core/sched/scheduler.py:1477-1519",
+      "fact": "Native preemption frees request blocks, marks PREEMPTED, resets num_computed_tokens0 and requeues the same Request, with explicit stale-output bookkeeping. It is a cache/recompute resume path rather than exact suspended GPU KV restoration."
+    }
+  ],
+  "inference": "The installed connector has meaningful active-prefix offload machinery and transfer synchronization, so it should not be dismissed as unavailable. Its best-effort aligned-prefix semantics alone do not establish the planned exact live-state turn path. A future adapter can explicitly choose and disclose native prefix/recompute continuation or implement exact live-tail restoration, then evaluate actual correctness and overhead. No such choice is implemented in this preparation receipt.",
+  "single_gpu_limit": "Preserving logical Request objects does not itself release model weights or prove enough GPU/RAM for every original count. Published policy reimplementation remains distinct from the authors complete system.",
+  "next_concrete_work": "After the earlier libsmctrl function item, implement actual execution-step scheduling and the chosen state/weight transition, retaining original workload IDs/prompts/output limits and own function receipts. No source parameter, prefix-cache flag, scene or model was changed by this audit.",
+  "validation": {
+    "json_parse": 0,
+    "source_files_read": true,
+    "engine_instances": 0,
+    "gpu_jobs": 0,
+    "runtime_status": "untested"
+  },
+  "gpu_order": "Coordinator hold unchanged; no new job queued."
+}
