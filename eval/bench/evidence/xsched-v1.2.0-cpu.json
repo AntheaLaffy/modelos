@@ -98,7 +98,16 @@
     "errors": 1,
     "failures": 0,
     "cause": "Build recipe PATH restricted to CUDA/bin:/usr/bin:/bin, so shutil.which(chroot) returnedNone; /usr/sbin/chroot exists. No test/runtime code failure inferred.",
-    "repair": "r4 runs under GPUlease with no guest using normal systemPATH including/usr/sbin; raw result pending",
-    "raw": "/workspaces/.agent-state/lanes/ws/base/pyunit-r3.log"
+    "repair": "r4 rerun with normal systemPATH including/usr/sbin underGPUlease/no guest passed99/99; r3 failure preserved.",
+    "raw": "/workspaces/.agent-state/lanes/ws/base/pyunit-r3.log",
+    "retry": {
+      "attempt": "r4",
+      "exit": 0,
+      "tests": 99,
+      "errors": 0,
+      "failures": 0,
+      "raw": "/workspaces/.agent-state/lanes/ws/base/pyunit-r4.log",
+      "scope": "Framework tests only. No baseline scene, CUDA graph, sm_120 priority or function coverage inferred."
+    }
   }
 }

@@ -255,7 +255,7 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
-- Baselines, 11-26: XSchedv1.2.0 CUDA build/install/ldd/cache-clean completed under GPUlease, installed7MiB; eval/bench/evidence/xsched-v1.2.0-cpu.json. Subsequent framework99 had one PATH-only chroot lookup error (not scene coverage), normal-PATH rerun queued. RQ3 pair functionr1 submitted after dry0, graph/queue/priority behavior unverified.
+- Baselines, 11-26: XSchedv1.2.0 CUDA build/install/ldd/cache-clean completed under GPUlease, installed7MiB; eval/bench/evidence/xsched-v1.2.0-cpu.json. Subsequent framework99 had one PATH-only chroot lookup error (not scene coverage), normal-PATH rerunr4 passes99/99 framework-only, raw pyunit-r4.log. RQ3 pair functionr1 submitted after dry0, graph/queue/priority behavior unverified.
 
 - Baselines, 11-26: kvcached0.1.6/vLLM0.30 functionr3 exit0 on both official full Qwen3Guard0.6B/8B fine-tunes resident together, patched MRV2 allocations and real completions; eval/bench/evidence/kvcached-function-r3.json. Both readable,8B repetitive. This is function evidence only; no RQ1 replay/capacity/quality claim. Next XSched build/function.
 
