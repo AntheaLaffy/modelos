@@ -248,10 +248,11 @@ mod pressure_tests {
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 8 << 20);
     }
     #[test]
-    fn state_growth_takes_ram_pieces_when_no_extent_of_either_tier_holds_it() {
+    fn state_growth_keeps_its_head_in_vram_and_takes_ram_pieces_for_the_rest() {
         // R14c and R14d: a 9.13 GB KV, 3.29 GB of VRAM free and 25.75 GB of
         // RAM free whose largest extent was 6.80 GB. Scaled: a 20 MiB KV,
-        // 4 MiB of VRAM and RAM free as 12 and 10 MiB holes.
+        // 4 MiB of VRAM and RAM free as 12 and 10 MiB holes. The free VRAM
+        // holds the KV's head and RAM pieces hold the rest.
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
         for (tier, bytes) in [(Tier::Vram, 4 << 20), (Tier::Ram, 32 << 20)] {
             memory
@@ -276,16 +277,20 @@ mod pressure_tests {
         memory.free(a).unwrap();
         memory.free(b).unwrap();
         let kv = Resources::reserve_state(&mut memory, 20 << 20, 16384, 1, Tier::Vram).unwrap();
-        assert_eq!(kv.tier(), Tier::Ram);
+        assert_eq!(kv.tier(), Tier::Vram);
         assert_eq!(
             kv.extents()
                 .iter()
-                .map(|extent| extent.bytes)
+                .map(|extent| (extent.location.tier, extent.bytes))
                 .collect::<alloc::vec::Vec<_>>(),
-            [12 << 20, 8 << 20]
+            [
+                (Tier::Vram, 4 << 20),
+                (Tier::Ram, 12 << 20),
+                (Tier::Ram, 4 << 20)
+            ]
         );
         assert_eq!(kv.bytes(), 20 << 20);
-        assert_eq!(memory.stats(Tier::Vram).free_bytes, 4 << 20);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 0);
         // The pool over both pieces serves the whole token range.
         let mut pool = Pool::from_backing(&memory, kv).ok().unwrap();
         let reservation = pool
@@ -807,7 +812,7 @@ mod kv_layout_tests {
         assert!(memory.objects().all(|o| o.kind != Kind::KvBlock));
         let backing = KvBacking::reserve_split(
             &mut memory,
-            Tier::Vram,
+            &[Tier::Vram; crate::memory::state::kv::KV_EXTENTS][..split.len()],
             &split,
             ZERO_BYTES,
             kv.state.kv_tokens,
@@ -1076,6 +1081,9 @@ pub struct Resources<'c> {
     /// The KV's extent sizes in VA order (`kv_slot`), as reserved: a park's
     /// backup and a restore's room check and allocation follow them.
     kv_extents: [u64; KV_EXTENTS],
+    /// Each extent's tier: a KV may span VRAM and RAM
+    /// (`KvBacking::reserve_from`), its head first.
+    kv_tiers: [Tier; KV_EXTENTS],
     kv_count: usize,
     kv_usage: Option<crate::memory::access::KvUsage>,
     /// How the KV is laid out and backed (`KvLayout`): with a tail, its
@@ -1323,6 +1331,7 @@ impl<'c> Resources<'c> {
             kv_bytes,
             kv_tier,
             kv_extents: [0; KV_EXTENTS],
+            kv_tiers: [Tier::Vram; KV_EXTENTS],
             kv_count: 0,
             kv_usage: None,
             #[cfg(feature = "demand-faults")]
@@ -1674,6 +1683,7 @@ impl<'c> Resources<'c> {
         for (k, extent) in extents.iter().enumerate() {
             ids[k] = extent.id;
             self.kv_extents[k] = extent.bytes;
+            self.kv_tiers[k] = extent.location.tier;
             (*self.slots.add(kv_slot(k))).id = Some(extent.id);
         }
         self.kv_count = extents.len();
@@ -2541,8 +2551,9 @@ impl<'c> Resources<'c> {
         }
     }
     /// Use the KV's pool and MMU owner in the fastest tier, from `first`,
-    /// that holds the requested state, in one extent or in pieces
-    /// (`KvBacking::reserve_from`) mapped as one VA range. RAM remains
+    /// that holds the requested state, in one extent or in pieces; a state
+    /// VRAM cannot hold whole keeps its head in VRAM and its rest in RAM
+    /// (`KvBacking::reserve_from`), all mapped as one VA range. RAM remains
     /// directly GPU-addressable; it neither changes KV precision nor adds a
     /// swap/copy execution path.
     pub(crate) fn reserve_state<const O: usize, const R: usize>(
@@ -2640,11 +2651,20 @@ impl<'c> Resources<'c> {
     /// reserved in VRAM and not parked, with the VRAM extents its declared
     /// tail placed; 0 in RAM or parked.
     pub fn kv_vram_bytes(&self) -> u64 {
-        if self.kv_tier == Tier::Vram && !self.parked_state() {
-            self.kv_bytes.saturating_add(self.placed_vram_bytes())
-        } else {
-            0
+        if self.kv_tier != Tier::Vram || self.parked_state() {
+            return 0;
         }
+        // A KV that spans tiers holds only its VRAM extents here; before
+        // its extents are recorded the whole KV is the reservation's tier.
+        let held = if self.kv_count == 0 {
+            self.kv_bytes
+        } else {
+            (0..self.kv_count)
+                .filter(|&k| self.kv_tiers[k] == Tier::Vram)
+                .map(|k| self.kv_extents[k])
+                .sum()
+        };
+        held.saturating_add(self.placed_vram_bytes())
     }
     /// The VRAM a declared tail's faults placed.
     fn placed_vram_bytes(&self) -> u64 {

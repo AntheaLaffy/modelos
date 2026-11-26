@@ -172,19 +172,29 @@ impl<'c> Resources<'c> {
     }
     pub(crate) fn restore_needs_room(&self) -> Result<bool> {
         let plan = self.state_layout()?;
-        // A KV that parked unmoved comes back in its split too, first.
-        let kv: &[u64] = if self.kv_parks_unmoved() {
-            &self.kv_extents[..self.kv_count]
+        // The KV comes back in its split, each extent in the tier it had (a
+        // KV may span VRAM and RAM), first; a RAM KV stayed in place. Its
+        // VRAM extents go with the local and metadata spans, its RAM ones
+        // to RAM.
+        let moved = self.kv_tier != Tier::Ram;
+        let in_plan = if moved && !self.kv_parks_unmoved() {
+            self.kv_count
         } else {
-            &[]
+            0
         };
-        let requests = kv
-            .iter()
-            .map(|&bytes| Ok((bytes, ZERO_BYTES)))
-            .chain(plan.requests());
+        let count = if moved { self.kv_count } else { 0 };
+        let of = |tier: Tier| {
+            (0..count)
+                .filter(move |&k| self.kv_tiers[k] == tier)
+                .map(move |k| Ok((self.kv_extents[k], ZERO_BYTES)))
+        };
+        let vram = of(Tier::Vram).chain(plan.requests().skip(in_plan));
         unsafe {
-            objects::with_memory(|memory| memory.needs_room_for(Tier::Vram, requests))
-                .map_err(|_| Error::Capacity)
+            objects::with_memory(|m| -> memory::Result<bool> {
+                Ok(m.needs_room_for(Tier::Vram, vram)?
+                    || m.needs_room_for(Tier::Ram, of(Tier::Ram))?)
+            })
+            .map_err(|_| Error::Capacity)
         }
     }
     /// After park_state was called, Active with no backup means its actual
@@ -384,7 +394,7 @@ impl<'c> Resources<'c> {
             let backing = objects::with_memory(|m| {
                 KvBacking::reserve_split(
                     m,
-                    self.kv_tier,
+                    &self.kv_tiers[..self.kv_count],
                     sizes,
                     ZERO_BYTES,
                     self.kv_tokens,
