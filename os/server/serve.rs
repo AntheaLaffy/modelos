@@ -344,6 +344,76 @@ where
     Ok((admitted, usize::from(refused.is_some())))
 }
 
+/// Answer each `/generate` its Instance refused for good
+/// (`stage::end_refused`: no memory could back the KV growth it waits for)
+/// with `507 Insufficient Storage` and the refusal as JSON, written whole;
+/// the connection then serves again. No Request was admitted for it.
+pub fn refusal_reply(
+    t: &mut impl Transport,
+    connections: &mut [Connection],
+    out: &mut [u8],
+) -> Result<usize> {
+    let mut moved = 0;
+    for (index, c) in connections.iter_mut().enumerate() {
+        let Some((instance, tokens)) = c.refusal else {
+            continue;
+        };
+        if !c.used || c.phase != Phase::Adopt {
+            continue;
+        }
+        let (mut a, mut b) = (itoa::Buffer::new(), itoa::Buffer::new());
+        let parts: [&[u8]; 5] = [
+            b"{\"error\":\"kv_state_refused\",\"instance\":",
+            a.format(instance).as_bytes(),
+            b",\"state_tokens\":",
+            b.format(tokens).as_bytes(),
+            b"}",
+        ];
+        let mut body = [0u8; 96];
+        let mut used = 0;
+        for part in parts {
+            body.get_mut(used..used + part.len())
+                .ok_or(Error::Capacity)?
+                .copy_from_slice(part);
+            used += part.len();
+        }
+        let head =
+            http::content_length(http::INSUFFICIENT_STORAGE, used, out).ok_or(Error::Capacity)?;
+        let bytes = head + used;
+        if bytes > out.len() {
+            return Err(Error::Capacity);
+        }
+        out[head..bytes].copy_from_slice(&body[..used]);
+        if c.tx_have == 0 {
+            c.tx_have = bytes;
+            c.tx_sent = 0;
+        }
+        if c.tx_have != bytes || c.tx_sent > bytes {
+            return Err(Error::State);
+        }
+        match t.write(index as u32, &out[c.tx_sent..bytes]) {
+            Ok(n) if n <= bytes - c.tx_sent => {
+                c.tx_sent += n;
+                moved += usize::from(n > 0);
+            }
+            Err(Error::State) => continue,
+            _ => {
+                c.phase = Phase::Lost;
+                continue;
+            }
+        }
+        if c.tx_sent == bytes {
+            #[cfg(feature = "kernel")]
+            if c.text_id != 0 {
+                crate::server::text_binding::drop(c.text_id);
+            }
+            c.served = true;
+            c.restart();
+        }
+    }
+    Ok(moved)
+}
+
 /// Accept every connection the transport has, each with a fresh session.
 pub fn accept(
     t: &mut impl Transport,

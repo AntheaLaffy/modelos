@@ -563,6 +563,9 @@ pub fn head(bytes: &[u8], have: usize, capacity: usize) -> Progress {
 /// that sees 200 believes the verb happened.
 pub const OK: &[u8] = b"HTTP/1.1 200 OK\r\n";
 pub const NOT_FOUND: &[u8] = b"HTTP/1.1 404 Not Found\r\n";
+/// A `/generate` whose KV growth no reclaimable memory could back
+/// (`serve::refusal_reply`).
+pub const INSUFFICIENT_STORAGE: &[u8] = b"HTTP/1.1 507 Insufficient Storage\r\n";
 
 /// A complete JSON response with its `Content-Length`, under `status`.
 pub fn content_length(status: &[u8], value: usize, out: &mut [u8]) -> Option<usize> {

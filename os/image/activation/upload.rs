@@ -859,9 +859,91 @@ impl<'c> Upload<'c> {
         super::retirement::buffer(&mut self.metadata)?;
         Ok(true)
     }
+    /// Whether this native upload still maps a copy source (a piece of the
+    /// body's staging), which only its copy engine read; once it is done
+    /// every copy fenced.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn sources_mapped(&self) -> bool {
+        self.cache.is_none() && self.done && self.mapped > 3
+    }
+    /// Retire its last copy-source mapping, one MMU Step at a time while
+    /// its Instance keeps running (no Step of the model reads those VAs),
+    /// so the body may free the staging (`Body::drop_copy`); the targets
+    /// and the command stay mapped. Ok(true) once none is left.
+    /// # Safety
+    /// The serialized owner, with the upload's copies fenced (`done`).
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) unsafe fn release_source(
+        &mut self,
+        space: &mut Space<'_>,
+        next: &mut u64,
+        last: &mut Option<super::retirement::Retirement>,
+    ) -> Result<bool> {
+        if !self.sources_mapped() {
+            return Ok(true);
+        }
+        if (*self.slots.add(self.mapped - 1)).retire(space, next, last)? {
+            self.mapped -= 1;
+        }
+        Ok(!self.sources_mapped())
+    }
 }
 
 impl Upload<'static> {
+    /// A growth's wake over the weights it kept mapped: the body dropped
+    /// their copy (`Body::drop_copy`), so nothing is copied. The channel's
+    /// copy engine joins the body's fresh Step over this upload's targets
+    /// and command, as a wake's Upload does (`Body::attach_gpu`), and Code
+    /// and Resources follow it there; the fence is that Step's. A refusal
+    /// before the channel is taken hands it back; after, this owner keeps
+    /// it, as on its other failures.
+    /// # Safety
+    /// The serialized owner; no reader of an earlier Step of it remains.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) unsafe fn rejoin(
+        &mut self,
+        body: &mut Placed,
+        taken: Taken<'static>,
+    ) -> core::result::Result<(), (Error, Option<Taken<'static>>)> {
+        if !self.done
+            || self.failed.is_some()
+            || self.cache.is_some()
+            || self.sources_mapped()
+            || self.device.is_some()
+            || self.taken.is_some()
+            || body.gpu_attached()
+            || body.upload_identity().ok() != Some(self.owner)
+        {
+            return Err((Error::State, Some(taken)));
+        }
+        let id = match body.next_step_id() {
+            Ok(id) if id != 0 => id,
+            Ok(_) => return Err((Error::Capacity, Some(taken))),
+            Err(error) => return Err((error, Some(taken))),
+        };
+        self.id = id;
+        for i in 0..self.depth {
+            self.flights.add(i).write(Flight::FREE);
+        }
+        self.taken = Some(taken);
+        let live = match self.live() {
+            Ok(live) => live,
+            Err(error) => return Err((error, self.taken.take())),
+        };
+        let mover = match self.mover(live, 2) {
+            Ok(mover) => mover,
+            Err(error) => return Err((error, self.taken.take())),
+        };
+        if let Err(mover) = body.attach_gpu(mover) {
+            self.device = mover.into_device().ok();
+            return Err((Error::State, None));
+        }
+        if let Err(error) = body.set_gpu_live(live) {
+            return Err((error, None));
+        }
+        self.fence = Some(id);
+        Ok(())
+    }
     pub fn poll_cache(
         &mut self,
         body: &mut Placed,

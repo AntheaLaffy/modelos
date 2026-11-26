@@ -203,6 +203,10 @@ pub struct Connection {
     /// This request was reported late (`policy::admission::Row::late`),
     /// so the report is printed once per request.
     pub late: bool,
+    /// Its Instance refused the KV growth this request waits for
+    /// (`end_refused`): (Instance, state tokens). It is answered with an
+    /// explicit error (`serve::refusal_reply`) and never admitted.
+    pub refusal: Option<(u64, u32)>,
 }
 
 impl Connection {
@@ -246,6 +250,7 @@ impl Connection {
         framed_rows: [None; crate::server::body::MAX_REQUESTS],
         refused: 0,
         late: false,
+        refusal: None,
     };
     pub fn has_retiring(&self) -> bool {
         self.retiring.is_some() || self.retiring_more.iter().any(Option::is_some)
@@ -724,6 +729,7 @@ pub fn serve(
         crate::engine::cancel_session_for(instance, session)
     });
     moved += crate::server::serve::control_reply(&mut net, connections, input, output).unwrap_or(0);
+    moved += crate::server::serve::refusal_reply(&mut net, connections, output).unwrap_or(0);
     moved += admit_ready(connections, input, requests, words, handles, now);
     moved += crate::server::serve::retire_connections(
         connections,
@@ -754,6 +760,49 @@ pub fn pending_state_tokens(connections: &[Connection], instance: u64) -> u64 {
         .sum()
 }
 
+/// End the largest waiting `/generate` of each Instance whose KV growth
+/// nothing reclaimable could back (`Instance::take_state_refusal`, from
+/// `Retained::grow_room`): it leaves the Instance's pending demand, so the
+/// growth retries for the rest, and `serve::refusal_reply` answers it with
+/// an explicit error instead of leaving it to wait forever. Returns how
+/// many were ended.
+pub fn end_refused(connections: &mut [Connection]) -> usize {
+    let waiting = |c: &Connection| {
+        c.used
+            && c.phase == Phase::Adopt
+            && c.live == 0
+            && c.state_tokens != 0
+            && c.refusal.is_none()
+    };
+    let mut ended = 0;
+    for index in 0..connections.len() {
+        if !waiting(&connections[index]) {
+            continue;
+        }
+        let id = connections[index].instance;
+        // Safety: the registry is the same `'static` set `pass` borrows, and
+        // this borrow ends before `pass` runs.
+        let Ok(instance) = (unsafe { crate::engine::instance_by_id(id) }) else {
+            continue;
+        };
+        if !instance.state_refused() {
+            continue;
+        }
+        let largest = (0..connections.len())
+            .filter(|&at| waiting(&connections[at]) && connections[at].instance == id)
+            .max_by_key(|&at| (connections[at].state_tokens, core::cmp::Reverse(at)));
+        let Some(at) = largest else {
+            continue;
+        };
+        let _ = instance.take_state_refusal();
+        let c = &mut connections[at];
+        c.refusal = Some((id, c.state_tokens));
+        c.state_tokens = 0;
+        ended += 1;
+    }
+    ended
+}
+
 /// Admit every complete `/generate`, including retained encoded waiters.
 /// A capacity refusal keeps its disjoint input span until the same owner can
 /// reserve backing. Retrying admission sends no HTTP bytes and opens no text ID.
@@ -777,13 +826,16 @@ pub fn admit_ready(
     handles: &mut [crate::Handle],
     now: u64,
 ) -> usize {
-    let mut moved = 0;
+    // A growth nothing could make room for ends its largest waiting request.
+    let mut moved = end_refused(connections);
     // The SLO table's rows: every complete body whose Instance is resident
     // or parked. One that is waking or in another state hands on its
     // deadline and waits, as before.
     let mut rows = Vec::new();
     for index in 0..connections.len() {
-        if crate::server::serve::body_range(&connections[index]).is_none() {
+        if crate::server::serve::body_range(&connections[index]).is_none()
+            || connections[index].refusal.is_some()
+        {
             continue;
         }
         // The header and the complete declared body are buffered. Pipelined

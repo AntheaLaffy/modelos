@@ -744,6 +744,27 @@ impl Owner {
                 Err(error) => Err((error, body)),
             });
         }
+        // A growth over a body that dropped its weights' copy kept them
+        // mapped: nothing is copied, and the copy engine joins the body's
+        // fresh Step over them (`Upload::rejoin`), where Code and Resources
+        // follow as on any wake.
+        if let Some(mut upload) = wake.upload {
+            self.native_upload_started = true;
+            let joined = match (self.body.as_mut(), self.restore_channel.take()) {
+                (Some(Ok(body)), Some(channel)) => unsafe { upload.rejoin(body, channel) },
+                (_, channel) => Err((crate::Error::State, channel)),
+            };
+            match joined {
+                Ok(()) => {
+                    self.native_upload_done = true;
+                    self.native_upload = Some(Ok(upload));
+                }
+                Err((error, channel)) => {
+                    self.restore_channel = channel;
+                    self.native_upload = Some(Err((error, Some(upload), None)));
+                }
+            }
+        }
         if let Some(graph) = wake.graph {
             self.graph_residency = Some(Ok(graph.residency));
             self.graph_programs = Some(graph.programs);
@@ -2367,6 +2388,7 @@ mod cold_tests {
             next: 2000 + source,
             state_tokens: tokens,
             growth: None,
+            upload: None,
             body: None,
             code: None,
             resources: None,
@@ -2763,6 +2785,204 @@ mod cold_tests {
             assert_eq!(owner.restoring, Some(request));
             assert!(owner.restore_channel.is_none());
             drop(owner);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+
+    // A live Instance's KV growth through the one reclaim path
+    // (`Retained::grow_room`, `request_room` in `RAM_RECLAIM`'s order).
+    // agentx-27b-modelos's 27B asked for 262,144 tokens (17 GB) with 3.3 GB
+    // of VRAM and 9.5 GB of RAM free while its body kept a 21 GB copy of its
+    // weights for a fast wake, and waited for good.
+    #[test]
+    fn a_growth_takes_back_its_own_body_copy_and_its_next_wake_reads_the_body_from_disk() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(64 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(971, 8192, &mut entries, Stage::Ready);
+            let b = fixture(972, 8192, &mut entries, Stage::Ready);
+            let ids = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            // B, Ready beside A, holds two idle saved prefixes.
+            let neighbour = registry::get(ids[1]).unwrap();
+            for n in 0..2 {
+                neighbour
+                    .engine
+                    .prefix
+                    .saved_fixture(ids[1], 10 + 2 * n, MIB)
+                    .unwrap();
+            }
+            let saved = neighbour.engine.prefix.ram_bytes();
+            // A's body keeps a 16 MiB copy of its weights; its whole body
+            // reads 20 MiB. The rest of the RAM is taken but 4 MiB.
+            let copy = crate::platform::objects::RamBuffer::allocate(4, 16 * MIB, 2 * MIB).unwrap();
+            let filler = fill_to(4 * MIB);
+            let free = crate::platform::objects::free_bytes();
+            // A's growth lacks 12 MiB: more than the free RAM and B's
+            // prefixes, less than with A's own copy.
+            let need = 12 * MIB;
+            assert!(free + saved < need && free + saved + 16 * MIB >= need);
+            let mut retained =
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]);
+            retained.copy_fixture(ids[0], copy, 20 * MIB);
+            retained.growth_fixture(ids[0], 12288, need);
+            // The lowest value first: B's idle saved prefixes; A's copy stays.
+            assert!(retained.grow_room(ids[0]));
+            assert_eq!(neighbour.engine.prefix.ram_bytes(), 0);
+            assert_eq!(retained.copy_held(ids[0]), 16 * MIB);
+            // Then A's own copy, which makes the growth fit. Both keep serving.
+            assert!(retained.grow_room(ids[0]));
+            assert_eq!(retained.copy_held(ids[0]), 0);
+            assert!(crate::platform::objects::free_bytes() >= need);
+            for id in ids {
+                assert_eq!(
+                    registry::get(id).unwrap().state(),
+                    crate::InstanceState::Ready
+                );
+            }
+            // The growth's retry reserves its KV backing, as reserve_growth does.
+            let kv = crate::platform::objects::with_memory(|m| {
+                crate::image::activation::resources::Resources::reserve_state(
+                    m,
+                    need,
+                    12288,
+                    1,
+                    crate::memory::Tier::Ram,
+                )
+            })
+            .unwrap();
+            assert_eq!(kv.bytes(), need);
+            assert!(!registry::get(ids[0]).unwrap().state_refused());
+            assert!(crate::platform::objects::with_memory(|m| kv.retire(m)).is_ok());
+            filler.retire().ok().unwrap();
+            // A's next park evicts it: its wake holds and reads the whole body.
+            let instance = registry::get(ids[0]).unwrap();
+            instance.quiesce().unwrap();
+            instance.retain().unwrap();
+            assert!(retained.park_fixture(ids[0]));
+            assert_eq!(retained.wake_need(ids[0]), Some(20 * MIB));
+            instance.activate().unwrap();
+            let request = instance.placement_request().unwrap();
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(retained);
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .and_then(|image| image.as_ref().ok())
+                    .and_then(|image| image.instance()),
+                Some(ids[0])
+            );
+            assert_eq!(owner.restoring, Some(request));
+            // No body came with the wake: the pipeline reads it from the Image.
+            assert!(owner.body.is_none() && !owner.native_image_done);
+            drop(owner);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_growth_nothing_can_make_room_for_ends_its_largest_waiting_request_with_an_error() {
+        use crate::engine::owner::registry;
+        use crate::server::stage::{Connection, Phase};
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(32 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(981, 8192, &mut entries, Stage::Ready);
+            let id = a.image.instance().unwrap();
+            let filler = fill_to(4 * MIB);
+            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(vec![a]);
+            // Its growth lacks 8 MiB, and no RAM anywhere can come back for it.
+            retained.growth_fixture(id, 98304, 8 * MIB);
+            assert!(!retained.grow_room(id), "refused, not left waiting");
+            let instance = registry::get(id).unwrap();
+            assert!(instance.state_refused());
+            assert_eq!(instance.state(), crate::InstanceState::Ready);
+            assert!(!retained.grow_room(id), "one refusal an attempt");
+            // Two requests wait for it: the larger ends with an explicit
+            // error, and its demand leaves the Instance's.
+            let mut connections = [Connection::EMPTY; 3];
+            for (c, tokens) in connections.iter_mut().zip([40_000u32, 90_000, 0]) {
+                c.used = true;
+                c.phase = Phase::Adopt;
+                c.instance = id;
+                c.state_tokens = tokens;
+            }
+            assert_eq!(crate::server::stage::end_refused(&mut connections), 1);
+            assert_eq!(connections[1].refusal, Some((id, 90_000)));
+            assert_eq!(connections[1].state_tokens, 0);
+            assert!(connections[0].refusal.is_none() && connections[2].refusal.is_none());
+            assert_eq!(
+                crate::server::stage::pending_state_tokens(&connections, id),
+                40_000
+            );
+            assert!(!instance.state_refused());
+            assert_eq!(
+                crate::server::stage::end_refused(&mut connections),
+                0,
+                "one request a refusal"
+            );
+            drop(retained);
+            filler.retire().ok().unwrap();
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_growth_never_takes_another_instances_live_state_or_body_copy() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(64 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(991, 8192, &mut entries, Stage::Ready);
+            let b = fixture(992, 8192, &mut entries, Stage::Ready);
+            let ids = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            // B serves: its KV state lives in RAM it holds in the ledger, and
+            // its body keeps a copy of its weights.
+            let previous = crate::platform::objects::with_memory(|m| m.act_for(ids[1]));
+            let state =
+                crate::platform::objects::RamBuffer::allocate(4, 16 * MIB, 2 * MIB).unwrap();
+            let copy = crate::platform::objects::RamBuffer::allocate(4, 16 * MIB, 2 * MIB).unwrap();
+            crate::platform::objects::with_memory(|m| m.act_for(previous));
+            let held = crate::platform::objects::with_memory(|m| {
+                m.owned(ids[1], crate::memory::Tier::Ram).1
+            });
+            assert!(held >= 32 * MIB);
+            let filler = fill_to(4 * MIB);
+            let mut retained =
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]);
+            retained.copy_fixture(ids[1], copy, 20 * MIB);
+            // A's growth lacks 12 MiB, which only B's state or copy could cover.
+            retained.growth_fixture(ids[0], 12288, 12 * MIB);
+            let free = crate::platform::objects::free_bytes();
+            assert!(!retained.grow_room(ids[0]));
+            assert_eq!(crate::platform::objects::free_bytes(), free);
+            assert_eq!(
+                crate::platform::objects::with_memory(|m| {
+                    m.owned(ids[1], crate::memory::Tier::Ram).1
+                }),
+                held
+            );
+            assert_eq!(retained.copy_held(ids[1]), 16 * MIB);
+            assert_eq!(
+                registry::get(ids[1]).unwrap().state(),
+                crate::InstanceState::Ready
+            );
+            assert!(registry::get(ids[0]).unwrap().state_refused());
+            drop(retained);
+            state.retire().ok().unwrap();
+            filler.retire().ok().unwrap();
             drop(entries);
             assert_eq!(registry_head(), before);
             drop(pool);

@@ -466,10 +466,17 @@ impl Body {
         {
             return Err(Error::State);
         }
+        let mut count = 0usize;
         let mut bytes = 0u64;
         for index in 0..self.prepared {
             let read = unsafe { &*self.reads.add(index) };
-            let buffer = read.buffer.as_ref().ok_or(Error::State)?;
+            // A dropped weights' copy (`drop_copy`) holds nothing.
+            let Some(buffer) = read.buffer.as_ref() else {
+                if read.kind == Some(NativePart::Weights) {
+                    continue;
+                }
+                return Err(Error::State);
+            };
             let object = unsafe { objects::with_memory(|m| m.get(buffer.object())) }
                 .map_err(|_| Error::Stale)?;
             if object.location.tier != Tier::Ram
@@ -478,9 +485,64 @@ impl Body {
             {
                 return Err(Error::Stale);
             }
+            count += 1;
             bytes = bytes.checked_add(object.bytes).ok_or(Error::Capacity)?;
         }
-        Ok((self.prepared, bytes))
+        Ok((count, bytes))
+    }
+    /// The weights' staging this native body still holds after its reads:
+    /// the copy a wake after a park uploads from instead of reading the
+    /// weight disk (`Upload` copies each piece). The rotary table and the
+    /// programs are not part of it: Code reads its modules from the
+    /// programs. 0 for a graph body, whose arenas its model reads.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn copy_bytes(&self) -> u64 {
+        if !self.is_native() || !self.done || self.failed.is_some() {
+            return 0;
+        }
+        (0..self.prepared)
+            .map(|index| unsafe { &*self.reads.add(index) })
+            .filter(|read| read.kind == Some(NativePart::Weights))
+            .filter_map(|read| read.buffer.as_ref())
+            .map(|buffer| buffer.physical().bytes)
+            .sum()
+    }
+    /// Whether this body dropped that copy (`drop_copy`): a wake can then
+    /// read the weights only from the weight disk again.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn copy_dropped(&self) -> bool {
+        self.is_native()
+            && self.done
+            && (0..self.prepared).any(|index| {
+                let read = unsafe { &*self.reads.add(index) };
+                read.kind == Some(NativePart::Weights) && read.buffer.is_none()
+            })
+    }
+    /// Free the weights' copy (`copy_bytes`) while the Instance keeps
+    /// serving from its uploaded weights. Its Upload's copy-source mappings
+    /// retire first (`Upload::release_source`), and the ledger refuses a
+    /// free under a live mapping (`Busy`), so nothing a GPU reader maps
+    /// goes. Returns the bytes freed.
+    /// # Safety
+    /// No Step or CPU reader uses the weights' staging any more.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) unsafe fn drop_copy(&mut self) -> Result<u64> {
+        if !self.is_native() || !self.done || self.failed.is_some() || self.step.is_some() {
+            return Err(Error::State);
+        }
+        let mut bytes = 0u64;
+        for index in 0..self.prepared {
+            let read = &mut *self.reads.add(index);
+            if read.kind != Some(NativePart::Weights) {
+                continue;
+            }
+            let Some(size) = read.buffer.as_ref().map(|buffer| buffer.physical().bytes) else {
+                continue;
+            };
+            super::retirement::buffer(&mut read.buffer)?;
+            bytes = bytes.saturating_add(size);
+        }
+        Ok(bytes)
     }
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {

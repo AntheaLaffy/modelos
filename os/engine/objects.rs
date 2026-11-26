@@ -918,6 +918,9 @@ pub struct Instance<E: Engine> {
     request_slots: usize,
     accounting: Accounting,
     pending_state_tokens: u64,
+    /// The demand of a KV growth nothing reclaimable could back
+    /// (`refuse_state_demand`), until the server ends a request for it.
+    state_refusal: u64,
     prefix: Option<PrefixReservation>,
     prefix_charged: u64,
     prefix_ram_grant: Option<u64>,
@@ -1013,6 +1016,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
+        core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
         core::ptr::addr_of_mut!((*storage).prefix_charged).write(0);
         core::ptr::addr_of_mut!((*storage).prefix_ram_grant).write(None);
@@ -1225,6 +1229,22 @@ impl<E: Engine> Instance<E> {
     /// accumulated again on each failed reservation attempt.
     pub(crate) fn set_pending_state_tokens(&mut self, tokens: u64) {
         self.pending_state_tokens = tokens;
+    }
+    /// A growth of this Instance's KV for `tokens` of demand that nothing
+    /// reclaimable could back (`Retained::grow_room`): the server ends the
+    /// largest request waiting for it with an explicit error
+    /// (`server::stage::end_refused`) instead of leaving it to wait.
+    pub fn refuse_state_demand(&mut self, tokens: u64) {
+        self.state_refusal = tokens.max(1);
+    }
+    /// Whether a refused growth waits for the server to end a request.
+    pub fn state_refused(&self) -> bool {
+        self.state_refusal != 0
+    }
+    /// The demand a refused growth was for, once (`refuse_state_demand`).
+    pub fn take_state_refusal(&mut self) -> Option<u64> {
+        let tokens = core::mem::take(&mut self.state_refusal);
+        (tokens != 0).then_some(tokens)
     }
     /// The admission policy this Instance runs under. The name is what the
     /// owner reports and what a configuration change names, so it lives with

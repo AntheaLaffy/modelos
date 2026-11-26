@@ -60,8 +60,8 @@ pub enum RamAdmission {
 
 /// The RAM admission of a wake or a first activation: start when `need`
 /// fits in `free`; otherwise have lower-value RAM reclaimed (`reclaim`:
-/// saved prefixes, then pool chunks past a share, then parked state, as
-/// `Retained::request_room` goes) and wait while that runs; refuse only
+/// `Retained::request_room`, in `RAM_RECLAIM`'s order) and wait while that
+/// runs; refuse only
 /// when nothing is reclaimable. A body that cannot get its RAM no longer
 /// starts and waits out its 120 s admission in the one pipeline.
 pub fn admit_ram(need: u64, free: u64, reclaim: impl FnOnce() -> bool) -> RamAdmission {
@@ -71,6 +71,54 @@ pub fn admit_ram(need: u64, free: u64, reclaim: impl FnOnce() -> bool) -> RamAdm
         RamAdmission::Wait
     } else {
         RamAdmission::Refuse
+    }
+}
+
+/// Where memory a need lacks comes back from (design.md 5, item 7:
+/// "Policies produce tables"): `Retained::request_room` tries the rows of
+/// its tier's table in order, lowest value first, and the first that
+/// starts a change, or has one under way, answers. Live Requests, their
+/// state, pending copies and anything a GPU reader maps are in no row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reclaim {
+    /// Another Instance's idle saved prefixes, the Instance whose RAM is
+    /// worth least per byte first (`park_order` over the RAM each holds).
+    SavedPrefixes,
+    /// A live neighbour's RAM tier pool past its share, given back chunk
+    /// by chunk at its Step boundary while its Instance keeps running.
+    PoolSurplus,
+    /// For a live Instance's KV growth, its own body copy: the weights a
+    /// native body keeps in RAM only so a wake after a park copies them
+    /// instead of reading the weight disk. Taken when that makes the
+    /// growth fit; the Instance's next park then evicts it, and its wake
+    /// reads the body from disk.
+    OwnBodyCopy,
+    /// For a live Instance's KV growth, its own idle saved prefixes.
+    OwnPrefixes,
+    /// One idle neighbour yields, least valuable per byte and coldest KV
+    /// first: a parked one's RAM is evicted (its wake reads its body from
+    /// disk), a Ready one parks first. A neighbour's park or eviction under
+    /// way finishes before another is chosen.
+    IdleNeighbour,
+}
+/// The RAM table. A neighbour's idle prefixes and pool surplus cost no
+/// wake; the asker's own body copy costs only the asker's next wake; its
+/// own saved prefixes cost its own prefix hits; an idle neighbour's
+/// eviction costs that neighbour's next wake.
+pub const RAM_RECLAIM: [Reclaim; 5] = [
+    Reclaim::SavedPrefixes,
+    Reclaim::PoolSurplus,
+    Reclaim::OwnBodyCopy,
+    Reclaim::OwnPrefixes,
+    Reclaim::IdleNeighbour,
+];
+/// The VRAM table: an idle neighbour's park gives VRAM back.
+pub const VRAM_RECLAIM: [Reclaim; 1] = [Reclaim::IdleNeighbour];
+/// The table `request_room` reads for `tier`.
+pub fn reclaim_order(tier: crate::memory::Tier) -> &'static [Reclaim] {
+    match tier {
+        crate::memory::Tier::Ram => &RAM_RECLAIM,
+        _ => &VRAM_RECLAIM,
     }
 }
 

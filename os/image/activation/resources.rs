@@ -1043,6 +1043,16 @@ impl ReservedState {
         self.backing.as_ref().map_or(0, KvBacking::bytes)
     }
 }
+/// What a live growth found (`Resources::reserve_growth`).
+pub(crate) enum Growth {
+    /// Backing for the grown state, held until the Instance's wake.
+    Reserved(ReservedState),
+    /// No backing for `bytes` of KV, `tokens` tokens: the smallest size it
+    /// tried that the model lays out (`growth_targets`).
+    Lacking { tokens: u32, bytes: u64 },
+    /// The pool holds the demand, or the model lays out none of the sizes.
+    Unneeded,
+}
 
 /// Charged immutable templates/registry and actual initialized local mapping.
 /// Windows are leased VA apertures, not fabricated physical Mapping objects.
@@ -2377,24 +2387,23 @@ impl<'c> Resources<'c> {
         Ok(None)
     }
     /// Select and charge growth from actual pending demand and free Memory.
-    /// NoSpace leaves the initialized pool untouched; no other owner is evicted.
+    /// NoSpace leaves the initialized pool untouched and names what it
+    /// lacks, which the owner asks the one reclaim path for
+    /// (`Retained::grow_room`).
     /// This capability is not a mapped/initialized state or Ready Instance.
     /// KV its Instance's VRAM share cannot hold beside what the activation
     /// keeps starts in RAM (`growth_over_share`).
-    pub(crate) fn reserve_growth(
-        &self,
-        reserved_tokens: u64,
-        pending: u64,
-    ) -> Result<Option<ReservedState>> {
+    pub(crate) fn reserve_growth(&self, reserved_tokens: u64, pending: u64) -> Result<Growth> {
         if !self.done || self.failed.is_some() || pending == 0 {
-            return Ok(None);
+            return Ok(Growth::Unneeded);
         }
         let wanted = reserved_tokens
             .checked_add(pending)
             .ok_or(Error::Capacity)?;
         if wanted <= u64::from(self.kv_tokens) {
-            return Ok(None);
+            return Ok(Growth::Unneeded);
         }
+        let mut lacking = Growth::Unneeded;
         for target in Self::growth_targets(wanted, self.kv_tokens)
             .into_iter()
             .flatten()
@@ -2426,16 +2435,22 @@ impl<'c> Resources<'c> {
             } else {
                 Tier::Vram
             };
-            if let Some(reserved) = Self::reserve_state_layout_in(
+            match Self::reserve_state_layout_in(
                 self.model.facts().key,
                 layout,
                 Some(self.instance),
                 first,
             )? {
-                return Ok(Some(reserved));
+                Some(reserved) => return Ok(Growth::Reserved(reserved)),
+                None => {
+                    lacking = Growth::Lacking {
+                        tokens: layout.state.kv_tokens,
+                        bytes: layout.backing()?,
+                    }
+                }
             }
         }
-        Ok(None)
+        Ok(lacking)
     }
     /// The state sizes a growth tries, in order: twice the current pool (it
     /// amortizes repeated growth), then the demand itself when that is
@@ -2511,7 +2526,7 @@ impl<'c> Resources<'c> {
     /// (`KvBacking::reserve_from`) mapped as one VA range. RAM remains
     /// directly GPU-addressable; it neither changes KV precision nor adds a
     /// swap/copy execution path.
-    fn reserve_state<const O: usize, const R: usize>(
+    pub(crate) fn reserve_state<const O: usize, const R: usize>(
         memory: &mut memory::ObjectMemory<O, R>,
         bytes: u64,
         tokens: u32,

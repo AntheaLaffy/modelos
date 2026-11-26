@@ -2284,3 +2284,37 @@ fn a_peer_that_stops_reading_is_reset_once_its_rows_release_never_cut() {
         "reset, the client reads an error"
     );
 }
+
+#[test]
+fn a_request_whose_kv_growth_was_refused_is_answered_507_and_the_connection_serves_again() {
+    let mut t = wired(b"");
+    let mut connections = [Connection::EMPTY];
+    let c = &mut connections[0];
+    c.used = true;
+    c.phase = Phase::Adopt;
+    c.session = 3;
+    c.instance = 9;
+    c.refusal = Some((9, 262_144));
+    let mut out = [0u8; 512];
+    assert_eq!(refusal_reply(&mut t, &mut connections, &mut out), Ok(1));
+    let text = std::str::from_utf8(&t.written).unwrap();
+    assert!(
+        text.starts_with("HTTP/1.1 507 Insufficient Storage\r\n"),
+        "{text}"
+    );
+    assert!(
+        text.ends_with(
+            "\r\n\r\n{\"error\":\"kv_state_refused\",\"instance\":9,\"state_tokens\":262144}"
+        ),
+        "{text}"
+    );
+    let c = &connections[0];
+    assert!(c.used && c.served && c.refusal.is_none());
+    assert_eq!(c.phase, Phase::Head);
+    assert_eq!(c.session, 3);
+    assert_eq!(
+        refusal_reply(&mut t, &mut connections, &mut out),
+        Ok(0),
+        "answered once"
+    );
+}
