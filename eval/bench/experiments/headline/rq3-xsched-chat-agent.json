@@ -1,0 +1,137 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "vllm",
+ "python": "{data:venv_vllm}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "port": 8001,
+ "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 7200,
+ "request_timeout_ms": 1800000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "Completion and per-model SLO fractions reported; text differences report-only.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "rq3-chat-06b",
+    "model_id": "rq3-chat-06b",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 8001,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/xsched-vllm.sh",
+     "--model",
+     "{data:qwen3-0_6b_hf}",
+     "--port",
+     "8001",
+     "--gpu-memory-utilization",
+     "0.1"
+    ],
+    "env": {
+     "VLLM_PORT": "9001",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8001",
+     "XSCHED_MODEL_KIND": "chat06b",
+     "XSCHED_PRIORITY": "1",
+     "XSCHED_START_SERVER": "1",
+     "XSCHED_LOG_DIRECTORY": "{job}/lifecycle/xsched"
+    },
+    "gpu_memory_utilization": 0.1
+   },
+   {
+    "engine": "vllm",
+    "name": "rq3-agent-27b",
+    "model_id": "rq3-agent-27b",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "port": 8101,
+    "served_model": "perf",
+    "api": "completions",
+    "corpus": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+    "argv": [
+     "bash",
+     "bench/scripts/xsched-vllm.sh",
+     "--port",
+     "8101",
+     "--gpu-memory-utilization",
+     "0.85"
+    ],
+    "env": {
+     "VLLM_PORT": "9101",
+     "VLLM_RPC_BASE_PATH": "/run/vllm-shared-8101",
+     "XSCHED_MODEL_KIND": "agent27b",
+     "XSCHED_PRIORITY": "0",
+     "XSCHED_START_SERVER": "0",
+     "XSCHED_LOG_DIRECTORY": "{job}/lifecycle/xsched"
+    },
+    "gpu_memory_utilization": 0.85
+   }
+  ]
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq3-xsched-chat-agent.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:xsched}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:nvidia_mps}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/xsched-vllm.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-shared-timeslice.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "XSched1.2.0 +stockvLLM0.32",
+  "diagnostic": true,
+  "boundary": "Released XSched1.2.0 transparent GLB/HPF atLv1 under one xserver; ShareGPT0.6B chat priority1 beside27B AgentX batch priority0, unchanged engine code/CUDA graphs. Full26214427B context/MTP inherited, explicit0.10/0.85 shares. GenericLv1 queues launches; no sm_120 kernel interrupt implementation claim. Five original ShareGPT texts/arrivals/outputlimits and720AgentX rows/arrivals/prefixes/outputlimits/gap metadata retained;0.6B prompt counts retokenized. Arrival-replay control does not itself enforce AgentX closed-session tool gaps because existing recorded_together does not forward closed_clients. No completed RQ3 session/SLO/job-rate result. Build, actual graph/XQueue attachment and memory feasibility remain function checks."
+ },
+ "boundary": "Released XSched1.2.0 transparent GLB/HPF atLv1 under one xserver; ShareGPT0.6B chat priority1 beside27B AgentX batch priority0, unchanged engine code/CUDA graphs. Full26214427B context/MTP inherited, explicit0.10/0.85 shares. GenericLv1 queues launches; no sm_120 kernel interrupt implementation claim. Five original ShareGPT texts/arrivals/outputlimits and720AgentX rows/arrivals/prefixes/outputlimits/gap metadata retained;0.6B prompt counts retokenized. Arrival-replay control does not itself enforce AgentX closed-session tool gaps because existing recorded_together does not forward closed_clients. No completed RQ3 session/SLO/job-rate result. Build, actual graph/XQueue attachment and memory feasibility remain function checks."
+}

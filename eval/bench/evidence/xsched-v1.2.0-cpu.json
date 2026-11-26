@@ -1,0 +1,66 @@
+{
+  "scope": "Source fetch/inspection and own scene dry check; no installed build, sm_120 GPU function or RQ3 timing evidence",
+  "version": "XSched v1.2.0",
+  "source": "https://github.com/XpuOS/xsched/releases/tag/v1.2.0",
+  "local_source": "/workspaces/modelos/assets/xsched/source",
+  "provenance": "Released tag with exact release-pinned CLI11/cpp-httplib/jsoncpp/cuxtra/ftxui/ipc submodule source archives, no clone or duplicated source tree; public release metadata retained in assets/xsched/release.json",
+  "support": [
+    {
+      "question": "sm_120",
+      "finding": "Generic Lv1 fallback, not an architecture-specific interrupt implementation. Actual RTX5090 operation unverified.",
+      "file": "platforms/cuda/hal/src/arch/arch.cpp:74",
+      "detail": "Only35/70/86 get higher-level queues; default at81-82 constructs CudaQueueLv1. Default options selectTRAP, not opt-inTSG."
+    },
+    {
+      "question": "Lv1 scheduling",
+      "finding": "Launch/synchronize at native CUDA command/graph boundaries; an already executing graph/kernel is not shown to be interruptible.",
+      "file": "platforms/cuda/hal/src/level1/cuda_queue.cpp:43",
+      "detail": "Launch delegates CUDA command wrapper; Synchronize calls native StreamSynchronize."
+    },
+    {
+      "question": "Transparent priorities",
+      "finding": "Use real xserver HPF50000, GLB, AUTO_XQUEUEON, LEVEL1; chat priority1, agent0. Larger integer means higher priority.",
+      "file": "protocol/README.md:17"
+    },
+    {
+      "question": "Shim and driver",
+      "finding": "Explicit LD_PRELOAD oflibshimcuda.so and lib directory; real driver specified by XSCHED_CUDA_LIB. Upstream CUDA example documents LD_LIBRARY_PATH shim alias; LD_PRELOAD is the same exported shim, needs real vLLM function proof.",
+      "file": "examples/Linux/1_transparent_sched/README.md:128"
+    },
+    {
+      "question": "CUDA graphs",
+      "finding": "Graph capture/end/launch driver entrypoints are intercepted, graph launch is a queued CUDA command. No graph disabling/eager substitution is made. TrapLv3 source explicitly falls back toLv1 for graphs; no faster interrupt claim on sm_120.",
+      "file": "platforms/cuda/shim/src/intercept.cpp:592",
+      "other_files": [
+        "platforms/cuda/shim/src/intercept.cpp:609",
+        "platforms/cuda/hal/include/xsched/cuda/hal/common/cuda_command.h:156",
+        "platforms/cuda/hal/src/level3/cuda_queue.cpp:43"
+      ]
+    }
+  ],
+  "scene": "rq3-xsched-chat-agent",
+  "deployment": "0.6B ShareGPT chat highpriority beside27B full262144 AgentX/MTP batch, shares0.10/0.85; original engine launchers and CUDA graph settings",
+  "corpus": {
+    "chat_rows": 5,
+    "agent_rows": 720,
+    "derived_bytes": 184712232,
+    "source_corpora": [
+      "result1-linux-sharegpt.jsonl",
+      "agentx-eval-27b.jsonl"
+    ],
+    "method": "Combine original arrivals/text/output limits; retokenize ShareGPT input lengths using0.6B tokenizer. Original AgentX metadata retained. Full derived corpus is staged onlocalNVMe, one symlink tracked."
+  },
+  "checks": {
+    "bash -n eval/bench/scripts/xsched-vllm.sh": 0,
+    "./modelos bench run rq3-xsched-chat-agent --dry": 0
+  },
+  "limitations": [
+    "Native CUDA build is resource queued; install is not yet claimed",
+    "Actual XQueue attachment and graph operation on sm_120 need GPU function",
+    "Fixed memory shares may refuse full262144 context beside chat; do not shrink/truncate to claim success",
+    "Existing recorded_together arrival replay does not forward closed_clients, so prepared corpus is not yet a full session/tool-gap RQ3 measurement"
+  ],
+  "build_recipe": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.sh",
+  "build_log": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.log",
+  "build_marker": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.exit"
+}

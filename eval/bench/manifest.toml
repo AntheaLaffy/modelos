@@ -1039,3 +1039,12 @@ tolerance = "per-model scaled-SLO attainment within 5 points; completion counts 
 backs = "docs/osdi/experiments.md RQ1 (c): 8 models at 0.5 requests a second, SLO 0.3x"
 baseline = "the same corpus and per-model SLO block on kvcached 0.1.6 (vLLM 0.30), ServerlessLLM 0.8, vLLM 0.32 sleep levels 1 and 2, always-resident processes with fixed shares, MPS, time slicing and Aegaeon policy reimplemented: lane base, scenes not yet written (docs/todo.md, RQ1)"
 note = "Scene eval/bench/experiments/rq1/rq1-slo-0_3-modelos.json, corpus bench/corpora/rq1-count-8.jsonl, both from eval/traces/rq1.py. Capacity is the largest count whose scaled-SLO attainment stays at or above 90%."
+
+[experiment.rq3-xsched-chat-agent]
+claim = "RQ3 priority/preemption preparation"
+kind = "perf"
+case = "bench-rq3-xsched-chat-agent"
+runtime = "two upstream servers under xserver then prepared arrival replay"
+tolerance = "function/refusals reported; no timing or output gate"
+backs = "docs/osdi/experiments.md RQ3 priority row, quote445"
+baseline = "XSchedv1.2.0 HPF/Lv1, ShareGPT0.6B priority1 beside full-context27B AgentX priority0; CUDA graphs unchanged. Build/GPU attachment pending; arrival replay does not yet enforce closed-session tool gaps; no RQ3 measurement claim."

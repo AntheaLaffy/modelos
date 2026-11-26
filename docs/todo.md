@@ -255,7 +255,9 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
-- Baselines, 11-25 00:27 storage freeze applied: no further downloads/environment or image copies. Removed only finished software download caches and two derived boot archives, preserving installed packages/source trees, fine-tunes and every raw receipt; eval/bench/evidence/storage-copy-cleanup-20261125.json. kvcached function awaits an eligible GPU gap; XSched fetch/build is blocked by the explicit download freeze. Assigned order remains kvcached function, XSched Lv1/xserver, libsmctrl sm_120, Aegaeon policy reimplementation.
+- Baselines, 11-26: kvcached r2 queued on GPUlease after refreshed dry0; own JSONL helper uses newline-only records. XSchedv1.2.0 source/pinned dependencies fetched (42MB), sm_120 genericLv1 and graph/shim source evidence in eval/bench/evidence/xsched-v1.2.0-cpu.json; CUDA build queued with no-guest discipline, install not yet claimed. RQ3 high-priority0.6B ShareGPT beside full-context27B AgentX scene/wrapper dry0; arrival-only/session and memory limitations explicit.
+
+- Baselines, 11-25 00:27 storage freeze applied: no further downloads/environment or image copies. Removed only finished software download caches and two derived boot archives, preserving installed packages/source trees, fine-tunes and every raw receipt; eval/bench/evidence/storage-copy-cleanup-20261125.json. Historical freeze lifted for under5GiB downloads by11-26 coordinator; completed copies remain removed. kvcached r2 and native XSched build now queued per GPUlease; no stop condition remains. Assigned order remains kvcached function, XSched Lv1/xserver, libsmctrl sm_120, Aegaeon policy reimplementation.
 
 - Baselines, 11-25: Native ServerlessLLM RQ1 runner headline-qwen2-sllm-native dry0; original controller/storage-aware scheduler/routers/autoscaler on documented local Ray topology, no ReplayPool policy. Live callback observer forwards text; integration overhead explicit. Own perf-sllm binary overlay fixes missing datasets; native backend/controller imports pass. eval/bench/evidence/sllm-native-cpu.json; GPU function/native behavior pending.
 
