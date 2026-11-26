@@ -1,0 +1,28 @@
+{
+  "scope": "Full-context HiCache/MTP configuration startup refusal; no response, timing/SLO or universal engine-capacity result",
+  "scene": "agentx-27b-sglang-mtp-hicache",
+  "job": "/workspaces/modelos/jobs/base-hicache-function-r1",
+  "exit": 1,
+  "raw_receipt": "lifecycle/model-0/server.log:89-117",
+  "deployment": {
+    "context_length": 262144,
+    "enable_hierarchical_cache": true,
+    "page_size": 64,
+    "kv_cache_dtype": "auto",
+    "mem_fraction_static": 0.92,
+    "requested_max_running_requests": 8,
+    "mamba_full_memory_ratio": 0.9,
+    "original_mtp_flags": "NEXTN3/topk1/draft4; installed server logs native normalization to EAGLE and loads Qwen3_5ForCausalLMMTP",
+    "checkpoint": "Original RadixArk ModelOpt mixed NVFP4/FP8 target and MTP weights"
+  },
+  "observed": "Target and MTP weight loading complete. Hybrid state allocator sizes max_mamba_cache_size1, requires5state slots per request, derives max_num_reqs0 and aborts before readiness. Original AgentXcaseax-0-123 was never sent.",
+  "loader_memory_log_GB": {
+    "target": 20.14,
+    "mtp_draft": 5.53,
+    "available_after_draft": 5.05
+  },
+  "error": "Hybrid (mamba/linear-attention) state cache is too small to serve any requests. max_mamba_cache_size=1, mamba_ratio=5, resulting max_num_reqs=0.",
+  "decision": "Keep original full262144context, NEXTN/MTP, precision, memory/admission settings. Record this exact deployment refusal; do not truncate or turn off speculative/hierarchical caching to claim success. No assertion that all HiCache/MTP configurations or SGLang onthisGPU are unsupported.",
+  "source_analysis": "Installed kv_cache_configurator.py:3229-3384 splits finite post-weight budget between hybrid-state and KV pools including speculative scratch; resolve_max_num_reqs at3137-3158 enforces state slots. Suggested allocator changes are alternative configurations, not evidence the requested one served.",
+  "remaining": "Any alternate deployment must be separately documented and function-checked; existing same-input SGLangnonHiCache function remains independently queued."
+}

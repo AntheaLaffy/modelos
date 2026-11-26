@@ -853,6 +853,8 @@ tolerance = "completion and per-job metrics reported; output differences report-
 backs = "docs/osdi/experiments.md RQ4, SGLang HiCache for the 27B"
 baseline = "Original AgentX27B corpus, NVFP4 target, trained262144context, NEXTN MTP3/topk1/draft4, HiCache page64 with stock host-memory-aware sizing, no storage backend. Same0.92 static fraction and8 running requests as AgentX MTP. Context capacity and coherent response unverified on GPU."
 
+function_receipt = "eval/bench/evidence/sglang-27b-hicache-function-r1.json: startup refused, hybridstate1slot/5required =>0requests; no full-context response or universal unsupported claim"
+
 [experiment.headline-azure6-sleep1]
 claim = "Many-model host experiment"
 kind = "perf"
