@@ -1,0 +1,31 @@
+{
+  "scope": "Count2 same-input scene preparation and own dry receipts only; no replay/function/SLO/capacity result",
+  "original_point": "bench/experiments/rq1/rq1-count-2-modelos.json",
+  "corpus": "eval/bench/corpora/rq1-count-2.jsonl",
+  "requests_per_model": {
+    "rq1-m01": 300,
+    "rq1-m00": 300
+  },
+  "scenes": [
+    "rq1-count-2-kvcached",
+    "rq1-count-2-resident-timeslice",
+    "rq1-count-2-mps",
+    "rq1-count-2-sleep1",
+    "rq1-count-2-sleep2"
+  ],
+  "dry_exit": {
+    "rq1-count-2-kvcached": 0,
+    "rq1-count-2-resident-timeslice": 0,
+    "rq1-count-2-mps": 0,
+    "rq1-count-2-sleep1": 0,
+    "rq1-count-2-sleep2": 0
+  },
+  "raw_dry_logs": "/workspaces/.agent-state/lanes/ws/base/<scene>-dry.log",
+  "review": "All5scenes route original rq1-m00/m01 to original full BF16 Qwen3-0.6B/8B, reference exact same unchanged JSONL, replay_time_scale1, same120000ms client timeout and same scaled-SLO block at scene and lifecycle level. Resident/time slicing is one shared fixed-share deployment; no duplicate performance comparison invented. Sleepusesrealoriginallevel1/2 mechanisms. kvcached uses supportedvLLM0.30 and dynamicKV; othercontrols0.32 unchanged.",
+  "slo_wiring_gap": {
+    "file": "eval/lifecycle.py:414-416",
+    "fact": "recorded_together constructs client configuration without slo; eval/perf.py:631 passes cfg.scene.slo for ModelOS. These scenes retain targets but do not yet prove client receives them.",
+    "ownership": "Shared lifecycle implementation outside this baseline preparation ownership; reported for coordinator forward fix. No workaround, alternate SLO or fake passing result."
+  },
+  "remaining": "NativeServerlessLLM storage/preparation integration and policy function, larger counts/rates/tightened-SLO scenes, and actual replays remain open. No GPU run submitted here."
+}
