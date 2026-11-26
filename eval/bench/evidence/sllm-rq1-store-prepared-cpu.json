@@ -1,0 +1,244 @@
+{
+  "scope": "Completed original CPU checkpoint formatting and aliases; not native store CUDA serving, Ray policy, HTTP, model generation, SLO or capacity result",
+  "job": "/workspaces/modelos/jobs/base-sllm-rq1-cpu-prepare-r1",
+  "source_commit": "8d4b0a948 Separate CPU format preparation from native store pinning",
+  "exit": 0,
+  "prepared": {
+    "scope": "Canonical CPU formats and logical aliases only; no serving/function/benchmark result",
+    "canonical": {
+      "qwen3-0.6b-half": {
+        "tensor_extent_bytes": 1192099840,
+        "tokenizer_directory": true
+      },
+      "qwen3-8b-half": {
+        "tensor_extent_bytes": 16381470720,
+        "tokenizer_directory": true
+      },
+      "qwen3guard-gen-0.6b": {
+        "tensor_extent_bytes": 1192099840,
+        "tokenizer_directory": true
+      },
+      "qwen3guard-gen-8b": {
+        "tensor_extent_bytes": 16381470720,
+        "tokenizer_directory": true
+      }
+    },
+    "aliases": {
+      "rq1-m00": "qwen3-0.6b-half",
+      "rq1-m01": "qwen3-8b-half",
+      "rq1-m02": "qwen3guard-gen-0.6b",
+      "rq1-m03": "qwen3-0.6b-half",
+      "rq1-m04": "qwen3guard-gen-0.6b",
+      "rq1-m05": "qwen3guard-gen-8b",
+      "rq1-m06": "qwen3-0.6b-half",
+      "rq1-m07": "qwen3guard-gen-0.6b",
+      "rq1-m08": "qwen3-0.6b-half",
+      "rq1-m09": "qwen3-8b-half",
+      "rq1-m10": "qwen3guard-gen-0.6b",
+      "rq1-m11": "qwen3-0.6b-half",
+      "rq1-m12": "qwen3guard-gen-0.6b",
+      "rq1-m13": "qwen3guard-gen-8b",
+      "rq1-m14": "qwen3-0.6b-half",
+      "rq1-m15": "qwen3guard-gen-0.6b"
+    },
+    "cuda_initialized": false,
+    "store_runtime_started": false
+  },
+  "scene_alias_mapping": [
+    {
+      "scene": "rq1-count-12-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true,
+        "rq1-m08": true,
+        "rq1-m09": true,
+        "rq1-m10": true,
+        "rq1-m11": true
+      }
+    },
+    {
+      "scene": "rq1-count-16-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true,
+        "rq1-m08": true,
+        "rq1-m09": true,
+        "rq1-m10": true,
+        "rq1-m11": true,
+        "rq1-m12": true,
+        "rq1-m13": true,
+        "rq1-m14": true,
+        "rq1-m15": true
+      }
+    },
+    {
+      "scene": "rq1-count-2-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true
+      }
+    },
+    {
+      "scene": "rq1-count-4-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true
+      }
+    },
+    {
+      "scene": "rq1-count-6-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true
+      }
+    },
+    {
+      "scene": "rq1-count-8-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-rate-0_125-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-rate-0_25-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-rate-1-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-rate-2-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-rate-4-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-slo-0_3-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    },
+    {
+      "scene": "rq1-slo-0_5-sllm-native",
+      "model_aliases": {
+        "rq1-m00": true,
+        "rq1-m01": true,
+        "rq1-m02": true,
+        "rq1-m03": true,
+        "rq1-m04": true,
+        "rq1-m05": true,
+        "rq1-m06": true,
+        "rq1-m07": true
+      }
+    }
+  ],
+  "memory": {
+    "mode": "rss-watchdog",
+    "kernel_memory_limit": false,
+    "budget_bytes": 25769803776,
+    "host_budget_bytes": 25769803776,
+    "peak_tree_rss_bytes": 15586111488,
+    "peak_guest_rss_bytes": 0,
+    "worker_returncode": 0
+  },
+  "raw_receipts": [
+    "config.json",
+    "source.txt",
+    "prepared.json",
+    "memory.json",
+    "process-rss.jsonl",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-rq1-cpu-prepare-r1.log"
+  ],
+  "method": "Actual production sllm-rq1-server.py --prepare-only under existing shared host-memory admission and supervisor; worker AS limit24GiB, CUDA_VISIBLE_DEVICES empty. Original save_model/save_dict/native CPU SaveTensors. Completed base formats reused, full Qwen3Guard0.6B/8B native formats written once on canonical NVMe store;16 logical names point to canonical directories, no per-logical model copy. No store daemon/Ray/GPU lock acquired.",
+  "validation": [
+    "All13 original scene model-name/canonical aliases match the completed16-name table.",
+    "All four canonical native tensor indexes plus tokenizers exist; model generation/readback on GPU remains unverified.",
+    "All13 updated preparation-metadata scene --dry checks0; all14 native configurations previously dry0 after pool/head-slot fixes.",
+    "Coordinator pyunit.py exit0,99/99 tests/test_framework.py only, launched after no-QEMU check. These tests do not cover these native scenes and are not their function evidence."
+  ],
+  "storage": "No HF inputs/raw receipts removed or duplicated. Added native formats consume about17GiB on NVMe, leaving124GiB at inspection. No new download or environment/image copy.",
+  "remaining": "NativeSLLM original mixed-policy GPU function and RQ1 callback/prompt/read-only-store function, then actual replay. No job queued pending explicit GPU yours."
+}

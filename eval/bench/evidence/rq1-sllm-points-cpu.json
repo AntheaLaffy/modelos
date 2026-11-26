@@ -92,5 +92,6 @@
     "commit": "3aba8c6b3",
     "receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
     "scope": "Earlier missing-field/wiring remarks describe the original preparation version. Current production config fields observed on CPU:0 differences across56baseline scenes. No client, GPU or replay run."
-  }
+  },
+  "store_preparation_followup": "eval/bench/evidence/sllm-rq1-store-prepared-cpu.json: original four canonical formats and16aliases completed CPU-only, no daemon/CUDA. Earlier staging-pending remarks describe this receipt at its original date. Runtime/read-only-store/policy remain unverified."
 }

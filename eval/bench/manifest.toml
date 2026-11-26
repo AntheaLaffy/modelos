@@ -1670,7 +1670,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-12-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-16-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1681,7 +1681,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-16-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-2-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1692,7 +1692,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-2-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-4-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1703,7 +1703,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-4-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-6-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1714,7 +1714,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-6-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-count-8-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1725,7 +1725,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-count-8-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-rate-0_125-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1736,7 +1736,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-rate-0_125-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-rate-0_25-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1747,7 +1747,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-rate-0_25-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-rate-1-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1758,7 +1758,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-rate-1-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-rate-2-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1769,7 +1769,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-rate-2-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-rate-4-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1780,7 +1780,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-rate-4-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-slo-0_3-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1791,7 +1791,7 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-slo-0_3-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
 
 [experiment.rq1-slo-0_5-sllm-native]
 client_config_receipt = "eval/bench/evidence/rq1-recorded-client-config-cpu.json"
@@ -1802,4 +1802,4 @@ runtime = "600 s replay after one-time store preparation"
 tolerance = "Completion and per-model scaled SLO reported; text differences report-only"
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-slo-0_5-modelos"
-note = "CPU preparation only. Canonical native formats/aliases must be staged once with --prepare-only and writable storage; full runtime/read-only-store/native policy require own GPU receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
