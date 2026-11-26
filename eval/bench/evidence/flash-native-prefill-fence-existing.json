@@ -1,0 +1,30 @@
+{
+  "scope": "Step 3 verification item 15: native prefill completion, from existing raw data; no new GPU run",
+  "job": "/workspaces/modelos/jobs/bench-flash-prefill-1client-1795640543590640672",
+  "log": "/workspaces/modelos/jobs/bench-flash-prefill-1client-1795640543590640672/guest/eval-boot.log",
+  "prepared_line": "ROLE_GRAPH_COMPOSED prepared serial=0000000000000001 position=0000000000000000 rows=0000000000000097",
+  "retired_line": "ROLE_GRAPH_COMPOSED retired serial=0000000000000001 published=0000000000000001 decode=0000000000000000 now_us=00000000046385e6 plan_us=00000000000124e8 fill_us=00000000008cebba compute_us=000000000030d32a gpu_us=00000000001d04ab first_us=00000000002ea0ab reads=0000000000003977",
+  "rows": 151,
+  "round_serial": 1,
+  "published": true,
+  "decode": false,
+  "source": [
+    {
+      "path": "models/src/flash/runtime.rs",
+      "fact": "retire returns through retire_prompt for a native round before the legacy ROLE_GRAPH_ROUND fenced line"
+    },
+    {
+      "path": "models/src/flash/runtime/prompt.rs",
+      "fact": "retire_prompt requires step.is_drained(), matching serial and batch before ROLE_GRAPH_COMPOSED retired; publish=1 is the successful publication path"
+    },
+    {
+      "path": "kernels/capture/image/inputs-flash-prefill.json",
+      "fact": "graph_models points at the canonical flash-parts.raw and flash-parts.json, rather than the old G2-prefill parts disk"
+    }
+  ],
+  "limits": [
+    "This is evidence for the composed native prefill path, not execution of the old captured G2 505/512-row templates.",
+    "The coordinator already records this scene as 2/5 completed with coherent completed text; other requests passed the frozen 45-second timeout. This audit does not change that result.",
+    "No timing comparison, new GPU run, text or token-reference comparison, or overall verification-run completion claim is made."
+  ]
+}

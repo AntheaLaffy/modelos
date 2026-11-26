@@ -206,6 +206,7 @@ measurement.
 - 15. The verification run (`docs/design-status.md` part 12): every step 1
   piece on the GPU, and F2's check (`swapped` rises and the answers stay
   coherent).
+- Native prefill receipt audit (11-26): existing `bench-flash-prefill-1client-1795640543590640672` logs prepared serial1/151 rows and `ROLE_GRAPH_COMPOSED retired` serial1/published1/decode0; `retire_prompt` requires the Step drained. The native retirement returns before the legacy `ROLE_GRAPH_ROUND fenced` print, so its absence does not show an unfenced native prefill. `eval/bench/evidence/flash-native-prefill-fence-existing.json` records raw lines and source; this does not claim execution of the old captured G2 templates or close the other verification probes. No new GPU run.
 - 16. Numbers 1 to 10, each with its receipt in `docs/numbers.md`: Flash and
   the 27B, one configuration and shape each; recorded SWE-smith agent sessions
   (`eval/traces/agent_swesmith.py`); baselines Strata for Flash, vLLM with MTP
