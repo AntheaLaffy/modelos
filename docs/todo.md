@@ -255,7 +255,7 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
-- Baselines, 11-26: kvcached supported0.30 functionr2 reaches patched MRV2/KV allocation, then fails sampler warm-up because wrapper PATH lacks existing ninja; eval/bench/evidence/kvcached-function-r2.json. Fixed PATH to include unchanged base tools, scene dry0; request/function retry pending. XSched buildr1 configuration found missing nested IPC/boost-ipc source; no install/suite pass claimed.
+- Baselines, 11-26: kvcached supported0.30 functionr2 reaches patched MRV2/KV allocation, then fails sampler warm-up because wrapper PATH lacks existing ninja; eval/bench/evidence/kvcached-function-r2.json. Fixed PATH to include unchanged base tools, scene dry0; request/function retry pending. XSched buildr1 configuration found missing nested IPC/boost-ipc; exact pinned nested source fetched, buildr2 queued. Open upstream issue22 confirms transparent-only vLLM support; no install/suite/GPU pass claimed.
 
 - Baselines, 11-26: kvcached r2 queued on GPUlease after refreshed dry0; own JSONL helper uses newline-only records. XSchedv1.2.0 source/pinned dependencies fetched (42MB), sm_120 genericLv1 and graph/shim source evidence in eval/bench/evidence/xsched-v1.2.0-cpu.json; CUDA build queued with no-guest discipline, install not yet claimed. RQ3 high-priority0.6B ShareGPT beside full-context27B AgentX scene/wrapper dry0; arrival-only/session and memory limitations explicit.
 

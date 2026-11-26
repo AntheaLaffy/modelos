@@ -61,6 +61,29 @@
     "Existing recorded_together arrival replay does not forward closed_clients, so prepared corpus is not yet a full session/tool-gap RQ3 measurement"
   ],
   "build_recipe": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.sh",
-  "build_log": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.log",
-  "build_marker": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.exit"
+  "build_log": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log",
+  "build_marker": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.exit",
+  "build_attempts": [
+    {
+      "attempt": "r1",
+      "exit": 1,
+      "cause": "CMake configure: IPC nested3rdparty/boost-ipc lacks CMakeLists.txt; no compilation/install/pyunit run",
+      "raw": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r1.log"
+    },
+    {
+      "attempt": "r2",
+      "status": "queued/running, outcome pending",
+      "repair": "Fetched exact release-pinned IPC nestedboost-ipc archive2950588bytes into existing source tree, no build configuration/runtime substitution",
+      "raw": "/workspaces/.agent-state/lanes/ws/base/build-xsched-r2.log"
+    }
+  ],
+  "upstream_vllm_caveat": {
+    "issue": "https://github.com/XpuOS/xsched/issues/22",
+    "status": "Open when read2026-11-26",
+    "maintainer_note": "vLLM currently uses transparent scheduling only; dedicated integration remains under investigation. It does not require a specific preemption level. No inference that allvLLM/graph configurations work.",
+    "local_receipts": [
+      "/workspaces/modelos/assets/xsched/issue-22.json",
+      "/workspaces/modelos/assets/xsched/issue-22-comments.json"
+    ]
+  }
 }

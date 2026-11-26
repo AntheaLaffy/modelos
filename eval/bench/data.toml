@@ -461,7 +461,7 @@ note = "RQ1 (docs/osdi/experiments.md): W3 per-model windows over W2 ShareGPT re
 path = "/workspaces/modelos/assets/xsched/output"
 kind = "engine"
 source = "https://github.com/XpuOS/xsched/releases/tag/v1.2.0"
-revision = "XSched v1.2.0, released2026-06-15; exact release-pinned six submodules fetched from upstream tarballs"
+revision = "XSched v1.2.0, released2026-06-15; exact release-pinned six direct submodules plus IPC nestedboost-ipc fetched from upstream tarballs"
 size_gib = 0.1
 note = "One source tree assets/xsched/source; CUDA-only build queued on existing GPUlease with no guest, existing CUDA13 headers, own single localNVMe build directory, two compilejobs. Installed output pending; no runtime support claim from metadata. Lv1 generic fallback on sm_120; no native interrupt support assumed. Exact source evidence and graph caveats in eval/bench/evidence/xsched-v1.2.0-cpu.json."
 
