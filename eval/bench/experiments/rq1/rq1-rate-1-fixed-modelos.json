@@ -1,0 +1,144 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-rq1.json",
+ "profile": "small",
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 120000,
+ "corpus": "bench/corpora/rq1-rate-1.jsonl",
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "model_names": {
+   "rq1-m00": "Qwen3-0.6B",
+   "rq1-m01": "Qwen3-8B",
+   "rq1-m02": "Qwen3Guard-Gen-0.6B",
+   "rq1-m03": "Qwen3-0.6B",
+   "rq1-m04": "Qwen3Guard-Gen-0.6B",
+   "rq1-m05": "Qwen3Guard-Gen-8B",
+   "rq1-m06": "Qwen3-0.6B",
+   "rq1-m07": "Qwen3Guard-Gen-0.6B"
+  },
+  "model_instances": {
+   "rq1-m00": 1,
+   "rq1-m01": 2,
+   "rq1-m02": 3,
+   "rq1-m05": 4
+  },
+  "source_copies": {
+   "rq1-m03": 1,
+   "rq1-m04": 3,
+   "rq1-m06": 1,
+   "rq1-m07": 3
+  },
+  "replay_time_scale": 1.0,
+  "slo": {
+   "scale": 1.0,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m04": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m05": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m06": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m07": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  },
+  "vram_shares": {
+   "rq1-m00": 4219469824,
+   "rq1-m01": 4219469824,
+   "rq1-m02": 4219469824,
+   "rq1-m03": 4219469824,
+   "rq1-m04": 4219469824,
+   "rq1-m05": 4219469824,
+   "rq1-m06": 4219469824,
+   "rq1-m07": 4219469824
+  }
+ },
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 5,
+    "name": "Qwen3Guard-Gen-0.6B",
+    "source": "Qwen/Qwen3Guard-Gen-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdc"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 6,
+    "name": "Qwen3Guard-Gen-8B",
+    "source": "Qwen/Qwen3Guard-Gen-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdd"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq1-rate-1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-rate-1.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "boundary": "RQ1 point rq1-rate-1: one ModelOS owner, one 32 GiB guest, the four Images of kernels/capture/image/inputs-rq1.json (Qwen3-0.6B vda, Qwen3-8B vdb, Qwen3Guard-Gen-0.6B vdc, Qwen3Guard-Gen-8B vdd). 8 logical models (2 8B), one Instance each: the boot Instance of each checkpoint's first model, a source copy (private weights and KV) for every other; distinct checkpoints here: Qwen3-0.6B, Qwen3-8B, Qwen3Guard-Gen-0.6B, Qwen3Guard-Gen-8B. Each model replays its own W3 window (Azure LLM conversation trace for even models, BurstGPT for odd) dilated to 1 requests a second over 600 s and rotated by a fixed phase; requests are W2 ShareGPT chat turns in the Qwen3 template (prompt <= 1024, total <= 2048 tokens). SLO per model: MLPerf server (TTFT 2 s, time a token 100 ms) times 1; the request carries that TTFT as its deadline. Runtime idle pressure decides parking; no scene park or unload; this twin sets fixed equal operator VRAM shares before replay. Built by eval/traces/rq1.py.",
+ "description": "RQ3 budget bar: fixed-share twin of rq1-rate-1-modelos. Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-1-modelos."
+}

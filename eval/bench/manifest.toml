@@ -1484,3 +1484,135 @@ tolerance = "Completion and per-model scaled SLO reported; text differences repo
 backs = "docs/osdi/experiments.md RQ1; exact rq1-count-4-modelos requests"
 baseline = "rq1-count-4-modelos"
 note = "Fixed0.60 for8B and0.10 each for three0.6B private resident processes; dry only, not native fit/function proof. Larger point weight bounds in rq1-resident-weight-bounds-cpu.json, not zeroSLO points."
+
+# RQ3 budget bar: fixed operator-share twins of the unchanged RQ1 points.
+
+[experiment.rq1-count-2-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-2-fixed-modelos"
+runtime = "~20 min (one guest, 2 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-2-modelos"
+baseline = "rq1-count-2-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-2-fixed-modelos.json; Equal fixed operator VRAM share for each of the 2 participating logical model Instances: floor(33755758592/2) = 16877879296 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-2-modelos."
+
+[experiment.rq1-count-4-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-4-fixed-modelos"
+runtime = "~20 min (one guest, 4 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-4-modelos"
+baseline = "rq1-count-4-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-4-fixed-modelos.json; Equal fixed operator VRAM share for each of the 4 participating logical model Instances: floor(33755758592/4) = 8438939648 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-4-modelos."
+
+[experiment.rq1-count-6-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-6-fixed-modelos"
+runtime = "~20 min (one guest, 6 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-6-modelos"
+baseline = "rq1-count-6-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-6-fixed-modelos.json; Equal fixed operator VRAM share for each of the 6 participating logical model Instances: floor(33755758592/6) = 5625959765 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 2-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-6-modelos."
+
+[experiment.rq1-count-8-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-8-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-8-modelos"
+baseline = "rq1-count-8-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-8-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-8-modelos."
+
+[experiment.rq1-count-12-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-12-fixed-modelos"
+runtime = "~20 min (one guest, 12 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-12-modelos"
+baseline = "rq1-count-12-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-12-fixed-modelos.json; Equal fixed operator VRAM share for each of the 12 participating logical model Instances: floor(33755758592/12) = 2812979882 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 8-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-12-modelos."
+
+[experiment.rq1-count-16-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-count-16-fixed-modelos"
+runtime = "~20 min (one guest, 16 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-count-16-modelos"
+baseline = "rq1-count-16-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-count-16-fixed-modelos.json; Equal fixed operator VRAM share for each of the 16 participating logical model Instances: floor(33755758592/16) = 2109734912 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-count-16-modelos."
+
+[experiment.rq1-rate-0_125-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-rate-0_125-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-rate-0_125-modelos"
+baseline = "rq1-rate-0_125-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-rate-0_125-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-0_125-modelos."
+
+[experiment.rq1-rate-0_25-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-rate-0_25-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-rate-0_25-modelos"
+baseline = "rq1-rate-0_25-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-rate-0_25-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-0_25-modelos."
+
+[experiment.rq1-rate-1-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-rate-1-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-rate-1-modelos"
+baseline = "rq1-rate-1-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-rate-1-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-1-modelos."
+
+[experiment.rq1-rate-2-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-rate-2-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-rate-2-modelos"
+baseline = "rq1-rate-2-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-rate-2-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-2-modelos."
+
+[experiment.rq1-rate-4-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-rate-4-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-rate-4-modelos"
+baseline = "rq1-rate-4-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-rate-4-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-rate-4-modelos."
+
+[experiment.rq1-slo-0_5-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-slo-0_5-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-slo-0_5-modelos"
+baseline = "rq1-slo-0_5-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-slo-0_5-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-slo-0_5-modelos."
+
+[experiment.rq1-slo-0_3-fixed-modelos]
+claim = "RQ3: one VRAM budget across models, policy against fixed shares"
+kind = "perf"
+case = "bench-rq1-slo-0_3-fixed-modelos"
+runtime = "~20 min (one guest, 8 Instances from four Images, 600 s of arrivals)"
+tolerance = "per-model scaled-SLO attainment within 5 points; completion counts exact"
+backs = "docs/osdi/experiments.md RQ3 budget bar; same RQ1 point as rq1-slo-0_3-modelos"
+baseline = "rq1-slo-0_3-modelos: identical replay and SLOs with the cross-model budget policy"
+note = "Scene eval/bench/experiments/rq1/rq1-slo-0_3-fixed-modelos.json; Equal fixed operator VRAM share for each of the 8 participating logical model Instances: floor(33755758592/8) = 4219469824 bytes. The total is the existing RQ1 device record ROLE_MEMORY before_models vram_total=0x7dc000000 (33755758592 bytes), from /workspaces/modelos/jobs/bench-rq1-rate-0_125-modelos-1795664552160992008/guest/eval-boot.log; the 0-byte remainder is not distributed. Existing Instance shares are posted before replay; private copies receive the same cap with queued creation. Corpus, logical model IDs, per-model SLOs, arrival scale, inputs and all other workload settings are unchanged from rq1-slo-0_3-modelos."
