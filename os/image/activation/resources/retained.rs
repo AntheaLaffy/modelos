@@ -7,7 +7,7 @@ use super::*;
 use crate::memory::state::transfer::Direction;
 
 /// State spans: shader-local storage, each KV extent and native metadata.
-pub(super) const SPANS: usize = KV_EXTENTS + 2;
+pub(super) const SPANS: usize = KV_EXTENTS + LOCAL_EXTENTS + 1;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -35,6 +35,7 @@ pub(super) struct Layout {
 impl Layout {
     /// resume_state allocates the KV's extents, in their split, before the
     /// local/metadata loop.
+    #[cfg(test)]
     pub(super) fn requests(&self) -> impl Iterator<Item = memory::Result<(u64, u64)>> + '_ {
         let spans = &self.spans[..self.count];
         spans
@@ -45,11 +46,15 @@ impl Layout {
     }
     /// `kv` holds the KV's extent sizes in VA order (none for a RAM KV,
     /// which stays in place): they tile the KV's part of the backup.
+    #[cfg(test)]
     pub fn new(local: u64, kv: &[u64], metadata: u64) -> Result<Self> {
-        if local == 0 {
+        Self::new_extents(&[local], kv, metadata)
+    }
+    pub fn new_extents(local: &[u64], kv: &[u64], metadata: u64) -> Result<Self> {
+        if local.is_empty() || local.contains(&0) {
             return Err(Error::Invalid);
         }
-        if kv.len() > KV_EXTENTS {
+        if kv.len() > KV_EXTENTS || local.len() > LOCAL_EXTENTS {
             return Err(Error::Capacity);
         }
         let mut plan = Self {
@@ -59,8 +64,10 @@ impl Layout {
             copies: 0,
         };
         let extents = kv.iter().enumerate().map(|(k, &bytes)| (kv_slot(k), bytes));
-        for (slot, bytes) in [(1, local)]
-            .into_iter()
+        for (slot, bytes) in local
+            .iter()
+            .enumerate()
+            .map(|(k, &bytes)| (local_slot(k), bytes))
             .chain(extents)
             .chain([(8, metadata)])
         {
@@ -153,8 +160,8 @@ impl<'c> Resources<'c> {
         self.kv_tier != Tier::Ram && self.laid_tail().is_some()
     }
     fn state_layout(&self) -> Result<Layout> {
-        Layout::new(
-            self.local_bytes,
+        Layout::new_extents(
+            &self.local_extents[..self.local_count],
             if self.kv_tier == Tier::Ram || self.kv_parks_unmoved() {
                 &[]
             } else {
@@ -171,31 +178,25 @@ impl<'c> Resources<'c> {
         self.state_phase == Phase::Parked
     }
     pub(crate) fn restore_needs_room(&self) -> Result<bool> {
-        let plan = self.state_layout()?;
         // The KV comes back in its split, each extent in the tier it had (a
         // KV may span VRAM and RAM), first; a RAM KV stayed in place. Its
         // VRAM extents go with the local and metadata spans, its RAM ones
         // to RAM.
         let moved = self.kv_tier != Tier::Ram;
-        let in_plan = if moved && !self.kv_parks_unmoved() {
-            self.kv_count
-        } else {
-            0
-        };
         let count = if moved { self.kv_count } else { 0 };
-        let of = |tier: Tier| {
-            (0..count)
-                .filter(move |&k| self.kv_tiers[k] == tier)
-                .map(move |k| Ok((self.kv_extents[k], ZERO_BYTES)))
-        };
-        let vram = of(Tier::Vram).chain(plan.requests().skip(in_plan));
-        unsafe {
-            objects::with_memory(|m| -> memory::Result<bool> {
-                Ok(m.needs_room_for(Tier::Vram, vram)?
-                    || m.needs_room_for(Tier::Ram, of(Tier::Ram))?)
+        let requests = (0..count)
+            .map(|k| {
+                Ok((
+                    self.kv_tiers[k],
+                    Ask::from((self.kv_extents[k], ZERO_BYTES)),
+                ))
             })
+            .chain([
+                Ok((Tier::Vram, Ask::kv(self.local_bytes, ZERO_BYTES))),
+                Ok((Tier::Vram, Ask::from((page(self.native_bytes)?, 4096)))),
+            ]);
+        unsafe { objects::with_memory(|m| m.needs_room_for_tiered_asks(0, requests)) }
             .map_err(|_| Error::Capacity)
-        }
     }
     /// After park_state was called, Active with no backup means its actual
     /// RAM grant refused. Derive demand from that owner, not a second ledger.
@@ -416,10 +417,11 @@ impl<'c> Resources<'c> {
             #[cfg(feature = "demand-faults")]
             self.declare_tail()?;
         }
+        self.reserve_local(space)?;
         let plan = self.state_layout()?;
         for span in plan.spans[..plan.count]
             .iter()
-            .filter(|span| !is_kv_slot(span.slot))
+            .filter(|span| !is_kv_slot(span.slot) && !is_local_slot(span.slot))
         {
             let id = space
                 .allocate(
@@ -518,7 +520,7 @@ impl<'c> Resources<'c> {
         self.fill_refs()?;
         let backup = self.mapping(MAPS)?;
         // The backup's Mapping follows the KV's other extents' (`fill_refs`).
-        let at = self.own() + MAPS + self.kv_listed();
+        let at = self.own() + MAPS + self.kv_listed() + self.local_listed();
         self.refs.add(at).write(backup);
         let retained = core::slice::from_raw_parts(self.refs, at + 1);
         let plan = self.state_layout()?;

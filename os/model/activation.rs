@@ -24,7 +24,9 @@ pub const RESOURCE_MAPS: usize = 9;
 /// The most Mappings `Resources::mappings` lists after code and tensor
 /// views: its format roles, then a KV's extents after its first, which map
 /// one after another in the KV's one VA range.
-pub const RESOURCE_MAPPINGS: usize = RESOURCE_MAPS + crate::memory::state::kv::KV_EXTENTS - 1;
+pub const LOCAL_EXTENTS: usize = crate::memory::state::kv::KV_EXTENTS;
+pub const RESOURCE_MAPPINGS: usize =
+    RESOURCE_MAPS + crate::memory::state::kv::KV_EXTENTS - 1 + LOCAL_EXTENTS - 1;
 /// Original descriptor, command, workspace and argument aliases at binding.
 pub const ACCEPTANCE_MAPS: usize = 5;
 

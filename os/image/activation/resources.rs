@@ -54,11 +54,22 @@ const fn kv_slot(k: usize) -> usize {
 }
 /// Whether `slot` holds one of the KV's extents.
 const fn is_kv_slot(slot: usize) -> bool {
-    slot == 4 || slot > MAPS
+    slot == 4 || (slot > MAPS && slot < MAPS + KV_EXTENTS)
+}
+const LOCAL_EXTENTS: usize = crate::model::activation::LOCAL_EXTENTS;
+const fn local_slot(k: usize) -> usize {
+    if k == 0 {
+        1
+    } else {
+        MAPS + KV_EXTENTS + k - 1
+    }
+}
+const fn is_local_slot(slot: usize) -> bool {
+    slot == 1 || (slot >= MAPS + KV_EXTENTS && slot < SLOTS)
 }
 /// Allocation slots: the format roles, the park backup and the KV's
 /// extents after its first.
-const SLOTS: usize = MAPS + KV_EXTENTS;
+const SLOTS: usize = MAPS + KV_EXTENTS + LOCAL_EXTENTS - 1;
 /// The words of a declared KV tail's placed set (`demand::Declared`): at
 /// most 4,096 first-touch extents, 8 GiB in 2 MiB chunks.
 #[cfg(feature = "demand-faults")]
@@ -96,7 +107,7 @@ fn besides_kv(
     kept.chain(
         slots
             .enumerate()
-            .filter_map(|(slot, id)| id.filter(|_| slot != 4)),
+            .filter_map(|(slot, id)| id.filter(|_| !is_kv_slot(slot))),
     )
     .collect()
 }
@@ -447,10 +458,10 @@ mod pressure_tests {
         assert!(before.free_bytes >= requests.iter().map(|ask| ask.bytes).sum());
         assert!(before.largest_free >= local);
         assert!(
-            memory
+            !memory
                 .needs_room_for_asks(Tier::Vram, requests.into_iter().map(Ok))
                 .unwrap(),
-            "the original first-fit KV allocation consumes the large gap local needs next"
+            "shader-local uses aligned pieces after the KV consumes the large gap"
         );
         assert_eq!(memory.stats(Tier::Vram), before);
         let kv = memory
@@ -601,6 +612,276 @@ mod pressure_tests {
             .needs_room_for_asks(Tier::Vram, growth.into_iter().map(Ok))
             .unwrap());
         memory.free(reserved).unwrap();
+    }
+    #[test]
+    fn recorded_local_wait_places_program_extents_under_one_va_and_retains_each_copy_capability() {
+        use crate::gpu::{
+            page_tables::{PageTables, Quiescent},
+            simulated::Mmu,
+        };
+        use memory::{AddressReservations, Location, ObjectMemory, Range};
+        let free = 0x14fede000;
+        let largest = 0x6e800000;
+        let local = 0xd0000000;
+        let state = crate::model::StateLayout {
+            kv_tokens: 32768,
+            kv_stride: 1,
+            kv_bytes: 0x120200000,
+            input_bytes: 0x100f00,
+            metadata_bytes: 0x370e0,
+            page_tokens: 1,
+        };
+        let mut memory = ObjectMemory::<128, 256>::new(196);
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: ZERO_BYTES,
+                    bytes: free + 3 * ZERO_BYTES,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 1 << 30,
+                    bytes: 8 << 30,
+                },
+            )
+            .unwrap();
+        let mut holes = alloc::vec::Vec::new();
+        let mut neighbours = alloc::vec::Vec::new();
+        for k in 0..4 {
+            holes.push(
+                memory
+                    .allocate(
+                        Kind::Tensor,
+                        Tier::Vram,
+                        if k == 3 { free - 3 * largest } else { largest },
+                        4096,
+                    )
+                    .unwrap(),
+            );
+            if k != 3 {
+                neighbours.push(
+                    memory
+                        .allocate(Kind::Tensor, Tier::Vram, ZERO_BYTES, 4096)
+                        .unwrap(),
+                );
+            }
+        }
+        for id in holes {
+            memory.free(id).unwrap();
+        }
+        assert_eq!(
+            (
+                memory.stats(Tier::Vram).free_bytes,
+                memory.stats(Tier::Vram).largest_free
+            ),
+            (free, largest)
+        );
+        let requests = Resources::device_bytes(state.into(), local, true).unwrap();
+        let mut former = requests;
+        former[1].pieces = false;
+        assert!(memory
+            .needs_room_for_asks(Tier::Vram, former.into_iter().map(Ok))
+            .unwrap());
+        assert!(!Resources::needs_room_in(state.into(), local, true, &memory).unwrap());
+        let (ids, count) = super::super::retirement::allocate_extents(
+            &mut memory,
+            Tier::Vram,
+            Kind::Program,
+            local,
+            ZERO_BYTES,
+        )
+        .unwrap();
+        assert_eq!(count, 2);
+        let ids = [ids[0].unwrap(), ids[1].unwrap()];
+        let objects = ids.map(|id| memory.get(id).unwrap());
+        assert_eq!(objects[0].bytes, largest);
+        assert!(objects
+            .iter()
+            .all(|o| o.kind == Kind::Program && o.location.tier == Tier::Vram));
+        let sizes = objects.map(|o| o.bytes);
+        let managed = Range {
+            address: 1 << 30,
+            bytes: 8 << 30,
+        };
+        let root = Location {
+            tier: Tier::Ram,
+            address: 0x1000,
+        };
+        let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram).unwrap();
+        let mut addresses = AddressReservations::<128>::new(managed).unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let mut leases = [None; 2];
+        crate::gpu::device::space::reserve_run(
+            &mut addresses,
+            &mut tables,
+            &mut memory,
+            &mut hw,
+            &objects,
+            ZERO_BYTES,
+            &mut leases,
+        )
+        .unwrap();
+        let mut maps = alloc::vec::Vec::new();
+        for (id, lease) in ids.into_iter().zip(leases) {
+            maps.push(
+                tables
+                    .map(
+                        &mut memory,
+                        &mut hw,
+                        id,
+                        lease.unwrap().range.address,
+                        &quiet,
+                    )
+                    .unwrap()
+                    .finish(&mut tables, &mut hw)
+                    .ok()
+                    .unwrap(),
+            );
+            assert_eq!(memory.free(id), Err(memory::Error::Busy));
+        }
+        let more = [&maps[1]];
+        let range = MappedRange::over(&maps[0], &more, 0, local).unwrap();
+        let storage = LocalStorage {
+            address: range.address(),
+            bytes: range.bytes(),
+            bytes_per_thread: 0x680,
+            tpc_slots: 512,
+        };
+        assert_eq!(storage.layout().unwrap().1, local);
+        crate::gpu::launch::local_pushbuffer(&storage).unwrap();
+        // Initialization still clears the exact same local VA in original
+        // 2 MiB DMA chunks. Every chunk stays inside an actual Mapping.
+        for offset in (0..local).step_by(ZERO_BYTES as usize) {
+            let k = usize::from(offset >= sizes[0]);
+            let into = offset - if k == 0 { 0 } else { sizes[0] };
+            assert!(
+                maps[k].virtual_address() <= range.address() + offset
+                    && range.address() + offset + ZERO_BYTES
+                        <= maps[k].virtual_address() + maps[k].bytes()
+            );
+            for delta in [0, ZERO_BYTES - 1] {
+                assert_eq!(
+                    hw.translate(root, range.address() + offset + delta)
+                        .unwrap(),
+                    Location {
+                        tier: Tier::Vram,
+                        address: objects[k].location.address + into + delta
+                    }
+                );
+            }
+        }
+        // Park and restore keep one original Move per extent, with tiled
+        // backup offsets; a single-Object Move may not span the seam.
+        let plan = retained::Layout::new_extents(&sizes, &[], 0).unwrap();
+        let backup = memory
+            .allocate(Kind::Tensor, Tier::Ram, local, ZERO_BYTES)
+            .unwrap();
+        let base = memory.get(backup).unwrap().location.address;
+        for direction in [
+            crate::memory::state::transfer::Direction::Save,
+            crate::memory::state::transfer::Direction::Restore,
+        ] {
+            let mut movements: [Option<crate::memory::Move>; retained::SPANS] =
+                [const { None }; retained::SPANS];
+            unsafe {
+                plan.moves(
+                    &mut memory,
+                    |slot| (0..2).find(|&k| local_slot(k) == slot).map(|k| ids[k]),
+                    backup,
+                    direction,
+                    &mut movements,
+                )
+                .unwrap();
+            }
+            let mut offset = 0;
+            for (k, movement) in movements.into_iter().flatten().enumerate() {
+                assert_eq!(movement.object().bytes, sizes[k]);
+                match direction {
+                    crate::memory::state::transfer::Direction::Save => {
+                        assert_eq!(movement.object().location, objects[k].location);
+                        assert_eq!(movement.destination().address, base + offset);
+                    }
+                    crate::memory::state::transfer::Direction::Restore => {
+                        assert_eq!(movement.object().location.address, base + offset);
+                        assert_eq!(movement.destination(), objects[k].location);
+                    }
+                }
+                offset += sizes[k];
+            }
+            assert_eq!(offset, local);
+        }
+        for mapping in maps {
+            tables
+                .unmap(&mut memory, &mut hw, mapping, &quiet)
+                .ok()
+                .unwrap()
+                .finish(&mut memory, &mut tables, &mut hw)
+                .ok()
+                .unwrap();
+        }
+        for id in ids {
+            memory.free(id).unwrap();
+        }
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, free);
+        for id in neighbours {
+            memory.free(id).unwrap();
+        }
+        memory.free(backup).unwrap();
+    }
+
+    #[test]
+    fn split_local_preflight_counts_each_program_record_beside_original_ram_owners() {
+        use memory::{ObjectMemory, Range};
+        let mut memory = ObjectMemory::<16, 32>::new(197);
+        for tier in [Tier::Vram, Tier::Ram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: ZERO_BYTES,
+                        bytes: 16 << 20,
+                    },
+                )
+                .unwrap();
+        }
+        let hole = memory
+            .allocate(Kind::Tensor, Tier::Vram, 8 << 20, ZERO_BYTES)
+            .unwrap();
+        let neighbour = memory
+            .allocate(Kind::Tensor, Tier::Vram, ZERO_BYTES, ZERO_BYTES)
+            .unwrap();
+        memory.free(hole).unwrap();
+        let state = crate::model::StateLayout {
+            kv_tokens: 256,
+            kv_stride: 1,
+            kv_bytes: ZERO_BYTES,
+            input_bytes: 4096,
+            metadata_bytes: 4096,
+            page_tokens: 1,
+        };
+        let mut held = alloc::vec::Vec::new();
+        while memory.occupancy().1 > 9 {
+            held.push(
+                memory
+                    .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                    .unwrap(),
+            );
+        }
+        let before = (memory.stats(Tier::Vram), memory.occupancy());
+        assert!(Resources::needs_room_in(state.into(),10<<20,true,&memory).unwrap(),"seven original RAM owners, two local pieces and one native destination need ten records");
+        assert_eq!((memory.stats(Tier::Vram), memory.occupancy()), before);
+        memory.free(held.pop().unwrap()).unwrap();
+        assert!(!Resources::needs_room_in(state.into(), 10 << 20, true, &memory).unwrap());
+        for id in held {
+            memory.free(id).unwrap();
+        }
+        memory.free(neighbour).unwrap();
     }
 }
 
@@ -1179,6 +1460,8 @@ pub struct Resources<'c> {
     templates_bytes: usize,
     local_thread: u32,
     local_bytes: u64,
+    local_extents: [u64; LOCAL_EXTENTS],
+    local_count: usize,
     copy_count: usize,
     copy_capacity: usize,
     backup: Option<RamBuffer>,
@@ -1256,7 +1539,7 @@ impl<'c> Resources<'c> {
         let backing = kv.backing()?;
         Ok([
             Ask::kv(if reserved { 0 } else { backing }, ZERO_BYTES),
-            Ask::from((local_bytes, ZERO_BYTES)),
+            Ask::kv(local_bytes, ZERO_BYTES),
             Ask::from((page(kv.state.metadata_bytes)?, 4096)),
         ])
     }
@@ -1293,14 +1576,14 @@ impl<'c> Resources<'c> {
         let state = kv.state;
         // metadata, templates, zero, commands and readback, plus only the
         // input/native arenas the model declares. Reserved KV already owns a record.
-        let records = 5
-            + usize::from(state.input_bytes != 0)
-            + usize::from(state.metadata_bytes != 0)
-            + requests.iter().filter(|ask| ask.bytes != 0).count();
-        let device_room = memory
-            .needs_room_for_asks(Tier::Vram, requests.into_iter().map(Ok))
-            .map_err(|_| Error::Capacity)?;
-        Ok(device_room || memory.occupancy().1 < records)
+        let records =
+            5 + usize::from(state.input_bytes != 0) + usize::from(state.metadata_bytes != 0);
+        memory
+            .needs_room_for_tiered_asks(
+                records,
+                requests.into_iter().map(|ask| Ok((Tier::Vram, ask))),
+            )
+            .map_err(|_| Error::Capacity)
     }
     /// Borrow the exact Uploaded capability and consume its original drained
     /// channel once. No CUBIN loader, allocator or device transport is duplicated.
@@ -1456,6 +1739,8 @@ impl<'c> Resources<'c> {
             templates_bytes,
             local_thread,
             local_bytes,
+            local_extents: [0; LOCAL_EXTENTS],
+            local_count: 0,
             copy_count,
             copy_capacity,
             backup: None,
@@ -1722,6 +2007,10 @@ impl<'c> Resources<'c> {
                 self.declare_tail()?;
                 continue;
             }
+            if i == 1 {
+                self.reserve_local(space)?;
+                continue;
+            }
             let (id, _bytes, align) = if i == 8 {
                 let bytes = page(self.native_bytes)?;
                 let id = space
@@ -1731,14 +2020,6 @@ impl<'c> Resources<'c> {
                         Error::Capacity
                     })?;
                 (id, bytes, 4096)
-            } else if i == 1 {
-                let id = space
-                    .allocate(Kind::Program, Tier::Vram, self.local_bytes, ZERO_BYTES)
-                    .map_err(|e| {
-                        self.mmu_error = Some(e);
-                        Error::Capacity
-                    })?;
-                (id, self.local_bytes, ZERO_BYTES)
             } else {
                 let ram = match i {
                     0 => self.templates.as_ref().unwrap(),
@@ -1769,6 +2050,82 @@ impl<'c> Resources<'c> {
     }
     fn own(&self) -> usize {
         self.upstream.len() + self.tensors.len()
+    }
+    /// One shader-local VA run over Program Objects. The extent allocation
+    /// and room query use the same split rule, before any mapping is posted.
+    unsafe fn reserve_local(&mut self, space: &mut Space<'_>) -> Result<()> {
+        let (ids, count) = objects::with_memory(|memory| {
+            super::retirement::allocate_extents(
+                memory,
+                Tier::Vram,
+                Kind::Program,
+                self.local_bytes,
+                ZERO_BYTES,
+            )
+        })
+        .map_err(|e| {
+            self.mmu_error = Some(e);
+            Error::Capacity
+        })?;
+        let first = ids[0].ok_or(Error::State)?;
+        let mut found = [first; LOCAL_EXTENTS];
+        self.local_count = count;
+        for (k, id) in ids.into_iter().take(count).enumerate() {
+            let id = id.ok_or(Error::State)?;
+            found[k] = id;
+            self.local_extents[k] = objects::with_memory(|m| m.get(id))
+                .map_err(|_| Error::Stale)?
+                .bytes;
+            (*self.slots.add(local_slot(k))).adopt(id)?;
+        }
+        let mut reservations = core::array::from_fn::<_, LOCAL_EXTENTS, _>(|_| None);
+        space
+            .reserve_run(&found[..count], ZERO_BYTES, &mut reservations)
+            .map_err(|e| {
+                self.mmu_error = Some(e);
+                Error::Capacity
+            })?;
+        for (k, reservation) in reservations.into_iter().take(count).enumerate() {
+            (*self.slots.add(local_slot(k))).reservation = reservation;
+        }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        crate::log::note(
+            b"ROLE_NATIVE_LOCAL placed instance=",
+            &[
+                (b"", self.instance),
+                (b" bytes=", self.local_bytes),
+                (b" extents=", count as u64),
+            ],
+        );
+        Ok(())
+    }
+    unsafe fn map_local(
+        &mut self,
+        space: &mut Space<'_>,
+    ) -> core::result::Result<bool, (memory::Error, bool, usize)> {
+        for k in 0..self.local_count {
+            let at = local_slot(k);
+            let slot = &mut *self.slots.add(at);
+            if slot.mapped.is_some() {
+                continue;
+            }
+            match slot.map_step(space) {
+                Ok(true) => {}
+                Ok(false) => return Ok(false),
+                Err((error, finish)) => return Err((error, finish, at)),
+            }
+        }
+        Ok(true)
+    }
+    fn local_listed(&self) -> usize {
+        self.local_count.saturating_sub(1)
+    }
+    unsafe fn local_mapped(&self) -> Result<MappedRange<'static>> {
+        let more = core::slice::from_raw_parts(
+            self.refs.add(self.own() + MAPS + self.kv_listed()),
+            self.local_listed(),
+        );
+        MappedRange::over(self.mapping(1)?, more, 0, self.local_bytes).map_err(|_| Error::Invalid)
     }
     /// Reserve the KV's one VA range and hand each extent its Reservation at
     /// its offset (`Space::reserve_run`) in its slot (`kv_slot`). The slots
@@ -2023,9 +2380,9 @@ impl<'c> Resources<'c> {
     /// Original LocalStorage contract over its retained actual backing Mapping.
     pub fn local(&self) -> Result<LocalStorage> {
         unsafe {
-            let m = self.mapping(1)?;
+            let m = self.local_mapped()?;
             Ok(LocalStorage {
-                address: m.virtual_address(),
+                address: m.address(),
                 bytes: m.bytes(),
                 bytes_per_thread: self.local_thread,
                 tpc_slots: 512,
@@ -2079,7 +2436,9 @@ impl<'c> Resources<'c> {
                 continue;
             }
             let index = self.mapped;
-            let step = if index == 4 {
+            let step = if index == 1 {
+                self.map_local(space)
+            } else if index == 4 {
                 self.map_kv(space)
             } else {
                 (*self.slots.add(index))
@@ -2242,6 +2601,13 @@ impl<'c> Resources<'c> {
             };
             self.refs.add(own + i).write(m);
         }
+        // Every local extent remains in the same binding/Submissions, after
+        // the KV's extra mappings. Format role positions stay unchanged.
+        for k in 1..self.local_count {
+            self.refs
+                .add(own + MAPS + self.kv_listed() + k - 1)
+                .write(self.mapping(local_slot(k))?);
+        }
         // A declared tail's heads after its first follow (`kv_more`).
         #[cfg(feature = "demand-faults")]
         if let Some(tail) = self.tail.as_deref() {
@@ -2262,7 +2628,10 @@ impl<'c> Resources<'c> {
     unsafe fn prepare_step(&mut self, body: Option<&mut Placed>) -> Result<()> {
         self.fill_refs()?;
         let own = self.own();
-        let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(self.refs, own + MAPS);
+        let maps: &'static [&'static Mapping] = core::slice::from_raw_parts(
+            self.refs,
+            own + MAPS + self.kv_listed() + self.local_listed(),
+        );
         let windows = self.windows()?;
         let templates = self.templates.as_ref().unwrap();
         let mut offset = 0;
@@ -2460,7 +2829,7 @@ impl<'c> Resources<'c> {
         unsafe {
             Ok(core::slice::from_raw_parts(
                 self.refs,
-                self.own() + MAPS + self.kv_listed(),
+                self.own() + MAPS + self.kv_listed() + self.local_listed(),
             ))
         }
     }
@@ -2752,7 +3121,7 @@ impl<'c> Resources<'c> {
                 .map(|mapping| mapping.object())
                 .chain(self.metadata.as_ref().map(|buffer| buffer.object())),
             // `done`: construction filled every slot.
-            (0..MAPS).map(|i| unsafe { (*self.slots.add(i)).id }),
+            (0..SLOTS).map(|i| unsafe { (*self.slots.add(i)).id }),
         );
         let held = unsafe { objects::with_memory(|m| held_vram(m, &kept)) };
         Ok(kv_over_room(kv, [held, 0, 0], share))
@@ -2938,6 +3307,11 @@ impl<'c> Resources<'c> {
                     self.mmu_error = Some(error);
                     return Err(Error::Engine);
                 }
+            }
+        }
+        for k in (1..LOCAL_EXTENTS).rev() {
+            if !(*self.slots.add(local_slot(k))).retire(space, next, last)? {
+                return Ok(false);
             }
         }
         // The KV's extents after its first, mapped with slot 4 as one unit.

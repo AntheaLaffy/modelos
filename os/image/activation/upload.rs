@@ -26,48 +26,12 @@ use core::{
 
 pub(crate) const MAX_TARGETS: usize = 2 * memory::state::kv::KV_EXTENTS;
 const LARGE: u64 = 2 << 20;
-struct TargetCharge<'a, const O: usize, const R: usize> {
-    memory: &'a mut memory::ObjectMemory<O, R>,
-    tier: Tier,
-    ids: [Option<ObjectId>; memory::state::kv::KV_EXTENTS],
-    count: usize,
-}
-impl<const O: usize, const R: usize> memory::state::kv::Free for TargetCharge<'_, O, R> {
-    fn take(&mut self, bytes: u64, alignment: u64) -> memory::Result<()> {
-        if self.count == self.ids.len() {
-            return Err(memory::Error::NoSpace);
-        }
-        let id = self
-            .memory
-            .allocate(Kind::Tensor, self.tier, bytes, alignment)?;
-        self.ids[self.count] = Some(id);
-        self.count += 1;
-        Ok(())
-    }
-    fn largest(&self, alignment: u64) -> memory::Result<u64> {
-        self.memory.largest_free_aligned(self.tier, alignment)
-    }
-}
 fn target_objects<const O: usize, const R: usize>(
     memory: &mut memory::ObjectMemory<O, R>,
     tier: Tier,
     bytes: u64,
 ) -> memory::Result<([Option<ObjectId>; memory::state::kv::KV_EXTENTS], usize)> {
-    let mut charge = TargetCharge {
-        memory,
-        tier,
-        ids: [None; memory::state::kv::KV_EXTENTS],
-        count: 0,
-    };
-    match memory::state::kv::split(&mut charge, bytes, LARGE) {
-        Ok(_) => Ok((charge.ids, charge.count)),
-        Err(error) => {
-            for id in charge.ids.into_iter().flatten() {
-                charge.memory.free(id)?;
-            }
-            Err(error)
-        }
-    }
+    super::retirement::allocate_extents(memory, tier, Kind::Tensor, bytes, LARGE)
 }
 /// Intersections of one fenced staging piece with the original target
 /// extents. Both the source and target are pinned by the caller's Move.

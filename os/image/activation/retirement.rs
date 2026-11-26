@@ -689,3 +689,56 @@ mod backing_tests {
         memory.free(neighbour).unwrap();
     }
 }
+
+/// Direct grants over the original aligned split rule; an unposted refusal
+/// returns every piece. The caller adopts each successful grant in its slot.
+struct ExtentCharge<'a, const O: usize, const R: usize> {
+    memory: &'a mut crate::memory::ObjectMemory<O, R>,
+    tier: Tier,
+    kind: crate::memory::Kind,
+    ids: [Option<ObjectId>; crate::memory::state::kv::KV_EXTENTS],
+    count: usize,
+}
+impl<const O: usize, const R: usize> crate::memory::state::kv::Free for ExtentCharge<'_, O, R> {
+    fn take(&mut self, bytes: u64, alignment: u64) -> crate::memory::Result<()> {
+        if self.count == self.ids.len() {
+            return Err(crate::memory::Error::NoSpace);
+        }
+        let id = self
+            .memory
+            .allocate(self.kind, self.tier, bytes, alignment)?;
+        self.ids[self.count] = Some(id);
+        self.count += 1;
+        Ok(())
+    }
+    fn largest(&self, alignment: u64) -> crate::memory::Result<u64> {
+        self.memory.largest_free_aligned(self.tier, alignment)
+    }
+}
+pub(super) fn allocate_extents<const O: usize, const R: usize>(
+    memory: &mut crate::memory::ObjectMemory<O, R>,
+    tier: Tier,
+    kind: crate::memory::Kind,
+    bytes: u64,
+    alignment: u64,
+) -> crate::memory::Result<(
+    [Option<ObjectId>; crate::memory::state::kv::KV_EXTENTS],
+    usize,
+)> {
+    let mut charge = ExtentCharge {
+        memory,
+        tier,
+        kind,
+        ids: [None; crate::memory::state::kv::KV_EXTENTS],
+        count: 0,
+    };
+    match crate::memory::state::kv::split(&mut charge, bytes, alignment) {
+        Ok(_) => Ok((charge.ids, charge.count)),
+        Err(error) => {
+            for id in charge.ids.into_iter().flatten() {
+                charge.memory.free(id)?;
+            }
+            Err(error)
+        }
+    }
+}
