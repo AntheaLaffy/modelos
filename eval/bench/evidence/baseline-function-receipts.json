@@ -72,7 +72,7 @@
       "receipt": "eval/bench/evidence/sllm-native-function-r3.json",
       "actual_exit": 1,
       "observed_scope": "Base formats completed; Ray head failed localhost resolution before worker/controller/HTTP/request.",
-      "beyond_observation": "No native policy or model request succeeded. Later CPU fixes/preparation are not a replacement GPU function.",
+      "beyond_observation": "No native policy or model request succeeded. Later CPU fixes/preparation are not a replacement GPU function. Corrected logical resources now have a real19-actor CPU constructor receipt; policy/store/model GPU function remains unverified.",
       "preparation_receipts": [
         "eval/bench/evidence/sllm-ray-cpu-r5.json",
         "eval/bench/evidence/sllm-cu128-cpu.json",
@@ -80,7 +80,8 @@
         "eval/bench/evidence/sllm-ray-logical-slots-cpu.json",
         "eval/bench/evidence/sllm-rq1-store-prepared-cpu.json",
         "eval/bench/evidence/sllm-native-generation-config-cpu.json",
-        "eval/bench/evidence/rq1-sllm-points-cpu.json"
+        "eval/bench/evidence/rq1-sllm-points-cpu.json",
+        "eval/bench/evidence/sllm-native-actors-cpu-r8.json"
       ],
       "next": "Fresh native mixedr4, then native RQ1 callback/prompt/read-only-store functionr1 using completed canonical formats."
     },

@@ -1,0 +1,212 @@
+{
+  "scope": "Real CPU constructor admission, native Ray worker-hook/import and SDK state metadata only. Not native policy start/register, daemon/storage operation, model initialization/loading, generation, SLO or capacity.",
+  "job": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r8",
+  "source_record": "/workspaces/modelos/jobs/base-sllm-ray-cpu-r8/source.txt",
+  "exit": 0,
+  "observed": {
+    "native_actor_ready": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ],
+    "actors": [
+      {
+        "class": "SllmController",
+        "pid": 772600,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "StoreManager",
+        "pid": 772601,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "StorageAwareScheduler",
+        "pid": 772603,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772604,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772602,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772605,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772608,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772667,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772678,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772606,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772674,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772607,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772686,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772685,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772769,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772851,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772724,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772693,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      },
+      {
+        "class": "RoundRobinRouter",
+        "pid": 772743,
+        "cuda_visible_devices": "",
+        "cuda_initialized": false
+      }
+    ],
+    "router_names": [
+      "rq1-m00",
+      "rq1-m01",
+      "rq1-m02",
+      "rq1-m03",
+      "rq1-m04",
+      "rq1-m05",
+      "rq1-m06",
+      "rq1-m07",
+      "rq1-m08",
+      "rq1-m09",
+      "rq1-m10",
+      "rq1-m11",
+      "rq1-m12",
+      "rq1-m13",
+      "rq1-m14",
+      "rq1-m15"
+    ],
+    "controller_models": {},
+    "store_hardware_info": {},
+    "native_constructors_ready": true,
+    "topology_ready": true
+  },
+  "deployment": {
+    "ray_nodes": 2,
+    "gpu_resources_each": 0,
+    "head_logical_cpu": 20,
+    "head_control_units": 2,
+    "worker_logical_cpu": 12,
+    "worker_hook": "sllm_rq1_observer.install",
+    "models_initialized": 0,
+    "store_daemon_started": false,
+    "controller_start_called": false,
+    "controller_register_called": false
+  },
+  "method": "Constructed the installed original SllmController, StoreManager, StorageAwareScheduler and16 RoundRobinRouter actors using native actor resource options and the real count16 scene names/configuration. SDK __ray_ready__ acknowledged each constructor; SDK __ray_call__ read class/PID/CUDA visibility/initialization metadata. No replacement scheduler, request or model output was supplied. Controller get_models and store get_hardware_info returned empty metadata because policy/storage initialization was intentionally not called.",
+  "resource_observation": {
+    "cluster_available_logical_cpu": 13.0,
+    "cluster_available_control_units": 0.1,
+    "meaning": "Available logicalCPU13 comprises head1 plus unused worker12. Nineteen head CPU reservations fit; this describes Ray scheduling counters, not physical CPU allocation."
+  },
+  "memory": {
+    "mode": "rss-watchdog",
+    "kernel_memory_limit": false,
+    "budget_bytes": 25769803776,
+    "host_budget_bytes": 25769803776,
+    "peak_tree_rss_bytes": 20196429824,
+    "peak_guest_rss_bytes": 0,
+    "worker_returncode": 0
+  },
+  "memory_boundary": "Monitor sums process RSS including shared pages repeatedly; it is not physical proportional footprint. CPU fixture uses24GiBAS/RSS budgets with no guest or pinned store, so it does not demonstrate32GiB guest fit after20GB native pool/model workers start.",
+  "raw_receipts": [
+    "cpu-topology.json",
+    "memory.json",
+    "scene-config.json",
+    "source.txt",
+    "head.log",
+    "worker.log",
+    "process-rss.jsonl",
+    "sllm-native-ray/ray/session_latest/logs",
+    "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r8.log"
+  ],
+  "related": [
+    "eval/bench/evidence/sllm-native-actors-cpu-r6.json",
+    "eval/bench/evidence/sllm-native-actors-cpu-r7.json",
+    "eval/bench/evidence/sllm-ray-logical-slots-cpu.json"
+  ],
+  "remaining": "Native mixed-modelr4 and RQ1r1 GPU functions on the actual guest/store, followed by original replay when permitted. No GPU job queued; coordinator hold unchanged."
+}

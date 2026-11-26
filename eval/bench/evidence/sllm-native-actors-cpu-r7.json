@@ -153,5 +153,6 @@
     "sllm-native-ray/ray/session_latest/logs",
     "/workspaces/.agent-state/lanes/ws/base/sllm-ray-cpu-r7.log"
   ],
-  "next": "Fresh CPU-onlyr8 constructor check, not a GPU-policy function. Coordinator GPU hold remains."
+  "next": "Fresh CPU-onlyr8 constructor check, not a GPU-policy function. Coordinator GPU hold remains.",
+  "successful_cpu_retry": "eval/bench/evidence/sllm-native-actors-cpu-r8.json: corrected native CPU reservations allow all19 constructors; source failure and original raw evidence retained."
 }

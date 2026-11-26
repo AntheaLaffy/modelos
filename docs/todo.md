@@ -262,6 +262,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: CPU-only r8 native constructor check exits0: original controller/store manager/storage-aware scheduler plus16 original routers all ready on20CPU/2control head; both nodes0GPU, every actor CUDA visibility empty/initializationFalse. eval/bench/evidence/sllm-native-actors-cpu-r8.json. Confirms corrected logical admission and worker-hook imports only: controller models/store hardware remain empty, no policy/register/daemon/model/inference. Guest32GiB fit/native GPU function remain unverified; no new GPU queue.
+
 - Baselines, 11-26: Actual zero-GPU native constructor check r7 exposed an omitted Ray default: custom-resource StoreManager/scheduler each retain1 CPU, making head demandN+3. Raw Ray head had18 CPUs exhausted with0.2 control units free; readiness never completed, not a memory/GPU failure. Corrected11 higher-count scenes to max(8,N+4) logical CPUs, physical guest/actor options unchanged; all14 native scene dry checks0 and CPU r8 dry20CPU/2control. eval/bench/evidence/sllm-native-actors-cpu-r7.json; real CPU retry next, GPU hold unchanged.
 
 - Baselines, 11-26: Started real CPU-only native constructor/admission check for count16 head slots, both Ray nodes0GPU; no controller start/register, model/store/inference. r6 was terminated by inherited8GiB host sub-limit below its16GiB tree budget, not a native scheduling/GPU failure; eval/bench/evidence/sllm-native-actors-cpu-r6.json. CPU-onlyr7 uses consistent24GiB admission/host/tree limits, AST/dry0, detached; no readiness/function result claimed. GPU hold unchanged.
