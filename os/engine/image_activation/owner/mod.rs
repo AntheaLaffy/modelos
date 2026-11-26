@@ -91,6 +91,9 @@ pub(crate) struct Owner {
         >,
     >,
     body_done: bool,
+    /// Whether a first activation's body had its RAM admitted
+    /// (`policy::budget::admit_ram`) before its first read.
+    body_admitted: bool,
     /// Whether that body was a graph Image's, which the residency and
     /// programs stages below belong to.
     graph_body: bool,
@@ -344,6 +347,7 @@ impl Owner {
             native_tokenizer: None,
             body: None,
             body_done: false,
+            body_admitted: false,
             graph_body: false,
             graph_code_site: 0,
             graph_code_bindings: 0,
@@ -611,6 +615,37 @@ impl Owner {
         self.resume_wake(wake);
         Ok(())
     }
+    /// The RAM `instance`'s wake needs back (`Retained::wake_need`).
+    pub(crate) fn wake_need(&self, instance: u64) -> u64 {
+        self.retained_activations
+            .as_ref()
+            .and_then(|images| images.wake_need(instance))
+            .unwrap_or(0)
+    }
+    /// Ask the other Instances for RAM on `asker`'s behalf
+    /// (`Retained::request_room`); false: nothing is reclaimable.
+    /// # Safety
+    /// The serialized owner, as `request_room`.
+    pub(crate) unsafe fn request_room_ram(&mut self, asker: u64) -> bool {
+        self.retained_activations
+            .as_mut()
+            .is_some_and(|images| images.request_room(crate::memory::Tier::Ram, asker))
+    }
+    /// Refuse `instance`'s wake for RAM (`Retained::refuse_wake`).
+    /// # Safety
+    /// The serialized owner and registry.
+    pub(crate) unsafe fn refuse_wake(
+        &mut self,
+        instance: u64,
+        request: crate::step::PlacementRequest,
+        need: u64,
+        free: u64,
+    ) -> crate::Result<()> {
+        self.retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?
+            .refuse_wake(instance, request, need, free)
+    }
     pub(crate) fn creation_state(&self) -> crate::image::activation::registration::CreationState {
         use crate::image::activation::registration::CreationState;
         if !self.native_catalogue_done {
@@ -683,7 +718,9 @@ impl Owner {
         self.current_source = Some(wake.source);
         self.restoring = Some(wake.request);
         self.restore_failed = false;
-        self.restore_channel = Some(wake.channel);
+        // A deferred first activation has no channel: Upload takes a fresh
+        // one for it, as for a first activation.
+        self.restore_channel = wake.channel;
         self.restore_tokens = wake.state_tokens;
         self.restore_growth = wake.growth;
         self.next_activation_step = self
@@ -813,6 +850,7 @@ impl Owner {
     fn reset_image_stages(&mut self) {
         self.native_image_done = false;
         self.body_done = false;
+        self.body_admitted = false;
         self.native_upload_started = false;
         self.native_upload_done = false;
         self.native_code_started = false;
@@ -1183,6 +1221,41 @@ impl Owner {
                 return;
             }
         }
+        // A catalogue Image's first activation reads its whole native body
+        // into RAM. That need is admitted before the first read, by the rule
+        // a wake's is (`policy::budget::admit_ram`): it starts when it fits,
+        // waits while lower-value RAM is reclaimed for it, held out of the
+        // RAM caches meanwhile (`Retained::hold_activation`), and, when
+        // nothing is reclaimable, the Instance is deferred
+        // (`defer_activation`) instead of waiting out its 120 s admission in
+        // the one pipeline, which no wake could then use (rq1-count-2's
+        // fourth Image, `ROLE_NATIVE_BODY_ERROR code=5 phase=ram_admission`).
+        if !self.body_admitted && self.restoring.is_none() && self.runtime_operation.is_none() {
+            if let Some(Ok(body)) = self.body.as_ref() {
+                if let (Some(need), None) = (body.ram_need(), body.failed_error()) {
+                    use crate::engine::policy::budget::{admit_ram, RamAdmission};
+                    let instance = body.instance();
+                    let free = crate::platform::objects::free_bytes();
+                    if let Some(images) = self.retained_activations.as_mut() {
+                        images.hold_activation(instance, need);
+                    }
+                    match admit_ram(need, free, || self.request_room_ram(instance)) {
+                        RamAdmission::Start => {}
+                        RamAdmission::Wait => return,
+                        RamAdmission::Refuse => {
+                            self.defer_activation(instance, need, free);
+                            return;
+                        }
+                    }
+                    if let Some(Ok(body)) = self.body.as_mut() {
+                        body.admitted(envelope::role_now_ns());
+                    }
+                }
+            }
+            if self.body.is_some() {
+                self.body_admitted = true;
+            }
+        }
         let Some(result) = self.body.as_mut() else {
             return;
         };
@@ -1250,6 +1323,105 @@ impl Owner {
                 puts(c" object_capacity=");
                 envelope::role_hex(crate::platform::objects::OBJECTS as u64);
                 puts(c"; owners_retained\n");
+            }
+        }
+    }
+
+    /// A catalogue Image's first activation whose RAM nothing reclaimable
+    /// can provide: no read was posted, so its body gives its reader back
+    /// to the Image, the Instance is held as a fully evicted one with its
+    /// need as its hold (`Retained::defer`, `Instance::defer_activation`),
+    /// and the catalogue goes on. Its first request wakes it through the one
+    /// pipeline once RAM frees. One `ROLE_RAM_REFUSED what=activation` line
+    /// names it; a deferral refused before its body was given back leaves
+    /// the activation waiting, as before.
+    unsafe fn defer_activation(&mut self, instance: u64, need: u64, free: u64) {
+        let deferred = (|| -> crate::Result<()> {
+            let registered = super::super::owner::registry::get(instance)?;
+            if registered.state() != crate::InstanceState::Activating
+                || registered.holds_requests()
+                || !matches!(self.native_image, Some(Ok(_)))
+            {
+                return Err(crate::Error::State);
+            }
+            let source = self.current_source.ok_or(crate::Error::State)?;
+            self.retained_activations
+                .as_mut()
+                .ok_or(crate::Error::State)?
+                .reserve()?;
+            let mut body = match self.body.take() {
+                Some(Ok(body)) => body,
+                other => {
+                    self.body = other;
+                    return Err(crate::Error::State);
+                }
+            };
+            // Nothing was read: only its read table goes, then the reader.
+            let next = match body.next_step_id() {
+                Ok(next) => next.max(self.next_activation_step),
+                Err(error) => {
+                    self.body = Some(Ok(body));
+                    return Err(error);
+                }
+            };
+            match body.retire() {
+                Ok(true) => {}
+                Ok(false) => {
+                    self.body = Some(Err((crate::Error::State, body)));
+                    return Err(crate::Error::State);
+                }
+                Err(error) => {
+                    self.body = Some(Err((error, body)));
+                    return Err(error);
+                }
+            }
+            let parts = match body.into_parts(next) {
+                Ok(parts) => parts,
+                Err((error, body)) => {
+                    self.body = Some(Err((error, body)));
+                    return Err(error);
+                }
+            };
+            let Some(Ok(image)) = self.native_image.as_mut() else {
+                return Err(crate::Error::State);
+            };
+            if let Err((error, parts)) = image.return_parts(parts) {
+                // The reader cannot go back: keep it, posted nothing, unused.
+                core::mem::forget(parts);
+                self.body_done = true;
+                self.boot.fail(envelope::role_now_ns());
+                return Err(error);
+            }
+            registered.defer_activation()?;
+            let Some(Ok(image)) = self.native_image.take() else {
+                return Err(crate::Error::State);
+            };
+            let images = self
+                .retained_activations
+                .as_mut()
+                .ok_or(crate::Error::State)?;
+            images.defer(image, source, instance, need, next);
+            let _ = images.refusal(c"activation", instance, need, free);
+            self.next_activation_step = self.next_activation_step.max(next);
+            self.start_next_image(
+                self.next_activation_step
+                    .checked_add(1)
+                    .ok_or(crate::Error::Capacity)?,
+            )?;
+            if !self.native_catalogue_done {
+                self.reset_image_stages();
+            }
+            Ok(())
+        })();
+        if let Err(code) = deferred {
+            let named = self
+                .retained_activations
+                .as_mut()
+                .is_some_and(|images| images.refusal(c"activation_kept", instance, need, free));
+            if named {
+                puts(c"ROLE_IMAGE activation_defer_refused code=");
+                envelope::role_hex(code as u64);
+                puts(c"\n");
             }
         }
     }
@@ -2098,6 +2270,19 @@ mod cold_tests {
         }
     }
     unsafe fn wake(source: u64, tokens: u32, entries: &mut Entries) -> Wake {
+        fixture(source, tokens, entries, Stage::Waking)
+    }
+    /// How far a fixture's Instance gets: registered only (`Activating`),
+    /// `Ready`, or parked with its wake posted (`Restoring`).
+    #[derive(Clone, Copy, PartialEq)]
+    enum Stage {
+        Registered,
+        Ready,
+        Waking,
+    }
+    /// A registered Instance of Image `source` and the retained owner a
+    /// table holds for it: its charged Image frame and a fenced channel.
+    unsafe fn fixture(source: u64, tokens: u32, entries: &mut Entries, stage: Stage) -> Wake {
         use crate::engine::owner::registry;
         let id = registry::prepare(source, crate::Policy::Deadline, |engine| {
             let identity = crate::Identity {
@@ -2129,12 +2314,20 @@ mod cold_tests {
         .unwrap();
         entries.0.push(id);
         let instance = registry::get(id).unwrap();
-        instance.complete_activation(&Fence).unwrap();
-        instance.quiesce().unwrap();
-        instance.retain().unwrap();
-        instance.activate().unwrap();
-        let request = instance.placement_request().unwrap();
-        assert_eq!(instance.state(), crate::InstanceState::Restoring);
+        let mut request = crate::step::PlacementRequest {
+            ticket: 0,
+            resident: false,
+        };
+        if stage != Stage::Registered {
+            instance.complete_activation(&Fence).unwrap();
+        }
+        if stage == Stage::Waking {
+            instance.quiesce().unwrap();
+            instance.retain().unwrap();
+            instance.activate().unwrap();
+            request = instance.placement_request().unwrap();
+            assert_eq!(instance.state(), crate::InstanceState::Restoring);
+        }
         let image = match crate::image::activation::Activation::frame(1000 + source, 0, &FACTORY) {
             Ok(image) => image,
             Err(_) => panic!("real charged Image frame"),
@@ -2164,12 +2357,12 @@ mod cold_tests {
         Wake {
             image,
             source,
-            channel: Taken {
+            channel: Some(Taken {
                 id: source as u32,
                 rm_handle: 77,
                 compute: None,
                 channel,
-            },
+            }),
             request,
             next: 2000 + source,
             state_tokens: tokens,
@@ -2334,6 +2527,245 @@ mod cold_tests {
                     .map(|info| info.id),
                 before
             );
+        }
+    }
+
+    // The RAM budget across Instances (design.md 6: "each Instance has its
+    // own VRAM and RAM budget"), on a host pool of each test's own: the
+    // shares the retained table writes, the prefix stores they bound, and a
+    // wake's RAM admission (rq1-count-2: four Images in 32 GiB, prefix
+    // stores sized from all free RAM, and a body that waited out its 120 s).
+    const MIB: u64 = 1 << 20;
+    /// Take the free RAM down to `left` bytes, as the other models' RAM
+    /// would.
+    unsafe fn fill_to(left: u64) -> crate::platform::objects::RamBuffer {
+        let free = crate::platform::objects::free_bytes();
+        crate::platform::objects::RamBuffer::allocate(4, (free - left) & !4095, 4096).unwrap()
+    }
+    unsafe fn registry_head() -> Option<u64> {
+        crate::engine::owner::registry::next(0)
+            .unwrap()
+            .map(|info| info.id)
+    }
+    #[test]
+    fn the_ram_budget_writes_shares_and_each_prefix_store_stays_within_its_own() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(64 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(961, 8192, &mut entries, Stage::Ready);
+            let b = fixture(962, 8192, &mut entries, Stage::Ready);
+            let ids = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            // A saved twelve prefixes and B four, each in its own RAM.
+            for (&id, count) in ids.iter().zip([12u32, 4]) {
+                let store = &mut registry::get(id).unwrap().engine.prefix;
+                for n in 0..count {
+                    store.saved_fixture(id, 10 + 2 * n, MIB).unwrap();
+                }
+            }
+            let held = ids.map(|id| registry::get(id).unwrap().engine.prefix.ram_bytes());
+            let filler = fill_to(MIB / 2);
+            // Neither has a measured value, so the RAM no Instance holds for
+            // itself (the free RAM and the prefixes) goes half to each.
+            let retained = crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]);
+            retained.write_ram_shares();
+            let shares =
+                ids.map(|id| crate::platform::objects::with_memory(|m| m.ram_share(id)).unwrap());
+            assert_eq!(shares[0], shares[1]);
+            assert!(shares[0] < held[0] && shares[1] > held[1]);
+            // Each Store holds only what its own share covers: A gives back
+            // its least recently used prefixes, B keeps all of its own, and
+            // neither took the other's part or the free RAM.
+            let mut cache = PrefixCache::new();
+            for &id in &ids {
+                cache.fit_share(id, registry::get(id).unwrap());
+                let (share, owned) = crate::platform::objects::with_memory(|m| {
+                    (
+                        m.ram_share(id).unwrap(),
+                        m.owned(id, crate::memory::Tier::Ram).1,
+                    )
+                });
+                assert!(owned <= share, "{id} holds {owned} past its share {share}");
+            }
+            assert!(registry::get(ids[0]).unwrap().engine.prefix.ram_bytes() < held[0]);
+            assert_eq!(
+                registry::get(ids[1]).unwrap().engine.prefix.ram_bytes(),
+                held[1]
+            );
+            // With no share written a Store may hold nothing.
+            crate::platform::objects::with_memory(|m| m.clear_ram_shares());
+            cache.fit_share(ids[1], registry::get(ids[1]).unwrap());
+            assert_eq!(registry::get(ids[1]).unwrap().engine.prefix.ram_bytes(), 0);
+            drop(retained);
+            filler.retire().ok().unwrap();
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_wake_takes_back_a_neighbours_saved_prefixes_first_and_then_starts() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(64 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(931, 8192, &mut entries, Stage::Waking);
+            let b = fixture(932, 8192, &mut entries, Stage::Ready);
+            let ids = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            let request = a.request;
+            // B, Ready beside A, holds six saved prefixes.
+            let neighbour = registry::get(ids[1]).unwrap();
+            let mut saved = 0;
+            for n in 0..6 {
+                saved += neighbour
+                    .engine
+                    .prefix
+                    .saved_fixture(ids[1], 10 + 2 * n, MIB)
+                    .unwrap();
+            }
+            // The rest of the RAM is taken; A was evicted, and its wake needs
+            // 2 MiB more than is free.
+            let filler = fill_to(4 * MIB);
+            let need = crate::platform::objects::free_bytes() + 2 * MIB;
+            assert!(saved > 2 * MIB);
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            let mut retained =
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]);
+            retained.hold_fixture(ids[0], need);
+            owner.retained_activations = Some(retained);
+            assert_eq!(owner.wake_need(ids[0]), need);
+            // The wake waits while the lowest-value RAM comes back: B's idle
+            // saved prefixes, before B is parked or anything else goes.
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert!(owner.native_image.is_none(), "the wake waits");
+            assert_eq!(neighbour.engine.prefix.ram_bytes(), 0);
+            assert_eq!(neighbour.state(), crate::InstanceState::Ready);
+            assert!(crate::platform::objects::free_bytes() >= need);
+            assert_eq!(
+                registry::get(ids[0]).unwrap().state(),
+                crate::InstanceState::Restoring
+            );
+            // Now it fits: the one pipeline takes the wake.
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .and_then(|image| image.as_ref().ok())
+                    .and_then(|image| image.instance()),
+                Some(ids[0])
+            );
+            assert_eq!(owner.restoring, Some(request));
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, 931);
+            drop(owner);
+            filler.retire().ok().unwrap();
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_wake_nothing_can_make_room_for_is_refused_and_a_later_one_starts() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(32 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let a = fixture(941, 8192, &mut entries, Stage::Waking);
+            let id = a.image.instance().unwrap();
+            let filler = fill_to(4 * MIB);
+            let need = crate::platform::objects::free_bytes() + 2 * MIB;
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(vec![a]);
+            retained.hold_fixture(id, need);
+            owner.retained_activations = Some(retained);
+            // No other Instance holds RAM that could come back: the wake is
+            // refused at once, not left to wait out a body's 120 s in the
+            // one pipeline, and the Instance stays Retained, not Failed.
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert!(owner.native_image.is_none());
+            let instance = registry::get(id).unwrap();
+            assert_eq!(instance.state(), crate::InstanceState::Retained);
+            assert!(instance.placement_request().is_none());
+            assert!(owner.parked_instances().any(|parked| parked == id));
+            assert_eq!(owner.wake_need(id), need, "its hold stays");
+            // RAM frees; its next request posts a wake, which starts.
+            filler.retire().ok().unwrap();
+            instance.activate().unwrap();
+            let request = instance.placement_request().unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .and_then(|image| image.as_ref().ok())
+                    .and_then(|image| image.instance()),
+                Some(id)
+            );
+            assert_eq!(owner.restoring, Some(request));
+            drop(owner);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
+        }
+    }
+    #[test]
+    fn a_deferred_first_activation_wakes_later_with_a_fresh_channel() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let pool = crate::platform::objects::HostPool::new(32 << 20);
+            let before = registry_head();
+            let mut entries = Entries(vec![]);
+            let first = fixture(951, 8192, &mut entries, Stage::Registered);
+            let id = first.image.instance().unwrap();
+            let instance = registry::get(id).unwrap();
+            assert_eq!(instance.state(), crate::InstanceState::Activating);
+            // Nothing could make room for its body: the Instance is held as a
+            // fully evicted one, its body's need as its hold, no channel taken.
+            instance.defer_activation().unwrap();
+            assert_eq!(instance.state(), crate::InstanceState::Retained);
+            assert_eq!(instance.accounting().host, 0);
+            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(vec![]);
+            retained.reserve().unwrap();
+            retained.defer(first.image, first.source, id, 2 * MIB, first.next);
+            assert_eq!(retained.wake_need(id), Some(2 * MIB));
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(retained);
+            assert!(owner.parked_instances().any(|parked| parked == id));
+            // Its first request wakes it through the one pipeline; Upload
+            // takes a fresh channel for it, as for a first activation.
+            instance.activate().unwrap();
+            let request = instance.placement_request().unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .and_then(|image| image.as_ref().ok())
+                    .and_then(|image| image.instance()),
+                Some(id)
+            );
+            assert_eq!(owner.restoring, Some(request));
+            assert!(owner.restore_channel.is_none());
+            drop(owner);
+            drop(entries);
+            assert_eq!(registry_head(), before);
+            drop(pool);
         }
     }
 }

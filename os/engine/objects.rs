@@ -1019,30 +1019,30 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).restored).write(PrefixStats::default());
         core::ptr::addr_of_mut!((*storage).prefix_sources).write([0; 3]);
     }
-    /// The original owner may grant snapshot headroom from its physical RAM
-    /// pool once this dynamic provider is bound. This is a ceiling, not a pin
-    /// or allocation; every frame still reserves the same ObjectMemory bytes.
-    /// Image identity, declared Request slots and tensor geometry stay intact.
-    pub(crate) fn grant_prefix_ram(&mut self, bytes: u64) -> Result<bool> {
-        if self.prefix_ram_grant.is_some() {
-            return Ok(false);
-        }
+    /// The snapshot headroom this dynamic provider's RAM share leaves it,
+    /// written by the owner each pass from the one ledger
+    /// (`ObjectMemory::cache_room`), never from all free RAM. This is a
+    /// ceiling, not a pin or allocation; every frame still reserves the same
+    /// ObjectMemory bytes, and the Store gives back what a smaller share no
+    /// longer covers (`Store::shed`). The ceiling never drops below what the
+    /// Store holds now, so a shrinking share never fails a charge the Store
+    /// has yet to give back. Image identity, declared Request slots and
+    /// tensor geometry stay intact.
+    pub(crate) fn set_prefix_ram(&mut self, bytes: u64) -> Result<()> {
         if self.state != InstanceState::Ready
             || self.prefix.is_some()
             || !self.engine.dynamic_prefix()
         {
             return Err(Error::State);
         }
+        let bytes = bytes.max(self.prefix_charged);
         self.image
             .bounds
             .host
             .checked_add(bytes)
             .ok_or(Error::Capacity)?;
         self.prefix_ram_grant = Some(bytes);
-        Ok(true)
-    }
-    pub(crate) fn prefix_ram_granted(&self) -> bool {
-        self.prefix_ram_grant.is_some()
+        Ok(())
     }
     fn host_limit(&self) -> u64 {
         self.image
@@ -1623,6 +1623,41 @@ impl<E: Engine> Instance<E> {
                 Err(Error::Quarantined)
             }
         }
+    }
+    /// A wake the RAM budget refused before the activation pipeline took it
+    /// (`Retained::refuse_wake`): the resident placement `activate` posted,
+    /// `ticket`, is withdrawn and the Instance is `Retained` again, its Image
+    /// and every retained owner untouched, so a later request wakes it. The
+    /// engine forgets its own placement record in the same call
+    /// (`refuse_wake`).
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn withdraw_restore(&mut self, ticket: u64) -> Result<()> {
+        if self.state != InstanceState::Restoring
+            || !self.engine_activation
+            || self.activation != Some(ticket)
+            || self.holds_requests()
+        {
+            return Err(Error::State);
+        }
+        self.activation = None;
+        self.engine_activation = false;
+        self.state = InstanceState::Retained;
+        Ok(())
+    }
+    /// A first activation the RAM budget could not admit
+    /// (`Owner::defer_activation`): the registered Instance is `Retained`
+    /// with nothing placed, as a fully evicted one is, and its first request
+    /// wakes it through the same pipeline.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn defer_activation(&mut self) -> Result<()> {
+        if self.state != InstanceState::Activating
+            || self.activation.is_some()
+            || self.holds_requests()
+        {
+            return Err(Error::State);
+        }
+        self.state = InstanceState::Retained;
+        self.placement_weights(0, 0)
     }
     /// The current owner-issued placement operation, without completion proof.
     pub(crate) fn placement_ticket(&self) -> Option<u64> {

@@ -326,6 +326,55 @@ impl Body {
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         Ok(())
     }
+    /// One staging piece's sector-aligned read and its RAM backing: the
+    /// bytes before its first byte in its first sector, the transfer, the
+    /// backing it is read into and that backing's alignment.
+    fn staging(source: FileRange) -> Result<(usize, u64, u64, u64)> {
+        let first = source.offset & !511;
+        let leading = (source.offset - first) as usize;
+        let transfer = source
+            .bytes
+            .checked_add(leading as u64)
+            .and_then(|n| n.checked_add(511))
+            .map(|n| n & !511)
+            .filter(|n| *n <= isize::MAX as u64)
+            .ok_or(Error::Capacity)?;
+        let alignment = crate::gpu::page_tables::backing_geometry().granule;
+        let backing = transfer
+            .checked_add(alignment - 1)
+            .map(|n| n & !(alignment - 1))
+            .ok_or(Error::Capacity)?;
+        Ok((leading, transfer, backing, alignment))
+    }
+    /// The RAM a native body reads its Image into: every staging piece's
+    /// backing (`staging`), as its reads allocate them. `None` for a graph
+    /// body, whose arenas its directory sizes.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn ram_need(&self) -> Option<u64> {
+        let header = self.bag_header?;
+        let mut need = 0u64;
+        for (kind, whole) in [
+            (NativePart::Weights, header.weights()),
+            (NativePart::Rotary, header.rotary()),
+            (NativePart::Programs, header.programs()),
+        ] {
+            let ranges = StagingRanges::new(kind, whole).ok()?;
+            for index in 0..ranges.len().ok()? {
+                let (_, _, backing, _) = Self::staging(ranges.get(index).ok()?).ok()?;
+                need = need.checked_add(backing)?;
+            }
+        }
+        Some(need)
+    }
+    /// The RAM budget admitted this body's whole need before its first read
+    /// (`policy::budget::admit_ram`): its admission deadline counts from
+    /// here, not from the wait before it.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn admitted(&mut self, now: u64) {
+        if self.prepared == 0 && self.step.is_none() {
+            self.started = now;
+        }
+    }
     /// Prepare one original immutable target, ahead of the current DMA.
     /// The descriptor frame is already charged and stationary; preparing a
     /// different record cannot mutate the Move borrowed by the current Step.
@@ -350,21 +399,8 @@ impl Body {
             piece -= count;
         }
         let (kind, source) = selected.ok_or(Error::State)?;
-        let first = source.offset & !511;
-        let leading = (source.offset - first) as usize;
         let logical = usize::try_from(source.bytes).map_err(|_| Error::Capacity)?;
-        let transfer = source
-            .bytes
-            .checked_add(leading as u64)
-            .and_then(|n| n.checked_add(511))
-            .map(|n| n & !511)
-            .filter(|n| *n <= isize::MAX as u64)
-            .ok_or(Error::Capacity)?;
-        let alignment = crate::gpu::page_tables::backing_geometry().granule;
-        let backing = transfer
-            .checked_add(alignment - 1)
-            .map(|n| n & !(alignment - 1))
-            .ok_or(Error::Capacity)?;
+        let (leading, transfer, backing, alignment) = Self::staging(source)?;
         let demand = core::alloc::Layout::from_size_align(backing as usize, alignment as usize)
             .map_err(|_| Error::Capacity)?;
         let buffer = match RamBuffer::allocate(4, backing, alignment) {

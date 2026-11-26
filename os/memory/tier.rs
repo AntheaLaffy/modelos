@@ -24,21 +24,20 @@ pub(crate) use placement::{bank_groups, holds_all, place_in_share, share_room, w
 pub(crate) use prefix::CopyEngine;
 pub(crate) use prefix::{Medium, Store};
 
-use crate::{
-    memory::Tier,
-    platform::objects::{self, RamBuffer},
-};
+use crate::platform::objects::{self, RamBuffer};
 use core::{
     cell::{Cell, UnsafeCell},
     sync::atomic::{AtomicU64, Ordering},
 };
-/// The free RAM and the RAM held back for evicted Instances' wakes, both
-/// from the one ledger (`ObjectMemory::held`).
+/// The RAM a pool of `owner` holding `pool` bytes may hold in all, by the
+/// one ledger's rule for every RAM cache (`ObjectMemory::cache_room`, which
+/// a prefix store sizes by too): the free RAM and the pool, less the tier's
+/// own reserve and every wake's hold, within `owner`'s RAM share.
 ///
 /// # Safety
 /// The owner core, as every `objects::with_memory` call.
-unsafe fn ram_room() -> (u64, u64) {
-    objects::with_memory(|m| (m.stats(Tier::Ram).free_bytes, m.held()))
+unsafe fn ram_room(owner: u64, pool: u64) -> u64 {
+    objects::with_memory(|m| m.cache_room(owner, POOL_RESERVE, pool))
 }
 
 /// Slots per chunk and total charged address-table capacity. Given chunks
@@ -54,21 +53,21 @@ pub const MAX_POOL: usize = POOL_CHUNK * POOL_CHUNKS;
 /// RAM would allow. At 1 GiB the same measurement yields 403 slots besides
 /// the minimum, and the fill each round pays for comes from that.
 pub const POOL_RESERVE: u64 = 1 << 30;
-/// The slots a pool takes from `free` RAM: what is left after the tier's own
-/// reserve and the RAM held back for other Images' wakes, never below the
-/// Image's maximum miss set and never past the address tables.
+/// The slots a pool takes from `room` (`ram_room`: the free RAM less the
+/// tier's own reserve and the RAM held back for other Images' wakes, within
+/// its Instance's RAM share), never below the Image's maximum miss set and
+/// never past the address tables.
 ///
 /// The held-back RAM is the ledger's holds (`ObjectMemory::hold`), which the
-/// activation owner writes for evicted Images and wakes in flight: the RAM
-/// side of one budget across models. design.md: "each Instance has its own
-/// VRAM and RAM budget, so one model cannot take memory" another needs.
-/// Without it a Flash pool adopted every free byte, and the 27B's wake
-/// beside it waited out its 120 s RAM admission
-/// (`q27-shared-agent-full-context-functional`, R5).
-fn pool_slots(free: u64, held_back: u64, stride: u64, minimum: usize) -> usize {
-    ((free.saturating_sub(POOL_RESERVE).saturating_sub(held_back) / stride) as usize)
-        .max(minimum)
-        .min(MAX_POOL)
+/// activation owner writes for evicted Images and wakes in flight, and the
+/// share is the RAM budget's (`Retained::write_ram_shares`): the RAM side of
+/// one budget across models. design.md: "each Instance has its own VRAM and
+/// RAM budget, so one model cannot take memory" another needs. Without it a
+/// Flash pool adopted every free byte, and the 27B's wake beside it waited
+/// out its 120 s RAM admission (`q27-shared-agent-full-context-functional`,
+/// R5).
+fn pool_slots(room: u64, stride: u64, minimum: usize) -> usize {
+    ((room / stride) as usize).max(minimum).min(MAX_POOL)
 }
 // Keep the original clock classes in the low bits. A profile-resident blob
 // stays in the same slot through ordinary assignment/release, until unload.
@@ -255,6 +254,18 @@ impl RamTier {
     pub fn held(&self) -> u64 {
         self.held.get()
     }
+    /// The Instance whose RAM this pool is in the ledger: chunk 0's holder,
+    /// or, before the pool exists, the Instance the owner acts for.
+    ///
+    /// # Safety
+    /// The owner core, as every `objects::with_memory` call.
+    unsafe fn owner(&self) -> u64 {
+        let first = (*self.pool.get())[0].as_ref().map(RamBuffer::object);
+        objects::with_memory(|m| match first {
+            Some(id) => m.owner(id).unwrap_or(0),
+            None => m.acting(),
+        })
+    }
     /// Size the pool from current RAM and the Image's own maximum miss set, and
     /// publish each chunk's address to the walk. Returns the slots it got,
     /// or `None` when the model's own grid cannot be named at all.
@@ -270,8 +281,7 @@ impl RamTier {
             return None;
         }
         let layout = Tables::new(keys)?;
-        let (free, held_back) = ram_room();
-        let want = pool_slots(free, held_back, stride, minimum);
+        let want = pool_slots(ram_room(self.owner(), 0), stride, minimum);
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -328,8 +338,7 @@ impl RamTier {
         if stride == 0 || !self.ready() {
             return 0;
         }
-        let (free, held_back) = ram_room();
-        let want = pool_slots(free, held_back, stride, self.minimum_slots.get());
+        let want = pool_slots(ram_room(self.owner(), 0), stride, self.minimum_slots.get());
         let have = self.pool_slots.get() as usize;
         if want <= have {
             return 0;
@@ -374,9 +383,10 @@ impl RamTier {
     }
     /// The leading chunks a live pool keeps when it holds more than its share
     /// of RAM now: the size `adopt` would take from the free RAM plus the
-    /// pool's own chunks, less the RAM held back for wakes (`held`),
-    /// never below the Image's miss set and never past a chunk a reader
-    /// holds. `None`: nothing to give back.
+    /// pool's own chunks, less the RAM held back for wakes (`held`), within
+    /// what its Instance's RAM share leaves plus those chunks, never below
+    /// the Image's miss set and never past a chunk a reader holds. `None`:
+    /// nothing to give back.
     pub fn surplus(&self) -> Option<usize> {
         let stride = self.stride.get();
         if stride == 0 || !self.ready() {
@@ -403,9 +413,8 @@ impl RamTier {
                 busy = index + 1;
             }
         }
-        let (free, held_back) = unsafe { ram_room() };
         let minimum = self.minimum_slots.get();
-        let target = pool_slots(free.saturating_add(held), held_back, stride, minimum);
+        let target = pool_slots(unsafe { ram_room(self.owner(), held) }, stride, minimum);
         let present = slots.iter().take_while(|&&n| n != 0).count();
         let keep = kept_chunks(&slots[..present], target, minimum, busy);
         (keep < present).then_some(keep)
@@ -723,17 +732,40 @@ impl RamTier {
 mod retirement_tests {
     extern crate std;
     use super::*;
+    use crate::memory::Tier;
     #[test]
     fn a_wake_reserve_holds_ram_back_from_the_pool() {
+        use crate::memory::{ObjectMemory, Range};
         let gib = 1u64 << 30;
         let stride = 4u64 << 20;
+        let mut m = ObjectMemory::<16, 32>::new(9);
+        m.add_range(
+            Tier::Ram,
+            Range {
+                address: 1 << 40,
+                bytes: 4 * gib,
+            },
+        )
+        .unwrap();
+        // The pool of Instance 1, sized by the ledger's one cache rule.
+        let slots =
+            |m: &ObjectMemory<16, 32>| pool_slots(m.cache_room(1, POOL_RESERVE, 0), stride, 16);
         // 4 GiB free, the tier's own 1 GiB reserve: 3 GiB of 4 MiB slots.
-        assert_eq!(pool_slots(4 * gib, 0, stride, 16), 768);
+        assert_eq!(slots(&m), 768);
         // A parked neighbour's 2 GiB comes off the same RAM.
-        assert_eq!(pool_slots(4 * gib, 2 * gib, stride, 16), 256);
+        m.hold(2, 2 * gib).unwrap();
+        assert_eq!(slots(&m), 256);
         // More held back than is free: the Image's own miss set still fits.
-        assert_eq!(pool_slots(4 * gib, 8 * gib, stride, 16), 16);
-        assert_eq!(pool_slots(u64::MAX, 0, 4096, 16), MAX_POOL);
+        m.hold(2, 8 * gib).unwrap();
+        assert_eq!(slots(&m), 16);
+        m.hold(2, 0).unwrap();
+        // Its Instance's RAM share leaves 1 GiB: the pool stays within it,
+        // and its miss set still fits a share that leaves nothing.
+        m.set_ram_share(1, gib).unwrap();
+        assert_eq!(slots(&m), 256);
+        m.set_ram_share(1, 0).unwrap();
+        assert_eq!(slots(&m), 16);
+        assert_eq!(pool_slots(u64::MAX, 4096, 16), MAX_POOL);
     }
     #[test]
     fn live_assignment_pins_are_not_eviction_candidates() {
@@ -943,6 +975,7 @@ mod retirement_tests {
 mod shrink_tests {
     extern crate std;
     use super::*;
+    use crate::memory::Tier;
     #[test]
     fn whole_chunks_past_the_share_go_back_and_a_held_chunk_stays() {
         // Chunks of 256 slots: a 300-slot share keeps one.
@@ -1157,8 +1190,24 @@ mod shrink_tests {
             // Chunk 0 and the tables stay Instance 7's.
             assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)).0, 2);
             // A neighbour's wake hold comes off the RAM the pool sizes from.
+            // (The rule without the tier's 1 GiB reserve, which exceeds
+            // this test's RAM.)
+            let free = objects::free_bytes();
             objects::with_memory(|m| m.hold(9, 3 << 20)).unwrap();
-            assert_eq!(ram_room().1, 3 << 20);
+            assert_eq!(tier.owner(), 7);
+            assert_eq!(
+                objects::with_memory(|m| m.cache_room(7, 0, 0)),
+                free - (3 << 20)
+            );
+            assert_eq!(ram_room(7, 0), 0, "the reserve");
+            // Instance 7's RAM share bounds the pool: a share of what it
+            // already holds leaves it nothing more.
+            let holds = objects::with_memory(|m| m.owned(7, Tier::Ram)).1;
+            objects::with_memory(|m| m.set_ram_share(7, holds + 4096)).unwrap();
+            assert_eq!(objects::with_memory(|m| m.cache_room(7, 0, 0)), 4096);
+            objects::with_memory(|m| m.set_ram_share(7, holds)).unwrap();
+            assert_eq!(objects::with_memory(|m| m.cache_room(7, 0, 0)), 0);
+            objects::with_memory(|m| m.clear_ram_shares());
             tier.retire().unwrap();
             assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)), (0, 0));
         }

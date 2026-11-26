@@ -383,10 +383,13 @@ fn dynamic_snapshot_ram_allowance_preserves_request_geometry_and_survives_placem
     let original_host = c.image.bounds.host;
     let slots = c.request_capacity();
     let batch = c.image.bounds.max_batch;
-    assert_eq!(c.grant_prefix_ram(u64::MAX), Err(Error::Capacity));
-    assert!(!c.prefix_ram_granted());
-    assert_eq!(c.grant_prefix_ram(200), Ok(true));
-    assert_eq!(c.grant_prefix_ram(999), Ok(false));
+    assert_eq!(c.set_prefix_ram(u64::MAX), Err(Error::Capacity));
+    assert!(c.prefix_ram_grant.is_none());
+    // The owner writes the room the RAM share leaves each pass; a later
+    // write replaces the last.
+    assert_eq!(c.set_prefix_ram(999), Ok(()));
+    assert_eq!(c.set_prefix_ram(200), Ok(()));
+    assert_eq!(c.prefix_ram_grant, Some(200));
     assert_eq!(c.image.bounds.host, original_host);
     assert_eq!(c.request_capacity(), slots);
     assert_eq!(c.image.bounds.max_batch, batch);
@@ -410,7 +413,16 @@ fn dynamic_snapshot_ram_allowance_preserves_request_geometry_and_survives_placem
     c.engine.storage = 400;
     assert_eq!(c.refresh_prefix_charge(), Err(Error::Capacity));
     assert_eq!(c.accounting.host, 40);
+    // A share that shrank below what the Store holds keeps its charge
+    // valid until the Store gives the rest back.
+    c.engine.storage = 150;
+    c.refresh_prefix_charge().unwrap();
+    c.set_prefix_ram(5).unwrap();
+    assert_eq!(c.prefix_ram_grant, Some(150));
+    c.refresh_prefix_charge().unwrap();
     c.engine.storage = 10;
+    c.refresh_prefix_charge().unwrap();
+    c.set_prefix_ram(200).unwrap();
     c.admit(admission(9, 1), &[1, 2, 3, 4, 5]).unwrap();
     c.submit_step().unwrap();
     assert_eq!(c.poll_step(&mut [None; TEST_ROWS]), Ok(None));

@@ -46,6 +46,10 @@ pub struct Completed {
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
     released_meta: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
+    /// A first activation the RAM budget deferred (`Retained::defer`): no
+    /// stage ever ran and no channel was taken; its wake takes a fresh one,
+    /// as a first activation does.
+    unbound: bool,
     growth: Option<ReservedState>,
     growing: bool,
     state_tokens: u32,
@@ -142,7 +146,7 @@ impl Completed {
                 .resources
                 .as_ref()
                 .is_none_or(|resources| resources.parked_state())
-            && (self.channel.is_some() || self.released_meta.is_some())
+            && (self.channel.is_some() || self.released_meta.is_some() || self.unbound)
     }
     /// Acceptance hands its Binding to the Engine on normal activation too.
     /// Only the Engine releasing that binding makes those stages recyclable.
@@ -197,6 +201,7 @@ impl Completed {
             pressure: false,
             retiring: false,
             released_meta: None,
+            unbound: false,
             growth: None,
             growing: false,
             state_tokens,
@@ -204,6 +209,40 @@ impl Completed {
             operation: None,
             last: None,
             next: 0,
+            instance,
+            failed: None,
+        }
+    }
+    /// A first activation the RAM budget could not admit, held as a fully
+    /// evicted Image is: its Image with the reader returned, no stage, no
+    /// channel (`unbound`), and `need`, the RAM its body reads into, held
+    /// back for its wake (`Retained::write_holds`).
+    fn deferred(image: Activation, source: u64, instance: u64, need: u64, next: u64) -> Self {
+        Self {
+            image,
+            source,
+            body: None,
+            upload: None,
+            code: None,
+            graph: None,
+            resources: None,
+            acceptance: None,
+            channel: None,
+            returned: None,
+            evicting_ram: false,
+            wake_ram: need,
+            shrinking: None,
+            pressure: false,
+            retiring: false,
+            released_meta: None,
+            unbound: true,
+            growth: None,
+            growing: false,
+            state_tokens: 0,
+            growth_attempt: None,
+            operation: None,
+            last: None,
+            next,
             instance,
             failed: None,
         }
@@ -882,7 +921,9 @@ impl Completed {
 pub(crate) struct Wake {
     pub image: Activation,
     pub source: u64,
-    pub channel: crate::gpu::device::channels::Taken<'static>,
+    /// Its channel; none for a deferred first activation, whose wake takes
+    /// a fresh one at Upload as a first activation does.
+    pub channel: Option<crate::gpu::device::channels::Taken<'static>>,
     pub request: crate::step::PlacementRequest,
     pub next: u64,
     pub state_tokens: u32,
@@ -908,6 +949,9 @@ pub struct Retained {
     /// Evicted Images taken for a wake, with the RAM they need back: held
     /// out of the RAM caches until the woken Image returns here (`push`).
     waking: Vec<(u64, u64)>,
+    /// The last RAM refusal named (Instance, need), so a refusal repeated
+    /// pass after pass is one line until it changes or the wake goes.
+    refused: Option<(u64, u64)>,
 }
 impl Retained {
     /// # Safety
@@ -920,6 +964,7 @@ impl Retained {
         Ok(Self {
             slots,
             waking: Vec::new(),
+            refused: None,
         })
     }
     /// Admit table growth before transferring any original stage owner.
@@ -985,7 +1030,8 @@ impl Retained {
                     graph: None,
                     resources: None,
                     acceptance: None,
-                    channel: Some(wake.channel),
+                    unbound: wake.channel.is_none(),
+                    channel: wake.channel,
                     returned: None,
                     evicting_ram: false,
                     wake_ram: 0,
@@ -1004,6 +1050,15 @@ impl Retained {
                 })
                 .collect(),
             waking: Vec::new(),
+            refused: None,
+        }
+    }
+    /// The RAM an evicted owner's wake needs back, as `evict_ram` measures
+    /// it, for the RAM budget's host tests.
+    #[cfg(test)]
+    pub(crate) fn hold_fixture(&mut self, instance: u64, bytes: u64) {
+        for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
+            owner.wake_ram = bytes;
         }
     }
     /// Source tokens follow catalogue slots, never the registry list head.
@@ -1057,8 +1112,193 @@ impl Retained {
             }
         }
         self.write_holds();
+        self.write_ram_shares();
         self.write_vram_shares();
         moved
+    }
+    /// The RAM share table (design.md 6, quote 186: "each Instance has its
+    /// own VRAM and RAM budget"), divided as the VRAM one is
+    /// (`policy::budget::divide`) and written into the one ledger
+    /// (`ObjectMemory::set_ram_share`) each pass. Each Instance of this
+    /// table claims as its floor the RAM it holds besides its saved
+    /// prefixes, plus, while it is evicted, the RAM its wake needs back
+    /// (its hold). The rest, which is the free RAM less every hold plus
+    /// what the prefix stores hold, goes in proportion to the value of each
+    /// Instance's RAM per byte (`policy::budget::value` over the RAM it
+    /// holds). Every RAM cache sizes by it (`ObjectMemory::cache_room`): a
+    /// prefix store holds at most its Instance's part, a RAM tier pool grows
+    /// only within it. A share that moved by more than an eighth is one
+    /// `ROLE_RAM_SHARE` line.
+    /// # Safety
+    /// Same serialized owner, registry and retained-stage table as poll.
+    pub unsafe fn write_ram_shares(&self) {
+        use crate::engine::{owner::registry, policy::budget};
+        use crate::platform::objects;
+        let now = crate::platform::envelope::role_now_ns();
+        let mut ids = [0u64; 32];
+        let mut claims = [budget::Claim {
+            floor: 0,
+            value: None,
+            fixed: None,
+        }; 32];
+        let mut found = 0usize;
+        let mut owned = 0u64;
+        for owner in &self.slots {
+            if found == claims.len() {
+                break;
+            }
+            if owner.failed.is_some() || owner.retiring {
+                continue;
+            }
+            let Ok(instance) = registry::get(owner.instance) else {
+                continue;
+            };
+            let held =
+                objects::with_memory(|m| m.owned(owner.instance, crate::memory::Tier::Ram).1);
+            let prefixes = instance.engine.prefix.ram_bytes();
+            ids[found] = owner.instance;
+            claims[found] = budget::Claim {
+                floor: held.saturating_sub(prefixes).saturating_add(owner.wake_ram),
+                value: budget::value(instance.budget_measured(now).in_ram(held)),
+                fixed: None,
+            };
+            owned = owned.saturating_add(held);
+            found += 1;
+        }
+        let waking = self
+            .waking
+            .iter()
+            .fold(0u64, |sum, &(_, bytes)| sum.saturating_add(bytes));
+        let divisible = objects::with_memory(|m| m.stats(crate::memory::Tier::Ram).free_bytes)
+            .saturating_add(owned)
+            .saturating_sub(waking);
+        let mut shares = [0u64; 32];
+        budget::divide(divisible, &claims[..found], &mut shares[..found]);
+        let mut before = [None; 32];
+        objects::with_memory(|m| {
+            for (old, &id) in before.iter_mut().zip(&ids[..found]) {
+                *old = m.ram_share(id);
+            }
+            m.clear_ram_shares();
+            for (&id, &share) in ids[..found].iter().zip(&shares[..found]) {
+                let _ = m.set_ram_share(id, share);
+            }
+        });
+        for index in 0..found {
+            let share = shares[index];
+            if before[index].is_some_and(|old| old.abs_diff(share) <= old / 8) {
+                continue;
+            }
+            // The serial line is the guest's; a host test has none.
+            #[cfg(all(target_os = "none", not(test)))]
+            {
+                use crate::log::{puts, role_hex};
+                puts(c"ROLE_RAM_SHARE instance=");
+                role_hex(ids[index]);
+                puts(c" share=");
+                role_hex(share);
+                puts(c" floor=");
+                role_hex(claims[index].floor);
+                puts(c" divisible=");
+                role_hex(divisible);
+                puts(c"; ledger_cache_room\n");
+            }
+        }
+    }
+    /// The RAM a parked Instance's wake needs back now: what its stages
+    /// held when pressure evicted them (its hold); 0 while its park kept
+    /// them in RAM. `None`: no wakeable owner of that Instance here.
+    pub(crate) fn wake_need(&self, instance: u64) -> Option<u64> {
+        self.slots
+            .iter()
+            .find(|owner| owner.instance == instance && owner.wakeable())
+            .map(|owner| owner.wake_ram)
+    }
+    /// A wake the RAM budget refused (`policy::budget::admit_ram`: its need
+    /// is past the free RAM and nothing is reclaimable): its resident
+    /// placement is withdrawn and the Instance stays here, Retained and
+    /// wakeable with its hold (`Instance::refuse_wake`), so a later request
+    /// wakes it once RAM frees. One line names it (`refusal`).
+    /// # Safety
+    /// Same serialized owner and registry as poll.
+    pub(crate) unsafe fn refuse_wake(
+        &mut self,
+        instance: u64,
+        request: crate::step::PlacementRequest,
+        need: u64,
+        free: u64,
+    ) -> Result<()> {
+        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
+        let _ = self.refusal(c"wake", instance, need, free);
+        Ok(())
+    }
+    /// One `ROLE_RAM_REFUSED` line for a wake or a first activation whose
+    /// RAM need nothing reclaimable can meet; the same refusal repeated
+    /// pass after pass stays one line. Whether this call wrote it.
+    pub(crate) fn refusal(
+        &mut self,
+        what: &core::ffi::CStr,
+        instance: u64,
+        need: u64,
+        free: u64,
+    ) -> bool {
+        if self.refused == Some((instance, need)) {
+            return false;
+        }
+        self.refused = Some((instance, need));
+        // The serial line is the guest's; a host test has none.
+        #[cfg(not(all(target_os = "none", not(test))))]
+        let _ = (what, free);
+        // SAFETY: the serialized owner, as every log line of this table.
+        #[cfg(all(target_os = "none", not(test)))]
+        unsafe {
+            use crate::log::{puts, role_hex};
+            puts(c"ROLE_RAM_REFUSED what=");
+            puts(what);
+            puts(c" instance=");
+            role_hex(instance);
+            puts(c" need=");
+            role_hex(need);
+            puts(c" free=");
+            role_hex(free);
+            puts(c" held=");
+            role_hex(crate::platform::objects::with_memory(|m| m.held()));
+            puts(c"; nothing_reclaimable_instance_stays_retained_and_wakes_later\n");
+        }
+        true
+    }
+    /// Room for one more owner, asked before a first activation is deferred
+    /// so the deferral cannot fail once its body is given back.
+    pub(crate) fn reserve(&mut self) -> Result<()> {
+        self.slots.try_reserve(1).map_err(|_| Error::Capacity)
+    }
+    /// Hold `need`, the RAM a first activation's body reads into, out of the
+    /// RAM caches while its admission waits and its body reads, as a wake's
+    /// is (`write_holds`), until it returns here (`push`, `defer`).
+    pub(crate) fn hold_activation(&mut self, instance: u64, need: u64) {
+        if need != 0
+            && !self.waking.iter().any(|&(id, _)| id == instance)
+            && self.waking.try_reserve(1).is_ok()
+        {
+            self.waking.push((instance, need));
+        }
+    }
+    /// Hold a first activation the RAM budget could not admit as a fully
+    /// evicted Image (`Completed::deferred`): its Image with the reader
+    /// returned and its need as its hold. Its first request wakes it
+    /// through the one pipeline, which takes a fresh channel for it.
+    /// `reserve` came first, so this cannot fail.
+    pub(crate) fn defer(
+        &mut self,
+        image: Activation,
+        source: u64,
+        instance: u64,
+        need: u64,
+        next: u64,
+    ) {
+        self.waking.retain(|&(id, _)| id != instance);
+        self.slots
+            .push(Completed::deferred(image, source, instance, need, next));
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active
@@ -1207,20 +1447,28 @@ impl Retained {
     }
     /// The one path by which a failed admission in `tier` asks other
     /// Instances for memory they hold; `exclude` is the asking Instance.
-    /// Each change it starts happens in that neighbour's own pass, at its
-    /// Step boundary (`at_step_boundary`): a pool shrink detaches there,
-    /// a park drains first, and a RAM eviction frees only a parked body.
-    /// For RAM, a live neighbour's pool past its share gives chunks back
-    /// first, while its Instance keeps running (`Completed::shrink_pool`), so
-    /// the asker need not wait for that neighbour to idle; a shrink still
-    /// waiting for its Step boundary leaves the park path open. Otherwise,
-    /// and for VRAM, one idle Image yields its original VRAM and RAM: a
-    /// neighbour's park or eviction under way finishes before another victim
-    /// is chosen. Live Requests, pending copies and the asker are excluded.
+    /// For RAM the lowest-value RAM goes first: another Instance's idle
+    /// saved prefixes, the Instance whose RAM is worth least per byte first
+    /// (`shed_prefixes`; an idle saved prefix is no Step's memory, so it
+    /// goes at once). Every other change it starts happens in that
+    /// neighbour's own pass, at its Step boundary (`at_step_boundary`): a
+    /// pool shrink detaches there, a park drains first, and a RAM eviction
+    /// frees only a parked body. For RAM, a live neighbour's pool past its
+    /// share gives chunks back next, while its Instance keeps running
+    /// (`Completed::shrink_pool`), so the asker need not wait for that
+    /// neighbour to idle; a shrink still waiting for its Step boundary
+    /// leaves the park path open. Otherwise, and for VRAM, one idle Image
+    /// yields its original VRAM and RAM: a neighbour's park or eviction
+    /// under way finishes before another victim is chosen. Live Requests,
+    /// pending copies and the asker are excluded. False: nothing is
+    /// reclaimable, and the asker is refused (`policy::budget::admit_ram`).
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
     pub unsafe fn request_room(&mut self, tier: crate::memory::Tier, exclude: u64) -> bool {
         if tier == crate::memory::Tier::Ram {
+            if self.shed_prefixes(exclude) {
+                return true;
+            }
             let mut waiting = false;
             for owner in self.slots.iter().filter(|owner| owner.instance != exclude) {
                 match owner.shrinking {
@@ -1322,6 +1570,81 @@ impl Retained {
         }
         false
     }
+    /// Give back one other Instance's idle saved prefixes (`Store::shed`),
+    /// the Instance whose RAM is worth least per byte first, the least
+    /// recently active among equals (`policy::budget::park_order` over the
+    /// RAM each holds); true when any RAM came back, named in one
+    /// `ROLE_PREFIX_RAM reclaimed` line. A Store the RAM shares bound
+    /// cannot take the RAM back while the asker's hold stands.
+    /// # Safety
+    /// Same serialized owner, registry and retained-stage table as poll.
+    unsafe fn shed_prefixes(&self, exclude: u64) -> bool {
+        use crate::engine::{owner::registry, policy::budget};
+        let now = crate::platform::envelope::role_now_ns();
+        let mut order = [budget::Candidate {
+            slot: 0,
+            last_active_ns: 0,
+            value: None,
+        }; 32];
+        let mut found = 0usize;
+        for (index, owner) in self.slots.iter().enumerate() {
+            if owner.instance == exclude || found == order.len() {
+                continue;
+            }
+            let Ok(instance) = registry::get(owner.instance) else {
+                continue;
+            };
+            if instance.engine.prefix.ram_bytes() == 0 {
+                continue;
+            }
+            let held = crate::platform::objects::with_memory(|m| {
+                m.owned(owner.instance, crate::memory::Tier::Ram).1
+            });
+            order[found] = budget::Candidate {
+                slot: index,
+                last_active_ns: instance.last_active_ns(),
+                value: budget::value(instance.budget_measured(now).in_ram(held)),
+            };
+            found += 1;
+        }
+        budget::park_order(&mut order[..found]);
+        for candidate in &order[..found] {
+            let id = self.slots[candidate.slot].instance;
+            let Ok(instance) = registry::get(id) else {
+                continue;
+            };
+            // The serial line is the guest's; a host test has none.
+            match instance.engine.prefix.shed(0) {
+                Ok(0) => {}
+                Ok(_bytes) => {
+                    #[cfg(all(target_os = "none", not(test)))]
+                    {
+                        use crate::log::{puts, role_hex};
+                        puts(c"ROLE_PREFIX_RAM reclaimed instance=");
+                        role_hex(id);
+                        puts(c" bytes=");
+                        role_hex(_bytes);
+                        puts(c" for=");
+                        role_hex(exclude);
+                        puts(c"; idle_saved_prefixes_first\n");
+                    }
+                    return true;
+                }
+                Err(_error) => {
+                    #[cfg(all(target_os = "none", not(test)))]
+                    {
+                        use crate::log::{puts, role_hex};
+                        puts(c"ROLE_PREFIX_RAM reclaim_refused instance=");
+                        role_hex(id);
+                        puts(c" code=");
+                        role_hex(_error as u64);
+                        puts(c"\n");
+                    }
+                }
+            }
+        }
+        false
+    }
     /// Original fully evicted owners only. Engine chooses which registered
     /// Instance has an actual resident placement request; no registry is read
     /// or duplicated here.
@@ -1354,8 +1677,8 @@ impl Retained {
             return Err(Error::State);
         }
         // An unload left the channel on the engine (`Gpu::released`), its
-        // metadata with this owner.
-        if self.slots[index].channel.is_none() {
+        // metadata with this owner. A deferred first activation has none.
+        if self.slots[index].channel.is_none() && !self.slots[index].unbound {
             let (id, rm_handle, compute) = self.slots[index].released_meta.ok_or(Error::State)?;
             // Serialized with the registry owner, as every read of it here.
             let channel = unsafe { crate::engine::owner::registry::get(instance) }?
@@ -1372,10 +1695,11 @@ impl Retained {
             self.slots[index].released_meta = None;
         }
         let mut owner = self.slots.remove(index);
-        let Some(channel) = owner.channel.take() else {
+        let channel = owner.channel.take();
+        if channel.is_none() && !owner.unbound {
             self.slots.insert(index, owner);
             return Err(Error::State);
-        };
+        }
         let graph = owner.graph.take().and_then(|graph| match graph {
             Graph {
                 residency: Some(residency),
@@ -1393,6 +1717,9 @@ impl Retained {
         // The wake still needs its RAM back; keep it held until it returns.
         if owner.wake_ram != 0 && self.waking.try_reserve(1).is_ok() {
             self.waking.push((instance, owner.wake_ram));
+        }
+        if self.refused.is_some_and(|(refused, _)| refused == instance) {
+            self.refused = None;
         }
         Ok(Wake {
             image: owner.image,

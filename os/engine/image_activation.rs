@@ -106,9 +106,28 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
         Some((w.instance, request))
     });
     if let Some((instance, request)) = cold {
-        if let Err(error) = images.wake(instance, request) {
-            if let Ok(owner) = super::owner::registry::get(instance) {
-                owner.fail_model_placement(error);
+        // The RAM its wake needs back (its hold) is admitted first: past the
+        // free RAM, lower-value RAM is reclaimed for it while it waits, and
+        // only when nothing is reclaimable is it refused, the Instance
+        // staying Retained and wakeable (`policy::budget::admit_ram`).
+        use crate::engine::policy::budget::{admit_ram, RamAdmission};
+        let need = images.wake_need(instance);
+        let free = crate::platform::objects::free_bytes();
+        match admit_ram(need, free, || images.request_room_ram(instance)) {
+            RamAdmission::Start => {
+                if let Err(error) = images.wake(instance, request) {
+                    if let Ok(owner) = super::owner::registry::get(instance) {
+                        owner.fail_model_placement(error);
+                    }
+                }
+            }
+            RamAdmission::Wait => {}
+            RamAdmission::Refuse => {
+                if let Err(error) = images.refuse_wake(instance, request, need, free) {
+                    if let Ok(owner) = super::owner::registry::get(instance) {
+                        owner.fail_model_placement(error);
+                    }
+                }
             }
         }
         return true;

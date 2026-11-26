@@ -627,7 +627,7 @@ impl Store {
             && self.cache.is_none()
             && (self.detaching.is_some()
                 || Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some()
-                || self.bytes() > self.limit && self.spill_candidate().is_some())
+                || self.bytes() > self.ram_capacity() && self.spill_candidate().is_some())
     }
     /// Queue one ordinary Move of an unleased saved RAM frame. Selection is
     /// data; the existing owner still performs MMU, write and flush Steps.
@@ -729,7 +729,7 @@ impl Store {
         // its original MMU retirement spans owner passes.
         let object = match self.detaching {
             Some(object) => object,
-            None if self.pending.is_none() && self.bytes() > self.limit => {
+            None if self.pending.is_none() && self.bytes() > self.ram_capacity() => {
                 match self.spill_candidate() {
                     Some(object) => {
                         self.detaching = Some(object);

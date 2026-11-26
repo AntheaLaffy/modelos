@@ -33,6 +33,45 @@ impl Measured {
             ..self
         }
     }
+    /// These inputs over the `ram` bytes the Instance holds in RAM in
+    /// place of its VRAM: the RAM budget values an Instance's RAM by the
+    /// same demand and wake time (`Retained::write_ram_shares`).
+    pub fn in_ram(self, ram: u64) -> Self {
+        Self {
+            vram_bytes: ram,
+            ..self
+        }
+    }
+}
+
+/// What a wake or a first activation does about the RAM it reads into,
+/// `need`, with `free` RAM free (`admit_ram`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RamAdmission {
+    /// It fits: the body starts reading.
+    Start,
+    /// RAM another Instance holds is being reclaimed for it
+    /// (`Retained::request_room` started a change): it asks again next pass.
+    Wait,
+    /// Nothing is reclaimable: the wake is refused and the Instance stays
+    /// parked, or the first activation is deferred, until RAM frees.
+    Refuse,
+}
+
+/// The RAM admission of a wake or a first activation: start when `need`
+/// fits in `free`; otherwise have lower-value RAM reclaimed (`reclaim`:
+/// saved prefixes, then pool chunks past a share, then parked state, as
+/// `Retained::request_room` goes) and wait while that runs; refuse only
+/// when nothing is reclaimable. A body that cannot get its RAM no longer
+/// starts and waits out its 120 s admission in the one pipeline.
+pub fn admit_ram(need: u64, free: u64, reclaim: impl FnOnce() -> bool) -> RamAdmission {
+    if need <= free {
+        RamAdmission::Start
+    } else if reclaim() {
+        RamAdmission::Wait
+    } else {
+        RamAdmission::Refuse
+    }
 }
 
 /// The marginal value of the VRAM one Instance holds, per byte, scaled by
@@ -108,6 +147,7 @@ pub struct Claim {
 ///    a positive value, the rest is split equally.
 ///
 /// Shares round down, so less than one byte per Instance stays undivided.
+/// The RAM budget divides RAM by the same rule (`Retained::write_ram_shares`).
 pub fn divide(device: u64, claims: &[Claim], shares: &mut [u64]) {
     let open = || claims.iter().filter(|c| c.fixed.is_none());
     let fixed = claims
@@ -343,6 +383,34 @@ mod tests {
         assert_eq!(value(m.holding(1 << 30)), Some(1 << 33));
         assert_eq!(m.holding(0), m);
         assert_eq!(m.holding(u64::MAX).vram_bytes, u64::MAX);
+    }
+    #[test]
+    fn a_ram_need_starts_waits_for_reclaim_or_is_refused() {
+        let mut asked = 0;
+        // It fits: nothing is reclaimed for it.
+        assert_eq!(
+            admit_ram(8, 8, || {
+                asked += 1;
+                true
+            }),
+            RamAdmission::Start
+        );
+        assert_eq!(asked, 0);
+        // Past the free RAM: it waits while RAM is reclaimed for it...
+        assert_eq!(admit_ram(9, 8, || true), RamAdmission::Wait);
+        // ...and is refused only when nothing is reclaimable.
+        assert_eq!(admit_ram(9, 8, || false), RamAdmission::Refuse);
+        // A parked Image whose body stayed in RAM needs nothing back.
+        assert_eq!(admit_ram(0, 0, || false), RamAdmission::Start);
+        // The RAM budget values RAM by the same demand and wake time.
+        let m = Measured {
+            requests: 4,
+            resident_ns: 2_000,
+            wake_ns: 500,
+            vram_bytes: 1 << 30,
+        };
+        assert_eq!(value(m.in_ram(1 << 31)), Some(1 << 33));
+        assert_eq!(value(m.in_ram(0)), None);
     }
     #[test]
     fn floors_past_the_device_get_only_their_floors() {

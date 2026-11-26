@@ -531,7 +531,8 @@ impl Record {
         (self.tier as u32, self.address)
     }
 }
-/// Instances whose evicted Images hold RAM back for their wakes.
+/// Instances whose evicted Images hold RAM back for their wakes, and
+/// Instances the RAM budget writes a share for.
 pub const HOLDS: usize = 32;
 
 /// What a ledger check found.
@@ -646,11 +647,14 @@ pub const fn object_capacity_for_metadata(bytes: usize) -> usize {
 /// holds it (the Instance the owner is acting for when it is allocated,
 /// `act_for`), its live GPU mappings and its DMA in flight; the page-table
 /// owner records the physical range each published mapping names
-/// (`note_mapped`, `note_unmapped`), and RAM held back for an evicted
-/// Instance's wake is a hold here (`hold`). Two checks follow: an
-/// allocation must not fall inside a live mapping's range, and a free must
-/// find no live mapping or DMA. A violation is an error to the caller and
-/// one `ROLE_MEMORY_VIOLATION` line in the kernel log.
+/// (`note_mapped`, `note_unmapped`), RAM held back for an evicted
+/// Instance's wake is a hold here (`hold`), and each Instance's RAM share,
+/// which the RAM budget writes, is here too (`set_ram_share`): every RAM
+/// cache (a prefix store, a RAM tier pool) sizes by `cache_room`. Two
+/// checks follow: an allocation must not fall inside a live mapping's
+/// range, and a free must find no live mapping or DMA. A violation is an
+/// error to the caller and one `ROLE_MEMORY_VIOLATION` line in the kernel
+/// log.
 pub struct ObjectMemory<const O: usize, const R: usize> {
     namespace: u64,
     entries: [Entry; O],
@@ -663,6 +667,7 @@ pub struct ObjectMemory<const O: usize, const R: usize> {
     longest: u64,
     untracked: u32,
     holds: [(u64, u64); HOLDS],
+    shares: [(u64, u64); HOLDS],
     acting: u64,
     violations: u64,
     last: Option<Violation>,
@@ -679,6 +684,7 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             longest: 0,
             untracked: 0,
             holds: [(0, 0); HOLDS],
+            shares: [(0, 0); HOLDS],
             acting: 0,
             violations: 0,
             last: None,
@@ -722,8 +728,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         (self.violations, self.last)
     }
     /// Hold `bytes` of RAM back for `owner`'s wake: what its evicted Image
-    /// needs back. Zero ends the hold. The RAM caches size their pools from
-    /// the free RAM less every hold (`held`).
+    /// needs back. Zero ends the hold. The RAM caches size from the free
+    /// RAM less every hold (`held`, `cache_room`).
     pub fn hold(&mut self, owner: u64, bytes: u64) -> Result<()> {
         if owner == 0 {
             return Err(Error::Invalid);
@@ -757,6 +763,57 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             .iter()
             .find(|h| owner != 0 && h.0 == owner)
             .map_or(0, |h| h.1)
+    }
+    /// `owner`'s RAM share, which the RAM budget writes each pass
+    /// (`policy::budget::divide` over RAM): the RAM it may hold, its caches
+    /// included.
+    pub fn set_ram_share(&mut self, owner: u64, bytes: u64) -> Result<()> {
+        if owner == 0 {
+            return Err(Error::Invalid);
+        }
+        if let Some(row) = self.shares.iter_mut().find(|row| row.0 == owner) {
+            row.1 = bytes;
+            return Ok(());
+        }
+        let free = self
+            .shares
+            .iter_mut()
+            .find(|row| row.0 == 0)
+            .ok_or(Error::Capacity)?;
+        *free = (owner, bytes);
+        Ok(())
+    }
+    pub fn clear_ram_shares(&mut self) {
+        self.shares = [(0, 0); HOLDS];
+    }
+    /// `owner`'s RAM share; `None` while the budget has written none.
+    pub fn ram_share(&self, owner: u64) -> Option<u64> {
+        self.shares
+            .iter()
+            .find(|row| owner != 0 && row.0 == owner)
+            .map(|row| row.1)
+    }
+    /// The one rule every RAM cache sizes by (a prefix store, a RAM tier
+    /// pool): the RAM `owner`'s cache, which holds `cache` bytes now, may
+    /// hold in all. That is the free RAM plus what the cache holds, less
+    /// `reserve` and less every wake's hold (`held`), and never more than
+    /// `owner`'s RAM share less the RAM `owner` holds besides the cache;
+    /// with no share written, the free RAM bound alone.
+    pub fn cache_room(&self, owner: u64, reserve: u64, cache: u64) -> u64 {
+        let free = self
+            .stats(Tier::Ram)
+            .free_bytes
+            .saturating_add(cache)
+            .saturating_sub(reserve)
+            .saturating_sub(self.held());
+        match self.ram_share(owner) {
+            Some(share) => free.min(
+                share
+                    .saturating_add(cache)
+                    .saturating_sub(self.owned(owner, Tier::Ram).1),
+            ),
+            None => free,
+        }
     }
     /// A transfer outside a Move began reading or writing this Object. Its
     /// free is refused until `dma_end`, at the transfer's fence.
@@ -2217,6 +2274,42 @@ mod tests {
         }
         assert_eq!(m.hold(HOLDS as u64 + 1, MIB), Err(Error::Capacity));
         assert_eq!(m.held(), HOLDS as u64 * MIB);
+    }
+    #[test]
+    fn a_cache_takes_only_what_its_ram_share_leaves() {
+        let mut m = ledger();
+        // Without a share a cache sizes from the free RAM less the holds.
+        m.hold(3, 8 * MIB).unwrap();
+        assert_eq!(m.cache_room(1, 0, 0), 56 * MIB);
+        assert_eq!(m.cache_room(1, 6 * MIB, 0), 50 * MIB);
+        // Instance 1 holds a 12 MiB body and a 4 MiB cache; its 20 MiB
+        // share leaves the cache 8 MiB in all.
+        m.act_for(1);
+        let body = m.allocate(Kind::Tensor, Tier::Ram, 12 * MIB, MIB).unwrap();
+        let cache = m.allocate(Kind::Program, Tier::Ram, 4 * MIB, MIB).unwrap();
+        m.set_ram_share(1, 20 * MIB).unwrap();
+        assert_eq!(m.ram_share(1), Some(20 * MIB));
+        assert_eq!(m.cache_room(1, 0, 4 * MIB), 8 * MIB);
+        assert_eq!(m.cache_room(1, 0, 0), 4 * MIB, "what more it may take");
+        // A share below what it holds leaves the cache less than it holds:
+        // the cache gives the rest back.
+        m.set_ram_share(1, 14 * MIB).unwrap();
+        assert_eq!(m.cache_room(1, 0, 4 * MIB), 2 * MIB);
+        assert_eq!(m.cache_room(1, 0, 0), 0);
+        // The free RAM less the holds still bounds a larger share.
+        m.set_ram_share(1, 64 * MIB).unwrap();
+        assert_eq!(m.cache_room(1, 0, 4 * MIB), 44 * MIB);
+        assert_eq!(m.cache_room(2, 0, 0), 40 * MIB, "no share: free less holds");
+        m.free(cache).unwrap();
+        m.free(body).unwrap();
+        // The table is rewritten each pass; the system holds no share.
+        m.clear_ram_shares();
+        assert_eq!(m.ram_share(1), None);
+        assert_eq!(m.set_ram_share(0, MIB), Err(Error::Invalid));
+        for owner in 1..=HOLDS as u64 {
+            m.set_ram_share(owner, MIB).unwrap();
+        }
+        assert_eq!(m.set_ram_share(HOLDS as u64 + 1, MIB), Err(Error::Capacity));
     }
     #[test]
     fn the_ledger_keeps_the_entry_size() {

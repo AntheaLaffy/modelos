@@ -1207,6 +1207,24 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
         }
         let _ = self.poll_placement();
     }
+    /// A wake the RAM budget refused before the activation pipeline took it
+    /// (`Retained::refuse_wake`): the engine forgets the resident placement
+    /// `ticket` and the Instance is `Retained` again (`withdraw_restore`),
+    /// not `Failed`, so a later request wakes it.
+    #[cfg_attr(not(feature = "kernel"), allow(dead_code))]
+    pub(crate) fn refuse_wake(&mut self, ticket: u64) -> Result<()> {
+        if self.engine.placement_request()
+            != Some(PlacementRequest {
+                ticket,
+                resident: true,
+            })
+        {
+            return Err(Error::State);
+        }
+        self.withdraw_restore(ticket)?;
+        self.engine.placement = None;
+        Ok(())
+    }
     /// Bind a newly rebuilt Image to this SAME retained Instance. The original
     /// completed resource Step must match its returned runtime binding.
     pub(crate) fn bind_model_reactivation(

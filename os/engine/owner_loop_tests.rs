@@ -543,7 +543,11 @@ fn a_pass_with_no_registered_instance_moves_nothing() {
     // must answer "nothing moved" rather than fault.
     // Safety: the test registry is empty and this is the only holder here.
     // The serving stage is the one driver over the registry, so it is the one
-    // that answers with nothing to do.
+    // that answers with nothing to do. Tests that register Instances, on a
+    // host pool of their own, hold the one lock while they do.
+    let _serial = crate::platform::objects::SERIAL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let mut live = crate::server::stage::Live::new();
     let moved = unsafe { crate::server::stage::pass_once(&mut live, 1) };
     assert!(!moved);

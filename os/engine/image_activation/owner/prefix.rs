@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! The prefix tier's one disk medium: the Image owner probes and admits the
-//! cache disk appended after the catalogue's devices, and the engine grants
-//! registered Stores RAM and rotates that one medium among the Stores that
-//! ask for it. Memory keeps every disk Object.
+//! cache disk appended after the catalogue's devices, and the engine sizes
+//! each registered Store's RAM from its Instance's RAM share (`fit_share`)
+//! and rotates that one medium among the Stores that ask for it. Memory
+//! keeps every disk Object.
 use super::*;
 use crate::{disk::virtio_blk::ModelDisk, memory::tier::Medium};
 
@@ -69,12 +70,75 @@ impl Owner {
 pub(in crate::engine) struct PrefixCache {
     medium: Option<Medium<ModelDisk>>,
     bytes: u64,
+    /// The last RAM each Instance's Store was told it may hold, as logged.
+    logged: [(u64, u64); 32],
 }
 impl PrefixCache {
     pub(in crate::engine) fn new() -> Self {
         Self {
             medium: None,
             bytes: 0,
+            logged: [(0, 0); 32],
+        }
+    }
+    /// The RAM a Ready Instance's Store may hold, from its RAM share by the
+    /// one ledger's cache rule (`ObjectMemory::cache_room`, written by
+    /// `Retained::write_ram_shares`), never from all free RAM: nothing
+    /// until the budget writes its share. The Store gives back what the
+    /// share no longer covers (`Store::shed`), and the Instance's charge
+    /// ceiling follows (`Instance::set_prefix_ram`). A room that moved by
+    /// more than an eighth is one `ROLE_PREFIX_RAM share` line.
+    pub(super) unsafe fn fit_share(
+        &mut self,
+        id: u64,
+        instance: &mut crate::Instance<crate::engine::ModelGpu<'static>>,
+    ) {
+        let store = instance.engine.prefix.ram_bytes();
+        let room = crate::platform::objects::with_memory(|m| {
+            m.ram_share(id).map_or(0, |_| m.cache_room(id, 0, store))
+        });
+        instance.engine.prefix.share(room);
+        let shed = if store > room {
+            instance.engine.prefix.shed(room)
+        } else {
+            Ok(0)
+        };
+        let _ = instance.set_prefix_ram(room);
+        let at = self
+            .logged
+            .iter()
+            .position(|&(logged, _)| logged == id)
+            .or_else(|| self.logged.iter().position(|&(logged, _)| logged == 0));
+        let moved = at.is_none_or(|at| {
+            let (logged, bytes) = self.logged[at];
+            logged == 0 || bytes.abs_diff(room) > bytes / 8
+        });
+        if !moved && !matches!(shed, Ok(freed) if freed != 0) && shed.is_ok() {
+            return;
+        }
+        if let Some(at) = at {
+            self.logged[at] = (id, room);
+        }
+        // The serial line is the guest's; a host test has none.
+        #[cfg(all(target_os = "none", not(test)))]
+        {
+            puts(c"ROLE_PREFIX_RAM share instance=");
+            envelope::role_hex(id);
+            puts(c" bytes=");
+            envelope::role_hex(room);
+            puts(c" held=");
+            envelope::role_hex(store);
+            match shed {
+                Ok(freed) => {
+                    puts(c" shed=");
+                    envelope::role_hex(freed);
+                }
+                Err(error) => {
+                    puts(c" shed_refused=");
+                    envelope::role_hex(error as u64);
+                }
+            }
+            puts(c"; ram_share_ledger_cache_room\n");
         }
     }
     /// The one engine pass, after binding and before retained Image work.
@@ -92,23 +156,8 @@ impl PrefixCache {
             if !instance.engine.prefix.enabled() {
                 continue;
             }
-            if instance.state() == crate::InstanceState::Ready && !instance.prefix_ram_granted() {
-                let available = crate::platform::objects::free_bytes();
-                match instance.grant_prefix_ram(available) {
-                    Ok(true) => {
-                        puts(c"ROLE_PREFIX_RAM grant instance=");
-                        envelope::role_hex(info.id);
-                        puts(c" bytes=");
-                        envelope::role_hex(available);
-                        puts(c"; original_object_pool_ceiling\n");
-                    }
-                    Ok(false) => {}
-                    Err(error) => {
-                        puts(c"ROLE_PREFIX_RAM refused code=");
-                        envelope::role_hex(error as u64);
-                        puts(c"\n");
-                    }
-                }
+            if instance.state() == crate::InstanceState::Ready {
+                self.fit_share(info.id, instance);
             }
             instance.engine.prefix.disk_budget(self.bytes);
             if self.medium.is_none() {

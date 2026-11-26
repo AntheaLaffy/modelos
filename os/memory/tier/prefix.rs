@@ -465,6 +465,8 @@ pub(crate) struct Store {
     identity: Option<Identity>,
     enabled: bool,
     limit: u64,
+    /// What its Instance's RAM share leaves this Store (`share`).
+    share: u64,
     disk_limit: u64,
     scopes: Vec<Scope>,
     frames: Vec<Box<Frame>>,
@@ -499,6 +501,7 @@ impl Store {
             identity: None,
             enabled: false,
             limit: 0,
+            share: u64::MAX,
             disk_limit: 0,
             scopes: Vec::new(),
             frames: Vec::new(),
@@ -550,6 +553,30 @@ impl Store {
     /// Update total provider headroom after active Request charges.
     pub fn budget(&mut self, bytes: u64) {
         self.limit = bytes;
+        self.set_capacity();
+    }
+    /// The RAM its Instance's RAM share leaves this Store, written each
+    /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
+    /// the Store holds): a save is admitted only within it, never from all
+    /// free RAM, and `shed` gives back what a smaller share no longer
+    /// covers.
+    pub fn share(&mut self, bytes: u64) {
+        self.share = bytes;
+        self.set_capacity();
+    }
+    /// The RAM a save may bring the Store to: its Instance's headroom
+    /// (`budget`) within its RAM share (`share`).
+    fn ram_capacity(&self) -> u64 {
+        self.limit.min(self.share)
+    }
+    /// Whether a save of `estimate` more bytes stays within that capacity.
+    fn admits(&self, estimate: u64) -> bool {
+        self.bytes()
+            .checked_add(estimate)
+            .is_some_and(|bytes| bytes <= self.ram_capacity())
+    }
+    fn set_capacity(&mut self) {
+        let bytes = self.ram_capacity();
         for s in &mut self.scopes {
             s.cache.capacity[Tier::Ram as usize] = bytes;
         }
@@ -558,6 +585,76 @@ impl Store {
     pub fn bytes(&self) -> u64 {
         self.frames.iter().map(|f| f.charge()).sum::<u64>()
             + self.scopes.len() as u64 * size_of::<index::Cache>() as u64
+    }
+    /// The RAM the ledger counts for this Store's frames: each frame's RAM
+    /// Object, saved or still being saved.
+    pub fn ram_bytes(&self) -> u64 {
+        self.frames
+            .iter()
+            .filter_map(|f| f.buffer.as_ref())
+            .map(|buffer| buffer.physical().bytes)
+            .sum()
+    }
+    /// Give saved prefixes' RAM back until the Store's frames hold at most
+    /// `target` bytes of RAM: idle saved frames first, least recently used
+    /// first. An idle frame is in the radix with no reader, no transfer and
+    /// no GPU view; its key leaves the radix before its RAM is freed, so no
+    /// later lookup finds it. A frame a transfer or reader holds stays.
+    /// Returns the bytes freed. This is the RAM reclaim `request_room`
+    /// takes first and what a smaller RAM share asks of the Store.
+    pub fn shed(&mut self, target: u64) -> Result<u64> {
+        if !self.enabled || self.disk_busy() {
+            return Ok(0);
+        }
+        let mut held = self.ram_bytes();
+        let mut freed = 0u64;
+        while held > target {
+            let busy = |slot: usize| {
+                self.pending.as_ref().is_some_and(|p| p.slot == slot)
+                    || self.draining.iter().any(|d| d.slot == slot)
+            };
+            let Some(slot) = self
+                .frames
+                .iter()
+                .enumerate()
+                .filter(|(slot, f)| {
+                    f.valid
+                        && f.buffer.is_some()
+                        && !f.entry.cache.is_null()
+                        && f.entry.readers == 0
+                        && f.entry.backing.tier == Tier::Ram as u32
+                        && f.refs.is_empty()
+                        && !f.mapping_retained()
+                        && !busy(*slot)
+                })
+                .min_by_key(|(_, f)| f.entry.last_used)
+                .map(|(slot, _)| slot)
+            else {
+                break;
+            };
+            let f = &mut self.frames[slot];
+            // SAFETY: the one owner; the entry is idle, so no lease, save or
+            // Move borrows it or its backing.
+            unsafe {
+                index::invalidate_entry(f.entry()).map_err(|_| Error::State)?;
+                if index::mos_prefix_remove(f.entry()) != 0 {
+                    return Err(Error::State);
+                }
+            }
+            f.valid = false;
+            let buffer = f.buffer.take().ok_or(Error::State)?;
+            let bytes = buffer.physical().bytes;
+            // SAFETY: no reader, transfer or GPU view of this frame remains.
+            if let Err((_, buffer)) = unsafe { buffer.retire() } {
+                f.buffer = Some(buffer);
+                return Err(Error::Engine);
+            }
+            f.snapshot = None;
+            f.planned = false;
+            held = held.saturating_sub(bytes);
+            freed = freed.saturating_add(bytes);
+        }
+        Ok(freed)
     }
     fn scope(&mut self, scope: u64) -> Result<usize> {
         if let Some(i) = self
@@ -581,7 +678,7 @@ impl Store {
         };
         let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
         let mut capacity = [0; crate::memory::TIERS];
-        capacity[Tier::Ram as usize] = self.limit;
+        capacity[Tier::Ram as usize] = self.ram_capacity();
         capacity[Tier::Disk as usize] = self.disk_limit;
         let rc = unsafe {
             index::mos_prefix_cache_init(
@@ -674,11 +771,7 @@ impl Store {
                 + u64::from(layout.space.region_capacity)
                     * size_of::<crate::memory::Region>() as u64
                 + layout.schema_bytes as u64;
-            if self
-                .bytes()
-                .checked_add(estimate)
-                .is_some_and(|b| b <= self.limit)
-            {
+            if self.admits(estimate) {
                 let scope = self.scope(scope)?;
                 let c = &mut *self.scopes[scope].cache;
                 let found = unsafe {
@@ -1782,7 +1875,7 @@ impl Store {
                 (b" request=" as &[u8], u64::from(work.request)),
                 (b" position=", position),
                 (b" needed=", needed),
-                (b" limit=", self.limit),
+                (b" limit=", self.ram_capacity()),
                 (b" charged=", self.bytes()),
             ] {
                 at = put(&mut line, at, label);
@@ -1819,12 +1912,177 @@ impl Store {
 }
 
 #[cfg(test)]
+impl Store {
+    /// Give this Store, as Instance `instance`'s, one saved prefix under the
+    /// key `[key, key + 1]` with a `payload`-byte payload, as a finished
+    /// save leaves it: its frame a RAM Object of the one ledger held by
+    /// `instance`, in the radix, read by no one. Returns the frame's RAM.
+    /// For the RAM budget's host tests.
+    pub(crate) unsafe fn saved_fixture(
+        &mut self,
+        instance: u64,
+        key: u32,
+        payload: u64,
+    ) -> Result<u64> {
+        if !self.enabled {
+            self.enable(
+                ObjectId {
+                    namespace: 0,
+                    slot: instance as u32,
+                    generation: 1,
+                },
+                9,
+                Identity {
+                    weights: [1; 32],
+                    code: [2; 32],
+                    layout: 9,
+                    platform: 1,
+                    adapter: 3,
+                },
+            )?;
+        }
+        if self.limit == 0 {
+            self.budget(u64::MAX);
+        }
+        let scope = self.scope(7)?;
+        let version = crate::memory::state::Version {
+            epoch: 2,
+            position: 2,
+            history: [9, 10],
+            valid: 1,
+            reserved: 0,
+        };
+        let space = crate::memory::SchemaWorkspace {
+            records: 32,
+            regions: 32,
+            bytes: 32 + size_of::<memory::Region>() as u64 * 2,
+            region_capacity: 2,
+            map_capacity: 0,
+            map_bytes: 0,
+            payload_bytes: payload,
+        };
+        let frame =
+            crate::memory::state::transfer::frame_layout(space).map_err(|_| Error::Invalid)?;
+        let previous = objects::with_memory(|m| m.act_for(instance));
+        let buffer = RamBuffer::allocate(4, frame.bytes, 4096);
+        objects::with_memory(|m| m.act_for(previous));
+        let buffer = buffer.map_err(|_| Error::Capacity)?;
+        let (object, bytes) = (buffer.object(), buffer.physical().bytes);
+        let mut f = Box::new(Frame {
+            scope,
+            key: alloc::vec![key, key + 1],
+            entry: core::mem::zeroed(),
+            nodes: core::mem::zeroed(),
+            registered: false,
+            layout: CheckpointLayout {
+                version,
+                frozen: version,
+                schema_bytes: 32,
+                space,
+            },
+            frame,
+            buffer: Some(buffer),
+            #[cfg(feature = "kernel")]
+            mapping: Allocation::new(),
+            #[cfg(feature = "kernel")]
+            last: None,
+            #[cfg(feature = "kernel")]
+            movement: None,
+            regions: Vec::new(),
+            schema: alloc::vec![5; 32],
+            refs: Vec::new(),
+            snapshot: None,
+            valid: true,
+            planned: false,
+        });
+        let c = &mut *self.scopes[scope].cache;
+        index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
+        f.registered = true;
+        let identity = c.identity;
+        let rc = index::mos_prefix_save_begin(
+            c,
+            f.entry(),
+            &identity,
+            f.key.as_ptr(),
+            2,
+            8,
+            2,
+            payload,
+            index::Backing {
+                handle: movement::backing(object, Tier::Ram),
+                bytes,
+                tier: Tier::Ram as u32,
+            },
+        );
+        if rc != 0 || index::mos_prefix_save_finish(f.entry(), 0) != 0 {
+            return Err(Error::Capacity);
+        }
+        self.frames.push(f);
+        Ok(bytes)
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::{
         state::{SchemaWorkspace, Version},
         Kind as MemoryKind, ObjectMemory, Range,
     };
+    #[test]
+    fn two_instances_prefix_stores_stay_within_their_ram_shares() {
+        let _pool = objects::HostPool::new(32 << 20);
+        unsafe {
+            let mib = 1u64 << 20;
+            let (mut a, mut b) = (Store::new(), Store::new());
+            let mut frame = 0;
+            for n in 0..4u32 {
+                frame = a.saved_fixture(1, 10 + 2 * n, mib).unwrap();
+                assert_eq!(b.saved_fixture(2, 10 + 2 * n, mib).unwrap(), frame);
+            }
+            assert_eq!(a.ram_bytes(), 4 * frame);
+            // The RAM budget writes Instance 1 a share that covers two of
+            // its four saved prefixes, and Instance 2 one that covers more
+            // than its four. Each Store's RAM comes from its share (the
+            // ledger's one cache rule), never from all free RAM.
+            objects::with_memory(|m| {
+                m.set_ram_share(1, 2 * frame).unwrap();
+                m.set_ram_share(2, 6 * frame).unwrap();
+            });
+            for (store, owner) in [(&mut a, 1u64), (&mut b, 2)] {
+                let room = objects::with_memory(|m| m.cache_room(owner, 0, store.ram_bytes()));
+                store.share(room);
+                store.shed(room).unwrap();
+                let (share, owned) = objects::with_memory(|m| {
+                    (m.ram_share(owner).unwrap(), m.owned(owner, Tier::Ram).1)
+                });
+                assert!(
+                    owned <= share,
+                    "{owner} holds {owned} past its share {share}"
+                );
+                assert!(store.ram_bytes() <= room);
+            }
+            assert_eq!(a.ram_bytes(), 2 * frame, "1 gave back two");
+            assert_eq!(b.ram_bytes(), 4 * frame, "2's share covers all four");
+            // The two least recently saved went; their keys left the radix.
+            assert!(!a.frames[0].valid && !a.frames[1].valid);
+            assert!(a.frames[2].valid && a.frames[3].valid);
+            assert!(a.frames[0].entry.cache.is_null());
+            // No save takes a Store past its share.
+            assert!(!a.admits(1));
+            assert!(b.admits(frame));
+            assert!(!b.admits(2 * frame + 1));
+            // A frame a reader holds is never given back.
+            b.frames[0].entry.readers = 1;
+            assert_eq!(b.shed(0).unwrap(), 3 * frame);
+            assert_eq!(b.ram_bytes(), frame);
+            b.frames[0].entry.readers = 0;
+            assert_eq!(b.shed(0).unwrap(), frame);
+            assert_eq!(objects::with_memory(|m| m.owned(2, Tier::Ram)), (0, 0));
+            assert_eq!(a.shed(0).unwrap(), 2 * frame);
+            objects::with_memory(|m| m.clear_ram_shares());
+        }
+    }
     pub(super) fn saved() -> (Store, ObjectMemory<16, 32>, usize) {
         let mut memory = ObjectMemory::new(37);
         memory
