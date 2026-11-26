@@ -936,6 +936,17 @@ impl Store {
             unsafe { index::mos_prefix_release(&mut lease) };
             return Ok(PrefixRestore::Miss);
         };
+        // A shadow save publishes its Snapshot before retiring the RAM
+        // frame's temporary GPU view. That save still owns this frame's
+        // mapping and command storage. A restore cannot prepare into them
+        // while the older save unmaps; use the ordinary optional miss until
+        // the draining record leaves, without accepting a restore ticket.
+        if self.draining.iter().any(|save| save.slot == slot) {
+            if unsafe { index::mos_prefix_release(&mut lease) } != 0 {
+                return Err(Error::Engine);
+            }
+            return Ok(PrefixRestore::Miss);
+        }
         let source = if self.frames[slot].entry.backing.tier == Tier::Disk as u32 {
             Tier::Disk
         } else {
@@ -1115,7 +1126,9 @@ impl Store {
     ) -> Result<bool> {
         // The same owner services its bound disk before any CPU alias or
         // model RESTORE can touch a relocated frame.
-        let disk = self.service_cache(space, serial, retired)?;
+        let disk = self
+            .service_cache(space, serial, retired)
+            .map_err(|error| self.service_error(b"cache", error))?;
         if disk.blocked {
             return Ok(disk.progress);
         }
@@ -1125,7 +1138,9 @@ impl Store {
         if retired {
             self.invalidate()?;
         }
-        let drained = self.drain(space, serial, copy)?;
+        let drained = self
+            .drain(space, serial, copy)
+            .map_err(|error| self.service_error(b"drain", error))?;
         if let Some(mut op) = self.pending.take() {
             let result = if op.done {
                 let frame = &mut self.frames[op.slot];
@@ -1151,7 +1166,9 @@ impl Store {
             } else {
                 self.pending = Some(op);
             }
-            return result.map(|progress| progress || disk.progress || drained);
+            return result
+                .map(|progress| progress || disk.progress || drained)
+                .map_err(|error| self.service_error(b"pending", error));
         }
         for f in &mut self.frames {
             if f.valid || !f.entry.cache.is_null() {
@@ -1923,6 +1940,42 @@ impl Store {
         self.draining.remove(0);
         Ok(true)
     }
+    // Permanent failure context for the Image's prefix_service_failed line:
+    // distinguish a pending restore from an older save's retirement.
+    #[cfg(feature = "kernel")]
+    fn service_error(&self, phase: &[u8], error: Error) -> Error {
+        #[cfg(all(target_os = "none", not(test)))]
+        {
+            use crate::log::{put, put_hex};
+            let mut line = [0u8; 512];
+            let mut at = put(&mut line, 0, b"ROLE_PREFIX_SERVICE_ERROR phase=");
+            at = put(&mut line, at, phase);
+            at = put(&mut line, at, b" code=");
+            at = put_hex(&mut line, at, error as u64);
+            for (name, op) in [
+                (b" pending" as &[u8], self.pending.as_ref()),
+                (b" draining" as &[u8], self.draining.first()),
+            ] {
+                let Some(op) = op else { continue };
+                for (suffix, value) in [
+                    (b"_ticket=" as &[u8], op.ticket),
+                    (b"_kind=", u64::from(op.kind == Kind::Restore)),
+                    (b"_slot=", op.slot as u64),
+                    (b"_done=", u64::from(op.done)),
+                    (b"_refs=", self.frames[op.slot].refs.len() as u64),
+                ] {
+                    at = put(&mut line, at, name);
+                    at = put(&mut line, at, suffix);
+                    at = put_hex(&mut line, at, value);
+                }
+            }
+            at = put(&mut line, at, b"; original_owners_retained\n");
+            unsafe { crate::log::write_bytes(&line[..at]) };
+        }
+        #[cfg(not(all(target_os = "none", not(test))))]
+        let _ = phase;
+        error
+    }
     fn record_timing(op: &Pending) {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
@@ -2480,6 +2533,130 @@ mod admission_tests {
         }
         fn completed(&mut self, _: &u64) -> memory::Result<bool> {
             panic!("no fabricated MMU fence")
+        }
+    }
+    #[test]
+    fn a_published_shadow_snapshot_misses_until_its_mapping_retirement_fences() {
+        use crate::gpu::simulated::Mmu;
+        struct Delayed {
+            mmu: Mmu,
+            held: bool,
+        }
+        impl Hardware for Delayed {
+            type Fence = u64;
+            fn read(&mut self, at: Location) -> memory::Result<u64> {
+                self.mmu.read(at)
+            }
+            fn write(&mut self, at: Location, word: u64) -> memory::Result<()> {
+                self.mmu.write(at, word)
+            }
+            fn flush(&mut self) -> memory::Result<()> {
+                self.mmu.flush()
+            }
+            fn invalidate(&mut self, root: Location) -> memory::Result<u64> {
+                self.mmu.invalidate(root)
+            }
+            fn completed(&mut self, fence: &u64) -> memory::Result<bool> {
+                if self.held {
+                    Ok(false)
+                } else {
+                    self.mmu.completed(fence)
+                }
+            }
+        }
+        unsafe {
+            let (mut store, mut memory, slot) = super::tests::saved();
+            let original = store.frames[slot].snapshot.as_ref().unwrap().object();
+            let version = store.frames[slot].snapshot.as_ref().unwrap().version();
+            let entry = store.frames[slot].entry();
+            let root = Location {
+                tier: Tier::Ram,
+                address: 0x80000,
+            };
+            let managed = Range {
+                address: 1 << 30,
+                bytes: 2 << 30,
+            };
+            let mut tables = PageTables::<16>::new_in(root, managed, Tier::Ram).unwrap();
+            let mut hw = Delayed {
+                mmu: Mmu::default(),
+                held: false,
+            };
+            let quiet = Quiescent::after_work_fence();
+            let mapping = tables
+                .map(&mut memory, &mut hw, original, managed.address, &quiet)
+                .unwrap()
+                .finish(&mut tables, &mut hw)
+                .ok()
+                .unwrap();
+            // A completed save has published its immutable radix entry but
+            // still owns the temporary mapping until its unmap fence. Reuse
+            // the ordinary ticket fixture; no GPU copy completion is invented.
+            assert_eq!(
+                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 40),
+                Ok(PrefixRestore::Pending(40))
+            );
+            let mut save = store.pending.take().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut save.lease), 0);
+            save.kind = Kind::Save;
+            save.done = true;
+            save.published = true;
+            save.committed = true;
+            save.answered = true;
+            store.draining.push(save);
+            let before = hw.mmu.words.clone();
+            assert_eq!(
+                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 41),
+                Ok(PrefixRestore::Miss)
+            );
+            assert!(store.pending.is_none(), "no second command owner");
+            assert_eq!((*entry).readers, 0, "declined lookup returns its lease");
+            assert_eq!(hw.mmu.words, before);
+            assert_eq!(memory.free(original), Err(memory::Error::Busy));
+            hw.held = true;
+            let unmap = tables
+                .unmap(&mut memory, &mut hw, mapping, &quiet)
+                .ok()
+                .unwrap();
+            let unmap = match unmap.finish(&mut memory, &mut tables, &mut hw) {
+                Err((memory::Error::Busy, pending)) => pending,
+                _ => panic!("the original MMU fence must remain pending"),
+            };
+            assert_eq!(
+                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 42),
+                Ok(PrefixRestore::Miss)
+            );
+            assert_eq!((*entry).readers, 0);
+            assert_eq!(memory.free(original), Err(memory::Error::Busy));
+            assert_eq!(
+                store.frames[slot].snapshot.as_ref().unwrap().version(),
+                version
+            );
+            hw.held = false;
+            unmap
+                .finish(&mut memory, &mut tables, &mut hw)
+                .ok()
+                .unwrap();
+            store.draining.remove(0);
+            assert_eq!(
+                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 43),
+                Ok(PrefixRestore::Pending(43))
+            );
+            assert_eq!((*entry).readers, 1);
+            assert_eq!(
+                store.frames[slot].snapshot.as_ref().unwrap().object(),
+                original
+            );
+            store.cancel(43).unwrap();
+            let op = store.pending.as_mut().unwrap();
+            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.done = true;
+            assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
+            store.invalidate().unwrap();
+            memory
+                .free(store.frames[slot].snapshot.take().unwrap().into_object())
+                .unwrap();
+            memory.free(store.owner).unwrap();
         }
     }
     #[test]
