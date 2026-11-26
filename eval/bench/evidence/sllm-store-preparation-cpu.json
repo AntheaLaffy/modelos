@@ -14,5 +14,10 @@
     "function helper AST": 0
   },
   "raw_help": "/workspaces/.agent-state/lanes/ws/base/sllm-native-help-r3.log",
-  "pending": "r1 actual terminal result; new attempt only after consuming that result. No duplicated live converter, no native policy/loader success claim."
+  "pending": "Newr2 preparation/cluster/function; no duplicated live converter.",
+  "r1_terminal": {
+    "exit": 1,
+    "receipt": "eval/bench/evidence/sllm-native-function-r1.json",
+    "scope": "Conversion/readiness failure beforeRay or request; no model/policy rejection established"
+  }
 }

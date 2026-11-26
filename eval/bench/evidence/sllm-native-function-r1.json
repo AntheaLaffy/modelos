@@ -1,0 +1,22 @@
+{
+  "scope": "Native store format-conversion/readiness failure before Ray service or a request; no native scheduler/policy performance verdict",
+  "job": "/workspaces/modelos/jobs/base-sllm-native-function-r1",
+  "exit": 1,
+  "source_record": "/workspaces/modelos/jobs/base-sllm-native-function-r1/source.txt",
+  "observed": [
+    "Dedicated writable NVMe share worked and native0.8 store server created the GPU stream/context",
+    "0.6B conversion completed and its native tensor index/config/tokenizer exist",
+    "8B conversion was still saving tensors when frontend readiness failed; no tensor_index.json yet",
+    "Ray head/worker/controller/API startup had not begun; no replies"
+  ],
+  "error": "Baseline readiness failed at lifecycle/model-0/server.log",
+  "cause_inference": "One-time conversion ran inside the shared Backend.start1200s readiness allowance. Incomplete save progress at cutoff, no model-side Python/CUDA exception, and the fixed readiness code indicate preparation timed out rather than native policy rejecting a request.",
+  "raw_receipts": [
+    "lifecycle/model-0/server.log",
+    "sllm-native-store-runtime/server.log",
+    "reply-error.json",
+    "guest/eval-boot.log"
+  ],
+  "repair": "Explicit --prepare-only conversion before normal Backend.start, separate preparation log/deadline. Reuse completed0.6B, retry incomplete8B in same canonical NVMe store via original save_model; no extra format copy, model change or simulated load.",
+  "pending": "Newr2 function with real Ray/nativepolicy and actual streamed completions; r1 proves neither policy operation nor serving."
+}
