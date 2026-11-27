@@ -2143,6 +2143,7 @@ impl Retained {
             return true;
         }
         let now = crate::platform::envelope::role_now_ns();
+        let share = self.equal_share();
         let mut idle = [crate::engine::policy::budget::Candidate {
             slot: 0,
             last_active_ns: 0,
@@ -2181,6 +2182,14 @@ impl Retained {
                 owner.pressure = true;
                 owner.evicting_ram = true;
                 return true;
+            }
+            // A Ready Instance within its equal share of VRAM keeps it
+            // (`budget::keeps_share`); only VRAM held past that share parks.
+            let held = crate::platform::objects::with_memory(|m| {
+                m.owned(owner.instance, crate::memory::Tier::Vram).1
+            });
+            if crate::engine::policy::budget::keeps_share(held, share) {
+                continue;
             }
             if let Some(c) = idle.get_mut(found) {
                 *c = crate::engine::policy::budget::Candidate {
@@ -2447,6 +2456,36 @@ impl Retained {
         self.request_room(tier, head.instance)
             || (shortfall != 0 && self.yield_live(head.instance, shortfall))
     }
+    /// The equal share of the VRAM the models can hold (`budget::equal_share`):
+    /// what is free now plus what the bound Instances hold, over their number.
+    unsafe fn equal_share(&self) -> u64 {
+        let mut held = 0u64;
+        let mut bound = 0u64;
+        for owner in &self.slots {
+            if owner.failed.is_some() || owner.retiring {
+                continue;
+            }
+            bound += 1;
+            held = held.saturating_add(crate::platform::objects::with_memory(|m| {
+                m.owned(owner.instance, crate::memory::Tier::Vram).1
+            }));
+        }
+        let free = crate::platform::objects::with_memory(|m| {
+            m.stats(crate::memory::Tier::Vram).free_bytes
+        });
+        crate::engine::policy::budget::equal_share(free.saturating_add(held), bound)
+    }
+    /// The VRAM `instance` holds when Ready: its fixed device bytes and its
+    /// KV; 0 when its resources are not known.
+    fn vram_need(&self, instance: u64) -> u64 {
+        self.slots
+            .iter()
+            .find(|owner| owner.instance == instance)
+            .and_then(|owner| owner.resources.as_ref())
+            .map_or(0, |r| {
+                r.fixed_vram_bytes().saturating_add(r.kv_vram_bytes())
+            })
+    }
     /// A waiting Image chooses a cover table in the existing park order.
     /// All selected neighbours close admission, but none moves a live state.
     unsafe fn yield_live(&mut self, waiter: u64, shortfall: u64) -> bool {
@@ -2455,6 +2494,12 @@ impl Retained {
             return false;
         }
         let now = crate::platform::envelope::role_now_ns();
+        // Fixed shares are the floor (`budget::keeps_share`): a neighbour
+        // within its equal share is never a cover, and a waiter within its
+        // own share takes room from those over theirs without weighing worth.
+        let share = self.equal_share();
+        let need = self.vram_need(waiter);
+        let within = need != 0 && need <= share;
         let mut candidates = [budget::Candidate {
             slot: 0,
             last_active_ns: 0,
@@ -2487,7 +2532,7 @@ impl Retained {
             let held = crate::platform::objects::with_memory(|m| {
                 m.owned(owner.instance, crate::memory::Tier::Vram).1
             });
-            if held == 0 {
+            if held == 0 || budget::keeps_share(held, share) {
                 continue;
             }
             worth[count] = budget::worth(instance.budget_measured(now));
@@ -2523,6 +2568,7 @@ impl Retained {
             .ok()
             .and_then(|i| budget::worth(i.budget_measured(now)));
         if chosen != 0
+            && !within
             && !budget::drain_pays(
                 waiter_worth,
                 candidates[..chosen].iter().map(|c| worth_of(c.slot)),

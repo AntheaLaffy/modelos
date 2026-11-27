@@ -188,6 +188,27 @@ pub fn drain_pays(waiter: Option<u128>, cover: impl IntoIterator<Item = Option<u
     waiter > lost
 }
 
+/// The VRAM fixed shares give each of `bound` Instances: what the models can
+/// hold over their number, the cap of RQ1's fixed-share twins.
+pub fn equal_share(models_bytes: u64, bound: u64) -> u64 {
+    if bound == 0 {
+        models_bytes
+    } else {
+        models_bytes / bound
+    }
+}
+
+/// Whether an Instance holding `held` bytes of VRAM keeps them against any
+/// waiter: one within its equal share does, so the budget moves only VRAM
+/// that fixed shares would leave unused and serves no model worse than they
+/// would. RQ1 count-8 on cac574c8d: the 8Bs' wakes parked the six 0.6B
+/// Images one to four times each and 460 of 2400 requests completed (SLO
+/// attainment 9%), while the fixed-share twin, which never serves the 8Bs,
+/// completed 1769 with six of eight models at 90% (71%).
+pub fn keeps_share(held: u64, share: u64) -> bool {
+    held <= share
+}
+
 /// One idle Instance that could park.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -649,5 +670,16 @@ mod room_cover_tests {
         assert_eq!(park_cover(&mut peers, 0, |_| 2), 0);
         // Three peers of 2 cannot cover 9: none is drained for it.
         assert_eq!(park_cover(&mut peers, 9, |_| 2), 0);
+    }
+    #[test]
+    fn an_instance_within_its_equal_share_keeps_it() {
+        // RQ1's fixed twins: 33,755,758,592 bytes over eight models.
+        let share = equal_share(33_755_758_592, 8);
+        assert_eq!(share, 4_219_469_824);
+        assert_eq!(equal_share(7, 0), 7);
+        // A 0.6B Image's weights and KV stay; an 8B's 16 GiB is over.
+        assert!(keeps_share(2 << 30, share));
+        assert!(keeps_share(share, share));
+        assert!(!keeps_share(16 << 30, share));
     }
 }
