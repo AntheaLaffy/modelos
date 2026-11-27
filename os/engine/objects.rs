@@ -920,8 +920,9 @@ pub struct Instance<E: Engine> {
     pending_state_tokens: u64,
     /// The largest single waiting request's share of it.
     largest_pending_state_tokens: u64,
-    /// The owner-measured post-to-fence time of its last Step that emitted
-    /// tokens (`observe`); 0 until one has.
+    /// Its short-Step baseline, from the owner-measured post-to-fence times
+    /// of its Steps that emitted tokens (`observe`, `step_baseline`); 0 until
+    /// one has.
     step_ns: u64,
     /// The demand of a KV growth nothing reclaimable could back
     /// (`refuse_state_demand`), until the server ends a request for it.
@@ -1291,8 +1292,7 @@ impl<E: Engine> Instance<E> {
             .map(|r| r.deadline)
             .min()
     }
-    /// The owner-measured post-to-fence time of its last Step that emitted
-    /// tokens; 0 until one has.
+    /// Its short-Step baseline (`step_baseline`); 0 until a Step emitted.
     pub fn step_ns(&self) -> u64 {
         self.step_ns
     }
@@ -1604,7 +1604,7 @@ impl<E: Engine> Instance<E> {
         if let Some(usage) = self.state_pending.take() {
             self.state_usage = Some(usage);
         }
-        self.step_ns = seen.elapsed_ns;
+        self.step_ns = step_baseline(self.step_ns, seen.elapsed_ns);
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
         let counters = self.engine.placement_counters().unwrap_or_default();
         // An attached object runs the whole between-Steps round for this
@@ -3189,6 +3189,21 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     }
     fn earliest_deadline(&self) -> Option<u64> {
         crate::engine::objects::Instance::earliest_deadline(self)
+    }
+}
+
+/// The Step time the owner paces an Instance by (`owner_loop::paced_out`):
+/// a shorter Step takes it at once, a longer one moves it an eighth of the
+/// way. A long prefill Step then does not hold the decode Steps after it
+/// back (RQ1 count-6 on e8609c447 paced by the last Step alone: 0.6B TPOT
+/// medians 8.9-19.5 ms, but first tokens at medians of 1.7-2.5 s, 25 s for
+/// one, against 0.15 s in the fixed twin), and contention that lengthens a
+/// few Steps moves it little.
+pub(crate) fn step_baseline(held: u64, seen: u64) -> u64 {
+    if held == 0 || seen <= held {
+        seen
+    } else {
+        held + (seen - held) / 8
     }
 }
 

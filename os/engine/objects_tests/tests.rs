@@ -2649,3 +2649,21 @@ fn four_fixed_shares_do_not_evict_a_woken_image_for_an_unattainable_ram_upload()
     memory.free(boot).unwrap();
     assert_eq!(memory.occupancy().0, 0);
 }
+
+#[test]
+fn the_pacing_step_follows_short_steps_down_at_once_and_long_ones_up_slowly() {
+    use crate::engine::objects::step_baseline;
+    const MS: u64 = 1_000_000;
+    assert_eq!(step_baseline(0, 80 * MS), 80 * MS, "the first Step sets it");
+    assert_eq!(
+        step_baseline(80 * MS, 5 * MS),
+        5 * MS,
+        "a decode Step after a prefill"
+    );
+    assert_eq!(
+        step_baseline(5 * MS, 85 * MS),
+        15 * MS,
+        "a prefill moves it an eighth"
+    );
+    assert_eq!(step_baseline(5 * MS, 5 * MS), 5 * MS);
+}
