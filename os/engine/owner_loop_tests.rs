@@ -1341,15 +1341,15 @@ fn a_long_step_waits_while_a_shorter_instance_has_a_token_due_before_it_would_en
     let now = 1_000 * MS;
     // Two 0.6B Images with 5 ms Steps and one 8B with 30 ms Steps.
     let mut pace = [
-        (5 * MS, Some(now + 40 * MS)),
-        (5 * MS, Some(now + 45 * MS)),
-        (30 * MS, Some(now + 10 * MS)),
+        (5 * MS, Some(now + 40 * MS), Some(now + 40 * MS)),
+        (5 * MS, Some(now + 45 * MS), Some(now + 45 * MS)),
+        (30 * MS, Some(now + 10 * MS), Some(now + 10 * MS)),
     ];
     assert!(
         !paced_out(2, &pace, now),
         "both small tokens are due after the 8B's Step would end"
     );
-    pace[1].1 = Some(now + 20 * MS);
+    pace[1] = (5 * MS, Some(now + 20 * MS), Some(now + 20 * MS));
     assert!(
         paced_out(2, &pace, now),
         "a small token is due within the 8B's Step"
@@ -1358,13 +1358,13 @@ fn a_long_step_waits_while_a_shorter_instance_has_a_token_due_before_it_would_en
         !paced_out(0, &pace, now),
         "a short Step is never held for a longer one"
     );
-    pace[1].1 = None;
+    pace[1] = (5 * MS, None, None);
     assert!(
         !paced_out(2, &pace, now),
         "an Instance with no Request producing holds nobody"
     );
-    pace[1] = (30 * MS, Some(now));
-    pace[0].1 = None;
+    pace[1] = (30 * MS, Some(now), Some(now));
+    pace[0] = (5 * MS, None, None);
     assert!(
         !paced_out(2, &pace, now),
         "Instances of equal Steps never hold each other"
@@ -1377,5 +1377,40 @@ fn a_long_step_waits_while_a_shorter_instance_has_a_token_due_before_it_would_en
     assert!(
         !paced_out(9, &pace, now),
         "an index past the set holds nothing"
+    );
+}
+
+#[test]
+fn late_work_on_a_long_step_yields_to_on_time_work_on_a_shorter_one() {
+    use crate::engine::owner_loop::paced_out;
+    const MS: u64 = 1_000_000;
+    let now = 100_000 * MS;
+    // RQ1 count-6 on 4476efb6e: the 8B's requests were past their
+    // first-token deadlines while the 0.6B's next tokens were on time.
+    let mut pace = [
+        (5 * MS, Some(now + 90 * MS), Some(now + 90 * MS)),
+        (30 * MS, Some(now - 70_000 * MS), None),
+    ];
+    assert!(
+        paced_out(1, &pace, now),
+        "all of the 8B's work is late and the 0.6B's next token is on time"
+    );
+    pace[1].2 = Some(now + 95 * MS);
+    assert!(
+        !paced_out(1, &pace, now),
+        "an on-time request of its own lets the 8B post"
+    );
+    pace = [(5 * MS, None, None), (30 * MS, Some(now - MS), None)];
+    assert!(
+        !paced_out(1, &pace, now),
+        "with nothing else producing, late work runs"
+    );
+    let short_late = [
+        (5 * MS, Some(now - MS), None),
+        (30 * MS, Some(now + 90 * MS), Some(now + 90 * MS)),
+    ];
+    assert!(
+        !paced_out(0, &short_late, now),
+        "late work on a short Step is never held for a long one"
     );
 }

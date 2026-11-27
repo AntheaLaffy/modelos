@@ -232,10 +232,14 @@ pub fn pass<S>(
     order_events(&mut events[..pass.events]);
     // Each Instance's measured Step time and earliest next-token deadline,
     // which the pacing rule reads (`paced_out`).
-    let mut pace = [(0u64, None::<u64>); MAX_INSTANCES];
+    let mut pace = [(0u64, None::<u64>, None::<u64>); MAX_INSTANCES];
     for index in 0..count {
         if let Some(instance) = lookup(storage, candidates[index].id) {
-            pace[index] = (instance.step_ns(), instance.earliest_deadline());
+            pace[index] = (
+                instance.step_ns(),
+                instance.earliest_deadline(),
+                instance.earliest_on_time(now),
+            );
         }
     }
     if pass.may_dispatch() {
@@ -453,6 +457,11 @@ pub trait Instance {
     fn earliest_deadline(&self) -> Option<u64> {
         None
     }
+    /// The earliest of those deadlines still ahead of `now`; None when all
+    /// of its producing Requests are late (`paced_out`).
+    fn earliest_on_time(&self, _now: u64) -> Option<u64> {
+        None
+    }
     /// Nanoseconds the device reported it was busy with the Step that just
     /// fenced, or 0 when it reports none.
     ///
@@ -630,17 +639,28 @@ pub fn post_rotating(
 /// theirs, 15.7 ms in the fixed twin, where no 8B ran. A Step not yet
 /// measured (0) is never held and holds nobody; Instances of equal Steps
 /// never hold each other, and a short Step is never held for a long one.
-pub fn paced_out(at: usize, pace: &[(u64, Option<u64>)], now: u64) -> bool {
-    let Some(&(mine, _)) = pace.get(at) else {
+///
+/// Late work yields too: an Instance whose producing Requests are all past
+/// their deadlines (the third `pace` entry, the earliest deadline still
+/// ahead, is None) holds back while a shorter-Step Instance has on-time work.
+/// RQ1 count-6 on 4476efb6e met 460 SLOs (fixed twin 1042): the 8B Images,
+/// their first tokens at medians of 81-86 s, completed 194 and 138 requests
+/// and met 7 SLOs, while the 0.6B TPOT medians rose to 88-91 ms beside them.
+pub fn paced_out(at: usize, pace: &[(u64, Option<u64>, Option<u64>)], now: u64) -> bool {
+    let Some(&(mine, _, on_time)) = pace.get(at) else {
         return false;
     };
     mine != 0
-        && pace.iter().enumerate().any(|(other, &(step, due))| {
-            other != at
-                && step != 0
-                && step < mine
-                && due.is_some_and(|due| due < now.saturating_add(mine))
-        })
+        && pace
+            .iter()
+            .enumerate()
+            .any(|(other, &(step, due, theirs))| {
+                other != at
+                    && step != 0
+                    && step < mine
+                    && (due.is_some_and(|due| due < now.saturating_add(mine))
+                        || (on_time.is_none() && theirs.is_some()))
+            })
 }
 
 /// Post in priority order: every Instance whose channel is on a higher

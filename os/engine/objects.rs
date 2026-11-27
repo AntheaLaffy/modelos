@@ -1292,6 +1292,22 @@ impl<E: Engine> Instance<E> {
             .map(|r| r.deadline)
             .min()
     }
+    /// The earliest of those deadlines still ahead of `now`: None when every
+    /// Request it produces for is already late (`owner_loop::paced_out`).
+    pub fn earliest_on_time(&self, now: u64) -> Option<u64> {
+        self.requests
+            .iter()
+            .flatten()
+            .filter(|r| {
+                matches!(
+                    r.state,
+                    RequestState::Admitted | RequestState::Prefill | RequestState::Decode
+                )
+            })
+            .map(|r| r.deadline)
+            .filter(|&deadline| deadline >= now)
+            .min()
+    }
     /// Its short-Step baseline (`step_baseline`); 0 until a Step emitted.
     pub fn step_ns(&self) -> u64 {
         self.step_ns
@@ -3189,6 +3205,9 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     }
     fn earliest_deadline(&self) -> Option<u64> {
         crate::engine::objects::Instance::earliest_deadline(self)
+    }
+    fn earliest_on_time(&self, now: u64) -> Option<u64> {
+        crate::engine::objects::Instance::earliest_on_time(self, now)
     }
 }
 
