@@ -594,6 +594,7 @@ impl Completed {
                     match resources.reserve_growth(
                         instance.reserved_state_tokens(resources.kv_page_tokens())?,
                         pending,
+                        instance.largest_pending_state_tokens(),
                     )? {
                         Growth::Reserved(growth) => {
                             self.state_tokens = growth.tokens();

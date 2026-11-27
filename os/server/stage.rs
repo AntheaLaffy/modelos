@@ -772,6 +772,23 @@ pub fn pending_state_tokens(connections: &[Connection], instance: u64) -> u64 {
         .sum()
 }
 
+/// The largest single reservation demand among the same waiting wires: a
+/// KV growth past the Instance's VRAM share is for a request its pool cannot
+/// hold, never for the sum (`Resources::growth_may_use_ram`).
+pub fn largest_state_tokens(connections: &[Connection], instance: u64) -> u64 {
+    connections
+        .iter()
+        .filter(|c| {
+            c.used
+                && c.instance == instance
+                && ((c.phase == Phase::Adopt && c.live == 0)
+                    || (c.phase == Phase::Stream && c.admitted_rows < c.count))
+        })
+        .map(|c| u64::from(c.state_tokens))
+        .max()
+        .unwrap_or(0)
+}
+
 /// End the largest waiting `/generate` of each Instance whose KV growth
 /// nothing reclaimable could back (`Instance::take_state_refusal`, from
 /// `Retained::grow_room`): it leaves the Instance's pending demand, so the
@@ -994,8 +1011,14 @@ pub fn admit_ready(
     }
     // All connections have had their admission turn. Publish one current
     // observation, rather than adding the same failed attempt every pass.
-    let _ =
-        unsafe { crate::engine::update_state_demand(|id| pending_state_tokens(connections, id)) };
+    let _ = unsafe {
+        crate::engine::update_state_demand(|id| {
+            (
+                pending_state_tokens(connections, id),
+                largest_state_tokens(connections, id),
+            )
+        })
+    };
     moved
 }
 

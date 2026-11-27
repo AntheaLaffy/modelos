@@ -3074,7 +3074,12 @@ impl<'c> Resources<'c> {
     /// This capability is not a mapped/initialized state or Ready Instance.
     /// KV its Instance's VRAM share cannot hold beside what the activation
     /// keeps starts in RAM (`growth_over_share`).
-    pub(crate) fn reserve_growth(&self, reserved_tokens: u64, pending: u64) -> Result<Growth> {
+    pub(crate) fn reserve_growth(
+        &self,
+        reserved_tokens: u64,
+        pending: u64,
+        largest: u64,
+    ) -> Result<Growth> {
         if !self.done || self.failed.is_some() || pending == 0 {
             return Ok(Growth::Unneeded);
         }
@@ -3118,6 +3123,12 @@ impl<'c> Resources<'c> {
             } else {
                 Tier::Vram
             };
+            // Concurrency past the share waits for owned Requests to give
+            // their KV back; only a request the pool cannot hold grows into
+            // RAM (`growth_may_use_ram`).
+            if first == Tier::Ram && !Self::growth_may_use_ram(largest, self.kv_tokens) {
+                continue;
+            }
             match Self::reserve_state_layout_in(
                 self.model.facts().key,
                 layout,
@@ -3134,6 +3145,18 @@ impl<'c> Resources<'c> {
             }
         }
         Ok(lacking)
+    }
+    /// Whether a growth past the Instance's VRAM share, which starts in RAM,
+    /// may be reserved: only when the largest single request waiting for it
+    /// (`largest`) cannot run in the pool it holds (`capacity` tokens). Every
+    /// decode Step reads the whole KV, and from RAM it reads it over PCIe:
+    /// RQ1 count-6 on a45bbdd0d grew a 0.6B pool from 8,192 to 53,734 tokens
+    /// for its backlog, past its 2.5 GB share into RAM, and its median time
+    /// per output token rose to 368 ms against 15.7 ms for its fixed-share
+    /// twin, whose pools stayed at 8,192 tokens. Concurrency past the share
+    /// waits for owned Requests to give their KV back, as there.
+    pub(crate) fn growth_may_use_ram(largest: u64, capacity: u32) -> bool {
+        largest > u64::from(capacity)
     }
     /// The state sizes a growth tries, in order: twice the current pool (it
     /// amortizes repeated growth), then the demand itself when that is
@@ -3562,6 +3585,16 @@ impl<'c> Resources<'c> {
 #[cfg(test)]
 mod growth_target_tests {
     use super::Resources;
+
+    #[test]
+    fn only_a_request_the_pool_cannot_hold_grows_past_the_share_into_ram() {
+        // RQ1 count-6 on a45bbdd0d: every 0.6B request fit its 8,192-token
+        // pool; the backlog's sum grew it into RAM.
+        assert!(!Resources::growth_may_use_ram(1315, 8192));
+        assert!(!Resources::growth_may_use_ram(8192, 8192));
+        assert!(Resources::growth_may_use_ram(8193, 8192));
+        assert!(!Resources::growth_may_use_ram(0, 8192), "nothing waits");
+    }
 
     #[test]
     fn a_growth_tries_twice_the_pool_then_the_demand_itself() {

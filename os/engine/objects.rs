@@ -918,6 +918,8 @@ pub struct Instance<E: Engine> {
     request_slots: usize,
     accounting: Accounting,
     pending_state_tokens: u64,
+    /// The largest single waiting request's share of it.
+    largest_pending_state_tokens: u64,
     /// The demand of a KV growth nothing reclaimable could back
     /// (`refuse_state_demand`), until the server ends a request for it.
     state_refusal: u64,
@@ -1040,6 +1042,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).request_slots).write(request_slots);
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
+        core::ptr::addr_of_mut!((*storage).largest_pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
         core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
@@ -1261,6 +1264,14 @@ impl<E: Engine> Instance<E> {
     /// accumulated again on each failed reservation attempt.
     pub(crate) fn set_pending_state_tokens(&mut self, tokens: u64) {
         self.pending_state_tokens = tokens;
+    }
+    /// The largest single request among the buffered demand
+    /// (`server::stage::largest_state_tokens`), for the KV growth rule.
+    pub fn largest_pending_state_tokens(&self) -> u64 {
+        self.largest_pending_state_tokens
+    }
+    pub(crate) fn set_largest_pending_state_tokens(&mut self, tokens: u64) {
+        self.largest_pending_state_tokens = tokens;
     }
     /// A growth of this Instance's KV for `tokens` of demand that nothing
     /// reclaimable could back (`Retained::grow_room`): the server ends the

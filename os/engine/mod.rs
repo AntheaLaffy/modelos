@@ -48,12 +48,18 @@ pub use owner_loop::{admit, pass_once, Live as OwnerLive, EVENTS as OWNER_EVENTS
 /// # Safety
 /// The one owner serializes registry access; the callback borrows only its
 /// connection metadata and must not reenter an Instance or registry.
-pub unsafe fn update_state_demand(mut tokens_for: impl FnMut(u64) -> u64) -> crate::Result<()> {
+/// `tokens_for` gives an Instance's waiting demand and its largest single
+/// request's.
+pub unsafe fn update_state_demand(
+    mut tokens_for: impl FnMut(u64) -> (u64, u64),
+) -> crate::Result<()> {
     let mut after = 0;
     while let Some(info) = owner::registry::next(after)? {
         after = info.id;
         if let Ok(instance) = owner::registry::get(info.id) {
-            instance.set_pending_state_tokens(tokens_for(info.id));
+            let (pending, largest) = tokens_for(info.id);
+            instance.set_pending_state_tokens(pending);
+            instance.set_largest_pending_state_tokens(largest);
         }
     }
     Ok(())
