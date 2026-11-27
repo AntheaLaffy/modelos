@@ -177,25 +177,30 @@ impl<'c> Resources<'c> {
     pub(crate) fn parked_state(&self) -> bool {
         self.state_phase == Phase::Parked
     }
-    pub(crate) fn restore_needs_room(&self) -> Result<bool> {
-        // The KV comes back in its split, each extent in the tier it had (a
-        // KV may span VRAM and RAM), first; a RAM KV stayed in place. Its
-        // VRAM extents go with the local and metadata spans, its RAM ones
-        // to RAM.
-        let moved = self.kv_tier != Tier::Ram;
-        let count = if moved { self.kv_count } else { 0 };
-        let requests = (0..count)
-            .map(|k| {
-                Ok((
+    pub(crate) fn restore_room_requests(
+        &self,
+    ) -> Result<impl Iterator<Item = (Tier, Ask)> + Clone + '_> {
+        let count = if self.kv_tier != Tier::Ram {
+            self.kv_count
+        } else {
+            0
+        };
+        let metadata = page(self.native_bytes)?;
+        Ok((0..count)
+            .map(move |k| {
+                (
                     self.kv_tiers[k],
                     Ask::from((self.kv_extents[k], ZERO_BYTES)),
-                ))
+                )
             })
             .chain([
-                Ok((Tier::Vram, Ask::kv(self.local_bytes, ZERO_BYTES))),
-                Ok((Tier::Vram, Ask::from((page(self.native_bytes)?, 4096)))),
-            ]);
-        unsafe { objects::with_memory(|m| m.needs_room_for_tiered_asks(0, requests)) }
+                (Tier::Vram, Ask::kv(self.local_bytes, ZERO_BYTES)),
+                (Tier::Vram, Ask::from((metadata, 4096))),
+            ]))
+    }
+    pub(crate) fn restore_needs_room(&self) -> Result<bool> {
+        let requests = self.restore_room_requests()?;
+        unsafe { objects::with_memory(|m| m.needs_room_for_tiered_asks(0, requests.map(Ok))) }
             .map_err(|_| Error::Capacity)
     }
     /// After park_state was called, Active with no backup means its actual

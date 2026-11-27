@@ -175,6 +175,28 @@ pub fn park_order(candidates: &mut [Candidate]) {
     });
 }
 
+/// The prefix of the existing park order whose original VRAM grants cover
+/// a waiting Image's shortfall. This writes the choice table only: the
+/// owner closes admission and drains Requests before it moves any state.
+pub(crate) fn park_cover(
+    candidates: &mut [Candidate],
+    shortfall: u64,
+    mut bytes: impl FnMut(usize) -> u64,
+) -> usize {
+    park_order(candidates);
+    if shortfall == 0 {
+        return 0;
+    }
+    let mut covered = 0u64;
+    for (index, candidate) in candidates.iter().enumerate() {
+        covered = covered.saturating_add(bytes(candidate.slot));
+        if covered >= shortfall {
+            return index + 1;
+        }
+    }
+    candidates.len()
+}
+
 /// One Instance whose state is active in VRAM, as the share table sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
@@ -516,5 +538,35 @@ mod tests {
         ];
         park_order(&mut c);
         assert_eq!(c.map(|c| c.slot), [1, 2, 3, 0, 4]);
+    }
+}
+
+#[cfg(test)]
+mod room_cover_tests {
+    use super::*;
+    #[test]
+    fn only_the_least_value_prefix_covering_the_shortfall_yields() {
+        let mut peers = [
+            Candidate {
+                slot: 19,
+                last_active_ns: 9,
+                value: Some(99),
+            },
+            Candidate {
+                slot: 7,
+                last_active_ns: 3,
+                value: Some(1),
+            },
+            Candidate {
+                slot: 2,
+                last_active_ns: 1,
+                value: Some(1),
+            },
+        ];
+        let n = park_cover(&mut peers, 3, |_| 2);
+        assert_eq!(n, 2);
+        assert_eq!([peers[0].slot, peers[1].slot], [2, 7]);
+        assert_eq!(park_cover(&mut peers, 0, |_| 2), 0);
+        assert_eq!(park_cover(&mut peers, 9, |_| 2), 3);
     }
 }

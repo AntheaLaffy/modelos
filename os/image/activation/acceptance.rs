@@ -154,6 +154,12 @@ impl Acceptance {
         // prepare also retains metadata, descriptor source and push/signal RAM.
         Ok(device_room || memory.occupancy().1 < 5)
     }
+    pub(crate) fn room_requests(resources: &Resources<'static>) -> Result<[(u64, u64); 2]> {
+        let execution = resources
+            .model()
+            .execution_layout_for_device(resources.registry()?, resources.compute_units()?)?;
+        Self::device_bytes(execution)
+    }
     pub(crate) fn needs_room(resources: &Resources<'static>) -> Result<bool> {
         let execution = resources
             .model()

@@ -1565,6 +1565,14 @@ impl<'c> Resources<'c> {
         let (_, local) = LocalStorage::requirements(thread, 512).map_err(|_| Error::Invalid)?;
         Self::device_bytes(KvLayout::of(model, tokens)?, local, false)
     }
+    pub(crate) fn room_requests(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+    ) -> Result<[Ask; 3]> {
+        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
+        Self::device_bytes(kv, local, reserved.is_some())
+    }
     pub(crate) fn needs_room(
         code: &Code<'c>,
         tokens: u32,

@@ -715,7 +715,7 @@ impl<const O: usize, const R: usize> crate::memory::state::kv::Free for ExtentCh
         self.memory.largest_free_aligned(self.tier, alignment)
     }
 }
-pub(super) fn allocate_extents<const O: usize, const R: usize>(
+pub(crate) fn allocate_extents<const O: usize, const R: usize>(
     memory: &mut crate::memory::ObjectMemory<O, R>,
     tier: Tier,
     kind: crate::memory::Kind,

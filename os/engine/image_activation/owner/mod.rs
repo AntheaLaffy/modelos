@@ -3311,6 +3311,111 @@ mod cold_tests {
         }
     }
     #[test]
+    fn yielded_neighbours_do_not_retake_room_before_the_head_wake_has_the_pipeline() {
+        use super::suspended::{Room, Site};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let big = wake(1981, 32768, &mut entries);
+            let a = wake(1982, 8192, &mut entries);
+            let b = wake(1983, 8192, &mut entries);
+            let head = big.image.instance().unwrap();
+            let peers = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            let tickets = [a.request, b.request];
+            let request = big.request;
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]),
+            );
+            owner.resume_wake(big);
+            owner
+                .suspend_native(
+                    Room::allocations(0, []).unwrap(),
+                    Site::Upload,
+                    crate::memory::Tier::Vram,
+                )
+                .unwrap();
+            for peer in peers {
+                owner
+                    .retained_activations
+                    .as_mut()
+                    .unwrap()
+                    .yield_reservation_fixture(peer, head);
+            }
+            assert_eq!(
+                owner.parked_instances().collect::<alloc::vec::Vec<_>>(),
+                vec![head]
+            );
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(owner.restoring, Some(request));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(head)
+            );
+            assert_eq!(
+                owner.parked_instances().collect::<alloc::vec::Vec<_>>(),
+                peers.to_vec()
+            );
+            for (id, ticket) in peers.into_iter().zip(tickets) {
+                assert_eq!(
+                    crate::engine::owner::registry::get(id)
+                        .unwrap()
+                        .placement_request(),
+                    Some(ticket)
+                );
+            }
+            drop(owner);
+            drop(entries);
+        }
+    }
+    #[test]
+    fn ram_only_upload_pressure_does_not_create_a_live_neighbour_vram_shortfall() {
+        use super::suspended::Room;
+        use crate::memory::{Ask, Range, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let cold = wake(1991, 8192, &mut entries);
+            crate::platform::objects::with_memory(|m| {
+                m.add_range(
+                    Tier::Vram,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 32 << 30,
+                    },
+                )
+                .unwrap()
+            });
+            // Fixed count-four: explicit share puts the large weights target
+            // in RAM; its small rotary target fits the abundant free VRAM.
+            let asks = [
+                (Tier::Ram, Ask::kv(0x3d0800000, 2 << 20)),
+                (Tier::Vram, Ask::kv(0x1400000, 2 << 20)),
+            ];
+            assert!(crate::platform::objects::with_memory(|m| m
+                .needs_room_for_tiered_asks(2, asks.into_iter().map(Ok))
+                .unwrap()));
+            let room = Room::allocations(2, asks).unwrap();
+            assert_eq!(
+                room.vram_shortfall(&cold),
+                Ok(0),
+                "a RAM refusal must not quiesce live neighbours under the VRAM policy"
+            );
+            drop(cold);
+            drop(entries);
+        }
+    }
+    #[test]
     fn a_capacity_refused_wake_keeps_its_original_instance_channel_and_capacity() {
         use crate::engine::owner::registry;
         unsafe {

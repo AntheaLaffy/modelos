@@ -2165,3 +2165,323 @@ fn a_refused_aggregate_growth_waits_for_owned_requests_and_reuses_the_pool() {
     assert_eq!(c.take_state_refusal(), Some(42));
     assert_eq!(c.take_state_refusal(), None);
 }
+
+#[test]
+fn a_waiting_image_closes_neighbour_admission_without_cutting_its_in_flight_step() {
+    let mut c = delayed();
+    let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.submit_step(), Ok(true));
+    assert!(c.step_in_flight());
+    let charged = c.accounting();
+    assert_eq!(c.yield_for_room(), Ok(true));
+    assert_eq!(c.state(), InstanceState::Quiescing);
+    assert!(
+        c.step_in_flight(),
+        "quiesce cannot manufacture a completed Step"
+    );
+    assert_eq!(
+        (c.accounting().host, c.accounting().device),
+        (charged.host, charged.device)
+    );
+    assert_eq!(c.admit(admission(2, 20), &[7]), Err(Error::State));
+    assert_eq!(c.park(), Err(Error::State));
+    assert_eq!(c.release_prefix_ram(), Err(Error::State));
+    // Unlike advance(), poll_step returns before the delayed fence. No
+    // submitted work, Request or reservation disappears while it is pending.
+    assert_eq!(c.poll_step(&mut events), Ok(None));
+    assert_eq!(c.poll_step(&mut events), Ok(None));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(!c.step_in_flight());
+    assert!(!events[0].unwrap().cancelled);
+    let mut tokens = 1;
+    let mut terminal = u32::from(events[0].unwrap().terminal);
+    c.acknowledge(1, h, 1).unwrap();
+    assert_eq!(
+        c.yield_for_room(),
+        Ok(false),
+        "the admitted drain is not duplicated"
+    );
+    assert_eq!(
+        c.park(),
+        Err(Error::State),
+        "the live Request still owns its state"
+    );
+    while c.accounting().live != 0 {
+        let count = c.advance(&mut events).unwrap();
+        for event in events[..count].iter().flatten() {
+            assert!(!event.cancelled);
+            tokens += 1;
+            terminal += u32::from(event.terminal);
+            c.acknowledge(event.session, event.handle, 1).unwrap();
+            if event.terminal {
+                c.acknowledge(event.session, event.handle, 1).unwrap();
+            }
+        }
+    }
+    assert_eq!((tokens, terminal), (admission(1, 10).output, 1));
+    assert_eq!(c.state(), InstanceState::Drained);
+    assert!(!c.holds_requests() || c.step_in_flight());
+    assert!(!c.step_in_flight());
+}
+
+#[cfg(feature = "kernel")]
+#[test]
+fn two_live_small_neighbours_cover_an_earlier_eight_billion_wake_then_serve_their_queued_requests()
+{
+    use crate::engine::policy::budget::{self, Candidate, Waiting};
+    use crate::memory::{Ask, Kind, Range, Tier};
+    // CPU engines exercise real Instance admission/terminal/placement states;
+    // physical grants use the canonical ObjectMemory and the exact native
+    // tensor split helper. This test invents no GPU mapping or DMA fence.
+    fn model(key: u64, weights: u64) -> TestInstance<Cpu> {
+        let id = Identity {
+            weights: [1; 32],
+            code: [2; 32],
+            layout: key,
+            platform: 1,
+            adapter: 0,
+        };
+        let mut image = Image::candidate(
+            id,
+            Envelope {
+                host: 100,
+                device: weights + 100,
+                weights_host: 20,
+                weights_device: weights,
+                request_host: 10,
+                request_device: 10,
+                max_prompt: 16,
+                max_output: 16,
+                max_sequence: 32,
+                vocab: 100,
+                max_batch: 1,
+                prefill_quantum: 16,
+            },
+        );
+        image.validate(id).unwrap();
+        load_instance(image, Cpu::default(), Policy::Deadline).unwrap()
+    }
+    fn complete(c: &mut Instance<Cpu>, h: Handle) {
+        let mut events = [None; TEST_ROWS];
+        let (mut tokens, mut terminal) = (0, 0);
+        while c.accounting().live != 0 {
+            let n = c.advance(&mut events).unwrap();
+            for event in events[..n].iter().flatten() {
+                assert!(!event.cancelled);
+                tokens += 1;
+                terminal += u32::from(event.terminal);
+                c.acknowledge(event.session, h, 1).unwrap();
+                if event.terminal {
+                    c.acknowledge(event.session, h, 1).unwrap();
+                }
+            }
+        }
+        assert_eq!(
+            (tokens, terminal),
+            (2, 1),
+            "whole original output and terminal acknowledgement"
+        );
+    }
+    unsafe {
+        let _pool = crate::platform::objects::HostPool::new(64 << 20);
+        const FREE: u64 = 0x3491e2000;
+        const LARGE: u64 = 0x137200000;
+        const WEIGHTS: u64 = 0x3d0800000;
+        const SMALL_WEIGHTS: u64 = 0x48000000;
+        const SMALL_HELD: u64 = 0x60000000;
+        let grants = crate::platform::objects::with_memory(|m| {
+            for (address, bytes) in [
+                (2 << 20, LARGE),
+                (0x2000000000, LARGE),
+                (0x3000000000, FREE - 2 * LARGE),
+                (0x4000000000, SMALL_HELD),
+                (0x5000000000, SMALL_HELD),
+            ] {
+                m.add_range(Tier::Vram, Range { address, bytes }).unwrap();
+            }
+            m.act_for(1);
+            let a = m
+                .import(
+                    Kind::Tensor,
+                    Tier::Vram,
+                    Range {
+                        address: 0x4000000000,
+                        bytes: SMALL_HELD,
+                    },
+                )
+                .unwrap();
+            m.act_for(2);
+            let b = m
+                .import(
+                    Kind::Tensor,
+                    Tier::Vram,
+                    Range {
+                        address: 0x5000000000,
+                        bytes: SMALL_HELD,
+                    },
+                )
+                .unwrap();
+            m.act_for(0);
+            assert_eq!(m.stats(Tier::Vram).free_bytes, FREE);
+            assert_eq!(m.stats(Tier::Vram).largest_free, LARGE);
+            [a, b]
+        });
+        let ask = Ask::kv(WEIGHTS, 2 << 20);
+        let fits = || {
+            crate::platform::objects::with_memory(|m| {
+                !m.needs_room_for_asks(Tier::Vram, [Ok(ask)]).unwrap()
+            })
+        };
+        assert!(!fits());
+        let mut small = [model(61, SMALL_WEIGHTS), model(62, SMALL_WEIGHTS)];
+        let live = [
+            small[0].admit(admission(1, 20), &[3, 4]).unwrap(),
+            small[1].admit(admission(1, 30), &[5, 6]).unwrap(),
+        ];
+        let later = [admission(2, 300), admission(2, 200)];
+        let mut big = model(63, WEIGHTS);
+        big.quiesce().unwrap();
+        big.retain().unwrap();
+        big.note_waiting_deadline(100);
+        for n in 0..2 {
+            small[n].note_waiting_deadline(later[n].first_deadline);
+        }
+        let waiting = [
+            Waiting {
+                instance: 3,
+                posted: 1,
+                deadline: big.waiting_deadline(),
+            },
+            Waiting {
+                instance: 1,
+                posted: 2,
+                deadline: small[0].waiting_deadline(),
+            },
+            Waiting {
+                instance: 2,
+                posted: 3,
+                deadline: small[1].waiting_deadline(),
+            },
+        ];
+        assert_eq!(budget::wake_next(waiting).unwrap().instance, 3);
+        let shortfall = WEIGHTS - FREE;
+        assert!(SMALL_HELD < shortfall && 2 * SMALL_HELD >= shortfall);
+        let mut candidates = [
+            Candidate {
+                slot: 1,
+                last_active_ns: 2,
+                value: Some(9),
+            },
+            Candidate {
+                slot: 0,
+                last_active_ns: 1,
+                value: Some(1),
+            },
+        ];
+        let chosen = budget::park_cover(&mut candidates, shortfall, |slot| {
+            crate::platform::objects::with_memory(|m| m.owned((slot + 1) as u64, Tier::Vram).1)
+        });
+        assert_eq!(
+            chosen, 2,
+            "one small neighbour cannot cover this 8B shortfall"
+        );
+        assert_eq!(
+            [candidates[0].slot, candidates[1].slot],
+            [0, 1],
+            "the existing least-value park order"
+        );
+        for c in &candidates[..chosen] {
+            assert_eq!(small[c.slot].yield_for_room(), Ok(true));
+            assert_eq!(small[c.slot].engine.placement, [0, 0]);
+            assert_eq!(
+                small[c.slot].admit(later[c.slot], &[7]),
+                Err(Error::State),
+                "new arrival stays buffered until the next wake"
+            );
+            assert_eq!(small[c.slot].park(), Err(Error::State));
+        }
+        for (at, c) in candidates[..chosen].iter().enumerate() {
+            let i = c.slot;
+            complete(&mut small[i], live[i]);
+            assert_eq!(small[i].state(), InstanceState::Drained);
+            small[i].park().unwrap();
+            assert_eq!(small[i].poll_placement(), Ok(true));
+            assert_eq!(small[i].state(), InstanceState::Retained);
+            crate::platform::objects::with_memory(|m| m.free(grants[i]).unwrap());
+            if at == 0 {
+                assert!(
+                    !fits(),
+                    "keep the first neighbour's returned VRAM for the head while the other drains"
+                );
+            }
+        }
+        assert!(fits());
+        big.activate().unwrap();
+        assert_eq!(big.poll_placement(), Ok(true));
+        let large = crate::platform::objects::with_memory(|m| {
+            crate::image::activation::retirement::allocate_extents(
+                m,
+                Tier::Vram,
+                Kind::Tensor,
+                WEIGHTS,
+                2 << 20,
+            )
+            .unwrap()
+        });
+        assert!(
+            large.1 > 1,
+            "the wake uses the existing split tensor placement"
+        );
+        let h = big.admit(admission(1, 100), &[8]).unwrap();
+        complete(&mut big, h);
+        big.quiesce().unwrap();
+        big.park().unwrap();
+        assert_eq!(big.poll_placement(), Ok(true));
+        crate::platform::objects::with_memory(|m| {
+            for object in large.0.into_iter().flatten() {
+                m.free(object).unwrap();
+            }
+        });
+        let mut later_order = [
+            Waiting {
+                instance: 1,
+                posted: 2,
+                deadline: Some(300),
+            },
+            Waiting {
+                instance: 2,
+                posted: 3,
+                deadline: Some(200),
+            },
+        ]
+        .to_vec();
+        let mut served = 0;
+        while let Some(next) = budget::wake_next(later_order.iter().copied()) {
+            later_order.retain(|w| w.instance != next.instance);
+            let i = (next.instance - 1) as usize;
+            assert_eq!(
+                i,
+                1 - served,
+                "later requests wake in deadline order, independent of park order"
+            );
+            small[i].activate().unwrap();
+            assert_eq!(small[i].poll_placement(), Ok(true));
+            let bytes = crate::platform::objects::with_memory(|m| {
+                m.allocate(Kind::Tensor, Tier::Vram, SMALL_HELD, 2 << 20)
+                    .unwrap()
+            });
+            let h = small[i].admit(later[i], &[7]).unwrap();
+            complete(&mut small[i], h);
+            small[i].quiesce().unwrap();
+            small[i].park().unwrap();
+            assert_eq!(small[i].poll_placement(), Ok(true));
+            crate::platform::objects::with_memory(|m| m.free(bytes).unwrap());
+            served += 1;
+        }
+        assert_eq!(served, 2);
+        crate::platform::objects::with_memory(|m| {
+            assert_eq!(m.stats(Tier::Vram).free_bytes, FREE + 2 * SMALL_HELD)
+        });
+    }
+}

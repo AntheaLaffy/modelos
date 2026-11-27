@@ -69,6 +69,10 @@ pub struct Completed {
     /// and whether the tier has stopped naming the rest.
     shrinking: Option<(usize, bool)>,
     pressure: bool,
+    /// Keep the room for this waiting Image until it takes the pipeline.
+    yielded_for: Option<u64>,
+    /// Admission closed; original live Requests still own their state.
+    yield_draining: bool,
     retiring: bool,
     /// Channel metadata the retired stages held, for the rebuild after an
     /// `unload`, whose detached channel is bare (`Gpu::released`).
@@ -172,6 +176,8 @@ impl Completed {
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     fn wakeable(&self) -> bool {
         self.failed.is_none()
+            && self.yielded_for.is_none()
+            && !self.yield_draining
             && self.shrinking.is_none()
             && !self.evicting_ram
             && !self.pressure
@@ -241,6 +247,8 @@ impl Completed {
             hold_yielded: false,
             shrinking: None,
             pressure: false,
+            yielded_for: None,
+            yield_draining: false,
             retiring: false,
             released_meta: None,
             unbound: false,
@@ -280,6 +288,8 @@ impl Completed {
             hold_yielded: false,
             shrinking: None,
             pressure: false,
+            yielded_for: None,
+            yield_draining: false,
             retiring: false,
             released_meta: None,
             unbound: true,
@@ -504,6 +514,22 @@ impl Completed {
                 return Err(error);
             }
         };
+        if self.yield_draining {
+            if instance.state() == crate::InstanceState::Drained
+                && !instance.holds_requests()
+                && !instance.step_in_flight()
+            {
+                instance.park()?;
+                self.pressure = true;
+                self.yield_draining = false;
+            } else if matches!(
+                instance.state(),
+                crate::InstanceState::Failed | crate::InstanceState::Retired
+            ) {
+                self.yield_draining = false;
+                self.yielded_for = None;
+            }
+        }
         if !self.evicting_ram && !self.pressure && !self.retiring {
             self.map_pool(space);
             if self.operation.is_none() && !self.growing {
@@ -1260,7 +1286,7 @@ impl Retained {
             self.slots.iter().map(|owner| {
                 (
                     owner.instance,
-                    owner.pressure,
+                    owner.pressure || owner.yield_draining,
                     owner.evicting_ram,
                     owner.failed.is_some(),
                 )
@@ -1291,6 +1317,8 @@ impl Retained {
                     hold_yielded: false,
                     shrinking: None,
                     pressure: false,
+                    yielded_for: None,
+                    yield_draining: false,
                     retiring: false,
                     released_meta: None,
                     growth: wake.growth,
@@ -1417,6 +1445,23 @@ impl Retained {
             // A growth that found no backing asks the same way.
             if growth_wait {
                 moved |= self.grow_room(exclude);
+            }
+        }
+        for owner in &mut self.slots {
+            if let Some(waiter) = owner.yielded_for {
+                let waiting = self
+                    .suspended
+                    .iter()
+                    .any(|w| w.image.instance() == Some(waiter));
+                let viable = crate::engine::owner::registry::get(waiter).is_ok_and(|i| {
+                    !matches!(
+                        i.state(),
+                        crate::InstanceState::Failed | crate::InstanceState::Retired
+                    )
+                });
+                if !waiting || !viable {
+                    owner.yielded_for = None;
+                }
             }
         }
         moved |= self.reclaim_suspended();
@@ -2248,30 +2293,153 @@ impl Retained {
     /// neighbour that becomes idle can park even while no activation fits.
     pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
         use crate::engine::policy::budget::{wake_next, Waiting};
-        let next = wake_next(self.suspended.iter().filter_map(|wake| {
-            let pause = wake.suspended.as_ref()?;
-            if pause.ready(wake) {
+        // Select the head before testing room. A fitting earlier wake must
+        // not quiesce live neighbours on behalf of a later blocked Image.
+        let waiting = |id| {
+            let i = crate::engine::owner::registry::get(id).ok()?;
+            if matches!(
+                i.state(),
+                crate::InstanceState::Failed | crate::InstanceState::Retired
+            ) {
                 return None;
             }
-            let id = wake.image.instance()?;
-            let instance = crate::engine::owner::registry::get(id).ok()?;
             Some(Waiting {
                 instance: id,
-                posted: instance.placement_order(),
-                deadline: instance.waiting_deadline(),
+                posted: i.placement_order(),
+                deadline: i.waiting_deadline(),
             })
-        }));
-        let Some(waiting) = next else {
-            return false;
         };
-        let tier = self
+        let cold = self.slots.iter().filter(|o| o.wakeable()).filter_map(|o| {
+            crate::engine::owner::registry::get(o.instance)
+                .ok()?
+                .placement_request()
+                .filter(|r| r.resident)?;
+            waiting(o.instance)
+        });
+        let pending = self
             .suspended
             .iter()
-            .find(|wake| wake.image.instance() == Some(waiting.instance))
-            .and_then(|wake| wake.suspended.as_ref())
+            .filter_map(|w| waiting(w.image.instance()?));
+        let Some(head) = wake_next(cold.chain(pending)) else {
+            return false;
+        };
+        let Some(wake) = self
+            .suspended
+            .iter()
+            .find(|w| w.image.instance() == Some(head.instance))
+        else {
+            return false;
+        };
+        let Some(pause) = wake.suspended.as_ref() else {
+            return false;
+        };
+        if pause.ready(wake) {
+            return false;
+        }
+        let tier = pause.tier;
+        let shortfall = if tier == crate::memory::Tier::Vram {
+            pause.room.vram_shortfall(wake).unwrap_or(0)
+        } else {
+            0
+        };
+        self.request_room(tier, head.instance)
+            || (shortfall != 0 && self.yield_live(head.instance, shortfall))
+    }
+    /// A waiting Image chooses a cover table in the existing park order.
+    /// All selected neighbours close admission, but none moves a live state.
+    unsafe fn yield_live(&mut self, waiter: u64, shortfall: u64) -> bool {
+        use crate::engine::{owner::registry, policy::budget};
+        if !has_demand(waiter) {
+            return false;
+        }
+        let now = crate::platform::envelope::role_now_ns();
+        let mut candidates = [budget::Candidate {
+            slot: 0,
+            last_active_ns: 0,
+            value: None,
+        }; 32];
+        let mut held_bytes = [(0usize, 0u64); 32];
+        let mut count = 0;
+        for (slot, owner) in self.slots.iter().enumerate() {
+            if count == candidates.len() {
+                break;
+            }
+            if owner.instance == waiter
+                || owner.failed.is_some()
+                || owner.retiring
+                || owner.operation.is_some()
+                || owner.growing
+                || owner.yield_draining
+                || owner.yielded_for.is_some()
+                || owner.body.is_none()
+            {
+                continue;
+            }
+            let Ok(instance) = registry::get(owner.instance) else {
+                continue;
+            };
+            if instance.state() != crate::InstanceState::Ready || instance.accounting().live == 0 {
+                continue;
+            }
+            let held = crate::platform::objects::with_memory(|m| {
+                m.owned(owner.instance, crate::memory::Tier::Vram).1
+            });
+            if held == 0 {
+                continue;
+            }
+            held_bytes[count] = (slot, held);
+            candidates[count] = budget::Candidate {
+                slot,
+                last_active_ns: instance.last_active_ns(),
+                value: budget::value(
+                    instance
+                        .budget_measured(now)
+                        .holding(owner.resources.as_ref().map_or(0, |r| r.kv_vram_bytes())),
+                ),
+            };
+            count += 1;
+        }
+        let bytes_for = |slot| {
+            held_bytes[..count]
+                .iter()
+                .find(|(owner, _)| *owner == slot)
+                .map_or(0, |(_, bytes)| *bytes)
+        };
+        let chosen = budget::park_cover(&mut candidates[..count], shortfall, bytes_for);
+        let mut moved = false;
+        for c in &candidates[..chosen] {
+            let owner = &mut self.slots[c.slot];
+            if registry::get(owner.instance).is_ok_and(|i| i.yield_for_room().unwrap_or(false)) {
+                owner.yielded_for = Some(waiter);
+                owner.yield_draining = true;
+                moved = true;
+                crate::log::note(
+                    b"ROLE_IMAGE room_yield instance=",
+                    &[
+                        (b"", owner.instance),
+                        (b" for=", waiter),
+                        (b" vram_bytes=", bytes_for(c.slot)),
+                        (b" shortfall=", shortfall),
+                    ],
+                );
+            }
+        }
+        moved
+    }
+    fn release_room(&mut self, waiter: u64) {
+        for owner in &mut self.slots {
+            if owner.yielded_for == Some(waiter) {
+                owner.yielded_for = None;
+            }
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn yield_reservation_fixture(&mut self, instance: u64, waiter: u64) {
+        self.slots
+            .iter_mut()
+            .find(|o| o.instance == instance)
             .unwrap()
-            .tier;
-        self.request_room(tier, waiting.instance)
+            .yielded_for = Some(waiter);
     }
     pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
         self.suspended
@@ -2299,7 +2467,9 @@ impl Retained {
             let initial = wake.suspended.as_ref().unwrap().initial;
             unsafe { crate::engine::owner::registry::get(instance)? }
                 .resume_activation((!initial).then_some(request.ticket))?;
-            return Ok(self.suspended.remove(index));
+            let wake = self.suspended.remove(index);
+            self.release_room(instance);
+            return Ok(wake);
         }
         let index = self
             .slots
@@ -2364,6 +2534,7 @@ impl Retained {
         if self.refused.is_some_and(|(refused, _)| refused == instance) {
             self.refused = None;
         }
+        self.release_room(instance);
         Ok(Wake {
             suspended: None,
             image: owner.image,

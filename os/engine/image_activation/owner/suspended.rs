@@ -60,6 +60,72 @@ impl Room {
             })
         }
     }
+    /// Required additional physical VRAM, using the original asks. An
+    /// alignment/record-only shortage still needs a neighbour's grant back.
+    pub(crate) fn vram_shortfall(&self, wake: &Wake) -> Result<u64> {
+        fn shortfall<I: Iterator<Item = (Tier, Ask)> + Clone>(asks: I) -> u64 {
+            unsafe {
+                crate::platform::objects::with_memory(|m| {
+                    // Upload's legacy wait tag may say VRAM while an explicit
+                    // share put its weights target in RAM. Only actual VRAM
+                    // requests, never that tag alone, drive live neighbour park.
+                    if !m
+                        .needs_room_for_tiered_asks(
+                            0,
+                            asks.clone().filter(|(tier, _)| *tier == Tier::Vram).map(Ok),
+                        )
+                        .unwrap_or(false)
+                    {
+                        return 0;
+                    }
+                    let (mut total, mut gap) = (0u64, 0u64);
+                    for (tier, ask) in asks {
+                        if tier != Tier::Vram || ask.bytes == 0 {
+                            continue;
+                        }
+                        total = total.saturating_add(ask.bytes);
+                        if !ask.pieces {
+                            gap = gap.max(ask.bytes.saturating_sub(
+                                m.largest_free_aligned(tier, ask.alignment).unwrap_or(0),
+                            ));
+                        }
+                    }
+                    if total == 0 {
+                        0
+                    } else {
+                        total
+                            .saturating_sub(m.stats(Tier::Vram).free_bytes)
+                            .max(gap)
+                            .max(1)
+                    }
+                })
+            }
+        }
+        Ok(match self {
+            Self::Allocations { asks, .. } => shortfall(asks.iter().copied()),
+            Self::Resources => shortfall(
+                Resources::room_requests(
+                    wake.code.as_ref().ok_or(Error::State)?,
+                    wake.state_tokens,
+                    &wake.growth,
+                )?
+                .into_iter()
+                .map(|a| (Tier::Vram, a)),
+            ),
+            Self::Restore => shortfall(
+                wake.resources
+                    .as_ref()
+                    .ok_or(Error::State)?
+                    .restore_room_requests()?,
+            ),
+            Self::Acceptance => shortfall(
+                Acceptance::room_requests(wake.resources.as_ref().ok_or(Error::State)?)?
+                    .into_iter()
+                    .map(|a| (Tier::Vram, Ask::from(a))),
+            ),
+            Self::Changed { tier, .. } => u64::from(*tier == Tier::Vram),
+        })
+    }
     fn ready(&self, wake: &Wake) -> Result<bool> {
         match self {
             Self::Allocations { records, asks } => unsafe {
