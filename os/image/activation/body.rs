@@ -274,6 +274,11 @@ impl Body {
         body.native_directory = Some(directory);
         match body.prepare_native_parts() {
             Ok(()) => Ok(body),
+            // The read table has accepted no I/O. Like payload staging, its
+            // RAM/record shortage is admission pressure, not an Image failure.
+            Err(Error::Capacity) if body.waiting_ram.is_some() && body.metadata.is_none() => {
+                Ok(body)
+            }
             Err(e) => {
                 body.failed = Some(e);
                 Err((e, body))
@@ -319,10 +324,33 @@ impl Body {
             .checked_mul(size_of::<Read>())
             .filter(|n| *n > 0 && *n <= isize::MAX as usize)
             .ok_or(Error::Capacity)?;
-        self.metadata = Some(
-            RamBuffer::allocate(4, bytes as u64, align_of::<Read>() as u64)
-                .map_err(|_| Error::Capacity)?,
-        );
+        let layout = core::alloc::Layout::from_size_align(bytes, align_of::<Read>())
+            .map_err(|_| Error::Capacity)?;
+        self.metadata = match RamBuffer::allocate(4, bytes as u64, layout.align() as u64) {
+            Ok(buffer) => Some(buffer),
+            Err(error @ (crate::memory::Error::NoSpace | crate::memory::Error::Capacity)) => {
+                if self.waiting_ram != Some(layout) {
+                    super::retirement::refusal(c"body_read_metadata", error, None, bytes as u64);
+                }
+                self.waiting_ram = Some(layout);
+                self.staging_refusal = Some(objects::with_memory(|memory| {
+                    (
+                        bytes as u64,
+                        layout.align() as u64,
+                        memory.stats(Tier::Ram).free_bytes,
+                        memory
+                            .largest_free_aligned(Tier::Ram, layout.align() as u64)
+                            .unwrap_or(0),
+                        memory.occupancy().1 as u64,
+                        0,
+                    )
+                }));
+                return Err(Error::Capacity);
+            }
+            Err(_) => return Err(Error::Engine),
+        };
+        self.waiting_ram = None;
+        self.staging_refusal = None;
         self.reads = self.metadata.as_ref().unwrap().pointer().cast::<Read>();
         Ok(())
     }
@@ -377,6 +405,13 @@ impl Body {
             || !self.reserved_ram.is_empty()
         {
             return Ok(true);
+        }
+        if self.metadata.is_none() {
+            match self.prepare_native_parts() {
+                Ok(()) => {}
+                Err(Error::Capacity) if self.waiting_ram.is_some() => return Ok(false),
+                Err(error) => return Err(error),
+            }
         }
         let header = self.header_of();
         let asks = [
@@ -653,6 +688,12 @@ impl Body {
         }
         if self.done {
             return Ok(true);
+        }
+        // Admission has posted no read and owns no read table yet. The
+        // owner reclaims/reserves via reserve_native_ram before its watchdog
+        // starts (admitted resets started at that boundary).
+        if self.is_native() && self.metadata.is_none() && self.waiting_ram.is_some() {
+            return Ok(false);
         }
         if now.saturating_sub(self.started) > 120_000_000_000 {
             self.failed = Some(Error::Quarantined);
@@ -3650,6 +3691,124 @@ mod staging_reservation_tests {
                 super::super::retirement::buffer(b).unwrap();
             }
             super::super::retirement::buffer(&mut d).unwrap();
+        }
+    }
+}
+
+#[cfg(test)]
+mod metadata_admission_tests {
+    extern crate std;
+    use super::*;
+    use std::io::{Read as _, Seek, SeekFrom};
+    mod paths {
+        extern crate std;
+        include!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tests/support/paths.rs"
+        ));
+    }
+    #[test]
+    fn a_cold_body_with_no_read_table_record_keeps_its_reader_and_retries_admission() {
+        unsafe {
+            let _host = objects::HostPool::new(64 << 20);
+            let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+            let disk_bytes = file.metadata().unwrap().len();
+            let mut page = [0; 4096];
+            file.read_exact(&mut page).unwrap();
+            let header = NativeHeader::parse(&page, disk_bytes).unwrap();
+            let span = header.directory();
+            let mut bytes = std::vec![0;span.bytes as usize];
+            file.seek(SeekFrom::Start(span.offset)).unwrap();
+            file.read_exact(&mut bytes).unwrap();
+            let bytes = alloc::boxed::Box::leak(bytes.into_boxed_slice());
+            let directory = header.bind(bytes).unwrap();
+            objects::with_memory(|memory| {
+                memory.add_range(
+                    Tier::Disk,
+                    crate::memory::Range {
+                        address: 0,
+                        bytes: disk_bytes,
+                    },
+                )
+            })
+            .unwrap();
+            let source_id = objects::with_memory(|memory| {
+                memory.allocate(crate::memory::Kind::Tensor, Tier::Disk, disk_bytes, 512)
+            })
+            .unwrap();
+            let pin = objects::with_memory(|memory| memory.pin(source_id)).unwrap();
+            let source = alloc::boxed::Box::into_raw(alloc::boxed::Box::new(pin));
+            let mut peers = alloc::vec::Vec::new();
+            loop {
+                match objects::with_memory(|memory| {
+                    memory.allocate(crate::memory::Kind::Tensor, Tier::Ram, 4096, 4096)
+                }) {
+                    Ok(id) => peers.push(id),
+                    Err(crate::memory::Error::Capacity) => break,
+                    Err(error) => {
+                        panic!("expected records, not physical bytes, to run out: {error:?}")
+                    }
+                }
+            }
+            let before = objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy()));
+            assert!(before.0.free_bytes > 32 << 20);
+            let parts = Parts {
+                disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
+                source: &*source,
+                directory: super::super::ParsedParts::Native(header, directory),
+                graph: None,
+                next_step: 0x13c9,
+                instance: 2,
+            };
+            let mut body=match Body::new(parts,10) {
+                Ok(body)=>body,
+                Err((error,_))=>panic!("read-table Capacity must wait with the original cold Body, not fail it: {error:?}"),
+            };
+            assert!(body.failed_error().is_none());
+            assert!(body.metadata.is_none() && body.reads.is_null());
+            assert_eq!(body.prepared, 0);
+            assert!(body.step.is_none());
+            assert_eq!(body.source.object(), source_id);
+            assert_eq!(body.instance(), 2);
+            assert!(body.waiting_ram.is_some());
+            assert!(!body.reserve_native_ram().unwrap());
+            assert_eq!(
+                objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy())),
+                before
+            );
+            assert_eq!(
+                body.poll(121_000_000_000),
+                Ok(false),
+                "unposted read-table admission does not quarantine device work"
+            );
+            assert!(body.failed_error().is_none());
+            // Return only the needed original neighbour record, then reserve
+            // exactly the original read table. No disk lane can accept I/O.
+            let peer = peers.pop().unwrap();
+            objects::with_memory(|m| m.free(peer)).unwrap();
+            assert!(
+                !body.reserve_native_ram().unwrap(),
+                "this small host fixture still cannot stage the real 16GB model"
+            );
+            assert!(body.metadata.is_some());
+            assert!(!body.reads.is_null());
+            assert!(body.failed_error().is_none());
+            assert!(body.step.is_none());
+            assert_eq!(body.prepared, 0);
+            let next = body.next_step_id().unwrap();
+            assert!(body.retire().unwrap());
+            let returned = body.into_parts(next).ok().unwrap();
+            assert_eq!(returned.instance, 2);
+            assert_eq!(returned.source.object(), source_id);
+            assert_eq!(returned.next_step, next);
+            drop(returned);
+            for peer in peers {
+                objects::with_memory(|m| m.free(peer)).unwrap();
+            }
+            let source = *alloc::boxed::Box::from_raw(source);
+            objects::with_memory(|m| m.unpin(source)).unwrap();
+            objects::with_memory(|m| m.free(source_id)).unwrap();
+            assert_eq!(objects::with_memory(|m| m.occupancy().0), 0);
         }
     }
 }

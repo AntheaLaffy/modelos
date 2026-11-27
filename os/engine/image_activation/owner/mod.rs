@@ -1517,6 +1517,14 @@ impl Owner {
                     parts,
                     envelope::role_now_ns(),
                 ));
+                // A constructor failure can reach creation_failure before
+                // body_step polls it. Name this boundary permanently too.
+                if let Some(Err((error, body))) = self.body.as_ref() {
+                    crate::log::note(
+                        b"ROLE_NATIVE_BODY_ERROR prepare_code=",
+                        &[(b"", *error as u64), (b" instance=", body.instance())],
+                    );
+                }
             }
             Err(error) => {
                 self.body_done = true;
