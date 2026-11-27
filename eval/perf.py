@@ -261,6 +261,38 @@ def _post_traffic_stats(control):
         return {}, {}, repr(error)
 
 
+def _wait_copy(control, op, timeout, poll_seconds=.1):
+    """Poll one posted copy until it is Ready, has failed, or the readiness deadline passes.
+
+    Returns the last load reply; a post the owner refused carries no
+    operation and is returned as it is.
+    """
+    if 'operation' not in op:
+        return op
+    started = time.monotonic()
+    while True:
+        op = control('GET', '/modelos/control/loads/%d' % op['operation'])
+        if op['state'] in ('ready', 'failed') or time.monotonic() - started >= timeout:
+            return op
+        time.sleep(poll_seconds)
+
+
+def _keep_unready(cfg, instance_of, unready, model, op):
+    """Record a copy that is not Ready at the readiness deadline; its traffic stays its own.
+
+    Its requests are misses of the run, not a void run (quotes 157-158). They
+    go to the copy's own registered Instance, which may still become Ready
+    while the trace plays. A copy with no Instance yet gets a route the server
+    answers 404, never another model's Instance found by its Image name.
+    """
+    unready.append(dict(model=model, operation=op.get('operation'), state=op.get('state'),
+                        status=op.get('status'), instance=op.get('instance')))
+    if op.get('instance'):
+        instance_of[model] = op['instance']
+    else:
+        cfg['scene'].setdefault('unregistered_models', []).append(model)
+
+
 def _model_vram_shares(control, shares, names, timeout=0, poll_seconds=.1):
     """Write existing Instance placement intent and retain its frozen reply.
 
@@ -337,8 +369,15 @@ def _model_routes(base, cases, cfg, models=()):
     instances = scene.get('model_instances') or {}
     served = {row['id'].casefold(): row for row in models}
     routes = {}
+    unregistered = scene.get('unregistered_models') or []
     for row in cases:
         model_id = row.get('model_id','')
+        if model_id in unregistered:
+            # A copy with no Instance at the readiness deadline: the server
+            # answers this route 404, so each of its requests is a recorded miss.
+            routes[model_id] = dict(url='%s/generate/unregistered-%d' % (base, unregistered.index(model_id) + 1),
+                                    model=(scene.get('model_names') or {}).get(model_id) or scene.get('model') or model_id)
+            continue
         instance = instances.get(model_id)
         url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
         # The text component selects an Image by its actual model name.
@@ -577,19 +616,14 @@ def scene(job, inputs, cfg):
         if share_replies:
             save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
         source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
+        unready = []
         for index, (source, model, row) in enumerate(source_copies):
-            op = control('POST', _copy_path(source, model, shares))
-            started = time.monotonic()
-            while True:
-                op = control('GET', '/modelos/control/loads/%d' % op['operation'])
-                if op['state'] == 'ready':
-                    instance_of[model] = op['instance']
-                    break
-                if op['state'] == 'failed':
-                    raise RuntimeError('Scene source copy %s failed: status %d' % (model, op['status']))
-                if time.monotonic() - started >= cfg.get('ready_timeout_s', 600):
-                    raise RuntimeError('Scene source copy %s did not become ready' % model)
-                time.sleep(.1)
+            op = _wait_copy(control, control('POST', _copy_path(source, model, shares)), cfg.get('ready_timeout_s', 600))
+            if op['state'] != 'ready':
+                _keep_unready(cfg, instance_of, unready, model, op)
+                save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies), unready=unready))
+                continue
+            instance_of[model] = op['instance']
             # An admitted copy is published as `native-copy-<id>` (http-owner.c:400), not under the logical
             # trace name, so wait on that row rather than on the scene's own name. Its `image` field is the
             # catalogue key of the Image it actually bound, which is what says the copy is the one asked for.
@@ -597,25 +631,18 @@ def scene(job, inputs, cfg):
             row_ready, _ = model_state(control, published, 'ready', cfg.get('ready_timeout_s', 600))
             bound = next(row for row in row_ready['models'] if row['id'] == published)
             save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies),
-                                         published=published, bound_image=bound.get('image'),
+                                         published=published, bound_image=bound.get('image'), unready=unready,
                                          last=dict(operation=op['operation'], state=op['state'],
                                                    instance=op['instance'], source=source)))
         for n in range(copies):
-            op = control('POST', _copy_path(None, copy_ids[n], shares))
-            started = time.monotonic()
-            while True:
-                op = control('GET', '/modelos/control/loads/%d' % op['operation'])
-                if op['state'] == 'ready':
-                    instance_of[copy_ids[n]] = op['instance']
-                    break
-                if op['state'] == 'failed':
-                    raise RuntimeError('Scene copy %d failed: status %d' % (n + 1, op['status']))
-                if time.monotonic() - started >= cfg.get('ready_timeout_s', 600):
-                    raise RuntimeError('Scene copy %d did not become ready' % (n + 1))
-                time.sleep(.1)
-            save(job/'copies.json', dict(instances=instance_of,
-                                         last=dict(operation=op['operation'], state=op['state'],
-                                                   instance=op['instance'], retained=op.get('retained_context'))))
+            op = _wait_copy(control, control('POST', _copy_path(None, copy_ids[n], shares)), cfg.get('ready_timeout_s', 600))
+            if op['state'] == 'ready':
+                instance_of[copy_ids[n]] = op['instance']
+            else:
+                _keep_unready(cfg, instance_of, unready, copy_ids[n], op)
+            save(job/'copies.json', dict(instances=instance_of, unready=unready,
+                                         last=dict(operation=op.get('operation'), state=op.get('state'),
+                                                   instance=op.get('instance'), retained=op.get('retained_context'))))
         if instance_of:
             # Merge rather than replace: a scene may name some Instances itself (a source copy's number is
             # only known after activation) and let activation fill the rest.
