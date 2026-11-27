@@ -7,6 +7,7 @@ mod copies;
 pub(crate) mod copy_probe;
 mod graph;
 mod prefix;
+pub(crate) mod suspended;
 pub(in crate::engine) use prefix::PrefixCache;
 
 use crate::log::puts;
@@ -33,6 +34,7 @@ fn positions(flags: &[bool]) -> u32 {
 }
 
 pub(crate) struct Owner {
+    pending_room: Option<(suspended::Site, crate::memory::Tier)>,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
@@ -482,6 +484,7 @@ impl Owner {
             copy_probe: None,
             copies: copies::Copies::new(),
             native_upload: None,
+            pending_room: None,
             native_upload_started: false,
             upload_wait: None,
             native_upload_done: false,
@@ -533,6 +536,9 @@ impl Owner {
     }
     pub(crate) unsafe fn poll_stage(&mut self, index: usize, gpu_settled: bool) {
         self.gpu_settled = gpu_settled;
+        if index == 0 {
+            self.pending_room = None;
+        }
         // What a stage allocates belongs to the Instance it activates.
         let instance = self
             .native_image
@@ -545,6 +551,12 @@ impl Owner {
         crate::platform::objects::act_for(previous);
     }
     pub(crate) unsafe fn finish_pass(&mut self) -> bool {
+        if let Err(error) = self.yield_room() {
+            crate::log::note(
+                b"ROLE_IMAGE activation_defer_refused code=",
+                &[(b"", error as u64)],
+            );
+        }
         self.mark_stages();
         if let (Some(Ok(channels)), Some(Ok(space))) =
             (self.native_channels.as_mut(), self.gpu_space.as_mut())
@@ -838,6 +850,10 @@ impl Owner {
     /// Image's residency). The same stages run either way, as on first
     /// activation. wake checks that vacancy before taking another wake.
     fn resume_wake(&mut self, wake: super::lifecycle::Wake) {
+        if wake.suspended.is_some() {
+            self.resume_suspended(wake);
+            return;
+        }
         let now = unsafe { envelope::role_now_ns() };
         self.current_source = Some(wake.source);
         self.restoring = Some(wake.request);
@@ -1172,6 +1188,7 @@ impl Owner {
     }
 
     fn reset_image_stages(&mut self) {
+        self.pending_room = None;
         self.native_image_done = false;
         self.body_done = false;
         self.body_admitted = false;
@@ -1999,6 +2016,10 @@ impl Owner {
                         });
                         puts(c"; original_upload_target_admission\n");
                     }
+                    if !reclaiming {
+                        self.pending_room =
+                            Some((suspended::Site::Upload, crate::memory::Tier::Vram));
+                    }
                     return;
                 }
                 self.native_upload_started = true;
@@ -2099,8 +2120,12 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = upload.map_waiting() {
-                                if let Some(images) = self.retained_activations.as_mut() {
-                                    images.request_room(tier, body.instance());
+                                let reclaiming =
+                                    self.retained_activations.as_mut().is_some_and(|images| {
+                                        images.request_room(tier, body.instance())
+                                    });
+                                if !reclaiming {
+                                    self.pending_room = Some((suspended::Site::UploadMap, tier));
                                 }
                             }
                         }
@@ -2235,8 +2260,12 @@ impl Owner {
                             ],
                         );
                     }
-                    if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_room(tier, body.instance());
+                    let reclaiming = self
+                        .retained_activations
+                        .as_mut()
+                        .is_some_and(|images| images.request_room(tier, body.instance()));
+                    if !reclaiming {
+                        self.pending_room = Some((suspended::Site::Code, tier));
                     }
                     return;
                 }
@@ -2351,6 +2380,10 @@ impl Owner {
                             crate::memory::Tier::Vram,
                             reclaiming,
                         );
+                        if !reclaiming {
+                            self.pending_room =
+                                Some((suspended::Site::Restore, crate::memory::Tier::Vram));
+                        }
                         return;
                     }
                     self.native_resources_started = true;
@@ -2469,6 +2502,12 @@ impl Owner {
                                         crate::memory::Tier::Ram,
                                         reclaiming,
                                     );
+                                    if !reclaiming {
+                                        self.pending_room = Some((
+                                            suspended::Site::StateRam,
+                                            crate::memory::Tier::Ram,
+                                        ));
+                                    }
                                     return;
                                 }
                                 Err(error) => {
@@ -2501,6 +2540,10 @@ impl Owner {
                         crate::memory::Tier::Vram,
                         reclaiming,
                     );
+                    if !reclaiming {
+                        self.pending_room =
+                            Some((suspended::Site::Resources, crate::memory::Tier::Vram));
+                    }
                     return;
                 }
                 self.native_resources_started = true;
@@ -2581,8 +2624,12 @@ impl Owner {
                         }
                         Ok(false) => {
                             if let Some(tier) = resources.map_waiting() {
-                                if let Some(images) = self.retained_activations.as_mut() {
-                                    images.request_room(tier, resources.instance());
+                                let reclaiming =
+                                    self.retained_activations.as_mut().is_some_and(|images| {
+                                        images.request_room(tier, resources.instance())
+                                    });
+                                if !reclaiming {
+                                    self.pending_room = Some((suspended::Site::ResourcesMap, tier));
                                 }
                             }
                         }
@@ -2655,8 +2702,12 @@ impl Owner {
                     if image::activation::acceptance::Acceptance::needs_room(resources)
                         .unwrap_or(false)
                     {
-                        if let Some(images) = self.retained_activations.as_mut() {
-                            images.request_room(crate::memory::Tier::Vram, resources.instance());
+                        let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
+                            images.request_room(crate::memory::Tier::Vram, resources.instance())
+                        });
+                        if !reclaiming {
+                            self.pending_room =
+                                Some((suspended::Site::Acceptance, crate::memory::Tier::Vram));
                         }
                         return;
                     }
@@ -3008,6 +3059,7 @@ mod cold_tests {
         )
         .unwrap();
         Wake {
+            suspended: None,
             image,
             source,
             channel: Some(Taken {
@@ -3025,6 +3077,237 @@ mod cold_tests {
             code: None,
             resources: None,
             graph: None,
+        }
+    }
+    #[test]
+    fn an_unreclaimable_large_upload_yields_the_pipeline_to_a_small_image_and_resumes_its_original_ticket(
+    ) {
+        unsafe {
+            suspended_geometry(Stage::Waking, 1941);
+        }
+    }
+    #[test]
+    fn a_first_activation_wait_preserves_its_original_no_ticket_binding_path() {
+        unsafe {
+            suspended_geometry(Stage::Registered, 1951);
+        }
+    }
+    unsafe fn suspended_geometry(stage: Stage, source: u64) {
+        use super::suspended::{Room, Site};
+        use crate::engine::owner::registry;
+        use crate::memory::{Ask, Kind, Range, Tier};
+        let _pool = crate::platform::objects::HostPool::new(64 << 20);
+        let mut entries = Entries(vec![]);
+        // Count-six's actual free/large/weight geometry. These are charged
+        // ObjectMemory byte ranges, not simulated readiness or GPU fences.
+        const FREE: u64 = 0x3491e2000;
+        const LARGE: u64 = 0x137200000;
+        const WEIGHTS: u64 = 0x3d0800000;
+        let neighbour = crate::platform::objects::with_memory(|m| {
+            for (address, bytes) in [
+                (2 << 20, LARGE),
+                (0x2000000000, LARGE),
+                (0x3000000000, FREE - 2 * LARGE),
+                (0x4000000000, 4 << 30),
+            ] {
+                m.add_range(Tier::Vram, Range { address, bytes }).unwrap();
+            }
+            let id = m
+                .allocate(Kind::Tensor, Tier::Vram, 4 << 30, 2 << 20)
+                .unwrap();
+            assert_eq!(m.stats(Tier::Vram).free_bytes, FREE);
+            assert_eq!(m.stats(Tier::Vram).largest_free, LARGE);
+            id
+        });
+        let mut big = fixture(source, 32768, &mut entries, stage);
+        let original_cursor = big.image.resume_steps(1).unwrap();
+        let small = wake(source + 1, 8192, &mut entries);
+        let big_id = big.image.instance().unwrap();
+        let small_id = small.image.instance().unwrap();
+        let request = big.request;
+        let channel = big.channel.as_ref().unwrap().id;
+        let next = big.next;
+        let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+        owner.native_catalogue_done = true;
+        owner.retained_activations = Some(
+            crate::engine::image_activation::Retained::evicted_fixture(vec![small]),
+        );
+        owner.resume_wake(big);
+        if stage == Stage::Registered {
+            owner.restoring = None;
+        }
+        let original = registry::get(big_id).unwrap().placement_request();
+        // A zero-I/O frame stands at the same ownership handoff as a quiet
+        // completed Body. Actual Body I/O/Step tests remain separate: this
+        // test publishes no model, mapping, DMA completion or Ready state.
+        owner.native_image_done = true;
+        owner.body_done = true;
+        owner.body_admitted = true;
+        let asks = [(Tier::Vram, Ask::kv(WEIGHTS, 2 << 20))];
+        assert!(owner
+            .suspend_native(
+                Room::allocations(2, asks).unwrap(),
+                Site::Upload,
+                Tier::Vram
+            )
+            .unwrap());
+        assert!(matches!(
+            owner.creation_state(),
+            crate::image::activation::registration::CreationState::Vacant
+        ));
+        assert_eq!(registry::get(big_id).unwrap().placement_request(), original);
+        if stage == Stage::Waking {
+            assert_eq!(
+                registry::get(big_id).unwrap().state(),
+                crate::InstanceState::Retained
+            );
+            assert_eq!(
+                registry::get(big_id).unwrap().activate(),
+                Err(crate::Error::State),
+                "a request cannot replace a suspended ticket"
+            );
+        }
+        assert!(
+            !owner
+                .retained_activations
+                .as_mut()
+                .unwrap()
+                .reclaim_suspended(),
+            "there is no idle neighbour or reclaim operation yet"
+        );
+        assert!(
+            !owner.parked_instances().any(|id| id == big_id),
+            "unchanged shortage cannot monopolize wake_next"
+        );
+        assert!(crate::engine::image_activation::service_creation(
+            &mut owner
+        ));
+        assert_eq!(
+            owner
+                .native_image
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .ok()
+                .unwrap()
+                .instance(),
+            Some(small_id)
+        );
+        // Retain the small frame outside the pipeline, with a later room ask,
+        // then release exactly the neighbour's charged object as retirement
+        // does after a real park fence. No fixture invents that GPU fence.
+        assert!(owner
+            .suspend_native(
+                Room::allocations(0, [(Tier::Vram, Ask::kv(64 << 30, 2 << 20))]).unwrap(),
+                Site::Resources,
+                Tier::Vram
+            )
+            .unwrap());
+        crate::platform::objects::with_memory(|m| m.free(neighbour).unwrap());
+        assert!(owner.parked_instances().any(|id| id == big_id));
+        assert!(crate::engine::image_activation::service_creation(
+            &mut owner
+        ));
+        assert_eq!(
+            owner
+                .native_image
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .ok()
+                .unwrap()
+                .instance(),
+            Some(big_id)
+        );
+        assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+        assert_eq!(owner.restore_tokens, 32768);
+        assert!(owner.next_activation_step >= next);
+        assert_eq!(
+            owner
+                .native_image
+                .as_mut()
+                .unwrap()
+                .as_mut()
+                .ok()
+                .unwrap()
+                .resume_steps(1)
+                .unwrap(),
+            original_cursor,
+            "the suspended reader was not rebased to the other Image's cursor"
+        );
+        assert!(owner.native_image_done && owner.body_done && owner.body_admitted);
+        assert_eq!(owner.restoring, (stage == Stage::Waking).then_some(request));
+        assert_eq!(registry::get(big_id).unwrap().placement_request(), original);
+        assert_eq!(
+            registry::get(big_id).unwrap().state(),
+            if stage == Stage::Waking {
+                crate::InstanceState::Restoring
+            } else {
+                crate::InstanceState::Activating
+            }
+        );
+        drop(owner);
+        drop(entries);
+    }
+    #[test]
+    fn code_and_resource_room_waits_preserve_their_stage_flags_without_rebasing() {
+        use super::suspended::{Room, Site};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            for (index, site) in [
+                Site::Code,
+                Site::StateRam,
+                Site::Resources,
+                Site::Restore,
+                Site::UploadMap,
+                Site::ResourcesMap,
+                Site::Acceptance,
+            ]
+            .into_iter()
+            .enumerate()
+            {
+                let cold = wake(1961 + index as u64, 16384, &mut entries);
+                let id = cold.image.instance().unwrap();
+                let ticket = cold.request;
+                let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+                owner.native_catalogue_done = true;
+                owner.retained_activations = Some(
+                    crate::engine::image_activation::Retained::evicted_fixture(vec![]),
+                );
+                owner.resume_wake(cold);
+                owner.native_image_done = true;
+                owner.body_done = true;
+                owner.body_admitted = true;
+                owner.native_upload_started = true;
+                owner.native_upload_done = site != Site::UploadMap;
+                owner.native_code_started = site != Site::Code && site != Site::UploadMap;
+                owner.native_code_done = owner.native_code_started;
+                owner.native_resources_started =
+                    site == Site::ResourcesMap || site == Site::Acceptance;
+                owner.native_resources_done = site == Site::Acceptance;
+                let flags = owner.progress();
+                assert!(owner
+                    .suspend_native(
+                        Room::allocations(0, []).unwrap(),
+                        site,
+                        crate::memory::Tier::Ram
+                    )
+                    .unwrap());
+                assert!(crate::engine::image_activation::service_creation(
+                    &mut owner
+                ));
+                assert_eq!(owner.progress(), flags, "{site:?}");
+                assert_eq!(owner.restoring, Some(ticket));
+                assert_eq!(
+                    crate::engine::owner::registry::get(id)
+                        .unwrap()
+                        .placement_request(),
+                    Some(ticket)
+                );
+                drop(owner);
+            }
+            drop(entries);
         }
     }
     #[test]

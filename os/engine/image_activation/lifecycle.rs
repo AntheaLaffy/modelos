@@ -1148,6 +1148,7 @@ impl Completed {
 /// native Code and state, a graph Image's residency. No new queue, registry
 /// identity, model selection or device completion is manufactured.
 pub(crate) struct Wake {
+    pub(crate) suspended: Option<super::owner::suspended::Suspension>,
     pub image: Activation,
     pub source: u64,
     /// Its channel; none for a deferred first activation, whose wake takes
@@ -1177,6 +1178,7 @@ pub(crate) struct WakeGraph {
 /// No second object registry, allocation policy, model cache or device loop.
 #[must_use = "Keep completed activations until all original users drain or actual reset"]
 pub struct Retained {
+    suspended: Vec<Wake>,
     slots: Vec<Completed>,
     /// Evicted Images taken for a wake, with the RAM they need back: held
     /// out of the RAM caches until the woken Image returns here (`push`).
@@ -1195,6 +1197,7 @@ impl Retained {
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             slots,
+            suspended: Vec::new(),
             waking: Vec::new(),
             refused: None,
         })
@@ -1304,6 +1307,7 @@ impl Retained {
                     failed: None,
                 })
                 .collect(),
+            suspended: Vec::new(),
             waking: Vec::new(),
             refused: None,
         }
@@ -1415,6 +1419,7 @@ impl Retained {
                 moved |= self.grow_room(exclude);
             }
         }
+        moved |= self.reclaim_suspended();
         self.write_holds();
         self.write_ram_shares();
         self.write_vram_shares();
@@ -1574,6 +1579,13 @@ impl Retained {
     /// held when pressure evicted them (its hold); 0 while its park kept
     /// them in RAM. `None`: no wakeable owner of that Instance here.
     pub(crate) fn wake_need(&self, instance: u64) -> Option<u64> {
+        if self
+            .suspended
+            .iter()
+            .any(|w| w.image.instance() == Some(instance))
+        {
+            return Some(0);
+        }
         self.slots
             .iter()
             .find(|owner| owner.instance == instance && owner.wakeable())
@@ -2217,6 +2229,55 @@ impl Retained {
             .iter()
             .filter(|owner| owner.wakeable())
             .map(|owner| owner.instance)
+            .chain(
+                self.suspended
+                    .iter()
+                    .filter(|wake| wake.suspended.as_ref().is_some_and(|p| p.ready(wake)))
+                    .filter_map(|wake| wake.image.instance()),
+            )
+    }
+    pub(crate) fn reserve_suspended(&mut self) -> Result<()> {
+        self.suspended.try_reserve(1).map_err(|_| Error::Capacity)
+    }
+    pub(crate) fn suspend(&mut self, wake: Wake) {
+        let instance = wake.image.instance();
+        self.waking.retain(|(id, _)| Some(*id) != instance);
+        self.suspended.push(wake);
+    }
+    /// A yielded pipeline still requests the original reclaim paths. A
+    /// neighbour that becomes idle can park even while no activation fits.
+    pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
+        use crate::engine::policy::budget::{wake_next, Waiting};
+        let next = wake_next(self.suspended.iter().filter_map(|wake| {
+            let pause = wake.suspended.as_ref()?;
+            if pause.ready(wake) {
+                return None;
+            }
+            let id = wake.image.instance()?;
+            let instance = crate::engine::owner::registry::get(id).ok()?;
+            Some(Waiting {
+                instance: id,
+                posted: instance.placement_order(),
+                deadline: instance.waiting_deadline(),
+            })
+        }));
+        let Some(waiting) = next else {
+            return false;
+        };
+        let tier = self
+            .suspended
+            .iter()
+            .find(|wake| wake.image.instance() == Some(waiting.instance))
+            .and_then(|wake| wake.suspended.as_ref())
+            .unwrap()
+            .tier;
+        self.request_room(tier, waiting.instance)
+    }
+    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
+        self.suspended
+            .iter()
+            .find(|w| w.image.instance() == Some(instance))
+            .map(|w| w.request)
     }
     /// Move the same selected owner into the vacant common pipeline. Refusing
     /// a stale input leaves its Frame/channel in this original retained table.
@@ -2227,6 +2288,18 @@ impl Retained {
     ) -> Result<Wake> {
         if !request.resident {
             return Err(Error::State);
+        }
+        if let Some(index) = self.suspended.iter().position(|w| {
+            w.image.instance() == Some(instance) && w.suspended.as_ref().is_some_and(|p| p.ready(w))
+        }) {
+            let wake = &self.suspended[index];
+            if wake.request != request {
+                return Err(Error::Stale);
+            }
+            let initial = wake.suspended.as_ref().unwrap().initial;
+            unsafe { crate::engine::owner::registry::get(instance)? }
+                .resume_activation((!initial).then_some(request.ticket))?;
+            return Ok(self.suspended.remove(index));
         }
         let index = self
             .slots
@@ -2292,6 +2365,7 @@ impl Retained {
             self.refused = None;
         }
         Ok(Wake {
+            suspended: None,
             image: owner.image,
             source: owner.source,
             channel,
@@ -2355,7 +2429,7 @@ impl Retained {
         false
     }
     pub fn len(&self) -> usize {
-        self.slots.len()
+        self.slots.len() + self.suspended.len()
     }
 }
 

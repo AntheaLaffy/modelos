@@ -1506,6 +1506,17 @@ pub struct Resources<'c> {
     started: u64,
 }
 impl<'c> Resources<'c> {
+    pub(crate) fn admission_quiet(&self) -> bool {
+        self.map_waiting.is_none()
+            || (!self.appended && self.step.is_none() && self.mover.is_none())
+    }
+    /// The unposted map wait owns no device timeout budget while suspended.
+    pub(crate) fn resume_admission(&mut self, now: u64) {
+        if self.map_waiting.is_some() && self.admission_quiet() && self.failed.is_none() {
+            self.started = now;
+        }
+    }
+
     /// The exact state layout and shader-local size used by construction.
     /// Inspect before transferring a channel or pre-reserved growth backing.
     fn device_layout(

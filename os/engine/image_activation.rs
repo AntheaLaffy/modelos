@@ -93,7 +93,9 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     let next =
         crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(|id| {
             let instance = super::owner::registry::get(id).ok()?;
-            let request = instance.placement_request()?;
+            let request = instance
+                .placement_request()
+                .or_else(|| images.suspended_request(id))?;
             request
                 .resident
                 .then_some(crate::engine::policy::budget::Waiting {
@@ -105,7 +107,8 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
     let cold = next.and_then(|w| {
         let request = super::owner::registry::get(w.instance)
             .ok()?
-            .placement_request()?;
+            .placement_request()
+            .or_else(|| images.suspended_request(w.instance))?;
         Some((w.instance, request))
     });
     if let Some((instance, request)) = cold {

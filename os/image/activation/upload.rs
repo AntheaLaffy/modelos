@@ -335,9 +335,24 @@ impl<'c> Upload<'c> {
         Ok(total > stats.free_bytes || bytes.into_iter().max().unwrap_or(0) > stats.largest_free)
     }
     pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
+        let asks = Self::room_asks(body)?;
+        unsafe {
+            objects::with_memory(|m| m.needs_room_for_tiered_asks(2, asks.into_iter().map(Ok)))
+                .map_err(|_| Error::Capacity)
+        }
+    }
+    pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
         let tiers = Self::part_tiers(bytes, Self::share(body));
-        unsafe { objects::with_memory(|m| Self::target_demand(m, bytes, tiers)) }
+        Ok(core::array::from_fn(|n| {
+            (tiers[n], memory::Ask::kv(bytes[n], LARGE))
+        }))
+    }
+    /// Only an unposted map refusal with a quiet original Body may pause.
+    pub(crate) fn resume_admission(&mut self, now: u64) {
+        if self.map_waiting.is_some() && self.failed.is_none() {
+            self.started = now;
+        }
     }
     /// The Instance's VRAM share (`registry::vram_share`, design.md 6, quote
     /// 186); 0, no cap, when the registry names none.
@@ -360,6 +375,7 @@ impl<'c> Upload<'c> {
             }
         })
     }
+    #[cfg(test)]
     fn target_demand<const O: usize, const R: usize>(
         memory: &memory::ObjectMemory<O, R>,
         bytes: [u64; 2],

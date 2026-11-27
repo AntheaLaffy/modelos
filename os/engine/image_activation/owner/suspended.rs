@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: MIT
+//! Quiet activation owners awaiting physical room, within the one Retained owner.
+use super::Owner;
+use crate::engine::image_activation::lifecycle::Wake;
+use crate::image::activation::{
+    acceptance::Acceptance, code::Code, resources::Resources, upload::Upload,
+};
+use crate::{
+    memory::{Ask, Tier},
+    Error, Result,
+};
+use alloc::vec::Vec;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Site {
+    Upload,
+    Code,
+    StateRam,
+    Resources,
+    Restore,
+    UploadMap,
+    ResourcesMap,
+    Acceptance,
+}
+/// Code cubins are inspected once to retain the exact allocation asks, never
+/// parsed again by the retained-owner poll while a neighbour parks.
+pub(crate) enum Room {
+    Allocations {
+        records: usize,
+        asks: Vec<(Tier, Ask)>,
+    },
+    Resources,
+    Restore,
+    Acceptance,
+    Changed {
+        tier: Tier,
+        stamp: (u64, u64, usize),
+    },
+}
+impl Room {
+    pub(crate) fn allocations(
+        records: usize,
+        asks: impl IntoIterator<Item = (Tier, Ask)>,
+    ) -> Result<Self> {
+        let mut saved = Vec::new();
+        for ask in asks {
+            saved.try_reserve(1).map_err(|_| Error::Capacity)?;
+            saved.push(ask);
+        }
+        Ok(Self::Allocations {
+            records,
+            asks: saved,
+        })
+    }
+    fn stamp(tier: Tier) -> (u64, u64, usize) {
+        unsafe {
+            crate::platform::objects::with_memory(|m| {
+                let s = m.stats(tier);
+                (s.free_bytes, s.largest_free, m.occupancy().1)
+            })
+        }
+    }
+    fn ready(&self, wake: &Wake) -> Result<bool> {
+        match self {
+            Self::Allocations { records, asks } => unsafe {
+                crate::platform::objects::with_memory(|m| {
+                    m.needs_room_for_tiered_asks(*records, asks.iter().copied().map(Ok))
+                })
+                .map(|short| !short)
+                .map_err(|_| Error::Capacity)
+            },
+            Self::Resources => Ok(!Resources::needs_room(
+                wake.code.as_ref().ok_or(Error::State)?,
+                wake.state_tokens,
+                &wake.growth,
+            )?),
+            Self::Restore => Ok(!wake
+                .resources
+                .as_ref()
+                .ok_or(Error::State)?
+                .restore_needs_room()?),
+            Self::Acceptance => Ok(!Acceptance::needs_room(
+                wake.resources.as_ref().ok_or(Error::State)?,
+            )?),
+            Self::Changed { tier, stamp } => Ok(Self::stamp(*tier) != *stamp),
+        }
+    }
+}
+pub(crate) struct Suspension {
+    pub(crate) site: Site,
+    pub(crate) tier: Tier,
+    pub(crate) initial: bool,
+    pub(crate) flags: u32,
+    pub(crate) timing: crate::image::activation::timing::Timing,
+    pub(crate) room: Room,
+}
+impl Suspension {
+    pub(crate) fn ready(&self, wake: &Wake) -> bool {
+        // Invalid geometry must reach the original stage and its real failure
+        // receipt; it must not be hidden forever as a capacity wait.
+        self.room.ready(wake).unwrap_or(true)
+    }
+}
+impl Owner {
+    pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
+        self.retained_activations
+            .as_ref()?
+            .suspended_request(instance)
+    }
+    /// Called only after all stage borrows end. Real accepted I/O must drain
+    /// in the original pipeline; a wait never cancels or rebases its Step.
+    pub(super) unsafe fn yield_room(&mut self) -> Result<bool> {
+        let Some((site, tier)) = self.pending_room.take() else {
+            return Ok(false);
+        };
+        if self.graph_body
+            || self.runtime_operation.is_some()
+            || !self.body_done
+            || self.native_acceptance.is_some()
+        {
+            return Ok(false);
+        }
+        let Some(Ok(body)) = self.body.as_ref() else {
+            return Ok(false);
+        };
+        if !body.is_native() || body.gpu_in_flight() || body.disk_in_flight() {
+            return Ok(false);
+        }
+        if self.native_upload.as_ref().is_some_and(|r| r.is_err())
+            || self.native_code.as_ref().is_some_and(|r| r.is_err())
+            || self.native_resources.as_ref().is_some_and(|r| r.is_err())
+        {
+            return Ok(false);
+        }
+        if self
+            .native_resources
+            .as_ref()
+            .is_some_and(|r| r.as_ref().is_ok_and(|r| !r.admission_quiet()))
+        {
+            return Ok(false);
+        }
+        let room = match site {
+            Site::Upload => Room::allocations(2, Upload::room_asks(body)?)?,
+            Site::Code => Room::allocations(
+                0,
+                Code::room_asks(
+                    body,
+                    self.native_upload
+                        .as_ref()
+                        .and_then(|r| r.as_ref().ok())
+                        .ok_or(Error::State)?,
+                    self.models,
+                )?,
+            )?,
+            Site::StateRam => {
+                let code = self
+                    .native_code
+                    .as_ref()
+                    .and_then(|r| r.as_ref().ok())
+                    .ok_or(Error::State)?;
+                let kv = crate::image::activation::resources::KvLayout::of(
+                    code.model()?,
+                    self.restore_tokens,
+                )?;
+                Room::allocations(0, [(Tier::Ram, Ask::kv(kv.backing()?, 2 << 20))])?
+            }
+            Site::Resources => Room::Resources,
+            Site::Restore => Room::Restore,
+            Site::Acceptance => Room::Acceptance,
+            Site::UploadMap | Site::ResourcesMap => Room::Changed {
+                tier,
+                stamp: Room::stamp(tier),
+            },
+        };
+        self.suspend_native(room, site, tier)
+    }
+    pub(super) unsafe fn suspend_native(
+        &mut self,
+        room: Room,
+        site: Site,
+        tier: Tier,
+    ) -> Result<bool> {
+        let Some(Ok(image)) = self.native_image.as_ref() else {
+            return Ok(false);
+        };
+        let instance = image.instance().ok_or(Error::State)?;
+        let source = self.current_source.ok_or(Error::State)?;
+        let retained = self.retained_activations.as_mut().ok_or(Error::State)?;
+        retained.reserve_suspended()?;
+        let initial = self.restoring.is_none();
+        crate::engine::owner::registry::get(instance)?
+            .suspend_activation(self.restoring.map(|r| r.ticket))?;
+        let pause = Suspension {
+            site,
+            tier,
+            initial,
+            flags: self.progress(),
+            timing: core::mem::take(&mut self.timing),
+            room,
+        };
+        let Some(Ok(image)) = self.native_image.take() else {
+            unreachable!()
+        };
+        let body = self.body.take().and_then(|r| r.ok());
+        let wake = Wake {
+            image,
+            source,
+            channel: self.restore_channel.take(),
+            request: self.restoring.unwrap_or(crate::step::PlacementRequest {
+                ticket: 0,
+                resident: true,
+            }),
+            next: self.next_activation_step,
+            state_tokens: self.restore_tokens,
+            growth: self.restore_growth.take(),
+            body,
+            upload: self.native_upload.take().and_then(|r| r.ok()),
+            code: self.native_code.take().and_then(|r| r.ok()),
+            resources: self.native_resources.take().and_then(|r| r.ok()),
+            graph: None,
+            suspended: Some(pause),
+        };
+        self.retained_activations.as_mut().unwrap().suspend(wake);
+        self.restoring = None;
+        self.current_source = None;
+        self.restore_failed = false;
+        self.reset_image_stages();
+        if initial && !self.native_catalogue_done {
+            self.start_next_image(
+                self.next_activation_step
+                    .checked_add(1)
+                    .ok_or(Error::Capacity)?,
+            )?;
+        }
+        crate::log::note(
+            b"ROLE_IMAGE activation_room_deferred instance=",
+            &[
+                (b"", instance),
+                (b" site=", site as u64),
+                (b" tier=", tier as u64),
+            ],
+        );
+        Ok(true)
+    }
+    pub(super) fn resume_suspended(&mut self, mut wake: Wake) {
+        let pause = wake.suspended.take().unwrap();
+        let now = unsafe { crate::platform::envelope::role_now_ns() };
+        self.current_source = Some(wake.source);
+        self.restoring = (!pause.initial).then_some(wake.request);
+        self.restore_failed = false;
+        self.restore_channel = wake.channel;
+        self.restore_tokens = wake.state_tokens;
+        self.restore_growth = wake.growth;
+        self.next_activation_step = self.next_activation_step.max(wake.next);
+        self.native_image = Some(Ok(wake.image));
+        self.body = wake.body.map(Ok);
+        if let Some(upload) = wake.upload.as_mut() {
+            upload.resume_admission(now);
+        }
+        if let Some(resources) = wake.resources.as_mut() {
+            resources.resume_admission(now);
+        }
+        self.native_upload = wake.upload.map(Ok);
+        self.native_code = wake.code.map(Ok);
+        self.native_resources = wake.resources.map(Ok);
+        self.reset_image_stages();
+        let f = |n| pause.flags & (1u32 << n) != 0u32;
+        self.native_image_done = f(0);
+        self.body_done = f(1);
+        self.body_admitted = true;
+        self.graph_residency_done = f(2);
+        self.native_upload_started = f(3);
+        self.native_upload_done = f(4);
+        self.native_code_started = f(5);
+        self.native_code_done = f(6);
+        self.native_resources_started = f(7);
+        self.native_resources_done = f(8);
+        self.native_acceptance_started = f(9);
+        self.native_acceptance_done = f(10);
+        self.timing = pause.timing;
+        crate::log::note(
+            b"ROLE_IMAGE activation_room_resumed instance=",
+            &[
+                (
+                    b"",
+                    self.native_image
+                        .as_ref()
+                        .and_then(|r| r.as_ref().ok())
+                        .and_then(|i| i.instance())
+                        .unwrap_or(0),
+                ),
+                (b" site=", pause.site as u64),
+                (b" ticket=", wake.request.ticket),
+            ],
+        );
+    }
+}

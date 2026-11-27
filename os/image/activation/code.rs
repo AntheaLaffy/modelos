@@ -235,6 +235,7 @@ fn reserve_ram<T>(
 }
 
 impl<'c> Code<'c> {
+    #[cfg(test)]
     fn needs_room_in<const O: usize, const R: usize>(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
@@ -315,11 +316,11 @@ impl<'c> Code<'c> {
         }
         Ok((count, layout.local_bytes))
     }
-    pub(crate) fn room(
+    pub(crate) fn room_asks(
         body: &Placed,
         tensors: &Upload<'_>,
         factory: &'static dyn Factory,
-    ) -> Result<Option<Tier>> {
+    ) -> Result<alloc::vec::Vec<(Tier, memory::Ask)>> {
         let directory = body.native_directory()?;
         let programs = crate::image::Programs::Native(directory);
         let payload = body.program_payload()?;
@@ -329,15 +330,52 @@ impl<'c> Code<'c> {
             factory.native_layout(&directory)?,
             tensors.channel_facts().3,
         )?;
+        let mut asks = alloc::vec::Vec::new();
+        asks.try_reserve_exact(layout.modules + 3)
+            .map_err(|_| Error::Capacity)?;
+        asks.extend(
+            ram.asks
+                .into_iter()
+                .map(|ask| (Tier::Ram, memory::Ask::from(ask))),
+        );
+        for (index, source) in programs.iter().enumerate() {
+            if crate::image::modules::upload::owner(&programs, index).map_err(|_| Error::Invalid)?
+                != index
+            {
+                continue;
+            }
+            let source = source.map_err(|_| Error::Invalid)?;
+            let cubin = gpu::Cubin::parse(payload.module(source).map_err(|_| Error::Invalid)?)
+                .map_err(|_| Error::Invalid)?;
+            let bytes = large(cubin.image_bytes().map_err(|_| Error::Invalid)? as u64)?;
+            asks.push((Tier::Vram, memory::Ask::from((bytes, 2 << 20))));
+        }
+        Ok(asks)
+    }
+    pub(crate) fn room(
+        body: &Placed,
+        tensors: &Upload<'_>,
+        factory: &'static dyn Factory,
+    ) -> Result<Option<Tier>> {
+        let asks = Self::room_asks(body, tensors, factory)?;
         unsafe {
             objects::with_memory(|memory| {
                 if memory
-                    .needs_room_for(Tier::Ram, ram.asks.into_iter().map(Ok))
+                    .needs_room_for_tiered_asks(
+                        0,
+                        asks.iter()
+                            .copied()
+                            .filter(|(tier, _)| *tier == Tier::Ram)
+                            .map(Ok),
+                    )
                     .map_err(|_| Error::Capacity)?
                 {
                     return Ok(Some(Tier::Ram));
                 }
-                Ok(Self::needs_room_in(programs, payload, &ram, memory)?.then_some(Tier::Vram))
+                Ok(memory
+                    .needs_room_for_tiered_asks(0, asks.into_iter().map(Ok))
+                    .map_err(|_| Error::Capacity)?
+                    .then_some(Tier::Vram))
             })
         }
     }
