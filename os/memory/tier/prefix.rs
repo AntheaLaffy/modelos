@@ -1724,6 +1724,24 @@ impl Store {
         let f = &mut *self.frames[op.slot];
         if !op.done {
             if op.mover.is_none() {
+                // A cancelled save whose Move never started needs no copy
+                // engine: its shadow goes back and it ends unpublished, as one
+                // whose frame cannot map does. Retirement cancels every
+                // draining save (`invalidate`), so waiting here for the engine
+                // another Store holds kept the Store from retiring (RQ1
+                // count-6 on 5ffb9e6f4: a parked copy's RAM eviction waited on
+                // one such save, eviction_waits_prefix draining=1, from its
+                // park to the end of the run, and an 8B's wake behind it).
+                if op.cancelled {
+                    if let Some(shadows) = self.shadows.as_mut() {
+                        shadows.release(op.ring);
+                    }
+                    let completion = op.completion.ok_or(Error::State)?;
+                    let current = op.current.ok_or(Error::State)?;
+                    Self::finish_save(f, op, completion, current, false)?;
+                    op.done = true;
+                    return Ok(true);
+                }
                 if !matches!(copy, CopyEngine::Free(_)) {
                     return Ok(false);
                 }
