@@ -248,6 +248,19 @@ def _copy_path(source, model, shares):
     return path
 
 
+def _post_traffic_stats(control):
+    """The owner's stats after the traffic, or empty ones and the failed read.
+
+    They are a diagnostic of the run, not the run: a read the owner answers
+    late keeps the measured requests standing, and the failure is recorded
+    (quotes 157-158: a run counts when its requests complete).
+    """
+    try:
+        return control('GET', '/modelos_stats'), control('GET', '/modelos/control/stats'), None
+    except RuntimeError as error:
+        return {}, {}, repr(error)
+
+
 def _model_vram_shares(control, shares, names, timeout=0, poll_seconds=.1):
     """Write existing Instance placement intent and retain its frozen reply.
 
@@ -707,12 +720,11 @@ def scene(job, inputs, cfg):
             activation=activation_cost(control,requests,target,cfg['scene'].get('resident_corpus'),
                 cfg['scene']['activation_samples'],cfg['scene']['activation_storage'],job,cfg.get('ready_timeout_s',600),
                 cfg['scene'].get('activation_corpus'))
-        stats = control('GET', '/modelos_stats')
-        management = control('GET', '/modelos/control/stats')
+        stats, management, stats_error = _post_traffic_stats(control)
         scoped = decode_instances(profile_start.get('instance_profiles', []),
                                   management.get('instance_profiles', []))
         save(job/'profile.json', dict(stats=stats, counters=decode(stats),
-                                    instance_profiles=scoped, management=management))
+                                    instance_profiles=scoped, management=management, stats_error=stats_error))
         # A closed batch's verdict is the standard client's own: it gates every stream against the
         # original worker's reference and reports what completed of what was issued. A replay's is the
         # completeness comparison. Never let the replay stub decide a closed scene's pass.
@@ -720,7 +732,7 @@ def scene(job, inputs, cfg):
         if closed is not None:
             closed_pass = closed.get('pass_') is True
         return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
-            measurements=measured, counters=decode(stats),instance_profiles=scoped,parking=parking,activation=activation,
+            measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation,
             # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
             # then failed to forward still has a `bound_image`, and that is the fact the images table reports.
             copies=json.loads((job/'copies.json').read_text()) if (job/'copies.json').is_file() else None,
