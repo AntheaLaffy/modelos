@@ -311,6 +311,31 @@ pub struct Upload<'c> {
     /// The fence the next stage continues after, once every Move fenced.
     fence: Option<u64>,
 }
+/// A shortage is reclaimable only if peer eviction can satisfy the same
+/// original target plan while its source Body and system owners stay held.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Admission {
+    Fits,
+    Reclaim(Tier),
+    Retain(Tier),
+}
+impl Admission {
+    pub(crate) fn tier(self) -> Option<Tier> {
+        match self {
+            Self::Fits => None,
+            Self::Reclaim(t) | Self::Retain(t) => Some(t),
+        }
+    }
+    pub(crate) fn possible(self) -> bool {
+        matches!(self, Self::Reclaim(_))
+    }
+    pub(crate) fn reclaim(self, run: impl FnOnce(Tier) -> bool) -> bool {
+        match self {
+            Self::Reclaim(tier) => run(tier),
+            _ => false,
+        }
+    }
+}
 impl<'c> Upload<'c> {
     /// The two aligned native target parts; each may span physical extents. The owner
     /// uses their existing alignment/extent to ask idle Images for room before
@@ -334,19 +359,55 @@ impl<'c> Upload<'c> {
         let total = bytes[0].checked_add(bytes[1]).ok_or(Error::Capacity)?;
         Ok(total > stats.free_bytes || bytes.into_iter().max().unwrap_or(0) > stats.largest_free)
     }
-    pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
+    pub(crate) fn admission(body: &Placed) -> Result<Admission> {
         let asks = Self::room_asks(body)?;
         unsafe {
-            objects::with_memory(|m| m.needs_room_for_tiered_asks(2, asks.into_iter().map(Ok)))
-                .map_err(|_| Error::Capacity)
+            objects::with_memory(|memory| {
+                Self::admission_in(memory, body.instance(), asks.into_iter())
+            })
+        }
+    }
+    pub(crate) fn admission_in<
+        const O: usize,
+        const R: usize,
+        I: Iterator<Item = (Tier, memory::Ask)> + Clone,
+    >(
+        memory: &memory::ObjectMemory<O, R>,
+        instance: u64,
+        asks: I,
+    ) -> Result<Admission> {
+        let ram = memory
+            .needs_room_for_tiered_asks(
+                2,
+                asks.clone().filter(|(tier, _)| *tier == Tier::Ram).map(Ok),
+            )
+            .map_err(|_| Error::Capacity)?;
+        let tier = if ram {
+            Tier::Ram
+        } else if memory
+            .needs_room_for_tiered_asks(2, asks.clone().map(Ok))
+            .map_err(|_| Error::Capacity)?
+        {
+            Tier::Vram
+        } else {
+            return Ok(Admission::Fits);
+        };
+        if memory
+            .needs_room_after_peers(instance, 2, asks.map(Ok))
+            .map_err(|_| Error::Capacity)?
+        {
+            Ok(Admission::Retain(tier))
+        } else {
+            Ok(Admission::Reclaim(tier))
         }
     }
     pub(crate) fn room_asks(body: &Placed) -> Result<[(Tier, memory::Ask); 2]> {
         let bytes = Self::device_bytes(body)?;
-        let tiers = Self::part_tiers(bytes, Self::share(body));
-        Ok(core::array::from_fn(|n| {
-            (tiers[n], memory::Ask::kv(bytes[n], LARGE))
-        }))
+        Ok(Self::target_asks(bytes, Self::share(body)))
+    }
+    pub(crate) fn target_asks(bytes: [u64; 2], share: u64) -> [(Tier, memory::Ask); 2] {
+        let tiers = Self::part_tiers(bytes, share);
+        core::array::from_fn(|n| (tiers[n], memory::Ask::kv(bytes[n], LARGE)))
     }
     /// Only an unposted map refusal with a quiet original Body may pause.
     pub(crate) fn resume_admission(&mut self, now: u64) {

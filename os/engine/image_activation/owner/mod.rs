@@ -137,7 +137,7 @@ pub(crate) struct Owner {
         >,
     >,
     native_upload_started: bool,
-    upload_wait: Option<(u64, [u64; 2], bool)>,
+    upload_wait: Option<(u64, [u64; 2], bool, image::activation::upload::Admission)>,
     native_upload_done: bool,
     native_code: Option<
         core::result::Result<
@@ -1980,15 +1980,21 @@ impl Owner {
                         return;
                     }
                 }
-                if body.is_native()
-                    && image::activation::upload::Upload::needs_room(body).unwrap_or(false)
+                let admission = body
+                    .is_native()
+                    .then(|| image::activation::upload::Upload::admission(body).ok())
+                    .flatten();
+                if let Some((admission, tier)) =
+                    admission.and_then(|a| a.tier().map(|tier| (a, tier)))
                 {
-                    let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
-                        images.request_room(crate::memory::Tier::Vram, body.instance())
+                    let reclaiming = admission.reclaim(|tier| {
+                        self.retained_activations
+                            .as_mut()
+                            .is_some_and(|images| images.request_room(tier, body.instance()))
                     });
                     let bytes =
                         image::activation::upload::Upload::device_bytes(body).unwrap_or([0; 2]);
-                    let key = (body.instance(), bytes, reclaiming);
+                    let key = (body.instance(), bytes, reclaiming, admission);
                     if self.upload_wait != Some(key) {
                         self.upload_wait = Some(key);
                         puts(c"ROLE_NATIVE_UPLOAD_WAIT instance=");
@@ -1999,6 +2005,10 @@ impl Owner {
                         envelope::role_hex(bytes[1]);
                         puts(c" reclaiming=");
                         envelope::role_hex(u64::from(reclaiming));
+                        puts(c" tier=");
+                        envelope::role_hex(tier as u64);
+                        puts(c" reclaim_possible=");
+                        envelope::role_hex(u64::from(admission.possible()));
                         crate::platform::objects::with_memory(|memory| {
                             for (tier, free, largest) in [
                                 (crate::memory::Tier::Vram, c" vram_free=", c" vram_largest="),
@@ -2017,8 +2027,7 @@ impl Owner {
                         puts(c"; original_upload_target_admission\n");
                     }
                     if !reclaiming {
-                        self.pending_room =
-                            Some((suspended::Site::Upload, crate::memory::Tier::Vram));
+                        self.pending_room = Some((suspended::Site::Upload, tier));
                     }
                     return;
                 }

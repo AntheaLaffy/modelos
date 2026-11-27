@@ -2485,3 +2485,167 @@ fn two_live_small_neighbours_cover_an_earlier_eight_billion_wake_then_serve_thei
         });
     }
 }
+
+#[cfg(feature = "kernel")]
+#[test]
+fn four_fixed_shares_do_not_evict_a_woken_image_for_an_unattainable_ram_upload() {
+    use crate::image::activation::upload::{Admission as UploadAdmission, Upload};
+    use crate::memory::{Ask, Kind, ObjectMemory, Range, Tier};
+    // Match the fixed count-four RAM ledger. The large Body is already
+    // held; an Upload target in RAM is additional storage, not that Body.
+    const TOTAL: u64 = 0x7fe08e000;
+    const BEFORE_MODELS: u64 = 0x74bbe0cb0;
+    const BODY: u64 = 0x3dbe00000;
+    const WEIGHTS: u64 = 0x3d0800000;
+    const FIXED: u64 = 0x1f7000000;
+    const ROTARY: u64 = 0x1400000;
+    let shares = [FIXED; 4];
+    let mut memory: ObjectMemory<64, 128> = ObjectMemory::new(1770);
+    memory
+        .add_range(
+            Tier::Ram,
+            Range {
+                address: 1 << 32,
+                bytes: TOTAL,
+            },
+        )
+        .unwrap();
+    memory
+        .add_range(
+            Tier::Vram,
+            Range {
+                address: 2 << 20,
+                bytes: 4 * FIXED,
+            },
+        )
+        .unwrap();
+    let boot = memory
+        .allocate(Kind::Tensor, Tier::Ram, TOTAL - BEFORE_MODELS, 4096)
+        .unwrap();
+    memory.act_for(2);
+    let body = memory
+        .allocate(Kind::Tensor, Tier::Ram, BODY, 2 << 20)
+        .unwrap();
+    memory.act_for(1);
+    let a = memory
+        .allocate(Kind::Tensor, Tier::Ram, 0x52800000, 2 << 20)
+        .unwrap();
+    memory.act_for(3);
+    let b = memory
+        .allocate(Kind::Tensor, Tier::Ram, 0x52400000, 2 << 20)
+        .unwrap();
+    memory.act_for(5);
+    let d = memory
+        .allocate(Kind::Tensor, Tier::Ram, 64 << 10, 4096)
+        .unwrap();
+    memory.act_for(0);
+    memory.set_ram_share(1, 0x52800000).unwrap();
+    memory.set_ram_share(3, 0x52400000).unwrap();
+    assert_eq!(
+        memory.cache_room(1, 0, 0),
+        0,
+        "share at its floor provides no optional cache room, not a park command"
+    );
+    let source = memory.pin(body).unwrap();
+    let peer = memory.pin(a).unwrap();
+    let asks = Upload::target_asks([WEIGHTS, ROTARY], shares[1]);
+    assert_eq!([asks[0].0, asks[1].0], [Tier::Ram, Tier::Vram]);
+    assert!(memory.stats(Tier::Vram).free_bytes > WEIGHTS);
+    assert!(memory
+        .needs_room_for_tiered_asks(2, asks.into_iter().map(Ok))
+        .unwrap());
+    let stats = memory.stats(Tier::Ram);
+    let used = memory.occupancy();
+    let originals = [boot, body, a, b, d].map(|id| memory.get(id).unwrap());
+    let decision = Upload::admission_in(&memory, 2, asks.into_iter()).unwrap();
+    assert_eq!(decision,UploadAdmission::Retain(Tier::Ram),"even evicting all peer Images cannot fit the extra RAM target beside its original Body and owner-zero system grants");
+    assert_eq!(memory.stats(Tier::Ram), stats);
+    assert_eq!(memory.occupancy(), used);
+    assert_eq!(
+        [boot, body, a, b, d].map(|id| memory.get(id).unwrap()),
+        originals
+    );
+    assert!(
+        memory.free(a).is_err(),
+        "optimistic query did not release the peer's original pin"
+    );
+    // Four independent CPU-backed Instances model the host lifecycle; no
+    // fixture claims a GPU upload/readiness proof for the unplaced 8B.
+    let mut images = [
+        instance(Policy::Deadline, 1),
+        instance(Policy::Deadline, 1),
+        instance(Policy::Deadline, 1),
+        instance(Policy::Deadline, 1),
+    ];
+    images[1].quiesce().unwrap();
+    images[1].retain().unwrap();
+    images[3].quiesce().unwrap();
+    images[3].retain().unwrap();
+    images[0].quiesce().unwrap();
+    images[0].retain().unwrap();
+    images[0].activate().unwrap();
+    assert_eq!(images[0].poll_placement(), Ok(true));
+    let posts = images[0].engine.placement;
+    let mut reclaim_calls = 0;
+    assert!(!decision.reclaim(|tier| {
+        assert_eq!(tier, Tier::Ram);
+        reclaim_calls += 1;
+        images[0].park_idle().unwrap()
+    }));
+    assert_eq!(reclaim_calls, 0);
+    assert_eq!(images[0].engine.placement, posts);
+    assert_eq!(
+        images[0].state(),
+        InstanceState::Ready,
+        "a just-woken Image reaches admission instead of another immediate eviction"
+    );
+    let h = images[0].admit(admission(1, 100), &[3, 4]).unwrap();
+    let mut events = [None; TEST_ROWS];
+    let (mut tokens, mut terminal) = (0, 0);
+    while images[0].accounting().live != 0 {
+        let n = images[0].advance(&mut events).unwrap();
+        for event in events[..n].iter().flatten() {
+            assert!(!event.cancelled);
+            tokens += 1;
+            terminal += u32::from(event.terminal);
+            images[0].acknowledge(1, h, 1).unwrap();
+            if event.terminal {
+                images[0].acknowledge(1, h, 1).unwrap();
+            }
+        }
+    }
+    assert_eq!((tokens, terminal), (2, 1));
+    assert_eq!(images[0].state(), InstanceState::Ready);
+    assert_eq!(images[0].engine.placement, posts);
+    // Feasible RAM reclaim is still requested in RAM, not VRAM. This
+    // smaller target fits after peers yield, and fits now after they do.
+    let feasible = [
+        (Tier::Ram, Ask::kv(0x340000000, 2 << 20)),
+        (Tier::Vram, Ask::kv(ROTARY, 2 << 20)),
+    ];
+    let decision = Upload::admission_in(&memory, 2, feasible.into_iter()).unwrap();
+    assert_eq!(decision, UploadAdmission::Reclaim(Tier::Ram));
+    let mut routed = None;
+    assert!(decision.reclaim(|tier| {
+        routed = Some(tier);
+        true
+    }));
+    assert_eq!(routed, Some(Tier::Ram));
+    memory.unpin(peer).unwrap();
+    for id in [a, b, d] {
+        memory.free(id).unwrap();
+    }
+    assert_eq!(
+        Upload::admission_in(&memory, 2, feasible.into_iter()).unwrap(),
+        UploadAdmission::Fits
+    );
+    assert_eq!(
+        Upload::admission_in(&memory, 2, asks.into_iter()).unwrap(),
+        UploadAdmission::Retain(Tier::Ram),
+        "an impossible plan cannot restart reclaim after each small wake"
+    );
+    memory.unpin(source).unwrap();
+    memory.free(body).unwrap();
+    memory.free(boot).unwrap();
+    assert_eq!(memory.occupancy().0, 0);
+}

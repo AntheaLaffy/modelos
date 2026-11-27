@@ -60,6 +60,21 @@ impl Room {
             })
         }
     }
+    /// The original Upload plan, including RAM targets chosen by an explicit
+    /// share. A suspended retry must not evict peers for an impossible copy.
+    pub(crate) fn upload_admission(
+        &self,
+        instance: u64,
+    ) -> Result<crate::image::activation::upload::Admission> {
+        let Self::Allocations { asks, .. } = self else {
+            return Err(Error::State);
+        };
+        unsafe {
+            crate::platform::objects::with_memory(|m| {
+                Upload::admission_in(m, instance, asks.iter().copied())
+            })
+        }
+    }
     /// Required additional physical VRAM, using the original asks. An
     /// alignment/record-only shortage still needs a neighbour's grant back.
     pub(crate) fn vram_shortfall(&self, wake: &Wake) -> Result<u64> {

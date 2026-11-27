@@ -1091,7 +1091,31 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         preceding: usize,
         asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
     ) -> Result<bool> {
-        let Some(mut records) = self.occupancy().1.checked_sub(preceding) else {
+        self.room_query(None, preceding, asks)
+    }
+    /// An optimistic, read-only reclaim bound. Even every other Instance's
+    /// Objects may go, but the asker's accepted/staged owners and owner-zero
+    /// system Objects remain. This never frees a grant, pin, map or Version.
+    pub(crate) fn needs_room_after_peers(
+        &self,
+        owner: u64,
+        preceding: usize,
+        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
+    ) -> Result<bool> {
+        self.room_query(Some(owner_word(owner)), preceding, asks)
+    }
+    fn room_query(
+        &self,
+        peers: Option<u32>,
+        preceding: usize,
+        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
+    ) -> Result<bool> {
+        let peer = |entry: &Entry| {
+            peers.is_some_and(|owner| entry.owner != 0 && entry.owner != owner)
+                && entry.object.is_some()
+        };
+        let available = self.occupancy().1 + self.entries.iter().filter(|e| peer(e)).count();
+        let Some(mut records) = available.checked_sub(preceding) else {
             return Ok(true);
         };
         let mut snapshots: [Snapshot<R>; TIERS] = core::array::from_fn(|i| {
@@ -1106,6 +1130,15 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
                 records,
             }
         });
+        for entry in self.entries.iter().filter(|entry| peer(entry)) {
+            let object = entry.object.unwrap();
+            snapshots[object.location.tier as usize]
+                .ranges
+                .release(Range {
+                    address: object.location.address,
+                    bytes: object.bytes,
+                })?;
+        }
         for ask in asks {
             let (tier, ask) = ask?;
             if ask.bytes == 0 {

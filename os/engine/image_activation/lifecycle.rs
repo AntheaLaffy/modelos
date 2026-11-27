@@ -2336,7 +2336,18 @@ impl Retained {
         if pause.ready(wake) {
             return false;
         }
-        let tier = pause.tier;
+        let tier = if pause.site == super::owner::suspended::Site::Upload {
+            match pause.room.upload_admission(head.instance) {
+                Ok(crate::image::activation::upload::Admission::Reclaim(tier)) => tier,
+                Ok(
+                    crate::image::activation::upload::Admission::Fits
+                    | crate::image::activation::upload::Admission::Retain(_),
+                ) => return false,
+                Err(_) => pause.tier,
+            }
+        } else {
+            pause.tier
+        };
         let shortfall = if tier == crate::memory::Tier::Vram {
             pause.room.vram_shortfall(wake).unwrap_or(0)
         } else {
