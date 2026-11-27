@@ -368,6 +368,49 @@ mod pressure_tests {
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 22 << 20);
     }
     #[test]
+    fn resources_ram_buffers_are_admitted_before_preparation() {
+        // RQ1 rate-2-fixed on d72c92482: the device check passed while RAM
+        // held 26.9 MB with a 5.4 MB largest extent, and the 2 MiB-aligned
+        // input arena (0x819400 bytes, 10 MiB backed) failed preparation.
+        let ram = [
+            Ask::from((64 << 10, 64)),
+            Ask::from((40 << 10, 4096)),
+            Ask::from((ZERO_BYTES, ZERO_BYTES)),
+            Ask::from((8 << 10, 4096)),
+            Ask::from((10 << 20, ZERO_BYTES)),
+            Ask::from((0, ZERO_BYTES)),
+            Ask::from((4096, 4096)),
+        ];
+        let mut memory = memory::ObjectMemory::<16, 32>::new(98);
+        memory
+            .add_range(
+                Tier::Ram,
+                memory::Range {
+                    address: ZERO_BYTES,
+                    bytes: 8 << 20,
+                },
+            )
+            .unwrap();
+        let before = memory.stats(Tier::Ram);
+        assert!(
+            Resources::ram_needs_room_in(&ram, &memory).unwrap(),
+            "a 10 MiB input arena in 8 MiB of RAM"
+        );
+        assert_eq!(memory.stats(Tier::Ram), before, "a query takes nothing");
+        memory
+            .add_range(
+                Tier::Ram,
+                memory::Range {
+                    address: 1 << 30,
+                    bytes: 32 << 20,
+                },
+            )
+            .unwrap();
+        assert!(!Resources::ram_needs_room_in(&ram, &memory).unwrap());
+        // An arena the model does not declare asks nothing.
+        assert!(!Resources::ram_needs_room_in(&[Ask::from((0, ZERO_BYTES))], &memory).unwrap());
+    }
+    #[test]
     fn preflight_counts_ram_and_declared_device_roles_before_consuming_owners() {
         for (input, metadata, reserved, records) in [
             (0, 0, false, 7),
@@ -1578,12 +1621,140 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<bool> {
+        Ok(Self::short_tier(code, tokens, reserved)?.is_some())
+    }
+    /// The tier preparation cannot place now: RAM when the RAM buffers it
+    /// allocates (`ram_asks`) do not fit, else VRAM when its device asks do
+    /// not, else none. The owner asks that tier for room before taking the
+    /// channel (RQ1 rate-2-fixed on d72c92482: the device check passed while
+    /// RAM held 26.9 MB with a 5.4 MB largest extent, the 2 MiB-aligned
+    /// input arena could not be placed, and the Instance failed).
+    pub(crate) fn short_tier(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+    ) -> Result<Option<Tier>> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
+        let ram = Self::ram_asks(code, tokens, reserved)?;
         unsafe {
             objects::with_memory(|memory| {
-                Self::needs_room_in(kv, local, reserved.is_some(), memory)
+                if Self::ram_needs_room_in(&ram, memory)? {
+                    return Ok(Some(Tier::Ram));
+                }
+                Ok(Self::needs_room_in(kv, local, reserved.is_some(), memory)?
+                    .then_some(Tier::Vram))
             })
         }
+    }
+    /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
+    /// zero, commands, the input and native arenas (no bytes when the model
+    /// declares none) and readback. Metadata is sized for a channel of
+    /// `DEPTH_BOUND` flights and a KV tail of every extent, so the admission
+    /// may wait early by a few KiB, never late.
+    fn ram_asks(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+    ) -> Result<[Ask; 7]> {
+        const DEPTH_BOUND: usize = 256;
+        let model = code.model()?;
+        let uploaded = code.uploaded()?;
+        let layout = uploaded.layout();
+        let mut templates_bytes = 0;
+        for i in 0..layout.modules {
+            let info = uploaded.module(i).map_err(|_| Error::Invalid)?;
+            if !info.source.function_only {
+                templates_bytes = region(templates_bytes, 1, info.template_bytes, 256)?.1;
+            }
+        }
+        let (kv, _, local_bytes) = Self::device_layout(code, tokens, reserved)?;
+        let state = kv.state;
+        let copy_capacity = local_bytes
+            .div_ceil(ZERO_BYTES)
+            .checked_add(kv.zero_copies()?)
+            .and_then(|n| n.checked_add(state.metadata_bytes.div_ceil(ZERO_BYTES)))
+            .and_then(|n| usize::try_from(n).ok())
+            .ok_or(Error::Capacity)?;
+        let retained = code
+            .mappings()?
+            .len()
+            .checked_add(code.tensors().len())
+            .and_then(|n| n.checked_add(SLOTS + KV_EXTENTS))
+            .ok_or(Error::Capacity)?;
+        let (_, end) = region(0, SLOTS, size_of::<Allocation>(), align_of::<Allocation>())?;
+        let (_, end) = region(end, retained, size_of::<&Mapping>(), align_of::<&Mapping>())?;
+        let (_, end) = region(end, layout.entries, size_of::<Entry>(), align_of::<Entry>())?;
+        let (_, end) = region(
+            end,
+            layout.functions,
+            size_of::<Function>(),
+            align_of::<Function>(),
+        )?;
+        let (_, end) = region(end, DEPTH_BOUND, size_of::<Flight>(), align_of::<Flight>())?;
+        let (_, end) = region(
+            end,
+            copy_capacity,
+            size_of::<DmaCopy>(),
+            align_of::<DmaCopy>(),
+        )?;
+        let (_, end) = region(
+            end,
+            1,
+            size_of::<Option<Pool>>(),
+            align_of::<Option<Pool>>(),
+        )?;
+        let (_, end) = region(
+            end,
+            1,
+            size_of::<Option<Source>>(),
+            align_of::<Option<Source>>(),
+        )?;
+        let metadata_alignment = align_of::<Allocation>()
+            .max(align_of::<Entry>())
+            .max(align_of::<Function>())
+            .max(align_of::<Flight>()) as u64;
+        let words = copy_capacity
+            .checked_mul(11)
+            .and_then(|n| n.checked_add(6))
+            .filter(|n| *n < (1 << 21))
+            .ok_or(Error::Capacity)?;
+        let commands = page(
+            words
+                .checked_mul(4)
+                .and_then(|n| n.checked_add(4))
+                .ok_or(Error::Capacity)? as u64,
+        )?;
+        let arena = |bytes: u64| {
+            bytes
+                .checked_add(ZERO_BYTES - 1)
+                .map(|n| n & !(ZERO_BYTES - 1))
+                .ok_or(Error::Capacity)
+        };
+        Ok([
+            Ask::from((end as u64, metadata_alignment)),
+            Ask::from((page(templates_bytes as u64)?, 4096)),
+            Ask::from((ZERO_BYTES, ZERO_BYTES)),
+            Ask::from((commands, 4096)),
+            Ask::from((arena(state.input_bytes as u64)?, ZERO_BYTES)),
+            Ask::from((arena(state.metadata_bytes)?, ZERO_BYTES)),
+            Ask::from((page(u64::from(model.facts().batch) * 8)?, 4096)),
+        ])
+    }
+    /// Whether `ram`, Resources' RAM buffers, needs room in RAM: each is one
+    /// aligned extent of its own record.
+    fn ram_needs_room_in<const O: usize, const R: usize>(
+        ram: &[Ask],
+        memory: &memory::ObjectMemory<O, R>,
+    ) -> Result<bool> {
+        memory
+            .needs_room_for_tiered_asks(
+                0,
+                ram.iter()
+                    .copied()
+                    .filter(|ask| ask.bytes != 0)
+                    .map(|ask| Ok((Tier::Ram, ask))),
+            )
+            .map_err(|_| Error::Capacity)
     }
     fn needs_room_in<const O: usize, const R: usize>(
         kv: KvLayout,

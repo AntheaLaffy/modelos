@@ -2583,16 +2583,20 @@ impl Owner {
                         }
                     }
                 }
-                if image::activation::resources::Resources::needs_room(
+                // The tier preparation cannot place now (RAM for its
+                // buffers, else VRAM) is asked for room before the channel
+                // is taken; a refusal there is a wait, never a failure.
+                if let Some(tier) = image::activation::resources::Resources::short_tier(
                     code,
                     self.restore_tokens,
                     &self.restore_growth,
                 )
-                .unwrap_or(false)
+                .unwrap_or(None)
                 {
-                    let reclaiming = self.retained_activations.as_mut().is_some_and(|images| {
-                        images.request_room(crate::memory::Tier::Vram, code.instance())
-                    });
+                    let reclaiming = self
+                        .retained_activations
+                        .as_mut()
+                        .is_some_and(|images| images.request_room(tier, code.instance()));
                     resources_wait(
                         &mut self.resources_wait,
                         code.instance(),
@@ -2601,12 +2605,11 @@ impl Owner {
                         self.restore_growth
                             .as_ref()
                             .map_or(0, |state| state.bytes()),
-                        crate::memory::Tier::Vram,
+                        tier,
                         reclaiming,
                     );
                     if !reclaiming {
-                        self.pending_room =
-                            Some((suspended::Site::Resources, crate::memory::Tier::Vram));
+                        self.pending_room = Some((suspended::Site::Resources, tier));
                     }
                     return;
                 }
