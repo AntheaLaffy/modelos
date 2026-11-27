@@ -124,7 +124,23 @@ pub unsafe fn schedule_plan(
         .iter()
         .position(|c| c.id == choice.high)?;
     let plan = crate::engine::policy::schedule::plan(choice, lists[index], held)?;
-    (plan != *held).then_some(plan)
+    if plan == *held {
+        return None;
+    }
+    // One line each time the High holder changes: which Image's Steps
+    // preempt the others' at a CTA boundary is otherwise not in the log (RQ1
+    // count-6 on 9608e0368: 0.6B TPOT medians 107-128 ms beside two 8B
+    // Images, 15.7 ms in the fixed twin).
+    crate::log::note(
+        b"ROLE_SCHEDULE high instance=",
+        &[
+            (b"", choice.high),
+            (b" deadline=", contenders[index].deadline.unwrap_or(0)),
+            (b" contenders=", count as u64),
+            (b" now=", crate::platform::envelope::role_now_ns()),
+        ],
+    );
+    Some(plan)
 }
 
 /// One pass over every Instance: poll each, then post where a channel is free.
