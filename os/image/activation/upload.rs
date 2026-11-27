@@ -292,6 +292,7 @@ pub struct Upload<'c> {
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,
+    map_waiting: Option<Tier>,
     done: bool,
     started: u64,
     first_post: Option<u64>,
@@ -469,6 +470,7 @@ impl<'c> Upload<'c> {
             compute,
             failed: None,
             mmu_error: None,
+            map_waiting: None,
             done: false,
             started: now,
             first_post: None,
@@ -734,6 +736,7 @@ impl<'c> Upload<'c> {
             id,
             failed: None,
             mmu_error: None,
+            map_waiting: None,
             done: false,
             started: now,
             first_post: None,
@@ -882,6 +885,44 @@ impl<'c> Upload<'c> {
         self.target_counts.iter().sum::<usize>() + 1
     }
     /// Exact hardware-fence failure, separate from the Step-level error.
+    /// As Resources, an unposted page-table Capacity refusal retains the
+    /// exact reservation and asks the original RAM reclaim path for records.
+    pub(crate) fn map_waiting(&self) -> Option<Tier> {
+        self.map_waiting
+    }
+    fn mapping_progress(
+        &mut self,
+        result: core::result::Result<bool, (memory::Error, bool)>,
+    ) -> Result<bool> {
+        let waiting = self.map_waiting.is_some();
+        let result = super::resources::mapping_progress(
+            &mut self.map_waiting,
+            result.map_err(|(error, finish)| (error, finish, self.mapped)),
+        );
+        if self.map_waiting.is_some() && !waiting {
+            unsafe {
+                let slot = &*self.slots.add(self.mapped);
+                super::retirement::refusal(
+                    c"upload_map_wait",
+                    memory::Error::Capacity,
+                    slot.id,
+                    slot.id
+                        .and_then(|id| objects::with_memory(|m| m.get(id)).ok())
+                        .map_or(0, |object| object.bytes),
+                );
+            }
+        }
+        match result {
+            Ok(done) => {
+                self.mmu_error = None;
+                Ok(done)
+            }
+            Err((error, _, _)) => {
+                self.mmu_error = Some(error);
+                Err(Error::Engine)
+            }
+        }
+    }
     pub fn mmu_error(&self) -> Option<memory::Error> {
         self.mmu_error
     }
@@ -1305,51 +1346,34 @@ impl Upload<'static> {
     /// One mapping action a pass: the targets and command first, then each
     /// source once its own load fenced.
     unsafe fn map_next(&mut self, body: &Placed, space: &mut Space<'_>) -> Result<bool> {
-        if self.mapped >= self.base_maps() && (*self.slots.add(self.mapped)).id.is_none() {
+        if self.mapped >= self.base_maps() {
             let index = self.mapped - self.base_maps();
-            let (kind, piece) = if index < self.weights_count {
-                (NativePart::Weights, index)
-            } else {
-                (NativePart::Rotary, index - self.weights_count)
-            };
-            let Some(part) = body.fenced_part(kind, piece)? else {
-                return Ok(false);
-            };
             let slot = &mut *self.slots.add(self.mapped);
-            slot.id = Some(part.object());
-            self.sources.add(index).write(part);
-            let p = &*self.sources.add(index);
-            slot.reservation = Some(space.reserve_object(p.owner.object(), 2 << 20).map_err(
-                |e| {
-                    self.mmu_error = Some(e);
-                    Error::Capacity
-                },
-            )?);
+            if slot.id.is_none() {
+                let (kind, piece) = if index < self.weights_count {
+                    (NativePart::Weights, index)
+                } else {
+                    (NativePart::Rotary, index - self.weights_count)
+                };
+                let Some(part) = body.fenced_part(kind, piece)? else {
+                    return Ok(false);
+                };
+                slot.id = Some(part.object());
+                self.sources.add(index).write(part);
+            }
+            // A refused reservation leaves the same source owner in place.
+            // Retry that reservation rather than treating id=Some as mapped.
+            if slot.reservation.is_none() && slot.pending.is_none() && slot.mapped.is_none() {
+                match space.reserve_object(slot.id.ok_or(Error::State)?, 2 << 20) {
+                    Ok(reservation) => slot.reservation = Some(reservation),
+                    Err(error) => return self.mapping_progress(Err((error, false))),
+                }
+            }
         }
         let slot = &mut *self.slots.add(self.mapped);
-        if let Some(pending) = slot.pending.take() {
-            match pending.finish(space) {
-                Ok(m) => {
-                    slot.mapped = Some(m);
-                    self.mapped += 1;
-                }
-                Err((memory::Error::Busy, p)) => slot.pending = Some(p),
-                Err((e, p)) => {
-                    slot.pending = Some(p);
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
-            }
-        } else {
-            let r = slot.reservation.take().ok_or(Error::State)?;
-            match space.map(slot.id.ok_or(Error::State)?, r) {
-                Ok(p) => slot.pending = Some(p),
-                Err((e, r)) => {
-                    slot.reservation = Some(r);
-                    self.mmu_error = Some(e);
-                    return Err(Error::Engine);
-                }
-            }
+        let result = slot.map_step(space);
+        if self.mapping_progress(result)? {
+            self.mapped += 1;
         }
         Ok(true)
     }
@@ -1476,6 +1500,179 @@ mod pressure_tests {
         ));
     }
 
+    #[test]
+    fn upload_map_record_refusal_reclaims_then_maps_the_same_target_and_va() {
+        let _host = objects::HostPool::new(0);
+        use crate::gpu::page_tables::{PageTables, Quiescent};
+        use crate::gpu::simulated::Mmu;
+        use crate::memory::{Location, Range};
+        let mut memory = memory::ObjectMemory::<8, 32>::new(614);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 0x100000,
+                    bytes: 32 << 20,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 << 20,
+                    bytes: 1 << 30,
+                },
+            )
+            .unwrap();
+        let target = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 << 20, 2 << 20)
+            .unwrap();
+        let peers: std::vec::Vec<_> = (0..6)
+            .map(|_| {
+                memory
+                    .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                    .unwrap()
+            })
+            .collect();
+        let original = memory.get(target).unwrap();
+        let root = Location {
+            tier: Tier::Ram,
+            address: 0x80000,
+        };
+        let va = 0x40000000;
+        let mut tables = PageTables::<16>::new(
+            root,
+            Range {
+                address: va,
+                bytes: 1 << 30,
+            },
+        )
+        .unwrap();
+        let mut hw = Mmu::default();
+        let quiet = unsafe { Quiescent::after_work_fence() };
+        let before = (
+            memory.stats(Tier::Ram),
+            memory.stats(Tier::Vram),
+            memory.occupancy(),
+        );
+        let refusal = tables
+            .map(&mut memory, &mut hw, target, va, &quiet)
+            .err()
+            .unwrap();
+        assert_eq!(refusal, memory::Error::Capacity);
+        assert!(!tables.uncertain());
+        assert!(
+            hw.words.is_empty(),
+            "no parent pointer or PTE was published"
+        );
+        assert_eq!(
+            (
+                memory.stats(Tier::Ram),
+                memory.stats(Tier::Vram),
+                memory.occupancy()
+            ),
+            before,
+            "the prepared directory grants were all returned"
+        );
+        assert_eq!(memory.get(target).unwrap(), original);
+        let mut allocation = Allocation::new();
+        allocation.id = Some(target);
+        // Only the Upload admission/mapping control is exercised; no channel,
+        // executable module or simulated model completion is granted here.
+        let mut upload = Upload {
+            cache: None,
+            owner: (target, target, 1),
+            ranges: [crate::image::FileRange {
+                offset: 0,
+                bytes: 4096,
+            }; 2],
+            sources: ptr::null_mut(),
+            source_count: 0,
+            weights_count: 0,
+            target_counts: [1, 0],
+            source_appended: 0,
+            copied: 0,
+            map_count: 1,
+            metadata: None,
+            command: None,
+            slots: &mut allocation,
+            refs: ptr::null_mut(),
+            copies: ptr::null_mut(),
+            flights: ptr::null_mut(),
+            copy_count: 0,
+            depth: 0,
+            taken: None,
+            device: None,
+            mapped: 0,
+            id: 101,
+            queue: 3,
+            rm_handle: 4,
+            compute: None,
+            failed: None,
+            mmu_error: None,
+            map_waiting: None,
+            done: false,
+            started: 0,
+            first_post: None,
+            posted: false,
+            bytes_uploaded: 0,
+            disk_outstanding_at_posts: 0,
+            moves: alloc::vec::Vec::new(),
+            nodes: alloc::vec::Vec::new(),
+            appended: 0,
+            fence: None,
+        };
+        let result = upload.mapping_progress(Err((refusal, false)));
+        assert_eq!(
+            result,
+            Ok(false),
+            "an unposted Upload map refusal waits instead of failing its Instance"
+        );
+        assert_eq!(upload.map_waiting(), Some(Tier::Ram));
+        assert_eq!(upload.map_index(), 0);
+        assert!(upload.failed.is_none());
+        assert_eq!(allocation.id, Some(target));
+        // The original reclaim path can release optional neighbours; keep one
+        // peer to prove the target retry does not rebuild every live owner.
+        let kept = peers[0];
+        for peer in peers.into_iter().skip(1) {
+            memory.free(peer).unwrap();
+        }
+        let pending = tables
+            .map(&mut memory, &mut hw, target, va, &quiet)
+            .ok()
+            .unwrap();
+        assert_eq!(upload.mapping_progress(Ok(false)), Ok(false));
+        assert_eq!(upload.map_waiting(), None);
+        assert_eq!(memory.free(target), Err(memory::Error::Busy));
+        let mapping = pending.finish(&mut tables, &mut hw).ok().unwrap();
+        assert_eq!(upload.mapping_progress(Ok(true)), Ok(true));
+        assert_eq!(mapping.object(), target);
+        assert_eq!(mapping.virtual_address(), va);
+        assert_eq!(memory.get(target).unwrap(), original);
+        assert!(memory.get(kept).is_ok());
+        assert_eq!(hw.translate(root, va).unwrap(), original.location);
+        // Host MMU simulation only: this is not an executable model's Ready
+        // binding, physical GPU DMA, or a completed client response.
+        for error in [
+            memory::Error::Invalid,
+            memory::Error::Busy,
+            memory::Error::Uncertain,
+            memory::Error::NoSpace,
+        ] {
+            assert_eq!(
+                upload.mapping_progress(Err((error, false))),
+                Err(Error::Engine)
+            );
+            assert_eq!(upload.mmu_error(), Some(error));
+        }
+        assert_eq!(
+            upload.mapping_progress(Err((memory::Error::Capacity, true))),
+            Err(Error::Engine),
+            "a refused accepted-map finish remains an error"
+        );
+    }
     #[test]
     fn native_weights_use_two_extents_in_the_recorded_fragmented_vram_and_one_va() {
         use crate::gpu::{

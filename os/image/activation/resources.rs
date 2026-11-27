@@ -1192,7 +1192,7 @@ fn region(at: usize, count: usize, bytes: usize, alignment: usize) -> Result<(us
 /// back. Keep its original object/VA and ask the existing RAM reclaim path
 /// for records before retrying. A refused finish or uncertain write stays an
 /// error, never a new fence or a completed mapping.
-fn mapping_progress(
+pub(crate) fn mapping_progress(
     waiting: &mut Option<Tier>,
     result: core::result::Result<bool, (memory::Error, bool, usize)>,
 ) -> core::result::Result<bool, (memory::Error, bool, usize)> {

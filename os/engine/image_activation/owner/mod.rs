@@ -2089,7 +2089,13 @@ impl Owner {
                             envelope::role_hex((1 + parts[1].more.len()) as u64);
                             puts(c"; code_kv_binding_pending\n");
                         }
-                        Ok(false) => {}
+                        Ok(false) => {
+                            if let Some(tier) = upload.map_waiting() {
+                                if let Some(images) = self.retained_activations.as_mut() {
+                                    images.request_room(tier, body.instance());
+                                }
+                            }
+                        }
                         Err(code) => {
                             self.native_upload_done = true;
                             self.boot.fail(envelope::role_now_ns());
