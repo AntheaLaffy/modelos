@@ -26,6 +26,9 @@ struct Fake {
     /// What the device reported for the Step that just fenced, as a real
     /// Instance's `Gpu` holds it.
     device_busy_ns: u64,
+    /// What it reports to the Step pacing: its Step time, earliest deadline
+    /// and earliest deadline still ahead (`paced_out`).
+    pace: (u64, Option<u64>, Option<u64>),
     /// The busy time the owner last observed, so a test can read what the
     /// loop handed the policy rather than guessing it.
     observed_busy_ns: u64,
@@ -44,6 +47,7 @@ impl Fake {
             submit_error: None,
             device_busy_ns: 0,
             observed_busy_ns: 0,
+            pace: (0, None, None),
         }
     }
 }
@@ -115,6 +119,15 @@ impl Instance for Fake {
     fn ack(&mut self, _: &Event, _: u64) -> Result<()> {
         self.acks += 1;
         Ok(())
+    }
+    fn step_ns(&self) -> u64 {
+        self.pace.0
+    }
+    fn earliest_deadline(&self) -> Option<u64> {
+        self.pace.1
+    }
+    fn earliest_on_time(&self, _now: u64) -> Option<u64> {
+        self.pace.2
     }
 }
 
@@ -1412,5 +1425,60 @@ fn late_work_on_a_long_step_yields_to_on_time_work_on_a_shorter_one() {
     assert!(
         !paced_out(0, &short_late, now),
         "late work on a short Step is never held for a long one"
+    );
+}
+
+#[test]
+fn an_instance_that_cannot_post_holds_no_longer_step_back() {
+    const MS: u64 = 1_000_000;
+    let now = 1_000 * MS;
+    // RQ1 count-12 on 1353e8918 completed 267 of 3600: parked and draining
+    // Instances still held every longer Step back by their deadlines.
+    let mut short = Fake::new(false, 0);
+    short.pace = (5 * MS, Some(now), Some(now));
+    let mut long = Fake::new(false, 0);
+    long.pace = (30 * MS, Some(now + 90 * MS), Some(now + 90 * MS));
+    let mut fakes: BTreeMap<u64, Fake> = BTreeMap::from([(1, short), (2, long)]);
+    let parked = Candidate {
+        id: 1,
+        state: 3,
+        channel: 0,
+        in_flight: 0,
+    };
+    let mut candidates = [parked, instance(2, 1, 0)];
+    let mut events = [None; EVENTS];
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        now,
+    )
+    .unwrap();
+    assert_eq!(fakes[&1].posted, 0, "a parked Instance posts nothing");
+    assert_eq!(
+        fakes[&2].posted, 1,
+        "and holds the long Step back from no one"
+    );
+    fakes.get_mut(&2).unwrap().in_flight = false;
+    let mut candidates = [instance(1, 0, 0), instance(2, 1, 0)];
+    pass(
+        &mut candidates,
+        &mut fakes,
+        |all, id| lookup(all, id),
+        &mut events,
+        &Runlists::empty(),
+        &mut [0; MAX_INSTANCES],
+        &mut 0,
+        now,
+    )
+    .unwrap();
+    assert_eq!(fakes[&1].posted, 1, "the short Instance, ready, posts");
+    assert_eq!(
+        fakes[&2].posted, 1,
+        "and its token due now holds the long Step"
     );
 }

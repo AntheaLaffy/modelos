@@ -234,6 +234,11 @@ pub fn pass<S>(
     // which the pacing rule reads (`paced_out`).
     let mut pace = [(0u64, None::<u64>, None::<u64>); MAX_INSTANCES];
     for index in 0..count {
+        // Only an Instance that may post holds others back: a parked or
+        // draining one cannot run the Step its tokens wait for.
+        if !POSTABLE.contains(&candidates[index].state) {
+            continue;
+        }
         if let Some(instance) = lookup(storage, candidates[index].id) {
             pace[index] = (
                 instance.step_ns(),
