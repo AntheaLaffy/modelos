@@ -95,20 +95,23 @@ class ModelWorker:
         with self.stepper._lock:
             native = self._native_ids(request_ids)
             self.engine.abort_request(native,internal=True)
+            if native:
+                from eval.bench.aegaeon_connector import discard_worker
+                self.stepper.core.model_executor.collective_rpc(discard_worker,args=(native,))
             for logical in request_ids:
                 actual = self.logical_to_native.pop(logical,None)
                 if actual is not None:
                     self.native_to_logical.pop(actual,None)
 
-    def park(self):
-        self.residency.park()
+    def park(self, sleep_weights=True):
+        self.residency.park(sleep_weights=sleep_weights)
 
     def wake(self):
         self.residency.wake()
 
     def state(self):
         requests = self.stepper.scheduler.requests
-        return {'model_id':self.model_id,'parked':self.residency.parked,
+        return {'model_id':self.model_id,'parked':self.residency.parked,'weights_parked':self.residency.weights_parked,
                 'requests':{logical:({'backend_request_id':native,
                                      'computed_tokens':requests[native].num_computed_tokens,
                                      'num_tokens':requests[native].num_tokens}
@@ -142,7 +145,7 @@ def serve_connection(worker, connection):
                     result = worker.add(message['request_id'],message['prompt'],message['params'])
                 elif command == 'step':result = worker.step(message['request_ids'])
                 elif command == 'abort':result = worker.abort(message['request_ids'])
-                elif command == 'park':result = worker.park()
+                elif command == 'park':result = worker.park(sleep_weights=message.get('sleep_weights',True))
                 elif command == 'wake':result = worker.wake()
                 elif command == 'state':result = worker.state()
                 elif command == 'close':

@@ -168,9 +168,10 @@
         "eval/bench/evidence/aegaeon-policy-components-cpu-r1.json",
         "eval/bench/evidence/aegaeon-stepper-cpu-r1.json",
         "eval/bench/evidence/aegaeon-kv-checkpoint-cpu-r1.json",
-        "eval/bench/evidence/aegaeon-worker-cpu-r1.json"
+        "eval/bench/evidence/aegaeon-worker-cpu-r1.json",
+        "eval/bench/evidence/aegaeon-batch-handoff-cpu-r1.json"
       ],
-      "next": "Integrate prefill/decode batch lifecycle and cost-driven model switching/frontend; real model/checkpoint function remains unrun."
+      "next": "Per-batch KV-only transitions and retained CPU checkpoints now covered; integrate full grouped-prefill/decode controller, measured costs and frontend before real function/scene."
     }
   ],
   "shared_workload_preparation": {

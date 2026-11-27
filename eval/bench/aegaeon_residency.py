@@ -11,11 +11,15 @@ class TurnResidency:
             raise ValueError('Weights must use the native sleep-enabled allocator')
         self.stepper, self.pools = stepper, tuple(pools)
         self.parked = False
+        self.weights_parked = False
 
-    def park(self):
+    def park(self, sleep_weights=True):
         from eval.bench.aegaeon_connector import capture_worker
         with self.stepper._lock:
             if self.parked:
+                if sleep_weights and not self.weights_parked:
+                    self.stepper.core.model_executor.sleep(1)
+                    self.weights_parked = True
                 return
             if self.stepper._stepping:
                 raise RuntimeError('Cannot park inside an execution step')
@@ -23,6 +27,7 @@ class TurnResidency:
             # Synchronizes the worker while retaining all native request state.
             core.pause_scheduler(mode='keep', clear_cache=False)
             try:
+                live_ids = tuple(scheduler.requests)
                 entries = []
                 for request in scheduler.requests.values():
                     tokens = request.num_computed_tokens
@@ -32,8 +37,9 @@ class TurnResidency:
                             raise ValueError('Unexpected checkpoint KV group count')
                         entries.append((request.request_id, tokens, tuple(groups[0])))
                 # Workers retain CPU bytes. Only metadata crosses the executor RPC.
-                replies = core.model_executor.collective_rpc(capture_worker, args=(entries,))
-                expected = {request_id: tokens for request_id, tokens, blocks in entries}
+                replies = core.model_executor.collective_rpc(capture_worker, args=(entries,live_ids))
+                expected = {key:value for key,value in scheduler.connector.catalog.items() if key in live_ids}
+                expected.update({request_id:tokens for request_id,tokens,blocks in entries})
                 if not replies or any(reply != expected for reply in replies):
                     raise RuntimeError('Incomplete worker checkpoint; original KV still owned')
             except Exception:
@@ -41,7 +47,7 @@ class TurnResidency:
                 # engine rather than leaving it paused after a failed backup.
                 core.resume_scheduler()
                 raise
-            scheduler.connector.publish_checkpoints(entries)
+            scheduler.connector.publish_checkpoints(entries,live_ids)
             # Release only after all workers acknowledge the completed capture.
             # Keep the connector snapshots; default EngineCore.sleep clears them.
             if not core.reset_prefix_cache(reset_running_requests=True, reset_connector=False):
@@ -49,7 +55,9 @@ class TurnResidency:
             for pool in self.pools:
                 pool.page_allocator.stop_prealloc_thread()
                 pool.trim()
-            core.model_executor.sleep(1)
+            if sleep_weights:
+                core.model_executor.sleep(1)
+                self.weights_parked = True
             self.parked = True
 
     def wake(self):
@@ -59,7 +67,11 @@ class TurnResidency:
             core = self.stepper.core
             # Restores weights and resumes the native scheduler. Its connector
             # allocates new KV blocks and loads them before dependent execution.
-            core.wake_up()
+            if self.weights_parked:
+                core.wake_up()
+            else:
+                core.resume_scheduler()
             for pool in self.pools:
                 pool.page_allocator.start_prealloc_thread()
             self.parked = False
+            self.weights_parked = False

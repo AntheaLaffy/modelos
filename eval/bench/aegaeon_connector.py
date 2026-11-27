@@ -40,13 +40,20 @@ class AegaeonKVConnector(KVConnectorBase_V1):
         regions = block_regions(self._kv_cache_config, kv_caches)
         self.store = KVBlockStore(regions, self.block_size, torch.cuda.synchronize)
 
-    def capture_active(self, entries):
+    def capture_active(self, entries, live_ids=None):
         if self.store is None:
             raise RuntimeError('Worker KV tensors are not registered')
-        return self.store.capture(entries)
+        return self.store.capture(entries,retain=live_ids)
 
-    def publish_checkpoints(self, entries):
-        self.catalog = {request_id: tokens for request_id, tokens, blocks in entries}
+    def publish_checkpoints(self, entries, live_ids=None):
+        retained = ({key:value for key,value in self.catalog.items() if key in live_ids}
+                    if live_ids is not None else {})
+        retained.update({request_id:tokens for request_id,tokens,blocks in entries})
+        self.catalog = retained
+
+    def discard_active(self, request_ids):
+        if self.store is not None:
+            self.store.discard(request_ids)
 
     def get_num_new_matched_tokens(self, request, num_computed_tokens):
         saved = min(self.catalog.get(request.request_id, 0), request.num_tokens - 1)
@@ -91,6 +98,11 @@ class AegaeonKVConnector(KVConnectorBase_V1):
         return False, None
 
 
-def capture_worker(worker, entries):
+def capture_worker(worker, entries, live_ids=None):
     from vllm.distributed.kv_transfer import get_kv_transfer_group
-    return get_kv_transfer_group().capture_active(entries)
+    return get_kv_transfer_group().capture_active(entries,live_ids)
+
+
+def discard_worker(worker, request_ids):
+    from vllm.distributed.kv_transfer import get_kv_transfer_group
+    get_kv_transfer_group().discard_active(request_ids)

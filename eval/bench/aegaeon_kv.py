@@ -10,6 +10,8 @@ from dataclasses import dataclass
 class Checkpoint:
     computed_tokens: int
     rows: tuple[int, ...]
+    buffers: dict
+    generation: int
 
 
 def block_regions(config, caches):
@@ -41,9 +43,15 @@ class KVBlockStore:
         self.synchronize = synchronize
         self.copy_row = copy_row or (lambda dst, src: dst.copy_(src, non_blocking=False))
         self.checkpoints = {}
-        self.payloads = {}
+        self._generation = 0
 
-    def capture(self, entries):
+    @property
+    def payloads(self):
+        if not self.checkpoints:
+            return {}
+        return max(self.checkpoints.values(),key=lambda c:c.generation).buffers
+
+    def capture(self, entries, retain=None):
         # One physical block may back several requests sharing a prefix.
         blocks, indices, checkpoints = [], {}, {}
         for request_id, tokens, request_blocks in entries:
@@ -56,7 +64,7 @@ class KVBlockStore:
                     indices[block] = len(blocks)
                     blocks.append(block)
                 rows.append(indices[block])
-            checkpoints[request_id] = Checkpoint(tokens, tuple(rows))
+            checkpoints[request_id] = (tokens, tuple(rows))
         # Publish only a complete new generation. On failure the old one stays.
         self.synchronize()
         payloads = {}
@@ -67,8 +75,13 @@ class KVBlockStore:
                 self.copy_row(cpu[row], region[block])
             payloads[name] = cpu
         self.synchronize()
-        self.payloads, self.checkpoints = payloads, checkpoints
-        return {key: value.computed_tokens for key, value in checkpoints.items()}
+        retained = ({key:value for key,value in self.checkpoints.items() if key in retain}
+                    if retain is not None else {})
+        self._generation += 1
+        retained.update({key:Checkpoint(value[0],value[1],payloads,self._generation)
+                         for key,value in checkpoints.items()})
+        self.checkpoints = retained
+        return {key:value.computed_tokens for key,value in retained.items()}
 
     def restore(self, request_id, destination_blocks):
         checkpoint = self.checkpoints[request_id]
@@ -76,12 +89,10 @@ class KVBlockStore:
             raise ValueError('Resume needs every checkpoint destination block')
         for name, region in self.regions.items():
             for cpu_row, block in zip(checkpoint.rows, destination_blocks):
-                self.copy_row(region[block], self.payloads[name][cpu_row])
+                self.copy_row(region[block], checkpoint.buffers[name][cpu_row])
         # The connector may announce ready only after this completes.
         self.synchronize()
 
     def discard(self, request_ids):
         for request_id in request_ids:
             self.checkpoints.pop(request_id, None)
-        if not self.checkpoints:
-            self.payloads.clear()

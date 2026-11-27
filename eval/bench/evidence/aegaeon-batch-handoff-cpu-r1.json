@@ -1,0 +1,20 @@
+{
+  "scope": "CPU-verified multi-batch checkpoint ownership and KV-only residency transition; no physical GPU execution",
+  "problem": "After a batch is offloaded, a later capture of only the currently resident requests previously replaced the earlier CPU backups/catalog. A same-model batch switch also needs to release KV without sleeping weights.",
+  "change": [
+    "Each checkpoint retains its own CPU buffer generation; capturing resident requests preserves older checkpoints for still-live IDs, even when the same GPU block IDs are reused with different data. No full elastic VA read.",
+    "Catalog and worker capture acknowledgements cover all still-live checkpoints; finished/cancelled IDs drop their references. Cancellation explicitly discards owned worker checkpoints.",
+    "KV-only park captures/releases KV but keeps weights resident; a later model switch can upgrade that parked state to weight sleep without recapturing or losing the CPU-only state. Wake distinguishes the two modes."
+  ],
+  "validation": {
+    "handoff_tests": 23,
+    "handoff_exit": 0,
+    "handoff_log": "/workspaces/modelos/jobs/base-aegaeon-batch-handoff-confirm-r1/handoff-tests.log",
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-batch-handoff-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limits": "Real CPU tensor data/native API and JSON-pipe tests; model execution, worker RPC, GPU synchronization/weights residency remain CPU substitutes. No EngineCore/model/GPU construction, serving scene, profile, SLO/capacity or inference qualification.",
+  "next": "Wire the grouped-prefill/decode controller to these per-batch and per-model transitions, then frontend and real function under coordinator steering."
+}

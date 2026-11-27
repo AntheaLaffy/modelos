@@ -21,9 +21,10 @@ class Queue(deque):
 
 class CPUEngine:
     def __init__(self,finish=False):
-        self.calls=[];self.finish=finish
+        self.calls=[];self.finish=finish;self.discarded=[]
         scheduler=NS(running=[],waiting=Queue(),skipped_waiting=Queue(),requests={})
         core=NS(batch_queue=None,scheduler=scheduler,vllm_config=NS(model_config=NS(enable_sleep_mode=True)))
+        core.model_executor=NS(collective_rpc=lambda method,args:self.discarded.append(args[0]))
         self.engine_core=NS(engine_core=core,shutdown=lambda:self.calls.append('shutdown'))
     def add_request(self,request_id,prompt,params):
         native='internal-'+request_id
@@ -87,6 +88,7 @@ class WorkerTests(unittest.TestCase):
         worker.abort(['held'])
         self.assertEqual(engine.calls[-1],('abort',['internal-held'],True))
         self.assertFalse(worker.logical_to_native)
+        self.assertEqual(engine.discarded,[['internal-held']])
         worker.close();worker.close();self.assertEqual(engine.calls.count('shutdown'),1)
 
     def test_native_llm_step_output_processor_and_stop_abort_are_reached(self):
@@ -133,6 +135,18 @@ class WorkerTests(unittest.TestCase):
             send(parent,{'op':'close'});self.assertEqual(json.loads(parent.recv_bytes())['event'],'result')
         finally:
             parent.close();thread.join(2)
+        self.assertFalse(thread.is_alive())
+
+    def test_pipe_forwards_kv_only_park_without_sleeping_weights(self):
+        engine=CPUEngine();worker=ModelWorker('m',engine,[]);modes=[]
+        worker.residency.park=lambda **kw:modes.append(kw)
+        parent,child=Pipe();thread=Thread(target=serve_connection,args=(worker,child),daemon=True);thread.start()
+        try:
+            parent.recv_bytes();send(parent,{'op':'park','sleep_weights':False})
+            self.assertEqual(json.loads(parent.recv_bytes())['event'],'result')
+            self.assertEqual(modes,[{'sleep_weights':False}])
+            send(parent,{'op':'close'});parent.recv_bytes()
+        finally:parent.close();thread.join(2)
         self.assertFalse(thread.is_alive())
 
     def test_early_turn_close_drains_frames_before_next_command(self):

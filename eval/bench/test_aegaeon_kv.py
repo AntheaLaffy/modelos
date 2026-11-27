@@ -35,6 +35,27 @@ class KVCheckpointTests(unittest.TestCase):
         self.assertTrue(torch.equal(region[6:],original[6:]))
         self.assertEqual(len(events),4)
 
+    def test_offloaded_batch_survives_capture_of_reused_gpu_block_ids(self):
+        region=torch.arange(40,dtype=torch.uint8).view(10,4);original=region[:2].clone()
+        store=KVBlockStore({'kv':region},2,lambda:None)
+        store.capture([('a',3,(0,1))])
+        region[:2].fill_(99)
+        self.assertEqual(store.capture([('b',3,(0,1))],retain=('a','b')),{'a':3,'b':3})
+        store.restore('a',(4,5));store.restore('b',(6,7))
+        self.assertTrue(torch.equal(region[4:6],original))
+        self.assertTrue(torch.all(region[6:8]==99))
+        import weakref
+        previous=weakref.ref(store.checkpoints['a'].buffers['kv'])
+        store.discard(['a']);self.assertIsNone(previous())
+        self.assertEqual(set(store.checkpoints),{'b'})
+
+    def test_catalog_retains_only_live_offloaded_requests(self):
+        c=connector();c.publish_checkpoints([('a',3,(0,1))])
+        c.publish_checkpoints([('b',2,(2,))],live_ids=('a','b'))
+        self.assertEqual(c.catalog,{'a':3,'b':2})
+        c.publish_checkpoints([],live_ids=('b',))
+        self.assertEqual(c.catalog,{'b':2})
+
     def test_failed_capture_does_not_publish_half_a_generation(self):
         region=torch.arange(16,dtype=torch.uint8).view(4,4)
         store=KVBlockStore({'kv':region},2,lambda:None)
@@ -123,6 +144,20 @@ class ResidencyTests(unittest.TestCase):
         r.park();self.assertEqual(events.count('capture'),1)
         r.wake();self.assertEqual(events[-2:],['wake','start']);self.assertFalse(r.parked)
         self.assertIs(r.stepper.scheduler.requests['a'],request)
+
+    def test_same_model_batch_handoff_keeps_weights_resident(self):
+        r,events,request,c=self.fixture();r.park(sleep_weights=False)
+        self.assertTrue(r.parked);self.assertFalse(r.weights_parked)
+        self.assertNotIn(('sleep',1),events)
+        r.wake();self.assertEqual(events[-2:],['resume','start'])
+        self.assertNotIn('wake',events)
+
+    def test_kv_only_park_can_upgrade_without_recapturing_offloaded_state(self):
+        r,events,request,c=self.fixture();r.park(sleep_weights=False)
+        r.park();self.assertTrue(r.weights_parked)
+        self.assertEqual(events.count('capture'),1)
+        self.assertEqual(events.count(('sleep',1)),1)
+        r.wake();self.assertEqual(events[-2:],['wake','start'])
 
     def test_incomplete_capture_retains_original_state_and_resumes(self):
         r,events,request,c=self.fixture(False)
