@@ -104,6 +104,55 @@ pub(crate) unsafe fn service_creation(images: &mut owner::Owner) -> bool {
                     deadline: instance.waiting_deadline(),
                 })
         }));
+    // A pre-Body RAM wait must not monopolize the vacant pipeline either.
+    // Keep reclaiming for the deadline head, then let a wake whose retained
+    // Body needs no additional RAM (notably a growth park) use this turn.
+    images.note_blocked_wake();
+    let mut next = next;
+    if let Some(head) = next {
+        let need = images.wake_need(head.instance);
+        let free = crate::platform::objects::free_bytes();
+        if need > free {
+            use crate::engine::policy::budget::{admit_ram, RamAdmission};
+            let admission = admit_ram(need, free, || images.request_room_ram(head.instance));
+            images.note_wake_wait(head.instance, need, free, admission == RamAdmission::Wait);
+            if admission == RamAdmission::Refuse {
+                if let Some(request) = super::owner::registry::get(head.instance)
+                    .ok()
+                    .and_then(|i| i.placement_request())
+                {
+                    if let Err(error) = images.refuse_wake(head.instance, request, need, free) {
+                        if let Ok(owner) = super::owner::registry::get(head.instance) {
+                            owner.fail_model_placement(error);
+                        }
+                    }
+                }
+            }
+            let free = crate::platform::objects::free_bytes();
+            next = crate::engine::policy::budget::wake_next(images.parked_instances().filter_map(
+                |id| {
+                    if id == head.instance || images.wake_need(id) > free {
+                        return None;
+                    }
+                    let i = super::owner::registry::get(id).ok()?;
+                    let r = i
+                        .placement_request()
+                        .or_else(|| images.suspended_request(id))?;
+                    r.resident
+                        .then_some(crate::engine::policy::budget::Waiting {
+                            instance: id,
+                            posted: i.placement_order(),
+                            deadline: i.waiting_deadline(),
+                        })
+                },
+            ));
+            if next.is_none() {
+                return true;
+            }
+        } else {
+            images.clear_wake_wait();
+        }
+    }
     let cold = next.and_then(|w| {
         let request = super::owner::registry::get(w.instance)
             .ok()?

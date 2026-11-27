@@ -12,6 +12,7 @@ use crate::{
     },
     platform::objects::{self, RamBuffer},
 };
+use alloc::vec::Vec;
 use core::{
     mem::{align_of, size_of},
     ptr,
@@ -29,9 +30,6 @@ struct Slot<'a> {
     aliases: Option<crate::gpu::channel::Aliases>,
     entries: usize,
 }
-/// Views a channel may lend beyond its first: each is one more Instance on
-/// the same compute context, with its own pending table.
-const VIEWS: usize = 8;
 /// Original context set's transport owners, including every partial refusal.
 /// Drop never releases DMA, MMIO, FIFO metadata or the bootstrap claim.
 #[must_use = "Retain original channels and backing through last work or actual reset"]
@@ -43,7 +41,7 @@ pub struct Channels<'a> {
     count: usize,
     failed: Option<gpu::Error>,
     /// The pending tables of the views lent beyond each channel's first.
-    views: [Option<RamBuffer>; VIEWS],
+    views: Vec<RamBuffer>,
 }
 /// An owner-assigned queue ID and the actual inherited channel. The ID is a
 /// registry slot, not the RM handle, model ordinal, role or doorbell token.
@@ -84,7 +82,7 @@ impl<'a> Channels<'a> {
             slots,
             count,
             failed: None,
-            views: [const { None }; VIEWS],
+            views: Vec::new(),
         };
         match owner.prepare(restore) {
             Ok(()) => Ok(owner),
@@ -272,11 +270,13 @@ impl<'a> Channels<'a> {
         if ptr::read(ptr::addr_of!((*record).engine)) != Some(Engine::Compute) {
             return Err(gpu::Error::Invalid);
         }
-        let free = self
+        // Each Instance owns its pending table. The inherited context count
+        // does not impose an eight-Instance limit: RAM backs further views.
+        self.views.try_reserve(1).map_err(|_| gpu::Error::Bounds)?;
+        let views = (*ptr::addr_of!((*record).share))
             .views
-            .iter()
-            .position(Option::is_none)
-            .ok_or(gpu::Error::Busy)?;
+            .checked_add(1)
+            .ok_or(gpu::Error::Bounds)?;
         let aliases = ptr::read(ptr::addr_of!((*record).aliases)).ok_or(gpu::Error::Missing)?;
         let entries = ptr::read(ptr::addr_of!((*record).entries));
         let bytes = entries
@@ -293,8 +293,8 @@ impl<'a> Channels<'a> {
         let mut channel =
             Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
         channel.attach(ptr::addr_of_mut!((*record).share));
-        (*ptr::addr_of_mut!((*record).share)).views += 1;
-        self.views[free] = Some(held);
+        (*ptr::addr_of_mut!((*record).share)).views = views;
+        self.views.push(held);
         Ok(Taken {
             id: at as u32,
             rm_handle: ptr::read(ptr::addr_of!((*record).rm_handle)),
@@ -365,7 +365,7 @@ mod tests {
                 slots,
                 count: 4,
                 failed: None,
-                views: [const { None }; VIEWS],
+                views: Vec::new(),
             };
             use crate::engine::policy::schedule::{Class, Table};
             // Select High first even though the original Low context is idle.
@@ -412,6 +412,27 @@ mod tests {
             );
             // Updating intent never moves an already lent High context.
             assert_eq!((latency.id, latency.rm_handle), (b.id, b.rm_handle));
+            // Count-12/16 reached Busy at the tenth registered Instance:
+            // one original High compute view plus eight fixed array entries.
+            // More independent tables share the SAME inherited capability.
+            let mut many = Vec::new();
+            for _ in 0..16 {
+                let lent = channels.take_compute_for(Table::DEFAULT.priority(Class::Latency));
+                assert!(
+                    lent.is_ok(),
+                    "RAM-backed pending tables must not stop at eight views"
+                );
+                let view = lent.unwrap();
+                assert_eq!((view.id, view.rm_handle), (b.id, b.rm_handle));
+                assert_eq!(view.channel.engine(), Engine::Compute);
+                many.push(view);
+            }
+            assert!(channels.views.len() > 8);
+            for i in 0..channels.views.len() {
+                for j in 0..i {
+                    assert_ne!(channels.views[i].object(), channels.views[j].object());
+                }
+            }
             channels.runlists = crate::gpu::runlist::Runlists::of([Engine::Compute].into_iter());
             let single = channels
                 .take_compute_for(crate::gpu::runlist::Priority::High)

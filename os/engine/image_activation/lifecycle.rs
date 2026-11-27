@@ -1343,6 +1343,14 @@ impl Retained {
     /// The RAM an evicted owner's wake needs back, as `evict_ram` measures
     /// it, for the RAM budget's host tests.
     #[cfg(test)]
+    pub(crate) fn pressure_fixture(&mut self, instance: u64) {
+        self.slots
+            .iter_mut()
+            .find(|o| o.instance == instance)
+            .unwrap()
+            .pressure = true;
+    }
+    #[cfg(test)]
     pub(crate) fn hold_fixture(&mut self, instance: u64, bytes: u64) {
         for owner in self.slots.iter_mut().filter(|o| o.instance == instance) {
             owner.wake_ram = bytes;
@@ -2280,6 +2288,60 @@ impl Retained {
                     .filter(|wake| wake.suspended.as_ref().is_some_and(|p| p.ready(wake)))
                     .filter_map(|wake| wake.image.instance()),
             )
+    }
+    /// State of the peer whose pressure park/eviction keeps the original
+    /// reclaimer busy. Bit order: pressure, draining, RAM eviction, prefix
+    /// enabled, prefix idle, live Request/Step, growing. Observational only.
+    pub(crate) unsafe fn reclaim_wait(&self, asker: u64) -> Option<(u64, u64)> {
+        let o = self.slots.iter().find(|o| {
+            o.instance != asker
+                && o.failed.is_none()
+                && (o.pressure || o.yield_draining || o.evicting_ram)
+        })?;
+        let i = crate::engine::owner::registry::get(o.instance).ok()?;
+        let flags = [
+            o.pressure,
+            o.yield_draining,
+            o.evicting_ram,
+            i.engine.prefix.enabled(),
+            i.engine.prefix.is_idle(),
+            i.holds_requests(),
+            o.growing,
+        ]
+        .into_iter()
+        .enumerate()
+        .fold(0, |v, (n, b)| v | (u64::from(b) << n));
+        Some((o.instance, flags))
+    }
+    /// A resident placement that the retained-owner safety checks cannot
+    /// hand off yet. The mask follows wakeable's conditions in source order.
+    pub(crate) unsafe fn blocked_wake(&self) -> Option<(u64, u64)> {
+        self.slots.iter().find_map(|o| {
+            let i = crate::engine::owner::registry::get(o.instance).ok()?;
+            if !i.placement_request().is_some_and(|r| r.resident) || o.wakeable() {
+                return None;
+            }
+            let flags = [
+                o.failed.is_some(),
+                o.yielded_for.is_some(),
+                o.yield_draining,
+                o.shrinking.is_some(),
+                o.evicting_ram,
+                o.pressure,
+                o.retiring,
+                o.operation.is_some(),
+                o.returned.is_some(),
+                o.acceptance.is_some(),
+                !(o.upload.is_none() || (o.growing && o.copy_dropped())),
+                !o.code.as_ref().is_none_or(|c| c.parked()),
+                !o.resources.as_ref().is_none_or(|r| r.parked_state()),
+                !(o.channel.is_some() || o.released_meta.is_some() || o.unbound),
+            ]
+            .into_iter()
+            .enumerate()
+            .fold(0, |v, (n, b)| v | (u64::from(b) << n));
+            Some((o.instance, flags))
+        })
     }
     pub(crate) fn reserve_suspended(&mut self) -> Result<()> {
         self.suspended.try_reserve(1).map_err(|_| Error::Capacity)

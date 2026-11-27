@@ -35,6 +35,8 @@ fn positions(flags: &[bool]) -> u32 {
 
 pub(crate) struct Owner {
     pending_room: Option<(suspended::Site, crate::memory::Tier)>,
+    wake_wait: Option<(u64, u64, bool, Option<(u64, u64)>)>,
+    blocked_wake: Option<(u64, u64)>,
     schedule_table: crate::engine::policy::schedule::Table,
     models: &'static dyn crate::model::activation::Factory,
     boot: crate::platform::boot::Boot,
@@ -485,6 +487,8 @@ impl Owner {
             copies: copies::Copies::new(),
             native_upload: None,
             pending_room: None,
+            wake_wait: None,
+            blocked_wake: None,
             native_upload_started: false,
             upload_wait: None,
             native_upload_done: false,
@@ -752,6 +756,52 @@ impl Owner {
         Ok(())
     }
     /// The RAM `instance`'s wake needs back (`Retained::wake_need`).
+    pub(crate) unsafe fn note_wake_wait(
+        &mut self,
+        instance: u64,
+        need: u64,
+        free: u64,
+        reclaiming: bool,
+    ) {
+        let peer = self
+            .retained_activations
+            .as_ref()
+            .and_then(|r| r.reclaim_wait(instance));
+        let key = (instance, need, reclaiming, peer);
+        if self.wake_wait != Some(key) {
+            self.wake_wait = Some(key);
+            crate::log::note(
+                b"ROLE_IMAGE wake_wait instance=",
+                &[
+                    (b"", instance),
+                    (b" site=", 0),
+                    (b" ram_need=", need),
+                    (b" ram_free=", free),
+                    (b" reclaiming=", u64::from(reclaiming)),
+                    (b" settling_instance=", peer.map_or(0, |p| p.0)),
+                    (b" settling_flags=", peer.map_or(0, |p| p.1)),
+                ],
+            );
+        }
+    }
+    pub(crate) fn clear_wake_wait(&mut self) {
+        self.wake_wait = None;
+    }
+    pub(crate) unsafe fn note_blocked_wake(&mut self) {
+        let blocked = self
+            .retained_activations
+            .as_ref()
+            .and_then(|r| r.blocked_wake());
+        if blocked != self.blocked_wake {
+            self.blocked_wake = blocked;
+            if let Some((id, flags)) = blocked {
+                crate::log::note(
+                    b"ROLE_IMAGE retained_wake_wait instance=",
+                    &[(b"", id), (b" flags=", flags)],
+                );
+            }
+        }
+    }
     pub(crate) fn wake_need(&self, instance: u64) -> u64 {
         self.retained_activations
             .as_ref()
@@ -3823,6 +3873,97 @@ mod cold_tests {
     #[test]
     fn an_evicted_ram_refused_wake_advances_the_returned_reader_past_its_new_ticket() {
         unsafe { delayed_wake_cursor(971, 8192, 0x1333) }
+    }
+    #[test]
+    fn a_growth_wake_passes_a_ram_waiting_deadline_head_without_withdrawing_its_ticket() {
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(32 << 20);
+            let mut entries = Entries(vec![]);
+            let head = wake(2791, 8192, &mut entries);
+            let mut growth = wake(2792, 16384, &mut entries);
+            growth.growth =
+                crate::image::activation::resources::Resources::reserve_state_layout_in(
+                    2792,
+                    crate::model::StateLayout {
+                        kv_tokens: 16384,
+                        kv_stride: 64,
+                        kv_bytes: 2 << 20,
+                        input_bytes: 4096,
+                        metadata_bytes: 4096,
+                        page_tokens: 1,
+                    }
+                    .into(),
+                    None,
+                    crate::memory::Tier::Ram,
+                )
+                .unwrap();
+            assert_eq!(growth.growth.as_ref().unwrap().tokens(), 16384);
+            let growth_bytes = growth.growth.as_ref().unwrap().bytes();
+            let settling = fixture(2793, 8192, &mut entries, Stage::Ready);
+            let head_id = head.image.instance().unwrap();
+            let growth_id = growth.image.instance().unwrap();
+            let settling_id = settling.image.instance().unwrap();
+            let head_ticket = head.request;
+            let growth_ticket = growth.request;
+            let growth_channel = growth.channel.as_ref().unwrap().id;
+            crate::engine::owner::registry::get(head_id)
+                .unwrap()
+                .note_waiting_deadline(1);
+            crate::engine::owner::registry::get(growth_id)
+                .unwrap()
+                .note_waiting_deadline(2);
+            let filler = crate::platform::objects::RamBuffer::allocate(4, 16 << 20, 4096).unwrap();
+            let mut retained = crate::engine::image_activation::Retained::evicted_fixture(vec![
+                head, growth, settling,
+            ]);
+            retained.hold_fixture(head_id, 24 << 20);
+            retained.pressure_fixture(settling_id);
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(retained);
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner.restoring,
+                Some(growth_ticket),
+                "a RAM wait before Body cannot hold the pipeline"
+            );
+            assert_eq!(owner.restore_tokens, 16384);
+            assert_eq!(owner.restore_growth.as_ref().unwrap().bytes(), growth_bytes);
+            assert_eq!(owner.restore_growth.as_ref().unwrap().tokens(), 16384);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, growth_channel);
+            assert_eq!(
+                crate::engine::owner::registry::get(head_id)
+                    .unwrap()
+                    .placement_request(),
+                Some(head_ticket)
+            );
+            assert_eq!(
+                owner.wake_wait.map(|k| (k.0, k.1, k.2)),
+                Some((head_id, 24 << 20, true))
+            );
+            assert_eq!(owner.wake_wait.unwrap().3.unwrap().0, settling_id);
+            // End this host-only handoff, without claiming a model/GPU bind.
+            let selected = owner.native_image.take();
+            let channel = owner.restore_channel.take();
+            owner.restoring = None;
+            owner.reset_image_stages();
+            filler.retire().ok().unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner.restoring,
+                Some(head_ticket),
+                "the original head wakes once room returns"
+            );
+            assert_eq!(owner.wake_wait, None);
+            drop(owner);
+            drop(selected);
+            drop(channel);
+            drop(entries);
+        }
     }
     #[test]
     fn a_parked_growth_wakes_with_its_capacity_and_new_placement_serial() {
