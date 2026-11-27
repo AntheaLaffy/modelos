@@ -878,6 +878,18 @@ impl Completed {
         if self.wake_ram == 0 {
             self.wake_ram = self.ram_held();
         }
+        // A refused cold Code constructor left the original joined Body
+        // Step open. Drain that exact work before retiring any tensor or RAM.
+        if let Some(code) = self.code.as_mut().filter(|code| code.unposted_capacity()) {
+            if self.channel.is_none() {
+                let body = self.body.as_mut().ok_or(Error::State)?;
+                let Some(channel) = code.drain_refused(body)? else {
+                    return Ok(true);
+                };
+                self.channel = Some(channel);
+                self.next = self.next.max(code.retry_next_step_id()?);
+            }
+        }
         // A parked native body can shed its retained modules on real RAM
         // pressure too. Their payload borrows end before Body returns parts.
         if let Some(resources) = self.resources.as_mut() {
@@ -1499,6 +1511,32 @@ impl Retained {
         owner.channel = channel;
         owner.growth = growth;
         owner.failed = Some(error);
+        self.waking.retain(|&(id, _)| id != instance);
+        self.slots.push(owner);
+    }
+    /// A transient refusal retains original partial owners until their real
+    /// upload and MMU retirements finish. It never marks the Instance Failed.
+    pub(crate) fn keep_retry_native(
+        &mut self,
+        image: Activation,
+        source: u64,
+        instance: u64,
+        body: Option<Body>,
+        upload: Option<Upload<'static>>,
+        code: Option<Code<'static>>,
+        channel: Option<crate::gpu::device::channels::Taken<'static>>,
+        growth: Option<ReservedState>,
+        tokens: u32,
+        next: u64,
+    ) {
+        let mut owner = Completed::deferred(image, source, instance, 0, next);
+        owner.evicting_ram = body.is_some() || upload.is_some() || code.is_some();
+        owner.body = body;
+        owner.upload = upload;
+        owner.code = code;
+        owner.channel = channel;
+        owner.growth = growth;
+        owner.state_tokens = tokens;
         self.waking.retain(|&(id, _)| id != instance);
         self.slots.push(owner);
     }

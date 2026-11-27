@@ -54,6 +54,15 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
         "two entries of one module own one actual code allocation"
     );
     assert_eq!(requests[0], memory::Ask::from((module, 2 << 20)));
+    let layout = Layout::for_image(
+        &crate::image::Programs::Bound {
+            list: &programs,
+            key: 9,
+        },
+        payload,
+    )
+    .unwrap();
+    let ram = RamLayout::new(layout, core::alloc::Layout::new::<u64>(), 8).unwrap();
     let mut memory = memory::ObjectMemory::<16, 16>::new(97);
     memory
         .add_range(
@@ -61,6 +70,15 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
             memory::Range {
                 address: 2 << 20,
                 bytes: module,
+            },
+        )
+        .unwrap();
+    memory
+        .add_range(
+            Tier::Ram,
+            memory::Range {
+                address: 2 << 20,
+                bytes: ram.asks.iter().map(|a| a.0 + a.1).sum::<u64>() + (1 << 20),
             },
         )
         .unwrap();
@@ -74,30 +92,40 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
             key: 9
         },
         payload,
+        &ram,
         &memory
     )
     .unwrap());
     assert_eq!(memory.stats(Tier::Vram), before);
     memory.free(blocker).unwrap();
+    let cache = memory
+        .allocate(Kind::Tensor, Tier::Ram, ram.asks[1].0, 2 << 20)
+        .unwrap();
+    assert!(
+        Code::needs_room_in(
+            crate::image::Programs::Bound {
+                list: &programs,
+                key: 9
+            },
+            payload,
+            &ram,
+            &memory
+        )
+        .unwrap(),
+        "VRAM fits, but the original Code staging RAM is still held by a prefix"
+    );
+    memory.free(cache).unwrap();
     assert!(!Code::needs_room_in(
         crate::image::Programs::Bound {
             list: &programs,
             key: 9
         },
         payload,
+        &ram,
         &memory
     )
     .unwrap());
 
-    memory
-        .add_range(
-            Tier::Ram,
-            memory::Range {
-                address: 4096,
-                bytes: 1 << 20,
-            },
-        )
-        .unwrap();
     let mut retained = std::vec::Vec::new();
     for _ in 0..13 {
         retained.push(
@@ -113,14 +141,14 @@ fn module_preflight_uses_original_cubin_sizes_and_canonical_physical_ranges() {
     };
     let before = memory.stats(Tier::Vram);
     assert!(
-        Code::needs_room_in(programs, payload, &memory).unwrap(),
+        Code::needs_room_in(programs, payload, &ram, &memory).unwrap(),
         "the unique module also needs metadata/source/command RAM records"
     );
     assert_eq!(memory.occupancy(), (13, 3));
     assert_eq!(memory.stats(Tier::Vram), before);
     memory.free(retained.pop().unwrap()).unwrap();
     assert!(
-        !Code::needs_room_in(programs, payload, &memory).unwrap(),
+        !Code::needs_room_in(programs, payload, &ram, &memory).unwrap(),
         "two entries share one module: three RAM records plus one code record"
     );
     let a = memory
@@ -376,4 +404,190 @@ fn largest_bank_before_code_matches_the_registry_constant0() {
         gpu::entry::template(cubin, name, 1 << 20, 2 << 20, &mut template, &windows).unwrap();
     assert_eq!(bank, prepared.constant0_bytes);
     assert!(bank > 0);
+}
+
+#[test]
+fn code_ram_refusal_returns_every_unposted_piece_then_retries_after_reclaim() {
+    use core::cell::RefCell;
+    let memory = RefCell::new(memory::ObjectMemory::<16, 16>::new(611));
+    let asks = [(4096, 64), (114 << 20, 2 << 20), (4096, 4096)];
+    memory
+        .borrow_mut()
+        .add_range(
+            Tier::Ram,
+            memory::Range {
+                address: 2 << 20,
+                bytes: 128 << 20,
+            },
+        )
+        .unwrap();
+    memory
+        .borrow_mut()
+        .add_range(
+            Tier::Vram,
+            memory::Range {
+                address: 2 << 20,
+                bytes: 1 << 30,
+            },
+        )
+        .unwrap();
+    let neighbour = memory
+        .borrow_mut()
+        .allocate(Kind::Tensor, Tier::Ram, 32 << 20, 2 << 20)
+        .unwrap();
+    let before = (
+        memory.borrow().stats(Tier::Ram),
+        memory.borrow().occupancy(),
+    );
+    assert!(memory
+        .borrow()
+        .needs_room_for(Tier::Ram, asks.into_iter().map(Ok))
+        .unwrap());
+    let mut held = [None, None, None];
+    let reserve = |held: &mut [Option<memory::ObjectId>; 3]| {
+        reserve_ram(
+            held,
+            asks,
+            |bytes, align| {
+                memory
+                    .borrow_mut()
+                    .allocate(Kind::Tensor, Tier::Ram, bytes, align)
+            },
+            |owner| {
+                if let Some(id) = *owner {
+                    memory.borrow_mut().free(id).map_err(|_| Error::Engine)?;
+                    *owner = None;
+                }
+                Ok(())
+            },
+        )
+    };
+    assert!(!reserve(&mut held).unwrap());
+    assert!(held.iter().all(Option::is_none));
+    assert_eq!(
+        (
+            memory.borrow().stats(Tier::Ram),
+            memory.borrow().occupancy()
+        ),
+        before,
+        "the metadata allocated before the staging refusal must go back"
+    );
+    assert!(memory.borrow().get(neighbour).is_ok());
+    memory.borrow_mut().free(neighbour).unwrap();
+    assert!(!memory
+        .borrow()
+        .needs_room_for(Tier::Ram, asks.into_iter().map(Ok))
+        .unwrap());
+    assert!(reserve(&mut held).unwrap());
+    for (owner, ask) in held.into_iter().map(Option::unwrap).zip(asks) {
+        let object = memory.borrow().get(owner).unwrap();
+        assert!(object.bytes >= ask.0);
+        assert_eq!(object.location.address % ask.1, 0);
+        memory.borrow_mut().free(owner).unwrap();
+    }
+    assert_eq!(memory.borrow().occupancy().0, 0);
+}
+
+#[test]
+fn code_reservation_rolls_back_a_command_record_refusal_without_spending_peer_records() {
+    use core::cell::RefCell;
+    let memory = RefCell::new(memory::ObjectMemory::<16, 32>::new(612));
+    memory
+        .borrow_mut()
+        .add_range(
+            Tier::Ram,
+            memory::Range {
+                address: 2 << 20,
+                bytes: 128 << 20,
+            },
+        )
+        .unwrap();
+    let peers: alloc::vec::Vec<_> = (0..14)
+        .map(|_| {
+            memory
+                .borrow_mut()
+                .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+                .unwrap()
+        })
+        .collect();
+    let asks = [(4096, 64), (114 << 20, 2 << 20), (4096, 4096)];
+    let before = (
+        memory.borrow().stats(Tier::Ram),
+        memory.borrow().occupancy(),
+    );
+    let mut held = [None, None, None];
+    assert!(!reserve_ram(
+        &mut held,
+        asks,
+        |bytes, align| memory
+            .borrow_mut()
+            .allocate(Kind::Program, Tier::Ram, bytes, align),
+        |owner| {
+            if let Some(id) = *owner {
+                memory.borrow_mut().free(id).map_err(|_| Error::Engine)?;
+                *owner = None;
+            }
+            Ok(())
+        }
+    )
+    .unwrap());
+    assert!(held.iter().all(Option::is_none));
+    assert_eq!(
+        (
+            memory.borrow().stats(Tier::Ram),
+            memory.borrow().occupancy()
+        ),
+        before
+    );
+    for peer in peers {
+        assert!(memory.borrow().get(peer).is_ok());
+    }
+}
+
+#[test]
+fn code_reservation_retains_an_original_owner_if_its_rollback_is_refused() {
+    // Exercise the owner-preserving error path with the original ObjectMemory
+    // pin, not a fake successful release or a replacement allocation.
+    use core::cell::RefCell;
+    let memory = RefCell::new(memory::ObjectMemory::<4, 8>::new(613));
+    memory
+        .borrow_mut()
+        .add_range(
+            Tier::Ram,
+            memory::Range {
+                address: 4096,
+                bytes: 4096,
+            },
+        )
+        .unwrap();
+    let pins = RefCell::new(None);
+    let mut held = [None, None, None];
+    let result = reserve_ram(
+        &mut held,
+        [(4096, 4096); 3],
+        |bytes, align| {
+            let id = memory
+                .borrow_mut()
+                .allocate(Kind::Program, Tier::Ram, bytes, align)?;
+            *pins.borrow_mut() = Some(memory.borrow_mut().pin(id)?);
+            Ok(id)
+        },
+        |owner| {
+            if let Some(id) = *owner {
+                memory.borrow_mut().free(id).map_err(|_| Error::Engine)?;
+                *owner = None;
+            }
+            Ok(())
+        },
+    );
+    assert_eq!(result, Err(Error::Engine));
+    let original = held[0].expect("a Busy rollback keeps the exact original capability");
+    assert!(memory.borrow().get(original).is_ok());
+    memory
+        .borrow_mut()
+        .unpin(pins.borrow_mut().take().unwrap())
+        .unwrap();
+    memory.borrow_mut().free(original).unwrap();
+    held[0] = None;
+    assert_eq!(memory.borrow().occupancy().0, 0);
 }

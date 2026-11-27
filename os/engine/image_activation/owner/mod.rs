@@ -159,6 +159,7 @@ pub(crate) struct Owner {
     >,
     native_resources_started: bool,
     /// Last Resources admission site/demand reported for this activation.
+    code_wait: Option<(u64, u64, u64, u64)>,
     resources_wait: Option<(u64, u8, u64, u64, u8, bool)>,
     native_resources_done: bool,
     native_acceptance: Option<
@@ -489,6 +490,7 @@ impl Owner {
             native_code_done: false,
             native_resources: None,
             native_resources_started: false,
+            code_wait: None,
             resources_wait: None,
             native_resources_done: false,
             native_acceptance: None,
@@ -1043,6 +1045,72 @@ impl Owner {
         }
         Ok(true)
     }
+    /// A constructor Capacity refusal accepted no Code work. Withdraw the
+    /// wake placement, retain all original owners for asynchronous drainage,
+    /// and leave this same Instance eligible for a later wake.
+    unsafe fn defer_code_capacity(&mut self) -> crate::Result<bool> {
+        let Some(request) = self.restoring else {
+            return Ok(false);
+        };
+        if self.runtime_operation.is_some()
+            || self.graph_body
+            || self.native_resources.is_some()
+            || self.native_acceptance.is_some()
+            || !matches!(self.body, Some(Ok(_)))
+            || !matches!(self.native_upload, Some(Ok(_)))
+            || !self.native_code.as_ref().is_some_and(|code| {
+                matches!(code,
+                Err((crate::Error::Capacity, Some(code))) if code.unposted_capacity())
+            })
+        {
+            return Ok(false);
+        }
+        let Some(Ok(image)) = self.native_image.as_ref() else {
+            return Ok(false);
+        };
+        let instance = image.instance().ok_or(crate::Error::State)?;
+        let source = self.current_source.ok_or(crate::Error::State)?;
+        let retained = self
+            .retained_activations
+            .as_mut()
+            .ok_or(crate::Error::State)?;
+        retained.reserve()?;
+        crate::engine::owner::registry::get(instance)?.refuse_wake(request.ticket)?;
+        let Some(Ok(image)) = self.native_image.take() else {
+            unreachable!()
+        };
+        let body = self.body.take().map(|owner| match owner {
+            Ok(owner) | Err((_, owner)) => owner,
+        });
+        let Some(Ok(upload)) = self.native_upload.take() else {
+            unreachable!()
+        };
+        let Some(Err((_, Some(code)))) = self.native_code.take() else {
+            unreachable!()
+        };
+        retained.keep_retry_native(
+            image,
+            source,
+            instance,
+            body,
+            Some(upload),
+            Some(code),
+            self.restore_channel.take(),
+            self.restore_growth.take(),
+            self.restore_tokens,
+            self.next_activation_step,
+        );
+        self.restoring = None;
+        self.current_source = None;
+        self.restore_failed = false;
+        self.boot.failed = None;
+        self.reset_image_stages();
+        crate::log::note(
+            b"ROLE_IMAGE capacity_deferred instance=",
+            &[(b"", instance), (b" ticket=", request.ticket)],
+        );
+        Ok(true)
+    }
     /// Return a stage refusal once; no control table is written by Image.
     pub(crate) fn creation_failure(
         &mut self,
@@ -1087,6 +1155,10 @@ impl Owner {
             })
             .or_else(|| self.boot.stopped().map(|_| crate::Error::State));
         let error = error?;
+        if error == crate::Error::Capacity && unsafe { self.defer_code_capacity() }.unwrap_or(false)
+        {
+            return None;
+        }
         self.restore_failed = true;
         Some(crate::image::activation::registration::Failure {
             operation: self.runtime_operation,
@@ -1110,6 +1182,7 @@ impl Owner {
         self.native_code_done = false;
         self.native_resources_started = false;
         self.resources_wait = None;
+        self.code_wait = None;
         self.native_resources_done = false;
         self.native_acceptance_started = false;
         self.native_acceptance_done = false;
@@ -2123,9 +2196,33 @@ impl Owner {
                 if !body.is_native() {
                     return;
                 };
-                if image::activation::code::Code::needs_room(body).unwrap_or(false) {
+                if let Ok(Some(tier)) =
+                    image::activation::code::Code::room(body, tensors, self.models)
+                {
+                    let key = crate::platform::objects::with_memory(|memory| {
+                        let stats = memory.stats(tier);
+                        (
+                            tier as u64,
+                            stats.free_bytes,
+                            stats.largest_free,
+                            memory.occupancy().1 as u64,
+                        )
+                    });
+                    if self.code_wait != Some(key) {
+                        self.code_wait = Some(key);
+                        crate::log::note(
+                            b"ROLE_NATIVE_CODE_WAIT instance=",
+                            &[
+                                (b"", body.instance()),
+                                (b" tier=", key.0),
+                                (b" free=", key.1),
+                                (b" largest=", key.2),
+                                (b" records=", key.3),
+                            ],
+                        );
+                    }
                     if let Some(images) = self.retained_activations.as_mut() {
-                        images.request_room(crate::memory::Tier::Vram, body.instance());
+                        images.request_room(tier, body.instance());
                     }
                     return;
                 }
@@ -2914,6 +3011,79 @@ mod cold_tests {
             code: None,
             resources: None,
             graph: None,
+        }
+    }
+    #[test]
+    fn a_capacity_refused_wake_keeps_its_original_instance_channel_and_capacity() {
+        use crate::engine::owner::registry;
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let cold = wake(1791, 32768, &mut entries);
+            let peer = wake(1792, 16384, &mut entries);
+            let id = cold.image.instance().unwrap();
+            let channel = cold.channel.as_ref().unwrap().id;
+            let peer_id = peer.image.instance().unwrap();
+            registry::get(peer_id)
+                .unwrap()
+                .refuse_wake(peer.request.ticket)
+                .unwrap();
+            let mut retained = super::super::Retained::evicted_fixture(vec![peer]);
+            retained.reserve().unwrap();
+            registry::get(id)
+                .unwrap()
+                .refuse_wake(cold.request.ticket)
+                .unwrap();
+            // Empty partial owners represent the boundary AFTER real drainage.
+            // The allocation regression covers rollback before that boundary;
+            // this fixture makes no claim about a GPU upload/MMU completion.
+            retained.keep_retry_native(
+                cold.image,
+                cold.source,
+                id,
+                None,
+                None,
+                None,
+                cold.channel,
+                cold.growth,
+                cold.state_tokens,
+                cold.next,
+            );
+            assert_eq!(
+                registry::get(id).unwrap().state(),
+                crate::InstanceState::Retained
+            );
+            assert_eq!(retained.wake_need(id), Some(0));
+            assert_eq!(
+                registry::get(peer_id).unwrap().state(),
+                crate::InstanceState::Retained
+            );
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(retained);
+            registry::get(id).unwrap().activate().unwrap();
+            let request = registry::get(id).unwrap().placement_request().unwrap();
+            owner.wake(id, request).unwrap();
+            assert_eq!(owner.restore_tokens, 32768);
+            assert_eq!(owner.restore_channel.as_ref().unwrap().id, channel);
+            assert_eq!(owner.restoring, Some(request));
+            assert_eq!(
+                registry::get(id).unwrap().state(),
+                crate::InstanceState::Restoring
+            );
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(id)
+            );
+            drop(owner);
+            drop(entries);
         }
     }
     #[test]

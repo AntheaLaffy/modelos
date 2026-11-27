@@ -129,35 +129,142 @@ pub struct Code<'c> {
     /// The fence the next stage continues after.
     fence: Option<u64>,
 }
+/// The exact three RAM owners allocated before any Code binding or mapping.
+struct RamLayout {
+    count: usize,
+    slots: usize,
+    refs: usize,
+    prepared: usize,
+    uploaded: usize,
+    flights: usize,
+    asks: [(u64, u64); 3],
+}
+impl RamLayout {
+    fn new(layout: Layout, model_layout: core::alloc::Layout, depth: usize) -> Result<Self> {
+        let count = layout
+            .modules
+            .checked_add(STAGING_MAPS)
+            .ok_or(Error::Capacity)?;
+        let (_, end) = region(0, 1, model_layout.size(), model_layout.align())?;
+        let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
+        let (_, end) = region(
+            end,
+            super::upload::MAX_TARGETS,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
+        let (slots, end) = region(
+            end,
+            count,
+            size_of::<Allocation>(),
+            align_of::<Allocation>(),
+        )?;
+        let (refs, end) = region(
+            end,
+            count,
+            size_of::<&gpu::page_tables::Mapping>(),
+            align_of::<&gpu::page_tables::Mapping>(),
+        )?;
+        let (prepared, end) = region(
+            end,
+            1,
+            size_of::<Option<Prepared>>(),
+            align_of::<Option<Prepared>>(),
+        )?;
+        let (uploaded, end) = region(
+            end,
+            1,
+            size_of::<Option<Uploaded>>(),
+            align_of::<Option<Uploaded>>(),
+        )?;
+        let (flights, end) = region(end, depth, size_of::<Flight>(), align_of::<Flight>())?;
+        let align = align_of::<Allocation>()
+            .max(model_layout.align())
+            .max(align_of::<Prepared>())
+            .max(align_of::<Uploaded>())
+            .max(align_of::<Flight>());
+        let command = layout
+            .push_words
+            .checked_mul(4)
+            .and_then(|n| n.checked_add(4 + 4095))
+            .map(|n| n & !4095)
+            .ok_or(Error::Capacity)?;
+        Ok(Self {
+            count,
+            slots,
+            refs,
+            prepared,
+            uploaded,
+            flights,
+            asks: [
+                (end as u64, align as u64),
+                (large(layout.staging_bytes as u64)?, 2 << 20),
+                (command as u64, 4096),
+            ],
+        })
+    }
+}
+/// Atomic reservation of unposted owners. A refusal returns every earlier
+/// grant; no Code view, Mapping or accepted Code Step has been created.
+fn reserve_ram<T>(
+    held: &mut [Option<T>; 3],
+    asks: [(u64, u64); 3],
+    mut allocate: impl FnMut(u64, u64) -> memory::Result<T>,
+    mut release: impl FnMut(&mut Option<T>) -> Result<()>,
+) -> Result<bool> {
+    for (index, (bytes, alignment)) in asks.into_iter().enumerate() {
+        if held[index].is_some() {
+            return Err(Error::State);
+        }
+        match allocate(bytes, alignment) {
+            Ok(owner) => held[index] = Some(owner),
+            Err(error) => {
+                // Keep every refused release in the caller's original field,
+                // including earlier pieces when a later rollback is Busy.
+                for owner in held.iter_mut() {
+                    release(owner)?;
+                }
+                return match error {
+                    memory::Error::Capacity | memory::Error::NoSpace => Ok(false),
+                    _ => Err(Error::Engine),
+                };
+            }
+        }
+    }
+    Ok(true)
+}
+
 impl<'c> Code<'c> {
     fn needs_room_in<const O: usize, const R: usize>(
         programs: crate::image::Programs<'_>,
         payload: ProgramPayload<'_>,
+        ram: &RamLayout,
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<bool> {
-        // prepare retains metadata, relocation source and command RAM Objects
-        // before allocating code. All tiers share the original record table.
-        let mut records = 3usize;
         let requests = programs.iter().enumerate().map(|(index, source)| {
             let source = source.map_err(|_| memory::Error::Invalid)?;
             if crate::image::modules::upload::owner(&programs, index)
                 .map_err(|_| memory::Error::Invalid)?
                 != index
             {
-                return Ok((0, 2 << 20));
+                return Ok((Tier::Vram, memory::Ask::from((0, 2 << 20))));
             }
-            records = records.checked_add(1).ok_or(memory::Error::Capacity)?;
             let cubin =
                 gpu::Cubin::parse(payload.module(source).map_err(|_| memory::Error::Invalid)?)
                     .map_err(|_| memory::Error::Invalid)?;
             let bytes = large(cubin.image_bytes().map_err(|_| memory::Error::Invalid)? as u64)
                 .map_err(|_| memory::Error::Capacity)?;
-            Ok((bytes, 2 << 20))
+            Ok((Tier::Vram, memory::Ask::from((bytes, 2 << 20))))
         });
-        let device_room = memory
-            .needs_room_for(Tier::Vram, requests)
-            .map_err(|_| Error::Capacity)?;
-        Ok(device_room || memory.occupancy().1 < records)
+        memory
+            .needs_room_for_tiered_asks(
+                0,
+                ram.asks
+                    .into_iter()
+                    .map(|ask| Ok((Tier::Ram, memory::Ask::from(ask))))
+                    .chain(requests),
+            )
+            .map_err(|_| Error::Capacity)
     }
     /// Exact future allocations, not captured source-bank sizes. The same
     /// owner(module) identity and Cubin image extent drive prepare below.
@@ -208,10 +315,31 @@ impl<'c> Code<'c> {
         }
         Ok((count, layout.local_bytes))
     }
-    pub(crate) fn needs_room(body: &Placed) -> Result<bool> {
-        let programs = crate::image::Programs::Native(body.native_directory()?);
+    pub(crate) fn room(
+        body: &Placed,
+        tensors: &Upload<'_>,
+        factory: &'static dyn Factory,
+    ) -> Result<Option<Tier>> {
+        let directory = body.native_directory()?;
+        let programs = crate::image::Programs::Native(directory);
         let payload = body.program_payload()?;
-        unsafe { objects::with_memory(|memory| Self::needs_room_in(programs, payload, memory)) }
+        let layout = Layout::for_image(&programs, payload).map_err(|_| Error::Invalid)?;
+        let ram = RamLayout::new(
+            layout,
+            factory.native_layout(&directory)?,
+            tensors.channel_facts().3,
+        )?;
+        unsafe {
+            objects::with_memory(|memory| {
+                if memory
+                    .needs_room_for(Tier::Ram, ram.asks.into_iter().map(Ok))
+                    .map_err(|_| Error::Capacity)?
+                {
+                    return Ok(Some(Tier::Ram));
+                }
+                Ok(Self::needs_room_in(programs, payload, &ram, memory)?.then_some(Tier::Vram))
+            })
+        }
     }
     /// Consume the exact tensor-initialized owner's channel only after its whole
     /// Step, using the same retained Image bytes and tensor Mapping identities.
@@ -401,68 +529,41 @@ impl<'c> Code<'c> {
         }
     }
     unsafe fn prepare(&mut self, space: &mut Space<'_>) -> Result<()> {
-        let count = self
-            .layout
-            .modules
-            .checked_add(STAGING_MAPS)
-            .ok_or(Error::Capacity)?;
-        // A graph Image's model was bound by its body; only a native one is
-        // bound here, into this frame.
         let model_layout = match self.native {
             Some(directory) => self.factory.native_layout(&directory)?,
             None => core::alloc::Layout::new::<u8>(),
         };
-        let (_, end) = region(0, 1, model_layout.size(), model_layout.align())?;
-        let (_, end) = region(end, 2, size_of::<MappedPart>(), align_of::<MappedPart>())?;
-        let (_, end) = region(
-            end,
-            super::upload::MAX_TARGETS,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
-        let (slots, end) = region(
-            end,
-            count,
-            size_of::<Allocation>(),
-            align_of::<Allocation>(),
-        )?;
-        let (refs, end) = region(
-            end,
-            count,
-            size_of::<&gpu::page_tables::Mapping>(),
-            align_of::<&gpu::page_tables::Mapping>(),
-        )?;
-        let (prepared, end) = region(
-            end,
-            1,
-            size_of::<Option<Prepared>>(),
-            align_of::<Option<Prepared>>(),
-        )?;
-        let (uploaded, end) = region(
-            end,
-            1,
-            size_of::<Option<Uploaded>>(),
-            align_of::<Option<Uploaded>>(),
-        )?;
-        let (flights, end) = region(end, self.depth, size_of::<Flight>(), align_of::<Flight>())?;
-        let align = align_of::<Allocation>()
-            .max(model_layout.align())
-            .max(align_of::<Prepared>())
-            .max(align_of::<Uploaded>())
-            .max(align_of::<Flight>());
-        self.metadata =
-            Some(RamBuffer::allocate(4, end as u64, align as u64).map_err(|_| Error::Capacity)?);
+        let ram = RamLayout::new(self.layout, model_layout, self.depth)?;
+        let mut held = [
+            self.metadata.take(),
+            self.source.take(),
+            self.command.take(),
+        ];
+        let admitted = reserve_ram(
+            &mut held,
+            ram.asks,
+            |bytes, alignment| RamBuffer::allocate(4, bytes, alignment),
+            |owner| super::retirement::buffer(owner),
+        );
+        [self.metadata, self.source, self.command] = held;
+        if !admitted? {
+            return Err(Error::Capacity);
+        }
+        let count = ram.count;
+        let RamLayout {
+            slots,
+            refs,
+            prepared,
+            uploaded,
+            flights,
+            ..
+        } = ram;
         let base = self.metadata.as_ref().unwrap().pointer();
         self.slots = base.add(slots).cast();
         self.refs = base.add(refs).cast();
         self.prepared = base.add(prepared).cast();
         self.uploaded = base.add(uploaded).cast();
         self.flights = base.add(flights).cast();
-        // Binding the model is separate from uploading immutable modules.
-        // A native wake reuses this frame with its NEW fenced tensor mappings.
-        if let Some(parts) = self.parts.take() {
-            self.bind_native_parts(parts)?;
-        }
         self.prepared.write(None);
         self.uploaded.write(None);
         for i in 0..count {
@@ -471,6 +572,11 @@ impl<'c> Code<'c> {
         for i in 0..self.depth {
             self.flights.add(i).write(Flight::FREE);
         }
+        // Binding the model is separate from uploading immutable modules.
+        // A native wake reuses this frame with its NEW fenced tensor mappings.
+        if let Some(parts) = self.parts.take() {
+            self.bind_native_parts(parts)?;
+        }
         let actual = Layout::for_image(&self.programs, self.payload).map_err(|e| {
             self.module_error = Some(e);
             Error::Invalid
@@ -478,19 +584,6 @@ impl<'c> Code<'c> {
         if actual != self.layout {
             return Err(Error::Stale);
         }
-        self.source = Some(
-            RamBuffer::allocate(4, large(self.layout.staging_bytes as u64)?, 2 << 20)
-                .map_err(|_| Error::Capacity)?,
-        );
-        let command_bytes = self
-            .layout
-            .push_words
-            .checked_mul(4)
-            .and_then(|n| n.checked_add(4 + 4095))
-            .map(|n| n & !4095)
-            .ok_or(Error::Capacity)?;
-        self.command =
-            Some(RamBuffer::allocate(4, command_bytes as u64, 4096).map_err(|_| Error::Capacity)?);
         let programs = self.programs;
         for i in 0..count {
             if i < self.layout.modules
@@ -757,6 +850,58 @@ impl<'c> Code<'c> {
             }
         }
     }
+    pub(crate) fn unposted_capacity(&self) -> bool {
+        self.failed == Some(Error::Capacity)
+            && !self.appended
+            && self.step.is_none()
+            && self.module_error.is_none()
+            && self.mmu_error.is_none_or(|error| {
+                matches!(error, memory::Error::NoSpace | memory::Error::Capacity)
+            })
+    }
+    pub(crate) fn retry_next_step_id(&self) -> Result<u64> {
+        if !self.unposted_capacity() {
+            return Err(Error::State);
+        }
+        self.id
+            .max(self.tensors_step)
+            .checked_add(1)
+            .filter(|next| *next < u64::MAX)
+            .ok_or(Error::Capacity)
+    }
+    /// Close only the already accepted Body/Upload Step, then recover its
+    /// actual channel. Constructor refusal accepted no Code work.
+    pub(crate) unsafe fn drain_refused(&mut self, body: &mut Placed) -> Result<Option<Taken<'c>>> {
+        if !self.unposted_capacity() {
+            return Err(Error::State);
+        }
+        if let Some(channel) = self.taken.take() {
+            return Ok(Some(channel));
+        }
+        if body.gpu_attached() {
+            body.seal_gpu()?;
+            body.step_pass()?;
+            let Some((device, step)) = body.take_gpu_step()? else {
+                return Ok(None);
+            };
+            self.tensors_step = step.id();
+            self.device = Some(device);
+            // The original Step is Complete; no replacement completion is made.
+        }
+        let device = self.device.take().ok_or(Error::State)?;
+        match device.into_channel() {
+            Ok(channel) => Ok(Some(Taken {
+                id: self.queue,
+                rm_handle: self.rm_handle,
+                compute: self.compute,
+                channel,
+            })),
+            Err(device) => {
+                self.device = Some(device);
+                Ok(None)
+            }
+        }
+    }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety
     /// All old compiler/CPU views and accepted work have drained; retain this
@@ -780,9 +925,23 @@ impl<'c> Code<'c> {
         self.done = false;
         self.model = None;
         // End uploaded/prepared views before moving any original Mapping.
-        self.uploaded.write(None);
-        self.prepared.write(None);
+        if !self.uploaded.is_null() {
+            self.uploaded.write(None);
+        }
+        if !self.prepared.is_null() {
+            self.prepared.write(None);
+        }
         self.storage = None;
+        if self.failed.is_some() && !self.slots.is_null() && !self.appended && self.step.is_none() {
+            // prepare may have allocated later slots before the first poll.
+            // Retire unposted reservations too, once, using their real owners.
+            for index in 0..self.layout.modules + STAGING_MAPS {
+                if !(*self.slots.add(index)).retire(space, next, last)? {
+                    return Ok(false);
+                }
+            }
+            self.mapped = 0;
+        }
         if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
             return Ok(false);
         }
