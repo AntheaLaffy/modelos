@@ -14,7 +14,8 @@
     "framework_exit": 0,
     "framework_log": "/workspaces/modelos/jobs/base-aegaeon-frontend-confirm-r1/framework.log",
     "cuda_initialized": false,
-    "cpu_fixture_budget_mib": 24576
+    "cpu_fixture_budget_mib": 24576,
+    "source_tracking": "A follow-up commit adds the exact two new frontend/test files exercised by the recorded successful run; first commit omitted these paths. No source changes or repeated tests."
   },
   "limits": "Seven frontend regressions exercise actual localhost HTTP/SSE with controlled CPU worker outputs; the renderer case verifies callback use, not model tokenization. No real native renderer/engine initialization, model process startup, GPU KV/weights, inference, measured costs, serving scene or capacity qualification. Only raw completions, one request and one completion per HTTP call are implemented.",
   "next": "Connect explicit observed cost inputs and full worker-process startup before native function under a new GPU grant. No profiling or performance run before step 2 closes."
