@@ -248,11 +248,25 @@ def _copy_path(source, model, shares):
     return path
 
 
-def _model_vram_shares(control, shares, names):
-    """Write existing Instance placement intent and retain its frozen reply."""
+def _model_vram_shares(control, shares, names, timeout=0, poll_seconds=.1):
+    """Write existing Instance placement intent and retain its frozen reply.
+
+    The first Instance can be Ready while later Images still activate, so a
+    model the Instance snapshot does not list yet is waited for until the
+    scene's readiness deadline, as `_source_copies` waits for later sources.
+    """
     if not shares:
         return []
-    instances = {row['id']: row['instance'] for row in control('GET', '/modelos/control/stats')['models']}
+    deadline = time.monotonic() + timeout
+    while True:
+        instances = {row['id']: row['instance'] for row in control('GET', '/modelos/control/stats')['models']}
+        missing = [names.get(model, model) for model in shares if names.get(model, model) not in instances]
+        if not missing:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Scene names model %s for a VRAM share and the guest lists %s after the readiness wait'
+                               % (missing[0], sorted(instances)))
+        time.sleep(poll_seconds)
     replies = []
     for model, value in shares.items():
         instance = instances[names.get(model, model)]
@@ -545,7 +559,8 @@ def scene(job, inputs, cfg):
         wanted = cfg['scene'].get('source_copies') or {}
         shares = cfg['scene'].get('vram_shares') or {}
         existing_shares = {model: value for model, value in shares.items() if model not in wanted and model not in copy_ids}
-        share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {})
+        share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {},
+                                           cfg.get('ready_timeout_s', 600))
         if share_replies:
             save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
         source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
