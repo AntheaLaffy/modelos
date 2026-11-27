@@ -335,13 +335,13 @@ impl<'a> Binding<'a> {
                     return Err(Error::Invalid);
                 }
             }
-            // The local pool is a real retained mapping, not a launch constant.
-            if !mappings.iter().any(|m| {
-                storage.local.address >= m.virtual_address()
-                    && storage.local.address - m.virtual_address() < m.bytes()
-                    && storage.local.bytes
-                        <= m.bytes() - (storage.local.address - m.virtual_address())
-            }) {
+            // The local pool is real retained memory, not a launch constant:
+            // retained Mappings cover all of it (`covered`).
+            if !covered(
+                mappings.iter().map(|m| (m.virtual_address(), m.bytes())),
+                storage.local.address,
+                storage.local.bytes,
+            ) {
                 return Err(Error::Invalid);
             }
             Ok(())
@@ -391,6 +391,33 @@ impl<'a> Binding<'a> {
 /// "other" Mappings that overlap it, and a 27B KV grown into RAM pieces
 /// never bound (agentx-27b-modelos on e0afe4191: bind_error code=0 after
 /// growths to 71,785 and 88,141 tokens).
+/// Whether retained Mapping spans (`virtual_address`, `bytes`) cover
+/// `[address, address + bytes)` without a gap: one Mapping, or the aligned
+/// extents an Instance's shader-local storage is placed in under one VA range
+/// when VRAM is fragmented (`ROLE_NATIVE_LOCAL placed ... extents=3`). The
+/// shader reads the pool by its VA alone (`Sequence::new`). A zero-size range
+/// must still lie in a Mapping.
+fn covered(spans: impl Iterator<Item = (u64, u64)> + Clone, address: u64, bytes: u64) -> bool {
+    let Some(end) = address.checked_add(bytes) else {
+        return false;
+    };
+    let mut at = address;
+    loop {
+        let Some((start, size)) = spans
+            .clone()
+            .find(|&(start, size)| at >= start && at - start < size)
+        else {
+            return false;
+        };
+        let Some(stop) = start.checked_add(size) else {
+            return false;
+        };
+        if stop >= end {
+            return true;
+        }
+        at = stop;
+    }
+}
 fn retained_alone(mappings: &[&Mapping], range: MappedRange<'_>) -> Result<()> {
     if !crate::flash::program::retained(mappings, range) {
         return Err(Error::Invalid);
