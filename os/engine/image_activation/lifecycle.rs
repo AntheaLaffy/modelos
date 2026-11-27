@@ -19,6 +19,28 @@ use crate::{
 };
 use alloc::vec::Vec;
 
+/// Same budget table and measured value; account for the native activation's
+/// fixed objects as well as its Image weights. Program/local allocations are
+/// mandatory even when the KV is in RAM, so another Instance cannot receive
+/// their bytes as divisible room.
+fn native_vram_claim(
+    weights: u64,
+    resident: u64,
+    kv_vram: u64,
+    one_request: u64,
+    measured: crate::engine::policy::budget::Measured,
+    fixed: Option<u64>,
+) -> crate::engine::policy::budget::Claim {
+    use crate::engine::policy::budget;
+    budget::Claim {
+        floor: weights.max(resident).saturating_add(one_request),
+        value: budget::value(
+            measured.holding(kv_vram.saturating_add(resident.saturating_sub(weights))),
+        ),
+        fixed,
+    }
+}
+
 /// All original stage owners after binding. Their references target pinned
 /// charged frames, never the address of this movable collection of handles.
 #[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
@@ -1667,8 +1689,8 @@ impl Retained {
     }
     /// The VRAM share table (experiments.md RQ1, `policy::budget::divide`):
     /// the device's VRAM divided among the Instances whose state is active
-    /// in VRAM, each from its floor (weights plus one full-sequence
-    /// Request's KV) and its VRAM's value per byte, and written into
+    /// in VRAM, each from its floor (fixed resident Objects plus one
+    /// full-sequence Request's KV) and its VRAM's value per byte, and written into
     /// `registry::vram_share` unless the operator set that share. Written
     /// each pass of this table, between Steps, so it follows activations,
     /// wakes, parks and demand; an Instance in the activation pipeline
@@ -1707,15 +1729,14 @@ impl Retained {
                 .saturating_mul(u64::from(bounds.max_sequence))
                 .min(kv);
             ids[found] = owner.instance;
-            claims[found] = budget::Claim {
-                floor: bounds.weights_device.saturating_add(one_request),
-                value: budget::value(
-                    instance
-                        .budget_measured(now)
-                        .holding(resources.kv_vram_bytes()),
-                ),
+            claims[found] = native_vram_claim(
+                bounds.weights_device,
+                resources.fixed_vram_bytes(),
+                resources.kv_vram_bytes(),
+                one_request,
+                instance.budget_measured(now),
                 fixed,
-            };
+            );
             found += 1;
         }
         if found == 0 {
@@ -2399,6 +2420,136 @@ mod settling_tests {
                 2
             ),
             "every neighbour settled"
+        );
+    }
+}
+
+#[cfg(test)]
+mod vram_footprint_tests {
+    use super::*;
+    use crate::engine::policy::budget::{self, Claim, Measured};
+    use crate::image::activation::resources::Resources;
+    use crate::memory::{self, Kind, Range, Tier};
+    #[test]
+    fn native_share_counts_fixed_code_and_split_local_objects_before_dividing_room() {
+        const MIB: u64 = 1 << 20;
+        let mut memory = memory::ObjectMemory::<32, 64>::new(615);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 * MIB,
+                        bytes: 64 * MIB,
+                    },
+                )
+                .unwrap();
+        }
+        let weights = memory
+            .allocate(Kind::Tensor, Tier::Vram, 16 * MIB, 2 * MIB)
+            .unwrap();
+        let rotary = memory
+            .allocate(Kind::Tensor, Tier::Vram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let code = memory
+            .allocate(Kind::Program, Tier::Vram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let local_a = memory
+            .allocate(Kind::Program, Tier::Vram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let local_b = memory
+            .allocate(Kind::Program, Tier::Vram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let kv_a = memory
+            .allocate(Kind::KvBlock, Tier::Vram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        let kv_b = memory
+            .allocate(Kind::KvBlock, Tier::Vram, 4 * MIB, 2 * MIB)
+            .unwrap();
+        let metadata = memory
+            .allocate(Kind::Program, Tier::Ram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        // Original Resources format slots: local at1, first KV at4,
+        // additional KV after MAPS, and additional locals after all KV slots.
+        let maps = crate::model::activation::RESOURCE_MAPS;
+        let mut slots = [None;
+            crate::model::activation::RESOURCE_MAPS
+                + memory::state::kv::KV_EXTENTS
+                + crate::model::activation::LOCAL_EXTENTS
+                - 1];
+        slots[0] = Some(metadata);
+        slots[1] = Some(local_a);
+        slots[4] = Some(kv_a);
+        slots[maps + 1] = Some(kv_b);
+        slots[maps + memory::state::kv::KV_EXTENTS] = Some(local_b);
+        let before = (
+            memory.stats(Tier::Vram),
+            memory.stats(Tier::Ram),
+            memory.occupancy(),
+        );
+        let resident = Resources::fixed_vram_in(
+            &memory,
+            [weights, rotary, code, weights, metadata].into_iter(),
+            slots.into_iter(),
+        );
+        assert_eq!(
+            resident,
+            24 * MIB,
+            "count both local extents and code/rotary, deduplicate aliases, exclude KV/RAM"
+        );
+        let measured = Measured {
+            requests: 100,
+            resident_ns: 1_000_000,
+            wake_ns: 10_000,
+            vram_bytes: 16 * MIB,
+        };
+        let claim = native_vram_claim(16 * MIB, resident, 8 * MIB, 8 * MIB, measured, None);
+        assert_eq!(
+            claim.floor,
+            32 * MIB,
+            "weights-only floor leaves mandatory Program objects outside the share"
+        );
+        assert_eq!(claim.value, budget::value(measured.holding(16 * MIB)));
+        // Existing divide formula: busy smaller peers compete for the rest,
+        // but the large Instance keeps all mandatory objects plus one KV.
+        let claims = [
+            claim,
+            Claim {
+                floor: 8 * MIB,
+                value: Some(u128::MAX / 8),
+                fixed: None,
+            },
+            Claim {
+                floor: 8 * MIB,
+                value: Some(u128::MAX / 8),
+                fixed: None,
+            },
+        ];
+        let mut shares = [0; 3];
+        budget::divide(64 * MIB, &claims, &mut shares);
+        assert!(memory::tier::share_room(shares[0], resident) >= 8 * MIB);
+        assert_eq!(shares.iter().sum::<u64>(), 64 * MIB);
+        let explicit = native_vram_claim(
+            16 * MIB,
+            resident,
+            8 * MIB,
+            8 * MIB,
+            measured,
+            Some(5 * MIB),
+        );
+        budget::divide(64 * MIB, &[explicit, claims[1]], &mut shares[..2]);
+        assert_eq!(
+            shares[0],
+            5 * MIB,
+            "an explicit operator share stays exactly as set"
+        );
+        assert_eq!(
+            (
+                memory.stats(Tier::Vram),
+                memory.stats(Tier::Ram),
+                memory.occupancy()
+            ),
+            before
         );
     }
 }

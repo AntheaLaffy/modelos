@@ -3103,6 +3103,32 @@ impl<'c> Resources<'c> {
             share,
         ))
     }
+    /// Immutable resident backing besides KV, each original Object once.
+    /// Use the same owner set for the share floor and growth admission: code,
+    /// tensor targets, every shader-local extent and native metadata count;
+    /// RAM buffers and the KV being replaced do not.
+    pub(crate) fn fixed_vram_bytes(&self) -> u64 {
+        unsafe {
+            objects::with_memory(|memory| {
+                Self::fixed_vram_in(
+                    memory,
+                    self.upstream
+                        .iter()
+                        .chain(self.tensors)
+                        .map(|mapping| mapping.object())
+                        .chain(self.metadata.as_ref().map(|buffer| buffer.object())),
+                    (0..SLOTS).map(|index| (*self.slots.add(index)).id),
+                )
+            })
+        }
+    }
+    pub(crate) fn fixed_vram_in<const O: usize, const R: usize>(
+        memory: &memory::ObjectMemory<O, R>,
+        kept: impl Iterator<Item = memory::ObjectId>,
+        slots: impl Iterator<Item = Option<memory::ObjectId>>,
+    ) -> u64 {
+        held_vram(memory, &besides_kv(kept, slots))
+    }
     /// Whether this live activation's KV grown to `state` goes straight to
     /// RAM: its Instance's VRAM `share` (design.md 6, quote 186), less the
     /// VRAM the activation keeps besides the KV the growth replaces (its
@@ -3114,16 +3140,7 @@ impl<'c> Resources<'c> {
             return Ok(false);
         }
         let kv = Self::device_bytes(state, self.local_bytes, false)?[0].bytes;
-        let kept = besides_kv(
-            self.upstream
-                .iter()
-                .chain(self.tensors)
-                .map(|mapping| mapping.object())
-                .chain(self.metadata.as_ref().map(|buffer| buffer.object())),
-            // `done`: construction filled every slot.
-            (0..SLOTS).map(|i| unsafe { (*self.slots.add(i)).id }),
-        );
-        let held = unsafe { objects::with_memory(|m| held_vram(m, &kept)) };
+        let held = self.fixed_vram_bytes();
         Ok(kv_over_room(kv, [held, 0, 0], share))
     }
     /// The tokens this backing holds at activation, which a later wake

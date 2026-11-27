@@ -178,8 +178,8 @@ pub fn park_order(candidates: &mut [Candidate]) {
 /// One Instance whose state is active in VRAM, as the share table sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Claim {
-    /// The VRAM it cannot serve without: its weights in VRAM plus the KV of
-    /// one Request at its full sequence.
+    /// The VRAM it cannot serve without: its fixed resident Objects (weights,
+    /// code, shader-local and metadata) plus one full-sequence Request's KV.
     pub floor: u64,
     /// Its VRAM's value per byte (`value`); `None` while unmeasured.
     pub value: Option<u128>,
