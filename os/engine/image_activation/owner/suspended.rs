@@ -21,6 +21,7 @@ pub(crate) enum Site {
     UploadMap,
     ResourcesMap,
     Acceptance,
+    BodyRam,
 }
 /// Code cubins are inspected once to retain the exact allocation asks, never
 /// parsed again by the retained-owner poll while a neighbour parks.
@@ -171,6 +172,7 @@ pub(crate) struct Suspension {
     pub(crate) site: Site,
     pub(crate) tier: Tier,
     pub(crate) initial: bool,
+    pub(crate) operation: Option<u64>,
     pub(crate) flags: u32,
     pub(crate) timing: crate::image::activation::timing::Timing,
     pub(crate) room: Room,
@@ -195,8 +197,7 @@ impl Owner {
             return Ok(false);
         };
         if self.graph_body
-            || self.runtime_operation.is_some()
-            || !self.body_done
+            || (!self.body_done && site != Site::BodyRam)
             || self.native_acceptance.is_some()
         {
             return Ok(false);
@@ -221,6 +222,7 @@ impl Owner {
             return Ok(false);
         }
         let room = match site {
+            Site::BodyRam => Room::allocations(0, body.staging_room_asks()?)?,
             Site::Upload => Room::allocations(2, Upload::room_asks(body)?)?,
             Site::Code => Room::allocations(
                 0,
@@ -275,6 +277,7 @@ impl Owner {
             site,
             tier,
             initial,
+            operation: self.runtime_operation.take(),
             flags: self.progress(),
             timing: core::mem::take(&mut self.timing),
             room,
@@ -318,6 +321,13 @@ impl Owner {
             &[
                 (b"", instance),
                 (b" site=", site as u64),
+                (
+                    b" operation=",
+                    self.retained_activations
+                        .as_ref()
+                        .and_then(|r| r.suspended_operation(instance))
+                        .unwrap_or(0),
+                ),
                 (b" tier=", tier as u64),
             ],
         );
@@ -327,6 +337,7 @@ impl Owner {
         let pause = wake.suspended.take().unwrap();
         let now = unsafe { crate::platform::envelope::role_now_ns() };
         self.current_source = Some(wake.source);
+        self.runtime_operation = pause.operation;
         self.restoring = (!pause.initial).then_some(wake.request);
         self.restore_failed = false;
         self.restore_channel = wake.channel;
@@ -348,7 +359,7 @@ impl Owner {
         let f = |n| pause.flags & (1u32 << n) != 0u32;
         self.native_image_done = f(0);
         self.body_done = f(1);
-        self.body_admitted = true;
+        self.body_admitted = pause.site != Site::BodyRam;
         self.graph_residency_done = f(2);
         self.native_upload_started = f(3);
         self.native_upload_done = f(4);
@@ -371,6 +382,7 @@ impl Owner {
                         .unwrap_or(0),
                 ),
                 (b" site=", pause.site as u64),
+                (b" operation=", pause.operation.unwrap_or(0)),
                 (b" ticket=", wake.request.ticket),
             ],
         );

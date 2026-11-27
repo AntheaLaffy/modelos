@@ -413,8 +413,19 @@ impl Body {
                 Err(error) => return Err(error),
             }
         }
-        let header = self.header_of();
-        let asks = [
+        let asks = Self::native_staging_asks(self.header_of());
+        Self::reserve_pieces(
+            &mut self.reserved_ram,
+            &mut self.waiting_ram,
+            &mut self.staging_refusal,
+            asks,
+        )
+    }
+    /// Exactly the original ordered staging requests, shared by reservation
+    /// and the retained queue's room check. Each RamBuffer needs one aligned
+    /// extent, unlike a KV whose backing may split.
+    fn native_staging_asks(header: NativeHeader) -> impl Iterator<Item = Result<(u64, u64)>> {
+        [
             (NativePart::Weights, header.weights()),
             (NativePart::Rotary, header.rotary()),
             (NativePart::Programs, header.programs()),
@@ -431,13 +442,31 @@ impl Body {
                 let range = ranges.as_ref().map_err(|e| *e)?.get(index)?;
                 Self::staging(range).map(|(_, _, bytes, alignment)| (bytes, alignment))
             })
-        });
-        Self::reserve_pieces(
-            &mut self.reserved_ram,
-            &mut self.waiting_ram,
-            &mut self.staging_refusal,
-            asks,
-        )
+        })
+    }
+    pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
+        if !self.is_native()
+            || self.prepared != 0
+            || self.step.is_some()
+            || !self.reserved_ram.is_empty()
+        {
+            return Err(Error::State);
+        }
+        let mut asks = alloc::vec::Vec::new();
+        asks.try_reserve(self.count + usize::from(self.metadata.is_none()))
+            .map_err(|_| Error::Capacity)?;
+        if self.metadata.is_none() {
+            let bytes = self
+                .count
+                .checked_mul(size_of::<Read>())
+                .filter(|n| *n != 0)
+                .ok_or(Error::Capacity)?;
+            asks.push((Tier::Ram, (bytes as u64, align_of::<Read>() as u64).into()));
+        }
+        for ask in Self::native_staging_asks(self.header_of()) {
+            asks.push((Tier::Ram, ask?.into()));
+        }
+        Ok(asks)
     }
     unsafe fn reserve_pieces(
         held: &mut alloc::vec::Vec<Option<RamBuffer>>,
@@ -3772,6 +3801,19 @@ mod metadata_admission_tests {
             assert_eq!(body.instance(), 2);
             assert!(body.waiting_ram.is_some());
             assert!(!body.reserve_native_ram().unwrap());
+            let asks = body.staging_room_asks().unwrap();
+            assert_eq!(
+                asks.len(),
+                body.count + 1,
+                "the missing original read table is part of admission"
+            );
+            assert!(asks
+                .iter()
+                .all(|(tier, ask)| *tier == Tier::Ram && !ask.pieces));
+            assert!(objects::with_memory(
+                |m| m.needs_room_for_tiered_asks(0, asks.iter().copied().map(Ok))
+            )
+            .unwrap());
             assert_eq!(
                 objects::with_memory(|m| (m.stats(Tier::Ram), m.occupancy())),
                 before

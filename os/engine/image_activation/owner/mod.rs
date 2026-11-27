@@ -1711,6 +1711,11 @@ impl Owner {
                                 let _ = self.defer_cold_staging(need, free);
                             } else if self.runtime_operation.is_none() {
                                 self.defer_activation(instance, need, free);
+                            } else {
+                                // Nothing was read: retain this same Body and
+                                // control operation in the ordinary room queue.
+                                self.pending_room =
+                                    Some((suspended::Site::BodyRam, crate::memory::Tier::Ram));
                             }
                         }
                         return;
@@ -3136,6 +3141,146 @@ mod cold_tests {
             code: None,
             resources: None,
             graph: None,
+        }
+    }
+    #[test]
+    fn a_runtime_copy_wait_keeps_its_control_operation_while_another_image_wakes() {
+        use super::suspended::{Room, Site};
+        use crate::engine::owner::{
+            loading::{Queue, State},
+            registry, Header,
+        };
+        use crate::memory::{Ask, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let mut queue = Queue::new();
+            let header = crate::image::Envelope {
+                key: 17,
+                bytes: 1 << 20,
+                layers: 8,
+                hidden: 512,
+                kv_heads: 2,
+                vocab: 1000,
+                family: 1,
+                programs: 12,
+                sequence: 32,
+                output: 16,
+                batch: 2,
+                rows: 4,
+            };
+            queue.publish(2797, 17, b"runtime-image").unwrap();
+            for site in [
+                Site::BodyRam,
+                Site::Upload,
+                Site::Code,
+                Site::Resources,
+                Site::Acceptance,
+            ] {
+                let op = queue.copy(Some(2797)).unwrap();
+                queue.begin(op.operation).unwrap();
+                let id = queue
+                    .register(
+                        op.operation,
+                        Header::Native(&header),
+                        b"runtime-image",
+                        1 << 18,
+                        crate::Policy::Deadline,
+                    )
+                    .unwrap();
+                entries.0.push(id);
+                let image =
+                    crate::image::activation::Activation::frame(9000 + op.operation, 0, &FACTORY)
+                        .ok()
+                        .unwrap();
+                image.done_fixture(id);
+                let small = wake(2900 + op.operation, 8192, &mut entries);
+                let small_id = small.image.instance().unwrap();
+                let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+                owner.native_catalogue_done = true;
+                owner.native_image = Some(Ok(image));
+                owner.current_source = Some(2797);
+                owner.runtime_operation = Some(op.operation);
+                owner.native_image_done = true;
+                owner.body_done = site != Site::BodyRam;
+                owner.body_admitted = site != Site::BodyRam;
+                owner.retained_activations =
+                    Some(super::super::Retained::evicted_fixture(vec![small]));
+                let filler =
+                    crate::platform::objects::RamBuffer::allocate(4, 32 << 20, 4096).unwrap();
+                assert!(owner
+                    .suspend_native(
+                        Room::allocations(0, [(Tier::Ram, Ask::from((48 << 20, 4096)))]).unwrap(),
+                        site,
+                        Tier::Ram
+                    )
+                    .unwrap());
+                assert!(
+                    matches!(
+                        owner.creation_state(),
+                        crate::image::activation::registration::CreationState::Vacant
+                    ),
+                    "a deferred copy must return the common pipeline"
+                );
+                assert_eq!(owner.runtime_operation, None);
+                assert_eq!(queue.get(op.operation).unwrap().state, State::Loading);
+                assert_eq!(queue.get(op.operation).unwrap().instance, id);
+                assert_eq!(
+                    queue.complete(op.operation),
+                    Err(crate::Error::State),
+                    "registration is not a Ready receipt"
+                );
+                assert!(crate::engine::image_activation::service_creation(
+                    &mut owner
+                ));
+                assert_eq!(
+                    owner
+                        .native_image
+                        .as_ref()
+                        .unwrap()
+                        .as_ref()
+                        .ok()
+                        .unwrap()
+                        .instance(),
+                    Some(small_id)
+                );
+                let other = owner.native_image.take();
+                let other_channel = owner.restore_channel.take();
+                owner.restoring = None;
+                owner.reset_image_stages();
+                filler.retire().ok().unwrap();
+                assert!(crate::engine::image_activation::service_creation(
+                    &mut owner
+                ));
+                assert_eq!(owner.runtime_operation, Some(op.operation));
+                assert_eq!(
+                    owner
+                        .native_image
+                        .as_ref()
+                        .unwrap()
+                        .as_ref()
+                        .ok()
+                        .unwrap()
+                        .instance(),
+                    Some(id)
+                );
+                assert_eq!(
+                    owner.restoring, None,
+                    "the copy keeps its original first-binding path"
+                );
+                assert_eq!(owner.body_admitted, site != Site::BodyRam);
+                assert_eq!(owner.body_done, site != Site::BodyRam);
+                assert!(owner.completed_creation().is_none());
+                assert_eq!(queue.get(op.operation).unwrap().status, 0);
+                assert_eq!(
+                    registry::get(id).unwrap().state(),
+                    crate::InstanceState::Activating
+                );
+                drop(owner);
+                drop(other);
+                drop(other_channel);
+            }
+            drop(entries);
         }
     }
     #[test]

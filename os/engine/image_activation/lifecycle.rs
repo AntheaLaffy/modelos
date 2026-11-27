@@ -2558,6 +2558,14 @@ impl Retained {
             .unwrap()
             .yielded_for = Some(waiter);
     }
+    pub(crate) fn suspended_operation(&self, instance: u64) -> Option<u64> {
+        self.suspended
+            .iter()
+            .find(|w| w.image.instance() == Some(instance))?
+            .suspended
+            .as_ref()?
+            .operation
+    }
     pub(crate) fn suspended_request(&self, instance: u64) -> Option<crate::step::PlacementRequest> {
         self.suspended
             .iter()
