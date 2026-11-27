@@ -175,8 +175,12 @@ impl Completed {
     /// Parked or fully evicted with nothing in flight: the one activation
     /// pipeline wakes it over whatever its park retained (`take_wake`).
     fn wakeable(&self) -> bool {
+        self.yielded_for.is_none() && self.wakeable_but_for_room()
+    }
+    /// `wakeable` but for a waiting Image's room reservation (`yielded_for`):
+    /// parked and settled, it waits for that Image alone.
+    fn wakeable_but_for_room(&self) -> bool {
         self.failed.is_none()
-            && self.yielded_for.is_none()
             && !self.yield_draining
             && self.shrinking.is_none()
             && !self.evicting_ram
@@ -1472,6 +1476,7 @@ impl Retained {
                 }
             }
         }
+        moved |= self.release_unhelpful_rooms();
         moved |= self.reclaim_suspended();
         self.write_holds();
         self.write_ram_shares();
@@ -2498,6 +2503,45 @@ impl Retained {
             }
         }
         moved
+    }
+    /// A waiting Image whose whole cover has parked and settled and that
+    /// still does not fit was given room on numbers that changed under it.
+    /// Its neighbours stay parked for nobody, so they go back to the wake
+    /// order; the Image keeps waiting with its request, and its next cover is
+    /// chosen on the table as it stands then (RQ1 count-6 on ffc11fa7e: the
+    /// cover was chosen while the resident 8B re-placed its grown KV, the
+    /// four parked 0.6B Images left the second 8B 3.7 GB short, and none of
+    /// them woke for the rest of the run).
+    pub(crate) fn release_unhelpful_rooms(&mut self) -> bool {
+        let mut stale = [(0u64, 0u64); 32];
+        let mut count = 0;
+        for wake in &self.suspended {
+            let (Some(waiter), Some(pause)) = (wake.image.instance(), wake.suspended.as_ref())
+            else {
+                continue;
+            };
+            let mut chosen = 0u64;
+            let mut settled = true;
+            for owner in self.slots.iter().filter(|o| o.yielded_for == Some(waiter)) {
+                chosen += 1;
+                settled &= owner.wakeable_but_for_room();
+            }
+            if chosen == 0 || !settled || pause.ready(wake) {
+                continue;
+            }
+            if let Some(entry) = stale.get_mut(count) {
+                *entry = (waiter, chosen);
+                count += 1;
+            }
+        }
+        for &(waiter, chosen) in &stale[..count] {
+            self.release_room(waiter);
+            crate::log::note(
+                b"ROLE_IMAGE room_released instance=",
+                &[(b"", waiter), (b" neighbours=", chosen)],
+            );
+        }
+        count != 0
     }
     fn release_room(&mut self, waiter: u64) {
         for owner in &mut self.slots {

@@ -3438,6 +3438,154 @@ mod cold_tests {
         }
     }
     #[test]
+    fn a_settled_cover_that_still_leaves_the_head_short_lets_its_neighbours_wake() {
+        use super::suspended::{Room, Site};
+        use crate::memory::{Ask, Range, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            // RQ1 count-6 on ffc11fa7e: the cover was chosen while the
+            // resident 8B re-placed its grown KV, so the parked neighbours
+            // left the 8B short. Here no return can fit the head's Upload:
+            // the tier holds 64 MiB and the head asks 1 GiB.
+            crate::platform::objects::with_memory(|m| {
+                m.add_range(
+                    Tier::Vram,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap()
+            });
+            let big = wake(1984, 32768, &mut entries);
+            let a = wake(1985, 8192, &mut entries);
+            let b = wake(1986, 8192, &mut entries);
+            let head = big.image.instance().unwrap();
+            let request = big.request;
+            let peers = [a.image.instance().unwrap(), b.image.instance().unwrap()];
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a, b]),
+            );
+            owner.resume_wake(big);
+            assert!(owner
+                .suspend_native(
+                    Room::allocations(0, [(Tier::Vram, Ask::kv(1 << 30, 2 << 20))]).unwrap(),
+                    Site::Upload,
+                    Tier::Vram,
+                )
+                .unwrap());
+            for peer in peers {
+                owner
+                    .retained_activations
+                    .as_mut()
+                    .unwrap()
+                    .yield_reservation_fixture(peer, head);
+            }
+            assert_eq!(
+                owner.parked_instances().count(),
+                0,
+                "the reservation holds the neighbours and the head does not fit"
+            );
+            assert!(owner
+                .retained_activations
+                .as_mut()
+                .unwrap()
+                .release_unhelpful_rooms());
+            assert_eq!(
+                owner.parked_instances().collect::<alloc::vec::Vec<_>>(),
+                peers.to_vec(),
+                "the neighbours go back to the wake order"
+            );
+            assert_eq!(
+                owner.suspended_request(head),
+                Some(request),
+                "the head keeps waiting with its request"
+            );
+            assert!(!owner
+                .retained_activations
+                .as_mut()
+                .unwrap()
+                .release_unhelpful_rooms());
+            drop(owner);
+            drop(entries);
+        }
+    }
+    #[test]
+    fn a_head_that_fits_or_a_neighbour_still_settling_keeps_the_reservation() {
+        use super::suspended::{Room, Site};
+        use crate::memory::{Ask, Range, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let big = wake(1987, 32768, &mut entries);
+            let a = wake(1988, 8192, &mut entries);
+            let head = big.image.instance().unwrap();
+            let peer = a.image.instance().unwrap();
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a]),
+            );
+            owner.resume_wake(big);
+            owner
+                .suspend_native(Room::allocations(0, []).unwrap(), Site::Upload, Tier::Vram)
+                .unwrap();
+            let retained = owner.retained_activations.as_mut().unwrap();
+            retained.yield_reservation_fixture(peer, head);
+            assert!(
+                !retained.release_unhelpful_rooms(),
+                "a head that fits takes the pipeline before its neighbours wake"
+            );
+            assert_eq!(
+                owner.parked_instances().collect::<alloc::vec::Vec<_>>(),
+                vec![head]
+            );
+            drop(owner);
+            drop(entries);
+            let mut entries = Entries(vec![]);
+            crate::platform::objects::with_memory(|m| {
+                m.add_range(
+                    Tier::Vram,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 64 << 20,
+                    },
+                )
+                .unwrap()
+            });
+            let big = wake(1989, 32768, &mut entries);
+            let a = wake(1990, 8192, &mut entries);
+            let head = big.image.instance().unwrap();
+            let peer = a.image.instance().unwrap();
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(
+                crate::engine::image_activation::Retained::evicted_fixture(vec![a]),
+            );
+            owner.resume_wake(big);
+            owner
+                .suspend_native(
+                    Room::allocations(0, [(Tier::Vram, Ask::kv(1 << 30, 2 << 20))]).unwrap(),
+                    Site::Upload,
+                    Tier::Vram,
+                )
+                .unwrap();
+            let retained = owner.retained_activations.as_mut().unwrap();
+            retained.yield_reservation_fixture(peer, head);
+            retained.pressure_fixture(peer);
+            assert!(
+                !retained.release_unhelpful_rooms(),
+                "its park or RAM eviction is still under way"
+            );
+            assert_eq!(owner.parked_instances().count(), 0);
+            drop(owner);
+            drop(entries);
+        }
+    }
+    #[test]
     fn ram_only_upload_pressure_does_not_create_a_live_neighbour_vram_shortfall() {
         use super::suspended::Room;
         use crate::memory::{Ask, Range, Tier};
