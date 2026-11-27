@@ -1,0 +1,21 @@
+{
+  "scope": "CPU native-renderer callback and real localhost HTTP transport verification; no model or GPU execution",
+  "change": [
+    "One scheduler thread owns worker RPC; HTTP threads enqueue/cancel requests and forward outputs without controlling engine execution via stream backpressure.",
+    "Raw completion text and token IDs pass through the original model renderer once. Its rendered engine input goes unchanged to native add_request; prompt usage counts the rendered token IDs.",
+    "Nonstream aggregation and SSE preserve native text, token counts and finish reasons. Sampling parameters pass to native validation; unsupported transport options return errors instead of being silently ignored.",
+    "Pending cancellation avoids native creation; preparation failures are per-request. Scheduler failure fans out to every active request and closes all workers."
+  ],
+  "validation": {
+    "frontend_and_worker_tests": 18,
+    "focused_exit": 0,
+    "focused_log": "/workspaces/modelos/jobs/base-aegaeon-frontend-confirm-r1/frontend-tests.log",
+    "framework_tests": 99,
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-frontend-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limits": "Seven frontend regressions exercise actual localhost HTTP/SSE with controlled CPU worker outputs; the renderer case verifies callback use, not model tokenization. No real native renderer/engine initialization, model process startup, GPU KV/weights, inference, measured costs, serving scene or capacity qualification. Only raw completions, one request and one completion per HTTP call are implemented.",
+  "next": "Connect explicit observed cost inputs and full worker-process startup before native function under a new GPU grant. No profiling or performance run before step 2 closes."
+}

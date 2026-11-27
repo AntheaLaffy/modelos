@@ -48,6 +48,12 @@ class ModelWorker:
         worker.park()  # Load each model in turn; don't keep earlier weights resident.
         return worker
 
+    def prepare(self, prompt):
+        """Use the model renderer once, preserving its exact token IDs/text."""
+        raw = {'prompt':prompt} if isinstance(prompt,str) else {'prompt_token_ids':prompt}
+        rendered = self.engine.renderer.render_cmpl([raw])[0]
+        return {'prompt':rendered,'prompt_tokens':len(rendered['prompt_token_ids'])}
+
     def add(self, request_id, prompt, params):
         from vllm.sampling_params import SamplingParams, RequestOutputKind
         values = dict(params)
@@ -166,7 +172,8 @@ def serve_connection(worker, connection):
                         send(connection,{'event':'output','outputs':frames})
                     send(connection,{'event':'done'})
                     continue
-                if command == 'add':
+                if command == 'prepare':result = worker.prepare(message['prompt'])
+                elif command == 'add':
                     result = worker.add(message['request_id'],message['prompt'],message['params'])
                 elif command == 'step':result = worker.step(message['request_ids'])
                 elif command == 'batch_fits':result = worker.batch_fits(message['request_ids'])

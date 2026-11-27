@@ -170,9 +170,10 @@
         "eval/bench/evidence/aegaeon-kv-checkpoint-cpu-r1.json",
         "eval/bench/evidence/aegaeon-worker-cpu-r1.json",
         "eval/bench/evidence/aegaeon-batch-handoff-cpu-r1.json",
-        "eval/bench/evidence/aegaeon-controller-cpu-r1.json"
+        "eval/bench/evidence/aegaeon-controller-cpu-r1.json",
+        "eval/bench/evidence/aegaeon-frontend-cpu-r1.json"
       ],
-      "next": "Grouped lifecycle controller has CPU callback coverage; connect frontend and real cost inputs before native function/scene. No calibrated profile or device execution yet."
+      "next": "Raw completion HTTP/controller transport has CPU callback coverage; explicit observed cost input loading and real worker startup remain before native function/scene."
     }
   ],
   "shared_workload_preparation": {

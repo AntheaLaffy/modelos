@@ -51,6 +51,22 @@ class CPUEngine:
 
 
 class WorkerTests(unittest.TestCase):
+    def test_prepare_uses_original_renderer_without_reframing_or_retokenizing(self):
+        engine=CPUEngine();calls=[]
+        def render(prompts):
+            calls.append(prompts)
+            return [{'type':'token','prompt':'native text','prompt_token_ids':[10,11,12]}]
+        engine.renderer=NS(render_cmpl=render)
+        worker=ModelWorker('m',engine,[])
+        raw='<|im_start|>user\nraw\u2028text'
+        prepared=worker.prepare(raw)
+        self.assertEqual(calls,[[{'prompt':raw}]])
+        self.assertEqual(prepared['prompt_tokens'],3)
+        worker.add('r',prepared['prompt'],{'max_tokens':2})
+        self.assertIs(engine.calls[-1][2],prepared['prompt'])
+        worker.prepare([77,78])
+        self.assertEqual(calls[-1],[{'prompt_token_ids':[77,78]}])
+
     def test_native_engine_args_keep_declared_model_settings(self):
         cfg={'engine_args':{'model':'/local-nvme/models/qwen3-0.6b/hf','dtype':'bfloat16',
                             'max_model_len':8192,'max_num_seqs':128}}
