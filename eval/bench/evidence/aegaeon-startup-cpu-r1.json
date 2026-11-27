@@ -1,0 +1,21 @@
+{
+  "scope": "CPU supplied-cost arithmetic, owned startup lifecycle and localhost transport checks; no device/model execution or calibration",
+  "change": [
+    "Caller-supplied prefill/decode/transition fits use prompt, current context and request counts. All coefficients and source labels come from the input file; missing fits/features and invalid predictions error, with no paper/example fallback.",
+    "Explicit zero transition estimates remain zero. The same-model unchanged-request path issues no park/wake command and needs no invented switch cost. Source labels are descriptive, not an assertion that calibration occurred.",
+    "Startup reads declared model configs, logs, deadlines and RPC timeout, then constructs one ModelProcess at a time and requires parked weights/KV acknowledgement before the next load. Initialization failure closes every previously owned client.",
+    "Dry startup reads config/fit inputs and prints mechanism arguments without constructing a service, engine, model or GPU context. SIGTERM cleanup owns worker shutdown; stalled HTTP consumers do not block server close."
+  ],
+  "validation": {
+    "startup_and_frontend_tests": 15,
+    "focused_exit": 0,
+    "focused_log": "/workspaces/modelos/jobs/base-aegaeon-startup-confirm-r1/startup-tests.log",
+    "framework_tests": 99,
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-startup-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limits": "Eight new CPU regressions use clearly labelled fixture coefficients and controlled startup clients, plus seven existing localhost transport regressions. No actual cost profile, native model process/engine startup, inference, GPU KV/weights migration, scene, SLO or capacity qualification. Serial logical prefill/decode on one GPU remains a declared adaptation of physical disaggregation.",
+  "next": "Run a native mechanism/function check only under new coordinator GPU steering; no profiling/performance before step 2 closes. A real supplied/calibrated cost file is still absent; this loader creates none."
+}

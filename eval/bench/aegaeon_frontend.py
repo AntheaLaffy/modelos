@@ -200,4 +200,7 @@ def http_server(address, service):
         def _sse(self, payload):
             self.wfile.write(('data: '+json.dumps(payload,ensure_ascii=False)+'\n\n').encode())
             self.wfile.flush()
-    return ThreadingHTTPServer(address,Handler)
+    server=ThreadingHTTPServer(address,Handler)
+    # Owned worker cleanup must not wait for a stalled HTTP consumer.
+    server.daemon_threads=True
+    return server

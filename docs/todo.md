@@ -264,6 +264,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-27: Aegaeon explicit cost-fit loader and parked-per-model startup entry point connect the controller and HTTP transport. Missing costs have no fallback; dry constructs no engine/GPU, load failure closes owned workers. CPU startup/arithmetic plus HTTP regressions15/15 and framework99/99 pass; eval/bench/evidence/aegaeon-startup-cpu-r1.json. Coefficients are test fixtures only: no actual calibrated profile, native process/model/GPU function or scene qualification. New GPU steering is required for native function; step2 still precedes profiling.
+
 - Baselines, 11-27: Follow-up includes the two new Aegaeon frontend/test files omitted from the previous commit path list. They are unchanged from the recorded successful18/18 CPU and99/99 framework run; no extra GPU or suite run. Explicit startup/cost inputs remain open.
 
 - Baselines, 11-27: Aegaeon raw completion frontend connects queued HTTP/SSE to the single scheduler thread, forwards native outputs/finish reasons, preserves native-rendered prompt IDs and sampling parameters, and propagates preparation/scheduler errors and cancellation. Related CPU localhost HTTP/worker regressions18/18 and framework99/99 pass; eval/bench/evidence/aegaeon-frontend-cpu-r1.json. No GPU/model/profile/startup/scene qualification; explicit observed costs and full startup remain open.
