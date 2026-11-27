@@ -20,6 +20,7 @@ zero, because a zero is a result.
 """
 
 import argparse
+import ctypes
 import json
 import math
 import os
@@ -772,6 +773,16 @@ def main(argv=None):
     # waits in its own socket, so the interpreter's lock is free to start the
     # next one.
     threading.stack_size(512 << 10)
+    # glibc gives new threads their own malloc arenas, each reserving up to
+    # 64 MiB of address space, so thousands of waiting requests exhaust the
+    # job's inherited RLIMIT_AS (eval/memory.py; 8 GiB for host processes)
+    # while resident memory stays small: RQ1 rate-4 (19,200 requests) on
+    # 11-27 ended in MemoryError at 572 MB RSS. The threads wait in their
+    # sockets, so two shared arenas are enough.
+    try:
+        ctypes.CDLL("libc.so.6").mallopt(-8, 2)  # M_ARENA_MAX
+    except (OSError, AttributeError):
+        pass
     for request in requests:
         request.due = base + request.offset
     threads = []
