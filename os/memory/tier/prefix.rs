@@ -561,6 +561,15 @@ impl Store {
     pub(crate) fn is_idle(&self) -> bool {
         self.pending.is_none() && self.draining.is_empty() && !self.disk_busy()
     }
+    /// `is_idle`'s three parts: a pending transfer, how many readers still
+    /// drain, and a disk move or reader detach, for the owner's receipts.
+    pub(crate) fn wait_state(&self) -> (bool, usize, bool) {
+        (
+            self.pending.is_some(),
+            self.draining.len(),
+            self.disk_busy(),
+        )
+    }
     /// Bind the original logical owner, retained across physical reactivation.
     pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
         if self.enabled && self.owner != owner {

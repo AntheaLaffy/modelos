@@ -559,6 +559,23 @@ impl Completed {
         }
         if self.evicting_ram {
             if instance.engine.prefix.enabled() {
+                // RQ1 count-6 on a143576a1: a parked copy (Instance 5) stayed
+                // here from 237 s to the end of the run, and an 8B's wake
+                // waited on it (settling_flags 0xd). One line each time what
+                // holds its Store changes.
+                let wait = (self.instance << 8) | instance.engine.prefix_wait();
+                if PREFIX_WAIT.swap(wait, core::sync::atomic::Ordering::Relaxed) != wait {
+                    crate::log::note(
+                        b"ROLE_IMAGE eviction_waits_prefix instance=",
+                        &[
+                            (b"", self.instance),
+                            (b" held_step=", wait & 1),
+                            (b" pending=", (wait >> 1) & 1),
+                            (b" draining=", (wait >> 2) & 1),
+                            (b" disk=", (wait >> 3) & 1),
+                        ],
+                    );
+                }
                 return Ok(true);
             }
             return self.evict_ram(space);
@@ -2780,6 +2797,10 @@ impl Retained {
 /// The waiter whose last cover `yield_live` declined, so its
 /// `ROLE_IMAGE room_declined` is noted once until a cover is drained.
 static DECLINED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// The last eviction wait `ROLE_IMAGE eviction_waits_prefix` noted: the
+/// Instance shifted left by 8 over `Gpu::prefix_wait`'s bits.
+static PREFIX_WAIT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
 
 unsafe fn has_demand(instance: u64) -> bool {
     crate::engine::owner::registry::get(instance).is_ok_and(|registered| {

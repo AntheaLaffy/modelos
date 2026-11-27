@@ -647,6 +647,16 @@ impl<'a> Gpu<'a> {
     pub fn request_version(&self, work: Work) -> Result<crate::memory::Version> {
         self.native.as_ref().ok_or(Error::State)?.version(work)
     }
+    /// What keeps this Instance's prefix Store from settling, as bits: 1 a
+    /// Step it still holds (`service_prefix` polls nothing while one is), 2 a
+    /// pending transfer, 4 readers still draining, 8 a disk move or detach.
+    pub(crate) fn prefix_wait(&self) -> u64 {
+        let (pending, draining, disk) = self.prefix.wait_state();
+        u64::from(self.task.is_some())
+            | u64::from(pending) << 1
+            | u64::from(draining != 0) << 2
+            | u64::from(disk) << 3
+    }
     /// Image lends its original Space/mappings after binding and through park.
     /// # Safety
     /// One owner serializes all Image/model/Store users and retains every
