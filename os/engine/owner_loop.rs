@@ -230,6 +230,14 @@ pub fn pass<S>(
         candidate.in_flight = u32::from(instance.in_flight());
     }
     order_events(&mut events[..pass.events]);
+    // Each Instance's measured Step time and earliest next-token deadline,
+    // which the pacing rule reads (`paced_out`).
+    let mut pace = [(0u64, None::<u64>); MAX_INSTANCES];
+    for index in 0..count {
+        if let Some(instance) = lookup(storage, candidates[index].id) {
+            pace[index] = (instance.step_ns(), instance.earliest_deadline());
+        }
+    }
     if pass.may_dispatch() {
         pass.posted = post_ranked(
             &mut candidates[..count],
@@ -249,6 +257,13 @@ pub fn pass<S>(
                 _ => false,
             },
             |id| {
+                if ids[..count]
+                    .iter()
+                    .position(|other| *other == id)
+                    .is_some_and(|at| paced_out(at, &pace[..count], now))
+                {
+                    return Ok(0);
+                }
                 let instance = match lookup(storage, id) {
                     Some(instance) => instance,
                     None => {
@@ -428,6 +443,16 @@ pub trait Instance {
     fn route(&self) -> Option<usize> {
         None
     }
+    /// The owner-measured post-to-fence time of this Instance's last Step
+    /// that emitted tokens; 0 until one has (`paced_out`).
+    fn step_ns(&self) -> u64 {
+        0
+    }
+    /// The earliest next-token deadline among this Instance's Requests that
+    /// still produce, on the owner clock; None without one (`paced_out`).
+    fn earliest_deadline(&self) -> Option<u64> {
+        None
+    }
     /// Nanoseconds the device reported it was busy with the Step that just
     /// fenced, or 0 when it reports none.
     ///
@@ -594,6 +619,28 @@ pub fn post_rotating(
         }
     }
     Ok(posted)
+}
+
+/// Whether Instance `at` holds its next Step back this pass: another Instance
+/// whose Steps are shorter has a token due before a Step of `at` would end
+/// (`pace` holds each Instance's measured Step time and earliest next-token
+/// deadline), so posting it now would take the GPU that token needs. RQ1
+/// count-6 on 9608e0368 met 249 SLOs against 1042 for its fixed twin: the
+/// 0.6B TPOT medians were 107-128 ms with both 8B Images' Steps beside
+/// theirs, 15.7 ms in the fixed twin, where no 8B ran. A Step not yet
+/// measured (0) is never held and holds nobody; Instances of equal Steps
+/// never hold each other, and a short Step is never held for a long one.
+pub fn paced_out(at: usize, pace: &[(u64, Option<u64>)], now: u64) -> bool {
+    let Some(&(mine, _)) = pace.get(at) else {
+        return false;
+    };
+    mine != 0
+        && pace.iter().enumerate().any(|(other, &(step, due))| {
+            other != at
+                && step != 0
+                && step < mine
+                && due.is_some_and(|due| due < now.saturating_add(mine))
+        })
 }
 
 /// Post in priority order: every Instance whose channel is on a higher

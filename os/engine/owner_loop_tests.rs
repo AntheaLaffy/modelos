@@ -1333,3 +1333,49 @@ fn preemption_keeps_existing_state_and_every_conflicting_holder_rules() {
         }
     }
 }
+
+#[test]
+fn a_long_step_waits_while_a_shorter_instance_has_a_token_due_before_it_would_end() {
+    use crate::engine::owner_loop::paced_out;
+    const MS: u64 = 1_000_000;
+    let now = 1_000 * MS;
+    // Two 0.6B Images with 5 ms Steps and one 8B with 30 ms Steps.
+    let mut pace = [
+        (5 * MS, Some(now + 40 * MS)),
+        (5 * MS, Some(now + 45 * MS)),
+        (30 * MS, Some(now + 10 * MS)),
+    ];
+    assert!(
+        !paced_out(2, &pace, now),
+        "both small tokens are due after the 8B's Step would end"
+    );
+    pace[1].1 = Some(now + 20 * MS);
+    assert!(
+        paced_out(2, &pace, now),
+        "a small token is due within the 8B's Step"
+    );
+    assert!(
+        !paced_out(0, &pace, now),
+        "a short Step is never held for a longer one"
+    );
+    pace[1].1 = None;
+    assert!(
+        !paced_out(2, &pace, now),
+        "an Instance with no Request producing holds nobody"
+    );
+    pace[1] = (30 * MS, Some(now));
+    pace[0].1 = None;
+    assert!(
+        !paced_out(2, &pace, now),
+        "Instances of equal Steps never hold each other"
+    );
+    pace[2].0 = 0;
+    assert!(
+        !paced_out(2, &pace, now),
+        "an unmeasured Step is never held"
+    );
+    assert!(
+        !paced_out(9, &pace, now),
+        "an index past the set holds nothing"
+    );
+}

@@ -920,6 +920,9 @@ pub struct Instance<E: Engine> {
     pending_state_tokens: u64,
     /// The largest single waiting request's share of it.
     largest_pending_state_tokens: u64,
+    /// The owner-measured post-to-fence time of its last Step that emitted
+    /// tokens (`observe`); 0 until one has.
+    step_ns: u64,
     /// The demand of a KV growth nothing reclaimable could back
     /// (`refuse_state_demand`), until the server ends a request for it.
     state_refusal: u64,
@@ -1043,6 +1046,7 @@ impl<E: Engine> Instance<E> {
         core::ptr::addr_of_mut!((*storage).accounting).write(accounting);
         core::ptr::addr_of_mut!((*storage).pending_state_tokens).write(0);
         core::ptr::addr_of_mut!((*storage).largest_pending_state_tokens).write(0);
+        core::ptr::addr_of_mut!((*storage).step_ns).write(0);
         core::ptr::addr_of_mut!((*storage).state_refusal).write(0);
         core::ptr::addr_of_mut!((*storage).state_ceiling).write(0);
         core::ptr::addr_of_mut!((*storage).prefix).write(None);
@@ -1269,6 +1273,28 @@ impl<E: Engine> Instance<E> {
     /// (`server::stage::largest_state_tokens`), for the KV growth rule.
     pub fn largest_pending_state_tokens(&self) -> u64 {
         self.largest_pending_state_tokens
+    }
+    /// The earliest next-token deadline among its Requests that still
+    /// produce (`Request::deadline`: the first deadline until the first
+    /// token, then one token interval past each acknowledged one), on the
+    /// owner clock, for the owner's Step pacing (`owner_loop::paced_out`).
+    pub fn earliest_deadline(&self) -> Option<u64> {
+        self.requests
+            .iter()
+            .flatten()
+            .filter(|r| {
+                matches!(
+                    r.state,
+                    RequestState::Admitted | RequestState::Prefill | RequestState::Decode
+                )
+            })
+            .map(|r| r.deadline)
+            .min()
+    }
+    /// The owner-measured post-to-fence time of its last Step that emitted
+    /// tokens; 0 until one has.
+    pub fn step_ns(&self) -> u64 {
+        self.step_ns
     }
     pub(crate) fn set_largest_pending_state_tokens(&mut self, tokens: u64) {
         self.largest_pending_state_tokens = tokens;
@@ -1578,6 +1604,7 @@ impl<E: Engine> Instance<E> {
         if let Some(usage) = self.state_pending.take() {
             self.state_usage = Some(usage);
         }
+        self.step_ns = seen.elapsed_ns;
         self.costs.observe(seen, crate::engine::policy::SELECT_GPU);
         let counters = self.engine.placement_counters().unwrap_or_default();
         // An attached object runs the whole between-Steps round for this
@@ -3156,6 +3183,12 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
     }
     fn device_busy_ns(&self) -> u64 {
         self.engine.device_busy_ns()
+    }
+    fn step_ns(&self) -> u64 {
+        crate::engine::objects::Instance::step_ns(self)
+    }
+    fn earliest_deadline(&self) -> Option<u64> {
+        crate::engine::objects::Instance::earliest_deadline(self)
     }
 }
 
