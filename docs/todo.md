@@ -264,6 +264,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-27: Aegaeon single-device grouped-prefill/decode lifecycle now connects worker commands, capacity-based decode grouping, same-model KV/cross-model weights switches, arrivals, cancellation and cleanup. Related CPU controller/worker regressions18/18 and framework99/99 pass; eval/bench/evidence/aegaeon-controller-cpu-r1.json. Explicit callback costs only; serial logical P/D differs from physical disaggregation. No GPU/model/profile/server-scene or inference qualification; frontend/actual cost inputs remain open.
+
 - Baselines, 11-27: Aegaeon batch handoff retains per-request CPU checkpoint generations across later captures and reused GPU block IDs, preserves live catalog entries, and separates same-model KV-only park from weights sleep. Cancellation drops owned backups. CPU tensor/API/pipe regressions23/23 and framework99/99 pass; eval/bench/evidence/aegaeon-batch-handoff-cpu-r1.json. No physical GPU/weights proof, profile, server scene or inference qualification; grouped lifecycle/frontend remains open.
 
 - Baselines, 11-26: Aegaeon model-worker and local process RPC connect selected native core steps to the original LLMEngine output/stop pipeline. Declared prompts/model settings are retained; JSON pipe Unicode, native IDs, cancellation/error and stream draining regressions8/8, CPU worker dry and framework99/99 pass. eval/bench/evidence/aegaeon-worker-cpu-r1.json. No real model/process initialization, GPU/checkpoint function, profile or serving scene; full prefill/decode lifecycle/frontend remains open.

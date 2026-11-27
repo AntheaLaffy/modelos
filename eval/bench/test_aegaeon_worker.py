@@ -112,6 +112,21 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(events,[('native-get',['internal-r']),'native-output-processor','native-stats',('native-abort',['stop-id'])])
         self.assertEqual(scheduler.running,[r,held])
 
+    def test_batch_fit_counts_reclaimable_native_blocks_without_mutating_requests(self):
+        engine=CPUEngine();worker=ModelWorker('m',engine,[])
+        worker.add('a','p',{'max_tokens':8});worker.add('b','p',{'max_tokens':8})
+        scheduler=worker.stepper.scheduler
+        for request in scheduler.requests.values():request.num_tokens=6
+        mapping={'internal-a':[0,1],'internal-b':[1,2]};free=[1]
+        scheduler.max_num_running_reqs=2;scheduler.connector=NS(block_size=4)
+        scheduler.kv_cache_manager=NS(get_blocks=lambda rid:NS(get_block_ids=lambda:(mapping[rid],)),
+                                     block_pool=NS(get_num_free_blocks=lambda:free[0]))
+        self.assertTrue(worker.batch_fits(['a','b']))
+        free[0]=0;self.assertFalse(worker.batch_fits(['a','b']))
+        self.assertTrue(worker.batch_fits(['a']));self.assertFalse(worker.batch_fits(['missing']))
+        scheduler.max_num_running_reqs=1;self.assertFalse(worker.batch_fits(['a','b']))
+        self.assertEqual(mapping,{'internal-a':[0,1],'internal-b':[1,2]})
+
     def test_process_environment_keeps_visible_device_and_unique_ipc(self):
         a=worker_environment({'CUDA_VISIBLE_DEVICES':'','PATH':'original','LD_LIBRARY_PATH':'existing'})
         b=worker_environment({'CUDA_VISIBLE_DEVICES':''})

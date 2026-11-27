@@ -91,6 +91,31 @@ class ModelWorker:
             if frames:
                 yield frames
 
+    def batch_fits(self, request_ids):
+        """Estimate a candidate batch from the native pool after self-KV reclaim.
+
+        This only groups requests. Native allocation still decides execution;
+        a singleton is never discarded based on this estimate.
+        """
+        native = self._native_ids(request_ids)
+        if len(native) != len(request_ids):
+            return False
+        scheduler = self.stepper.scheduler
+        if len(native) > scheduler.max_num_running_reqs:
+            return False
+        manager = scheduler.kv_cache_manager
+        block_size = scheduler.connector.block_size
+        resident = set()
+        for request_id in scheduler.requests:
+            groups = manager.get_blocks(request_id).get_block_ids()
+            if len(groups) != 1:
+                raise ValueError('Unexpected KV group count')
+            resident.update(groups[0])
+        available = manager.block_pool.get_num_free_blocks() + len(resident)
+        required = sum((scheduler.requests[r].num_tokens + block_size - 1) // block_size
+                       for r in native)
+        return bool(required <= available)
+
     def abort(self, request_ids):
         with self.stepper._lock:
             native = self._native_ids(request_ids)
@@ -144,6 +169,7 @@ def serve_connection(worker, connection):
                 if command == 'add':
                     result = worker.add(message['request_id'],message['prompt'],message['params'])
                 elif command == 'step':result = worker.step(message['request_ids'])
+                elif command == 'batch_fits':result = worker.batch_fits(message['request_ids'])
                 elif command == 'abort':result = worker.abort(message['request_ids'])
                 elif command == 'park':result = worker.park(sleep_weights=message.get('sleep_weights',True))
                 elif command == 'wake':result = worker.wake()

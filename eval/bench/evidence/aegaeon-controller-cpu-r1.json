@@ -1,0 +1,21 @@
+{
+  "scope": "CPU callback verification of grouped-prefill/decode request lifecycle on a single GPU adapter; no device/model execution",
+  "change": [
+    "Grouped FCFS prefill feeds real native-worker commands, with live decode batches, weighted quotas from explicit supplied costs, same-model KV-only park and cross-model weight park.",
+    "Grouping consults native sequence/block capacities after reclaiming same-engine KV; an estimate never rejects a singleton. Native allocation remains responsible for execution.",
+    "Cancellation before admission avoids native creation; during a streamed turn it suppresses late frames and aborts between commands. Arrivals stay queued until a prefill selection. Close attempts every worker even after an error.",
+    "Zero measured transition overhead uses one atomic native step per batch, with no fabricated positive cost or quota. Nonzero overhead uses the quota policy already recorded."
+  ],
+  "validation": {
+    "controller_and_worker_tests": 18,
+    "focused_exit": 0,
+    "focused_log": "/workspaces/modelos/jobs/base-aegaeon-controller-confirm-r1/controller-tests.log",
+    "framework_tests": 99,
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-controller-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limits": "Tests supply explicit CPU callbacks and test costs, not a performance simulation or observed device profile. Serial logical prefill/decode is a single-device adaptation, not the paper physical disaggregated deployment. No real EngineCore/model/worker process construction, GPU KV/weights transfer, inference, server scene or capacity qualification.",
+  "next": "Connect frontend and actual measured cost input handling; real native function awaits coordinator GPU steering. No profiling or performance run before step 2 closes."
+}
