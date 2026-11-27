@@ -1,0 +1,21 @@
+{
+  "scope": "Model-worker/native output-pipeline and framed local process-control code; CPU tests only",
+  "implementation": [
+    "ModelWorker selects native core request IDs while complete LLMEngine.step still performs original detokenization/output processing and stop aborts. Original prompts, output limits and parameter objects are forwarded; delta output only changes transport format.",
+    "Worker builder uses declared checkpoint/settings with sleep-enabled allocator, custom checkpoint connector and synchronous engine for turn control. Each process starts parked; these real engine/device branches have not run.",
+    "JSON Connection frames preserve Unicode/newlines across the two Python runtimes; process driver handles command errors, stream draining, isolated IPC namespace and exact child cleanup."
+  ],
+  "validation": {
+    "worker_tests": 8,
+    "worker_exit": 0,
+    "worker_log": "/workspaces/modelos/jobs/base-aegaeon-worker-confirm-r1/worker-tests.log",
+    "worker_dry": 0,
+    "dry_log": "/workspaces/modelos/jobs/base-aegaeon-worker-confirm-r1/dry.log",
+    "framework_exit": 0,
+    "framework_log": "/workspaces/modelos/jobs/base-aegaeon-worker-confirm-r1/framework.log",
+    "cuda_initialized": false,
+    "cpu_fixture_budget_mib": 24576
+  },
+  "limits": "No engine/model construction, actual subprocess model, GPU memory migration, native token generation or sampler correctness proof. CPU callbacks supply execution and text; native LLMEngine.step/output-processor call routing, EngineArgs/SamplingParams and real pipe framing are tested. No serving scene/profile/performance result.",
+  "next": "Connect grouped prefill, live decode batches, model switching and explicit measured-cost inputs to the frontend/controller; obtain a real checkpointed multi-model function before scene registration."
+}

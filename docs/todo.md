@@ -264,6 +264,8 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 ## Coordinator
 
+- Baselines, 11-26: Aegaeon model-worker and local process RPC connect selected native core steps to the original LLMEngine output/stop pipeline. Declared prompts/model settings are retained; JSON pipe Unicode, native IDs, cancellation/error and stream draining regressions8/8, CPU worker dry and framework99/99 pass. eval/bench/evidence/aegaeon-worker-cpu-r1.json. No real model/process initialization, GPU/checkpoint function, profile or serving scene; full prefill/decode lifecycle/frontend remains open.
+
 - Baselines, 11-26: Aegaeon active-KV checkpoint/connector/residency components copy computed blocks before native preemption, preserve connector snapshots across weights sleep, and restore into newly allocated block IDs. CPU tensor/native factory regressions10/10 and framework99/99 pass; eval/bench/evidence/aegaeon-kv-checkpoint-cpu-r1.json. No physical GPU migration, model execution, sampler/capacity proof, profile or serving scene; model-worker/lifecycle integration and real function remain open.
 
 - Baselines, 11-26: Aegaeon synchronous batch-step adapter selects actual scheduler queues before InprocClient.get_output, restores ownership after native completion/error, and yields atomic-step outputs through a quota turn. Focused14/14 plus framework99/99 and installed-client/Request CPU callback pass; eval/bench/evidence/aegaeon-stepper-cpu-r1.json. No real EngineCore/model, GPU KV/weights handoff, scene, profiling or inference qualification; integration remains open.
