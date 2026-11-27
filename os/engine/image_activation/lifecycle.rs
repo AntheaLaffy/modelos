@@ -2437,6 +2437,7 @@ impl Retained {
             value: None,
         }; 32];
         let mut held_bytes = [(0usize, 0u64); 32];
+        let mut worth = [None::<u128>; 32];
         let mut count = 0;
         for (slot, owner) in self.slots.iter().enumerate() {
             if count == candidates.len() {
@@ -2465,6 +2466,7 @@ impl Retained {
             if held == 0 {
                 continue;
             }
+            worth[count] = budget::worth(instance.budget_measured(now));
             held_bytes[count] = (slot, held);
             candidates[count] = budget::Candidate {
                 slot,
@@ -2484,6 +2486,46 @@ impl Retained {
                 .map_or(0, |(_, bytes)| *bytes)
         };
         let chosen = budget::park_cover(&mut candidates[..count], shortfall, bytes_for);
+        // The cover is drained only when the waiter is worth more than the
+        // neighbours it displaces (`budget::drain_pays`); otherwise it waits
+        // for idle room, and the neighbours keep serving.
+        let worth_of = |slot| {
+            held_bytes[..count]
+                .iter()
+                .position(|(owner, _)| *owner == slot)
+                .and_then(|n| worth[n])
+        };
+        let waiter_worth = registry::get(waiter)
+            .ok()
+            .and_then(|i| budget::worth(i.budget_measured(now)));
+        if chosen != 0
+            && !budget::drain_pays(
+                waiter_worth,
+                candidates[..chosen].iter().map(|c| worth_of(c.slot)),
+            )
+        {
+            if DECLINED.swap(waiter, core::sync::atomic::Ordering::Relaxed) != waiter {
+                let lost = candidates[..chosen]
+                    .iter()
+                    .map(|c| worth_of(c.slot).unwrap_or(0))
+                    .fold(0u128, u128::saturating_add);
+                let clip = |v: u128| u64::try_from(v).unwrap_or(u64::MAX - 1);
+                crate::log::note(
+                    b"ROLE_IMAGE room_declined instance=",
+                    &[
+                        (b"", waiter),
+                        (b" cover=", chosen as u64),
+                        (b" shortfall=", shortfall),
+                        (b" waiter_worth=", waiter_worth.map_or(u64::MAX, clip)),
+                        (b" cover_worth=", clip(lost)),
+                    ],
+                );
+            }
+            return false;
+        }
+        if chosen != 0 {
+            DECLINED.store(0, core::sync::atomic::Ordering::Relaxed);
+        }
         let mut moved = false;
         for c in &candidates[..chosen] {
             let owner = &mut self.slots[c.slot];
@@ -2734,6 +2776,10 @@ impl Retained {
 /// which counts every body waiting for it, parked or not).
 /// # Safety
 /// The serialized owner and registry.
+/// The waiter whose last cover `yield_live` declined, so its
+/// `ROLE_IMAGE room_declined` is noted once until a cover is drained.
+static DECLINED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
 unsafe fn has_demand(instance: u64) -> bool {
     crate::engine::owner::registry::get(instance).is_ok_and(|registered| {
         registered.placement_request().is_some() || registered.pending_state_tokens() != 0

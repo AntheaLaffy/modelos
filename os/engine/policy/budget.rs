@@ -151,6 +151,43 @@ pub fn value(m: Measured) -> Option<u128> {
     Some(saved.saturating_mul(1 << 64) / held)
 }
 
+/// The wake time keeping one Instance resident saves per ns: its demand,
+/// Requests per ns since its last wake, times that wake's measured time,
+/// scaled by 2^32. It is `value` times the bytes held, so the bytes cancel
+/// when a waiting Image is weighed against the neighbours its room would
+/// displace (`drain_pays`). A parked Instance's window runs on while it is
+/// parked, so its demand fades with the time nobody asked for it. Unknown
+/// (`None`) with no measured wake or an empty window.
+pub fn worth(m: Measured) -> Option<u128> {
+    if m.wake_ns == 0 || m.resident_ns == 0 {
+        return None;
+    }
+    Some(
+        u128::from(m.requests)
+            .saturating_mul(u128::from(m.wake_ns))
+            .saturating_mul(1 << 32)
+            / u128::from(m.resident_ns),
+    )
+}
+
+/// Whether draining a cover for a waiting Image pays: the waiter's worth
+/// exceeds the sum of the worths of the neighbours it displaces (RQ1 count-6
+/// on b52f95593: four 0.6B Images, drained again and again for an 8B whose
+/// requests missed their SLOs anyway, met 164 SLOs against 1042 under fixed
+/// shares). A waiter never measured (its first activation) is let in once,
+/// so its wake measures it; a neighbour never measured counts as nothing, as
+/// it parks first.
+pub fn drain_pays(waiter: Option<u128>, cover: impl IntoIterator<Item = Option<u128>>) -> bool {
+    let Some(waiter) = waiter else {
+        return true;
+    };
+    let lost = cover
+        .into_iter()
+        .map(|worth| worth.unwrap_or(0))
+        .fold(0u128, u128::saturating_add);
+    waiter > lost
+}
+
 /// One idle Instance that could park.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -531,6 +568,44 @@ mod tests {
         assert_eq!(s, [23, 33, 43]);
         // Nothing to divide among: nothing written.
         divide(100, &[], &mut []);
+    }
+    #[test]
+    fn a_cover_is_drained_only_for_a_waiter_worth_more_than_it() {
+        let m = |requests, wake_ns| Measured {
+            requests,
+            resident_ns: 300_000_000_000,
+            wake_ns,
+            vram_bytes: 1,
+        };
+        // RQ1 count-6 on b52f95593: equal demand, the 8B's 3.06 s wake
+        // against four 0.6B Images' 1.48 s wakes.
+        let big = worth(m(150, 3_057_369_303));
+        let small = worth(m(150, 1_475_118_586));
+        assert!(big.is_some() && small.is_some());
+        assert!(!drain_pays(big, [small; 4]));
+        assert!(drain_pays(big, [small]), "count-2: one 0.6B for the 8B");
+        assert!(
+            drain_pays(None, [small; 4]),
+            "an unmeasured waiter wakes once to be measured"
+        );
+        assert!(
+            drain_pays(big, [None, None]),
+            "unmeasured neighbours count as nothing, as they park first"
+        );
+        assert!(
+            !drain_pays(Some(0), [None]),
+            "a waiter worth nothing displaces nobody"
+        );
+        assert_eq!(worth(m(0, 1)), Some(0));
+        assert_eq!(
+            worth(Measured {
+                resident_ns: 0,
+                ..m(1, 1)
+            }),
+            None
+        );
+        // Half the demand halves the worth: a parked waiter's fades.
+        assert_eq!(worth(m(75, 3_057_369_303)).unwrap() * 2, big.unwrap() & !1);
     }
     #[test]
     fn unmeasured_parks_first_and_equal_values_go_by_recency() {
