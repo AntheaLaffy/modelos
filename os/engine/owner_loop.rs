@@ -815,6 +815,28 @@ pub fn admit<E: crate::Engine>(
     now: u64,
     deadline: Option<u64>,
 ) -> crate::Result<Handle> {
+    admit_paced(
+        instance, session, request, prompt, budget, queue, now, deadline, None,
+    )
+}
+
+/// `admit` with the request's token interval (`X-Token-Interval-Ms`, in ns),
+/// the time each output token after the first is due after the one before
+/// (its TPOT target); None keeps the engine's 50 ms default. The Requests'
+/// deadlines order the `deadline` policy's batches and the owner's Step
+/// pacing (`paced_out`).
+#[allow(clippy::too_many_arguments)]
+pub fn admit_paced<E: crate::Engine>(
+    instance: &mut crate::engine::objects::Instance<E>,
+    session: u64,
+    request: u32,
+    prompt: &[u32],
+    budget: u32,
+    queue: &crate::engine::policy::Queue,
+    now: u64,
+    deadline: Option<u64>,
+    interval: Option<u64>,
+) -> crate::Result<Handle> {
     let shaped = crate::engine::policy::Request {
         request: u64::from(request),
         instance: session,
@@ -830,7 +852,7 @@ pub fn admit<E: crate::Engine>(
             request,
             output,
             first_deadline: deadline.unwrap_or(now.saturating_add(1_000_000_000)),
-            token_interval: 50_000_000,
+            token_interval: interval.unwrap_or(50_000_000),
         },
         prompt,
     )

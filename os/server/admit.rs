@@ -32,13 +32,31 @@ pub fn admit<E>(
 where
     E: crate::engine::EnginePort,
 {
+    admit_paced(instance, session, now, deadline, None, requests, handles)
+}
+
+/// `admit` with the body's token interval (`X-Token-Interval-Ms`, in ns),
+/// which each of its Requests' later tokens are due by; None leaves the
+/// engine's default.
+pub fn admit_paced<E>(
+    instance: &mut Instance<E>,
+    session: u64,
+    now: u64,
+    deadline: Option<u64>,
+    interval: Option<u64>,
+    requests: &[Request<'_>],
+    handles: &mut [Handle],
+) -> Result<(usize, Option<(usize, Error)>)>
+where
+    E: crate::engine::EnginePort,
+{
     if handles.len() < requests.len() {
         return Err(Error::Capacity);
     }
     let queue = instance.queue();
     let mut admitted = 0;
     for (index, request) in requests.iter().enumerate() {
-        match crate::engine::admit(
+        match crate::engine::admit_paced(
             instance,
             session,
             request.id,
@@ -47,6 +65,7 @@ where
             &queue,
             now,
             deadline,
+            interval,
         ) {
             Ok(handle) => {
                 crate::log::note(

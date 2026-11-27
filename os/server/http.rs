@@ -251,6 +251,18 @@ pub fn body_length(head: &[u8]) -> Result<usize, ()> {
 /// experiments.md RQ1). A head without one, with two, or with a value that is
 /// not one decimal number carries none.
 pub fn deadline_ms(head: &[u8]) -> Option<u64> {
+    number_header(head, "x-deadline-ms")
+}
+
+/// The token interval a complete head carries: `X-Token-Interval-Ms`, the
+/// milliseconds each further output token is due after the one before (its
+/// TPOT SLO, experiments.md RQ1), under the same rules as `deadline_ms`.
+pub fn token_interval_ms(head: &[u8]) -> Option<u64> {
+    number_header(head, "x-token-interval-ms")
+}
+
+/// The one decimal value of header `name` (lower case) in a complete head.
+fn number_header(head: &[u8], name: &str) -> Option<u64> {
     let mut headers = [httparse::EMPTY_HEADER; HEADERS];
     let mut request = httparse::Request::new(&mut headers);
     match request.parse(head) {
@@ -259,7 +271,7 @@ pub fn deadline_ms(head: &[u8]) -> Option<u64> {
     }
     let mut found = None;
     for header in request.headers.iter() {
-        if header.name.eq_ignore_ascii_case("x-deadline-ms") {
+        if header.name.eq_ignore_ascii_case(name) {
             if found.is_some() || header.value.is_empty() || header.value.len() > 19 {
                 return None;
             }

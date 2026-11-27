@@ -93,6 +93,7 @@ pub fn read(
                     connection.body = body;
                     connection.request_deadline =
                         crate::server::stage::request_deadline(&own[..used], now);
+                    connection.token_interval = crate::server::stage::token_interval(&own[..used]);
                     connection.phase = Phase::Body;
                     connection.named = 0;
                     if let http::Route::Park(http::Name::Key)
@@ -338,8 +339,10 @@ where
             sum.saturating_add(request.tokens.saturating_add(request.budget))
         });
         let deadline = (connection.request_deadline != 0).then_some(connection.request_deadline);
-        let (admitted, refused) =
-            super::admit::admit(instance, session, now, deadline, pending, handles)?;
+        let interval = (connection.token_interval != 0).then_some(connection.token_interval);
+        let (admitted, refused) = super::admit::admit_paced(
+            instance, session, now, deadline, interval, pending, handles,
+        )?;
         for row in &pending[..admitted] {
             demand = demand.saturating_sub(row.tokens.saturating_add(row.budget));
         }

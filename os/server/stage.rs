@@ -134,6 +134,9 @@ pub struct Connection {
     /// `X-Deadline-Ms` (`request_deadline`); 0 when it carries none.
     /// `deadline` above is when an idle connection closes.
     pub request_deadline: u64,
+    /// The request's own token interval in ns, from its
+    /// `X-Token-Interval-Ms` (`token_interval`); 0 when it carries none.
+    pub token_interval: u64,
     /// Instance the route named; 0 is the default Image.
     pub instance: u64,
     /// The SSE head for THIS request has been written. `served` outlives a
@@ -237,6 +240,7 @@ impl Connection {
         arrival: 0,
         deadline: 0,
         request_deadline: 0,
+        token_interval: 0,
         instance: 0,
         head_sent: false,
         have: 0,
@@ -309,6 +313,13 @@ pub fn request_deadline(head: &[u8], now: u64) -> u64 {
     crate::server::http::deadline_ms(head).map_or(0, |ms| {
         now.saturating_add(ms.saturating_mul(1_000_000)).max(1)
     })
+}
+
+/// The token interval a request's head carries, in ns: its
+/// `X-Token-Interval-Ms` (`http::token_interval_ms`), or 0 when it carries
+/// none or names 0.
+pub fn token_interval(head: &[u8]) -> u64 {
+    crate::server::http::token_interval_ms(head).map_or(0, |ms| ms.saturating_mul(1_000_000))
 }
 
 /// The ordering the owner enforces on one round's admission.

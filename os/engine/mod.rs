@@ -41,7 +41,7 @@ pub use owner::{
     instance_vram_share, manage, set_instance_class, set_instance_vram_share, sources, stop_for,
     Management, SourceRow, SOURCE_ROWS,
 };
-pub use owner_loop::{admit, pass_once, Live as OwnerLive, EVENTS as OWNER_EVENTS};
+pub use owner_loop::{admit, admit_paced, pass_once, Live as OwnerLive, EVENTS as OWNER_EVENTS};
 
 /// Refresh the serving owner's buffered state demand for every registered
 /// Instance. This records data only and reserves no memory or Request.

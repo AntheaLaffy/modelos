@@ -264,7 +264,7 @@ def sse(request, line, protocol, engine):
 INTERACTIVE_TTFT_MS = 500
 
 
-def request_headers(headers, engine, deadline_ms=INTERACTIVE_TTFT_MS):
+def request_headers(headers, engine, deadline_ms=INTERACTIVE_TTFT_MS, interval_ms=None):
     """The headers one request is sent with. ModelOS wakes a parked Instance
     by its waiting requests' deadlines (`X-Deadline-Ms`, os/server/http.rs
     `deadline_ms`): the first-token target this request is judged by, the
@@ -272,7 +272,12 @@ def request_headers(headers, engine, deadline_ms=INTERACTIVE_TTFT_MS):
     get the run's headers unchanged."""
     if engine != "modelos":
         return headers
-    return dict(headers, **{"X-Deadline-Ms": str(round(deadline_ms))})
+    sent = dict(headers, **{"X-Deadline-Ms": str(round(deadline_ms))})
+    if interval_ms:
+        # Its time-a-token target: each later token's deadline in the engine,
+        # which orders its batches and paces Steps across models.
+        sent["X-Token-Interval-Ms"] = str(round(interval_ms))
+    return sent
 
 
 def model_slo(cases, config):
@@ -362,7 +367,9 @@ def run_request(request, protocol, engine, headers, timeout):
     body = json.dumps(body_for(request, protocol, engine, case.model)).encode()
     deadline = case.slo[0] if case.slo else INTERACTIVE_TTFT_MS
     message = urllib.request.Request(case.url, data=body,
-                                     headers=request_headers(headers, engine, deadline), method="POST")
+                                     headers=request_headers(headers, engine, deadline,
+                                                             case.slo[1] if case.slo else None),
+                                     method="POST")
     try:
         with urllib.request.urlopen(message, timeout=timeout) as response:
             request.status = response.status

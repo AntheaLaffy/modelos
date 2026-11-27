@@ -51,6 +51,40 @@ fn a_generate_head_may_carry_its_deadline() {
 }
 
 #[test]
+fn a_generate_head_may_carry_its_token_interval() {
+    assert_eq!(
+        http::token_interval_ms(
+            b"POST /generate/3 HTTP/1.1\r\nX-Deadline-Ms: 2000\r\nX-Token-Interval-Ms: 100\r\n\r\n"
+        ),
+        Some(100)
+    );
+    assert_eq!(
+        http::deadline_ms(
+            b"POST /generate/3 HTTP/1.1\r\nX-Deadline-Ms: 2000\r\nX-Token-Interval-Ms: 100\r\n\r\n"
+        ),
+        Some(2000),
+        "each header is its own"
+    );
+    for head in [
+        b"POST /generate HTTP/1.1\r\nX-Deadline-Ms: 250\r\n\r\n".as_slice(),
+        b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: fast\r\n\r\n",
+        b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: 1\r\nX-Token-Interval-Ms: 2\r\n\r\n",
+    ] {
+        assert_eq!(http::token_interval_ms(head), None);
+    }
+    assert_eq!(
+        crate::server::stage::token_interval(
+            b"POST /generate HTTP/1.1\r\nX-Token-Interval-Ms: 100\r\n\r\n"
+        ),
+        100_000_000
+    );
+    assert_eq!(
+        crate::server::stage::token_interval(b"POST /generate HTTP/1.1\r\n\r\n"),
+        0
+    );
+}
+
+#[test]
 fn a_routed_generate_carries_the_instance_ordinal() {
     let (bytes, have) = head("POST /generate/12 HTTP/1.1\r\nContent-Length: 3\r\n\r\n");
     match http::head(&bytes, have, http::HEAD_BYTES) {
