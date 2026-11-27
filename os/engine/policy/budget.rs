@@ -178,6 +178,11 @@ pub fn park_order(candidates: &mut [Candidate]) {
 /// The prefix of the existing park order whose original VRAM grants cover
 /// a waiting Image's shortfall. This writes the choice table only: the
 /// owner closes admission and drains Requests before it moves any state.
+/// When the whole order cannot cover it, nobody is chosen: draining
+/// neighbours that cannot make the room helps no one and leaves them parked
+/// behind a waiter that never fits (RQ1 count-6 on 29306453c: four 0.6B
+/// Images drained for a second 8B that 12.8 GB could not hold, and no Image
+/// woke for the rest of the run).
 pub(crate) fn park_cover(
     candidates: &mut [Candidate],
     shortfall: u64,
@@ -194,7 +199,7 @@ pub(crate) fn park_cover(
             return index + 1;
         }
     }
-    candidates.len()
+    0
 }
 
 /// One Instance whose state is active in VRAM, as the share table sees it.
@@ -567,6 +572,7 @@ mod room_cover_tests {
         assert_eq!(n, 2);
         assert_eq!([peers[0].slot, peers[1].slot], [2, 7]);
         assert_eq!(park_cover(&mut peers, 0, |_| 2), 0);
-        assert_eq!(park_cover(&mut peers, 9, |_| 2), 3);
+        // Three peers of 2 cannot cover 9: none is drained for it.
+        assert_eq!(park_cover(&mut peers, 9, |_| 2), 0);
     }
 }
