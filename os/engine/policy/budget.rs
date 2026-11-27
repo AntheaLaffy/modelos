@@ -188,6 +188,34 @@ pub fn drain_pays(waiter: Option<u128>, cover: impl IntoIterator<Item = Option<u
     waiter > lost
 }
 
+/// A neighbour's VRAM value in an on-time waiter's cover (its earliest
+/// waiting deadline still ahead): a neighbour whose producing Requests are
+/// all late is worth nothing to it, so it parks first. Otherwise `value`.
+pub fn cover_value(waiter_on_time: bool, late: bool, value: Option<u128>) -> Option<u128> {
+    if waiter_on_time && late {
+        Some(0)
+    } else {
+        value
+    }
+}
+
+/// Whether an on-time waiter drains a cover of neighbours whose producing
+/// Requests are all late, whatever the worths (`drain_pays`): late work yields
+/// to on-time work in VRAM as on the GPU (`owner_loop::paced_out`). RQ1
+/// count-6 on 4476efb6e: two 0.6B copies waited 37 s and 128 s (medians) for
+/// their first tokens while the 8B Images, their requests 81-86 s late,
+/// kept the VRAM their greater wake cost made worth more.
+pub fn late_cover_drains(waiter_on_time: bool, cover_late: impl IntoIterator<Item = bool>) -> bool {
+    let mut chosen = 0;
+    for late in cover_late {
+        if !late {
+            return false;
+        }
+        chosen += 1;
+    }
+    waiter_on_time && chosen != 0
+}
+
 /// One idle Instance that could park.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Candidate {
@@ -606,6 +634,26 @@ mod tests {
         );
         // Half the demand halves the worth: a parked waiter's fades.
         assert_eq!(worth(m(75, 3_057_369_303)).unwrap() * 2, big.unwrap() & !1);
+    }
+    #[test]
+    fn an_on_time_waiter_drains_late_neighbours_first_and_whatever_their_worth() {
+        assert_eq!(cover_value(true, true, Some(9)), Some(0));
+        assert_eq!(cover_value(true, false, Some(9)), Some(9));
+        assert_eq!(
+            cover_value(false, true, Some(9)),
+            Some(9),
+            "a late waiter values as before"
+        );
+        assert!(late_cover_drains(true, [true, true]));
+        assert!(
+            !late_cover_drains(true, [true, false]),
+            "an on-time neighbour keeps the worth rule"
+        );
+        assert!(!late_cover_drains(false, [true]));
+        assert!(
+            !late_cover_drains(true, core::iter::empty()),
+            "no cover, no drain"
+        );
     }
     #[test]
     fn unmeasured_parks_first_and_equal_values_go_by_recency() {

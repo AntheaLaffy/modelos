@@ -2439,6 +2439,14 @@ impl Retained {
         }; 32];
         let mut held_bytes = [(0usize, 0u64); 32];
         let mut worth = [None::<u128>; 32];
+        let mut late = [false; 32];
+        // An on-time waiter (its earliest waiting deadline still ahead) takes
+        // VRAM from late work first (`budget::cover_value`,
+        // `budget::late_cover_drains`).
+        let waiter_on_time = registry::get(waiter)
+            .ok()
+            .and_then(|i| i.waiting_deadline())
+            .is_some_and(|deadline| deadline >= now);
         let mut count = 0;
         for (slot, owner) in self.slots.iter().enumerate() {
             if count == candidates.len() {
@@ -2467,15 +2475,20 @@ impl Retained {
             if held == 0 {
                 continue;
             }
+            late[count] = instance.earliest_on_time(now).is_none();
             worth[count] = budget::worth(instance.budget_measured(now));
             held_bytes[count] = (slot, held);
             candidates[count] = budget::Candidate {
                 slot,
                 last_active_ns: instance.last_active_ns(),
-                value: budget::value(
-                    instance
-                        .budget_measured(now)
-                        .holding(owner.resources.as_ref().map_or(0, |r| r.kv_vram_bytes())),
+                value: budget::cover_value(
+                    waiter_on_time,
+                    late[count],
+                    budget::value(
+                        instance
+                            .budget_measured(now)
+                            .holding(owner.resources.as_ref().map_or(0, |r| r.kv_vram_bytes())),
+                    ),
                 ),
             };
             count += 1;
@@ -2499,10 +2512,20 @@ impl Retained {
         let waiter_worth = registry::get(waiter)
             .ok()
             .and_then(|i| budget::worth(i.budget_measured(now)));
+        let late_of = |slot| {
+            held_bytes[..count]
+                .iter()
+                .position(|(owner, _)| *owner == slot)
+                .is_some_and(|n| late[n])
+        };
         if chosen != 0
             && !budget::drain_pays(
                 waiter_worth,
                 candidates[..chosen].iter().map(|c| worth_of(c.slot)),
+            )
+            && !budget::late_cover_drains(
+                waiter_on_time,
+                candidates[..chosen].iter().map(|c| late_of(c.slot)),
             )
         {
             if DECLINED.swap(waiter, core::sync::atomic::Ordering::Relaxed) != waiter {
