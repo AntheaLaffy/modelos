@@ -769,10 +769,12 @@ def main(argv=None):
     # what the server is offered: a serial loop cannot offer more than one
     # connection's worth at once, so it measures its own round trip and the
     # table's depth is never exercised.
-    # A 512 KiB stack keeps thousands of blocked arrivals cheap: each thread
+    # A 256 KiB stack keeps thousands of blocked arrivals cheap: each thread
     # waits in its own socket, so the interpreter's lock is free to start the
-    # next one.
-    threading.stack_size(512 << 10)
+    # next one. Under the job's 8 GiB RLIMIT_AS, 512 KiB stacks held about
+    # 10,500 waiting threads, fewer than RQ1 rate-4 (19,200 requests) keeps
+    # open against a saturated server.
+    threading.stack_size(256 << 10)
     # glibc gives new threads their own malloc arenas, each reserving up to
     # 64 MiB of address space, so thousands of waiting requests exhaust the
     # job's inherited RLIMIT_AS (eval/memory.py; 8 GiB for host processes)
@@ -850,7 +852,16 @@ def main(argv=None):
             pass
         request.dispatched = now_ns()
         thread = threading.Thread(target=dispatch, args=(request, protocol, engine, headers, timeout))
-        thread.start()
+        try:
+            thread.start()
+        except RuntimeError as error:
+            # The address space holds no further waiting thread. This arrival
+            # is a failed request, counted with the others, and the replay
+            # goes on: an overloaded server must not end the measurement.
+            request.error = f"client could not start a request thread: {error}"
+            request.done = now_ns()
+            request.complete = False
+            continue
         threads.append(thread)
     for thread in threads:
         thread.join()
