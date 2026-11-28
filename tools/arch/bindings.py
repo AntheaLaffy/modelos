@@ -14,6 +14,7 @@ for family in ('q27','flash'):
 parser.add_argument('--native-frames',required=True,type=Path)
 parser.add_argument('--native-compounds',type=Path)
 parser.add_argument('--host-metadata',type=Path)
+parser.add_argument('--flash-host-metadata',type=Path,help='original Flash host guards and distinct CPU cast reference receipts')
 parser.add_argument('--flash-native-inventory',type=Path)
 parser.add_argument('--flash-native-recipes',type=Path,help='decoded original recipes; never counted as source bindings')
 parser.add_argument('--model',required=True,type=Path)
@@ -58,7 +59,10 @@ for index,group in enumerate(compound_report['groups']):
   if instance in compound_by_instance:raise ValueError('overlapping native compound coverage')
   compound_by_instance[instance]=index
 host_metadata=json.loads(args.host_metadata.read_text()) if args.host_metadata else {'bindings':[]}
-host_metadata_by_instance={x['instance']:x for x in host_metadata['bindings'] if x['error'] is None}
+flash_host_metadata=json.loads(args.flash_host_metadata.read_text()) if args.flash_host_metadata else {'bindings':[],'casts':[]}
+host_metadata_by_family={'q27':{x['instance']:x for x in host_metadata['bindings'] if x['error'] is None},
+ 'flash':{x['instance']:x for x in flash_host_metadata['bindings'] if x['error'] is None}}
+flash_cast_by_instance={x['instance']:x for x in flash_host_metadata.get('casts',[]) if x['error'] is None}
 result={'scope':__doc__,'models':{}}
 for family,(plan,manifest,comparison) in families.items():
  p=json.loads(plan.read_text());m=json.loads(manifest.read_text());c=json.loads(comparison.read_text())
@@ -71,7 +75,7 @@ for family,(plan,manifest,comparison) in families.items():
   compound=compound_by_instance.get(instance) if family=='q27' else None
   direct=(family=='q27' and (layer,fragment,node) in frames and compound is None)
   if direct and compound is not None:raise ValueError('standalone/compound coverage overlap')
-  host_bound=family=='q27' and instance in host_metadata_by_instance and not direct and compound is None
+  host_bound=instance in host_metadata_by_family[family] and not direct and compound is None
   instances.append(dict(instance=instance,layer=layer,source=d['source'],macro=d['macro'],kind=d['target'],adapter=key[2],builder=row['builder'],standalone_frame=direct,compound=compound,host_metadata=host_bound,status='standalone-frame' if direct else 'compound-frame-with-boundary-copies' if compound is not None else 'original-ATen-host-metadata' if host_bound else 'missing-source-cut-adapter'))
   row["instances"]+=1
   row["call_frames"]+=int(direct)
@@ -210,6 +214,14 @@ for family,data in c['models'].items():
   item['builder']=('original torch.ops.aten._assert_tensor_metadata.default' if item['host_metadata'] else compound_report['groups'][item['compound']]['builder'] if item['compound'] is not None else flash_builders[item['macro']] if family=='flash' else native[family][item['macro']])
  for row in data['kinds']:
   row['actual_builders']=sorted({x['builder'] for x in data['instance_bindings'] if (x['macro'],x['kind'],x['adapter'])==(row['macro'],row['kind'],row['adapter']) and x['status']!='missing-source-cut-adapter'})
+ if family=='flash':
+  for item in data['instance_bindings']:
+   item['host_cast_reference']=item['instance'] in flash_cast_by_instance
+  for row in data['kinds']:
+   row['host_cast_references']=sum(x['host_cast_reference'] for x in data['instance_bindings'] if (x['macro'],x['kind'],x['adapter'])==(row['macro'],row['kind'],row['adapter']))
+  data['host_cast_evidence']={'path':str(args.flash_host_metadata) if args.flash_host_metadata else None,
+   'references':len(flash_cast_by_instance),'native_source_cut_bound':False,
+   'scope':'original CPU ATen cast fixtures; metadata differences recorded, neither counted as native frames nor subtracted from unbound'}
  if family=='flash' and flash_recipes:
   data['native_recipe_evidence']={'path':str(args.flash_native_recipes),'summary':flash_recipes['summary'],'source_cut_bound':False,'scope':'actual Programs/push/QMD arguments; associations do not bind source ports'}
   associations={'embedding':['prelude'],'positions_and_mask':[],'rotary':[],'hc_read':['attention','route'],'hc_write':['attention','experts_combine'],'hc_output':['head_mixer'],'gdn':['attention'],'qsa':['attention'],'ple':['attention'],'router':['route'],'shared':['shared'],'routed_experts':['expert_groups','expert_input_readback','join','join_rows','join_collect'],'combine_shared_routed':['experts_combine'],'combine':['experts_combine'],'logits':[]}
@@ -219,13 +231,14 @@ for family,data in c['models'].items():
    row['known_signature_differences'].append('BF16 source versus native FP32 residual/epilogues; typed conversion and host ownership pending')
  data['summary']={'instances':data['instances'],'target_kinds':len({x['kind'] for x in data['kinds']}),'variants':len(data['kinds']),'standalone_frames':sum(x['standalone_frames'] for x in data['kinds']),'compound_covered':sum(x['compound_covered'] for x in data['kinds']),'host_metadata_bound':sum(x['host_metadata_bound'] for x in data['kinds']),'bound':sum(x['bound'] for x in data['kinds']),'unbound':sum(x['unbound'] for x in data['kinds']),'native_alignment':data['native_comparison']}
 c['host_metadata_evidence']=host_metadata
+c['flash_host_metadata_evidence']=flash_host_metadata
 c['native_compound_evidence']=compound_report
 args.output.parent.mkdir(parents=True,exist_ok=True)
 args.output.write_text(json.dumps(c,indent=2))
 with args.output.with_suffix('.tsv').open('w') as stream:
  writer=csv.writer(stream,delimiter='	')
- writer.writerow(['model','kind','macro','instances','bound','standalone_frames','compound_covered','host_metadata_bound','differs','unbound','builder','weight_roles'])
+ writer.writerow(['model','kind','macro','instances','bound','standalone_frames','compound_covered','host_metadata_bound','host_cast_references','differs','unbound','builder','weight_roles'])
  for family,data in c['models'].items():
   for row in data['kinds']:
-   writer.writerow([family,row['kind'],row['macro'],row['instances'],row['bound'],row['standalone_frames'],row['compound_covered'],row['host_metadata_bound'],json.dumps(row['differs']),row['unbound'],row['builder'],json.dumps(row['builder_weight_roles'])])
+   writer.writerow([family,row['kind'],row['macro'],row['instances'],row['bound'],row['standalone_frames'],row['compound_covered'],row['host_metadata_bound'],row.get('host_cast_references',0),json.dumps(row['differs']),row['unbound'],row['builder'],json.dumps(row['builder_weight_roles'])])
 print(json.dumps({family:data['summary'] for family,data in c['models'].items()}))

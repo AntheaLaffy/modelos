@@ -541,3 +541,16 @@ and CB0 argument pointers. Pass CALLS.json to bindings.py with
 --flash-native-recipes to attach admissions/refusals and the original full-head
 Image role to the whole-kind table. Admissions never increase source binding
 counts. BF16/FP32 conversion and Expert/host ownership remain open.
+
+
+Flash host metadata receipts can be passed to bindings.py using
+--flash-host-metadata. The existing meta_bindings.py command retains original
+dtype/layout/device guards. When the original guard has sizes=None and
+strides=None, symbolic QSA extents remain strings and an explicit shape-unchecked
+metadata proxy validates only those requested fields; no symbol is assigned an
+invented value. Missing actual native weight ranges remain explicit refusals.
+User-input metadata names its symbolic external Places rather than native
+readiness. A separate casts list records original CPU ATen conversion fixtures,
+with actual shape/stride/dtype differences. These references are not native
+source-cut bindings and never reduce unbound counts. Only distinct original
+metadata guards contribute to the host-metadata column.
