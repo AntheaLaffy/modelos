@@ -2,7 +2,7 @@
  "engine": "modelos",
  "inputs": "kernels/capture/image/inputs-27b-and-flash.json",
  "profile": "offload",
- "ready_timeout_s": 300,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 180000,
  "corpus": "bench/corpora/rq1-large-count-6-flash-copies-five-sample20.jsonl",
  "data_disks": [

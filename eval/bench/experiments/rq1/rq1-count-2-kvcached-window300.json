@@ -8,7 +8,7 @@
  "port": 8001,
  "corpus": "bench/corpora/rq1-count-2-window300.jsonl",
  "disk": "{data:strata_pack}",
- "ready_timeout_s": 750,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 120000,
  "open_repeats": 1,
  "component_profiles": false,
@@ -146,7 +146,7 @@
    "boundary": "No completed per-model start journal for this exact original point; no extrapolation from other engines/counts."
   }
  },
- "boundary": "RQ1 first300s arrival window; comparison ModelOS twin=rq1-count-2-modelos-window300. Same immutable corpus, original timestamps/text/outputlengths/modelIDs/rate/scaledSLO; unchanged vendor engine/process/sleep/MPS/storage policy and memory shares. No time dilation/resampling. Readiness750s +arrival300s +drain120s +boot/teardown30s=1200s; queuehardcap required. A readiness refusal is budget-censored startup, not zero SLO/model-count infeasibility. No measured per-model startup journal available for this exact point.  Start intervals exclude parks and other setup; the300s replay alone cannot fix a park that never completes.",
+ "boundary": "RQ1 first300s arrival window; comparison ModelOS twin=rq1-count-2-modelos-window300. Same immutable corpus, original timestamps/text/outputlengths/modelIDs/rate/scaledSLO; unchanged vendor engine/process/sleep/MPS/storage policy and memory shares. No time dilation/resampling. Readiness240s +arrival300s +drain120s +boot/teardown30s=690s; queuehardcap required. A readiness refusal is budget-censored startup, not zero SLO/model-count infeasibility. No measured per-model startup journal available for this exact point.  Start intervals exclude parks and other setup; the300s replay alone cannot fix a park that never completes.",
  "slo": {
   "scale": 1.0,
   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",

@@ -2,7 +2,7 @@
  "engine": "modelos",
  "inputs": "kernels/capture/image/inputs-rq1.json",
  "profile": "small",
- "ready_timeout_s": 750,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 120000,
  "corpus": "bench/corpora/rq1-slo-0_5-window300.jsonl",
  "scene": {
@@ -129,5 +129,5 @@
   }
  ],
  "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
- "boundary": "Matched RQ1 300s window, source rq1-slo-0_5-modelos.json. Same original requests/arrivals/rate/modelIDs/Images/SLO; only first300s arrival prefix, not a compressed600s trace. Readiness750s +arrival300s +drain120s +boot/teardown30s =1200s. Whole-run queue cap required; unfinished startup/traffic is censored, not zero attainment. Compare only vendor twins carrying window300, never old600s ModelOS numbers."
+ "boundary": "Matched RQ1 300s window, source rq1-slo-0_5-modelos.json. Same original requests/arrivals/rate/modelIDs/Images/SLO; only first300s arrival prefix, not a compressed600s trace. Readiness240s +arrival300s +drain120s +boot/teardown30s =690s. Whole-run queue cap required; unfinished startup/traffic is censored, not zero attainment. Compare only vendor twins carrying window300, never old600s ModelOS numbers."
 }

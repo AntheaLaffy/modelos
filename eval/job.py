@@ -1152,10 +1152,8 @@ def prepare_submission(job, suite, wait=False, *, build_dir=BUILD, config=None, 
                     subprocess.run(["cp", "--reflink=auto", build["kernel"], kernel], check=True)
                 except (OSError, subprocess.CalledProcessError):
                     shutil.copyfile(build["kernel"], kernel)
-                for name, key in [("loadgen", "loadgen")]:
-                    source = Path(build.get(key, build_dir / "client" / name))
-                    shutil.copyfile(source, job / name)
-                    (job / name).chmod(0o755)
+                from tools.host_client import build as build_client
+                build_client(job)
         else:
             from tools.host_client import build as build_client
             build_client(job)

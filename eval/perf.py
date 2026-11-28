@@ -1,7 +1,7 @@
 """Plan-shaped benchmark adapter; all guests use guest.py and the job runner."""
 
 import json
-from contextlib import closing
+from contextlib import closing, contextmanager
 import os
 import operator
 from pathlib import Path
@@ -281,6 +281,51 @@ def _wait_copy(control, op, timeout, poll_seconds=.1):
         time.sleep(poll_seconds)
 
 
+
+def _wait_copies(control, operations, deadline, poll_seconds=.1):
+    """Poll all already-posted copies against one absolute readiness deadline."""
+    pending = {i for i, op in enumerate(operations)
+               if 'operation' in op and op.get('state') not in ('ready', 'failed')}
+    while pending and time.monotonic() < deadline:
+        for index in tuple(pending):
+            if time.monotonic() >= deadline:
+                break
+            op = control('GET', '/modelos/control/loads/%d' % operations[index]['operation'])
+            operations[index] = op
+            if op.get('state') in ('ready', 'failed'):
+                pending.remove(index)
+        if pending:
+            time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
+    return operations
+
+
+def _activate_copies(control, sources, copy_ids, shares, classes, cfg, job, deadline):
+    """Post every copy before waiting; a blocked copy cannot hold later posts."""
+    posted = [(source, model) for source, model, _ in sources]
+    posted += [(None, model) for model in copy_ids]
+    operations = [control('POST', _copy_path(source, model, shares, classes))
+                  for source, model in posted]
+    operations = _wait_copies(control, operations, deadline)
+    instances, unready, bindings = {}, [], []
+    snapshot = control('GET', '/modelos/control/stats') if sources else {'models': []}
+    for (source, model), op in zip(posted, operations):
+        if op.get('state') != 'ready':
+            _keep_unready(cfg, instances, unready, model, op)
+            continue
+        instances[model] = op['instance']
+        published = 'native-copy-%d' % op['instance']
+        row = next((r for r in snapshot['models'] if r['id'] == published), {})
+        bindings.append(dict(model=model, source=source, published=published,
+                             bound_image=row.get('image'), operation=op))
+    save(job/'copies.json', dict(instances=instances, unready=unready,
+        source_copies=len(sources), bindings=bindings,
+        operations=[dict(model=model, source=source, reply=op)
+                    for (source, model), op in zip(posted, operations)],
+        readiness_deadline_monotonic=deadline,
+        boundary='All copies posted before polling; one deadline includes setup, not one timeout per copy. Unready traffic remains offered.'))
+    return instances
+
+
 def _keep_unready(cfg, instance_of, unready, model, op):
     """Record a copy that is not Ready at the readiness deadline; its traffic stays its own.
 
@@ -402,6 +447,17 @@ def _model_routes(base, cases, cfg, models=()):
             url = '%s/generate/%s' % (base, instance)
         routes[model_id] = dict(url=url, model=target)
     return routes
+
+
+
+@contextmanager
+def _client_teardown(child):
+    """Reap the existing client before the containing guest context exits."""
+    try:
+        yield
+    finally:
+        if child is not None:
+            stop_group(child)
 
 
 def _scene_client(command, vm, log):
@@ -567,7 +623,7 @@ def scene(job, inputs, cfg):
             # command does not become pending merely because HTTP was 200.
             row=next((row for row in before['models'] if row['id']==identity),None)
             if row is not None and row['state']=='unloaded':continue
-            before,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
+            before,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
             # The unscoped route selects registry insertion order rather than
             # the Image the scene named.
             path = '/modelos/control/unload/' + quote(identity)
@@ -590,7 +646,7 @@ def scene(job, inputs, cfg):
             model=next((row for row in active['models'] if row['id']==identity),None)
             if model is not None and model['state']!='ready':
                 control('POST','/modelos/control/load/'+quote(identity))
-            active,_=model_state(control,identity,'ready',cfg.get('ready_timeout_s',600))
+            active,_=model_state(control,identity,'ready',max(0, deadline - time.monotonic()))
             save(job/'activation.json',dict(before=before,after=active,target=target))
         # Copies for the many-model host: each is admitted from the same immutable Image with its own private
         # weights and KV. `copies/post` takes no body (http-owner.c:548) and its reply carries the admitted
@@ -616,37 +672,12 @@ def scene(job, inputs, cfg):
         shares = cfg['scene'].get('vram_shares') or {}
         existing_shares = {model: value for model, value in shares.items() if model not in wanted and model not in copy_ids}
         share_replies = _model_vram_shares(control, existing_shares, cfg['scene'].get('model_names') or {},
-                                           cfg.get('ready_timeout_s', 600))
+                                           max(0, deadline - time.monotonic()))
         if share_replies:
             save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
-        source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
-        unready = []
-        for index, (source, model, row) in enumerate(source_copies):
-            op = _wait_copy(control, control('POST', _copy_path(source, model, shares, cfg['scene'].get('instance_classes'))), cfg.get('ready_timeout_s', 600))
-            if op['state'] != 'ready':
-                _keep_unready(cfg, instance_of, unready, model, op)
-                save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies), unready=unready))
-                continue
-            instance_of[model] = op['instance']
-            # An admitted copy is published as `native-copy-<id>` (http-owner.c:400), not under the logical
-            # trace name, so wait on that row rather than on the scene's own name. Its `image` field is the
-            # catalogue key of the Image it actually bound, which is what says the copy is the one asked for.
-            published = 'native-copy-%d' % op['instance']
-            row_ready, _ = model_state(control, published, 'ready', cfg.get('ready_timeout_s', 600))
-            bound = next(row for row in row_ready['models'] if row['id'] == published)
-            save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies),
-                                         published=published, bound_image=bound.get('image'), unready=unready,
-                                         last=dict(operation=op['operation'], state=op['state'],
-                                                   instance=op['instance'], source=source)))
-        for n in range(copies):
-            op = _wait_copy(control, control('POST', _copy_path(None, copy_ids[n], shares, cfg['scene'].get('instance_classes'))), cfg.get('ready_timeout_s', 600))
-            if op['state'] == 'ready':
-                instance_of[copy_ids[n]] = op['instance']
-            else:
-                _keep_unready(cfg, instance_of, unready, copy_ids[n], op)
-            save(job/'copies.json', dict(instances=instance_of, unready=unready,
-                                         last=dict(operation=op.get('operation'), state=op.get('state'),
-                                                   instance=op.get('instance'), retained=op.get('retained_context'))))
+        source_copies = _source_copies(control, wanted, job,max(0, deadline - time.monotonic())) if wanted else []
+        instance_of = _activate_copies(control, source_copies, copy_ids, shares,
+            cfg['scene'].get('instance_classes'), cfg, job, deadline)
         if cfg['scene'].get('instance_classes'):
             current = control('GET', '/modelos/control/stats')
             bindings = []
@@ -859,7 +890,7 @@ def guest(job):
                 nvme=modelos,
                 role_memory_mib=cfg.get("guest_memory_mib"),
                 data_disks=[disk["path"] for disk in cfg.get("data_disks",[])],
-            ) as vm:
+            ) as vm, _client_teardown(child):
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 markers = None
                 if cfg.get("cold_sample"):

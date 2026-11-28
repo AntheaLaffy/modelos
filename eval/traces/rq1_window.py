@@ -4,8 +4,8 @@
 Existing vendor points and their ModelOS counterpart use the SAME immutable
 request subset, original arrival timestamps, text, output lengths, model IDs,
 rate, routing and per-model scaled SLO. No timestamp compression or resampling.
-Old600s corpora/scenes stay intact. Bounds:750s HTTP readiness +300s arrivals
-+120s request drain +30s boot/teardown =1200s; coordinator whole-run cap remains
+Old600s corpora/scenes stay intact. Bounds:240s HTTP readiness +300s arrivals
++120s request drain +30s boot/teardown =690s; coordinator whole-run cap remains
 required. Failure to initialize inside this budget is a censored startup result,
 never zero SLO or evidence that a model count cannot fit.
 
@@ -103,10 +103,10 @@ def prepare():
         modelos_slo[point]=scene['scene']['slo']
         twin=point+'-modelos-window300'
         scene=replace(scene,{old:new,old.replace('.jsonl','.manifest.json'):new.replace('.jsonl','.manifest.json')})
-        scene['ready_timeout_s']=750
+        scene['ready_timeout_s']=240
         scene['boundary']=(f'Matched RQ1 {WINDOW}s window, source {source.name}. Same original requests/arrivals/rate/modelIDs/Images/SLO; '
-            'only first300s arrival prefix, not a compressed600s trace. Readiness750s +arrival300s +drain120s +boot/teardown30s '
-            '=1200s. Whole-run queue cap required; unfinished startup/traffic is censored, not zero attainment. '
+            'only first300s arrival prefix, not a compressed600s trace. Readiness240s +arrival300s +drain120s +boot/teardown30s '
+            '=690s. Whole-run queue cap required; unfinished startup/traffic is censored, not zero attainment. '
             'Compare only vendor twins carrying window300, never old600s ModelOS numbers.')
         target=SCENES/(twin+'.json');target.write_text(json.dumps(scene,indent=1)+'\n');paths.append(str(target.relative_to(ROOT)))
         summary.append(dict(scene=twin,source=source.stem,kind='modelos',point=point,requests=len(subset),
@@ -121,7 +121,7 @@ def prepare():
         if slo!=modelos_slo[point]:raise ValueError('Vendor/ModelOS SLO mismatch: '+source.stem)
         mapping={scene['corpus']:new,scene['corpus'].replace('.jsonl','.manifest.json'):new.replace('.jsonl','.manifest.json')}
         scene=replace(scene,mapping)
-        scene['ready_timeout_s']=750
+        scene['ready_timeout_s']=240
         name=source.stem+'-window300';twin=point+'-modelos-window300'
         observation=observed_starts(source.stem)
         startup_note=(' Recorded starts: '+', '.join(f"{r['model_id']}={r['seconds']:.3f}s" for r in observation['models'])+
@@ -131,7 +131,7 @@ def prepare():
             startup_note+='Measured model-start sum alone exceeds15min: retained startup-cost result; no completed300s SLO/capacity claim.'
         scene['boundary']=(f'RQ1 first{WINDOW}s arrival window; comparison ModelOS twin={twin}. Same immutable corpus, original timestamps/text/outputlengths/modelIDs/rate/scaledSLO; '
             'unchanged vendor engine/process/sleep/MPS/storage policy and memory shares. No time dilation/resampling. '
-            'Readiness750s +arrival300s +drain120s +boot/teardown30s=1200s; queuehardcap required. '
+            'Readiness240s +arrival300s +drain120s +boot/teardown30s=690s; queuehardcap required. '
             'A readiness refusal is budget-censored startup, not zero SLO/model-count infeasibility.'+startup_note+
             ' Start intervals exclude parks and other setup; the300s replay alone cannot fix a park that never completes.')
         provenance=scene.setdefault('oracle_provenance',{})
@@ -145,7 +145,7 @@ def prepare():
     for row in summary:
         if row['scene'] in original_manifest:continue
         entry=dict(claim='RQ1 matched300s windows including startup',kind='perf',case=row['scene'],
-            runtime='expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)',
+            runtime='expected20min including boot; hardcap20min (240s readiness+300s arrivals+120s drain+30s boundary)',
             tolerance='completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment',
             backs='docs/osdi/experiments.md RQ1; operator quote473',
             baseline=row.get('comparison_scene','same-point vendor window300 scenes'),

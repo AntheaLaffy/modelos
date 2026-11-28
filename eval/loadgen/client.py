@@ -20,6 +20,7 @@ zero, because a zero is a result.
 """
 
 import argparse
+import signal
 import ctypes
 import json
 import math
@@ -381,7 +382,7 @@ def run_request(request, protocol, engine, headers, timeout):
         request.error = f"HTTP {error.code}"
     except (urllib.error.URLError, OSError) as error:
         request.error = repr(error)
-    request.done = now_ns()
+    request_done = now_ns()
     request.complete = (
         request.status == 200
         and request.known_count
@@ -389,6 +390,9 @@ def run_request(request, protocol, engine, headers, timeout):
     )
     if request.complete and case.has_reference:
         request.exact = exact_gate(case, request)
+    # Publish terminal state last so an interrupt snapshot never reads a
+    # completed timestamp with still-unset verdict/token fields.
+    request.done = request_done
 
 
 def dispatch(request, protocol, engine, headers, timeout):
@@ -742,6 +746,36 @@ def schedule(cases, config, replay, duration):
     return plan, duration
 
 
+def write_observed(config, indexed_requests, base):
+    raw_path = config.get("raw_output")
+    if raw_path:
+        with open(raw_path, "w") as stream:
+            for index, request in indexed_requests:
+                stream.write(json.dumps(dict(
+                    request_index=index,
+                    case_id=request.case.id,
+                    shape=request.case.shape,
+                    model_id=request.case.model_id,
+                    prefix_group=request.case.prefix_group,
+                    input_tokens=request.case.input_tokens,
+                    arrival_ns=request.case.arrival,
+                    due_offset_ns=request.offset,
+                    done_offset_ns=request.done - base,
+                    first_token_monotonic_ns=request.first,
+                    dispatch_us=(request.dispatched - request.due) / 1e3,
+                    ttft_ms=request.ttft() if request.first else None,
+                    tpot_ms=request.tpot() if request.complete else None,
+                    output_tokens=request.output_count,
+                    http_status=request.status,
+                    token_ids_available=request.token_ids,
+                    complete=request.complete,
+                    exact=request.exact,
+                    error=request.error or None,
+                    output_text=request.text,
+                    output_ids=request.tokens,
+                )) + "\n")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
@@ -797,6 +831,24 @@ def main(argv=None):
     for request in requests:
         request.due = base + request.offset
     threads = []
+    previous_sigterm = signal.getsignal(signal.SIGTERM)
+
+    def interrupted(number, frame):
+        indexed = [(i, r) for i, r in enumerate(requests) if r.done]
+        finished = [r for _, r in indexed]
+        seconds = max((now_ns() - base) / 1e9, 1e-9)
+        summary = summarize(finished, seconds, None, self_cpu() - client_before,
+            final_text_gate=final_text_gate, replay=replay, gpus=int(config.get("gpus", 1)))
+        summary.update(config=config, pass_=False, partial=True, interrupted_signal=number,
+            planned_requests=len(requests), unfinished_requests=len(requests)-len(finished),
+            boundary='Interrupted snapshot of terminal requests only; not full-window SLO or full-run throughput. Unfinished requests are counted separately.')
+        write_observed(config, indexed, base)
+        Path(config["output"]).write_text(json.dumps(summary, allow_nan=False) + "\n")
+        # All files above are closed. Exit without waiting for blocked request
+        # threads; the owning process group is already being stopped.
+        os._exit(128 + number)
+
+    signal.signal(signal.SIGTERM, interrupted)
     if config.get("closed_clients"):
         # A recorded agent sends its next turn once its last answer arrived
         # and its tool call ran for its recorded time (the run's think time
@@ -901,35 +953,10 @@ def main(argv=None):
         "network connect/receive remain in TTFT")
     summary["pass_"] = True
 
-    raw_path = config.get("raw_output")
-    if raw_path:
-        with open(raw_path, "w") as stream:
-            for index, request in enumerate(requests):
-                stream.write(json.dumps(dict(
-                    request_index=index,
-                    case_id=request.case.id,
-                    shape=request.case.shape,
-                    model_id=request.case.model_id,
-                    prefix_group=request.case.prefix_group,
-                    input_tokens=request.case.input_tokens,
-                    arrival_ns=request.case.arrival,
-                    due_offset_ns=request.offset,
-                    done_offset_ns=request.done - base,
-                    first_token_monotonic_ns=request.first,
-                    dispatch_us=(request.dispatched - request.due) / 1e3,
-                    ttft_ms=request.ttft() if request.first else None,
-                    tpot_ms=request.tpot() if request.complete else None,
-                    output_tokens=request.output_count,
-                    http_status=request.status,
-                    token_ids_available=request.token_ids,
-                    complete=request.complete,
-                    exact=request.exact,
-                    error=request.error or None,
-                    output_text=request.text,
-                    output_ids=request.tokens,
-                )) + "\n")
+    write_observed(config, enumerate(requests), base)
     Path(config["output"]).write_text(json.dumps(summary, allow_nan=False) + "\n")
     print(json.dumps(summary, allow_nan=False))
+    signal.signal(signal.SIGTERM, previous_sigterm)
     return 0
 
 

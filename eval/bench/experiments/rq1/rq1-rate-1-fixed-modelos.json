@@ -2,7 +2,7 @@
  "engine": "modelos",
  "inputs": "kernels/capture/image/inputs-rq1.json",
  "profile": "small",
- "ready_timeout_s": 900,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 120000,
  "corpus": "bench/corpora/rq1-rate-1.jsonl",
  "scene": {

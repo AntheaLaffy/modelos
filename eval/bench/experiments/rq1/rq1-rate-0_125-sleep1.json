@@ -8,7 +8,7 @@
  "port": 18000,
  "corpus": "bench/corpora/rq1-rate-0_125.jsonl",
  "disk": "{data:strata_pack}",
- "ready_timeout_s": 7200,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 120000,
  "open_repeats": 1,
  "component_profiles": false,

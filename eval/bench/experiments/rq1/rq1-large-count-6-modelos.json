@@ -2,7 +2,7 @@
  "engine": "modelos",
  "inputs": "kernels/capture/image/inputs-rq1-large.json",
  "profile": "offload",
- "ready_timeout_s": 1800,
+ "ready_timeout_s": 240,
  "request_timeout_ms": 1800000,
  "corpus": "bench/corpora/rq1-large-count-6.jsonl",
  "data_disks": [
