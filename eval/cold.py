@@ -192,7 +192,7 @@ def run_client(job, cfg, activation):
     first = []
     measured, tokens = measure(activation["base"], [case], 128, 1,
         job / "cold-harness.jsonl", "cold-start", backend=backend,
-        model_name=activation["served_model"], token_ids=True,
+        model_name=activation["served_model"], token_ids=engine != "llamacpp",
         cache_policy="preflushed", on_first_token=first.append)
     complete = time.monotonic_ns()
     resources=None
@@ -205,7 +205,7 @@ def run_client(job, cfg, activation):
     # can be frozen as the independent original-worker input to ModelOS.
     if engine not in ("modelos", "modelos-control"):
         reference = dict(case, **original_worker(activation["base"], case,
-            backend=backend, model_name=activation["served_model"]))
+            backend=backend, model_name=activation["served_model"], token_ids=engine != "llamacpp"))
         save(job / "cold-reference.json", reference)
     else:
         reference = case
@@ -217,7 +217,11 @@ def run_client(job, cfg, activation):
     start = launcher["qemu_start_monotonic_ns"]
     resumed = launcher["guest_resume_monotonic_ns"]
     observed = first[0] if first else None
-    row = dict(qemu_to_first_ns=observed-start if observed else None,
+    process_start = activation.get("process_start_observed_monotonic_ns")
+    row = dict(process_start_observed_to_first_ns=observed-process_start if observed and process_start else None,
+        process_start_observed_monotonic_ns=process_start,
+        process_timing_boundary="Host serial-observed pre-exec marker to first visible HTTP/SSE text; 2ms marker polling plus serial/scheduling delay; includes readiness polling and request dispatch.",
+        qemu_to_first_ns=observed-start if observed else None,
         guest_resume_to_first_ns=observed-resumed if observed else None,
         qemu_initialization_ns=resumed-start, qemu_to_complete_ns=complete-start,
         qemu_initialization=launcher.get("qemu_initialization"),

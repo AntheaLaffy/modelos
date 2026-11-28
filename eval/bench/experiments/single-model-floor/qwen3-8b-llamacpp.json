@@ -1,0 +1,97 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
+ "reference_corpus": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
+ "long_corpus": null,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "closed_repeats": 5,
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "closed_shapes": [
+  [
+   "128/128",
+   1
+  ],
+  [
+   "2048/128",
+   1
+  ],
+  [
+   "128/128",
+   16
+  ]
+ ],
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "Exact ModelOS three shapes (128/128 B1,2048/128 B1,128/128 B16), same ordered corpus and five repeats; timing only, no ModelOS-specific component/kernel profiling. BF16 same checkpoint, CUDA all layers, flash attention, 16 slots and4096tokens/slot, official cache_prompt=false for floor; no unsupported token-ID claim."
+ },
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/qwen3-8b-closed-vllm-r1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/qwen3-8b-closed-vllm-r1.provenance.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:qwen3-8b-gguf-bf16}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-8b.sh",
+   "immutable": true
+  }
+ ],
+ "reference_engine": "vllm",
+ "server_script": "bench/scripts/llamacpp-8b.sh",
+ "ready_timeout_s": 300,
+ "whole_run_timeout_s": 1200,
+ "no_cache_flush": true,
+ "gguf_provenance": {
+  "checkpoint": "Qwen/Qwen3-8B",
+  "gguf": "unsloth/Qwen3-8B-GGUF/Qwen3-8B-BF16.gguf",
+  "source": "https://huggingface.co/unsloth/Qwen3-8B-GGUF",
+  "bytes": 16388044384,
+  "quantization": "BF16 weights; F32 norms, same checkpoint and BF16 weight precision as ModelOS",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ]
+ }
+}

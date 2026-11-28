@@ -106,7 +106,8 @@
      "bench/scripts/llamacpp-flash-agentx-sample20.sh"
     ],
     "env": {
-     "MODELOS_SCENE_JOB": "{job}"
+     "MODELOS_SCENE_JOB": "{job}",
+     "MODELOS_LLAMA_SLOTS": "1"
     },
     "headers": {
      "Authorization": "Bearer modelos-local-benchmark"
@@ -117,6 +118,24 @@
  "oracle_provenance": {
   "engine": "llamacpp",
   "diagnostic": true,
-  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
- }
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate.",
+  "settings": "Official CUDA Release SM120 binary, FA, fit auto layer placement, host experts via cpu-moe, q8_0 KV and shared262144global KV. Full original sample and output lengths unchanged; pool exhaustion/admission errors remain misses."
+ },
+ "gguf_provenance": {
+  "checkpoint": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO",
+  "gguf": "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf and -00002-of-00002.gguf",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "storage": "{data:strata_pack} read-only ext4 /model/gguf; existing rawpack reused, no weight copy or conversion",
+  "quantization": "IQ3_S existing same GSQ-RCO checkpoint as ModelOS/Strata; q8_0 KV, all routed experts in host RAM via cpu-moe; remaining layers CUDA, fit may offload more if needed",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ],
+  "files": {
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf": 54817524224,
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf": 28800138432
+  },
+  "bytes": 83617662656
+ },
+ "whole_run_timeout_s": 1200
 }

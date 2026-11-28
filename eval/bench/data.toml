@@ -502,3 +502,13 @@ kind = "model"
 source = "huggingface:unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-BF16.gguf"
 size_gib = 1.1158947348594666
 note = "1198182848 bytes; Qwen/Qwen3-0.6B checkpoint, BF16 GGUF, same storage precision as ModelOS."
+
+[data.qwen38-27b-gguf-nvfp4]
+path = "/local-nvme/models/gguf/rafaelsobek/Qwen3.8-27B-NVFP4-GGUF/Qwen3.8-27B-NVFP4.gguf"
+source = "https://huggingface.co/rafaelsobek/Qwen3.8-27B-NVFP4-GGUF"
+bytes = 23172468096
+
+[data.qwen3-8b-gguf-bf16]
+path = "/local-nvme/models/gguf/unsloth/Qwen3-8B-GGUF/Qwen3-8B-BF16.gguf"
+source = "https://huggingface.co/unsloth/Qwen3-8B-GGUF"
+bytes = 16388044384

@@ -3082,3 +3082,39 @@ runtime = "expected under20min including boot; coordinator whole-run cap1200s"
 tolerance = "completion counts; text differences report-only; token IDs unavailable"
 backs = "operator quotes485/492; same qwen3-06b-b128-modelos corpus/concurrency"
 note = "BF16 GGUF1198182848bytes, officialCUDA SM120,128slots, flash attention; cache_prompt=false for flushed-floor parity. Preparation only."
+
+[experiment.agentx-27b-llamacpp-sessions20]
+claim = "llama.cpp matched model comparison"
+kind = "perf"
+case = "agentx-27b-llamacpp-sessions20"
+runtime = "~15min workload +boot, capped20min"
+tolerance = "completion counts; numeric/text differences reported; timeouts remain misses"
+backs = "docs/osdi/experiments.md; operator quotes485/492/473"
+note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."
+
+[experiment.qwen3-8b-llamacpp]
+claim = "llama.cpp matched model comparison"
+kind = "perf"
+case = "qwen3-8b-llamacpp"
+runtime = "expected2-10min includingboot, capped20min"
+tolerance = "completion counts; numeric/text differences reported; timeouts remain misses"
+backs = "docs/osdi/experiments.md; operator quotes485/492/473"
+note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."
+
+[experiment.cold-start-27b-llamacpp-sample20]
+claim = "llama.cpp matched model comparison"
+kind = "perf"
+case = "cold-start-27b-llamacpp-sample20"
+runtime = "expected2-10min includingboot, capped20min"
+tolerance = "completion counts; numeric/text differences reported; timeouts remain misses"
+backs = "docs/osdi/experiments.md; operator quotes485/492/473"
+note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."
+
+[experiment.cold-start-flash-llamacpp-sample20]
+claim = "llama.cpp matched model comparison"
+kind = "perf"
+case = "cold-start-flash-llamacpp-sample20"
+runtime = "expected2-10min includingboot, capped20min"
+tolerance = "completion counts; numeric/text differences reported; timeouts remain misses"
+backs = "docs/osdi/experiments.md; operator quotes485/492/473"
+note = "Official CUDA/FA and GGUF source/bytes/precision caveats in scene; same workload, no prompt truncation. Coordinator caps entire guest lifecycle1200s."

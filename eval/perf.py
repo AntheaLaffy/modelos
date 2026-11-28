@@ -913,8 +913,11 @@ def guest(job):
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
                 markers = None
                 if cfg.get("cold_sample"):
-                    from eval.cold import watch_markers
-                    markers = watch_markers(vm.run_dir / "eval-boot.log")
+                    from eval.cold import watch_markers, BOOT_MARKERS
+                    watched = dict(BOOT_MARKERS)
+                    if cfg["cold_sample"].get("process_marker"):
+                        watched["server_process_start"] = cfg["cold_sample"]["process_marker"]
+                    markers = watch_markers(vm.run_dir / "eval-boot.log", markers=watched)
                 # A scene may need longer than the default to reach readiness:
                 # several servers loading in turn, or a model whose JIT build is
                 # slow. `ready_timeout_s` is the same key lifecycle scenes use.
@@ -948,6 +951,7 @@ def guest(job):
                         served_model=model,
                         qemu_pids=[vm.pid, *map(int, vm.record["vhost_threads"])],
                         launcher=str(vm.run_dir / "launcher.json"),
+                        process_start_observed_monotonic_ns=(markers or {}).get("server_process_start"),
                     ),
                 )
                 with client_affinity():

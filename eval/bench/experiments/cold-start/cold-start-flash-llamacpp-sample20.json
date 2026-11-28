@@ -1,0 +1,217 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "bench/corpora/cold-flash-128-llamacpp.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "cold_start": {
+  "samples": 1,
+  "process_marker": "LLAMACPP_PROCESS_START",
+  "files": [
+   "{data:llamacpp}/libmtmd.so",
+   "{data:llamacpp}/libggml-cpu.so.1",
+   "{data:llamacpp}/libggml-base.so.1.0.0",
+   "{data:llamacpp}/libggml.so.1.0.0",
+   "{data:llamacpp}/libllama-server-impl.so",
+   "{data:llamacpp}/llama-server",
+   "{data:llamacpp}/libllama-common.so",
+   "{data:llamacpp}/libggml-cuda.so",
+   "{data:llamacpp}/libggml.so",
+   "{data:llamacpp}/libllama.so.1",
+   "{data:llamacpp}/libllama-bench-impl.so",
+   "{data:llamacpp}/libggml-cuda.so.1",
+   "{data:llamacpp}/libmtmd.so.1",
+   "{data:llamacpp}/libggml-base.so",
+   "{data:llamacpp}/libllama.so.1.0.0",
+   "{data:llamacpp}/libllama.so",
+   "{data:llamacpp}/libggml-cpu.so.1.0.0",
+   "{data:llamacpp}/libggml.so.1",
+   "{data:llamacpp}/libllama-common.so.1",
+   "{data:llamacpp}/libggml-base.so.1",
+   "{data:llamacpp}/libllama-common.so.1.0.0",
+   "{data:llamacpp}/libggml-cpu.so",
+   "{data:llamacpp}/libggml-cuda.so.1.0.0",
+   "{data:llamacpp}/libmtmd.so.1.0.0"
+  ]
+ },
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "server_script": "bench/scripts/llamacpp-flash-cold.sh",
+ "artifacts": [
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/cold-flash-128-llamacpp.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-cold.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-server-impl.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/llama-server",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-bench-impl.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so.1.0.0",
+   "immutable": true
+  }
+ ],
+ "boundary": "One fresh guest, existing 128-token prompt/one output token, first request before untimed reference. Per-file cold-page observations retained. In addition to QEMU/resume, report host serial-observed pre-exec marker to first visible HTTP text; marker polling2ms plus serial/scheduling delay is an observation, not an exact guest internal process-start timestamp. One slot/default4096 context for short cold request; no warmup before measurement. Entire scene capped1200s by coordinator.",
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "One fresh guest, existing 128-token prompt/one output token, first request before untimed reference. Per-file cold-page observations retained. In addition to QEMU/resume, report host serial-observed pre-exec marker to first visible HTTP text; marker polling2ms plus serial/scheduling delay is an observation, not an exact guest internal process-start timestamp. One slot/default4096 context for short cold request; no warmup before measurement. Entire scene capped1200s by coordinator.",
+  "prompt_boundary": "Exact retained lifecycle raw text and stored128 input_ids; API tokenizes raw text itself. Stored prompt length does not establish identical server retokenization/chat-template length; first-token duration is observed independently of this annotation."
+ },
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 30000,
+ "gguf_provenance": {
+  "checkpoint": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO",
+  "gguf": "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf and -00002-of-00002.gguf",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "storage": "{data:strata_pack} read-only ext4 /model/gguf; existing rawpack reused, no weight copy or conversion",
+  "quantization": "IQ3_S existing same GSQ-RCO checkpoint as ModelOS/Strata; q8_0 KV, all routed experts in host RAM via cpu-moe; remaining layers CUDA, fit may offload more if needed",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ],
+  "files": {
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf": 54817524224,
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf": 28800138432
+  },
+  "bytes": 83617662656
+ },
+ "whole_run_timeout_s": 1200,
+ "guest_memory_mib": 65536,
+ "no_cache_flush": true,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "disk": "{data:strata_pack}"
+}

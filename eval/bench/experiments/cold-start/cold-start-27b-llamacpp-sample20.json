@@ -1,0 +1,209 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "port": 8000,
+ "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
+ "cold_start": {
+  "samples": 1,
+  "process_marker": "LLAMACPP_PROCESS_START",
+  "files": [
+   "{data:llamacpp}/libmtmd.so",
+   "{data:llamacpp}/libggml-cpu.so.1",
+   "{data:llamacpp}/libggml-base.so.1.0.0",
+   "{data:llamacpp}/libggml.so.1.0.0",
+   "{data:llamacpp}/libllama-server-impl.so",
+   "{data:llamacpp}/llama-server",
+   "{data:llamacpp}/libllama-common.so",
+   "{data:llamacpp}/libggml-cuda.so",
+   "{data:llamacpp}/libggml.so",
+   "{data:llamacpp}/libllama.so.1",
+   "{data:llamacpp}/libllama-bench-impl.so",
+   "{data:llamacpp}/libggml-cuda.so.1",
+   "{data:llamacpp}/libmtmd.so.1",
+   "{data:llamacpp}/libggml-base.so",
+   "{data:llamacpp}/libllama.so.1.0.0",
+   "{data:llamacpp}/libllama.so",
+   "{data:llamacpp}/libggml-cpu.so.1.0.0",
+   "{data:llamacpp}/libggml.so.1",
+   "{data:llamacpp}/libllama-common.so.1",
+   "{data:llamacpp}/libggml-base.so.1",
+   "{data:llamacpp}/libllama-common.so.1.0.0",
+   "{data:llamacpp}/libggml-cpu.so",
+   "{data:llamacpp}/libggml-cuda.so.1.0.0",
+   "{data:llamacpp}/libmtmd.so.1.0.0",
+   "{data:qwen38-27b-gguf-nvfp4}"
+  ]
+ },
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "server_script": "bench/scripts/llamacpp-27b-cold.sh",
+ "artifacts": [
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/short.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-27b-cold.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-27b.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-gguf-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-server-impl.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/llama-server",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-bench-impl.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-base.so.1",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libllama-common.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cpu.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libggml-cuda.so.1.0.0",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}/libmtmd.so.1.0.0",
+   "immutable": true
+  }
+ ],
+ "boundary": "One fresh guest, existing 128-token prompt/one output token, first request before untimed reference. Per-file cold-page observations retained. In addition to QEMU/resume, report host serial-observed pre-exec marker to first visible HTTP text; marker polling2ms plus serial/scheduling delay is an observation, not an exact guest internal process-start timestamp. One slot/default4096 context for short cold request; no warmup before measurement. Entire scene capped1200s by coordinator.",
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "One fresh guest, existing 128-token prompt/one output token, first request before untimed reference. Per-file cold-page observations retained. In addition to QEMU/resume, report host serial-observed pre-exec marker to first visible HTTP text; marker polling2ms plus serial/scheduling delay is an observation, not an exact guest internal process-start timestamp. One slot/default4096 context for short cold request; no warmup before measurement. Entire scene capped1200s by coordinator."
+ },
+ "ready_timeout_s": 900,
+ "request_timeout_ms": 30000,
+ "gguf_provenance": {
+  "checkpoint": "Qwen/Qwen3.8-27B",
+  "gguf": "rafaelsobek/Qwen3.8-27B-NVFP4-GGUF/Qwen3.8-27B-NVFP4.gguf",
+  "source": "https://huggingface.co/rafaelsobek/Qwen3.8-27B-NVFP4-GGUF",
+  "bytes": 23172468096,
+  "quantization": "NVFP4 matrix subset; remaining tensors Q8_0/BF16/F32; 65 blocks include 64 target + 1 MTP",
+  "difference": "Public GGUF derives from Unsloth NVFP4, ModelOS serves RadixArk NVFP4. Closest available NVFP4 precision, different quantization publication/calibration and non-NVFP4 tensor precision; numerical equivalence is not assumed.",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ]
+ },
+ "whole_run_timeout_s": 1200,
+ "guest_memory_mib": 65536,
+ "no_cache_flush": true
+}

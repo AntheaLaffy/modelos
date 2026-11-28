@@ -106,7 +106,8 @@
      "bench/scripts/llamacpp-flash-agentx-sample20.sh"
     ],
     "env": {
-     "MODELOS_SCENE_JOB": "{job}"
+     "MODELOS_SCENE_JOB": "{job}",
+     "MODELOS_LLAMA_SLOTS": "8"
     },
     "headers": {
      "Authorization": "Bearer modelos-local-benchmark"
@@ -117,7 +118,8 @@
  "oracle_provenance": {
   "engine": "llamacpp",
   "diagnostic": true,
-  "boundary": "Engine settings inherited from agentx-flash-llamacpp-sample20.json; historical old-sample receipts do not measure this sample."
+  "boundary": "Engine settings inherited from agentx-flash-llamacpp-sample20.json; historical old-sample receipts do not measure this sample.",
+  "settings": "Official CUDA Release SM120 binary, FA, fit auto layer placement, host experts via cpu-moe, q8_0 KV and shared262144global KV. Full original sample and output lengths unchanged; pool exhaustion/admission errors remain misses."
  },
  "whole_run_timeout_s": 1200,
  "session_sample_manifest": "bench/corpora/agentx-eval-flash-sessions20.manifest.json",
@@ -125,5 +127,21 @@
   "requests": "values.session_replay.request_timings: case_id, session, ttft_ms, tpot_ms, complete",
   "sessions": "values.session_replay.jobs.sessions: planned_turns, complete_turns, completion_time_s, miss",
   "throughput": "values.session_replay.jobs.jobs_per_hour_per_gpu; all planned sessions denominator on interruption"
+ },
+ "gguf_provenance": {
+  "checkpoint": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO",
+  "gguf": "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf and -00002-of-00002.gguf",
+  "source": "https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+  "storage": "{data:strata_pack} read-only ext4 /model/gguf; existing rawpack reused, no weight copy or conversion",
+  "quantization": "IQ3_S existing same GSQ-RCO checkpoint as ModelOS/Strata; q8_0 KV, all routed experts in host RAM via cpu-moe; remaining layers CUDA, fit may offload more if needed",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ],
+  "files": {
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf": 54817524224,
+   "IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf": 28800138432
+  },
+  "bytes": 83617662656
  }
 }

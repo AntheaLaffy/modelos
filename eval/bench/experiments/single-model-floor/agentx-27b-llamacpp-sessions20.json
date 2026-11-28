@@ -1,0 +1,113 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+ "measurement_policy": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:qwen38-27b-gguf-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-27b.sh",
+   "immutable": true
+  }
+ ],
+ "reference_engine": "sglang-stock",
+ "request_timeout_ms": 1200000,
+ "boundary": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "Exact ModelOS five whole sessions/42 turns, unchanged inputs, outputs, tool delays. CUDA fit auto layers, unified262144 KV pool, five slots, q8 KV; MTP3 uses embedded nextn head. Shared pool can exhaust under simultaneous long prompts; refusals/incomplete requests remain misses, never truncate or shrink corpus. Different quantization publication explicitly recorded in gguf_provenance."
+ },
+ "ready_timeout_s": 600,
+ "whole_run_timeout_s": 1200,
+ "session_sample_manifest": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+ "result_metrics": {
+  "requests": "values.session_replay.request_timings: case_id, session, ttft_ms, tpot_ms, complete",
+  "sessions": "values.session_replay.jobs.sessions: planned_turns, complete_turns, completion_time_s, miss",
+  "throughput": "values.session_replay.jobs.jobs_per_hour_per_gpu; all planned sessions denominator on interruption"
+ },
+ "server_script": "bench/scripts/llamacpp-27b.sh",
+ "gguf_provenance": {
+  "checkpoint": "Qwen/Qwen3.8-27B",
+  "gguf": "rafaelsobek/Qwen3.8-27B-NVFP4-GGUF/Qwen3.8-27B-NVFP4.gguf",
+  "source": "https://huggingface.co/rafaelsobek/Qwen3.8-27B-NVFP4-GGUF",
+  "bytes": 23172468096,
+  "quantization": "NVFP4 matrix subset; remaining tensors Q8_0/BF16/F32; 65 blocks include 64 target + 1 MTP",
+  "difference": "Public GGUF derives from Unsloth NVFP4, ModelOS serves RadixArk NVFP4. Closest available NVFP4 precision, different quantization publication/calibration and non-NVFP4 tensor precision; numerical equivalence is not assumed.",
+  "docs": [
+   "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md",
+   "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
+  ]
+ },
+ "guest_memory_mib": 65536,
+ "closed_clients": true,
+ "think_s": 0,
+ "replay_time_scale": 1,
+ "lifecycle": {
+  "engine": "llamacpp",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "llamacpp",
+    "name": "Qwen3.8-27B NVFP4 GGUF mixed, MTP",
+    "model_id": "qwen3.8-27b-nvfp4",
+    "served_model": "perf",
+    "path": "{data:llamacpp}",
+    "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+    "port": 8000,
+    "api": "completions",
+    "argv": [
+     "bash",
+     "bench/scripts/llamacpp-27b.sh"
+    ]
+   }
+  ]
+ }
+}
