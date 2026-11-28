@@ -12,6 +12,12 @@ grouped under them. Quote 425 also sets the order: "先确保符合设计, 能�
 然后在考虑优化; 现在先不做优化". Every figure is produced as the system stands; no
 optimization runs before all of them exist.
 
+**Quote 470 (2026-11-28): "所有实验都必须 27b 和 flash offload 都有, 也要有长上下文".** Every experiment below
+runs on both the 27B and Flash with its experts offloaded to RAM, with long-context agent sessions (W1,
+AgentX), beside its small-model points: M1 the baselines' switch and start costs on the two; RQ1 mixes that
+hold the 27B and Flash; RQ2 their activation, park, wake and cold start; RQ3 each ablation on the two; RQ4
+as written; RQ5 the OS's cost on the two.
+
 ## Machine, models, traffic
 
 - One RTX 5090 (32 GB), g485 (60 GB RAM, local NVMe), KVM guest with the GPU passed
