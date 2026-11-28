@@ -34,7 +34,7 @@
    "rq1-m03": 3,
    "rq1-m04": 2,
    "rq1-m05": 3,
-   "qwen3.8-flash-next-iq3_s": 4
+   "qwen3.8-flash-next-iq3_s": 5
   },
   "slo": {
    "scale": 1.0,

@@ -20,7 +20,7 @@
    "rq1-flash-00": "Qwen3.8-Flash-Next"
   },
   "source_copies": {
-   "rq1-flash-00": 2
+   "rq1-flash-00": 3
   },
   "slo": {
    "scale": 1.0,

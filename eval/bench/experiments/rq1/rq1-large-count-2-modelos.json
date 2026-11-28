@@ -21,7 +21,7 @@
   },
   "model_instances": {},
   "source_copies": {
-   "qwen3.8-flash-next-iq3_s": 4
+   "qwen3.8-flash-next-iq3_s": 5
   },
   "slo": {
    "scale": 1.0,

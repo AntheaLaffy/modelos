@@ -38,7 +38,7 @@ LARGE = {
 # Image indices in INPUTS: the 27B (vda), Qwen3-0.6B (vdb), Qwen3Guard-Gen-0.6B (vdc), then the
 # graph Image, whose weights and parts take the next two disks (tools/build.py graph_images).
 SMALL = {"Qwen3-0.6B": dict(device=2, disk="vdb"), "Qwen3Guard-Gen-0.6B": dict(device=3, disk="vdc")}
-FLASH_DEVICE = 4
+FLASH_DEVICE = 5
 LARGE_SLO = dict(ttft_ms=6000, tpot_ms=175)
 LARGE_SLO_SOURCE = "MLPerf Inference server, Llama-3.1-405B (long context): TTFT <= 6 s, TPOT <= 175 ms"
 

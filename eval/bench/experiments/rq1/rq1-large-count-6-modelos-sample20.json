@@ -24,11 +24,11 @@
    "rq1-flash-04": "Qwen3.8-Flash-Next"
   },
   "source_copies": {
-   "rq1-flash-00": 2,
-   "rq1-flash-01": 2,
-   "rq1-flash-02": 2,
-   "rq1-flash-03": 2,
-   "rq1-flash-04": 2
+   "rq1-flash-00": 3,
+   "rq1-flash-01": 3,
+   "rq1-flash-02": 3,
+   "rq1-flash-03": 3,
+   "rq1-flash-04": 3
   },
   "slo": {
    "scale": 1.0,

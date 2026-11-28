@@ -215,7 +215,7 @@ def rq1():
             row = chosen[(index+3)%len(chosen)]
             rows.append(independent(dict(row,model_id=identity,
                 case_id=row['case_id']+'-'+identity),index+1))
-            copies[identity] = 2
+            copies[identity] = 3
             names[identity] = 'Qwen3.8-Flash-Next'
         new = corpus(f'rq1-large-count-{count}-flash-copies-sample20',rows,
             'bench/corpora/agentx-eval-27b.jsonl',logical_instances=count,
