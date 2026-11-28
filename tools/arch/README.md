@@ -329,3 +329,20 @@ h2560 and Q/K h256 retain their source operations because no exact Definition
 is present. Offset weight arithmetic still passes FP32(1+BF16 weight) to the
 original reference and casts only after multiplication. The base BF16 kernel
 ABI is unchanged; this is an explicit CPU-reference dtype adapter.
+
+## CPU replay of binary operand bindings
+
+`modelos-arch-host replay-plan graph.bin layers rows plan.json` reads the
+actual MOSARC01 bytes with the production parser, layout and compose routines.
+It records both serialized roles and resolved buffer addresses/capacities.
+External Places are symbolic; this is not a native weight/state layout proof.
+
+`replay.py` executes a selected norm cone using those binary descriptors and
+resolved arena offsets. Tensor outputs are copied into packed CPU byte-buffer
+slots, then read back for subsequent operations. CPU operations come from
+PyTorch or the original Trace reference. The checks cover original ATen and
+canonical Q27 final norms and a canonical Flash h128 norm, against the original
+exported modules. They exercise operand order, dtype materialization and slot
+reuse. They do not execute the whole model, arbitrary-stride view operations,
+native kernels, quantized weights or GPU code, and numeric differences are
+reported without a tolerance gate.

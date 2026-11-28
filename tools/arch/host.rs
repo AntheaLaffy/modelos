@@ -302,11 +302,28 @@ fn compare_independent(a: &[String]) {
         native.len(),raw.len(),projected.len(),name_differences,native.len().max(projected.len()));
 }
 
+fn replay_plan(a: &[String]) {
+    let bytes = fs::read(&a[2]).unwrap();
+    let layers: u32 = a[3].parse().unwrap();
+    let rows: u32 = a[4].parse().unwrap();
+    let graph = Graph::parse(&bytes).unwrap();
+    let mut offsets = [0; graph::MAX_BUFFERS];
+    let arena_bytes = graph.layout(rows, &mut offsets).unwrap();
+    let plan = json!({
+        "graph": describe(&bytes, Value::Null, rows),
+        "calls": trace(&bytes, layers, rows),
+        "arena": {"base": 0x400000000u64, "bytes": arena_bytes,
+            "offsets": &offsets[..graph.buffers() as usize]},
+        "scope": "production parser/layout/compose; external Places remain symbolic, CPU weights bind by parsed role"
+    });
+    fs::write(&a[5], serde_json::to_vec(&plan).unwrap()).unwrap();
+}
 fn main() {
     let a: Vec<_> = std::env::args().collect();
     match a.get(1).map(String::as_str){
         Some("dump")=>dump(&a[2],Path::new(&a[3]),a.get(4).map(|s|s.parse().unwrap()).unwrap_or(1)),
         Some("compare-independent")=>compare_independent(&a),
+        Some("replay-plan")=>replay_plan(&a),
         Some("compare")=>{
             let r=trace(&fs::read(&a[2]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
             let g=trace(&fs::read(&a[3]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
@@ -317,6 +334,6 @@ fn main() {
                 "generated_instances":g.len(),"differences":differences,
                 "scope":"production parser/composer, symbolic ports; no GPU or kernel arithmetic"})).unwrap()).unwrap();
         },
-        _=>panic!("dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
+        _=>panic!("replay-plan <graph> <layers> <rows> <output> | dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
     }
 }
