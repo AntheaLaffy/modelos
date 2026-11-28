@@ -20,7 +20,7 @@ pub fn run(parts: &str, output_path: &str, rows: u32){
  let model=flash::Model::parse(&directory).unwrap();let mut owner=Owner::new();
  let modules=flash_registry::modules(&model,&mut owner);let mut templates=modules.templates;
  let windows=DriverWindows{shared:0x5000000000,local:0x5800000000};
- let (entries,functions)=flash_registry::register(&model,&modules.indices,&modules.modules,&modules.code,&mut templates,0x90000000000,&windows);
+ let (entries,functions)=flash_registry::register(&model,&modules.indices,&modules.modules,&modules.code,&mut templates,0x9000000000,&windows);
  let registry=flash::program::Registry{entries:&entries,functions:&functions};
  let mut raw=vec![0;flash::arch::GRAPH_BYTES];let used=flash::arch::prompt_pass(&model,&mut raw).unwrap();let graph=Graph::parse(&raw[..used]).unwrap();fs::write(output.join("native-private-recipe.bin"),&raw[..used]).unwrap();
  let mut offsets=[0;modelos_core::model::graph::MAX_BUFFERS];let arena_bytes=graph.layout(rows,&mut offsets).unwrap();let arena=owner.map(0x91000000000,arena_bytes);
@@ -44,7 +44,7 @@ pub fn run(parts: &str, output_path: &str, rows: u32){
  let schema=model.slot_schema(0).unwrap();let state_maps=[&state_metadata,&state_kv];let bank=unsafe{BankBinding::after_activation(schema,&state_maps)}.unwrap();
  let merged:Vec<_>=weights.iter().map(|m|(m.virtual_address(),m.virtual_address()+m.bytes())).collect();
  let local_bytes=LocalStorage::requirements(modules.max_local,512).unwrap().1;let local_map=owner.map(0x92000000000,local_bytes);let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:modules.max_local,tpc_slots:512};
- let frame=owner.map(0x93000000000,(16<<20)+4);let mut descriptor_bytes=vec![0;8<<20];let mut push_words=vec![0;2<<20];let signal=UnsafeCell::new(0);
+ let frame=owner.map(0xf000000000,(16<<20)+4);let mut descriptor_bytes=vec![0;8<<20];let mut push_words=vec![0;2<<20];let signal=UnsafeCell::new(0);
  let live_map=owner.map_in(Tier::Ram,0x94000000000,model.facts().layers as u64*16*(1<<20));let live=Live{base:live_map.virtual_address()};
  let positions_map=owner.map_in(Tier::Ram,0x95000000000,rows as u64*16);let g=model.prompt().weights().geometry().unwrap();let mut position_words=vec![0i32;rows as usize*4];flash::qsa::PositionRows::write(&mut position_words,0,rows,g.idx_top_k,4).unwrap();let positions=unsafe{flash::qsa::PositionRows::after_upload(&position_words,MappedRange::new(&positions_map,0,rows as u64*16).unwrap())}.unwrap();
  let mut operands=vec![&arena,&local_map,&live_map,&positions_map,&state_metadata,&state_kv,&state_source];operands.extend(weights.iter());operands.extend(modules.code.iter());

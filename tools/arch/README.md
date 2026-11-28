@@ -490,3 +490,37 @@ metadata/reset transfers, real Request versions and GPU execution are not
 claimed. Expert GroupPlans and typed source-cut BF16/FP32/host adapters remain
 distinct prerequisites. A successfully constructed native Program is not a
 binding of an exported source operation; source_cut_bound remains false.
+
+
+## Complete Q27 generation-demand CPU binding pass
+
+`export-q27 --logits-to-keep 1` exports the original Transformers CausalLM on
+meta with one original decoder layer, then copies only its actual final-token
+slice/head suffix with Torch FX and re-exports it through torch.export. The
+64-layer graph still comes from the original layer exports and configuration.
+The default `--logits-to-keep 0` retains the full-row export; an unsupported
+full-row native head is recorded as such, with no tail-only substitution.
+
+The compound host command now calls the existing public full prompt builder.
+Its original norm commands delimit all attention intervals, so the private
+attention recipe is reused without reproduction. Source residual-add and norm
+pairs bind both original outputs through explicit private-buffer copies. The
+generation suffix uses original prompt::gather_head and the retained head
+specialization. Native FP8/NVFP4 and fused residual arithmetic remain distinct
+from logical BF16 export; CPU frame construction establishes no numerical
+kernel equivalence or executable runtime replacement.
+
+`meta_bindings.py` lowers remaining serialized metadata assertions through the
+original host ATen operation on metadata-only tensors, checking producer/weight
+metadata and actual buffer/native norm extents. These bindings emit no device
+kernel and are counted separately from standalone and fused native candidates.
+`bindings.py --host-metadata REPORT` merges them without counting superseded
+standalone RMS frames twice.
+
+At B1/T128 with original logits_to_keep=1, the checked graph has 4486 operations:
+2 standalone candidates, 4226 operations covered by 257 original native
+compound recipes and 258 host metadata bindings. Zero unbound means every
+source operation has a CPU binding candidate; it is not a numerical equality,
+data-readiness, Request lease, runtime-installation or GPU result. The older
+full-row graph and its head Unsupported receipt remain separate raw evidence.
+Flash remains a separate pending source-boundary binding task.

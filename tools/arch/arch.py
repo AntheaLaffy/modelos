@@ -35,6 +35,48 @@ def export_module(module, args, path, kwargs=None, draft=False):
     save(path.with_suffix(".json"),nodes)
     return ep
 
+def export_q27_generation_head(cfg, sequence, keep, out):
+    """Copy the generation suffix from the original library CausalLM export."""
+    import copy
+    import torch
+    from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5ForCausalLM
+    config=copy.deepcopy(cfg)
+    config.num_hidden_layers=1
+    config.layer_types=config.layer_types[:1]
+    with torch.device("meta"):
+        model=Qwen3_5ForCausalLM(config).to(torch.bfloat16).eval()
+        ids=torch.empty((1,sequence),dtype=torch.int64)
+    kwargs=dict(use_cache=False,logits_to_keep=keep,return_dict=False)
+    ep=export_module(model,(ids,),out/"original-causal-lm-generation",kwargs)
+    module=ep.module();nodes=list(module.graph.nodes)
+    head=next(n for n in reversed(nodes) if str(n.target)=="aten.linear.default")
+    boundary=head.args[0]
+    while str(boundary.target)=="aten.slice.Tensor":
+        boundary=boundary.args[0]
+    needed=set()
+    def visit(node):
+        if node is boundary or node in needed:return
+        needed.add(node)
+        for value in node.all_input_nodes:visit(value)
+    visit(head)
+    graph=torch.fx.Graph()
+    hidden=graph.placeholder("hidden_states");hidden.meta=boundary.meta.copy()
+    mapping={boundary:hidden}
+    for node in nodes:
+        if node in needed:mapping[node]=graph.node_copy(node,lambda n:mapping[n])
+    graph.output(mapping[head])
+    cut=torch.fx.GraphModule(module,graph)
+    with torch.device("meta"):
+        value=torch.empty((1,sequence,cfg.hidden_size),dtype=torch.bfloat16)
+    export_module(cut,(value,),out/"head")
+    result=dict(source="original transformers Qwen3_5ForCausalLM.forward",kwargs=kwargs,
+        export_layers=1,source_boundary=boundary.name,
+        original_suffix_nodes=[n.name for n in nodes if n in needed],
+        output_shape=list(head.meta["val"].shape),output_dtype=str(head.meta["val"].dtype),
+        scope="original library output demand and Torch FX node_copy; no rewritten model/head math")
+    save(out/"generation-head-origin.json",result)
+    return result
+
 def export_q27(a):
     os.environ["CUDA_VISIBLE_DEVICES"]=""
     import torch
@@ -62,8 +104,14 @@ def export_q27(a):
         ids=torch.empty((1,a.sequence),dtype=torch.int64)
         norm=Qwen3_5RMSNorm(cfg.hidden_size,eps=cfg.rms_norm_eps).to(torch.bfloat16)
         head=torch.nn.Linear(cfg.hidden_size,cfg.vocab_size,bias=False).to(torch.bfloat16)
-    for name,module,args in [("embedding",embedding,(ids,)),("final_norm",norm,(hidden,)),("head",head,(hidden,))]:
+    modules=[("embedding",embedding,(ids,)),("final_norm",norm,(hidden,))]
+    if a.logits_to_keep==0:modules.append(("head",head,(hidden,)))
+    for name,module,args in modules:
         export_module(module,args,out/name);bundle["exports"][name]=dict(nodes=name+".json")
+    if a.logits_to_keep!=0:
+        bundle["generation_head"]=export_q27_generation_head(cfg,a.sequence,a.logits_to_keep,out)
+        bundle["exports"]["head"]=dict(nodes="head.json")
+        bundle["scope"]+="; original CausalLM logits_to_keep="+str(a.logits_to_keep)
     bundle["input_contracts"]={"attention_mask":"Transformers create_causal_mask; live mask port in the full-attention export"}
     save(out/"bundle.json",bundle)
     print(json.dumps(dict(output=str(out),exports=list(bundle["exports"]))))
@@ -262,7 +310,7 @@ def export_flash(a):
 
 def main():
     p=argparse.ArgumentParser(__doc__);sub=p.add_subparsers(dest="action",required=True)
-    q=sub.add_parser("export-q27");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=128);q.set_defaults(run=export_q27)
+    q=sub.add_parser("export-q27");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=128);q.add_argument("--logits-to-keep",type=int,default=0,help="original CausalLM generation output demand; 0 keeps all rows");q.set_defaults(run=export_q27)
     q=sub.add_parser("definitions");q.add_argument("--output",required=True);q.set_defaults(run=definitions)
     q=sub.add_parser("coverage");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=coverage)
     q=sub.add_parser("export-flash-indexer");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=8);q.set_defaults(run=export_flash_indexer)
