@@ -993,6 +993,41 @@ fn instance_class_reply(
     }
 }
 
+/// The JSON of a control reply is written into a buffer this large, the
+/// size of the reply buffer it is copied into (`stage::OUTPUT_BYTES`). The
+/// stats table has one row per registry entry, and the registry has no row
+/// bound of its own; at 64 + 8 * 128 bytes (eight source rows) every stats
+/// reply of RQ1 count-16 stopped once its registry held 16 rows
+/// (bench-rq1-count-16-modelos-window300-1795907480017588812).
+pub(crate) const CONTROL_JSON_BYTES: usize = crate::server::stage::OUTPUT_BYTES;
+
+/// One row of `GET /modelos/control/stats`: the id a route takes (a copy's
+/// is `native-copy-<instance>`), the Instance, the lifecycle state name,
+/// the Image key it bound and its live Requests.
+fn stats_row(
+    w: &mut impl core::fmt::Write,
+    name: &str,
+    instance: u64,
+    copy: bool,
+    state: &str,
+    image: u64,
+    live: u64,
+) -> core::fmt::Result {
+    if copy {
+        write!(
+            w,
+            "{{\"id\":\"native-copy-{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
+            instance, instance, state, image, live
+        )
+    } else {
+        write!(
+            w,
+            "{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
+            name, instance, state, image, live
+        )
+    }
+}
+
 /// Answer the existing stats route even before a model is activated. This
 /// reports only the actual control plane; it never fabricates model counters,
 /// tokens, initialized resources or Ready. One bounded write per connection.
@@ -1325,10 +1360,10 @@ pub fn control_reply(
             http::NOT_FOUND
         };
         // A source row is `{"source":N,"slot":N,"device":N,"bytes":N},`: four
-        // u64s as at most 20 digits each. A model row adds an id string and
-        // four numbers. The buffer covers the larger table the two can
-        // produce, sized from `SOURCE_ROWS` so the array is the only limit.
-        let mut json = [0u8; 64 + crate::engine::SOURCE_ROWS * 128];
+        // u64s as at most 20 digits each. A model row (`stats_row`) adds an id
+        // string to four numbers, one row per registry entry, so the JSON is
+        // as large as the reply it becomes (`CONTROL_JSON_BYTES`).
+        let mut json = alloc::vec![0u8; CONTROL_JSON_BYTES];
         let body: &[u8] = if !c.route.served() {
             b""
         } else if let Some(reply) = c.attach_reply {
@@ -1478,13 +1513,16 @@ pub fn control_reply(
                 }
                 first = false;
                 let name = unsafe { crate::engine::instance_name(info.id) }.unwrap_or("unknown");
-                if info.copy {
-                    write!(&mut writer,"{{\"id\":\"native-copy-{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
-                        info.id,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
-                } else {
-                    write!(&mut writer,"{{\"id\":\"{}\",\"instance\":{},\"state\":\"{}\",\"image\":{},\"live\":{}}}",
-                        name,info.id,state_name(info.state),info.image,info.live).map_err(|_|Error::Capacity)?;
-                }
+                stats_row(
+                    &mut writer,
+                    name,
+                    info.id,
+                    info.copy,
+                    state_name(info.state),
+                    info.image,
+                    info.live,
+                )
+                .map_err(|_| Error::Capacity)?;
             }
             write!(&mut writer, "]}}").map_err(|_| Error::Capacity)?;
             let used = writer.used;

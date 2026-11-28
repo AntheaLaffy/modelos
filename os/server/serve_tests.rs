@@ -2483,3 +2483,36 @@ fn fragmented_head_grows_without_reducing_the_parser_capacity() {
     assert_eq!(connections[0].phase, Phase::Body);
     assert_eq!(input[0].len(), head.len());
 }
+
+#[test]
+fn stats_rows_of_a_large_registry_fit_the_control_json() {
+    // RQ1 count-16 stopped answering `GET /modelos/control/stats` once its
+    // registry held 16 rows: the JSON was sized for eight source rows. Rows
+    // here carry the longest names and the widest numbers a row can have.
+    let row = |table: &mut std::string::String, i: u64| {
+        super::stats_row(
+            table,
+            "qwen3guard-gen-8b-finetune-15",
+            u64::MAX - i,
+            i % 2 == 0,
+            "activating",
+            u64::MAX,
+            u64::MAX,
+        )
+        .unwrap();
+    };
+    let mut table = std::string::String::from("{\"models\":[");
+    for i in 0..16 {
+        if i > 0 {
+            table.push(',');
+        }
+        row(&mut table, i);
+    }
+    assert!(table.len() > 64 + crate::engine::SOURCE_ROWS * 128);
+    for i in 16..32 {
+        table.push(',');
+        row(&mut table, i);
+    }
+    table.push_str("]}");
+    assert!(table.len() <= super::CONTROL_JSON_BYTES);
+}
