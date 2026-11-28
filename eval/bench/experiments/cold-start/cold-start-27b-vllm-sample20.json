@@ -73,11 +73,11 @@
    "immutable": true
   }
  ],
- "boundary": "Quote473: 2 fresh guests, original128/1 request and cold-page protocol; QEMU start to first token. Coordinator caps whole run including teardown at1200s; partial samples retain their raw receipts and are not a completed run.",
+ "boundary": "Quote473:one fresh guest, original128/1 request and cold-page protocol; QEMUstarttofirsttoken. Vendorreadiness1020s, request30s; queuehardcap1200s includingboot/teardown. Timeout/refusalrawreceipts retained, notsuccess.",
  "oracle_provenance": {
   "engine": "vllm",
   "diagnostic": true,
-  "boundary": "2 fresh guests; original128/1 cold boundary, no shortened prompt."
+  "boundary": "Onefreshguest, original128/1coldboundary; no shortenedprompt. Previousmulti-guestmetadata superseded byone-guestsubset."
  },
  "ready_timeout_s": 1020,
  "request_timeout_ms": 30000
