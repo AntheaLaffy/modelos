@@ -62,3 +62,51 @@ Sources:
 - https://github.com/flashinfer-ai/flashinfer-trace/blob/main/definition.md
 
 Raw exports, downloads, logs and comparison receipts stay in the lane directory.
+
+## Flash
+
+Download only the public model config into the lane's `flash-hf` directory
+using `huggingface_hub.hf_hub_download("Qwen/Qwen3.8-Flash-Next", "config.json",
+local_dir=...)`, then use the same existing environment:
+
+```bash
+CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 $P tools/arch/arch.py export-flash \
+  --model $A/flash-hf --output $A/flash-export-library
+$P tools/arch/arch.py coverage --bundle $A/flash-export-library/bundle.json \
+  --definitions $A/flashinfer-trace --output $A/flash-coverage.json
+# Same no-guest/tree.lock requirement as the Q27 host commands above.
+$CARGO_TARGET_DIR/debug/modelos-arch-host dump flash $A/reference-flash-current 1
+$P tools/arch/arch.py lower-flash --bundle $A/flash-export-library/bundle.json \
+  --bindings $A/reference-flash-current/flash.json --deployment --output $A/flash.bin
+$CARGO_TARGET_DIR/debug/modelos-arch-host compare $A/reference-flash-current/flash.bin \
+  $A/flash.bin 48 1 $A/flash-comparison.json
+```
+
+Flash exports actual GDN, indexed-attention and PLE layer representatives,
+embedding, final hyper-connection mixer and logits head. The existing library
+`batched_mm` expert path preserves all 512 experts and the top-10 router on
+meta. No weights are loaded and no expert implementation is added.
+
+Native lowering uses exported module regions and residual injections, the
+config's layer_types and PLE locations, and existing fused backend signatures.
+It derives where a preceding combine can provide the next norm. Host route
+readbacks and expert groups are explicit native boundaries; `--deployment`
+adds the existing MTP prompt and JOIN descriptors. Embedding replication across
+hyper-connection streams remains a native binding operation. No reference
+stage ranges/order or periodic attention assumption is used.
+
+The default sequence2 indexed-attention export includes the real QSA indexer
+and tail selection. It cannot cover a complete compressed block. A sequence8
+attempt with the unmodified library fails at modeling_qwen4_exp.py:728:
+`GuardOnDataDependentSymNode: ((u0//4)) > 0`, for the visibility `nonzero`
+count. `--sequence 8` exposes that error; no visibility-mask assumption is
+inserted. Long pooled QSA remains inside the opaque native `qsa` binding and
+is not established by this export. See the
+[PyTorch control-flow contract](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/export/programming_model.html)
+and the [original QSA implementation](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen4_exp/modeling_qwen4_exp.py).
+
+Coverage includes original Definition I/O/axis descriptions and reports
+unmapped HC, PLE, QSA indexer and IQ3_S composites. Existing DSA and FP4/FP8 MoE
+definitions do not silently become equivalent operations. The tool remains
+dependent on native ABI metadata; it has not replaced the runtime architecture
+or vocabulary implementations.

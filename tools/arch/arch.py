@@ -198,7 +198,134 @@ def coverage(a):
             report["mappings"].append(dict(export=k,module=path,operation="rmsnorm",
                 model_axes=dict(hidden_size=width),definitions=candidates(["rmsnorm"],dict(hidden_size=width)),
                 binding="Qwen effective weight = 1+weight; BF16 addition/rounding must be retained"))
+    # Original library schemas are the op descriptions, not local rewrites.
+    report["definitions"]=[{k:d[k] for k in ["name","op_type","description","tags","axes","constraints","inputs","outputs"] if k in d} for d in defs]
+    if bundle["family"]=="flash":
+        report["unmapped_composites"]=[
+            dict(operation="hyper_connection",reason="No HC Definition in this dataset; original grouped norm/mix/injection ABI remains."),
+            dict(operation="ple",reason="No hashed n-gram/PLE Definition in this dataset; library PLE is exported as ATen."),
+            dict(operation="qsa_indexer",reason="No same QSA pooling/indexer Definition; DeepSeek DSA descriptions are not equivalent."),
+            dict(operation="iq3_s_experts",reason="IQ3_S packing is not the dataset's FP4/FP8 MoE ABI.")]
+        report["limitations"].append("The sequence2 QSA export covers the tail, not complete-block pooling; sequence8 hits library data-dependent control flow.")
     save(a.output,report);print("coverage:",len(defs),"definitions,",len(report["mappings"]),"source mappings")
+
+def export_flash(a):
+    os.environ["CUDA_VISIBLE_DEVICES"]=""
+    import torch
+    from transformers import AutoConfig
+    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextDecoderLayer,Qwen4ExpTextGatedResidual
+    torch.set_num_threads(1)
+    cfg=AutoConfig.from_pretrained(a.model,local_files_only=True).text_config
+    cfg._attn_implementation="eager";cfg._experts_implementation="batched_mm"
+    out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
+    bundle=dict(family="flash",config=cfg.to_dict(),exports={},
+        scope=f"BF16 logical prefill; meta,batch1/sequence{a.sequence},no cache,library batched_mm experts; not IQ3_S/MTP execution")
+    specs=[(k,cfg.layer_types.index(k)) for k in dict.fromkeys(cfg.layer_types)]
+    specs += [(f"ple_layer_{i-1}",i-1) for i in cfg.ple_layer_ids]
+    for name,index in specs:
+        with torch.device("meta"):
+            layer=Qwen4ExpTextDecoderLayer(cfg,index).to(torch.bfloat16)
+            hidden=torch.empty((1,a.sequence,cfg.hidden_size*cfg.hc_count),dtype=torch.bfloat16)
+            d=int(cfg.head_dim*cfg.rope_parameters["partial_rotary_factor"])
+            positions=tuple(torch.empty((1,a.sequence,d),dtype=torch.bfloat16) for _ in range(2))
+            mask=torch.zeros((1,1,a.sequence,a.sequence),dtype=torch.bfloat16)
+            ids=torch.empty((1,a.sequence),dtype=torch.int64)
+        ep=export_module(layer,(hidden,positions),out/name,dict(attention_mask=mask,ple_input_ids=ids))
+        bundle["exports"][name]=dict(nodes=name+".json",source_layer=index,
+            range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
+    with torch.device("meta"):
+        embedding=torch.nn.Embedding(cfg.vocab_size,cfg.hidden_size).to(torch.bfloat16)
+        mixer=Qwen4ExpTextGatedResidual(cfg,use_combine=False).to(torch.bfloat16)
+        head=torch.nn.Linear(cfg.hidden_size,cfg.vocab_size,bias=False).to(torch.bfloat16)
+        narrow=torch.empty((1,a.sequence,cfg.hidden_size),dtype=torch.bfloat16)
+    for name,module,args in [("embedding",embedding,(ids,)),("hc_output",mixer,(hidden,)),("head",head,(narrow,))]:
+        ep=export_module(module,args,out/name)
+        bundle["exports"][name]=dict(nodes=name+".json",
+            range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
+    save(out/"bundle.json",bundle)
+    print(json.dumps(dict(output=str(out),exports=list(bundle["exports"]))))
+
+def flash_layer(nodes):
+    order=regions(nodes);ple=bool(order and order[0]=="ple")
+    core=order[2:] if ple else order
+    expected=["attn_hyper_connection",None,"","mlp_hyper_connection","mlp",""]
+    if len(core)!=len(expected) or any(w is not None and x!=w for x,w in zip(core,expected)):
+        raise ValueError(f"unhandled Flash regions: {order}")
+    mixer={"linear_attn":"gdn","self_attn":"qsa"}[core[1]]
+    root=[n for n in nodes if n["op"]=="call_function" and not any(m["path"] for m in n["modules"])]
+    counts=collections.Counter(n["target"] for n in root)
+    expected={"aten.unsqueeze.default":4,"aten.mul.Tensor":2,"aten.flatten.using_ints":2,"aten.add.Tensor":2+int(ple)}
+    if counts!=expected:raise ValueError(f"unhandled Flash stream operations: {counts}")
+    paths={m["path"] for n in nodes for m in n["modules"]}
+    if not {"mlp.gate","mlp.experts","mlp.shared_expert","mlp.shared_expert_gate"}<=paths:
+        raise ValueError("missing router/routed/shared expert or shared gate")
+    if mixer=="qsa" and "self_attn.indexer" not in paths:raise ValueError("missing QSA indexer")
+    return dict(mixer=mixer,ple=ple,regions=order)
+
+def lower_flash(a):
+    bp=Path(a.bundle);bundle=json.loads(bp.read_text());cfg=bundle["config"]
+    abi=json.loads(Path(a.bindings).read_text())
+    for k,f in dict(layers="num_hidden_layers",hidden="hidden_size",intermediate="moe_intermediate_size",
+        query_heads="num_attention_heads",kv_heads="num_key_value_heads",head_dim="head_dim",vocab="vocab_size").items():
+        if abi["geometry"][k]!=cfg[f]:raise ValueError("export/native geometry differs: "+k)
+    for index,field in [(2,"hc_count"),(3,"hc_lowrank"),(16,"num_experts"),(17,"num_experts_per_tok"),(18,"shared_expert_intermediate_size")]:
+        if abi["facts"][index]!=cfg[field]:raise ValueError("export/native geometry differs: "+field)
+    def nodes(name):
+        return json.loads((bp.parent/bundle["exports"][name]["nodes"]).read_text())
+    types={k:flash_layer(nodes(k)) for k in dict.fromkeys(cfg["layer_types"])}
+    ple={i-1 for i in cfg["ple_layer_ids"]}
+    for i in ple:
+        spec=flash_layer(nodes(f"ple_layer_{i}"))
+        if not spec["ple"] or spec["mixer"]!=types[cfg["layer_types"][i]]["mixer"]:
+            raise ValueError("PLE export differs from its configured layer")
+    for part,target in [("embedding","aten.embedding.default"),("head","aten.linear.default")]:
+        if target not in [n["target"] for n in nodes(part)]:raise ValueError("missing "+part+" export")
+    if "aten.sigmoid.default" not in [n["target"] for n in nodes("hc_output")]:
+        raise ValueError("missing final hyper-connection mixer")
+    signatures=[]
+    for s in abi["stages"]:
+        sig={k:s[k] for k in ["op","segment","operands"]}
+        if sig not in signatures:signatures.append(sig)
+    stages=[]
+    def emit(op,indices,constants=None,segment=None):
+        selected=[s for s in signatures if s["op"]==op and (segment is None or s["segment"]==segment)
+            and all(s["operands"][i]==[5,v] for i,v in (constants or {}).items())]
+        if len(selected)!=1:raise ValueError(f"ambiguous or missing native ABI: {op}/{constants}/{segment}")
+        indices=sorted(indices)
+        if not indices:return
+        if indices==list(range(indices[0],indices[-1]+1)):
+            ranges=[(indices[0],indices[-1],1,1)] if len(indices)>1 else [(indices[0],indices[0],0,0)]
+        else:
+            ranges=[]
+            for first in range(0,cfg["num_hidden_layers"],32):
+                mask=sum(1<<(i-first) for i in indices if first<=i<first+32)
+                if mask:ranges.append((first,min(first+31,cfg["num_hidden_layers"]-1),32,mask))
+        for first,last,every,residues in ranges:
+            stages.append(dict(selected[0],first=first,last=last,every=every,residues=residues))
+    layers=set(range(cfg["num_hidden_layers"]));last=max(layers)
+    emit("embedding",[0]);emit("ple",ple)
+    # Previous combine fuses this norm unless a PLE writer intervenes.
+    emit("hc_read",ple|{0},{0:0,1:0});emit("hc_read",layers-ple-{0},{0:0,1:1})
+    for mixer in dict.fromkeys(s["mixer"] for s in types.values()):
+        emit(mixer,[i for i,k in enumerate(cfg["layer_types"]) if types[k]["mixer"]==mixer])
+    emit("hc_write",layers);emit("hc_read",layers,{0:1,1:1})
+    # Existing native host boundaries lower independent shared/routed branches.
+    for op in ["router","route_readback","expert_input_readback","shared","expert_groups"]:emit(op,layers)
+    unnormalized={i for i in layers if i==last or i+1 in ple}
+    emit("combine",unnormalized,{8:0});emit("combine",layers-unnormalized,{8:1})
+    emit("hc_output",[last]);deployment=[]
+    if a.deployment:
+        emit("mtp_prompt",[last]);deployment.append("mtp_prompt")
+        joins=sorted(s["segment"] for s in signatures if s["op"]=="join")
+        if len(joins)!=2:raise ValueError("native JOIN ABI differs")
+        emit("join",layers,segment=joins[0]);emit("join_rows",layers);emit("join",layers,segment=joins[1])
+        deployment += ["join","join_rows"]
+    mosarc(a.output,abi["facts"],abi["buffers"],stages)
+    save(a.output+".json",dict(origin=str(bp),scope=bundle["scope"],geometry=abi["geometry"],
+        bindings=a.bindings,layer_types=types,ple_layers=sorted(ple),deployment_suffix=deployment,
+        native_boundaries=["route_readback","expert_input_readback","expert_groups"],
+        stages=stages,bytes=Path(a.output).stat().st_size))
+    print(len(stages),"stages,",Path(a.output).stat().st_size,"bytes")
 
 def main():
     p=argparse.ArgumentParser(__doc__);sub=p.add_subparsers(dest="action",required=True)
@@ -206,5 +333,7 @@ def main():
     q=sub.add_parser("definitions");q.add_argument("--output",required=True);q.set_defaults(run=definitions)
     q=sub.add_parser("lower-q27");q.add_argument("--bundle",required=True);q.add_argument("--bindings",required=True);q.add_argument("--output",required=True);q.add_argument("--sample",action="store_true");q.set_defaults(run=lower_q27)
     q=sub.add_parser("coverage");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=coverage)
+    q=sub.add_parser("export-flash");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=2);q.set_defaults(run=export_flash)
+    q=sub.add_parser("lower-flash");q.add_argument("--bundle",required=True);q.add_argument("--bindings",required=True);q.add_argument("--output",required=True);q.add_argument("--deployment",action="store_true");q.set_defaults(run=lower_flash)
     a=p.parse_args();a.run(a)
 if __name__=="__main__":main()
