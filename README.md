@@ -27,6 +27,10 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 - **1.4× faster first token than vLLM, 1.5× than SGLang.** Qwen3.8-27B streams
   its first token 56 ms after a 128-token request; vLLM takes 80 ms and SGLang
   87 ms.
+- **2.4× llama.cpp's throughput on a batch.** 128 concurrent Qwen3-0.6B
+  requests of 128 prompt and 128 output tokens finish a round in 2.39 s on
+  ModelOS and in 5.79 s on llama.cpp (BF16 GGUF, CUDA, flash attention);
+  llama.cpp's first token comes sooner, at 0.57 s against 1.15 s.
 - **11× faster cold start than SGLang, 4.9× faster than CRIU restore.**
   Qwen3-0.6B streams its first token 4.95 s after the guest starts; a fresh
   SGLang process takes 54.6 s and a CRIU restore 24.5 s.
@@ -54,6 +58,8 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 - First token: `bench-qwen38-27b-nvfp4-modelos-1795310631820095057`,
   `bench-qwen38-27b-nvfp4-vllm-client-r1`,
   `bench-qwen38-27b-nvfp4-sglang-client-r1`.
+- Against llama.cpp: `bench-qwen3-06b-b128-modelos-1795808782742868044`,
+  `bench-qwen3-06b-b128-llamacpp-1795902646967087407` (median of five rounds).
 - Cold start: `bench-cold-start-modelos-1795645466122989356`,
   `bench-cold-start-sglang-1794495766669804514`,
   `bench-cold-start-criu-1794495212022526566` (guest start to first token,
@@ -133,8 +139,8 @@ passed through by VFIO.
 - **Machines:** the numbers above run ModelOS as the operating system of a KVM
   guest that owns the RTX 5090 through VFIO; the image also carries a UEFI
   boot path for physical machines.
-- **Next:** head-to-head single-model numbers against llama.cpp, and more
-  models through one graph composer.
+- **Next:** llama.cpp beside the 8B and the 27B, as beside the 0.6B above,
+  and more models through one graph composer.
 
 ## Repository
 
