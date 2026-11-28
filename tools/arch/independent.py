@@ -24,6 +24,8 @@ class Compiler:
         self.fragments = {}
         self.phase = 0
         self.normalized = {}
+        self.canonicalizer = None
+        self.canonical_matches = {}
 
     def external(self, kind, key, data):
         group = "weights" if kind == 1 else "live"
@@ -41,11 +43,13 @@ class Compiler:
         # Library functionalization removes copy_ and other in-place writes.
         if fragment not in self.normalized:
             self.normalized[fragment] = ep.run_decompositions({})
+            if self.canonicalizer is not None:
+                self.canonical_matches[fragment] = self.canonicalizer.apply(self.normalized[fragment])
         ep = self.normalized[fragment]
         nodes = list(ep.graph.nodes)
         position = {n: i for i, n in enumerate(nodes)}
         last = {n: max((position[u] for u in n.users), default=position[n]) for n in nodes}
-        user_outputs = {s.arg.name for s in ep.graph_signature.output_specs if s.kind.name == "USER_OUTPUT"}
+        user_outputs = {n.name for n in next(n for n in nodes if n.op == "output").all_input_nodes}
         if fixed_outputs is not None:
             user_outputs = set(fixed_outputs)
         if len(user_outputs) != 1 and fixed_outputs is None:
@@ -205,6 +209,11 @@ class Compiler:
                 flow=dict(reads=[x.name for x in n.all_input_nodes], writes=[n.name]),
                 phase_output=n.name in user_outputs,
                 graph_output=n.name in user_outputs and fragment == "head")
+            if "trace_definition" in n.meta:
+                descriptor["trace_vocabulary"] = dict(
+                    definition=n.meta["trace_definition"],adapter=n.meta["trace_adapter"],
+                    execution="CPU reference",reference_abi="FP32 hidden/effective weight/output, source BF16 cast",
+                    native_binding="not installed")
             if len(operands) > 16:
                 raise ValueError("MOSARC01 stage needs more than 16 operands")
             self.stages.append(dict(op=json.dumps(descriptor, separators=(",", ":"), allow_nan=False),
@@ -260,7 +269,7 @@ def schema_report(root, exports):
                 "cache/state adapter would need the specified k-last state orientation"]),
         dict(name="qwen_fp32_offset_weight_rmsnorm", nearest=names["norm"],
             missing_definition="rmsnorm with BF16 stored weight, FP32 (1+weight), multiply before output cast",
-            status="FP32-offset CPU reference adapter implemented in adapters.TraceAdapters.qwen_offset_rmsnorm; source ATen retained",
+            status="matched h5120 offset RMSNorm is canonicalized via canonical.RMSCanonicalizer to the imported CPU Trace adapter; native kernel ABI unchanged",
             nodes=[n.name for n in norm_nodes],
             requirements=["keep FP32 weight addition", "keep FP32 normalized activation multiplication",
                 "BF16 effective-weight rounding changes the exported computation"]),
@@ -286,7 +295,9 @@ def lower(a):
     exports = {}
     for fragment, entry in bundle["exports"].items():
         exports[fragment] = torch.export.load((bp.parent / entry["nodes"]).with_suffix(".pt2"))
+    from canonical import RMSCanonicalizer
     compiler = Compiler()
+    compiler.canonicalizer = RMSCanonicalizer(exports["final_norm"], a.definitions)
     compiler.fragment(exports["embedding"], "embedding", 0, 0)
     for layer, kind in enumerate(bundle["config"]["layer_types"]):
         compiler.fragment(exports[kind], kind, layer, 0)
@@ -299,12 +310,15 @@ def lower(a):
         facts_source="exported tensor element sizes, dimensions and liveness (library symbolic bounds)",
         buffers_source="liveness reuse, persistent exported hidden/logits values",
         operands_source="ExportedProgram input signatures and FX args/kwargs/output dataflow",
-        canonicalization="ATen retained where exact FlashInfer schema/adapter is missing",
+        canonicalization="matched h5120 RMSNorm uses imported Trace CPU adapter; unmatched operations remain ATen",
+        canonical_operations=compiler.canonicalizer.calls(compiler.stages),
+        canonical_matches_per_fragment=compiler.canonical_matches,
         graph_bytes=Path(a.output).stat().st_size, stages=len(compiler.stages),
         buffer_bytes=compiler.capacity, roles=compiler.roles, fragments=compiler.fragments,
         schemas=schema_report(a.definitions, exports), output=dict(buffer=1),
         limitations=[bundle["scope"],
-            "ATen vocabulary descriptors are JSON operation names; current native runtime has no interpreter for them.",
+            "ATen/Trace adapter descriptors are JSON operation names; current native runtime has no interpreter for them.",
+            "Explicit graph slot capacities exclude Torch-managed CPU reference temporaries; no native workspace/capacity claim.",
             "Native graph inputs/weights/state/scratch layout is deliberately not borrowed.",
             "No sampling stage is invented after exported logits.",
             "No numerical, quantized or GPU execution equivalence is established."])

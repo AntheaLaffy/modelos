@@ -44,7 +44,7 @@ from actual FX argument trees. Storage facts are byte capacities determined by
 liveness, with persistent hidden/logits values between fragments. Layer order
 comes from the actual config.layer_types. No attention periodicity is assumed.
 
-Each MOSARC01 operation name is a JSON ATen vocabulary descriptor, containing
+Each MOSARC01 operation name is a JSON ATen or Trace-adapter vocabulary descriptor, containing
 the real target, nested arguments, output references and metadata. Scalar and
 dtype literals are retained. These descriptors fit the existing graph format;
 the production parser and composer consume them in the host comparison.
@@ -106,8 +106,41 @@ The fixed 128-token arithmetic check records differences against original
 Transformers operations, including both source beta precisions and a BF16
 effective-weight control. Numbers do not serve as acceptance gates. These are
 CPU reference compositions, not evidence that native GPU kernels accept the
-widened dtype ABI. Source ATen is retained until canonicalization and native
-binding are implemented.
+widened dtype ABI. Attention/GDN source ATen is retained pending their rewrite passes and native
+binding; h5120 RMSNorm is canonicalized as described below.
+
+## RMSNorm canonicalization
+
+The Q27 lowerer now uses PyTorch FX subgraph_rewriter with the original
+exported final_norm as the pattern. The imported Definition supplies width and
+dtype constraints. Its fixed offset/epsilon contract is explicit. H5120 input,
+post-attention and final norms become a CPU-only torch.library operation that
+calls qwen_offset_rmsnorm and the original Trace reference. The generated
+descriptor includes the original Definition ID and named adapter; it is no
+longer an unnamed sequence of norm primitives.
+
+Source output edges and module/shape metadata are retained. H256 Q/K norms do
+not match the h5120 schema. Void metadata assertions are excluded from the
+pattern value graph while the original target guards stay in place; this
+avoids the library rewriter's missing-map entry for non-value assertions.
+
+```bash
+# Under tree.lock, with no QEMU guest.
+$P tools/arch/validate_canonical.py --bundle $A/q27-independent-128-export/bundle.json \
+  --definitions $A/flashinfer-trace --output $A/rms-canonical-cpu.json
+```
+
+The check runs the actual rewritten norm GraphModule against its original.
+Only the existing meta-device assertions are retargeted to CPU for that
+invocation; dtype/layout/shape checks remain. The complete generated graph is
+also parsed/composed and compared with the native graph.
+
+Only CPU and fake/meta implementations are registered; no GPU implementation
+is introduced. The operation uses a widened FP32 reference ABI inside its CPU
+body. Graph slot byte totals exclude Torch-managed reference temporaries and
+are not a native workspace/capacity result. Native vocabulary installation and
+workspace binding remain open. Arithmetic differences are reported, not used
+as tolerance gates.
 
 ## Independent Flash graph
 

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: MIT
+"""Check the real rewritten RMSNorm graph, including source metadata."""
+import argparse
+import copy
+import json
+import os
+from pathlib import Path
+os.environ["CUDA_VISIBLE_DEVICES"]=""
+import torch
+from canonical import RMSCanonicalizer
+
+
+def cpu_copy(gm):
+    result=copy.deepcopy(gm)
+    # The export was captured on meta. Retarget its existing device assertions
+    # for this CPU invocation, retaining dtype/layout/shape assertions.
+    for node in result.graph.nodes:
+        if node.op=="call_function" and node.target==torch.ops.aten._assert_tensor_metadata.default:
+            node.update_kwarg("device",torch.device("cpu"))
+    result.recompile()
+    return result
+
+
+@torch.no_grad()
+def validate(bundle_path,definitions):
+    torch.set_num_threads(1);torch.manual_seed(20261128)
+    bp=Path(bundle_path);bundle=json.loads(bp.read_text())
+    def load(name):
+        return torch.export.load((bp.parent/bundle["exports"][name]["nodes"]).with_suffix(".pt2"))
+    canonical=RMSCanonicalizer(load("final_norm"),definitions)
+    report=dict(scope="CPU rewritten inference graph and source pattern coverage; no GPU/runtime evidence",matches={})
+    for name in ["linear_attention","full_attention","final_norm"]:
+        ep=load(name).run_decompositions({})
+        original=cpu_copy(ep.graph_module) if name=="final_norm" else None
+        count=canonical.apply(ep)
+        nodes=[n for n in ep.graph.nodes if n.op=="call_function"
+               and n.target==torch.ops.modelos_trace.qwen_offset_rmsnorm.default]
+        report["matches"][name]=dict(replaced=count,canonical_nodes=len(nodes),
+            metadata=[dict(definition=n.meta.get("trace_definition"),shape=list(n.meta["val"].shape),
+                dtype=str(n.meta["val"].dtype),modules=str(n.meta.get("nn_module_stack"))) for n in nodes])
+        if name=="final_norm":
+            x=torch.randn(1,128,5120,dtype=torch.bfloat16)
+            w=torch.randn(5120,dtype=torch.bfloat16)*0.1
+            expected=original(w,x)[0]
+            actual=cpu_copy(ep.graph_module)(w,x)[0]
+            error=actual.float()-expected.float()
+            report["rewritten_cpu_result"]=dict(elements=error.numel(),
+                mismatches=int(torch.count_nonzero(error)),max_abs=float(error.abs().max()),
+                rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()))
+    report["stock_reference_calls"]=dict(canonical.library.calls)
+    report["interpretation"]="Pattern coverage and numeric differences are recorded; no numeric acceptance threshold."
+    return report
+
+
+def main():
+    p=argparse.ArgumentParser(__doc__);p.add_argument("--bundle",required=True)
+    p.add_argument("--definitions",required=True);p.add_argument("--output",required=True)
+    a=p.parse_args();r=validate(a.bundle,a.definitions)
+    Path(a.output).write_text(json.dumps(r,indent=2)+"\n")
+    print(json.dumps(r))
+if __name__=="__main__":main()
