@@ -21,9 +21,6 @@ and boot it.
 
 Measured on one NVIDIA RTX 5090 (32 GB).
 
-- **2.4× faster short requests than SGLang.** A Qwen3-0.6B request with a
-  64-token prompt completes in 2.28 ms against SGLang's 5.48 ms; 1.9× at 512
-  tokens and 1.5× at 1,024.
 - **1.4× faster first token than vLLM, 1.5× than SGLang.** Qwen3.8-27B streams
   its first token 56 ms after a 128-token request; vLLM takes 80 ms and SGLang
   87 ms.
@@ -53,10 +50,6 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 <details>
 <summary>Receipts (job IDs in <code>results/index.jsonl</code>)</summary>
 
-- Short requests: `perfaudit-20261106-closed-main-64-1-1`,
-  `perfaudit-20261106-closed-main-512-1-1`,
-  `perfaudit-20261106-closed-main-1024-1-1`,
-  `bench-short-requests-sglang-1794509894231398105` (median of five).
 - First token: `bench-qwen38-27b-nvfp4-modelos-1795310631820095057`,
   `bench-qwen38-27b-nvfp4-vllm-client-r1`,
   `bench-qwen38-27b-nvfp4-sglang-client-r1`.
