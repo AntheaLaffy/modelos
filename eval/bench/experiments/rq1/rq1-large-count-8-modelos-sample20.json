@@ -1,0 +1,129 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-rq1-large.json",
+ "profile": "offload",
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 180000,
+ "corpus": "bench/corpora/rq1-large-count-8-sample20.jsonl",
+ "data_disks": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+  }
+ ],
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0,
+  "model_names": {
+   "qwen3.8-27b-nvfp4": "Qwen3.8-27B-NVFP4",
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next",
+   "rq1-m00": "Qwen3-0.6B",
+   "rq1-m01": "Qwen3Guard-Gen-0.6B",
+   "rq1-m02": "Qwen3-0.6B",
+   "rq1-m03": "Qwen3Guard-Gen-0.6B",
+   "rq1-m04": "Qwen3-0.6B",
+   "rq1-m05": "Qwen3Guard-Gen-0.6B"
+  },
+  "model_instances": {
+   "rq1-m00": 2,
+   "rq1-m01": 3
+  },
+  "source_copies": {
+   "rq1-m02": 2,
+   "rq1-m03": 3,
+   "rq1-m04": 2,
+   "rq1-m05": 3,
+   "qwen3.8-flash-next-iq3_s": 4
+  },
+  "slo": {
+   "scale": 1.0,
+   "source": "MLPerf Inference server, Llama-3.1-405B (long context): TTFT <= 6 s, TPOT <= 175 ms for the 27B and Flash; docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "qwen3.8-27b-nvfp4": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    },
+    "qwen3.8-flash-next-iq3_s": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    },
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m04": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m05": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 1,
+    "name": "Qwen3-0.6B",
+    "source": "Qwen/Qwen3-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdb"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 5,
+    "name": "Qwen3Guard-Gen-0.6B",
+    "source": "Qwen/Qwen3Guard-Gen-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdc"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-8-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-8-sample20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-8-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets (client scaled_slo), completion counts; text differences report-only",
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success. Small models keep their original arrivals/rate/SLO over the first180s; no new arrivals afterwards.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+ }
+}

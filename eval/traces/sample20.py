@@ -197,17 +197,15 @@ def cold():
 
 
 def rq1():
-    # Sample actual AgentX requests already carried by the original RQ1-large
-    # points. Each retains its original paired identity on27B andFlash.
-    source = read(BENCH/'corpora/rq1-large-count-2.jsonl')
-    chosen = sample([r for r in source if r['model_id'] == LARGE[0]])
+    # The old first-two-session subset does not span all five context strata.
+    # Use the same full-eval stratified requests as the single-model twins.
+    source = read(BENCH/'corpora/agentx-eval-27b.jsonl')
+    chosen = sample(source)
     large = []
-    for model in LARGE:
-        peers = [r for r in source if r['model_id'] == model]
+    for tag, model in [('27b', LARGE[0]), ('flash', LARGE[1])]:
         for i, row in enumerate(chosen):
-            root = row['case_id'].removesuffix('-27b')
-            peer = next(r for r in peers if r['case_id'].removesuffix('-27b').removesuffix('-flash') == root)
-            large.append(independent(peer, i))
+            large.append(independent(dict(row, model_id=model,
+                case_id=row['case_id']+'-'+tag), i))
     for count in (2, 4, 6, 8):
         name = f'rq1-large-count-{count}-modelos'
         path, scene = original(name)

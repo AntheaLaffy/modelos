@@ -1933,3 +1933,66 @@ runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Five complete independent requests per model; same stratified sample as the single-model controls."
+
+[experiment.cold-start-27b-modelos-sample20]
+claim = "RQ2: 27B cold start"
+kind = "perf"
+case = "cold-start-27b-modelos-sample20"
+runtime = "~2 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "5 fresh guests; original128/1 cold boundary, no shortened prompt."
+
+[experiment.cold-start-27b-sglang-sample20]
+claim = "RQ2: 27B cold start"
+kind = "perf"
+case = "cold-start-27b-sglang-sample20"
+runtime = "~16 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "2 fresh guests; original128/1 cold boundary, no shortened prompt."
+
+[experiment.cold-start-27b-vllm-sample20]
+claim = "RQ2: 27B cold start"
+kind = "perf"
+case = "cold-start-27b-vllm-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "2 fresh guests; original128/1 cold boundary, no shortened prompt."
+
+[experiment.rq1-large-count-2-modelos-sample20]
+claim = "RQ1: large-model mixes, bounded request sample"
+kind = "perf"
+case = "rq1-large-count-2-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+
+[experiment.rq1-large-count-4-modelos-sample20]
+claim = "RQ1: large-model mixes, bounded request sample"
+kind = "perf"
+case = "rq1-large-count-4-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+
+[experiment.rq1-large-count-6-modelos-sample20]
+claim = "RQ1: large-model mixes, bounded request sample"
+kind = "perf"
+case = "rq1-large-count-6-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+
+[experiment.rq1-large-count-8-modelos-sample20]
+claim = "RQ1: large-model mixes, bounded request sample"
+kind = "perf"
+case = "rq1-large-count-8-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
