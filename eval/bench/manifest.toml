@@ -1803,3 +1803,43 @@ tolerance = "Completion and per-model scaled SLO reported; text differences repo
 backs = "docs/osdi/experiments.md RQ1; exact matching ModelOS point"
 baseline = "rq1-slo-0_5-modelos"
 note = "Canonical CPU preparation complete: four native formats and16 directory aliases, eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Native CUDA/runtime/read-only-store/policy still require own GPU function receipts; recorded-client fields CPU-checked. No new GPU run until explicit grant."
+
+[experiment.rq1-large-count-2-modelos]
+claim = "RQ1: models one GPU serves at the SLO, with the 27B and Flash (quote 470)"
+kind = "perf"
+case = "bench-rq1-large-count-2-modelos"
+runtime = "~60 min (one offload guest: the 27B, Flash and 0 small models)"
+tolerance = "report-only: per-model SLO attainment and completion counts"
+backs = "docs/osdi/experiments.md RQ1 under quote 470: the 27B and Flash on AgentX long-context sessions beside 0 small models at 0.5 requests a second"
+baseline = "the small points' baselines on the same corpus once they run the 27B and Flash"
+note = "Scene eval/bench/experiments/rq1/rq1-large-count-2-modelos.json, corpus bench/corpora/rq1-large-count-2.jsonl, both from eval/traces/rq1_large.py."
+
+[experiment.rq1-large-count-4-modelos]
+claim = "RQ1: models one GPU serves at the SLO, with the 27B and Flash (quote 470)"
+kind = "perf"
+case = "bench-rq1-large-count-4-modelos"
+runtime = "~60 min (one offload guest: the 27B, Flash and 2 small models)"
+tolerance = "report-only: per-model SLO attainment and completion counts"
+backs = "docs/osdi/experiments.md RQ1 under quote 470: the 27B and Flash on AgentX long-context sessions beside 2 small models at 0.5 requests a second"
+baseline = "the small points' baselines on the same corpus once they run the 27B and Flash"
+note = "Scene eval/bench/experiments/rq1/rq1-large-count-4-modelos.json, corpus bench/corpora/rq1-large-count-4.jsonl, both from eval/traces/rq1_large.py."
+
+[experiment.rq1-large-count-6-modelos]
+claim = "RQ1: models one GPU serves at the SLO, with the 27B and Flash (quote 470)"
+kind = "perf"
+case = "bench-rq1-large-count-6-modelos"
+runtime = "~60 min (one offload guest: the 27B, Flash and 4 small models)"
+tolerance = "report-only: per-model SLO attainment and completion counts"
+backs = "docs/osdi/experiments.md RQ1 under quote 470: the 27B and Flash on AgentX long-context sessions beside 4 small models at 0.5 requests a second"
+baseline = "the small points' baselines on the same corpus once they run the 27B and Flash"
+note = "Scene eval/bench/experiments/rq1/rq1-large-count-6-modelos.json, corpus bench/corpora/rq1-large-count-6.jsonl, both from eval/traces/rq1_large.py."
+
+[experiment.rq1-large-count-8-modelos]
+claim = "RQ1: models one GPU serves at the SLO, with the 27B and Flash (quote 470)"
+kind = "perf"
+case = "bench-rq1-large-count-8-modelos"
+runtime = "~60 min (one offload guest: the 27B, Flash and 6 small models)"
+tolerance = "report-only: per-model SLO attainment and completion counts"
+backs = "docs/osdi/experiments.md RQ1 under quote 470: the 27B and Flash on AgentX long-context sessions beside 6 small models at 0.5 requests a second"
+baseline = "the small points' baselines on the same corpus once they run the 27B and Flash"
+note = "Scene eval/bench/experiments/rq1/rq1-large-count-8-modelos.json, corpus bench/corpora/rq1-large-count-8.jsonl, both from eval/traces/rq1_large.py."

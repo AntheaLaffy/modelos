@@ -1,0 +1,83 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-rq1-large.json",
+ "profile": "offload",
+ "ready_timeout_s": 1800,
+ "request_timeout_ms": 1800000,
+ "corpus": "bench/corpora/rq1-large-count-2.jsonl",
+ "data_disks": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+  }
+ ],
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "closed_clients": true,
+  "think_s": 2,
+  "replay_time_scale": 1.0,
+  "model_names": {
+   "qwen3.8-27b-nvfp4": "Qwen3.8-27B-NVFP4",
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
+  },
+  "model_instances": {},
+  "source_copies": {
+   "qwen3.8-flash-next-iq3_s": 4
+  },
+  "slo": {
+   "scale": 1.0,
+   "source": "MLPerf Inference server, Llama-3.1-405B (long context): TTFT <= 6 s, TPOT <= 175 ms for the 27B and Flash; docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "qwen3.8-27b-nvfp4": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    },
+    "qwen3.8-flash-next-iq3_s": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 1,
+    "name": "Qwen3-0.6B",
+    "source": "Qwen/Qwen3-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdb"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 5,
+    "name": "Qwen3Guard-Gen-0.6B",
+    "source": "Qwen/Qwen3Guard-Gen-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdc"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-2.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-2.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets (client scaled_slo), completion counts; text differences report-only",
+ "boundary": "RQ1 point rq1-large-count-2 (quote 470): one ModelOS owner, one guest of the offload profile, the Images of kernels/capture/image/inputs-rq1-large.json: the 27B NVFP4 (vda), Qwen3-0.6B (vdb), Qwen3Guard-Gen-0.6B (vdc) and Qwen3.8-Flash-Next as the graph Image (weights and parts on the next two disks). 2 logical models: the 27B and a Flash Instance serve the first 2 AgentX eval sessions each of agentx-eval-c2-27b-flash (closed agents, recorded tool gaps, subagents fanned out, long contexts); 0 small models each replay their own W3 window at 0.5 requests a second over 600 s on W2 ShareGPT, as eval/traces/rq1.py. SLO: the 27B and Flash TTFT 6 s and 175 ms a token, the small models TTFT 2 s and 100 ms a token; each request carries its TTFT as its deadline. Runtime pressure decides parking; no scene park, unload or VRAM share. Built by eval/traces/rq1_large.py."
+}
