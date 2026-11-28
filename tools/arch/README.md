@@ -428,3 +428,46 @@ token IDs in that prefix. This checks row order/values and role/dtype/frame
 binding without loading the full table. It is neither full-table identity nor
 a GPU result. The composed Live address is symbolic; the checked emulated IDs
 range is an explicit bridge binding, not a real Request lease or runtime path.
+
+
+## Whole-graph native binding inventory
+
+The `native-compounds` command joins every Q27 exported GDN core and MLP core
+to existing `prompt::Gdn::build` and `layers::mlp` recipes. Original Image
+specializations and mapped weight ranges construct the frames. Private native
+scratch is connected to the independently generated BF16 cut input/output by
+explicit ordered copy frames. It is not copied into the export generator.
+The report retains each covered source instance, original program origin,
+source weight roles, state/table metadata and concrete builder errors.
+
+The `native-inventory` command reads the actual Flash Image through existing
+Model/Weights APIs. It records role metadata, GGUF formats, original programs,
+registered vocabulary and unplaced/declaration status. A zero nominal address
+or matching role name is never an admitted Mapping or constructed frame.
+
+`bindings.py` consumes both production compose plans/manifests/comparisons,
+native standalone frame evidence, optional native compound evidence and actual
+Q27 HF safetensor headers. It emits one JSON and compact TSV covering every
+source instance and kind in both models. Standalone frames, source operations
+covered by one fused native recipe, unresolved interfaces and numerical results
+remain distinct. `differs.numerical_comparison` stays null without a numerical
+comparison; missing adapters are unbound, never zero differences. Compound
+coverage does not mean one native kernel for each eliminated source primitive.
+Flash HF names remain original model ownership names, without checkpoint byte
+identity verification.
+
+Example host commands (paths name retained lane artifacts):
+
+```sh
+modelos-arch-host native-compounds q27.bin 128 q27-compounds.json
+modelos-arch-host native-inventory /local-nvme/model-disks/flash-parts.raw flash-inventory.json
+python tools/arch/bindings.py --help
+```
+
+The checked Q27 batch constructs all 48 GDN and 64 MLP core recipes. Together
+with 130 standalone norm/embedding candidates it covers 3042 of 4485 source
+operations; 1443 remain unbound. All 15331 Flash source operations remain
+unbound. Native FP8/NVFP4 versus logical BF16 arithmetic, cache/state/host ports,
+full-logit versus native tail-head demand and typed Flash BF16/FP32 boundaries
+remain explicit work. This is a CPU construction inventory, not a runtime
+replacement or GPU numerical result.
