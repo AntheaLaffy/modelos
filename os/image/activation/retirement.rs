@@ -84,6 +84,10 @@ pub(crate) struct Allocation {
     pub pending: Option<Pending>,
     pub mapped: Option<Mapped>,
     retiring: Option<Retirement>,
+    /// Release keeps this KV extent charged instead of freeing it: a growth
+    /// that extends the KV adopts it (`Resources::keep_kv`).
+    keep: bool,
+    kept: Option<ObjectId>,
 }
 impl Allocation {
     pub fn new() -> Self {
@@ -94,7 +98,21 @@ impl Allocation {
             pending: None,
             mapped: None,
             retiring: None,
+            keep: false,
+            kept: None,
         }
+    }
+    /// Keep this slot's direct grant charged when it retires (`kept`).
+    pub(crate) fn keep_backing(&mut self) -> Result<()> {
+        if self.id.is_none() || !self.owns_object {
+            return Err(Error::State);
+        }
+        self.keep = true;
+        Ok(())
+    }
+    /// The grant a retirement kept (`keep_backing`), once.
+    pub(crate) fn take_kept(&mut self) -> Option<ObjectId> {
+        self.kept.take()
     }
     /// Adopt a direct ObjectMemory grant, including a RAM KV extent or native
     /// tensor target. Other RAM ids only borrow a RamBuffer's backing.
@@ -120,11 +138,15 @@ impl Allocation {
         if object.id != id {
             return Err(crate::memory::Error::Stale);
         }
-        if object.location.tier == Tier::Vram || self.owns_object {
+        if self.keep && self.owns_object {
+            // Unmapped and its VA retired: the extending growth adopts it.
+            self.kept = Some(id);
+        } else if object.location.tier == Tier::Vram || self.owns_object {
             free(id)?;
         }
         self.id = None;
         self.owns_object = false;
+        self.keep = false;
         Ok(())
     }
     /// Post this slot's map, or finish the one it posted. `Ok(true)` once
@@ -223,11 +245,12 @@ impl Allocation {
         if let Some(id) = self.id {
             let object = objects::with_memory(|m| m.get(id)).map_err(|_| crate::Error::Stale)?;
             #[cfg(all(feature = "kernel", target_os = "none"))]
-            let released_ram = if self.owns_object && object.location.tier == Tier::Ram {
-                Some(objects::with_memory(|m| m.owner(id)).map_err(|_| Error::Stale)?)
-            } else {
-                None
-            };
+            let released_ram =
+                if self.owns_object && !self.keep && object.location.tier == Tier::Ram {
+                    Some(objects::with_memory(|m| m.owner(id)).map_err(|_| Error::Stale)?)
+                } else {
+                    None
+                };
             self.release_backing(object, |id| space.free(id))
                 .map_err(|error| {
                     refusal(c"free_backing", error, Some(id), object.bytes);
@@ -376,6 +399,41 @@ mod backing_tests {
     #[test]
     fn retired_mixed_tier_kv_returns_each_direct_grant_after_request_and_mmu_fences() {
         retired_kv_extents_return_staging_room(true);
+    }
+
+    #[test]
+    fn a_kept_kv_extent_stays_charged_for_the_growth_that_extends_it() {
+        let mut memory = ObjectMemory::<16, 32>::new(197);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: ALIGN,
+                    bytes: 16 * MIB,
+                },
+            )
+            .unwrap();
+        let backing = KvBacking::reserve(&mut memory, Tier::Ram, 8 * MIB, ALIGN, 8192, 1).unwrap();
+        let extent = backing.extents()[0];
+        let mut slot = Allocation::new();
+        assert!(
+            matches!(slot.keep_backing(), Err(crate::Error::State)),
+            "no grant yet"
+        );
+        slot.adopt(extent.id).unwrap();
+        slot.keep_backing().unwrap();
+        assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
+        assert_eq!(memory.get(extent.id), Ok(extent), "charged, not freed");
+        assert!(!slot.has_ownership());
+        assert_eq!(slot.take_kept(), Some(extent.id));
+        assert_eq!(slot.take_kept(), None);
+        // A slot not told to keep frees its grant, as before.
+        let mut slot = Allocation::new();
+        slot.adopt(extent.id).unwrap();
+        assert_eq!(slot.release_backing(extent, |id| memory.free(id)), Ok(()));
+        assert!(memory.get(extent.id).is_err());
+        assert_eq!(slot.take_kept(), None);
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
     }
 
     fn retired_kv_extents_return_staging_room(mixed: bool) {

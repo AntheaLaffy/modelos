@@ -370,6 +370,71 @@ impl KvBacking {
             Err(error) => Err((error, self)),
         }
     }
+    /// The bytes a growth adds past a held KV of `held` extents
+    /// (`Resources::reserve_extension`), in `tier` by the one rule
+    /// (`Extents::reserve`), with room left for those extents (`KV_EXTENTS`
+    /// in all). It backs no layout until `adopt` puts the held extents
+    /// before its own.
+    pub fn reserve_extension<const O: usize, const A: usize>(
+        memory: &mut ObjectMemory<O, A>,
+        tier: Tier,
+        bytes: u64,
+        alignment: u64,
+        held: usize,
+    ) -> Result<Self> {
+        if bytes == 0 || held == 0 || held >= KV_EXTENTS {
+            return Err(Error::Invalid);
+        }
+        let mut extents = Extents::reserve(memory, tier, bytes, alignment)?;
+        if extents.count + held > KV_EXTENTS {
+            // Fresh and unmapped: nothing else saw them.
+            let _ = extents.free(memory);
+            return Err(Error::NoSpace);
+        }
+        Ok(Self {
+            extents,
+            tokens: 0,
+            granule: 0,
+        })
+    }
+    /// An extension (`reserve_extension`) with the held KV's extents `held`
+    /// put before its own, in VA order, backing `tokens` of `granule`: the
+    /// held pool's retirement unmapped them, retired their VA and left them
+    /// charged (`Allocation::keep_backing`). On an error nothing changed.
+    pub fn adopt<const O: usize, const A: usize>(
+        mut self,
+        memory: &ObjectMemory<O, A>,
+        held: &[ObjectId],
+        alignment: u64,
+        tokens: u32,
+        granule: u32,
+    ) -> core::result::Result<Self, (Error, Self)> {
+        let count = held.len() + self.extents.count;
+        if held.is_empty() || count > KV_EXTENTS {
+            return Err((Error::Invalid, self));
+        }
+        let mut objects = [self.extents.objects[0]; KV_EXTENTS];
+        for (k, &id) in held.iter().enumerate() {
+            match memory.get(id) {
+                // Every held extent is now followed by another, so each is
+                // a whole number of the alignment.
+                Ok(object) if object.kind == Kind::KvBlock && object.bytes % alignment == 0 => {
+                    objects[k] = object
+                }
+                Ok(_) => return Err((Error::Invalid, self)),
+                Err(error) => return Err((error, self)),
+            }
+        }
+        objects[held.len()..count].copy_from_slice(self.extents.as_slice());
+        let extents = Extents { objects, count };
+        if let Err(error) = geometry(extents.bytes(), tokens, granule) {
+            return Err((error, self));
+        }
+        self.extents = extents;
+        self.tokens = tokens;
+        self.granule = granule;
+        Ok(self)
+    }
 }
 
 /// The original logical broker's reason for declining a span. These are
@@ -970,6 +1035,72 @@ unsafe impl<const O: usize, const A: usize, const R: usize> ReservationSource
 mod extent_tests {
     use super::*;
     const MIB: u64 = 1 << 20;
+
+    #[test]
+    fn a_growth_extension_takes_only_the_added_bytes_and_puts_the_held_extents_first() {
+        // RQ1-large count-2 on 3516b06f9: the 27B held 8.28 GB of state (a
+        // fixed GDN prefix before its K/V planes) and its growth to 48,150
+        // tokens asked for 8.95 GB whole with 1.97 GB of RAM free. Scaled:
+        // 12 MiB held, 6 MiB free; growing to 16 MiB takes 4 MiB.
+        let mut memory = ObjectMemory::<32, 64>::new(211);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 32 * MIB,
+                },
+            )
+            .unwrap();
+        let held = KvBacking::reserve(&mut memory, Tier::Ram, 12 * MIB, 2 * MIB, 8192, 1).unwrap();
+        let filler = memory
+            .allocate(Kind::Tensor, Tier::Ram, 14 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 6 * MIB);
+        assert_eq!(
+            KvBacking::reserve(&mut memory, Tier::Ram, 16 * MIB, 2 * MIB, 16384, 1).err(),
+            Some(Error::NoSpace)
+        );
+        let extra =
+            KvBacking::reserve_extension(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, 1).unwrap();
+        assert_eq!(extra.bytes(), 4 * MIB);
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 2 * MIB);
+        // The held pool's retirement left its extent charged.
+        let ids: alloc::vec::Vec<ObjectId> = held.extents().iter().map(|e| e.id).collect();
+        let grown = extra.adopt(&memory, &ids, 2 * MIB, 16384, 1).ok().unwrap();
+        assert_eq!((grown.bytes(), grown.tokens()), (16 * MIB, 16384));
+        assert_eq!(grown.extents()[0].id, ids[0]);
+        assert_eq!(sizes(grown.extents()), [12 * MIB, 4 * MIB]);
+        // It is the one pool the wake builds from.
+        let pool = KvPool::<32>::from_backing(&memory, grown).ok().unwrap();
+        assert_eq!(
+            (pool.bytes(), pool.tokens(), pool.extents().len()),
+            (16 * MIB, 16384, 2)
+        );
+        pool.retire(&mut memory).ok().unwrap();
+        memory.free(filler).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 * MIB);
+        // No room for the held extents beside it: no extension.
+        assert_eq!(
+            KvBacking::reserve_extension(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, KV_EXTENTS)
+                .err(),
+            Some(Error::Invalid)
+        );
+        // An extent that is not KV is never adopted, and nothing changes.
+        let other = memory
+            .allocate(Kind::Tensor, Tier::Ram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let extra =
+            KvBacking::reserve_extension(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, 1).unwrap();
+        let (error, extra) = extra
+            .adopt(&memory, &[other], 2 * MIB, 16384, 1)
+            .err()
+            .unwrap();
+        assert_eq!((error, extra.bytes()), (Error::Invalid, 4 * MIB));
+        extra.retire(&mut memory).ok().unwrap();
+        memory.free(other).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 * MIB);
+    }
     /// VRAM whose 48 MiB free is three 16 MiB holes between live neighbours.
     fn fragmented() -> ObjectMemory<64, 64> {
         let mut memory = ObjectMemory::<64, 64>::new(93);

@@ -1427,8 +1427,39 @@ pub(crate) struct ReservedState {
     key: u64,
     layout: KvLayout,
     backing: Option<KvBacking>,
+    /// The held KV extents this growth adopts when the park retires the
+    /// pool (`Resources::reserve_extension`); 0 once adopted, or when the
+    /// backing holds the whole state.
+    kept: usize,
 }
 impl ReservedState {
+    /// Whether it still waits for the held KV's extents (`adopt`).
+    pub(crate) fn extends(&self) -> bool {
+        self.kept != 0
+    }
+    /// Put the held KV's extents, kept by its retirement
+    /// (`Resources::keep_kv`), before the added bytes. On an error the
+    /// held extents stay the caller's.
+    pub(crate) fn adopt(&mut self, held: &[memory::ObjectId]) -> Result<()> {
+        if held.len() != self.kept {
+            return Err(Error::State);
+        }
+        let backing = self.backing.take().ok_or(Error::State)?;
+        let (tokens, granule) = (self.layout.state.kv_tokens, self.layout.state.page_tokens);
+        match unsafe {
+            objects::with_memory(|m| backing.adopt(m, held, ZERO_BYTES, tokens, granule))
+        } {
+            Ok(backing) => {
+                self.backing = Some(backing);
+                self.kept = 0;
+                Ok(())
+            }
+            Err((_, backing)) => {
+                self.backing = Some(backing);
+                Err(Error::Invalid)
+            }
+        }
+    }
     /// The tokens it backs, which the owner keeps for its next wake.
     pub(crate) fn tokens(&self) -> u32 {
         self.layout.backed_tokens()
@@ -3137,6 +3168,9 @@ impl<'c> Resources<'c> {
             )? {
                 Some(reserved) => return Ok(Growth::Reserved(reserved)),
                 None => {
+                    if let Some(extended) = self.reserve_extension(layout, first)? {
+                        return Ok(Growth::Reserved(extended));
+                    }
                     lacking = Growth::Lacking {
                         tokens: layout.state.kv_tokens,
                         bytes: layout.backing()?,
@@ -3145,6 +3179,75 @@ impl<'c> Resources<'c> {
             }
         }
         Ok(lacking)
+    }
+    /// A growth to `layout` that no tier holds whole beside the KV it
+    /// replaces keeps that KV's extents and adds only the bytes past them,
+    /// in their tier. The 27B's state is a fixed GDN prefix before its K/V
+    /// planes, and a growth reserved all of it again: RQ1-large count-2 on
+    /// 3516b06f9 refused 48,150 tokens, 8.95 GB, with 1.32 GB of VRAM and
+    /// 1.97 GB of RAM free beside its held 8.28 GB, where 0.66 GB more held
+    /// it (bench-rq1-large-count-2-modelos-sample20-1795865769321435887); the
+    /// AgentX and RQ5 27B samples waited for 8.95 GB with 2.6 GB and 4.4 GB
+    /// free. A growth applies drained and its wake zeroes the state, so the
+    /// kept extents carry nothing over (`Resources::keep_kv`). A KV in VRAM
+    /// past its Instance's share (`first` is RAM) or over two tiers, or with
+    /// a declared tail, does not extend.
+    fn reserve_extension(&self, layout: KvLayout, first: Tier) -> Result<Option<ReservedState>> {
+        #[cfg(feature = "demand-faults")]
+        if layout.tail().is_some() || self.laid_tail().is_some() {
+            return Ok(None);
+        }
+        let count = self.kv_count;
+        if count == 0 || count >= KV_EXTENTS {
+            return Ok(None);
+        }
+        let tier = self.kv_tiers[0];
+        let extents = &self.kv_extents[..count];
+        if self.kv_tiers[..count].iter().any(|&t| t != tier)
+            || extents
+                .iter()
+                .any(|&bytes| bytes == 0 || bytes % ZERO_BYTES != 0)
+            || (tier == Tier::Vram && first == Tier::Ram)
+        {
+            return Ok(None);
+        }
+        let held: u64 = extents.iter().sum();
+        let bytes = layout.backing()?;
+        if bytes <= held {
+            return Ok(None);
+        }
+        match unsafe {
+            objects::with_memory(|m| {
+                KvBacking::reserve_extension(m, tier, bytes - held, ZERO_BYTES, count)
+            })
+        } {
+            Ok(extra) => {
+                #[cfg(target_os = "none")]
+                {
+                    crate::log::puts(c"ROLE_STATE_GROWTH extends instance=");
+                    unsafe { crate::log::role_hex(self.instance) };
+                    crate::log::puts(c" tokens=");
+                    unsafe { crate::log::role_hex(u64::from(layout.state.kv_tokens)) };
+                    crate::log::puts(c" held=");
+                    unsafe { crate::log::role_hex(held) };
+                    crate::log::puts(c" added=");
+                    unsafe { crate::log::role_hex(extra.bytes()) };
+                    crate::log::puts(c" tier=");
+                    unsafe { crate::log::role_hex(tier as u64) };
+                    crate::log::puts(c"\n");
+                }
+                Ok(Some(ReservedState {
+                    key: self.model.facts().key,
+                    layout,
+                    backing: Some(extra),
+                    kept: count,
+                }))
+            }
+            Err(memory::Error::NoSpace | memory::Error::Capacity | memory::Error::Invalid) => {
+                Ok(None)
+            }
+            Err(_) => Err(Error::Engine),
+        }
     }
     /// Whether a growth past the Instance's VRAM share, which starts in RAM,
     /// may be reserved: only when the largest single request waiting for it
@@ -3214,6 +3317,7 @@ impl<'c> Resources<'c> {
                 key,
                 layout,
                 backing: Some(backing),
+                kept: 0,
             })),
             Err(memory::Error::NoSpace | memory::Error::Capacity) => {
                 #[cfg(target_os = "none")]
@@ -3503,6 +3607,27 @@ impl<'c> Resources<'c> {
                 Err(Error::State)
             }
         }
+    }
+    /// A growth that extends this KV (`reserve_extension`) keeps its
+    /// extents: retirement unmaps them and retires their VA, and leaves
+    /// them charged for the growth (`take_kept_kv`, `ReservedState::adopt`).
+    /// # Safety
+    /// This original frame's slots are live.
+    pub(crate) unsafe fn keep_kv(&mut self) -> Result<()> {
+        for k in 0..self.kv_count {
+            (*self.slots.add(kv_slot(k))).keep_backing()?;
+        }
+        Ok(())
+    }
+    /// The KV extents retirement kept (`keep_kv`), in VA order.
+    /// # Safety
+    /// This original frame's slots are live.
+    pub(crate) unsafe fn take_kept_kv(&mut self) -> [Option<memory::ObjectId>; KV_EXTENTS] {
+        let mut kept = [None; KV_EXTENTS];
+        for (k, id) in kept.iter_mut().enumerate() {
+            *id = (*self.slots.add(kv_slot(k))).take_kept();
+        }
+        kept
     }
     /// Retire original allocation/mapping owners after the model detached.
     /// # Safety

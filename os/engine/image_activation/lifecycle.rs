@@ -619,8 +619,15 @@ impl Completed {
                     )? {
                         Growth::Reserved(growth) => {
                             self.state_tokens = growth.tokens();
+                            // A growth that extends the held KV takes its
+                            // extents when the park retires this pool
+                            // (`Resources::keep_kv`, `settle_kept_kv`).
+                            let extends = growth.extends();
                             self.growth = Some(growth);
                             self.growing = true;
+                            if extends {
+                                self.resources.as_mut().ok_or(Error::State)?.keep_kv()?;
+                            }
                             instance.quiesce()?;
                             self.log(c"ROLE_IMAGE state_growth_reserved", space);
                         }
@@ -972,6 +979,7 @@ impl Completed {
                 note_eviction_wait(self.instance, 2);
                 return Ok(true);
             }
+            settle_kept_kv(&mut self.growth, resources)?;
             self.resources = None;
         }
         if let Some(code) = self.code.as_mut() {
@@ -1066,6 +1074,9 @@ impl Completed {
                     self.log(c"ROLE_IMAGE retire_state_failed", space);
                     return Err(error);
                 }
+            }
+            if let Some(owner) = self.resources.as_mut() {
+                settle_kept_kv(&mut self.growth, owner)?;
             }
             self.resources = None;
         }
@@ -2885,6 +2896,40 @@ static DECLINED: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::
 /// 5 graph, 6 Body (RQ1 count-8 on fd5848bd4: Instance 6 stayed evicting with
 /// no prefix wait noted).
 static EVICTION_WAIT: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// The KV extents a retired Resources kept (`Resources::keep_kv`) join the
+/// extending growth that asked for them (`ReservedState::adopt`); with no
+/// such growth they are freed, as retirement frees them otherwise.
+/// # Safety
+/// `resources` retired and its frame is still live.
+unsafe fn settle_kept_kv(
+    growth: &mut Option<ReservedState>,
+    resources: &mut Resources<'_>,
+) -> Result<()> {
+    let kept = resources.take_kept_kv();
+    let Some(&first) = kept.iter().flatten().next() else {
+        return Ok(());
+    };
+    let mut ids = [first; crate::memory::state::kv::KV_EXTENTS];
+    let mut count = 0;
+    for &id in kept.iter().flatten() {
+        ids[count] = id;
+        count += 1;
+    }
+    let held = &ids[..count];
+    if let Some(growth) = growth.as_mut().filter(|growth| growth.extends()) {
+        if growth.adopt(held).is_ok() {
+            return Ok(());
+        }
+    }
+    for &id in held {
+        crate::platform::objects::with_memory(|m| m.free(id)).map_err(|_| Error::Engine)?;
+    }
+    if growth.as_ref().is_some_and(ReservedState::extends) {
+        return Err(Error::Invalid);
+    }
+    Ok(())
+}
 
 fn note_eviction_wait(instance: u64, stage: u64) {
     let wait = (instance << 8) | stage;
