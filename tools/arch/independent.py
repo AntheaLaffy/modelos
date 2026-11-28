@@ -212,8 +212,8 @@ class Compiler:
             if "trace_definition" in n.meta:
                 descriptor["trace_vocabulary"] = dict(
                     definition=n.meta["trace_definition"],adapter=n.meta["trace_adapter"],
-                    execution="CPU reference",reference_abi="FP32 hidden/effective weight/output, source BF16 cast",
-                    native_binding="not installed")
+                    execution="CPU reference",native_binding="not installed",
+                    contract=n.meta.get("trace_contract",{}))
             if len(operands) > 16:
                 raise ValueError("MOSARC01 stage needs more than 16 operands")
             self.stages.append(dict(op=json.dumps(descriptor, separators=(",", ":"), allow_nan=False),
@@ -264,12 +264,12 @@ def schema_report(root, exports):
         dict(name="gdn_gva48_k_last", nearest=names["gdn"],
             missing_definition=f"gdn_prefill_qk{qk}_v{vh}_d{dim}_k_last",
             exported_axes=dict(num_q_heads=qk,num_k_heads=qk,num_v_heads=vh,head_size=dim),
-            status="V48 CPU reference composition implemented in adapters.TraceAdapters.gdn_gva48; source ATen retained",
+            status="source GDN recurrence canonicalized via original exported-core CPU reference; raw-gate Trace composition remains a separate precision variant",
             requirements=["two V32 reference calls plus head packing/cropping cover V48", "preserve source Q/K normalization and record FP32/BF16 beta differences",
                 "cache/state adapter would need the specified k-last state orientation"]),
         dict(name="qwen_fp32_offset_weight_rmsnorm", nearest=names["norm"],
             missing_definition="rmsnorm with BF16 stored weight, FP32 (1+weight), multiply before output cast",
-            status="matched h5120 offset RMSNorm is canonicalized via canonical.RMSCanonicalizer to the imported CPU Trace adapter; native kernel ABI unchanged",
+            status="matched h5120 offset RMSNorm is canonicalized via canonical.TraceCanonicalizer to the imported CPU Trace adapter; native kernel ABI unchanged",
             nodes=[n.name for n in norm_nodes],
             requirements=["keep FP32 weight addition", "keep FP32 normalized activation multiplication",
                 "BF16 effective-weight rounding changes the exported computation"]),
@@ -295,9 +295,9 @@ def lower(a):
     exports = {}
     for fragment, entry in bundle["exports"].items():
         exports[fragment] = torch.export.load((bp.parent / entry["nodes"]).with_suffix(".pt2"))
-    from canonical import RMSCanonicalizer
+    from canonical import TraceCanonicalizer
     compiler = Compiler()
-    compiler.canonicalizer = RMSCanonicalizer(exports["final_norm"], a.definitions)
+    compiler.canonicalizer = TraceCanonicalizer(exports["final_norm"], a.definitions)
     compiler.fragment(exports["embedding"], "embedding", 0, 0)
     for layer, kind in enumerate(bundle["config"]["layer_types"]):
         compiler.fragment(exports[kind], kind, layer, 0)
@@ -310,7 +310,7 @@ def lower(a):
         facts_source="exported tensor element sizes, dimensions and liveness (library symbolic bounds)",
         buffers_source="liveness reuse, persistent exported hidden/logits values",
         operands_source="ExportedProgram input signatures and FX args/kwargs/output dataflow",
-        canonicalization="matched h5120 RMSNorm uses imported Trace CPU adapter; unmatched operations remain ATen",
+        canonicalization="matched RMSNorm and original exported GDN core use typed CPU adapters; other operations remain ATen",
         canonical_operations=compiler.canonicalizer.calls(compiler.stages),
         canonical_matches_per_fragment=compiler.canonical_matches,
         graph_bytes=Path(a.output).stat().st_size, stages=len(compiler.stages),

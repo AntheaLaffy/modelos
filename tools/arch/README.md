@@ -106,8 +106,8 @@ The fixed 128-token arithmetic check records differences against original
 Transformers operations, including both source beta precisions and a BF16
 effective-weight control. Numbers do not serve as acceptance gates. These are
 CPU reference compositions, not evidence that native GPU kernels accept the
-widened dtype ABI. Attention/GDN source ATen is retained pending their rewrite passes and native
-binding; h5120 RMSNorm is canonicalized as described below.
+widened dtype ABI. Attention source ATen is retained pending its rewrite pass. RMSNorm and the
+no-cache GDN recurrence are canonicalized below; native binding remains open.
 
 ## RMSNorm canonicalization
 
@@ -141,6 +141,39 @@ body. Graph slot byte totals exclude Torch-managed reference temporaries and
 are not a native workspace/capacity result. Native vocabulary installation and
 workspace binding remain open. Arithmetic differences are reported, not used
 as tolerance gates.
+
+## GDN source-region canonicalization
+
+The Q27 recurrence is identified by its original exported call provenance for
+torch_chunk_gated_delta_rule. PyTorch split_module extracts that value region
+and its actual boundary placeholders. The 128-token snapshot has five tensor
+inputs (expanded Q/K, V, precomputed beta and log decay) and one BF16 output.
+The compiler preserves the original argument order, metadata, and output edge.
+
+A CPU-only torch.library adapter executes that original extracted GraphModule.
+Only meta-device literals are retargeted for CPU execution; all value
+operations, FP32 normalization/scaling and source gate dtypes are unchanged.
+This avoids converting the source BF16 beta back into a raw logit or silently
+using the raw-gate Definition's FP32 sigmoid path.
+
+The descriptor uses the nearest original GDN Trace description with an
+explicit port/shape variant: expanded H48 inputs, source log-g/linear-beta,
+implicit zero state, no state input/output. Its CPU reference is the original
+exported library region, not an evaluation of the qk16/v32 raw-gate reference.
+The separate two-V32 adapter remains available for its explicitly different
+reference contract. Native FlashInfer API binding, normalization-rounding and
+state-layout validation remain open.
+
+The CPU check invokes the actual replacement through its rewritten FX argument
+list and compares with the original extracted region. This verifies cut,
+routing and CPU dispatch; the recurrence computation is reused, so it is not
+an independent algorithm oracle. Numeric differences remain reported without
+a tolerance gate. The complete graph is also parsed/composed with the native
+reference. Node counts describe IR representation, not speed or memory gains:
+CPU reference temporaries remain outside explicit graph-slot totals.
+
+The installed old AutoDeploy fla_delta_rule operator has no decay argument;
+it is not used as a replacement for gated GDN. No device code is added.
 
 ## Independent Flash graph
 

@@ -5,9 +5,14 @@ import collections
 import json
 import torch
 from torch.fx import subgraph_rewriter
+from torch.fx.passes.split_module import split_module
+from torch.utils import _pytree
 from adapters import TraceAdapters
 
 _LIBRARY = None
+_GDN_CORE_CPU = None
+_GDN_OUTPUT = None
+_GDN_CPU_CALLS = 0
 
 
 @torch.library.custom_op("modelos_trace::qwen_offset_rmsnorm", mutates_args=(), device_types="cpu")
@@ -22,10 +27,41 @@ def _fake_rmsnorm(hidden, stored_weight):
     return torch.empty_like(hidden)
 
 
-class RMSCanonicalizer:
+@torch.library.custom_op("modelos_trace::gdn_exported_core",mutates_args=(),device_types="cpu")
+def gdn_exported_core(inputs: list[torch.Tensor]) -> torch.Tensor:
+    global _GDN_CPU_CALLS
+    if _GDN_CORE_CPU is None:
+        raise RuntimeError("configure the original exported GDN region before execution")
+    _GDN_CPU_CALLS += 1
+    return _GDN_CORE_CPU(*inputs)
+
+
+@gdn_exported_core.register_fake
+def _fake_gdn(inputs):
+    if _GDN_OUTPUT is None:
+        raise RuntimeError("configure GDN output metadata before fake execution")
+    shape,dtype = _GDN_OUTPUT
+    return torch.empty(shape,dtype=dtype,device=inputs[0].device)
+
+
+def cpu_reference(gm):
+    """Execute the original library export on CPU; preserve all value ops."""
+    result=copy.deepcopy(gm)
+    def device(value):
+        return torch.device("cpu") if isinstance(value,torch.device) and value.type=="meta" else value
+    for node in result.graph.nodes:
+        node.args=_pytree.tree_map(device,node.args)
+        node.kwargs=_pytree.tree_map(device,node.kwargs)
+    result.recompile()
+    return result
+
+
+class TraceCanonicalizer:
     def __init__(self, pattern_export, definitions):
         global _LIBRARY
         self.library = TraceAdapters(definitions)
+        self.gdn_regions = []
+        self.gdn_unhandled = []
         _LIBRARY = self.library
         self.pattern = copy.deepcopy(pattern_export.run_decompositions({}).graph_module)
         # Value-graph matching ignores void metadata assertions. Keep those
@@ -63,7 +99,7 @@ class RMSCanonicalizer:
             and tuple(w.shape)==(self.width,) and x.shape[-1]==self.width
             and w.dtype==self.weight_dtype and x.dtype==self.hidden_dtype)
 
-    def apply(self, exported):
+    def apply_rms(self, exported):
         replacements = subgraph_rewriter.replace_pattern_with_filters(
             exported.graph_module,self.pattern,self.replacement,match_filters=[self.compatible])
         for replacement in replacements:
@@ -73,9 +109,71 @@ class RMSCanonicalizer:
                     node.meta = dict(original.meta)
                     node.meta["trace_definition"] = TraceAdapters.RMS
                     node.meta["trace_adapter"] = "qwen_fp32_offset_weight_rmsnorm"
+                    node.meta["trace_contract"] = dict(cpu_reference="original Trace reference",
+                        reference_abi="FP32 hidden/effective weight/output, source BF16 cast")
         exported.graph_module.graph.lint()
         exported.graph_module.recompile()
         return len(replacements)
+
+
+    def apply_gdn(self,exported):
+        global _GDN_CORE_CPU,_GDN_OUTPUT
+        graph=exported.graph_module.graph
+        nodes=list(graph.nodes);position={n:i for i,n in enumerate(nodes)}
+        selected={n for n in nodes if n.op=="call_function"
+                  and "torch_chunk_gated_delta_rule" in str(n.meta.get("stack_trace",""))}
+        if not selected:
+            return 0
+        outputs=[n for n in nodes if n in selected and any(u not in selected for u in n.users)]
+        if len(outputs)!=1:
+            self.gdn_unhandled.append(dict(reason="multiple region outputs",nodes=[n.name for n in outputs]))
+            return 0
+        first=min(position[n] for n in selected)
+        def partition(node):
+            return 1 if node in selected else (0 if position[node]<first else 2)
+        split=split_module(exported.graph_module,exported.graph_module,partition,
+            keep_original_order=True,keep_original_node_name=True)
+        core=split.get_submodule("submod_1")
+        placeholders=[n for n in core.graph.nodes if n.op=="placeholder"]
+        by_name={n.name:n for n in nodes}
+        inputs=[by_name[n.name] for n in placeholders]
+        if len(inputs)!=5 or any(not isinstance(n.meta.get("val"),torch.Tensor) for n in inputs):
+            self.gdn_unhandled.append(dict(reason="different core inputs",nodes=[n.name for n in inputs]))
+            return 0
+        original=outputs[0]
+        value=original.meta["val"]
+        _GDN_CORE_CPU=cpu_reference(core)
+        _GDN_OUTPUT=(tuple(value.shape),value.dtype)
+        ports=[dict(name=n.name,shape=[str(x) for x in n.meta["val"].shape],
+                    dtype=str(n.meta["val"].dtype),producer=str(n.target)) for n in inputs]
+        with graph.inserting_before(original):
+            replacement=graph.call_function(torch.ops.modelos_trace.gdn_exported_core.default,(inputs,))
+        replacement.meta=dict(original.meta)
+        replacement.meta["trace_definition"]=TraceAdapters.GDN
+        replacement.meta["trace_adapter"]="exported_log_gate_linear_beta_gdn"
+        replacement.meta["trace_contract"]=dict(
+            description="nearest raw-gate Trace GDN Definition plus an explicit port/shape adapter",
+            cpu_reference="original torch.export library region, not the raw-gate Trace reference",
+            ports=ports,source_operations=len(selected),
+            gates="source log decay and precomputed linear beta; dtypes retained",
+            state="implicit zero; no state input/output in this no-cache export",
+            normalization="original exported FP32 normalization/scale ops retained inside CPU reference",
+            native_api_candidate="flashinfer.gdn_prefill.chunk_gated_delta_rule",
+            native_binding="not installed; normalization/state-layout precision remains to be checked")
+        original.replace_all_uses_with(replacement)
+        for node in reversed(nodes):
+            if node in selected:
+                graph.erase_node(node)
+        graph.lint();exported.graph_module.recompile()
+        self.gdn_regions.append(dict(inputs=inputs,original=core,ports=ports,
+                                     source_operations=len(selected),replacement=replacement))
+        return 1
+
+    def apply(self,exported):
+        return dict(rmsnorm=self.apply_rms(exported),gdn=self.apply_gdn(exported))
+
+    def reference_counts(self):
+        return dict(trace=dict(self.library.calls),exported_gdn_core=_GDN_CPU_CALLS)
 
     @staticmethod
     def calls(stages):
