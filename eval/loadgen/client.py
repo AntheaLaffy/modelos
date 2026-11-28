@@ -200,7 +200,9 @@ def sse(request, line, protocol, engine):
         return
     stamp = now_ns()
     if body.get("error"):
-        request.error = "Server SSE error"
+        # Streaming servers may return HTTP200 and put the actual refusal in
+        # this frame instead of stderr. Preserve it in the raw request receipt.
+        request.error = "Server SSE error: " + payload
         return
     if protocol == "sglang":
         if isinstance(body.get("output_ids"), list):
