@@ -21,9 +21,6 @@ and boot it.
 
 Measured on one NVIDIA RTX 5090 (32 GB).
 
-- **1.4× faster first token than vLLM, 1.5× than SGLang.** Qwen3.8-27B streams
-  its first token 56 ms after a 128-token request; vLLM takes 80 ms and SGLang
-  87 ms.
 - **2.4× llama.cpp's throughput on a batch.** 128 concurrent Qwen3-0.6B
   requests of 128 prompt and 128 output tokens finish a round in 2.39 s on
   ModelOS and in 5.79 s on llama.cpp (BF16 GGUF, CUDA, flash attention);
@@ -50,9 +47,6 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 <details>
 <summary>Receipts (job IDs in <code>results/index.jsonl</code>)</summary>
 
-- First token: `bench-qwen38-27b-nvfp4-modelos-1795310631820095057`,
-  `bench-qwen38-27b-nvfp4-vllm-client-r1`,
-  `bench-qwen38-27b-nvfp4-sglang-client-r1`.
 - Against llama.cpp: `bench-qwen3-06b-b128-modelos-1795808782742868044`,
   `bench-qwen3-06b-b128-llamacpp-1795902646967087407`,
   `bench-qwen3-8b-modelos-1795809854682218617`,
