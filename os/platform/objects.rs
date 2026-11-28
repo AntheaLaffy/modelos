@@ -23,7 +23,12 @@ use crate::resources::Range;
 /// cache's 23 chunks and their page-table pages joined the 422 bank mappings
 /// (`graph-native-route-r31`: a small RAM allocation refused beside 4.5 GB
 /// free and 104 RAM Objects; page-table pages are Objects of this table too).
-const OBJECT_RECORD_BYTES: usize = 16 * 4096;
+/// Sixteen pages (682 Objects) ran out at RQ1 count-12: eleven Images left 25
+/// records for the twelfth's 30-module code (records=0x19), and once all
+/// twelve served, 736 receipts showed none free while KV growths waited 148
+/// times (bench-rq1-count-12-modelos-1795874737219704220), about 60 Objects
+/// an Image.
+const OBJECT_RECORD_BYTES: usize = 32 * 4096;
 /// One pool, one process: a test that allocates while another is mid-way
 /// sees the other's objects, or its free bytes, so only one runs at a time.
 /// Every test module that touches the pool takes this lock, not one of its
@@ -34,8 +39,11 @@ extern crate std;
 pub static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// How many Objects that storage holds, from the Entry's full size.
 pub const OBJECTS: usize = crate::memory::object_capacity_for_metadata(OBJECT_RECORD_BYTES);
-/// Placement ranges: two per object, a source and a destination.
-pub const RANGES: usize = 2 * OBJECTS;
+/// Placement ranges: two per object of the sixteen-page table, a source and a
+/// destination. The records grew to thirty-two pages and the ranges stay:
+/// `room_query` copies each tier's range table onto the owner's stack (131 KB
+/// for three tiers), and doubling both overflowed a host test's stack.
+pub const RANGES: usize = 2 * crate::memory::object_capacity_for_metadata(16 * 4096);
 /// Every object this port hands out comes from one namespace, so an id from
 /// another table can never name one of these.
 pub const NAMESPACE: u64 = 1;
@@ -354,7 +362,7 @@ pub unsafe fn retire_buffer(slot: &mut Option<RamBuffer>) -> crate::memory::Resu
 /// dereference; only then does the host memory go.
 #[cfg(test)]
 pub(crate) struct HostPool {
-    saved: Option<ObjectMemory<OBJECTS, RANGES>>,
+    saved: Option<std::boxed::Box<ObjectMemory<OBJECTS, RANGES>>>,
     next_slot: u32,
     _backing: std::boxed::Box<[u64]>,
     _serial: std::sync::MutexGuard<'static, ()>,
@@ -368,13 +376,13 @@ impl HostPool {
             address: backing.as_mut_ptr() as u64,
             bytes: (backing.len() * 8) as u64,
         };
-        // SAFETY: SERIAL is held, and drop swaps the saved table back.
+        // The tables swap through the heap, so no test thread holds a copy of
+        // one on its stack. SAFETY: SERIAL is held, and drop swaps it back.
+        let mut saved = std::boxed::Box::new(ObjectMemory::new(NAMESPACE));
         let pool = unsafe {
+            core::mem::swap(&mut *core::ptr::addr_of_mut!(MEMORY), &mut *saved);
             Self {
-                saved: Some(core::mem::replace(
-                    &mut *core::ptr::addr_of_mut!(MEMORY),
-                    ObjectMemory::new(NAMESPACE),
-                )),
+                saved: Some(saved),
                 next_slot: core::mem::replace(&mut *core::ptr::addr_of_mut!(NEXT_SLOT), 0),
                 _backing: backing,
                 _serial: serial,
@@ -390,7 +398,9 @@ impl HostPool {
 impl Drop for HostPool {
     fn drop(&mut self) {
         unsafe {
-            core::ptr::addr_of_mut!(MEMORY).write(self.saved.take().unwrap());
+            if let Some(mut saved) = self.saved.take() {
+                core::mem::swap(&mut *core::ptr::addr_of_mut!(MEMORY), &mut *saved);
+            }
             core::ptr::addr_of_mut!(NEXT_SLOT).write(self.next_slot);
         }
     }
