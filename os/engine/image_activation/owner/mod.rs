@@ -872,6 +872,11 @@ impl Owner {
     pub(crate) fn source_publication(
         &mut self,
     ) -> Option<crate::image::activation::registration::Source> {
+        // Enumeration promises copies/post can name this source. register()
+        // publishes its key/name before take_parts associates the Instance;
+        // start_next_image has only begun reading that metadata. RQ1-large
+        // count-2 posted in that gap and routed Flash to an unregistered id.
+        self.native_image.as_ref()?.as_ref().ok()?.instance()?;
         self.source_publication.take()
     }
     /// The same owner already retained every fenced stage. Engine verifies
@@ -3146,6 +3151,298 @@ mod cold_tests {
             graph: None,
         }
     }
+    #[test]
+    fn a_catalogue_source_is_enumerated_only_after_its_copy_metadata_is_registered() {
+        use crate::engine::owner::loading::Queue;
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_image = Some(Ok(crate::image::activation::Activation::frame(
+                9001, 0, &FACTORY,
+            )
+            .ok()
+            .unwrap()));
+            owner.source_publication = Some(crate::image::activation::registration::Source {
+                slot: 1,
+                device: 3,
+                bytes: 302149632,
+            });
+            let mut queue = Queue::new();
+            assert_eq!(queue.copy(Some(2)), Err(crate::Error::Stale));
+            // RQ1-large count-2 advertised source 2 before register() had
+            // published its key/name. copies/post/2 then returned Stale and
+            // all five Flash requests went to /generate/unregistered-1.
+            assert!(owner.source_publication().is_none());
+            assert!(
+                owner.source_publication.is_some(),
+                "keep the pending source"
+            );
+            // The real registration publishes key/name before take_parts
+            // associates the Instance. Readiness still waits for all stages.
+            queue.publish(2, 17, b"flash").unwrap();
+            owner
+                .native_image
+                .as_ref()
+                .unwrap()
+                .as_ref()
+                .ok()
+                .unwrap()
+                .done_fixture(2);
+            let source = owner.source_publication().unwrap();
+            assert_eq!(
+                (source.slot, source.device, source.bytes),
+                (1, 3, 302149632)
+            );
+            let copy = queue.copy(Some(source.slot + 1)).unwrap();
+            assert_eq!(copy.source, 2);
+            assert_eq!(copy.state, crate::engine::owner::loading::State::Queued);
+            assert_eq!(copy.instance, 0, "metadata registration is not Ready");
+            assert!(owner.source_publication().is_none(), "publish once");
+        }
+    }
+
+    #[test]
+    fn a_ready_peer_keeps_getting_rounds_while_a_wake_is_deferred_for_room() {
+        use super::suspended::{Room, Site};
+        use crate::engine::{
+            owner::registry,
+            owner_loop::{self, Candidate},
+        };
+        use crate::memory::{Ask, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let cold = wake(2901, 32768, &mut entries);
+            let peer = fixture(2902, 8192, &mut entries, Stage::Ready);
+            let cold_id = cold.image.instance().unwrap();
+            let peer_id = peer.image.instance().unwrap();
+            let request = cold.request;
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![]));
+            owner.resume_wake(cold);
+            owner.native_image_done = true;
+            owner.body_done = true;
+            assert!(owner
+                .suspend_native(
+                    Room::allocations(2, [(Tier::Vram, Ask::kv(21 << 30, 2 << 20))]).unwrap(),
+                    Site::Upload,
+                    Tier::Vram,
+                )
+                .unwrap());
+            let mut cursor = 0;
+            let mut rounds = 0;
+            for _ in 0..3 {
+                assert!(!crate::engine::image_activation::service_creation(
+                    &mut owner
+                ));
+                for stage in 0..Owner::STAGE_COUNT {
+                    owner.poll_stage(stage, true);
+                }
+                owner.finish_pass();
+                assert_eq!(
+                    registry::get(cold_id).unwrap().placement_request(),
+                    Some(request)
+                );
+                let mut candidates = [cold_id, peer_id].map(|id| {
+                    let instance = registry::get(id).unwrap();
+                    Candidate {
+                        id,
+                        state: registry::state_code(instance.state()) as u8,
+                        channel: instance.engine.channel(),
+                        in_flight: u32::from(instance.step_in_flight()),
+                    }
+                });
+                // The production ranked post chooses the round; no test
+                // invents model execution, DMA completion or a GPU fence.
+                assert_eq!(
+                    owner_loop::post_ranked(
+                        &mut candidates,
+                        &mut cursor,
+                        |_| None,
+                        |_| 0,
+                        |_, _| false,
+                        |id| {
+                            assert_eq!(id, peer_id);
+                            rounds += 1;
+                            Ok(1)
+                        },
+                    )
+                    .unwrap(),
+                    1
+                );
+                assert_eq!(
+                    registry::get(peer_id).unwrap().state(),
+                    crate::InstanceState::Ready
+                );
+            }
+            assert_eq!(rounds, 3);
+            drop(owner);
+            drop(peer);
+            drop(entries);
+        }
+    }
+
+    #[test]
+    fn a_graph_room_wait_yields_the_pipeline_to_a_growth_wake_and_keeps_its_owners() {
+        use super::suspended::{Room, Site};
+        use crate::engine::owner::registry;
+        use crate::image::activation::residency::{Part, Residency};
+        use crate::memory::{Ask, Kind, Range, Tier};
+        unsafe {
+            let _pool = crate::platform::objects::HostPool::new(64 << 20);
+            let mut entries = Entries(vec![]);
+            let growth = wake(2911, 32768, &mut entries);
+            let graph = fixture(2912, 8192, &mut entries, Stage::Registered);
+            let growth_id = growth.image.instance().unwrap();
+            let graph_id = graph.image.instance().unwrap();
+            // These are real charged objects, not a claimed GPU map/fence.
+            // The fixture's quiet metadata stands at the same handoff as
+            // graph Code waiting for its unposted Resources allocation.
+            crate::platform::objects::with_memory(|m| {
+                m.add_range(
+                    Tier::Vram,
+                    Range {
+                        address: 2 << 20,
+                        bytes: 8 << 20,
+                    },
+                )
+            })
+            .unwrap();
+            let bank = crate::platform::objects::with_memory(|m| {
+                m.allocate(Kind::Tensor, Tier::Vram, 4 << 20, 2 << 20)
+            })
+            .unwrap();
+            let backing = crate::platform::objects::RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let programs = crate::platform::objects::RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let program_object = programs.object();
+            let residency = Residency::new(1, |_| {
+                Ok(Part {
+                    object: backing.object(),
+                    offset: 0,
+                    bytes: 4096,
+                    va: 0,
+                })
+            })
+            .unwrap();
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.retained_activations =
+                Some(super::super::Retained::evicted_fixture(vec![growth]));
+            owner.current_source = Some(graph.source);
+            owner.native_image = Some(Ok(graph.image));
+            owner.restore_channel = graph.channel;
+            owner.native_image_done = true;
+            owner.body_done = true;
+            owner.body_admitted = true;
+            owner.graph_body = true;
+            owner.graph_residency_done = true;
+            owner.graph_residency = Some(Ok(residency));
+            owner.graph_programs = Some(programs);
+            owner.graph_code_bindings = 528;
+            owner.graph_vram[0] = Some(bank);
+            owner.native_code_started = true;
+            owner.native_code_done = true;
+            assert!(matches!(
+                owner.creation_state(),
+                crate::image::activation::registration::CreationState::Occupied(None)
+            ));
+            assert!(owner
+                .suspend_native(
+                    Room::allocations(1, [(Tier::Vram, Ask::kv(6 << 20, 2 << 20))]).unwrap(),
+                    Site::Resources,
+                    Tier::Vram,
+                )
+                .unwrap());
+            assert!(
+                owner.graph_residency.is_none(),
+                "suspension owns the graph residency"
+            );
+            assert!(owner.graph_programs.is_none());
+            assert!(owner.graph_vram.iter().all(Option::is_none));
+            assert_eq!(
+                registry::get(graph_id).unwrap().state(),
+                crate::InstanceState::Activating
+            );
+            assert!(!owner.parked_instances().any(|id| id == graph_id));
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(growth_id)
+            );
+            // The growth has the pipeline without parking/destroying graph
+            // owners. After it returns room, retry the original graph input.
+            let growth_image = owner.native_image.take();
+            let growth_channel = owner.restore_channel.take();
+            owner.restoring = None;
+            owner.current_source = None;
+            owner.reset_image_stages();
+            crate::platform::objects::with_memory(|m| {
+                m.add_range(
+                    Tier::Vram,
+                    Range {
+                        address: 16 << 20,
+                        bytes: 8 << 20,
+                    },
+                )
+            })
+            .unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(graph_id)
+            );
+            assert!(owner.graph_body && owner.graph_residency_done && owner.native_code_done);
+            assert!(!owner.native_resources_started);
+            assert!(!owner.resident_graph, "keep the initial activation path");
+            assert!(
+                owner.restoring.is_none(),
+                "first binding has no reactivation ticket"
+            );
+            assert_eq!(owner.graph_code_bindings, 528);
+            assert_eq!(
+                owner.graph_programs.as_ref().unwrap().object(),
+                program_object
+            );
+            assert_eq!(owner.graph_vram[0], Some(bank));
+            assert_eq!(
+                owner
+                    .graph_residency
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .progress(),
+                0
+            );
+            drop(owner);
+            drop(growth_image);
+            drop(growth_channel);
+            backing.retire().ok().unwrap();
+            crate::platform::objects::with_memory(|m| m.free(bank)).unwrap();
+            drop(entries);
+        }
+    }
+
     #[test]
     fn a_runtime_copy_wait_keeps_its_control_operation_while_another_image_wakes() {
         use super::suspended::{Room, Site};

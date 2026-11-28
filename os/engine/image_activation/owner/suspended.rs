@@ -174,6 +174,7 @@ pub(crate) struct Suspension {
     pub(crate) initial: bool,
     pub(crate) operation: Option<u64>,
     pub(crate) flags: u32,
+    resident_graph: bool,
     pub(crate) timing: crate::image::activation::timing::Timing,
     pub(crate) room: Room,
 }
@@ -196,16 +197,13 @@ impl Owner {
         let Some((site, tier)) = self.pending_room.take() else {
             return Ok(false);
         };
-        if self.graph_body
-            || (!self.body_done && site != Site::BodyRam)
-            || self.native_acceptance.is_some()
-        {
+        if (!self.body_done && site != Site::BodyRam) || self.native_acceptance.is_some() {
             return Ok(false);
         }
         let Some(Ok(body)) = self.body.as_ref() else {
             return Ok(false);
         };
-        if !body.is_native() || body.gpu_in_flight() || body.disk_in_flight() {
+        if body.gpu_in_flight() || body.disk_in_flight() {
             return Ok(false);
         }
         if self.native_upload.as_ref().is_some_and(|r| r.is_err())
@@ -263,6 +261,16 @@ impl Owner {
         site: Site,
         tier: Tier,
     ) -> Result<bool> {
+        // A graph past residency owns the same quiet Code/Resources waits
+        // as a native Image. Keep its original mappings and program frame
+        // while the common pipeline wakes the neighbour holding its room.
+        if self.graph_body
+            && (!self.graph_residency_done
+                || !matches!(self.graph_residency, Some(Ok(_)))
+                || self.graph_programs.is_none())
+        {
+            return Ok(false);
+        }
         let Some(Ok(image)) = self.native_image.as_ref() else {
             return Ok(false);
         };
@@ -279,6 +287,7 @@ impl Owner {
             initial,
             operation: self.runtime_operation.take(),
             flags: self.progress(),
+            resident_graph: self.resident_graph,
             timing: core::mem::take(&mut self.timing),
             room,
         };
@@ -301,7 +310,26 @@ impl Owner {
             upload: self.native_upload.take().and_then(|r| r.ok()),
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
-            graph: None,
+            graph: if self.graph_body {
+                Some(crate::engine::image_activation::lifecycle::WakeGraph {
+                    residency: self.graph_residency.take().unwrap().ok().unwrap(),
+                    programs: self.graph_programs.take().unwrap(),
+                    bindings: self.graph_code_bindings,
+                    memory: super::super::GraphMemory {
+                        banks: core::mem::replace(&mut self.graph_vram, [None; 16]),
+                        cache: core::mem::replace(
+                            &mut self.graph_cache_vram,
+                            [None; crate::model::MAX_CACHE_CHUNKS],
+                        ),
+                        programs: self.graph_program_vram.take(),
+                        pool: self.graph_pool.take(),
+                        pool_published: core::mem::take(&mut self.graph_pool_published),
+                        pool_settled: core::mem::take(&mut self.graph_pool_settled),
+                    },
+                })
+            } else {
+                None
+            },
             suspended: Some(pause),
         };
         self.retained_activations.as_mut().unwrap().suspend(wake);
@@ -369,6 +397,19 @@ impl Owner {
         self.native_resources_done = f(8);
         self.native_acceptance_started = f(9);
         self.native_acceptance_done = f(10);
+        if let Some(graph) = wake.graph {
+            self.graph_body = true;
+            self.graph_residency = Some(Ok(graph.residency));
+            self.graph_programs = Some(graph.programs);
+            self.graph_code_bindings = graph.bindings;
+            self.graph_vram = graph.memory.banks;
+            self.graph_cache_vram = graph.memory.cache;
+            self.graph_program_vram = graph.memory.programs;
+            self.graph_pool = graph.memory.pool;
+            self.graph_pool_published = graph.memory.pool_published;
+            self.graph_pool_settled = graph.memory.pool_settled;
+            self.resident_graph = pause.resident_graph;
+        }
         self.timing = pause.timing;
         crate::log::note(
             b"ROLE_IMAGE activation_room_resumed instance=",
