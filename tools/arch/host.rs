@@ -368,12 +368,13 @@ fn native_rms(a: &[String]) {
             "input":[input.address(),input.bytes()],"weight":[weight.address(),weight.bytes()],
             "output":[output.address(),output.bytes()],"native_op":invocation.op as u32,
             "grid":invocation.grid,"block":invocation.block,"shared":invocation.shared,
-            "parameters":invocation.parameters(),"weight_adapter":"Image BF16 weight replaces stored-offset source role; actual transform/rounding checked separately"}));
+            "parameters":invocation.parameters(),"weight_adapter":"stored BF16 offset weight passed unchanged; compiled entry's Gemma bias requires separate program witness"}));
     }
     let report=json!({"scope":"CPU-only generated final-RMS operand to existing Image-specialized Norm::build; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
         "rows":rows,"arena_base":arena_base,"composed_operations":calls.len(),"bound_operations":bindings.len(),"unbound_operations":calls.len()-bindings.len(),
         "program":program,"entry":String::from_utf8_lossy(kernel.entry),"origin":kernel.origin.map(String::from_utf8_lossy),
         "columns":norm.columns,"epsilon":f32::from_bits(norm.epsilon_bits),"rows_per_cta":norm.rows_per_cta,
+        "program_source":{"image":hybrid_input::image().display().to_string(),"offset":kernel.offset,"bytes":kernel.bytes},
         "weight_source":{"image":hybrid_input::image().display().to_string(),
             "offset":header.weights().offset+weight.address()-weights.virtual_address(),"bytes":weight.bytes()},
         "bindings":bindings});

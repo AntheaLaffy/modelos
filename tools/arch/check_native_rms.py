@@ -4,6 +4,7 @@
 import argparse
 import json
 import os
+import subprocess
 from pathlib import Path
 os.environ["CUDA_VISIBLE_DEVICES"]=""
 import torch
@@ -17,8 +18,35 @@ def difference(a,b):
         max_abs=float(error.abs().max()),rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(a).all()))
 
 
+def program_witness(report,tool,output):
+    origin=Path(report["origin"])
+    job=Path("/workspaces/modelos/jobs")/origin.parts[0]
+    inventory=json.loads((job/"kernel-inventory.json").read_text())
+    candidates={p for row in inventory["launches"] if row["name"]==report["entry"]
+        for p in row.get("module_paths",[]) if Path(p).name==origin.name}
+    if len(candidates)!=1:
+        raise ValueError("retained entry/module correspondence is ambiguous")
+    module=Path(candidates.pop());retained=module.read_bytes();source=report["program_source"]
+    with Path(source["image"]).open("rb") as f:
+        f.seek(source["offset"]);image=f.read(source["bytes"])
+    # Compare actual module bytes, without calculating or recording digests.
+    mismatches=sum(x!=y for x,y in zip(image,retained))+abs(len(image)-len(retained))
+    decoded=subprocess.run([tool,"-sass",str(module)],check=True,capture_output=True,text=True)
+    Path(output).write_text(decoded.stdout)
+    # This is the manually reviewed path for this retained module. Preserve
+    # the original instruction text; do not classify kernels from a name/FADD.
+    pcs=["0140","0920","0a20","0d20","0d50"]
+    lines=[line.split(";")[0]+";" for pc in pcs for line in decoded.stdout.splitlines() if "/*"+pc+"*/" in line]
+    return dict(entry=report["entry"],origin=report["origin"],module=str(module),
+        image_program=source,image_bytes=len(image),retained_bytes=len(retained),byte_mismatches=mismatches,
+        sass=str(output),reviewed_weight_path=lines,weight_parameter_offset=16,
+        reviewed_semantics="retained program loads BF16 weight, widens to FP32, adds1 before output multiply; not a BF16 precomputed effective weight",
+        library_path="flashinfer.norm.gemma_rmsnorm -> rmsnorm_cute(weight_bias=1.0); RMSNormKernel computes (w + Float32(weight_bias))",
+        limits="static retained-program/source evidence; no GPU execution or reduction-rounding proof")
+
+
 @torch.no_grad()
-def check(binding,model,definitions):
+def check(binding,model,definitions,tool,sass_output):
     torch.set_num_threads(1);torch.manual_seed(20261128)
     report=json.loads(Path(binding).read_text());source=report["weight_source"]
     with Path(source["image"]).open("rb") as f:
@@ -34,20 +62,25 @@ def check(binding,model,definitions):
     x=torch.randn(rows,report["columns"],dtype=torch.bfloat16)
     expected=library.qwen_offset_rmsnorm(x,export_weight)
     image_reference=library.reference(TraceAdapters.RMS,x.float(),native.float()).to(x.dtype)
+    gemma_reference=library.qwen_offset_rmsnorm(x,native)
+    witness=program_witness(report,tool,sass_output)
     return dict(scope=report["scope"],bound_operations=report["bound_operations"],
         unbound_operations=report["unbound_operations"],program=report["program"],
         weight_source=source,hf_tensor=name,hf_dtype=str(stored.dtype),
         native_vs_stored=difference(native,export_weight),
         native_vs_fp32_effective=difference(native,effective),
         native_vs_bf16_effective=difference(native,effective.to(torch.bfloat16)),
-        cpu_trace_output=difference(image_reference,expected),reference_calls=dict(library.calls),
+        cpu_plain_weight_hypothesis=difference(image_reference,expected),
+        cpu_gemma_weight_bias_1_hypothesis=difference(gemma_reference,expected),
+        program_witness=witness,reference_calls=dict(library.calls),
         source_epsilon=1e-6,native_epsilon=report["epsilon"],
-        interpretation="Actual Image weight transform and CPU reference precision differences only; no native GPU arithmetic or runtime binding equivalence; no numeric gate")
+        interpretation="Image stores original offset weights; plain-RMS comparison is a mismatched semantic hypothesis. Retained program/source supports FP32 weight_bias=1; CPU Gemma-reference agreement is not a measured GPU result. No numeric gate.")
 
 
 def main():
     p=argparse.ArgumentParser(__doc__)
     for name in ["binding","model","definitions","output"]:p.add_argument("--"+name,required=True)
-    a=p.parse_args();result=check(a.binding,a.model,a.definitions)
+    p.add_argument("--cuobjdump",required=True)
+    a=p.parse_args();result=check(a.binding,a.model,a.definitions,a.cuobjdump,str(Path(a.output).with_suffix(".sass")))
     Path(a.output).write_text(json.dumps(result,indent=2)+"\n");print(json.dumps(result))
 if __name__=="__main__":main()

@@ -373,8 +373,26 @@ The existing `Norm::build` constructs the original call frame under emulated
 Mapping owners; this command submits no GPU work and installs no runtime path.
 
 The source reference computes FP32(1+stored BF16 weight), while the native
-kernel receives the Image's BF16 weight. `check_native_rms.py` reads only that
+kernel receives the Image's stored BF16 weight. Its compiled Gemma bias must
+be determined from the actual program. `check_native_rms.py` reads only that
 small Image tensor and the corresponding original HF safetensor, records the
 stored/effective/rounded weight differences, and compares both through the
 original Trace CPU reference. It does not infer GPU output equivalence from a
 valid call frame. Other generated operations remain explicitly unbound.
+
+## Retained RMS program semantics
+
+The measured Image final-norm weight equals the HF stored offset weight,
+not a precomputed effective weight. Passing it directly to a plain RMS reference
+therefore describes the wrong hypothesis; the resulting full output difference
+does not demonstrate a native kernel defect.
+
+The native report includes the actual Image program extent. The CPU checker
+joins its entry/origin to the retained capture inventory and compares the full
+small module bytes directly, without digests. It preserves cuobjdump output and
+the manually reviewed weight load/conversion/add-one instruction path. Installed
+FlashInfer gemma_rmsnorm dispatches with weight_bias=1.0, and RMSNormKernel adds
+that bias in FP32. The original Trace offset-weight adapter models this CPU
+semantics while keeping the BF16 stored tensor unchanged. Both plain and Gemma
+CPU hypotheses remain numerical observations; static SASS/source evidence and
+CPU agreement do not prove native GPU reduction accuracy or whole-model output.
