@@ -1436,6 +1436,25 @@ pub(crate) struct ReservedState {
     in_place: bool,
 }
 impl ReservedState {
+    #[cfg(test)]
+    pub(crate) fn extension_fixture(
+        key: u64,
+        layout: crate::model::StateLayout,
+        backing: KvBacking,
+        kept: usize,
+    ) -> Self {
+        Self {
+            key,
+            layout: layout.into(),
+            backing: Some(backing),
+            kept,
+            in_place: true,
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn take_backing_fixture(&mut self) -> KvBacking {
+        self.backing.take().unwrap()
+    }
     /// Whether it still waits for the held KV's extents (`adopt`).
     pub(crate) fn extends(&self) -> bool {
         self.kept != 0

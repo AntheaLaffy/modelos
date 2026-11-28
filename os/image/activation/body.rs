@@ -695,6 +695,49 @@ impl Body {
         }
         Ok(bytes)
     }
+    /// A drained native staging piece; only disk completion is simulated.
+    #[cfg(test)]
+    pub(crate) unsafe fn parked_piece_fixture(parts: Parts) -> Self {
+        let mut body = Self::new(parts, 0).ok().unwrap();
+        let buffer = RamBuffer::allocate(4, 4096, 4096).unwrap();
+        let mut read = one_read(buffer, 0, 4096, 4096, body.next);
+        read.kind = Some(NativePart::Weights);
+        read.source = FileRange {
+            offset: body.source(NativePart::Weights).offset,
+            bytes: 4096,
+        };
+        body.reads.write(read);
+        body.prepared = 1;
+        body.count = 1;
+        body.current = 1;
+        body.done = true;
+        body
+    }
+    /// Drive the real copy device while the drained disk is absent in a host test.
+    #[cfg(test)]
+    pub(crate) fn gpu_pass_fixture(&mut self) -> Result<()> {
+        struct DrainedDisk;
+        impl Device for DrainedDisk {
+            fn post(
+                &mut self,
+                _: crate::resources::Ticket,
+                _: &Op<'_>,
+                _: &[crate::Work],
+            ) -> Result<crate::resources::Posted> {
+                Err(Error::State)
+            }
+            fn poll(&mut self) -> Result<Option<crate::resources::Completion>> {
+                Ok(None)
+            }
+        }
+        let step = self.step.as_mut().ok_or(Error::State)?;
+        let gpu = self.gpu.as_mut().ok_or(Error::State)?;
+        if let Some(completion) = gpu.poll()? {
+            step.complete(1, completion)?;
+        }
+        step.post_ready(&mut [&mut DrainedDisk, gpu])?;
+        Ok(())
+    }
     /// users retired. No disk read or payload copy occurs here.
     pub(crate) fn resume_ram(&mut self, next: u64, now: u64) -> Result<()> {
         self.retained_ram()?;

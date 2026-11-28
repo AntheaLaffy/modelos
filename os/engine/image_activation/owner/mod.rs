@@ -939,8 +939,8 @@ impl Owner {
                 Err(error) => Err((error, body)),
             });
         }
-        // A growth over a body that dropped its weights' copy kept them
-        // mapped: nothing is copied, and the copy engine joins the body's
+        // A growth kept its weights mapped, whether its body kept their RAM
+        // copy or dropped it: nothing is copied, and the engine joins the body's
         // fresh Step over them (`Upload::rejoin`), where Code and Resources
         // follow as on any wake.
         if let Some(mut upload) = wake.upload {
@@ -4556,6 +4556,253 @@ mod cold_tests {
             drop(selected);
             drop(channel);
             drop(entries);
+        }
+    }
+    #[test]
+    fn an_in_place_growth_rejoins_kept_weights_and_reaches_ready_with_its_copy_policy() {
+        use crate::engine::owner::registry;
+        use crate::gpu::{
+            device::space::Mapped,
+            page_tables::{PageTables, Quiescent},
+            simulated::Mmu,
+        };
+        use crate::image::{
+            activation::{
+                body::Body, resources::ReservedState, upload::Upload, ParsedParts, Parts,
+            },
+            NativeHeader, NativePart,
+        };
+        use crate::memory::{
+            state::kv::{KvBacking, KvPool},
+            AddressReservations, Location, Range, Tier,
+        };
+        use crate::platform::objects::{self, RamBuffer};
+        use std::io::{Read, Seek, SeekFrom};
+        mod paths {
+            extern crate std;
+            include!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/support/paths.rs"
+            ));
+        }
+        unsafe {
+            let _host = objects::HostPool::new(128 << 20);
+            // Production rejoin, adopted pool, zero Moves and restore proof;
+            // disk/MMU/CE completion is simulated, not model execution.
+            for keep_copy in [true, false] {
+                let mut entries = Entries(vec![]);
+                let mut waking = fixture(
+                    2971 + u64::from(keep_copy),
+                    16384,
+                    &mut entries,
+                    Stage::Ready,
+                );
+                let id = waking.image.instance().unwrap();
+                let instance = registry::get(id).unwrap();
+                instance.quiesce().unwrap();
+                instance.retain().unwrap();
+                waking.request = crate::step::PlacementRequest {
+                    ticket: waking.next,
+                    resident: true,
+                };
+                let mut file =
+                    std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+                let disk_bytes = file.metadata().unwrap().len();
+                let mut page = [0; 4096];
+                file.read_exact(&mut page).unwrap();
+                let header = NativeHeader::parse(&page, disk_bytes).unwrap();
+                let mut directory = vec![0; header.directory().bytes as usize];
+                file.seek(SeekFrom::Start(header.directory().offset))
+                    .unwrap();
+                file.read_exact(&mut directory).unwrap();
+                let directory = header
+                    .bind(Box::leak(directory.into_boxed_slice()))
+                    .unwrap();
+                let source = RamBuffer::allocate(4, 4096, 4096).unwrap();
+                let pin = Box::leak(Box::new(
+                    objects::with_memory(|m| m.pin(source.object())).unwrap(),
+                ));
+                let mut body = Body::parked_piece_fixture(Parts {
+                    disk: crate::disk::weights::SourceDisk::without_io_fixture(disk_bytes),
+                    source: pin,
+                    directory: ParsedParts::Native(header, directory),
+                    graph: None,
+                    next_step: waking.next,
+                    instance: id,
+                });
+                let copy = body.part_at(NativePart::Weights, 0).unwrap().object();
+                let copy_bytes = body.copy_bytes();
+                assert!(copy_bytes > 0);
+                if !keep_copy {
+                    assert_eq!(body.drop_copy().unwrap(), copy_bytes);
+                }
+                let command = RamBuffer::allocate(4, 4096, 4096).unwrap();
+                let signal = command.pointer().add(4092).cast::<u32>();
+                let weights = RamBuffer::allocate(4, 4096, 4096).unwrap();
+                let rotary = RamBuffer::allocate(4, 4096, 4096).unwrap();
+                let zero = RamBuffer::allocate(4, 2 << 20, 2 << 20).unwrap();
+                core::ptr::write_bytes(zero.pointer(), 0, 2 << 20);
+                let old = objects::with_memory(|m| {
+                    KvBacking::reserve(m, Tier::Ram, 2 << 20, 2 << 20, 8192, 1)
+                })
+                .unwrap();
+                let held: alloc::vec::Vec<_> = old.extents().iter().map(|e| e.id).collect();
+                let extra = objects::with_memory(|m| {
+                    KvBacking::reserve_extension(m, Tier::Ram, 2 << 20, 2 << 20, held.len())
+                })
+                .unwrap();
+                let mut growth = ReservedState::extension_fixture(
+                    1,
+                    crate::model::StateLayout {
+                        kv_tokens: 16384,
+                        kv_stride: 256,
+                        kv_bytes: 4 << 20,
+                        input_bytes: 4096,
+                        metadata_bytes: 4096,
+                        page_tokens: 1,
+                    },
+                    extra,
+                    held.len(),
+                );
+                assert!(growth.extends() && growth.in_place());
+                growth.adopt(&held).unwrap();
+                assert!(!growth.extends() && growth.in_place());
+                assert_eq!(growth.bytes(), 4 << 20);
+                let managed = Range {
+                    address: 1 << 30,
+                    bytes: 1 << 30,
+                };
+                let mut addresses = AddressReservations::<128>::new(managed).unwrap();
+                let root = Location {
+                    tier: Tier::Ram,
+                    address: 0x1000,
+                };
+                let mut tables = PageTables::<128>::new_in(root, managed, Tier::Ram).unwrap();
+                let mut mmu = Mmu::default();
+                let quiet = Quiescent::after_work_fence();
+                let mut map = |object| {
+                    let bytes = objects::with_memory(|m| m.get(object)).unwrap().bytes;
+                    let lease = addresses.reserve(bytes, 4096).unwrap();
+                    let mapping = objects::with_memory(|m| {
+                        tables.map(m, &mut mmu, object, lease.range.address, &quiet)
+                    })
+                    .unwrap()
+                    .finish(&mut tables, &mut mmu)
+                    .ok()
+                    .unwrap();
+                    Mapped::fenced_fixture(mapping, lease)
+                };
+                let mut mappings = vec![
+                    map(weights.object()),
+                    map(rotary.object()),
+                    map(command.object()),
+                ];
+                if keep_copy {
+                    mappings.push(map(copy));
+                }
+                let upload = Upload::parked_fixture(
+                    &body,
+                    mappings,
+                    command,
+                    waking.channel.as_ref().unwrap().id,
+                    waking.channel.as_ref().unwrap().channel.depth(),
+                );
+                assert_eq!(upload.sources_mapped(), keep_copy);
+                if keep_copy {
+                    assert_eq!(
+                        objects::with_memory(|m| m.free(copy)),
+                        Err(crate::memory::Error::Busy)
+                    );
+                }
+                waking.body = Some(body);
+                waking.upload = Some(upload);
+                waking.growth = Some(growth);
+                let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+                owner.resume_wake(waking);
+                assert!(
+                    owner.native_upload.as_ref().unwrap().is_ok(),
+                    "kept-copy growth must rejoin"
+                );
+                assert!(owner.native_upload_done);
+                assert!(owner.restore_channel.is_none());
+                let body = owner.body.as_mut().unwrap().as_mut().ok().unwrap();
+                assert!(body.gpu_attached());
+                assert_eq!(body.copy_dropped(), !keep_copy);
+                assert_eq!(body.copy_bytes(), if keep_copy { copy_bytes } else { 0 });
+                let reserved = owner.restore_growth.as_mut().unwrap();
+                assert!(reserved.in_place() && !reserved.extends());
+                // Same backing-to-pool handoff as Resources::prepare.
+                let pool = objects::with_memory(|m| {
+                    KvPool::<{ objects::RANGES }>::from_backing(m, reserved.take_backing_fixture())
+                })
+                .ok()
+                .unwrap();
+                assert_eq!(pool.extents()[0].id, held[0]);
+                assert_eq!(pool.tokens(), 16384);
+                let mut extra_maps = vec![map(zero.object())];
+                for extent in pool.extents() {
+                    core::ptr::write_bytes(
+                        extent.location.address as *mut u8,
+                        0x5a,
+                        extent.bytes as usize,
+                    );
+                    extra_maps.push(map(extent.id));
+                }
+                let extra_maps = Box::leak(extra_maps.into_boxed_slice());
+                let extra_refs = Box::leak(
+                    extra_maps
+                        .iter()
+                        .map(|m| &*(m.mapping() as *const _))
+                        .collect::<alloc::vec::Vec<_>>()
+                        .into_boxed_slice(),
+                );
+                body.set_gpu_extra(extra_refs).unwrap();
+                let mut nodes = vec![];
+                for extent in pool.extents() {
+                    let movement = objects::with_memory(|m| {
+                        let from = m.pin(zero.object()).unwrap();
+                        let to = m.pin(extent.id).unwrap();
+                        let movement = m.copy_range(&from, &to, 0, 0, extent.bytes).unwrap();
+                        m.unpin(from).unwrap();
+                        m.unpin(to).unwrap();
+                        movement
+                    });
+                    let movement: &'static crate::memory::Move = Box::leak(Box::new(movement));
+                    nodes.push((body.append_gpu(movement).unwrap(), movement));
+                }
+                body.seal_gpu().unwrap();
+                instance
+                    .begin_restore(body.activation_step().unwrap())
+                    .unwrap();
+                assert!(!instance
+                    .poll_restore(body.activation_step().unwrap())
+                    .unwrap());
+                for (node, movement) in nodes {
+                    body.gpu_pass_fixture().unwrap();
+                    assert!(!body.gpu_node_done(node));
+                    core::ptr::copy_nonoverlapping(
+                        movement.object().location.address as *const u8,
+                        movement.destination().address as *mut u8,
+                        movement.object().bytes as usize,
+                    );
+                    core::ptr::write_volatile(signal, 1);
+                    body.gpu_pass_fixture().unwrap();
+                    assert!(body.gpu_node_done(node));
+                    assert!(core::slice::from_raw_parts(
+                        movement.destination().address as *const u8,
+                        movement.object().bytes as usize
+                    )
+                    .iter()
+                    .all(|&byte| byte == 0));
+                }
+                assert!(instance
+                    .poll_restore(body.activation_step().unwrap())
+                    .unwrap());
+                assert_eq!(instance.state(), crate::InstanceState::Ready);
+                assert_eq!(body.copy_bytes(), if keep_copy { copy_bytes } else { 0 });
+                drop(owner);
+                drop(entries);
+            }
         }
     }
     #[test]
