@@ -1861,3 +1861,75 @@ runtime = "~40 min (five fresh guests)"
 tolerance = "within 10%"
 backs = "docs/osdi/experiments.md RQ2 (b) and M1 on the 27B (quote 470): a fresh vLLM process against bench-cold-start-27b-modelos"
 baseline = "none: this is a baseline"
+
+[experiment.agentx-27b-modelos-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-27b-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-flash-modelos-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-flash-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-27b-sglang-mtp-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-27b-sglang-mtp-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-27b-vllm-mtp-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-27b-vllm-mtp-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-27b-sglang-mtp-hicache-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-27b-sglang-mtp-hicache-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-flash-strata-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-flash-strata-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agentx-flash-llamacpp-sample20]
+claim = "RQ4: independent AgentX context-stratified sample"
+kind = "perf"
+case = "agentx-flash-llamacpp-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+
+[experiment.agent-27b-flash-modelos-sample20]
+claim = "RQ1: 27B and offloaded Flash on one GPU"
+kind = "perf"
+case = "agent-27b-flash-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Five complete independent requests per model; same stratified sample as the single-model controls."

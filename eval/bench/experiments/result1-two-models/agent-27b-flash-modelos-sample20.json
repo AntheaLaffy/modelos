@@ -1,0 +1,48 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-27b-and-flash.json",
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0,
+  "source_copies": {
+   "qwen3.8-flash-next-iq3_s": 2
+  },
+  "model_names": {
+   "qwen3.8-27b-nvfp4": "Qwen3.8-27B-NVFP4",
+   "qwen3.8-flash-next-iq3_s": "Qwen3.8-Flash-Next"
+  }
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agentx-eval-27b-flash-sample20.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 180000,
+ "ready_timeout_s": 300,
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success.",
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-flash-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-flash-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "strata_baseline_reference": "/workspaces/modelos/jobs/bench-strata-agent-1client-1795332917434832902/strata-baseline",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Five complete independent requests per model; same stratified sample as the single-model controls."
+ }
+}
