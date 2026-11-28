@@ -345,9 +345,43 @@ fn native_rms(a: &[String]) {
     let arena_bytes=graph.layout(rows,&mut offsets).unwrap();
     let arena=owners.map(arena_base,arena_bytes);
     let manifest:Value=serde_json::from_slice(&fs::read(format!("{}.json",&a[2])).unwrap()).unwrap();
+    let ids_mapping=owners.map(0x50000000000,rows as u64*8);
+    let ids=MappedRange::new(&ids_mapping,0,rows as u64*8).unwrap();
+    let mut embedding_bindings=Vec::new();
     let mut bindings=Vec::new();
     for call in &calls {
         let desc:Value=serde_json::from_str(call["op"].as_str().unwrap()).unwrap();
+        if a[1]=="native-bindings" && desc["target"]=="aten.embedding.default" && desc["source"]["fragment"]=="embedding" {
+            let output_index=desc["outputs"]["operand"].as_u64().unwrap() as usize;
+            let weight_index=desc["args"][0]["operand"].as_u64().unwrap() as usize;
+            let ids_index=desc["args"][1]["operand"].as_u64().unwrap() as usize;
+            let source=(0..graph.stages()).map(|i|graph.stage(i).unwrap()).find(|stage|
+                stage.first as u64==call["layer"].as_u64().unwrap() && graph.name(stage.op).unwrap()==call["op"].as_str().unwrap()).unwrap();
+            let ids_role=source.operands[ids_index];let weight_role=source.operands[weight_index];
+            assert_eq!(ids_role.kind,graph::Operand::LIVE);
+            assert_eq!(weight_role.kind,graph::Operand::WEIGHT);
+            assert_eq!(manifest["roles"]["live"][ids_role.index as usize]["meta"]["dtype"],"torch.int64");
+            let output=&call["operands"][output_index];
+            assert_eq!(output[0],0);
+            let output=MappedRange::new(&arena,output[1].as_u64().unwrap()-arena.virtual_address(),output[2].as_u64().unwrap()).unwrap();
+            let spec=model.compiled().unwrap().unique(qwen3_5::Op::Embedding).unwrap();
+            let (grid,_,_)=spec.launch_witness();let facts=model.facts();
+            let tensor=model.embedding().unwrap();let weight=tensor.range();
+            let invocation=qwen3_5::tensor::embedding(rows,facts.hidden,facts.vocab,grid[0],ids,weight,output).unwrap();
+            let kernel=model.programs().nth(spec.program as usize).unwrap().unwrap();
+            embedding_bindings.push(json!({"source_node":desc["source"],"layer":call["layer"],
+                "source_weight_role":[weight_role.kind,weight_role.index],"source_ids_role":[ids_role.kind,ids_role.index],
+                "symbolic_source_ids":call["operands"][ids_index],"ids":[ids.address(),ids.bytes()],
+                "weight":[weight.address(),weight.bytes()],"output":[output.address(),output.bytes()],
+                "columns":facts.hidden,"vocab":facts.vocab,"program":spec.program,
+                "entry":String::from_utf8_lossy(kernel.entry),"origin":kernel.origin.map(String::from_utf8_lossy),
+                "program_source":{"image":hybrid_input::image().display().to_string(),"offset":kernel.offset,"bytes":kernel.bytes},
+                "weight_source":{"image":hybrid_input::image().display().to_string(),
+                    "offset":header.weights().offset+weight.address()-weights.virtual_address(),"bytes":weight.bytes()},
+                "hf_tensor":"model.language_model.embed_tokens.weight","native_op":invocation.op as u32,
+                "grid":invocation.grid,"block":invocation.block,"shared":invocation.shared,"parameters":invocation.parameters()}));
+            continue;
+        }
         if desc["trace_vocabulary"]["definition"]!="rmsnorm_h5120" {continue;}
         let input_index=desc["args"][0]["operand"].as_u64().unwrap() as usize;
         let weight_index=desc["args"][1]["operand"].as_u64().unwrap() as usize;
@@ -388,16 +422,16 @@ fn native_rms(a: &[String]) {
             "grid":invocation.grid,"block":invocation.block,"shared":invocation.shared,
             "parameters":invocation.parameters(),"weight_adapter":"stored BF16 offset weight passed unchanged; compiled entry's Gemma bias requires separate program witness"}));
     }
-    let report=json!({"scope":"CPU-only generated exact-width RMS operands to existing Image-specialized Norm::build; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
-        "rows":rows,"arena_base":arena_base,"composed_operations":calls.len(),"bound_operations":bindings.len(),"unbound_operations":calls.len()-bindings.len(),
+    let report=json!({"scope":"CPU-only generated exact-width RMS and optional embedding operands to existing Image-specialized builders; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
+        "rows":rows,"arena_base":arena_base,"composed_operations":calls.len(),"bound_operations":bindings.len()+embedding_bindings.len(),"unbound_operations":calls.len()-bindings.len()-embedding_bindings.len(),
         "program":program,"entry":String::from_utf8_lossy(kernel.entry),"origin":kernel.origin.map(String::from_utf8_lossy),
         "columns":norm.columns,"epsilon":f32::from_bits(norm.epsilon_bits),"rows_per_cta":norm.rows_per_cta,
         "program_source":{"image":hybrid_input::image().display().to_string(),"offset":kernel.offset,"bytes":kernel.bytes},
         "weight_source":{"image":hybrid_input::image().display().to_string(),
             "offset":header.weights().offset+final_weight.address()-weights.virtual_address(),"bytes":final_weight.bytes()},
-        "bindings":bindings});
+        "embedding_bindings":embedding_bindings,"bindings":bindings});
     fs::write(&a[5],serde_json::to_vec_pretty(&report).unwrap()).unwrap();
-    println!("native RMS candidate bindings={}, program={}, width={}",report["bound_operations"],program,norm.columns);
+    println!("native candidate bindings={}, program={}, width={}",report["bound_operations"],program,norm.columns);
 }
 fn main() {
     let a: Vec<_> = std::env::args().collect();
@@ -406,6 +440,7 @@ fn main() {
         Some("compare-independent")=>compare_independent(&a),
         Some("replay-plan")=>replay_plan(&a),
         Some("native-rms")=>native_rms(&a),
+        Some("native-bindings")=>native_rms(&a),
         Some("compare")=>{
             let r=trace(&fs::read(&a[2]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
             let g=trace(&fs::read(&a[3]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
@@ -416,6 +451,6 @@ fn main() {
                 "generated_instances":g.len(),"differences":differences,
                 "scope":"production parser/composer, symbolic ports; no GPU or kernel arithmetic"})).unwrap()).unwrap();
         },
-        _=>panic!("native-rms <graph> <layers> <rows> <output> | replay-plan <graph> <layers> <rows> <output> | dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
+        _=>panic!("native-bindings|native-rms <graph> <layers> <rows> <output> | replay-plan <graph> <layers> <rows> <output> | dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
     }
 }

@@ -46,6 +46,27 @@ def program_witness(report,tool,output):
         limits="static retained-program/source evidence; no GPU execution or reduction-rounding proof")
 
 
+def embedding_rows(report,root,index):
+    checks=[]
+    for binding in report.get("embedding_bindings",[]):
+        rows=report["rows"];columns=binding["columns"];source=binding["weight_source"]
+        with Path(source["image"]).open("rb") as f:
+            f.seek(source["offset"]);raw=f.read(rows*columns*2)
+        native=torch.frombuffer(bytearray(raw),dtype=torch.bfloat16).clone().reshape(rows,columns)
+        name=binding["hf_tensor"]
+        with safe_open(root/index[name],framework="pt",device="cpu") as f:
+            tensor=f.get_slice(name);shape=tensor.get_shape();hf=tensor[:rows,:].to(torch.bfloat16)
+        ids=torch.arange(rows,dtype=torch.int64).reshape(1,rows)
+        expected=torch.nn.functional.embedding(ids,hf)
+        actual=torch.nn.functional.embedding(ids,native)
+        checks.append(dict(hf_tensor=name,full_shape=shape,sampled_rows=[0,rows],
+            sampled_weight_bytes=len(raw),weight_difference=difference(native,hf),
+            cpu_embedding_output=difference(actual,expected),source_ids_role=binding["source_ids_role"],
+            program=binding["program"],parameter_bytes=len(binding["parameters"]),
+            scope="first rows token IDs only; original Torch embedding with sampled native/HF rows; no full-table or GPU numeric proof"))
+    return checks
+
+
 @torch.no_grad()
 def check(binding,model,definitions,tool,sass_output):
     torch.set_num_threads(1);torch.manual_seed(20261128)
@@ -84,7 +105,7 @@ def check(binding,model,definitions,tool,sass_output):
         weight_source=source,hf_tensor=name,hf_dtype=str(stored.dtype),
         weight_summary=dict(bindings=len(checks),unique_hf_tensors=len({c["hf_tensor"] for c in checks}),
             elements=total,mismatches=mismatches,max_abs=max(c["difference"]["max_abs"] for c in checks)),
-        weight_checks=checks,
+        weight_checks=checks,embedding_checks=embedding_rows(report,root,index),
         native_vs_stored=difference(native,export_weight),
         native_vs_fp32_effective=difference(native,effective),
         native_vs_bf16_effective=difference(native,effective.to(torch.bfloat16)),

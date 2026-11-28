@@ -412,3 +412,19 @@ Only the final norm's CPU reference arithmetic is repeated: all bindings share
 the same checked width, dtype, epsilon and original kernel program. This is
 CPU call-frame and weight identity evidence, not 129 measured GPU invocations,
 a whole-model native interpreter, cache/MTP or quantized arithmetic proof.
+
+## Embedding entry call-frame candidate
+
+The native-bindings command also recognizes the original aten.embedding descriptor.
+Its parsed weight and int64 Live IDs roles bind to the existing Image embedding
+and an emulated IDs Mapping; the output uses the generated arena range.
+The retained Embedding specialization supplies the program and original grid
+witness, and the existing tensor::embedding factory writes its call frame.
+The native-rms command retains its RMS-only behavior.
+
+The CPU checker reads a bounded prefix of weight rows directly from the native
+Image and HF SafeTensors get_slice, then calls original Torch embedding for
+token IDs in that prefix. This checks row order/values and role/dtype/frame
+binding without loading the full table. It is neither full-table identity nor
+a GPU result. The composed Live address is symbolic; the checked emulated IDs
+range is an explicit bridge binding, not a real Request lease or runtime path.
