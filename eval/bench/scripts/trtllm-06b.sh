@@ -23,7 +23,7 @@ kv_cache_config:
   enable_block_reuse: false
   free_gpu_memory_fraction: 0.85
 YAML
-exec "$VENV/bin/trtllm-serve" /workspaces/models/qwen3-0.6b/hf \
+exec "$VENV/bin/trtllm-serve" /local-nvme/models/qwen3-0.6b/hf \
   --host 0.0.0.0 --port 8000 --backend pytorch \
   --max_batch_size 128 --max_num_tokens 8192 --max_seq_len 8192 \
   --free_gpu_memory_fraction 0.85 --enable_chunked_prefill \
