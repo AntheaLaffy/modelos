@@ -1,0 +1,125 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+ "measurement_policy": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 1200000,
+ "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 0,
+ "boundary": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "perf",
+    "model_id": "qwen3.8-27b-nvfp4",
+    "served_model": "perf",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+    "port": 8000,
+    "api": "completions",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}"
+    },
+    "headers": {}
+   }
+  ]
+ },
+ "oracle_provenance": {
+  "engine": "vllm",
+  "diagnostic": true,
+  "boundary": "Engine settings inherited from agentx-27b-vllm-mtp-sample20.json; historical old-sample receipts do not measure this sample."
+ },
+ "whole_run_timeout_s": 1200,
+ "session_sample_manifest": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+ "result_metrics": {
+  "requests": "values.session_replay.request_timings: case_id, session, ttft_ms, tpot_ms, complete",
+  "sessions": "values.session_replay.jobs.sessions: planned_turns, complete_turns, completion_time_s, miss",
+  "throughput": "values.session_replay.jobs.jobs_per_hour_per_gpu; all planned sessions denominator on interruption"
+ }
+}

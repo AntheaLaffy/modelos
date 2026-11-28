@@ -364,6 +364,43 @@ def cmd_run(a, entry=None):
     return code
 
 
+def session_replay_values(scene, job):
+    """One stable results field, including startup failures and censored runs."""
+    def asset(value):
+        path = Path(value)
+        return path if path.is_absolute() else ROOT / 'eval' / path
+    manifest = json.loads(asset(scene['session_sample_manifest']).read_text())
+    plan = [json.loads(line) for line in asset(scene['corpus']).read_text().splitlines() if line.strip()]
+    actual = Path(job) / 'requests.json'
+    if actual.is_file():
+        measured = json.loads(actual.read_text())
+        return dict(planned_sessions=manifest['selected']['sessions'],
+            planned_requests=len(plan), selected_recorded_output_tokens=manifest['selected']['recorded_output_tokens'],
+            observed_requests=measured.get('requests', 0), complete_requests=measured.get('complete', 0),
+            unfinished_requests=measured.get('unfinished_requests', 0), partial=bool(measured.get('partial')),
+            request_timings=measured.get('request_timings', []), jobs=measured.get('jobs'),
+            source='requests.json', boundary='All planned sessions remain offered; a partial session is a miss. '
+                'Successful TTFT/TPOT null on failures; coalesced token timing is not per-token ITL.')
+    sessions = {}
+    for row in plan:
+        sessions.setdefault(row['prefix_group'], []).append(row)
+    return dict(planned_sessions=len(sessions), planned_requests=len(plan),
+        selected_recorded_output_tokens=manifest['selected']['recorded_output_tokens'],
+        observed_requests=0, complete_requests=0, unfinished_requests=len(plan), partial=True,
+        request_timings=[dict(case_id=r['case_id'],session=r['prefix_group'],
+            input_tokens=r['input_tokens'],recorded_output_tokens=r['output_tokens'],
+            observed_output_tokens=0,submitted=False,finished=False,complete=False,
+            ttft_ms=None,first_response_ms=None,tpot_ms=None,per_token_sse_qualified=False,
+            error='Client produced no terminal receipt; inspect startup/run failure') for r in plan],
+        jobs=dict(offered=len(sessions),complete=0,misses=len(sessions),turns=len(plan),
+            sessions=[dict(session=k,planned_turns=len(v),complete_turns=0,finished_turns=0,
+                complete=False,miss=True,completion_time_s=None,observed_elapsed_s=None)
+                for k,v in sessions.items()],jobs_per_hour_per_user=None,jobs_per_hour_per_gpu=None,
+            measured_span_s=None,gpus=1),
+        source=None,boundary='No client receipt: all planned requests/sessions are misses; '
+            'no fabricated replay duration or throughput from a startup failure.')
+
+
 def values_of(row, receipt, job, scene):
     """Everything a results row carries from its job, for both writers.
 
@@ -382,6 +419,8 @@ def values_of(row, receipt, job, scene):
     run it is the segments the witness saved before the fault.
     """
     output = Path(job)
+    if scene.get("session_sample_manifest"):
+        row["values"]["session_replay"] = session_replay_values(scene, output)
     if receipt.get("measurements") is not None:
         row["values"]["measurements"] = receipt["measurements"]
     for name, path in (("measurements", "perf-done.json"),

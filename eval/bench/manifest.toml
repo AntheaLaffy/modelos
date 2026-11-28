@@ -3010,3 +3010,66 @@ runtime = "at most20min including boot; readiness240s"
 tolerance = "report completions and per-model SLO; capped runs stay partial"
 backs = "docs/osdi/experiments.md RQ1; quote473"
 note = "Fixed-share twin with the exact same300s corpus and readiness as the default and vendor twins."
+
+[experiment.agentx-27b-modelos-sessions20]
+claim = "RQ4: whole-session AgentX 27b"
+kind = "perf"
+case = "agentx-27b-modelos-sessions20"
+runtime = "~14.9 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-27b-sglang-mtp-sessions20]
+claim = "RQ4: whole-session AgentX 27b"
+kind = "perf"
+case = "agentx-27b-sglang-mtp-sessions20"
+runtime = "~14.9 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-27b-sglang-mtp-hicache-sessions20]
+claim = "RQ4: whole-session AgentX 27b"
+kind = "perf"
+case = "agentx-27b-sglang-mtp-hicache-sessions20"
+runtime = "~14.9 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-27b-vllm-mtp-sessions20]
+claim = "RQ4: whole-session AgentX 27b"
+kind = "perf"
+case = "agentx-27b-vllm-mtp-sessions20"
+runtime = "~14.9 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-flash-modelos-sessions20]
+claim = "RQ4: whole-session AgentX flash"
+kind = "perf"
+case = "agentx-flash-modelos-sessions20"
+runtime = "~15.0 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-flash-strata-sessions20]
+claim = "RQ4: whole-session AgentX flash"
+kind = "perf"
+case = "agentx-flash-strata-sessions20"
+runtime = "~15.0 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.agentx-flash-llamacpp-sessions20]
+claim = "RQ4: whole-session AgentX flash"
+kind = "perf"
+case = "agentx-flash-llamacpp-sessions20"
+runtime = "~15.0 min workload on best measured engine + boot; whole-run cap20min on every engine"
+tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
+backs = "docs/osdi/experiments.md; operator quotes470/473/483"
+note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."

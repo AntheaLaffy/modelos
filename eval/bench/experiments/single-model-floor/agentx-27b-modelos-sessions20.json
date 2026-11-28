@@ -1,0 +1,78 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+ "measurement_policy": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "inputs": "models/qwen3_5/boot.json",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "reference_engine": "sglang-stock",
+ "gpu_paths": [
+  "native"
+ ],
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3.8-27B-NVFP4",
+   "key": 4,
+   "source": "RadixArk/Qwen3.8-27B-NVFP4"
+  },
+  "configuration": {
+   "hidden_size": 5120,
+   "intermediate_size": 17408,
+   "num_hidden_layers": 64,
+   "num_attention_heads": 24,
+   "num_key_value_heads": 4,
+   "head_dim": 256,
+   "vocab_size": 248320
+  }
+ },
+ "request_timeout_ms": 1200000,
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0
+ },
+ "boundary": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Engine settings inherited from agentx-27b-modelos-sample20.json; historical old-sample receipts do not measure this sample."
+ },
+ "ready_timeout_s": 300,
+ "whole_run_timeout_s": 1200,
+ "session_sample_manifest": "bench/corpora/agentx-eval-27b-sessions20.manifest.json",
+ "result_metrics": {
+  "requests": "values.session_replay.request_timings: case_id, session, ttft_ms, tpot_ms, complete",
+  "sessions": "values.session_replay.jobs.sessions: planned_turns, complete_turns, completion_time_s, miss",
+  "throughput": "values.session_replay.jobs.jobs_per_hour_per_gpu; all planned sessions denominator on interruption"
+ }
+}

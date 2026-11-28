@@ -488,38 +488,57 @@ def target_row(requests, rows):
         models_at_90pct=sum(1 for row in rows if (row.get("fraction_slo_target") or 0) >= 0.9))
 
 
-def jobs_row(requests, gpus):
-    """Agent jobs, as the agentic-serving benchmarks report them (TensorRT-LLM's
-    trace-replay methodology): a job is one recorded session, its turns and
-    their tool delays, from its first turn's due time to its last answer. A
-    job counts only when every turn completed. Interactivity is jobs an hour
-    a user (3600 s over the mean job latency); throughput is completed jobs an
-    hour per GPU over the measured span."""
+def request_timings(requests):
+    """Compact request observations carried into the benchmark results line."""
+    return [dict(case_id=r.case.id, session=r.case.prefix_group,
+        input_tokens=r.case.input_tokens, recorded_output_tokens=r.case.budget,
+        observed_output_tokens=r.output_count, submitted=bool(r.dispatched),
+        finished=bool(r.done), complete=r.complete,
+        # Refusal/short-stream latency is not successful token generation.
+        ttft_ms=r.ttft() if r.complete and r.first else None,
+        first_response_ms=r.ttft() if r.first else None,
+        tpot_ms=r.tpot() if r.complete else None,
+        per_token_sse_qualified=r.complete and r.single_events,
+        error=r.error or None) for r in requests]
+
+
+def jobs_row(requests, gpus, elapsed_s=None):
+    """A job completes only if every PLANNED turn of its session completes.
+
+    Includes recorded tools from the first due time through the last answer.
+    Interrupted runs supply their full plan and actual elapsed replay span;
+    terminal-only request summaries must never turn a session prefix into a job.
+    """
     sessions = {}
     for request in requests:
         if request.case.prefix_group:
             sessions.setdefault(request.case.prefix_group, []).append(request)
     if not sessions:
         return None
-    done = [members for members in sessions.values() if all(r.complete for r in members)]
-    seconds = [(max(r.done for r in m) - min(r.due for r in m)) / 1e9 for m in done]
-    span = (max(r.done for r in requests) - min(r.due for r in requests)) / 1e9
-    mean = sum(seconds) / len(seconds) if seconds else None
-    return dict(
-        boundary=("one job is one recorded agent session (prefix_group): first turn due to "
-                  "last answer, recorded tool delays included; a job counts only when all "
-                  "its turns completed"),
-        offered=len(sessions),
-        complete=len(done),
-        turns=sum(len(m) for m in sessions.values()),
-        latency_p50_s=quantile(seconds, 0.5),
-        latency_p99_s=quantile(seconds, 0.99),
-        latency_mean_s=mean,
-        jobs_per_hour_per_user=3600 / mean if mean else None,
-        jobs_per_hour_per_gpu=(len(done) * 3600 / span / gpus) if span > 0 and gpus > 0 else None,
-        measured_span_s=span,
-        gpus=gpus,
-    )
+    rows = []
+    for name, members in sessions.items():
+        completed = sum(r.complete for r in members)
+        done = [r.done for r in members if r.done]
+        first_due = min(r.due for r in members)
+        complete = completed == len(members)
+        rows.append(dict(session=name, planned_turns=len(members),
+            complete_turns=completed, finished_turns=len(done),
+            complete=complete, miss=not complete,
+            completion_time_s=(max(done)-first_due)/1e9 if complete else None,
+            observed_elapsed_s=max(0., (max(done)-first_due)/1e9) if done else None))
+    seconds = [r['completion_time_s'] for r in rows if r['complete']]
+    terminal = [r.done for r in requests if r.done]
+    span = elapsed_s if elapsed_s is not None else (
+        max(0., (max(terminal)-min(r.due for r in requests))/1e9) if terminal else 0.)
+    mean = sum(seconds)/len(seconds) if seconds else None
+    return dict(boundary='one job is all planned turns of a recorded session; '
+            'first turn due to last answer, recorded tools included; unfinished or failed sessions are misses',
+        offered=len(rows), complete=len(seconds), misses=len(rows)-len(seconds),
+        turns=sum(len(m) for m in sessions.values()), sessions=rows,
+        latency_p50_s=quantile(seconds, .5), latency_p99_s=quantile(seconds, .99),
+        latency_mean_s=mean, jobs_per_hour_per_user=3600/mean if mean else None,
+        jobs_per_hour_per_gpu=len(seconds)*3600/span/gpus if span>0 and gpus>0 else None,
+        measured_span_s=span, gpus=gpus)
 
 
 def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
@@ -616,6 +635,8 @@ def summarize(requests, seconds, guest_cpu, client_cpu, *, final_text_gate,
     if targets is not None:
         summary["scaled_slo"] = targets
     summary["jobs"] = jobs_row(requests, gpus)
+    if replay and summary["jobs"] is not None:
+        summary["request_timings"] = request_timings(requests)
     return summary
 
 
@@ -842,6 +863,9 @@ def main(argv=None):
         summary.update(config=config, pass_=False, partial=True, interrupted_signal=number,
             planned_requests=len(requests), unfinished_requests=len(requests)-len(finished),
             boundary='Interrupted snapshot of terminal requests only; not full-window SLO or full-run throughput. Unfinished requests are counted separately.')
+        summary["jobs"] = jobs_row(requests, int(config.get("gpus", 1)), elapsed_s=seconds)
+        if replay and summary["jobs"] is not None:
+            summary["request_timings"] = request_timings(requests)
         write_observed(config, indexed, base)
         Path(config["output"]).write_text(json.dumps(summary, allow_nan=False) + "\n")
         # All files above are closed. Exit without waiting for blocked request

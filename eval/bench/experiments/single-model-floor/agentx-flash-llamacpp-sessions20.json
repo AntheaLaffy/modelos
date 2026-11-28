@@ -1,0 +1,129 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+ "corpus": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+ "measurement_policy": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "llamacpp",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-agentx.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sessions20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-flash-agentx-sample20.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/llamacpp-flash-agentx-sample20.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 1200000,
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 0,
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}",
+   "mount": "/model",
+   "device": "vdb"
+  }
+ ],
+ "headers": {
+  "Authorization": "Bearer modelos-local-benchmark"
+ },
+ "http_endpoint": "/v1/chat/completions",
+ "boundary": "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL.",
+ "lifecycle": {
+  "engine": "llamacpp",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "llamacpp",
+    "name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "model_id": "qwen3.8-flash-next-iq3_s",
+    "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "path": "{data:llamacpp}",
+    "corpus": "bench/corpora/agentx-eval-flash-sessions20.jsonl",
+    "port": 8000,
+    "api": "chat",
+    "argv": [
+     "bash",
+     "bench/scripts/llamacpp-flash-agentx-sample20.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}"
+    },
+    "headers": {
+     "Authorization": "Bearer modelos-local-benchmark"
+    }
+   }
+  ]
+ },
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "Engine settings inherited from agentx-flash-llamacpp-sample20.json; historical old-sample receipts do not measure this sample."
+ },
+ "whole_run_timeout_s": 1200,
+ "session_sample_manifest": "bench/corpora/agentx-eval-flash-sessions20.manifest.json",
+ "result_metrics": {
+  "requests": "values.session_replay.request_timings: case_id, session, ttft_ms, tpot_ms, complete",
+  "sessions": "values.session_replay.jobs.sessions: planned_turns, complete_turns, completion_time_s, miss",
+  "throughput": "values.session_replay.jobs.jobs_per_hour_per_gpu; all planned sessions denominator on interruption"
+ }
+}
