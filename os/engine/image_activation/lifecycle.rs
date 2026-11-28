@@ -2172,7 +2172,7 @@ impl Retained {
             return true;
         }
         let now = crate::platform::envelope::role_now_ns();
-        let share = self.equal_share();
+        let share = self.equal_share(tier);
         // The floor guards VRAM bytes. When the one ledger is short of Object
         // records, parking (and the RAM eviction after it) is what frees them,
         // so the floor yields: RQ1 count-12's setup left 25 records for an
@@ -2206,6 +2206,14 @@ impl Retained {
             if !instance.engine.prefix.is_idle() {
                 continue;
             }
+            // The same tier's equal-share floor guards both a Ready park
+            // and a parked body's eviction. In particular a RAM wake does
+            // not evict neighbours whose RAM fits their share merely
+            // because their VRAM was protected by the other floor.
+            let held = crate::platform::objects::with_memory(|m| m.owned(owner.instance, tier).1);
+            if !crate::engine::policy::budget::may_displace(tier, held, share, records_short) {
+                continue;
+            }
             // A parked Image stands at its Step boundary for good: its RAM
             // eviction starts now, in its own pass (`evict_ram`).
             if instance.state() == crate::InstanceState::Retained
@@ -2220,23 +2228,17 @@ impl Retained {
             {
                 owner.pressure = true;
                 owner.evicting_ram = true;
+                crate::log::note(
+                    b"ROLE_IMAGE room_reclaim instance=",
+                    &[
+                        (b"", owner.instance),
+                        (b" for=", exclude),
+                        (b" tier=", tier as u64),
+                        (b" held=", held),
+                        (b" share=", share),
+                    ],
+                );
                 return true;
-            }
-            // For a VRAM request a Ready Instance within its equal share of
-            // VRAM keeps it (`budget::keeps_share`); only VRAM held past that
-            // share parks. The floor is a VRAM floor: for a RAM request a
-            // Ready Instance still parks so that its parked body can leave
-            // RAM, as before the floor. RQ1 count-12 on 7aebe7723 hung in
-            // setup with every bound 0.6B within its share and Instance 11
-            // waiting for RAM room for its code (ROLE_NATIVE_CODE_WAIT tier=1).
-            let held = crate::platform::objects::with_memory(|m| {
-                m.owned(owner.instance, crate::memory::Tier::Vram).1
-            });
-            if matches!(tier, crate::memory::Tier::Vram)
-                && !records_short
-                && crate::engine::policy::budget::keeps_share(held, share)
-            {
-                continue;
             }
             if let Some(c) = idle.get_mut(found) {
                 *c = crate::engine::policy::budget::Candidate {
@@ -2274,6 +2276,18 @@ impl Retained {
             };
             if instance.park_idle().unwrap_or(false) {
                 owner.pressure = true;
+                let held =
+                    crate::platform::objects::with_memory(|m| m.owned(owner.instance, tier).1);
+                crate::log::note(
+                    b"ROLE_IMAGE room_reclaim instance=",
+                    &[
+                        (b"", owner.instance),
+                        (b" for=", exclude),
+                        (b" tier=", tier as u64),
+                        (b" held=", held),
+                        (b" share=", share),
+                    ],
+                );
                 return true;
             }
         }
@@ -2469,7 +2483,7 @@ impl Retained {
             .filter_map(|w| waiting(w.image.instance()?));
         // In-share wakes first (`budget::wake_next_within`): a wake over
         // its equal share must not hold the floor's wakes behind it.
-        let share = self.equal_share();
+        let share = self.equal_share(crate::memory::Tier::Vram);
         let over = |id| {
             let need = self.vram_need(id);
             need != 0 && need > share
@@ -2510,23 +2524,32 @@ impl Retained {
         self.request_room(tier, head.instance)
             || (shortfall != 0 && self.yield_live(head.instance, shortfall))
     }
-    /// The equal share of the VRAM the models can hold (`budget::equal_share`):
-    /// what is free now plus what the bound Instances hold, over their number.
-    unsafe fn equal_share(&self) -> u64 {
+    /// The requested tier's model memory, free plus charged to bound
+    /// Instances, over all registered viable Instances. Count suspended
+    /// and currently activating owners too: moving an owner out of slots
+    /// into the one wake pipeline cannot enlarge its neighbours' shares.
+    unsafe fn equal_share(&self, tier: crate::memory::Tier) -> u64 {
+        use crate::engine::owner::registry;
         let mut held = 0u64;
         let mut bound = 0u64;
-        for owner in &self.slots {
-            if owner.failed.is_some() || owner.retiring {
+        let mut after = 0;
+        while let Ok(Some(info)) = registry::next(after) {
+            after = info.id;
+            let Ok(instance) = registry::get(info.id) else {
+                continue;
+            };
+            if matches!(
+                instance.state(),
+                crate::InstanceState::Failed | crate::InstanceState::Retired
+            ) {
                 continue;
             }
             bound += 1;
             held = held.saturating_add(crate::platform::objects::with_memory(|m| {
-                m.owned(owner.instance, crate::memory::Tier::Vram).1
+                m.owned(info.id, tier).1
             }));
         }
-        let free = crate::platform::objects::with_memory(|m| {
-            m.stats(crate::memory::Tier::Vram).free_bytes
-        });
+        let free = crate::platform::objects::with_memory(|m| m.stats(tier).free_bytes);
         crate::engine::policy::budget::equal_share(free.saturating_add(held), bound)
     }
     /// The VRAM `instance` holds when Ready: its fixed device bytes and its
@@ -2551,7 +2574,7 @@ impl Retained {
         // Fixed shares are the floor (`budget::keeps_share`): a neighbour
         // within its equal share is never a cover, and a waiter within its
         // own share takes room from those over theirs without weighing worth.
-        let share = self.equal_share();
+        let share = self.equal_share(crate::memory::Tier::Vram);
         let need = self.vram_need(waiter);
         let within = need != 0 && need <= share;
         let mut candidates = [budget::Candidate {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! The cross-model VRAM budget's first table (docs/osdi/experiments.md RQ1:
+//! The cross-model memory budget's first table (docs/osdi/experiments.md RQ1:
 //! "one VRAM budget across Instances as a policy table ... park and wake by
 //! it"): the order in which idle Instances yield their memory when another
 //! needs room. The mechanism (`Retained::request_room`) reads it.
@@ -101,7 +101,8 @@ pub enum Reclaim {
     OwnBodyCopy,
     /// For a live Instance's KV growth, its own idle saved prefixes.
     OwnPrefixes,
-    /// One idle neighbour yields, least valuable per byte and coldest KV
+    /// One idle neighbour past its equal share of the requested tier yields,
+    /// least valuable per byte and coldest KV
     /// first: a parked one's RAM is evicted (its wake reads its body from
     /// disk), a Ready one parks first. A neighbour's park or eviction under
     /// way finishes before another is chosen.
@@ -207,6 +208,17 @@ pub fn equal_share(models_bytes: u64, bound: u64) -> u64 {
 /// completed 1769 with six of eight models at 90% (71%).
 pub fn keeps_share(held: u64, share: u64) -> bool {
     held <= share
+}
+
+/// Whether pressure may displace a neighbour in `tier`. The equal-share
+/// floor applies before either a Ready park or a Retained body eviction:
+/// RAM pressure must not bypass the VRAM floor by evicting the same small
+/// neighbours' bodies (RQ1 count-12, job 1795882042729921120).
+/// Object-record pressure keeps the existing VRAM escape: retiring an
+/// owner releases records even when its device bytes are within its share.
+/// It never turns a RAM shortfall into permission to take an in-share body.
+pub fn may_displace(tier: crate::memory::Tier, held: u64, share: u64, records_short: bool) -> bool {
+    !keeps_share(held, share) || (tier == crate::memory::Tier::Vram && records_short)
 }
 
 /// One idle Instance that could park.
@@ -721,5 +733,56 @@ mod room_cover_tests {
             Some(w(2, 1, Some(10)))
         );
         assert_eq!(wake_next_within(core::iter::empty(), over), None);
+    }
+    #[test]
+    fn ram_pressure_preserves_in_share_neighbours_before_park_and_eviction() {
+        use crate::memory::Tier;
+        let share = equal_share(120, 12);
+        // A large cold wake needs 60, but the free 4 and every small peer
+        // within its 10 cannot supply it. A record shortage is immaterial
+        // to this RAM demand, both before and after the peer parks.
+        for records_short in [false, true] {
+            let mut displaced = 0;
+            let admission = admit_ram(60, 4, || {
+                for held in [0, 6, share] {
+                    if may_displace(Tier::Ram, held, share, records_short) {
+                        displaced += 1;
+                    }
+                }
+                displaced != 0
+            });
+            assert_eq!(admission, RamAdmission::Refuse);
+            assert_eq!(displaced, 0);
+        }
+        // Sharing remains possible: a neighbour over its RAM share yields.
+        assert_eq!(
+            admit_ram(60, 4, || may_displace(Tier::Ram, 70, share, false)),
+            RamAdmission::Wait
+        );
+        assert_eq!(
+            admit_ram(60, 60, || panic!("no reclaim needed")),
+            RamAdmission::Start
+        );
+    }
+    #[test]
+    fn displacement_uses_the_requested_tiers_share_at_any_scale() {
+        use crate::memory::Tier;
+        let ram_share = equal_share(96, 6);
+        let vram_share = equal_share(48, 6);
+        // Over VRAM, within RAM: a RAM wake cannot evict this body.
+        assert!(!may_displace(Tier::Ram, 12, ram_share, false));
+        assert!(may_displace(Tier::Vram, 12, vram_share, false));
+        // Over RAM, within VRAM: the reverse demand has the reverse result.
+        assert!(may_displace(Tier::Ram, 20, ram_share, false));
+        assert!(!may_displace(Tier::Vram, 4, vram_share, false));
+        assert!(may_displace(Tier::Vram, 4, vram_share, true));
+        // No count, byte unit or model identity changes the boundary.
+        assert!(!may_displace(
+            Tier::Ram,
+            u64::MAX,
+            equal_share(u64::MAX, 1),
+            false
+        ));
+        assert!(may_displace(Tier::Ram, 1, equal_share(0, 0), false));
     }
 }
