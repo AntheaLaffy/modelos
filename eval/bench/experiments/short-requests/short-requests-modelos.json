@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "port": 8000,
- "corpus": "bench/corpora/eval-corpus/cases.jsonl",
+ "corpus": "bench/corpora/short-requests-sglang-retained-1112.jsonl",
  "long_corpus": "bench/corpora/eval-corpus/long-cases.jsonl",
  "closed_shapes": [
   [
@@ -59,8 +59,37 @@
   {
    "path": "bench/corpora/reference-corpus.jsonl",
    "immutable": true
+  },
+  {
+   "path": "bench/corpora/short-requests-sglang-retained-1112.jsonl",
+   "immutable": true
   }
  ],
  "reference_corpus": "bench/corpora/reference-corpus.jsonl",
- "reference_engine": "sglang-stock"
+ "reference_engine": "sglang-stock",
+ "closed_reference_provenance": {
+  "job": "/workspaces/modelos/jobs/bench-short-requests-sglang-1794509894231398105",
+  "source": "closed-gates.jsonl expected_ids/expected_text from retained original-worker; each agrees with all five measured SGLang repetitions",
+  "restored": {
+   "sharegpt-3-64-6d24ead230be": {
+    "output_ids": [
+     15
+    ],
+    "output_text": "0"
+   },
+   "sharegpt-5-512-677661494164": {
+    "output_ids": [
+     315
+    ],
+    "output_text": " of"
+   },
+   "sharegpt-25-1024-bd2bcc50b684": {
+    "output_ids": [
+     54677
+    ],
+    "output_text": " Holding"
+   }
+  },
+  "boundary": "No timing imported and no vendor rerun; only three missing references attached to the unchanged request corpus."
+ }
 }
