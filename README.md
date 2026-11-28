@@ -34,6 +34,8 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 - **11× faster cold start than SGLang, 4.9× faster than CRIU restore.**
   Qwen3-0.6B streams its first token 4.95 s after the guest starts; a fresh
   SGLang process takes 54.6 s and a CRIU restore 24.5 s.
+  Qwen3.8-27B streams its first token 8.0 s after the guest starts, 3.9×
+  sooner than llama.cpp's 31.5 s.
 - **A parked model is ready again in 1.19 s.** vLLM's sleep mode takes 1.55 to
   1.69 s for the same model.
 - **Long contexts for a 27B model on one 32 GB card.** Qwen3.8-27B (NVFP4,
@@ -64,6 +66,9 @@ Measured on one NVIDIA RTX 5090 (32 GB).
   `bench-cold-start-sglang-1794495766669804514`,
   `bench-cold-start-criu-1794495212022526566` (guest start to first token,
   median of five).
+- Cold start of the 27B: `bench-cold-start-27b-modelos-sample20-1795867403324364067`
+  (median of four), `bench-cold-start-27b-llamacpp-sample20-1795902999743515111`
+  (one run).
 - Activation: `bench-activation-modelos-qwen-1795892341137307534` (median of five),
   `bench-activation-vllm-sleep1-1794497825108927189`.
 - Long context: `bench-agentx-27b-modelos-sample20-1795851699809830370`,
