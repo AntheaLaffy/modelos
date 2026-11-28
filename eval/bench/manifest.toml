@@ -1843,3 +1843,21 @@ tolerance = "report-only: per-model SLO attainment and completion counts"
 backs = "docs/osdi/experiments.md RQ1 under quote 470: the 27B and Flash on AgentX long-context sessions beside 6 small models at 0.5 requests a second"
 baseline = "the small points' baselines on the same corpus once they run the 27B and Flash"
 note = "Scene eval/bench/experiments/rq1/rq1-large-count-8-modelos.json, corpus bench/corpora/rq1-large-count-8.jsonl, both from eval/traces/rq1_large.py."
+
+[experiment.cold-start-27b-sglang]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-27b-sglang"
+runtime = "~40 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/experiments.md RQ2 (b) and M1 on the 27B (quote 470): a fresh SGLang process against bench-cold-start-27b-modelos"
+baseline = "none: this is a baseline"
+
+[experiment.cold-start-27b-vllm]
+claim = "Cold start"
+kind = "perf"
+case = "bench-cold-start-27b-vllm"
+runtime = "~40 min (five fresh guests)"
+tolerance = "within 10%"
+backs = "docs/osdi/experiments.md RQ2 (b) and M1 on the 27B (quote 470): a fresh vLLM process against bench-cold-start-27b-modelos"
+baseline = "none: this is a baseline"
