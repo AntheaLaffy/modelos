@@ -110,7 +110,7 @@
  "oracle_provenance": {
   "engine": "sglang-stock",
   "diagnostic": true,
-  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate. Measured job 1795873796692119683 on commit 52bbeb3fe with the SSE diagnostic client: 1 of 5 requests completed. The 448-token request completed 24 outputs with 925.370 ms to the first observed token. The four longer requests were refused by SGLang with BAD_REQUEST code 400 inside HTTP 200 SSE error frames: the maximum allowed input length was 15760 tokens for this deployment and device KV pool. Offered corpus lengths were 27648, 48064, 75520 and 156224 tokens; SGLang reported retokenized input lengths of 27632, 48031, 75476 and 156140 tokens. Both lengths are retained as distinct observations. Refusal latency and the failed rows' output_tokens bookkeeping are not successful generation throughput or token latency. Original inputs, output budgets, checkpoint, MTP settings and context configuration remain unchanged; automatic truncation is not enabled because it changes the input. This measured limit is specific to this configuration, not a general SGLang long-context capability claim. HiCache has a separate device KV allocation and requires its own captured refusal payload."
  },
  "ready_timeout_s": 1020
 }
