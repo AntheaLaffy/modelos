@@ -221,10 +221,11 @@ class Compiler:
 def schema_report(root, exports):
     """Import original schemas; explicitly describe the exact missing ones."""
     import torch
+    from adapters import TraceAdapters
     names = {
         "gdn": "gdn_prefill_qk16_v32_d128_k_last",
         "norm": "rmsnorm_h5120",
-        "attention": "gqa_paged_prefill_causal_h24_kv4_d128_ps1",
+        "attention": "gqa_ragged_prefill_causal_h8_kv1_d256",
     }
     definitions = {}
     for path in Path(root).glob("definitions/**/*.json"):
@@ -250,24 +251,24 @@ def schema_report(root, exports):
     kv = att["self_attn.k_proj.weight"].shape[0] // hd
     norm_nodes = [n for n in exports["linear_attention"].graph.nodes
         if any(p == "input_layernorm" for p, _ in n.meta.get("nn_module_stack", {}).values())]
-    return dict(definitions=definitions, adapters=[
+    return dict(definitions=definitions, cpu_adapters=TraceAdapters.description(), adapters=[
         dict(name="gdn_gva48_k_last", nearest=names["gdn"],
             missing_definition=f"gdn_prefill_qk{qk}_v{vh}_d{dim}_k_last",
             exported_axes=dict(num_q_heads=qk,num_k_heads=qk,num_v_heads=vh,head_size=dim),
-            status="missing exact Definition; original ATen recurrence retained",
-            requirements=["value-head axis 32 -> 48", "preserve GVA Q/K replication and L2 norm",
+            status="V48 CPU reference composition implemented in adapters.TraceAdapters.gdn_gva48; source ATen retained",
+            requirements=["two V32 reference calls plus head packing/cropping cover V48", "preserve source Q/K normalization and record FP32/BF16 beta differences",
                 "cache/state adapter would need the specified k-last state orientation"]),
         dict(name="qwen_fp32_offset_weight_rmsnorm", nearest=names["norm"],
             missing_definition="rmsnorm with BF16 stored weight, FP32 (1+weight), multiply before output cast",
-            status="named adapter preserved as exported ATen, not fused into the BF16-weight Definition",
+            status="FP32-offset CPU reference adapter implemented in adapters.TraceAdapters.qwen_offset_rmsnorm; source ATen retained",
             nodes=[n.name for n in norm_nodes],
             requirements=["keep FP32 weight addition", "keep FP32 normalized activation multiplication",
                 "BF16 effective-weight rounding changes the exported computation"]),
         dict(name="dense_causal_gqa_head256", nearest=names["attention"],
             missing_definition=f"gqa_ragged_prefill_causal_h{qh}_kv{kv}_d{hd}",
             exported_axes=dict(num_qo_heads=qh,num_kv_heads=kv,head_dim=hd),
-            status="missing exact Definition; exported dense attention and causal-mask port retained",
-            requirements=["head_dim 128 -> 256", "dense/paged KV layout adapter absent from this no-cache export",
+            status="D256 CPU head-grouping composition implemented in adapters.TraceAdapters.grouped_causal_attention; source ATen retained",
+            requirements=["four h8/kv1/d256 ragged reference calls; pad/crop head axis only", "ragged causal layout; native cache/state and source precision remain separate",
                 "preserve q/k normalization, RoPE and output gate outside the attention core"]),
     ], policy="No unsupported Definition is renamed or emitted as an executable kernel.")
 

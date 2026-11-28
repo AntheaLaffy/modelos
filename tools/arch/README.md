@@ -79,6 +79,36 @@ All dimensions in these gap records are inferred from exported parameter
 shapes. Named adapters document retained source computation or missing schema
 adaptations; they do not introduce device code or claim new kernel support.
 
+## CPU Trace reference adapters
+
+`adapters.TraceAdapters` composes original downloaded Definition references;
+it does not copy/rewrite their norm, attention or recurrence implementations.
+It introduces no device code or native dispatch.
+
+- `qwen_offset_rmsnorm` passes FP32 hidden/effective `1+weight` to the
+  original h5120 reference, then performs the source output cast. This is an
+  explicit widened reference ABI; the base BF16 kernel schema is unchanged.
+- `grouped_causal_attention` uses h8/kv1/d256, partitioning query heads within
+  each KV group and padding/cropping only heads. q24/kv4 and q24/kv2 each
+  compose four stock calls. It is dense causal attention, not Flash's QSA.
+- `gdn_gva48` composes two qk16/v32/d128 references: two V heads per Q/K,
+  then the third duplicated/cropped. Source-normalized Q/K and k-last state
+  are explicit. The original Definition computes FP32 sigmoid(b); source
+  BF16 beta rounding and chunk/sequential accumulation are separate differences.
+
+```bash
+# Under tree.lock, with no QEMU guest; CPU only.
+$P tools/arch/validate_adapters.py --definitions $A/flashinfer-trace \
+  --output $A/trace-adapters-cpu.json
+```
+
+The fixed 128-token arithmetic check records differences against original
+Transformers operations, including both source beta precisions and a BF16
+effective-weight control. Numbers do not serve as acceptance gates. These are
+CPU reference compositions, not evidence that native GPU kernels accept the
+widened dtype ABI. Source ATen is retained until canonicalization and native
+binding are implemented.
+
 ## Independent Flash graph
 
 ```bash
