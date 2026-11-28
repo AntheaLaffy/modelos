@@ -54,7 +54,9 @@ Measured on one NVIDIA RTX 5090 (32 GB).
   `bench-qwen38-27b-nvfp4-vllm-client-r1`,
   `bench-qwen38-27b-nvfp4-sglang-client-r1`.
 - Against llama.cpp: `bench-qwen3-06b-b128-modelos-1795808782742868044`,
-  `bench-qwen3-06b-b128-llamacpp-1795902646967087407` (median of five rounds).
+  `bench-qwen3-06b-b128-llamacpp-1795902646967087407`,
+  `bench-qwen3-8b-modelos-1795809854682218617`,
+  `bench-qwen3-8b-llamacpp-1795905518335081020` (median of five rounds).
 - Cold start: `bench-cold-start-modelos-1795645466122989356`,
   `bench-cold-start-sglang-1794495766669804514`,
   `bench-cold-start-criu-1794495212022526566` (guest start to first token,
@@ -137,8 +139,12 @@ passed through by VFIO.
 - **Machines:** the numbers above run ModelOS as the operating system of a KVM
   guest that owns the RTX 5090 through VFIO; the image also carries a UEFI
   boot path for physical machines.
-- **Next:** llama.cpp beside the 8B and the 27B, as beside the 0.6B above,
-  and more models through one graph composer.
+- **Against llama.cpp on Qwen3-8B:** 1.19× its throughput at 16 concurrent
+  requests (1,118 against 936 tokens a second); at one request llama.cpp is
+  1.13× faster (98.5 against 87.0 tokens a second) and streams its first token
+  sooner.
+- **Next:** the latency of a single request, Flash's composed path, and more
+  models through one graph composer.
 
 ## Repository
 
