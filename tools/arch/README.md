@@ -285,3 +285,33 @@ them; the arithmetic report records that difference. A separate unmasked-input
 check verifies mask preservation and the original-core path. Neither result is
 a numeric tolerance gate or native/GPU/cache equivalence claim. Flash QSA is
 not selected by this pass.
+
+## Guarded Flash complete-block QSA export
+
+Ordinary meta export cannot choose the QSA indexer's Python branch after
+nonzero. The optional library draft capture runs the small original indexer
+on CPU with actual causal-mask values, original library RoPE and random BF16
+logical weights. It records the draft report and the original inserted runtime
+guards. A false sound_export value is retained: this is a guarded specialization,
+not an unrestricted sound export.
+
+```bash
+$P tools/arch/arch.py export-flash-indexer --model $A/flash-hf \
+  --sequence 8 --output $A/flash-qsa-capture
+$P tools/arch/arch.py export-flash --model $A/flash-hf --sequence 8 \
+  --qsa-indexer $A/flash-qsa-capture --output $A/flash-pooled-export
+```
+
+PyTorch move_to_device_pass moves the captured program to meta. Its unlifted
+original graph replaces only the original layer's indexer, preserving weight
+names, masks and runtime guards when torch.export captures the parent layer and
+TextModel scaffold. Parent inference mode is set before composing a captured
+child, whose train()/eval() methods are intentionally unsupported by PyTorch.
+
+The CPU check compares the captured indexer against the original library module
+with the same parameters and inputs, and observes the original guards on a mask
+with changed visibility. B1/T8 exercises complete-block pooling and the tail,
+but remains below the actual 2048-token indexer budget; no cap-saturated sparse
+selection, long-context, arbitrary-mask, cache, quantized or GPU claim follows.
+Original draft failures and all raw receipts remain available. QSA has no exact
+Trace Definition; its real ATen and guard nodes are retained in MOSARC01.

@@ -11,9 +11,18 @@ import struct
 def save(path, value):
     Path(path).write_text(json.dumps(value, indent=2, default=str) + "\n")
 
-def export_module(module, args, path, kwargs=None):
+def export_module(module, args, path, kwargs=None, draft=False):
     import torch
-    ep = torch.export.export(module.eval(), args, kwargs=kwargs, strict=False)
+    # An unlifted ExportedProgram is already captured in its inference mode
+    # and rejects recursive train()/eval(). Set parent inference mode before
+    # composing such a child, then leave the captured child unchanged.
+    if module.training:
+        module.eval()
+    exporter = torch.export.draft_export if draft else torch.export.export
+    ep = exporter(module, args, kwargs=kwargs, strict=False)
+    if draft:
+        save(path.with_suffix(".draft.json"),dict(sound_export=ep._report.successful(),
+            report=str(ep._report),range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()}))
     torch.export.save(ep, path.with_suffix(".pt2"))
     nodes = []
     for n in ep.graph.nodes:
@@ -156,6 +165,32 @@ def coverage(a):
         report["limitations"].append("The sequence2 QSA export covers the tail, not complete-block pooling; sequence8 hits library data-dependent control flow.")
     save(a.output,report);print("coverage:",len(defs),"definitions,",len(report["mappings"]),"source mappings")
 
+def export_flash_indexer(a):
+    """Use library draft_export on the small original CPU QSA indexer."""
+    os.environ["CUDA_VISIBLE_DEVICES"]=""
+    import torch
+    from transformers import AutoConfig
+    from transformers.masking_utils import create_causal_mask
+    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextQSAIndexer,Qwen4ExpTextRotaryEmbedding
+    torch.set_num_threads(1);torch.manual_seed(20261128)
+    cfg=AutoConfig.from_pretrained(a.model,local_files_only=True).text_config
+    cfg._attn_implementation="eager"
+    out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
+    index=cfg.layer_types.index("indexed_attention")
+    indexer=Qwen4ExpTextQSAIndexer(cfg,index).to(torch.bfloat16).eval()
+    hidden=torch.randn(1,a.sequence,cfg.hidden_size,dtype=torch.bfloat16)
+    positions=Qwen4ExpTextRotaryEmbedding(cfg)(hidden,torch.arange(a.sequence).view(1,1,-1))
+    mask=create_causal_mask(config=cfg,inputs_embeds=hidden,attention_mask=None,past_key_values=None)
+    torch.save(dict(hidden=hidden,positions=positions,mask=mask),out/"indexer-inputs.pt")
+    ep=export_module(indexer,(hidden,positions,mask,None),out/"indexer",draft=True)
+    capture=dict(program="indexer.pt2",inputs="indexer-inputs.pt",config=cfg.to_dict(),
+        sequence=a.sequence,source_layer=index,sound_export=ep._report.successful(),
+        draft_report="indexer.draft.json",scope="original CPU library indexer with runtime branch guards; random logical weights, no cache or quantization")
+    save(out/"capture.json",capture)
+    print(json.dumps(dict(output=str(out),sound_export=capture["sound_export"],
+        operations=sum(n.op=="call_function" for n in ep.graph.nodes))))
+
+
 def export_flash(a):
     os.environ["CUDA_VISIBLE_DEVICES"]=""
     import torch
@@ -168,11 +203,26 @@ def export_flash(a):
     out=Path(a.output);out.mkdir(parents=True,exist_ok=True)
     bundle=dict(family="flash",config=cfg.to_dict(),exports={},
         scope=f"BF16 logical prefill; meta,batch1/sequence{a.sequence},no cache,library batched_mm experts; not IQ3_S/MTP execution")
+    capture_path=Path(a.qsa_indexer) if getattr(a,"qsa_indexer",None) else None
+    if capture_path is not None:
+        capture=json.loads((capture_path/"capture.json").read_text())
+        bundle["qsa_indexer_capture"]={**capture,
+            **{key:os.path.relpath(capture_path/capture[key],out) for key in ["program","inputs","draft_report"]}}
+        bundle["scope"]+="; QSA pooling captured with original runtime guards, draft report retained; fixed causal specialization"
+    def indexer_module():
+        from torch.export.passes import move_to_device_pass
+        # The parent is built under torch.device(meta); archive loading needs
+        # real CPU storage before the library device-move pass runs.
+        with torch.device("cpu"):
+            ep=torch.export.load(capture_path/capture["program"])
+        return move_to_device_pass(ep,"meta").module()
     specs=[(k,cfg.layer_types.index(k)) for k in dict.fromkeys(cfg.layer_types)]
     specs += [(f"ple_layer_{i-1}",i-1) for i in cfg.ple_layer_ids]
     for name,index in specs:
         with torch.device("meta"):
-            layer=Qwen4ExpTextDecoderLayer(cfg,index).to(torch.bfloat16)
+            layer=Qwen4ExpTextDecoderLayer(cfg,index).to(torch.bfloat16).eval()
+            if capture_path is not None and cfg.layer_types[index]=="indexed_attention":
+                layer.self_attn.indexer=indexer_module()
             hidden=torch.empty((1,a.sequence,cfg.hidden_size*cfg.hc_count),dtype=torch.bfloat16)
             d=int(cfg.head_dim*cfg.rope_parameters["partial_rotary_factor"])
             positions=tuple(torch.empty((1,a.sequence,d),dtype=torch.bfloat16) for _ in range(2))
@@ -192,9 +242,11 @@ def export_flash(a):
     # Export the original TextModel around one original indexed layer. The
     # independent compiler takes the model's real prelude and its live-outs.
     with torch.device("meta"):
-        scaffold=Qwen4ExpTextModel(cfg).to(torch.bfloat16)
+        scaffold=Qwen4ExpTextModel(cfg).to(torch.bfloat16).eval()
         index=cfg.layer_types.index("indexed_attention")
         scaffold.layers=torch.nn.ModuleList([scaffold.layers[index]])
+        if capture_path is not None:
+            scaffold.layers[0].self_attn.indexer=indexer_module()
     ep=export_module(scaffold,(ids,),out/"scaffold",dict(use_cache=False))
     bundle["exports"]["scaffold"]=dict(nodes="scaffold.json",source_layer=index,
         range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
@@ -206,7 +258,8 @@ def main():
     q=sub.add_parser("export-q27");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=128);q.set_defaults(run=export_q27)
     q=sub.add_parser("definitions");q.add_argument("--output",required=True);q.set_defaults(run=definitions)
     q=sub.add_parser("coverage");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=coverage)
-    q=sub.add_parser("export-flash");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=2);q.set_defaults(run=export_flash)
+    q=sub.add_parser("export-flash-indexer");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=8);q.set_defaults(run=export_flash_indexer)
+    q=sub.add_parser("export-flash");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=2);q.add_argument("--qsa-indexer",help="directory produced by export-flash-indexer; preserves its original guards");q.set_defaults(run=export_flash)
     from independent import lower
     q=sub.add_parser("lower");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=lower)
     a=p.parse_args();a.run(a)

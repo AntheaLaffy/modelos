@@ -124,6 +124,34 @@ def validate(bundle_path,definitions):
         report["attention_rewritten_cpu_results"].append(dict(results=results,
             source_port_order=[n.name for n in region["inputs"]],indices=indices,scale=entry["scale"]))
     report["attention_unhandled"]=canonical.attention_unhandled
+    if bundle.get("qsa_indexer_capture"):
+        from transformers.models.qwen4_exp.configuration_qwen4_exp import Qwen4ExpTextConfig
+        from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextQSAIndexer
+        capture=bundle["qsa_indexer_capture"]
+        ep=torch.export.load(bp.parent/capture["program"])
+        fixture=torch.load(bp.parent/capture["inputs"],map_location="cpu",weights_only=True)
+        cfg=Qwen4ExpTextConfig(**capture["config"]);cfg._attn_implementation="eager"
+        source=Qwen4ExpTextQSAIndexer(cfg,capture["source_layer"]).to(torch.bfloat16).eval()
+        source.load_state_dict(ep.state_dict)
+        args=(fixture["hidden"],fixture["positions"],fixture["mask"],None)
+        expected=source(*args);actual=ep.module()(*args)
+        error=actual.float()-expected.float()
+        guarded=dict(elements=error.numel(),mismatches=int(torch.count_nonzero(error)),
+            max_abs=float(error.abs().max()),finite=bool(torch.isfinite(actual).all()))
+        # Observe existing library guards outside the captured visibility
+        # partition. This is not a new acceptance threshold or model check.
+        changed=(fixture["hidden"],fixture["positions"],torch.zeros_like(fixture["mask"]),None)
+        try:
+            ep.module()(*changed)
+            changed_result=dict(returned=True)
+        except Exception as exc:
+            changed_result=dict(returned=False,error_type=type(exc).__name__,error=str(exc))
+        report["qsa_guarded_indexer"]=dict(causal_result=guarded,changed_visibility=changed_result,
+            sound_export=capture["sound_export"],draft_report=capture["draft_report"],
+            operations=sum(n.op=="call_function" for n in ep.graph.nodes),
+            topk_nodes=sum(n.op=="call_function" and n.target==torch.ops.aten.topk.default for n in ep.graph.nodes),
+            runtime_assertions=sum(n.op=="call_function" and n.target==torch.ops.aten._assert_scalar.default for n in ep.graph.nodes),
+            scope="original CPU indexer captured at B1/T8, complete blocks/tail, below real2048-token budget; not arbitrary-mask or native/GPU equivalence")
     report["reference_calls"]=canonical.reference_counts()
     report["gdn_unhandled"]=canonical.gdn_unhandled
     report["interpretation"]="Pattern coverage and numeric differences are recorded; no numeric acceptance threshold."
