@@ -43,6 +43,10 @@ fn native_vram_claim(
 
 /// All original stage owners after binding. Their references target pinned
 /// charged frames, never the address of this movable collection of handles.
+/// Free Object records below which the VRAM floor yields (`yield_idle`):
+/// about two Images' code, one record per module.
+const RECORD_RESERVE: usize = 64;
+
 #[must_use = "Retain all source, payload, mapping and compiler pins through final users or reset"]
 pub struct Completed {
     image: Activation,
@@ -2144,6 +2148,16 @@ impl Retained {
         }
         let now = crate::platform::envelope::role_now_ns();
         let share = self.equal_share();
+        // The floor guards VRAM bytes. When the one ledger is short of Object
+        // records, parking (and the RAM eviction after it) is what frees them,
+        // so the floor yields: RQ1 count-12's setup left 25 records for an
+        // Image whose code asks one per module (30), beside 14.2 GB of free
+        // VRAM, and no in-share Instance parked (ROLE_NATIVE_CODE_WAIT tier=1
+        // records=0x19, bench-rq1-count-12-modelos-1795870456823848527).
+        // Growing the table instead doubles the range snapshots `room_query`
+        // copies onto the stack.
+        let records_short =
+            crate::platform::objects::with_memory(|m| m.occupancy().1) < RECORD_RESERVE;
         let mut idle = [crate::engine::policy::budget::Candidate {
             slot: 0,
             last_active_ns: 0,
@@ -2194,6 +2208,7 @@ impl Retained {
                 m.owned(owner.instance, crate::memory::Tier::Vram).1
             });
             if matches!(tier, crate::memory::Tier::Vram)
+                && !records_short
                 && crate::engine::policy::budget::keeps_share(held, share)
             {
                 continue;
