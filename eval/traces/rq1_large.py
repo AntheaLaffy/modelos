@@ -38,7 +38,6 @@ LARGE = {
 # Image indices in INPUTS: the 27B (vda), Qwen3-0.6B (vdb), Qwen3Guard-Gen-0.6B (vdc), then the
 # graph Image, whose weights and parts take the next two disks (tools/build.py graph_images).
 SMALL = {"Qwen3-0.6B": dict(device=2, disk="vdb"), "Qwen3Guard-Gen-0.6B": dict(device=3, disk="vdc")}
-FLASH_DEVICE = 5
 LARGE_SLO = dict(ttft_ms=6000, tpot_ms=175)
 LARGE_SLO_SOURCE = "MLPerf Inference server, Llama-3.1-405B (long context): TTFT <= 6 s, TPOT <= 175 ms"
 
@@ -68,11 +67,11 @@ def agentx_rows(sessions):
 
 
 def scene(name, corpus_name, small):
-    instances, copies, seen = {}, {}, set()
+    copies, seen = {}, set()
     for model_id, image in small:
-        (copies if image in seen else instances)[model_id] = SMALL[image]["device"]
+        if image in seen:
+            copies[model_id] = SMALL[image]["device"]
         seen.add(image)
-    copies["qwen3.8-flash-next-iq3_s"] = FLASH_DEVICE
     names = dict(LARGE, **{model_id: image for model_id, image in small})
     slo = {model_id: dict(LARGE_SLO) for model_id in LARGE}
     slo.update({model_id: dict(rq1.SLO) for model_id, _ in small})
@@ -94,7 +93,6 @@ def scene(name, corpus_name, small):
             "think_s": 2,
             "replay_time_scale": 1.0,
             "model_names": names,
-            "model_instances": instances,
             "source_copies": copies,
             "slo": dict(scale=1.0, source=f"{LARGE_SLO_SOURCE} for the 27B and Flash; {rq1.SLO_SOURCE}",
                         models=slo),

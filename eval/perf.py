@@ -305,12 +305,13 @@ def _activate_copies(control, sources, copy_ids, shares, classes, cfg, job, dead
     posted += [(None, model) for model in copy_ids]
     operations = [control('POST', _copy_path(source, model, shares, classes))
                   for source, model in posted]
-    operations = _wait_copies(control, operations, deadline)
+    if not any(op.get('accepted') is False or op.get('state') == 'failed' for op in operations):
+        operations = _wait_copies(control, operations, deadline)
     instances, unready, bindings = {}, [], []
     snapshot = control('GET', '/modelos/control/stats') if sources else {'models': []}
     for (source, model), op in zip(posted, operations):
-        if op.get('state') != 'ready':
-            _keep_unready(cfg, instances, unready, model, op)
+        if op.get('state') != 'ready' or not op.get('instance'):
+            _keep_unready(instances, unready, model, op)
             continue
         instances[model] = op['instance']
         published = 'native-copy-%d' % op['instance']
@@ -322,24 +323,25 @@ def _activate_copies(control, sources, copy_ids, shares, classes, cfg, job, dead
         operations=[dict(model=model, source=source, reply=op)
                     for (source, model), op in zip(posted, operations)],
         readiness_deadline_monotonic=deadline,
-        boundary='All copies posted before polling; one deadline includes setup, not one timeout per copy. Unready traffic remains offered.'))
+        boundary='All copies posted before polling; one setup deadline. Registered unready traffic remains offered; refused or unregistered copies fail setup.'))
+    failures = [row for row in unready if row['state'] == 'failed' or not row['instance']]
+    if failures:
+        raise RuntimeError('Copy setup failed: ' + json.dumps(failures))
     return instances
 
 
-def _keep_unready(cfg, instance_of, unready, model, op):
+def _keep_unready(instance_of, unready, model, op):
     """Record a copy that is not Ready at the readiness deadline; its traffic stays its own.
 
     Its requests are misses of the run, not a void run (quotes 157-158). They
     go to the copy's own registered Instance, which may still become Ready
-    while the trace plays. A copy with no Instance yet gets a route the server
-    answers 404, never another model's Instance found by its Image name.
+    while the trace plays. Refused copies and copies without an Instance fail
+    setup after the diagnostic has been saved.
     """
     unready.append(dict(model=model, operation=op.get('operation'), state=op.get('state'),
                         status=op.get('status'), instance=op.get('instance')))
     if op.get('instance'):
         instance_of[model] = op['instance']
-    else:
-        cfg['scene'].setdefault('unregistered_models', []).append(model)
 
 
 def _model_vram_shares(control, shares, names, timeout=0, poll_seconds=.1):
@@ -368,6 +370,27 @@ def _model_vram_shares(control, shares, names, timeout=0, poll_seconds=.1):
         reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
         replies.append(dict(model=model, instance=instance, bytes=value, reply=reply))
     return replies
+
+
+def _bind_original_models(control, cfg, excluded, deadline, poll_seconds=.1):
+    """Resolve named boot Instances after registration, without requiring Ready."""
+    scene = cfg['scene']
+    instances = dict(scene.get('model_instances') or {})
+    wanted = {model: name for model, name in (scene.get('model_names') or {}).items()
+              if model not in excluded and model not in instances}
+    while wanted:
+        rows = {row['id'].casefold(): row for row in control('GET', '/modelos/control/stats')['models']}
+        for model, name in tuple(wanted.items()):
+            row = rows.get(name.casefold())
+            if row and row.get('instance'):
+                instances[model] = row['instance']
+                del wanted[model]
+        if not wanted:
+            break
+        if time.monotonic() >= deadline:
+            raise RuntimeError('Scene models never registered: ' + json.dumps(wanted))
+        time.sleep(min(poll_seconds, max(0, deadline - time.monotonic())))
+    scene['model_instances'] = instances
 
 
 def _source_copies(control, wanted, job, timeout=0, poll_seconds=.1):
@@ -418,15 +441,10 @@ def _model_routes(base, cases, cfg, models=()):
     instances = scene.get('model_instances') or {}
     served = {row['id'].casefold(): row for row in models}
     routes = {}
-    unregistered = scene.get('unregistered_models') or []
+    if scene.get('unregistered_models'):
+        raise RuntimeError('Scene models have no registered Instance: ' + json.dumps(scene['unregistered_models']))
     for row in cases:
         model_id = row.get('model_id','')
-        if model_id in unregistered:
-            # A copy with no Instance at the readiness deadline: the server
-            # answers this route 404, so each of its requests is a recorded miss.
-            routes[model_id] = dict(url='%s/generate/unregistered-%d' % (base, unregistered.index(model_id) + 1),
-                                    model=(scene.get('model_names') or {}).get(model_id) or scene.get('model') or model_id)
-            continue
         instance = instances.get(model_id)
         url = '%s/generate/%s' % (base, instance) if instance is not None else base + '/generate'
         # The text component selects an Image by its actual model name.
@@ -675,6 +693,7 @@ def scene(job, inputs, cfg):
                                            max(0, deadline - time.monotonic()))
         if share_replies:
             save(job/'vram-shares.json', dict(controls=share_replies, boundary='Existing Instance placement intent; no immediate resident-group migration is implied. Copy shares are passed with queued creation.'))
+        _bind_original_models(control, cfg, set(wanted) | set(copy_ids), deadline)
         source_copies = _source_copies(control, wanted, job,max(0, deadline - time.monotonic())) if wanted else []
         instance_of = _activate_copies(control, source_copies, copy_ids, shares,
             cfg['scene'].get('instance_classes'), cfg, job, deadline)
@@ -730,7 +749,7 @@ def scene(job, inputs, cfg):
             # Per-model TTFT and time-a-token targets times one scale (RQ1); the client judges and
             # sends each request's deadline by them. Absent, the fixed interactive/server tiers stand.
             slo=cfg['scene'].get('slo'),
-            model_map=_model_routes(base, cases, cfg, active['models']),
+            model_map=_model_routes(base, cases, cfg, profile_start['models']),
             allow_missing_reference=True, capture_reference=True, diagnostic=True,
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),

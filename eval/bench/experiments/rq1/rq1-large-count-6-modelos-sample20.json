@@ -24,7 +24,6 @@
    "rq1-flash-04": "Qwen3.8-Flash-Next"
   },
   "source_copies": {
-   "rq1-flash-00": 3,
    "rq1-flash-01": 3,
    "rq1-flash-02": 3,
    "rq1-flash-03": 3,
@@ -76,7 +75,7 @@
   }
  ],
  "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets (client scaled_slo), completion counts; text differences report-only",
- "boundary": "Count6:one27B plus5FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained.",
+ "boundary": "Count6:one27B plus5FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained. The first logical Flash uses the boot Instance resolved by registered model name; only the remaining Flash IDs create independent source copies.",
  "oracle_provenance": {
   "engine": "modelos",
   "diagnostic": true,

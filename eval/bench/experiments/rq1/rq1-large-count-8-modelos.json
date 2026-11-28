@@ -25,16 +25,11 @@
    "rq1-m04": "Qwen3-0.6B",
    "rq1-m05": "Qwen3Guard-Gen-0.6B"
   },
-  "model_instances": {
-   "rq1-m00": 2,
-   "rq1-m01": 3
-  },
   "source_copies": {
    "rq1-m02": 2,
    "rq1-m03": 3,
    "rq1-m04": 2,
-   "rq1-m05": 3,
-   "qwen3.8-flash-next-iq3_s": 5
+   "rq1-m05": 3
   },
   "slo": {
    "scale": 1.0,
