@@ -29,7 +29,7 @@
  "engine": "sglang-stock",
  "python": "/workspaces/venvs/perf-sglang/bin/python",
  "client_environment": "/workspaces/venvs/perf-sglang",
- "server_script": "bench/scripts/sglang-27b-nvfp4.sh",
+ "server_script": "bench/scripts/sglang-27b-nvfp4-admission.sh",
  "disk": "{data:strata_pack}",
  "artifacts": [
   {
@@ -66,6 +66,10 @@
   },
   {
    "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
    "immutable": true
   }
  ],

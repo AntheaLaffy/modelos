@@ -76,6 +76,10 @@
   {
    "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/m1-large-stages.sh",

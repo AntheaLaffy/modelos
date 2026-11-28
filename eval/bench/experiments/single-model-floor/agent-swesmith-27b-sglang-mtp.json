@@ -52,6 +52,10 @@
   },
   {
    "path": "bench/scripts/sglang-27b-nvfp4-mtp.sh"
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh",

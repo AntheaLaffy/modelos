@@ -71,6 +71,10 @@
   {
    "path": "bench/scripts/sglang-27b-nvfp4-mtp.sh",
    "immutable": true
+  },
+  {
+   "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/sglang-27b-nvfp4-mtp.sh",
