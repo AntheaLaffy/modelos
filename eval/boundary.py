@@ -204,6 +204,14 @@ def measure(
                 try:
                     for line in original_lines(*a, **kw):
                         nonlocal first_seen
+                        # llama.cpp's OpenAI-compatible stream carries `data: null`
+                        # frames between a batch's choices; the upstream batch
+                        # client parses every `data:` frame as an object
+                        # (bench-qwen3-06b-b128-llamacpp-1795897382422915382,
+                        # TypeError at one_batch_server.run_one_case). They carry
+                        # no token, so they are kept out of the client's stream.
+                        if line.startswith(b"data:") and line[5:].strip() == b"null":
+                            continue
                         if on_first_token is not None and not first_seen and line.startswith(b"data:"):
                             import time
                             arrival = time.monotonic_ns()
