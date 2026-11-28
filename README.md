@@ -1,74 +1,140 @@
-# ModelOS
+<h1 align="center">ModelOS</h1>
 
-ModelOS is a research OS whose unit of work is the **Request**, whose round is
-the **Step**, and whose memory is **model objects**: weights, KV, experts and
-programs placed by the runtime, not pages handed out by an MMU. It boots from
-the early x86 code in the Linux source tree and then owns the machine: no
-tasks, no periodic tick, no buddy/SLUB, no sockets, no NVIDIA RM. A polled NIC
-and Rust HTTP/SSE serve text; the owner core does HTTP, tokenization, batching
-and GPU post/poll, and worker cores run Ops. The CPU Expert path is linked
-and one Expert's ring-0 call matches its host reference, but no model request
-dispatches to a worker core yet, so an AP currently serves preparation and
-then waits.
-Core roles and object placement can change between Steps. The invariants and
-the target contracts are in [the design](docs/design.md).
+<p align="center">
+  <b>A bare-metal operating system for LLM inference and training.</b><br>
+  Boot it on a GPU machine and it comes up serving models.
+</p>
 
-## Status
+---
 
-The OS runtime is Rust in `os/`; model adapters are the independent `models/src/` crate. The C envelope is out of the tree.
-A boot reaches a served Request, and a native Image's selected model answers
-one:
+ModelOS is an operating system built for models. The machine runs one kernel,
+and what that kernel manages are models: their weights, KV caches, experts and
+GPU programs. It drives the GPU itself from ring 0, takes its GPU kernels
+unchanged from production binaries (cuBLAS, Strata, SGLang), and answers
+HTTP/SSE requests with tokenization, batching and GPU launch all on one core.
 
-- the entry is Rust (`start_kernel`, `role_fault`, the boot envelope), and it
-  runs every boot stage as an owner pass — disk, payloads, GPU restore, the
-  Image's header/directory/body, its tokenizer, and acceptance;
-- a native Image's model is admitted, bound and served on the control plane,
-  with no model arithmetic in that path; a GPU request has answered with an
-  exact 128-token Qwen3-0.6B response, receipt and evidence in
-  [`docs/reports/native-request.md`](docs/reports/native-request.md);
-- the CPU Expert path is linked and one ring-0 call matches its host
-  reference, but no model request reaches a worker core yet, so an AP serves
-  preparation and then waits.
+Give it a GPU, on bare metal or in a KVM guest with the GPU passed through,
+and boot it.
 
-Numbers belong to the tree that measured them, with their boundaries, in
-[`results/`](results/README.md). The current work list is
-[`docs/todo.md`](docs/todo.md).
+## Highlights
+
+Measured on one NVIDIA RTX 5090 (32 GB).
+
+- **11× faster cold start than SGLang, 4.9× faster than CRIU restore.**
+  Qwen3-0.6B streams its first token 4.95 s after the guest starts; a fresh
+  SGLang process takes 54.6 s and a CRIU restore 24.5 s.
+- **A parked model is ready again in 0.59 s.** vLLM's sleep mode takes 1.55 to
+  1.69 s for the same model.
+- **Long contexts for a 27B model on one 32 GB card.** Qwen3.8-27B (NVFP4,
+  hybrid Gated DeltaNet attention, MTP) serves a 48,064-token agent request
+  with its first token at 22.7 s and 15.7 ms a token after that, and a
+  27,648-token request at 12.1 s; SGLang on the same card accepts inputs up to
+  15,760 tokens.
+- **The whole GPU goes to the model.** 31.44 GiB of the 32 GB is free for
+  models after boot; a vLLM process leaves at most 28.85 GiB for weights and
+  KV on the same card.
+- **Many models on one GPU.** Six models (Qwen3-0.6B and 8B, Qwen3Guard,
+  fine-tuned copies) at 0.5 requests a second each complete 1,346 of 1,800
+  requests, against 1,169 for the same models in fixed equal VRAM shares.
+
+<details>
+<summary>Receipts (job IDs in <code>results/index.jsonl</code>)</summary>
+
+- Cold start: `bench-cold-start-modelos-1795645466122989356`,
+  `bench-cold-start-sglang-1794495766669804514`,
+  `bench-cold-start-criu-1794495212022526566` (guest start to first token,
+  median of five).
+- Activation: `bench-activation-modelos-qwen-1795089229817740298`,
+  `bench-activation-vllm-sleep1-1794497825108927189`.
+- Long context: `bench-agentx-27b-modelos-sample20-1795851699809830370`,
+  `bench-agentx-27b-sglang-mtp-sample20-1795873796692119683`.
+- Memory: `graph-native-route-co29`, `bench-qwen3-8b-vllm-1794505586996242640`.
+- Many models: `bench-rq1-count-6-modelos-1795846638875146452`,
+  `bench-rq1-count-6-fixed-modelos-1795854081280648697`.
+
+</details>
+
+## How it works
+
+ModelOS replaces one general-purpose OS abstraction at a time with one built
+for models:
+
+- **Pages and page faults → object groups.** Weights, KV, experts, recurrent
+  state and GPU programs are Objects in one ledger per tier, placed by the
+  compute graph across VRAM, RAM and disk. A long context grows its KV in
+  place; several models larger than VRAM share one card.
+- **Processes → Images and Instances.** A model ships as an Image whose
+  objects have precomputed layouts. Activating it DMAs them into place and
+  attaches the recorded programs; parking it keeps its state for the next
+  wake.
+- **The scheduler → Steps.** A Step is one fenced round of GPU work over a
+  model's ready requests, with the request rows as data. Cores take roles that
+  can change between Steps.
+- **Sockets → TCP and HTTP in the owner loop.** The NIC, TCP, HTTP parsing,
+  tokenization, Step scheduling and the GPU launch run on one core in ring 0.
+- **Files and the page cache → model objects placed directly.** Weights move
+  from disk to RAM to VRAM by DMA, so the memory a Linux stack spends on a
+  CUDA context, a caching allocator and a page-cache copy of the weights goes
+  to the model.
+
+```text
+  HTTP/SSE ─▶ polled NIC ─▶ TCP ─▶ HTTP ─▶ tokenizer ─▶ Request ─┐
+                                                                  ▼
+             GPU programs ◀── Step (one round, rows as data) ◀── owner core
+                  │
+   weights · KV · experts · programs = Objects in VRAM ⇄ RAM ⇄ disk
+```
+
+One OS-wide budget spans every model on the machine: each model holds an
+equal floor of VRAM and RAM, the rest is lent by demand, idle models park to
+RAM, and wakes follow the deadlines of the requests waiting for them.
+
+## Models
+
+- **Qwen3-0.6B** and **Qwen3-8B** (BF16), and **Qwen3Guard-Gen** 0.6B and 8B
+- **Qwen3.8-27B** (NVFP4, MTP draft), hybrid Gated DeltaNet and attention
+- **Qwen3.8-Flash-Next** (IQ3_S mixture of experts), with its experts in RAM
 
 ## Quick start
 
 ```sh
-./modelos build          # one kernel and one Image; needs the pinned inputs below
-./modelos test unit      # the OS library tests (cargo test --lib); no VM, no GPU
+./modelos build                          # one kernel and one Image from the pinned inputs
+./modelos test unit                      # the OS library tests
+./modelos bench run <scene> --dry-run    # a benchmark scene, checked before it boots
 ```
 
-`./modelos build` needs the pinned Linux source and the prepared local inputs
-(toolchain, firmware, weights, licensed programs); see
-[getting started](docs/getting-started.md) and
-[environment](docs/environment.md). CPU and GPU guest suites need QEMU/KVM and,
-for GPU, the frozen VFIO devices under the one GPU lock; see
-[evaluation](docs/osdi/plan.md).
+The build takes the pinned Linux source and prepared local inputs (toolchain,
+firmware, weights, licensed programs): see [getting started](docs/getting-started.md)
+and [environment](docs/environment.md). GPU runs use QEMU/KVM with the GPU
+passed through by VFIO.
 
-## Layout
+## Status
 
-| Directory | What it is |
-|---|---|
-| `os/` | The runtime: engine, server, platform, image, memory, devices |
-| `models/` | Rust model adapters in `src/`, beside the Python Image builders and catalogs |
-| `kernel/`, `kernels/` | Public source pins, configs, capture and the role crate |
-| `eval/`, `bench/` | Guest/launcher harness, baselines, benchmark scenes |
-| `tests/` | Integration tests and shared fixtures |
-| `tools/` | Build, paths, receipts and repository scripts |
-| `docs/` | Design, engineering, guides, research and project records |
-| `results/` | Retained measurements and their boundaries |
+- **Inference** serves complete HTTP/SSE requests for every model above, one
+  at a time or side by side on one GPU.
+- **Training** has its objects in place: trainable adapters, their Adam
+  moments and Step-lived gradients share the Step and device interface of
+  serving ([`os/engine/training.rs`](os/engine/training.rs)); the forward and
+  backward Steps are in development.
+- **Machines:** the numbers above run ModelOS as the operating system of a KVM
+  guest that owns the RTX 5090 through VFIO; the image also carries a UEFI
+  boot path for physical machines.
+- **Next:** head-to-head single-model numbers against llama.cpp, and more
+  models through one graph composer.
 
-[Repository layout](docs/repo-layout.md) has the full form, with each
-directory's owner and its one public interface.
+## Repository
 
-## Reading
+- `os/` the runtime: engine, server, platform, image, memory, devices
+- `models/` model adapters (`src/`) beside the Image builders and catalogs
+- `kernel/`, `kernels/` source pins, configs and GPU program capture
+- `eval/`, `bench/` the guest harness, baselines and benchmark scenes
+- `tests/`, `tools/` integration tests, build and receipt tools
+- `docs/` design, engineering, guides and reports; `results/` measurements
 
-- [Design](docs/design.md): the target contracts.
-- [Engineering](docs/engineering.md): how the runtime is put together.
-- [Getting started](docs/getting-started.md) and [environment](docs/environment.md): inputs and paths.
-- [Documentation index](docs/README.md): everything else, by reader.
-- [Contributing](CONTRIBUTING.md): one tree, commits, tests.
-- [License](LICENSE) (MIT) and [NOTICE](NOTICE) for GPL and third-party exceptions.
+Start with the [design](docs/design.md), then [engineering](docs/engineering.md).
+Contributions are welcome through issues and pull requests; see
+[CONTRIBUTING](CONTRIBUTING.md).
+
+## License
+
+MIT ([LICENSE](LICENSE)), with the GPL and third-party exceptions in [NOTICE](NOTICE).
