@@ -2008,7 +2008,7 @@ impl Retained {
                 Reclaim::PoolSurplus => self.shrink_surplus(exclude),
                 Reclaim::OwnBodyCopy => self.drop_own_copy(exclude),
                 Reclaim::OwnPrefixes => self.shed_prefixes(exclude, true),
-                Reclaim::IdleNeighbour => self.yield_idle(exclude),
+                Reclaim::IdleNeighbour => self.yield_idle(exclude, tier),
             };
             if started {
                 return true;
@@ -2138,7 +2138,7 @@ impl Retained {
     /// asker are excluded.
     /// # Safety
     /// Same serialized owner, registry and retained-stage table as poll.
-    unsafe fn yield_idle(&mut self, exclude: u64) -> bool {
+    unsafe fn yield_idle(&mut self, exclude: u64, tier: crate::memory::Tier) -> bool {
         if self.settling(exclude) {
             return true;
         }
@@ -2183,12 +2183,19 @@ impl Retained {
                 owner.evicting_ram = true;
                 return true;
             }
-            // A Ready Instance within its equal share of VRAM keeps it
-            // (`budget::keeps_share`); only VRAM held past that share parks.
+            // For a VRAM request a Ready Instance within its equal share of
+            // VRAM keeps it (`budget::keeps_share`); only VRAM held past that
+            // share parks. The floor is a VRAM floor: for a RAM request a
+            // Ready Instance still parks so that its parked body can leave
+            // RAM, as before the floor. RQ1 count-12 on 7aebe7723 hung in
+            // setup with every bound 0.6B within its share and Instance 11
+            // waiting for RAM room for its code (ROLE_NATIVE_CODE_WAIT tier=1).
             let held = crate::platform::objects::with_memory(|m| {
                 m.owned(owner.instance, crate::memory::Tier::Vram).1
             });
-            if crate::engine::policy::budget::keeps_share(held, share) {
+            if matches!(tier, crate::memory::Tier::Vram)
+                && crate::engine::policy::budget::keeps_share(held, share)
+            {
                 continue;
             }
             if let Some(c) = idle.get_mut(found) {
