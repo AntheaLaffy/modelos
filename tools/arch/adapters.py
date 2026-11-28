@@ -21,9 +21,20 @@ class TraceAdapters:
         self.definitions = {}
         self.functions = {}
         self.calls = collections.Counter()
+        self.gemm_definitions = {}
         for path in self.dataset.glob("definitions/**/*.json"):
             definition = json.loads(path.read_text())
-            if definition["name"] in {self.RMS, self.GQA, self.GDN}:
+            inputs=definition.get("inputs",{})
+            axes=definition.get("axes",{})
+            plain=(definition.get("op_type")=="gemm" and set(inputs)=={"A","B"}
+                and all(inputs[x].get("dtype")=="float16" for x in ["A","B"])
+                and inputs["A"].get("shape")==["M","K"]
+                and inputs["B"].get("shape")==["N","K"]
+                and definition.get("outputs",{}).get("C",{}).get("dtype")=="float16"
+                and all(axes.get(x,{}).get("type")=="const" for x in ["N","K"]))
+            if plain:
+                self.gemm_definitions[(axes["N"]["value"],axes["K"]["value"])]=definition["name"]
+            if plain or definition["name"] in {self.RMS, self.GQA, self.GDN}:
                 self.definitions[definition["name"]] = (path, definition)
 
     def reference(self, name, *args):

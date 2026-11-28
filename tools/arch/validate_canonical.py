@@ -33,12 +33,17 @@ def validate(bundle_path,definitions):
         import transformers.models.qwen4_exp.modeling_qwen4_exp
     canonical=TraceCanonicalizer(None if flash else load("final_norm"),definitions)
     pending=[]
+    gemms={}
+    gemm_count=0
     report=dict(scope="CPU rewritten inference graph and source pattern coverage; no GPU/runtime evidence",matches={})
     names=["linear_attention","ple_layer_1","indexed_attention"] if flash else ["linear_attention","full_attention","final_norm"]
     for name in names:
         ep=load(name).run_decompositions({})
         original=cpu_copy(ep.graph_module) if name=="final_norm" else None
         count=canonical.apply(ep)
+        for region in canonical.gemm_regions[gemm_count:]:
+            gemms.setdefault(region["definition"],region)
+        gemm_count=len(canonical.gemm_regions)
         nodes=[n for n in ep.graph.nodes if n.op=="call_function"
                and n.target==torch.ops.modelos_trace.qwen_offset_rmsnorm.default]
         report["matches"][name]=dict(replaced=count,canonical_nodes=len(nodes),
@@ -85,6 +90,20 @@ def validate(bundle_path,definitions):
             reference="original exported library region, not a raw-gate Trace evaluation")
         report["gdn_rewritten_cpu_results"][name]=result
         report["gdn_rewritten_cpu_result"]=result
+    report["gemm_rewritten_cpu_results"]={}
+    for definition,region in gemms.items():
+        inputs=[]
+        for node in region["replacement"].args[1:3]:
+            meta=node.meta["val"]
+            inputs.append(torch.empty_strided(tuple(meta.shape),tuple(meta.stride()),dtype=meta.dtype).normal_())
+        expected=region["original"].target(*inputs)
+        actual=region["replacement"].target(definition,*inputs,region["replacement"].args[3])
+        error=actual.float()-expected.float()
+        report["gemm_rewritten_cpu_results"][definition]=dict(elements=error.numel(),
+            mismatches=int(torch.count_nonzero(error)),max_abs=float(error.abs().max()),
+            rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()),
+            input_shapes=[list(t.shape) for t in inputs],input_strides=[list(t.stride()) for t in inputs],
+            source_dtype=str(inputs[0].dtype),base_definition_dtype="float16",reference="original Trace reference")
     report["reference_calls"]=canonical.reference_counts()
     report["gdn_unhandled"]=canonical.gdn_unhandled
     report["interpretation"]="Pattern coverage and numeric differences are recorded; no numeric acceptance threshold."

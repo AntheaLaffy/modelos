@@ -43,6 +43,21 @@ def _fake_gdn(region,inputs):
     return torch.empty(shape,dtype=dtype,device=inputs[0].device)
 
 
+@torch.library.custom_op("modelos_trace::reference_gemm",mutates_args=(),device_types="cpu")
+def reference_gemm(definition: str, left: torch.Tensor, right: torch.Tensor, transpose_right: bool) -> torch.Tensor:
+    if _LIBRARY is None:
+        raise RuntimeError("configure the Trace dataset before CPU execution")
+    # Source mm uses [M,K]@[K,N]; the original Trace ABI takes [M,K],[N,K].
+    # Preserve source BF16 instead of converting to the base FP16 schema.
+    result=_LIBRARY.reference(definition,left.reshape(-1,left.shape[-1]),right.T if transpose_right else right)
+    return result.reshape(*left.shape[:-1],result.shape[-1])
+
+
+@reference_gemm.register_fake
+def _fake_gemm(definition,left,right,transpose_right):
+    return left.new_empty((*left.shape[:-1],right.shape[1] if transpose_right else right.shape[0]))
+
+
 def cpu_reference(gm):
     """Execute the original library export on CPU; preserve all value ops."""
     result=copy.deepcopy(gm)
@@ -60,6 +75,7 @@ class TraceCanonicalizer:
         global _LIBRARY
         self.library = TraceAdapters(definitions)
         self.gdn_regions = []
+        self.gemm_regions = []
         self.gdn_unhandled = []
         _LIBRARY = self.library
         if pattern_export is None:
@@ -172,8 +188,50 @@ class TraceCanonicalizer:
                                      source_operations=len(selected),replacement=replacement))
         return 1
 
+    def apply_gemm(self,exported):
+        graph=exported.graph_module.graph
+        count=0
+        for node in list(graph.nodes):
+            if node.op!="call_function" or node.target not in {torch.ops.aten.mm.default,torch.ops.aten.linear.default}:
+                continue
+            if len(node.args)>2 and node.args[2] is not None or node.kwargs.get("bias") is not None:
+                continue
+            transpose_right=node.target==torch.ops.aten.mm.default
+            left,right=node.args[:2]
+            x=left.meta.get("val");w=right.meta.get("val");out=node.meta.get("val")
+            if not all(isinstance(v,torch.Tensor) for v in [x,w,out]) or w.ndim!=2 or x.ndim<2:
+                continue
+            if x.dtype not in {torch.float16,torch.bfloat16} or w.dtype!=x.dtype or out.dtype!=x.dtype:
+                continue
+            # Match original constant dimensions exactly; do not infer support
+            # by padding, concatenating or replacing a quantized operation.
+            k,n=(w.shape[0],w.shape[1]) if transpose_right else (w.shape[1],w.shape[0])
+            if not all(isinstance(s,int) for s in [x.shape[-1],k,n]):
+                continue
+            if x.shape[-1]!=k:
+                continue
+            definition=self.library.gemm_definitions.get((n,k))
+            if definition is None:
+                continue
+            with graph.inserting_before(node):
+                replacement=graph.call_function(torch.ops.modelos_trace.reference_gemm.default,(definition,left,right,transpose_right))
+            replacement.meta=dict(node.meta)
+            replacement.meta["trace_definition"]=definition
+            replacement.meta["trace_adapter"]="source_dtype_transpose_rhs_reference_gemm"
+            replacement.meta["trace_contract"]=dict(cpu_reference="original Trace reference",
+                source_dtype=str(x.dtype),base_definition_dtype="float16",
+                reference_abi="source dtype preserved; flatten leading activation axes; RHS uses original [N,K] port",
+                source_operation=str(node.target),transpose_rhs=transpose_right,
+                constant_axes=dict(N=n,K=k),
+                native_binding="not installed; logical BF16 reference is not NVFP4/IQ3_S execution")
+            node.replace_all_uses_with(replacement)
+            self.gemm_regions.append(dict(original=node,replacement=replacement,definition=definition))
+            graph.erase_node(node);count+=1
+        graph.lint();exported.graph_module.recompile()
+        return count
+
     def apply(self,exported):
-        return dict(rmsnorm=self.apply_rms(exported),gdn=self.apply_gdn(exported))
+        return dict(rmsnorm=self.apply_rms(exported),gdn=self.apply_gdn(exported),gemm=self.apply_gemm(exported))
 
     def reference_counts(self):
         return dict(trace=dict(self.library.calls),exported_gdn_core=_GDN_CPU_CALLS)

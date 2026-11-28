@@ -251,3 +251,18 @@ not established. GDN's nearest Trace Definition is an explicit port/shape
 description variant; the CPU reference executes the original exported source,
 not the dataset's raw-gate reference. Its internal temporary tensors are managed
 by Torch and are excluded from MOSARC slot counts.
+
+## Exact-dimension GEMM CPU reference canonicalization
+
+The canonicalizer indexes original plain GEMM Definitions with the A[M,K],
+B[N,K], C[M,N] contract. Actual aten.mm and bias-free aten.linear nodes match constant N/K axes
+exactly; unmatched/quantized operations are retained. The CPU adapter transposes
+the source mm RHS [K,N] for the original reference, flattens leading activation
+axes for linear, and keeps the source dtype.
+The imported base Definitions use FP16; BF16 is an explicit CPU reference ABI
+variant, not an unchanged Definition or an NVFP4/IQ3_S/native kernel binding.
+
+The check takes the real exported tensor shapes/strides and compares one
+source mm per matched Definition against the original imported reference.
+Differences are reported as values and never used as a tolerance gate. There
+is no own matrix-multiply implementation or device code.
