@@ -59,7 +59,9 @@ def execute(job, inputs):
             declared = {item["path"] for item in config["artifacts"]}
             if str(script) not in declared:
                 raise ValueError("Missing or changed accepted baseline server_script path")
-            if not config.get("disk"):
+            # llama.cpp reads its GGUF from the read-only models share; the
+            # existing kernel/initrd guest needs no unrelated raw model disk.
+            if not config.get("disk") and config["engine"] != "llamacpp":
                 raise ValueError("Specify the accepted baseline local raw disk")
             shutil.copyfile(script, job / "guest.sh")
         mode=config.get("lifecycle",{})
