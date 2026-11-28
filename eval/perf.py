@@ -238,13 +238,17 @@ def _copy_model_ids(corpus, copies):
     return ids[1:]
 
 
-def _copy_path(source, model, shares):
-    """Carry an optional scene share before the new Instance's activation."""
+def _copy_path(source, model, shares, classes=None):
+    """Carry class and optional share before the new Instance's activation."""
     path = '/modelos/control/copies/post'
     if source is not None:
         path += '/' + str(source)
-    if model in shares:
-        path += ('/latency/' if source is not None else '/class/latency/') + str(operator.index(shares[model]))
+    classes = classes or {}
+    if model in classes or model in shares:
+        workload_class = classes.get(model, 'latency')
+        path += ('/' if source is not None else '/class/') + workload_class
+        if model in shares:
+            path += '/' + str(operator.index(shares[model]))
     return path
 
 
@@ -618,7 +622,7 @@ def scene(job, inputs, cfg):
         source_copies = _source_copies(control, wanted, job,cfg.get('ready_timeout_s',600)) if wanted else []
         unready = []
         for index, (source, model, row) in enumerate(source_copies):
-            op = _wait_copy(control, control('POST', _copy_path(source, model, shares)), cfg.get('ready_timeout_s', 600))
+            op = _wait_copy(control, control('POST', _copy_path(source, model, shares, cfg['scene'].get('instance_classes'))), cfg.get('ready_timeout_s', 600))
             if op['state'] != 'ready':
                 _keep_unready(cfg, instance_of, unready, model, op)
                 save(job/'copies.json', dict(instances=instance_of, source_copies=len(source_copies), unready=unready))
@@ -635,7 +639,7 @@ def scene(job, inputs, cfg):
                                          last=dict(operation=op['operation'], state=op['state'],
                                                    instance=op['instance'], source=source)))
         for n in range(copies):
-            op = _wait_copy(control, control('POST', _copy_path(None, copy_ids[n], shares)), cfg.get('ready_timeout_s', 600))
+            op = _wait_copy(control, control('POST', _copy_path(None, copy_ids[n], shares, cfg['scene'].get('instance_classes'))), cfg.get('ready_timeout_s', 600))
             if op['state'] == 'ready':
                 instance_of[copy_ids[n]] = op['instance']
             else:
@@ -643,6 +647,17 @@ def scene(job, inputs, cfg):
             save(job/'copies.json', dict(instances=instance_of, unready=unready,
                                          last=dict(operation=op.get('operation'), state=op.get('state'),
                                                    instance=op.get('instance'), retained=op.get('retained_context'))))
+        if cfg['scene'].get('instance_classes'):
+            current = control('GET', '/modelos/control/stats')
+            bindings = []
+            for model, requested in cfg['scene']['instance_classes'].items():
+                identity = cfg['scene'].get('model_names', {}).get(model, model)
+                row = next((r for r in current['models'] if r['id'] == identity), {})
+                instance = instance_of.get(model, row.get('instance'))
+                reply = control('GET', '/modelos/control/class/%d' % instance) if instance else None
+                bindings.append(dict(model=model, instance=instance, requested=requested, reply=reply))
+            save(job/'instance-classes.json', dict(bindings=bindings,
+                boundary='Class selected at copy creation; these are actual owner class/channel replies, not a request to migrate a retained binding.'))
         if instance_of:
             # Merge rather than replace: a scene may name some Instances itself (a source copy's number is
             # only known after activation) and let activation fill the rest.

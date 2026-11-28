@@ -1,0 +1,68 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "profile": "offload",
+ "build_options": [
+  "--disable-runlist-priority"
+ ],
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 160000,
+ "corpus": "bench/corpora/rq3-chat-agent-flash-sample20.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0,
+  "model_names": {
+   "rq3-chat": "Qwen3-0.6B",
+   "rq3-agent": "Qwen3.8-Flash-Next"
+  },
+  "source_copies": {
+   "rq3-agent": 3
+  },
+  "instance_classes": {
+   "rq3-chat": "latency",
+   "rq3-agent": "batch"
+  },
+  "slo": {
+   "scale": 1.0,
+   "source": "Existing chat TTFT 2 s / TPOT 100 ms and large-agent TTFT 6 s / TPOT 175 ms",
+   "models": {
+    "rq3-chat": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq3-agent": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  }
+ },
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq3-chat-agent-flash-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq3-chat-agent-flash-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "Per-model completion, TTFT/TPOT, empirical chat P99 TTFT and agent requests/hour. Five independent AgentX requests are not session jobs/hour. Five chat rows cannot establish a stable population P99. Text differences report-only.",
+ "boundary": "RQ3 single-switch priority/preemption ablation. One latency chat beside one batch agent. Each default/off side uses identical requests, models, Instance classes and placement policy. Classes are selected at source-copy creation; GET class/channel replies are retained. No after-the-fact class change is treated as channel migration. The existing 0.6B boot Instance serves chat; Flash is a new batch source copy with experts offloaded. This is not a numerical replica of the original XSched 0.6B/27B deployment. Native boot codec lengths and actual served Image identities must be read with the receipts; do not infer cross-engine text equivalence. Failure to get overlapping runnable work or resident models makes hardware scheduling effects inconclusive. Every run is capped by the coordinator at 1200 s including boot and teardown; per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused requests stay in the receipt. Five conditional AgentX requests are independent, not full sessions or an estimate of the complete output distribution. No access-counter policy or 2 MiB page toggle exists, so neither has an off/on bar. The 27B fixed GDN prefix prevents a KvTail; Flash also uses a fixed bank layout (kv_stride=1, default state_layout_for_tokens), so no meaningful demand-faults pair exists for either current Image. See README.md for source evidence.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Real ShareGPT chat texts beside conditional independent AgentX long-context sample; no full-session throughput or GPU mechanism engagement established by preparation."
+ }
+}

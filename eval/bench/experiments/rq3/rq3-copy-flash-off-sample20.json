@@ -1,0 +1,46 @@
+{
+ "engine": "modelos",
+ "scene": {
+  "model": "Qwen3.8-Flash-Next",
+  "unload_models": [
+   "Qwen3-0.6B"
+  ],
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0
+ },
+ "profile": "offload",
+ "corpus": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+ "data_disks": [
+  {
+   "path": "{data:strata_pack}"
+  }
+ ],
+ "request_timeout_ms": 160000,
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-flash-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success. RQ3 copy-engine ablation uses the same five prompts and outputs on each side. Only the builder disable-copy-engines switch changes. Flash measures expert fills beside compute; the 27B companion exercises its existing data/KV moves, not MoE expert fills. The 160 s request cap is identical on both sides. Every run is capped by the coordinator at 1200 s including boot and teardown; per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused requests stay in the receipt. Five conditional AgentX requests are independent, not full sessions or an estimate of the complete output distribution. No access-counter policy or 2 MiB page toggle exists, so neither has an off/on bar. The 27B fixed GDN prefix prevents a KvTail; Flash also uses a fixed bank layout (kv_stride=1, default state_layout_for_tokens), so no meaningful demand-faults pair exists for either current Image. See README.md for source evidence.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+ },
+ "ready_timeout_s": 300,
+ "build_options": [
+  "--disable-copy-engines"
+ ]
+}

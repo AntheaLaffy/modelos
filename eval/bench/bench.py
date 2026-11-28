@@ -77,6 +77,16 @@ def scene_path(name):
         raise SystemExit(f"ambiguous experiment {name}: " + ", ".join(str(m) for m in matches))
     return matches[0]
 
+
+def build_command(scene, build):
+    """Forward this scene's existing builder CLI options to the one build."""
+    inputs = scene.get("inputs")
+    if not inputs:
+        return None
+    return [str(ROOT / "modelos"), "build", "--inputs", str(ROOT / inputs),
+            "--out", str(build), *scene.get("build_options", [])]
+
+
 def reference_self_agreement(path):
     """A reference corpus's two sources scored against each other, or None.
 
@@ -304,7 +314,10 @@ def cmd_run(a, entry=None):
     if corpus.startswith(str(ROOT)) and not Path(corpus).exists():
         raise SystemExit(f"{a.experiment}: corpus does not exist: {corpus}")
 
+    build_argv = build_command(scene, a.build)
     if getattr(a, "dry_run", False):
+        if build_argv:
+            print("dry-run build: " + " ".join(build_argv), flush=True)
         # --dry-run: everything a run does before a guest boots -- the manifest entry, the scene, its
         # substitutions, the model and closed-reference checks, the frozen copy under bench/scenes --
         # and then stops. A lane checks a scene on the seconds a check costs, not on a 32 GiB guest.
@@ -325,12 +338,10 @@ def cmd_run(a, entry=None):
     # would deadlock a child. --wait retains the transaction through teardown;
     # without it, test returns after freezing its recorded submission inputs.
     with build_submission(a.build):
-        inputs = scene.get("inputs")
-        if inputs:
-            built = subprocess.call([str(ROOT / "modelos"), "build", "--inputs", str(ROOT / inputs),
-                                     "--out", str(a.build)], cwd=ROOT)
+        if build_argv:
+            built = subprocess.call(build_argv, cwd=ROOT)
             if built:
-                raise SystemExit(f"{a.experiment}: build with {inputs} failed")
+                raise SystemExit(f"{a.experiment}: build with {scene['inputs']} failed")
         validate_expected_model(scene, a.build)
         argv = [str(ROOT / "modelos"), "test", e["kind"], "--build", str(a.build),
                 "--config", str(resolved), "--output", str(output)]

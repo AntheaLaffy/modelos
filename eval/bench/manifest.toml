@@ -2785,3 +2785,111 @@ tolerance = "completion counts and per-model scaled SLO; incomplete setup is cen
 backs = "docs/osdi/experiments.md RQ1; operator quote473"
 baseline = "rq1-slo-0_5-modelos-window300"
 note = "First300s of rq1-slo-0_5-sllm-native, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq3-copy-27b-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-copy-27b-on-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-copy-27b-off-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-copy-27b-off-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-copy-flash-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-copy-flash-on-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-copy-flash-off-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-copy-flash-off-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-27b-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-27b-on-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-27b-no-priority-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-27b-no-priority-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-27b-no-preemption-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-27b-no-preemption-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-flash-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-flash-on-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-flash-no-priority-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-flash-no-priority-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-chat-flash-no-preemption-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-chat-flash-no-preemption-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-budget-large-on-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-budget-large-on-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."
+
+[experiment.rq3-budget-large-off-sample20]
+claim = "RQ3: one mechanism off/on on the large models"
+kind = "perf"
+case = "rq3-budget-large-off-sample20"
+runtime = "up to 20 min including boot; coordinator must enforce the whole-run cap"
+tolerance = "report raw completion and per-model timing; no new numerical gate"
+backs = "docs/osdi/experiments.md RQ3; operator quotes 470 and 473"
+note = "Matched ModelOS component ablation; see scene boundary and rq3/README.md. The scene build_options select existing official builder switches; actual cargo_features must be read from the runtime build receipt, not inferred from this label."

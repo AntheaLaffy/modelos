@@ -1,0 +1,66 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-27b-and-flash.json",
+ "profile": "offload",
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 180000,
+ "corpus": "bench/corpora/rq1-large-count-2-flash-copies-five-sample20.jsonl",
+ "data_disks": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
+  }
+ ],
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0,
+  "model_names": {
+   "qwen3.8-27b-nvfp4": "Qwen3.8-27B-NVFP4",
+   "rq1-flash-00": "Qwen3.8-Flash-Next"
+  },
+  "source_copies": {
+   "rq1-flash-00": 3
+  },
+  "slo": {
+   "scale": 1.0,
+   "source": "MLPerf long-context server TTFT6s/TPOT175ms",
+   "models": {
+    "qwen3.8-27b-nvfp4": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    },
+    "rq1-flash-00": {
+     "ttft_ms": 6000,
+     "tpot_ms": 175
+    }
+   }
+  },
+  "vram_shares": {
+   "qwen3.8-27b-nvfp4": 16877879296,
+   "rq1-flash-00": 16877879296
+  }
+ },
+ "artifacts": [
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-2-flash-copies-five-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-large-count-2-flash-copies-five-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets (client scaled_slo), completion counts; text differences report-only",
+ "boundary": "Count2:one27B plus1FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained. RQ3 budget ablation: exactly the existing count-2 five-request corpus, inputs, clients, SLOs and timeouts on both sides. Off adds only the existing fixed operator share table: 33755758592/2 = 16877879296 bytes per logical Instance, matching the small-model fixed-twin protocol. Shares express placement intent for subsequent activation/growth, not retroactive migration or a Linux hard partition. A share below the 27B footprint may be infeasible; record actual refusal/incomplete placement instead of a system win. Every run is capped by the coordinator at 1200 s including boot and teardown; per-request/readiness limits are not an end-to-end watchdog. Incomplete or refused requests stay in the receipt. Five conditional AgentX requests are independent, not full sessions or an estimate of the complete output distribution. No access-counter policy or 2 MiB page toggle exists, so neither has an off/on bar. The 27B fixed GDN prefix prevents a KvTail; Flash also uses a fixed bank layout (kv_stride=1, default state_layout_for_tokens), so no meaningful demand-faults pair exists for either current Image. See README.md for source evidence.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+ },
+ "build_options": []
+}
