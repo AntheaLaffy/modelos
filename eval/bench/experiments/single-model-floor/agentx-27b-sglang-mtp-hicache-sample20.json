@@ -114,7 +114,7 @@
  "oracle_provenance": {
   "engine": "sglang-stock",
   "diagnostic": true,
-  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate. HiCache target and NEXTN draft KV both explicitly fp8_e4m3 via documented kv-cache-dtype/speculative-draft-kv-cache-dtype; target auto was FP8 while draft auto was BF16 in job1795863016426955209. Compute dtype BF16, original precision/checkpoint/MTP/context and corpus retained. CPU dtype/row-layout checks are preparation only; actual startup and active-context fit need GPU receipt."
  },
  "ready_timeout_s": 1020
 }
