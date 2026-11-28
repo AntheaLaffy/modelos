@@ -3,7 +3,7 @@
  "kind": "perf",
  "engine": "vllm",
  "python": "{data:venv_vllm}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "client_environment": "/workspaces/venvs/perf-vllm",
  "served_model": "perf",
  "port": 18000,
  "corpus": "bench/corpora/rq1-rate-4.jsonl",
@@ -275,6 +275,14 @@
   },
   {
    "path": "{data:qwen3guard-8b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-vllm",
    "immutable": true
   }
  ],

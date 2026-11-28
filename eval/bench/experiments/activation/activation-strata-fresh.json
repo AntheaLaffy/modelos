@@ -82,6 +82,14 @@
    {
     "path": "/workspaces/uefi/lifecycle-flash-five-prompts-r1.jsonl",
     "immutable": true
+   },
+   {
+    "path": "{data:strata_pack}",
+    "immutable": true
+   },
+   {
+    "path": "{data:qwen3-0_6b_hf}",
+    "immutable": true
    }
   ],
   "closed_shapes": [],
