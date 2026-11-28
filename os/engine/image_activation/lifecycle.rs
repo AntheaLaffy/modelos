@@ -2392,7 +2392,7 @@ impl Retained {
     /// A yielded pipeline still requests the original reclaim paths. A
     /// neighbour that becomes idle can park even while no activation fits.
     pub(crate) unsafe fn reclaim_suspended(&mut self) -> bool {
-        use crate::engine::policy::budget::{wake_next, Waiting};
+        use crate::engine::policy::budget::{wake_next_within, Waiting};
         // Select the head before testing room. A fitting earlier wake must
         // not quiesce live neighbours on behalf of a later blocked Image.
         let waiting = |id| {
@@ -2420,7 +2420,14 @@ impl Retained {
             .suspended
             .iter()
             .filter_map(|w| waiting(w.image.instance()?));
-        let Some(head) = wake_next(cold.chain(pending)) else {
+        // In-share wakes first (`budget::wake_next_within`): a wake over
+        // its equal share must not hold the floor's wakes behind it.
+        let share = self.equal_share();
+        let over = |id| {
+            let need = self.vram_need(id);
+            need != 0 && need > share
+        };
+        let Some(head) = wake_next_within(cold.chain(pending), over) else {
             return false;
         };
         let Some(wake) = self

@@ -341,6 +341,27 @@ pub fn wake_next(waiting: impl IntoIterator<Item = Waiting>) -> Option<Waiting> 
         .min_by_key(|w| (w.deadline.is_none(), w.deadline, w.posted, w.instance))
 }
 
+/// `wake_next` with every Instance whose footprint fits its equal VRAM share
+/// before every one `over` it. Under the floor (`keeps_share`) a wake over
+/// its share can wait for room the in-share Instances keep, and as the head
+/// it held the in-share wakes behind it: RQ1 count-6 on a3895d9d4, an 8B's
+/// wake stood first while the 0.6B Images' growth re-activations waited
+/// behind it, and the copy m03 completed nothing after 200 s (937 of 1800).
+pub fn wake_next_within(
+    waiting: impl IntoIterator<Item = Waiting>,
+    over: impl Fn(u64) -> bool,
+) -> Option<Waiting> {
+    waiting.into_iter().min_by_key(|w| {
+        (
+            over(w.instance),
+            w.deadline.is_none(),
+            w.deadline,
+            w.posted,
+            w.instance,
+        )
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -681,5 +702,24 @@ mod room_cover_tests {
         assert!(keeps_share(2 << 30, share));
         assert!(keeps_share(share, share));
         assert!(!keeps_share(16 << 30, share));
+    }
+    #[test]
+    fn an_in_share_wake_goes_before_an_over_share_one() {
+        let w = |instance, posted, deadline| Waiting {
+            instance,
+            posted,
+            deadline,
+        };
+        // Instance 2 is over its share: due first, it still waits for 7.
+        let over = |id| id == 2;
+        let waiting = [w(2, 1, Some(10)), w(7, 5, Some(90))];
+        assert_eq!(wake_next_within(waiting, over), Some(w(7, 5, Some(90))));
+        // Among over-share wakes alone, the deadline order holds.
+        let all = |_| true;
+        assert_eq!(
+            wake_next_within([w(3, 4, Some(50)), w(2, 1, Some(10))], all),
+            Some(w(2, 1, Some(10)))
+        );
+        assert_eq!(wake_next_within(core::iter::empty(), over), None);
     }
 }
