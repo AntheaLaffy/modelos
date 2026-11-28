@@ -967,6 +967,7 @@ def supervise(job):
             from eval.producer import guest_command
             loader_mib = payload_memory_mib(guest_command(config))
         elif suite == "perf":
+            guest_mib = config.get("guest_memory_mib", guest_mib)
             loader_mib = payload_memory_mib(config.get("payload", []))
         elif suite == "gpu" and config.get("offload_oracle", {}).get("capture"):
             guest_mib = config["offload_oracle"]["capture"].get("memory_mib", guest_mib)

@@ -148,5 +148,6 @@
   "boundary": "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. One27Bbackend, noFlashresident in this companion; initialized,parked,thenrealwake beforefive unchanged AgentXrequests448/27648/48064/75520/156224tokens. The75520and156224 prompts exceed73600 and are retained as offered context-cap refusals, notomitted orshortened; checkactualHTTP/response receipts. Onlyfirstrequest includeswake."
  },
  "ready_timeout_s": 1020,
- "request_timeout_ms": 30000
+ "request_timeout_ms": 30000,
+ "guest_memory_mib": 49152
 }

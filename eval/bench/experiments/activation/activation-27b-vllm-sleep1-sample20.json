@@ -224,5 +224,6 @@
   "boundary": "ActualvLLMsleeplevel1, nativeMTP2, originalcheckpoint/precision/sleepAPIs. The engine refused max_model_len262144:required9.13GiB KV versus3.04GiB available, estimated maximum73600 in job1795871700857695717. Finalargv overrides the agentwrapper 262144 with73600; this is an engine-reported initialization estimate, notyet a successful serving limit. NoGPUutilization/KVprecision/draftpolicy tuning. Original20min queuecap andreadiness/requestbudgets retained. Requests are never truncated. DirectFlash-predecessor lifecycle twin, onepark/wake and128/1proof. Thetarget starts beforeFlash is started by/begin; this failure alone cannotattribute the available KV budget to simultaneouslyresidentFlash. Theassociatedlongcompanion keeps alloriginal strata and reports requestsabove73600 separately."
  },
  "ready_timeout_s": 1020,
- "request_timeout_ms": 30000
+ "request_timeout_ms": 30000,
+ "guest_memory_mib": 49152
 }

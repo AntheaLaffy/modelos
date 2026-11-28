@@ -842,6 +842,7 @@ def guest(job):
                 lock_held=True,
                 firmware_disk=disk if modelos else None,
                 nvme=modelos,
+                role_memory_mib=cfg.get("guest_memory_mib"),
                 data_disks=[disk["path"] for disk in cfg.get("data_disks",[])],
             ) as vm:
                 base = f"http://{vm.host}:{cfg.get("port",8000)}"
