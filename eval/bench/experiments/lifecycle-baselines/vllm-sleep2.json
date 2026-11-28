@@ -207,6 +207,7 @@
   "client_environment": "{data:venv_sglang}",
   "python": "{data:venv_sglang}/bin/python",
   "served_model": "perf",
-  "port": 8000
+  "port": 8000,
+  "ready_timeout_s": 1020
  }
 }

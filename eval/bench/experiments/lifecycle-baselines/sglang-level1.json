@@ -205,6 +205,7 @@
   },
   "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
   "client_environment": "{data:venv_sglang}",
-  "python": "{data:venv_sglang}/bin/python"
+  "python": "{data:venv_sglang}/bin/python",
+  "ready_timeout_s": 1020
  }
 }

@@ -98,5 +98,6 @@
    ]
   }
  },
- "open_shapes": []
+ "open_shapes": [],
+ "ready_timeout_s": 1020
 }

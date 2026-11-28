@@ -87,8 +87,8 @@ def add(name, scene, folder, minutes, claim, note):
     path = BENCH/'experiments'/folder/(name+'.json')
     path.parent.mkdir(exist_ok=True)
     scene.setdefault('oracle_provenance', dict(engine=scene.get('engine'), diagnostic=True, boundary=note))
-    scene['ready_timeout_s'] = 300
-    scene['request_timeout_ms'] = 180000
+    scene['ready_timeout_s'] = 1020 if scene.get('engine') != 'modelos' else 300
+    scene['request_timeout_ms'] = 30000 if scene.get('engine') != 'modelos' else 180000
     path.write_text(json.dumps(scene, indent=1)+'\n')
     manifest = BENCH/'manifest.toml'
     block = f'[experiment.{name}]'
@@ -184,7 +184,7 @@ def agentx():
 
 
 def cold():
-    for engine, samples, minutes in [('modelos', 5, 2), ('sglang', 2, 16), ('vllm', 2, 18)]:
+    for engine, samples, minutes in [('modelos', 5, 2), ('sglang', 1, 18), ('vllm', 1, 18)]:
         name = 'cold-start-27b-'+engine
         path, scene = original(name)
         scene['cold_start']['samples'] = samples
@@ -197,52 +197,39 @@ def cold():
 
 
 def rq1():
-    # One native tokenizer:27B plusFlashsourcecopies share its text codec.
-    # Each logical Instance gets one complete independent AgentX request.
-    # Counts grow byFlashInstances, not incompatible Qwen3 native Images.
     source = read(BENCH/'corpora/agentx-eval-27b.jsonl')
     chosen = sample(source)
     for count in (2, 4, 6, 8):
-        name = f'rq1-large-count-{count}-modelos'
-        path, scene = original(name+'-sample20')
-        rows = [independent(dict(chosen[4], model_id=LARGE[0],
-            case_id=chosen[4]['case_id']+'-count-27b'),0)]
-        copies = {}
+        name = f'rq1-large-count-{count}-modelos-sample20'
+        path, scene = original(name)
+        rows, copies = [], {}
         names = {LARGE[0]:'Qwen3.8-27B-NVFP4'}
-        for index in range(count-1):
-            identity = f'rq1-flash-{index:02d}'
-            # FirstFlash is alwayslong; additional copies cover all bins.
-            row = chosen[(index+3)%len(chosen)]
-            rows.append(independent(dict(row,model_id=identity,
-                case_id=row['case_id']+'-'+identity),index+1))
-            copies[identity] = 3
-            names[identity] = 'Qwen3.8-Flash-Next'
-        new = corpus(f'rq1-large-count-{count}-flash-copies-sample20',rows,
+        for identity in [LARGE[0]] + [f'rq1-flash-{i:02d}' for i in range(count-1)]:
+            if identity != LARGE[0]:
+                copies[identity] = 3
+                names[identity] = 'Qwen3.8-Flash-Next'
+            for index,row in enumerate(chosen):
+                rows.append(independent(dict(row,model_id=identity,
+                    case_id=row['case_id']+'-'+identity),index))
+        new = corpus(f'rq1-large-count-{count}-flash-copies-five-sample20',rows,
             'bench/corpora/agentx-eval-27b.jsonl',logical_instances=count,
-            allocation='one27B plusN-1Flashsourcecopies; one complete request perInstance; first27B156224tokens,firstFlash75520tokens',
-            cases=[r['case_id'] for r in rows])
+            requests_per_instance=5,allocation='same five complete context-stratified independent requests perInstance;27B plusN-1Flashsourcecopies')
         scene['inputs'] = 'kernels/capture/image/inputs-27b-and-flash.json'
         scene['corpus'] = new
         scene.pop('expected_models',None)
         scene['scene'] = dict(model='Qwen3.8-27B-NVFP4',closed_clients=True,
-            think_s=0,replay_time_scale=1.0,model_names=names,
-            source_copies=copies,slo=dict(scale=1.0,
-                source='MLPerf long-context server class:TTFT6s,TPOT175ms',
+            think_s=0,replay_time_scale=1.0,model_names=names,source_copies=copies,
+            slo=dict(scale=1.0,source='MLPerf long-context server TTFT6s/TPOT175ms',
                 models={key:dict(ttft_ms=6000,tpot_ms=175) for key in names}))
-        scene['artifacts'] = [a for a in scene.get('artifacts',[])
-            if not a['path'].startswith('bench/corpora/')]
-        scene['artifacts'] += [dict(path=p,immutable=True)
-            for p in (new,new.replace('.jsonl','.manifest.json'))]
-        scene['boundary'] = (f'Quote470/473:{count}logicalInstances:one27B and{count-1}Flash '
-            'sourcecopies, existing27B+Flashinput with one native codec; no small-model '
-            'nativeImage with incompatibletokenizer. EachInstance serves one complete '
-            'independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, '
-            'additionalFlashcopies rotate the five sampled contextstrata; recorded '
-            'outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. '
-            'Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; '
-            'no completed capacity result until actual receipts.')
-        add(name+'-sample20',scene,path.parent.name,18,
-            'RQ1:27B plus increasingFlashInstances',scene['boundary'])
+        scene['artifacts'] = [a for a in scene.get('artifacts',[]) if not a['path'].startswith('bench/corpora/')]
+        scene['artifacts'] += [dict(path=p,immutable=True) for p in (new,new.replace('.jsonl','.manifest.json'))]
+        scene['boundary'] = (f'Count{count}:one27B plus{count-1}FlashsourceInstances, notdistinctcheckpoints. '
+            'EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. '
+            'Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient '
+            'perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash '
+            'input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. '
+            'Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained.')
+        add(name,scene,path.parent.name,18,'RQ1:27B plus increasingFlashInstances',scene['boundary'])
 
 
 if __name__ == '__main__':

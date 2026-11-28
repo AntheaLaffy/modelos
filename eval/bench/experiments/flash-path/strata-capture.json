@@ -83,5 +83,6 @@
  "http_backend": "vllm",
  "reference_corpus": "bench/corpora/reference-corpus.jsonl",
  "reference_engine": "sglang-stock",
- "gate_completion": false
+ "gate_completion": false,
+ "ready_timeout_s": 1020
 }

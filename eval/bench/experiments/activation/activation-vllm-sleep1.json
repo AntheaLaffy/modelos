@@ -203,6 +203,7 @@
     }
    ]
   },
-  "bench": null
+  "bench": null,
+  "ready_timeout_s": 1020
  }
 }

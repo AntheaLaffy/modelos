@@ -77,5 +77,6 @@
    "path": "bench/scripts/sglang-27b-nvfp4-admission.sh",
    "immutable": true
   }
- ]
+ ],
+ "ready_timeout_s": 1020
 }

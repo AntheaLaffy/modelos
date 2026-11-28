@@ -1887,7 +1887,7 @@ case = "agentx-27b-sglang-mtp-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-27b-vllm-mtp-sample20]
 claim = "RQ4: independent AgentX context-stratified sample"
@@ -1896,7 +1896,7 @@ case = "agentx-27b-vllm-mtp-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-27b-sglang-mtp-hicache-sample20]
 claim = "RQ4: independent AgentX context-stratified sample"
@@ -1905,7 +1905,7 @@ case = "agentx-27b-sglang-mtp-hicache-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-flash-strata-sample20]
 claim = "RQ4: independent AgentX context-stratified sample"
@@ -1914,7 +1914,7 @@ case = "agentx-flash-strata-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agentx-flash-llamacpp-sample20]
 claim = "RQ4: independent AgentX context-stratified sample"
@@ -1923,7 +1923,7 @@ case = "agentx-flash-llamacpp-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.agent-27b-flash-modelos-sample20]
 claim = "RQ1: 27B and offloaded Flash on one GPU"
@@ -1950,7 +1950,7 @@ case = "cold-start-27b-sglang-sample20"
 runtime = "~16 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "2 fresh guests; original128/1 cold boundary, no shortened prompt."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.cold-start-27b-vllm-sample20]
 claim = "RQ2: 27B cold start"
@@ -1959,7 +1959,7 @@ case = "cold-start-27b-vllm-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "2 fresh guests; original128/1 cold boundary, no shortened prompt."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.rq1-large-count-2-modelos-sample20]
 claim = "RQ1:27B plus increasingFlashInstances"
@@ -1968,7 +1968,7 @@ case = "rq1-large-count-2-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Quote470/473:2logicalInstances:one27B and1Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
+note = "Count2:one27B plus1FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.rq1-large-count-4-modelos-sample20]
 claim = "RQ1:27B plus increasingFlashInstances"
@@ -1977,7 +1977,7 @@ case = "rq1-large-count-4-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Quote470/473:4logicalInstances:one27B and3Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
+note = "Count4:one27B plus3FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.rq1-large-count-6-modelos-sample20]
 claim = "RQ1:27B plus increasingFlashInstances"
@@ -1986,7 +1986,7 @@ case = "rq1-large-count-6-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Quote470/473:6logicalInstances:one27B and5Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
+note = "Count6:one27B plus5FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.rq1-large-count-8-modelos-sample20]
 claim = "RQ1:27B plus increasingFlashInstances"
@@ -1995,7 +1995,7 @@ case = "rq1-large-count-8-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Quote470/473:8logicalInstances:one27B and7Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
+note = "Count8:one27B plus7FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained."
 
 [experiment.activation-27b-vllm-sleep1-sample20]
 claim = "RQ2: 27B actual vLLM sleep/wake"
@@ -2004,7 +2004,7 @@ case = "activation-27b-vllm-sleep1-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "One original lifecycle sample; level1; Flash active predecessor;128/1 proof; long companion separate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.activation-27b-vllm-sleep1-long-sample20]
 claim = "RQ2: 27B sleep/wake with long context"
@@ -2013,7 +2013,7 @@ case = "activation-27b-vllm-sleep1-long-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Native sleep level1, first sampled request includes wake; five full requests, transition journal."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.activation-27b-vllm-sleep2-sample20]
 claim = "RQ2: 27B actual vLLM sleep/wake"
@@ -2022,7 +2022,7 @@ case = "activation-27b-vllm-sleep2-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "One original lifecycle sample; level2; Flash active predecessor;128/1 proof; long companion separate."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.activation-27b-vllm-sleep2-long-sample20]
 claim = "RQ2: 27B sleep/wake with long context"
@@ -2031,7 +2031,7 @@ case = "activation-27b-vllm-sleep2-long-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Native sleep level2, first sampled request includes wake; five full requests, transition journal."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.rq5-27b-modelos-sample20]
 claim = "RQ5: OS cost on27B andFlash"
@@ -2049,7 +2049,7 @@ case = "rq5-27b-vllm-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.rq5-flash-modelos-sample20]
 claim = "RQ5: OS cost on27B andFlash"
@@ -2067,7 +2067,7 @@ case = "rq5-flash-strata-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-27b-vllm-stages-sample20]
 claim = "M1: large-model startup and new-shape stages"
@@ -2076,7 +2076,7 @@ case = "m1-27b-vllm-stages-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-27b-sglang-stages-sample20]
 claim = "M1: large-model startup and new-shape stages"
@@ -2085,7 +2085,7 @@ case = "m1-27b-sglang-stages-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
 
 [experiment.m1-flash-strata-stages-sample20]
 claim = "M1: large-model startup and new-shape stages"
@@ -2094,4 +2094,4 @@ case = "m1-flash-strata-stages-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."
+note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."

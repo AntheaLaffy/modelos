@@ -144,7 +144,7 @@
   },
   "port": 8001,
   "python": "{data:venv_sglang}/bin/python",
-  "ready_timeout_s": 2400,
+  "ready_timeout_s": 1020,
   "served_model": "perf",
   "warmup_duration": 5,
   "boundary": "The SAME four Qwen3-0.6B vLLM 0.32.0 copies as the resident control (`bench-headline-qwen4-vllm-sleep1`), each its own process, static 0.20 GPU share and CUDA context in one 32 GiB UEFI guest, but with `--enable-sleep-mode` and sleep level 1 (the resident control sets `together: true`, which omits the flag: lifecycle.py:75). Same corpus, same 178 requests, so the two differ only in whether the copies ever sleep. This is item 2's like-for-like sleep baseline; it is NOT a capacity search and not a simultaneous-serving SLO."

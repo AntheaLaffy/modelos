@@ -3,7 +3,7 @@
  "kind": "perf",
  "served_model": "perf",
  "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
- "measurement_policy": "M1 instrumented fresh-process startup and five independent AgentX shapes, including128K+: raw CUDA API/context, transfer/pinned staging and graph events in kernel-capture, engine logs for load/capture stages and actual graph memory/count, requests-observed.jsonl for first-token timestamps. Preserve missing stages as unavailable; overlapping intervals are not summed. Timings instrumented, not floor numbers. Lifecycle switch timing is in the27B sleep1/2 direct/long twins and activation-strata-fresh.",
+ "measurement_policy": "M1 instrumented fresh-process startup and five independent AgentX shapes, including128K+: raw CUDA API/context, transfer/pinned staging and graph events in kernel-capture, engine logs for load/capture stages and actual graph memory/count, requests-observed.jsonl for first-token timestamps. Preserve missing stages as unavailable; overlapping intervals are not summed. Timings instrumented, not floor numbers. Lifecycle switch timing is in the27B sleep1/2 direct/long twins and activation-strata-fresh. Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
  "open_repeats": 1,
  "open_rates": [],
  "open_duration": 20,
@@ -84,7 +84,7 @@
  ],
  "server_script": "bench/scripts/m1-large-stages.sh",
  "disk": "{data:strata_pack}",
- "request_timeout_ms": 180000,
+ "request_timeout_ms": 30000,
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
  "replay_time_scale": 1.0,
  "closed_clients": true,
@@ -127,7 +127,7 @@
   "diagnostic": true,
   "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
  },
- "ready_timeout_s": 300,
+ "ready_timeout_s": 1020,
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",
   "baseline_script": "bench/scripts/sglang-27b-nvfp4-mtp-agent.sh"

@@ -92,7 +92,7 @@
  ],
  "server_script": "bench/scripts/kernel-capture.sh",
  "disk": "{data:strata_pack}",
- "ready_timeout_s": 1800,
+ "ready_timeout_s": 1020,
  "open_shapes": [],
  "timeline_capture": {
   "library": "{data:vllm8b_capture_hook}/capture.so",

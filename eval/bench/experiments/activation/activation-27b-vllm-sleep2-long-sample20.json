@@ -102,7 +102,7 @@
  "component_profiles": false,
  "closed_repeats": 1,
  "disk": "{data:strata_pack}",
- "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+ "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
  "open_repeats": 1,
  "loadgen_provenance": {
   "commit": "9711ddba",
@@ -145,6 +145,6 @@
   "diagnostic": true,
   "boundary": "One original lifecycle sample; level2; Flash active predecessor;128/1 proof; long companion separate."
  },
- "ready_timeout_s": 300,
- "request_timeout_ms": 180000
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 30000
 }

@@ -382,7 +382,7 @@
  },
  "port": 8001,
  "python": "{data:venv_sglang}/bin/python",
- "ready_timeout_s": 600,
+ "ready_timeout_s": 1020,
  "served_model": "perf",
  "warmup_duration": 5,
  "request_timeout_ms": 120000,

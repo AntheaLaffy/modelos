@@ -73,5 +73,6 @@
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
  "replay_time_scale": 1.0,
  "closed_clients": true,
- "think_s": 2
+ "think_s": 2,
+ "ready_timeout_s": 1020
 }

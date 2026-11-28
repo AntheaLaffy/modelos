@@ -92,5 +92,6 @@
   "library": "{data:vllm8b_capture_hook}/capture.so",
   "baseline_script": "bench/scripts/sglang-27b-nvfp4.sh",
   "python_hooks": true
- }
+ },
+ "ready_timeout_s": 1020
 }

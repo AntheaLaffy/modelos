@@ -4,7 +4,7 @@
  "profile": "offload",
  "ready_timeout_s": 300,
  "request_timeout_ms": 180000,
- "corpus": "bench/corpora/rq1-large-count-8-flash-copies-sample20.jsonl",
+ "corpus": "bench/corpora/rq1-large-count-8-flash-copies-five-sample20.jsonl",
  "data_disks": [
   {
    "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw"
@@ -36,7 +36,7 @@
   },
   "slo": {
    "scale": 1.0,
-   "source": "MLPerf long-context server class:TTFT6s,TPOT175ms",
+   "source": "MLPerf long-context server TTFT6s/TPOT175ms",
    "models": {
     "qwen3.8-27b-nvfp4": {
      "ttft_ms": 6000,
@@ -79,16 +79,16 @@
    "immutable": true
   },
   {
-   "path": "bench/corpora/rq1-large-count-8-flash-copies-sample20.jsonl",
+   "path": "bench/corpora/rq1-large-count-8-flash-copies-five-sample20.jsonl",
    "immutable": true
   },
   {
-   "path": "bench/corpora/rq1-large-count-8-flash-copies-sample20.manifest.json",
+   "path": "bench/corpora/rq1-large-count-8-flash-copies-five-sample20.manifest.json",
    "immutable": true
   }
  ],
  "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets (client scaled_slo), completion counts; text differences report-only",
- "boundary": "Quote470/473:8logicalInstances:one27B and7Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts.",
+ "boundary": "Count8:one27B plus7FlashsourceInstances, notdistinctcheckpoints. EveryInstance serves samefive complete independent AgentXrequests at448,27648,48064,75520,156224inputtokens. Short/middle/longrequests allretained; outputs24,94,119,110,104unchanged. Oneclosedclient perInstance, requests180s, no sessiondependencies or toolgaps. Existingcompatible27B+Flash input andFlashparts-source device3; unchangedoffload/SLO6s/175ms. Coordinator caps wholepoint includingboot at1200s; incomplete/refusaldataretained.",
  "oracle_provenance": {
   "engine": "modelos",
   "diagnostic": true,

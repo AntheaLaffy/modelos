@@ -53,7 +53,7 @@
  ],
  "server_script": "bench/scripts/llamacpp-flash-agentx.sh",
  "disk": "{data:strata_pack}",
- "ready_timeout_s": 1800,
+ "ready_timeout_s": 1020,
  "request_timeout_ms": 1800000,
  "replay": "bench/corpora/agentx-eval-flash.jsonl",
  "replay_time_scale": 1.0,

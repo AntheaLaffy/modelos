@@ -77,5 +77,6 @@
    "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
- ]
+ ],
+ "ready_timeout_s": 1020
 }

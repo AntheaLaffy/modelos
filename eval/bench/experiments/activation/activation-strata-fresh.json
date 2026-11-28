@@ -221,6 +221,7 @@
   "headers": {
    "Authorization": "Bearer modelos-local-benchmark"
   },
-  "bench": null
+  "bench": null,
+  "ready_timeout_s": 1020
  }
 }

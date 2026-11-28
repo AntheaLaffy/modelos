@@ -62,7 +62,7 @@
  ],
  "server_script": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
  "disk": "{data:strata_pack}",
- "ready_timeout_s": 1800,
+ "ready_timeout_s": 1020,
  "request_timeout_ms": 1800000,
  "replay": "bench/corpora/agent-swesmith-27b.jsonl",
  "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",

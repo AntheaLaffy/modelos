@@ -186,7 +186,7 @@
  },
  "port": 8001,
  "python": "{data:venv_sglang}/bin/python",
- "ready_timeout_s": 2400,
+ "ready_timeout_s": 1020,
  "served_model": "perf",
  "warmup_duration": 5,
  "boundary": "Four private resident Qwen3-0.6B processes on one GPU; original qwen4 recorded arrivals, lengths and sixfold arrival compression. kvcached upstream dynamic KV allocation and prefix reuse; no fixed memory fractions and no sleep/reload simulation. Same-checkpoint copy control, not distinct fine-tunes and not the frozen RQ1 mixed-weight capacity curve. Authors-supported vLLM0.30.0 with kvcached0.1.6; original0.32 failed function receipt is historical. CPU dry preparation only; no successful request/capacity claim.",

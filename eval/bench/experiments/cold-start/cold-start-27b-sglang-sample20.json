@@ -17,9 +17,9 @@
  "open_duration": 20,
  "warmup_duration": 5,
  "component_profiles": false,
- "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only Vendor start budget1020s plus five serial requests at30s each leaves30s for boot/teardown in1200s; per-request censoring differs from native180s and must be reported. Hardware fit/readiness not asserted by dry-run.",
  "cold_start": {
-  "samples": 2
+  "samples": 1
  },
  "loadgen_provenance": {
   "commit": "9711ddba",
@@ -79,6 +79,6 @@
   "diagnostic": true,
   "boundary": "2 fresh guests; original128/1 cold boundary, no shortened prompt."
  },
- "ready_timeout_s": 300,
- "request_timeout_ms": 180000
+ "ready_timeout_s": 1020,
+ "request_timeout_ms": 30000
 }
