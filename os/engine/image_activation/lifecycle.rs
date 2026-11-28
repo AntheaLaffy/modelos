@@ -193,9 +193,9 @@ impl Completed {
             && self.operation.is_none()
             && self.returned.is_none()
             && self.acceptance.is_none()
-            // A growth over a body that dropped its weights' copy keeps
-            // them mapped for its wake (`Upload::rejoin`).
-            && (self.upload.is_none() || (self.growing && self.copy_dropped()))
+            // A growth that keeps the weights mapped wakes over them
+            // (`growth_keeps_weights`, `Upload::rejoin`).
+            && (self.upload.is_none() || self.growth_keeps_weights())
             && self.code.as_ref().is_none_or(|code| code.parked())
             && self
                 .resources
@@ -395,6 +395,19 @@ impl Completed {
     /// them mapped.
     fn park_evicts(&self) -> bool {
         self.copy_dropped() && !self.growing
+    }
+    /// Whether a growth keeps the weights mapped for its wake
+    /// (`Upload::rejoin`): over a body that dropped their copy, or when it
+    /// extends the held KV in place (`ReservedState::in_place`), whose grown
+    /// state was reserved beside them. A park that drops them lets another
+    /// Instance take that VRAM first: RQ1-large count-2 on 0a24aac82 extended
+    /// the 27B's 8.2 GB state by 0.68 GB in VRAM, parked it, and its wake then
+    /// waited for room for 21 GB of weights with 2.5 GB of VRAM free beside
+    /// Flash (ROLE_NATIVE_UPLOAD_WAIT, activation_room_deferred,
+    /// bench-rq1-large-count-2-modelos-sample20-1795878738867071223).
+    fn growth_keeps_weights(&self) -> bool {
+        self.growing
+            && (self.copy_dropped() || self.growth.as_ref().is_some_and(ReservedState::in_place))
     }
     /// Whether its body dropped the weights' copy (`Body::copy_dropped`).
     fn copy_dropped(&self) -> bool {
@@ -1093,9 +1106,9 @@ impl Completed {
             }
             self.code = None;
         }
-        // A growth over a body that dropped its weights' copy keeps the
-        // weights mapped: its wake rejoins them (`Upload::rejoin`).
-        let keep_weights = keep_code && self.growing && self.copy_dropped();
+        // A growth that keeps the weights mapped (`growth_keeps_weights`):
+        // its wake rejoins them (`Upload::rejoin`).
+        let keep_weights = keep_code && self.growth_keeps_weights();
         if let Some(owner) = self.upload.as_mut().filter(|_| !keep_weights) {
             match owner.retire(space, &mut self.next, &mut self.last) {
                 Ok(false) => return Ok(false),
@@ -1227,8 +1240,9 @@ pub(crate) struct Wake {
     pub next: u64,
     pub state_tokens: u32,
     pub growth: Option<ReservedState>,
-    /// Weights a growth kept mapped (`Upload::rejoin`) because its body
-    /// dropped their copy; None on every other wake, whose Upload copies.
+    /// Weights a growth kept mapped (`Upload::rejoin`, `growth_keeps_weights`):
+    /// its body dropped their copy, or it extended its KV in place; None on
+    /// every other wake, whose Upload copies.
     pub upload: Option<Upload<'static>>,
     pub body: Option<Body>,
     pub code: Option<Code<'static>>,

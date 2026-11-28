@@ -1431,11 +1431,18 @@ pub(crate) struct ReservedState {
     /// pool (`Resources::reserve_extension`); 0 once adopted, or when the
     /// backing holds the whole state.
     kept: usize,
+    /// It extends the held KV in place (`Resources::reserve_extension`), so
+    /// its grown state was reserved beside the weights the Instance holds.
+    in_place: bool,
 }
 impl ReservedState {
     /// Whether it still waits for the held KV's extents (`adopt`).
     pub(crate) fn extends(&self) -> bool {
         self.kept != 0
+    }
+    /// Whether it extends the held KV in place, before and after `adopt`.
+    pub(crate) fn in_place(&self) -> bool {
+        self.in_place
     }
     /// Put the held KV's extents, kept by its retirement
     /// (`Resources::keep_kv`), before the added bytes. On an error the
@@ -3241,6 +3248,7 @@ impl<'c> Resources<'c> {
                     layout,
                     backing: Some(extra),
                     kept: count,
+                    in_place: true,
                 }))
             }
             Err(memory::Error::NoSpace | memory::Error::Capacity | memory::Error::Invalid) => {
@@ -3318,6 +3326,7 @@ impl<'c> Resources<'c> {
                 layout,
                 backing: Some(backing),
                 kept: 0,
+                in_place: false,
             })),
             Err(memory::Error::NoSpace | memory::Error::Capacity) => {
                 #[cfg(target_os = "none")]
