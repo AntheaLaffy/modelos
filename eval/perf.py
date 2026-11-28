@@ -628,6 +628,18 @@ def scene(job, inputs, cfg):
                     raise RuntimeError('%s %s returned%d: %s' % (method, path, response.status, data.decode(errors='replace')))
                 return json.loads(data)
             except OSError as error:
+                # The owner answers every control request from its one loop, so a
+                # silent owner is a stopped loop: three CPU states a second apart
+                # show where every vCPU is (RQ1 count-16 window300 stopped in setup
+                # twice, bench-rq1-count-16-modelos-window300-1795903065024024479).
+                states = []
+                for _ in range(3):
+                    try:
+                        states.append(vm.qmp('human-monitor-command', {'command-line': 'info registers -a'}))
+                    except Exception as qmp_error:
+                        states.append({'qmp_error': repr(qmp_error)})
+                    time.sleep(1)
+                (vm.run_dir / 'control-timeout-registers.json').write_text(json.dumps(states))
                 raise RuntimeError('Scene control %s %s failed: %r' % (method, path, error)) from error
 
         deadline = time.monotonic() + cfg.get('ready_timeout_s', 600)
