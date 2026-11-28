@@ -8,11 +8,11 @@ use std::{fs,io::{Read,Seek,SeekFrom},cell::UnsafeCell};
 #[allow(dead_code)] #[path="../../tests/support/gpu_program.rs"] mod support;
 use support::Owner;
 #[path="../../tests/support/flash_registry.rs"] mod flash_registry;
-struct Live {base:u64}
+struct Live {base:u64,roles:u32,span:u64}
 impl Places for Live {
  fn weight(&self,_:u32,_:u32)->modelos_core::Result<(u64,u64)>{Err(modelos_core::Error::Invalid)}
  fn state(&self,_:u32)->modelos_core::Result<(u64,u64)>{Err(modelos_core::Error::Invalid)}
- fn live(&self,layer:u32,role:u32)->modelos_core::Result<(u64,u64)>{if role>=16{return Err(modelos_core::Error::Invalid)}Ok((self.base+((layer as u64)*16+role as u64)*(1<<20),1<<20))}
+ fn live(&self,layer:u32,role:u32)->modelos_core::Result<(u64,u64)>{if role>=self.roles{return Err(modelos_core::Error::Invalid)}Ok((self.base+((layer as u64)*self.roles as u64+role as u64)*self.span,self.span))}
 }
 pub fn run(parts: &str, output_path: &str, rows: u32){
  let a=vec![String::new(),parts.to_string(),output_path.to_string(),rows.to_string()];let output=std::path::Path::new(&a[2]);fs::create_dir_all(output).unwrap();let rows:u32=a[3].parse().unwrap();
@@ -45,10 +45,16 @@ pub fn run(parts: &str, output_path: &str, rows: u32){
  let merged:Vec<_>=weights.iter().map(|m|(m.virtual_address(),m.virtual_address()+m.bytes())).collect();
  let local_bytes=LocalStorage::requirements(modules.max_local,512).unwrap().1;let local_map=owner.map(0x92000000000,local_bytes);let local=LocalStorage{address:local_map.virtual_address(),bytes:local_map.bytes(),bytes_per_thread:modules.max_local,tpc_slots:512};
  let frame=owner.map(0xf000000000,(16<<20)+4);let mut descriptor_bytes=vec![0;8<<20];let mut push_words=vec![0;2<<20];let signal=UnsafeCell::new(0);
- let live_map=owner.map_in(Tier::Ram,0x94000000000,model.facts().layers as u64*16*(1<<20));let live=Live{base:live_map.virtual_address()};
+ let g=model.prompt().weights().geometry().unwrap();
+ let roles=(0..graph.stages()).flat_map(|i|{let s=graph.stage(i).unwrap();s.operands[..s.count as usize].to_vec()}).filter(|o|o.kind==modelos_core::model::graph::Operand::LIVE).map(|o|o.index).max().unwrap_or(0)+1;
+ let span=(rows as u64*g.top_k as u64*g.n as u64*4).max(1<<20);let span=(span+4095)&!4095;
+ let live_map=owner.map_in(Tier::Ram,0x94000000000,model.facts().layers as u64*roles as u64*span);let live=Live{base:live_map.virtual_address(),roles,span};
  let positions_map=owner.map_in(Tier::Ram,0x95000000000,rows as u64*16);let g=model.prompt().weights().geometry().unwrap();let mut position_words=vec![0i32;rows as usize*4];flash::qsa::PositionRows::write(&mut position_words,0,rows,g.idx_top_k,4).unwrap();let positions=unsafe{flash::qsa::PositionRows::after_upload(&position_words,MappedRange::new(&positions_map,0,rows as u64*16).unwrap())}.unwrap();
  let mut operands=vec![&arena,&local_map,&live_map,&positions_map,&state_metadata,&state_kv,&state_source];operands.extend(weights.iter());operands.extend(modules.code.iter());
  let tokens=vec![0u32;rows as usize];let mut attempts=Vec::new();
+ let plan_range=|layer:u32,role:u32|{let(address,bytes)=live.live(layer,role).unwrap();MappedRange::new(&live_map,address-live_map.virtual_address(),bytes).unwrap()};
+ let plans:Vec<_>=(0..model.facts().layers).map(|layer|flash::vocabulary::GroupPlan{layer,table:plan_range(layer,flash::vocabulary::GROUP_PLAN),routed:plan_range(layer,flash::vocabulary::ROUTED_OUTPUT),slots:plan_range(layer,flash::vocabulary::EXPERT_SLOTS),ops:&[],exchange:None,join:None}).collect();
+
  let maximum_segment=(0..graph.stages()).map(|i|graph.stage(i).unwrap().segment).max().unwrap();
  let names=["attention","route","shared","experts_combine","prelude","head_mixer","mtp_prompt","expert_groups","expert_input_readback","join","join_rows","join_collect"];
  let segments:Vec<_>=(0..=maximum_segment).map(|segment|(names.get(segment as usize).copied().unwrap_or("other"),segment)).collect();
@@ -56,13 +62,15 @@ pub fn run(parts: &str, output_path: &str, rows: u32){
   if (name=="prelude" && layer!=0)||(name=="head_mixer" && layer+1!=model.facts().layers){continue;}
   let work=[Work{handle:Handle{slot:0,generation:1},request:1,position:0,token:0,count:rows}];
   let storage=Storage{descriptors:MappedRange::new(&frame,0,8<<20).unwrap(),descriptor_source:None,descriptor_bytes:&mut descriptor_bytes,push:MappedRange::new(&frame,8<<20,8<<20).unwrap(),push_words:&mut push_words,signal:MappedRange::new(&frame,16<<20,4).unwrap(),signal_cpu:&signal,value:91,windows:DriverWindows{shared:windows.shared,local:windows.local},local,timing:None,initialize_context:true};
-  let compiled=model.compile_graph(&graph,layer..layer+1,1<<segment,rows,arena.virtual_address(),&live,&[],&tokens,&bank,Some(positions),registry,storage,Key{program:1,segment,bindings:1},&work,&operands);
+  let compiled=model.compile_graph(&graph,layer..layer+1,1<<segment,rows,arena.virtual_address(),&live,&plans,&tokens,&bank,Some(positions),registry,storage,Key{program:1,segment,bindings:1},&work,&operands);
   let attempt=match compiled {
    Err(error)=>json!({"layer":layer,"segment":name,"error":format!("{error:?}"),"source_cut_bound":false}),
-   Ok(program)=>{let r=program.recording();let file=format!("layer-{layer}-{name}.descriptors.bin");fs::write(output.join(&file),program.descriptor_bytes()).unwrap();json!({"layer":layer,"segment":name,"error":null,"recording":{"kernels":r.kernels,"copies":r.copies,"roots":r.roots,"words":r.words},"descriptor_file":file,"source_cut_bound":false})},
+   Ok(program)=>{let r=program.recording();let file=format!("layer-{layer}-{name}.descriptors.bin");fs::write(output.join(&file),program.descriptor_bytes()).unwrap();let push_file=format!("layer-{layer}-{name}.push.bin");let push_bytes:Vec<u8>=program.push_words().iter().flat_map(|w|w.to_le_bytes()).collect();fs::write(output.join(&push_file),push_bytes).unwrap();json!({"layer":layer,"segment":name,"error":null,"recording":{"kernels":r.kernels,"copies":r.copies,"roots":r.roots,"words":r.words,"first_root":r.first_root},"descriptor_file":file,"push_file":push_file,"source_cut_bound":false})},
   };attempts.push(attempt);
  }}
- let report=json!({"activation_fixture":{"state_context":state_layout.context,"state_banks":state_layout.banks,"state_device_bytes":state_layout.device.size(),"state_metadata_bytes":state_layout.metadata.size(),"reset_copies":state_frame.reset_copy_count(),"placed_tensor_aliases":tensor_maps.len(),"payload_and_reset_copies_executed":false},"scope":"all existing native Flash recipe segments, CPU admission only; private native graph is not an export generator or a source-cut adapter","rows":rows,"attempts":attempts,"emulated_alias_spans":merged,"registered_entries":entries.len(),"original_programs":modules.indices,"source_cut_bound":false,"unresolved":["BF16 source versus native FP32 residual/epilogues requires real typed boundary conversion","GroupPlans/source routes and initialized host readback/PLE data are absent, not replaced by invented expert groups","fresh mapped addresses are emulation only; no real Request lease, upload, GPU execution or native result"]});
+ let registry_entries:Vec<_>=modules.indices.iter().zip(&entries).map(|(&index,e)|{let r=e.resources();json!({"index":index,"program":r.program,"constant0_bytes":r.constant0_bytes,"parameter_base":r.parameter_base,"parameter_bytes":r.parameter_bytes,"name":model.prompt().kernel(index).unwrap().unwrap().name})}).collect();
+ let head_weights:serde_json::Value=[("full",flash::native_head::Tensor::Full),("draft",flash::native_head::Tensor::Draft),("vocabulary",flash::native_head::Tensor::Vocabulary)].into_iter().filter_map(|(name,tensor)|{let weights=model.prompt().weights();let w=weights.head_tensor(tensor).ok()?;Some((name.to_string(),json!({"global_role":weights.head_global(tensor).ok()?,"weight":{"ne0":w.ne0,"ne1":w.ne1,"kind":w.kind},"scope":"Image metadata, not source checkpoint byte equality"})))}).collect::<serde_json::Map<String,serde_json::Value>>().into();
+ let report=json!({"activation_fixture":{"state_context":state_layout.context,"state_banks":state_layout.banks,"state_device_bytes":state_layout.device.size(),"state_metadata_bytes":state_layout.metadata.size(),"reset_copies":state_frame.reset_copy_count(),"placed_tensor_aliases":tensor_maps.len(),"payload_and_reset_copies_executed":false},"head_weights":head_weights,"registry_entries":registry_entries,"frame_base":frame.virtual_address(),"plans":{"layers":plans.len(),"expert_ops":0,"exchange":false,"scope":"external routed/slot input views only; no fabricated Expert membership, transferred blobs, CPU result or ready flag"},"scope":"all existing native Flash recipe segments, CPU admission only; private native graph is not an export generator or a source-cut adapter","rows":rows,"attempts":attempts,"emulated_alias_spans":merged,"registered_entries":entries.len(),"original_programs":modules.indices,"source_cut_bound":false,"unresolved":["BF16 source versus native FP32 residual/epilogues requires real typed boundary conversion","External GroupPlan ranges retained; actual Expert membership/exchange/results and initialized payloads remain absent","fresh mapped addresses are emulation only; no real Request lease, upload, GPU execution or native result"]});
  fs::write(output.join("report.json"),serde_json::to_vec_pretty(&report).unwrap()).unwrap();
  unsafe{model.release_native_state();model.prompt().weights().release();std::alloc::dealloc(cpu,allocation);}let attempts=report["attempts"].as_array().unwrap();println!("Flash original native builder attempts={} constructed={} refused={} source-cut-bound=0",attempts.len(),attempts.iter().filter(|x|x["error"].is_null()).count(),attempts.iter().filter(|x|!x["error"].is_null()).count());
 }

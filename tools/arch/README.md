@@ -524,3 +524,20 @@ source operation has a CPU binding candidate; it is not a numerical equality,
 data-readiness, Request lease, runtime-installation or GPU result. The older
 full-row graph and its head Unsupported receipt remain separate raw evidence.
 Flash remains a separate pending source-boundary binding task.
+
+## Flash output demand and native recipe arguments
+
+The Flash export command accepts --logits-to-keep 1. It exports the original
+Qwen4ExpForCausalLM on meta with one layer and copies its actual slice/lm_head
+suffix with Torch FX node_copy. The original HC mixer remains separate.
+Default zero retains all logit rows.
+
+The native-flash command retains all Live roles and original external GroupPlan
+views, without Expert ops, exchanges, CPU results or initialized payloads.
+Original push packets, descriptors and Entry resources are saved. Run
+flash_frames.py with --report OUTDIR/report.json and --output CALLS.json to follow
+actual push roots and dependent QMD chains, checking original recording counts
+and CB0 argument pointers. Pass CALLS.json to bindings.py with
+--flash-native-recipes to attach admissions/refusals and the original full-head
+Image role to the whole-kind table. Admissions never increase source binding
+counts. BF16/FP32 conversion and Expert/host ownership remain open.

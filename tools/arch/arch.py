@@ -35,16 +35,20 @@ def export_module(module, args, path, kwargs=None, draft=False):
     save(path.with_suffix(".json"),nodes)
     return ep
 
-def export_q27_generation_head(cfg, sequence, keep, out):
+def export_generation_head(cfg, sequence, keep, out, family):
     """Copy the generation suffix from the original library CausalLM export."""
     import copy
     import torch
-    from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5ForCausalLM
+    if family=="q27":
+        from transformers.models.qwen3_5.modeling_qwen3_5 import Qwen3_5ForCausalLM as CausalLM
+    elif family=="flash":
+        from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpForCausalLM as CausalLM
+    else:raise ValueError("unknown CausalLM family: "+family)
     config=copy.deepcopy(cfg)
     config.num_hidden_layers=1
     config.layer_types=config.layer_types[:1]
     with torch.device("meta"):
-        model=Qwen3_5ForCausalLM(config).to(torch.bfloat16).eval()
+        model=CausalLM(config).to(torch.bfloat16).eval()
         ids=torch.empty((1,sequence),dtype=torch.int64)
     kwargs=dict(use_cache=False,logits_to_keep=keep,return_dict=False)
     ep=export_module(model,(ids,),out/"original-causal-lm-generation",kwargs)
@@ -69,7 +73,7 @@ def export_q27_generation_head(cfg, sequence, keep, out):
     with torch.device("meta"):
         value=torch.empty((1,sequence,cfg.hidden_size),dtype=torch.bfloat16)
     export_module(cut,(value,),out/"head")
-    result=dict(source="original transformers Qwen3_5ForCausalLM.forward",kwargs=kwargs,
+    result=dict(source="original transformers "+type(model).__name__+".forward",kwargs=kwargs,
         export_layers=1,source_boundary=boundary.name,
         original_suffix_nodes=[n.name for n in nodes if n in needed],
         output_shape=list(head.meta["val"].shape),output_dtype=str(head.meta["val"].dtype),
@@ -109,7 +113,7 @@ def export_q27(a):
     for name,module,args in modules:
         export_module(module,args,out/name);bundle["exports"][name]=dict(nodes=name+".json")
     if a.logits_to_keep!=0:
-        bundle["generation_head"]=export_q27_generation_head(cfg,a.sequence,a.logits_to_keep,out)
+        bundle["generation_head"]=export_generation_head(cfg,a.sequence,a.logits_to_keep,out,"q27")
         bundle["exports"]["head"]=dict(nodes="head.json")
         bundle["scope"]+="; original CausalLM logits_to_keep="+str(a.logits_to_keep)
     bundle["input_contracts"]={"attention_mask":"Transformers create_causal_mask; live mask port in the full-attention export"}
@@ -283,10 +287,16 @@ def export_flash(a):
         mixer=Qwen4ExpTextGatedResidual(cfg,use_combine=False).to(torch.bfloat16)
         head=torch.nn.Linear(cfg.hidden_size,cfg.vocab_size,bias=False).to(torch.bfloat16)
         narrow=torch.empty((1,a.sequence,cfg.hidden_size),dtype=torch.bfloat16)
-    for name,module,args in [("hc_output",mixer,(hidden,)),("head",head,(narrow,))]:
+    modules=[("hc_output",mixer,(hidden,))]
+    if a.logits_to_keep==0:modules.append(("head",head,(narrow,)))
+    for name,module,args in modules:
         ep=export_module(module,args,out/name)
         bundle["exports"][name]=dict(nodes=name+".json",
             range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
+    if a.logits_to_keep!=0:
+        bundle["generation_head"]=export_generation_head(cfg,a.sequence,a.logits_to_keep,out,"flash")
+        bundle["exports"]["head"]=dict(nodes="head.json",range_constraints={})
+        bundle["scope"]+="; original CausalLM logits_to_keep="+str(a.logits_to_keep)
     # Capture the original ungrouped indexer norm as a library FX pattern.
     # Its width is selected against original Trace Definitions by the compiler.
     with torch.device("meta"):
@@ -314,7 +324,7 @@ def main():
     q=sub.add_parser("definitions");q.add_argument("--output",required=True);q.set_defaults(run=definitions)
     q=sub.add_parser("coverage");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=coverage)
     q=sub.add_parser("export-flash-indexer");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=8);q.set_defaults(run=export_flash_indexer)
-    q=sub.add_parser("export-flash");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=2);q.add_argument("--qsa-indexer",help="directory produced by export-flash-indexer; preserves its original guards");q.set_defaults(run=export_flash)
+    q=sub.add_parser("export-flash");q.add_argument("--model",required=True);q.add_argument("--output",required=True);q.add_argument("--sequence",type=int,default=2);q.add_argument("--logits-to-keep",type=int,default=0,help="original CausalLM output demand; 0 retains all rows");q.add_argument("--qsa-indexer",help="directory produced by export-flash-indexer; preserves its original guards");q.set_defaults(run=export_flash)
     from independent import lower
     q=sub.add_parser("lower");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=lower)
     a=p.parse_args();a.run(a)

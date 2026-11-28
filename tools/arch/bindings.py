@@ -15,6 +15,7 @@ parser.add_argument('--native-frames',required=True,type=Path)
 parser.add_argument('--native-compounds',type=Path)
 parser.add_argument('--host-metadata',type=Path)
 parser.add_argument('--flash-native-inventory',type=Path)
+parser.add_argument('--flash-native-recipes',type=Path,help='decoded original recipes; never counted as source bindings')
 parser.add_argument('--model',required=True,type=Path)
 parser.add_argument('--repository',type=Path,default=Path(__file__).resolve().parents[2])
 parser.add_argument('--output',required=True,type=Path)
@@ -163,6 +164,7 @@ def enrich(family,entry):
   w['hf_tensor']='lm_head.weight' if key.startswith('head:') else 'model.hyper_connection_mixer.'+target if key.startswith('hc_output:') else 'model.'+target if key.startswith('prelude:') else f'model.layers.{layer}.{target}'
   w['hf_key_verified']=False;w['hf_name_scope']='original Qwen4ExpForCausalLM ownership, not checked against a downloaded HF weight checkpoint'
  return w
+flash_recipes=json.loads(args.flash_native_recipes.read_text()) if args.flash_native_recipes else None
 flash_inventory=json.loads(args.flash_native_inventory.read_text()) if args.flash_native_inventory else None
 flash_native_weights={(w['layer'],w['role']):w['weight'] for w in flash_inventory['weights']} if flash_inventory else {}
 flash_native_globals={w['role']:w['weight'] for w in flash_inventory['globals']} if flash_inventory else {}
@@ -174,6 +176,9 @@ def native_flash_weight(w):
    global_names=['token_embd.weight','output_hc_norm.weight','output_hc_down.weight','output_hc_up.weight']
    name=role['name'].split(':',1)[1]
    if name in global_names:item=flash_native_globals.get(global_names.index(name))
+  if role['name']=='HEAD:full' and flash_recipes:
+   head=flash_recipes['head_weights'].get('full')
+   if head:item=flash_native_globals.get(head['global_role'])
   if item:values.append(dict(role=role,metadata=item))
  return values
 for family,data in c['models'].items():
@@ -205,6 +210,13 @@ for family,data in c['models'].items():
   item['builder']=('original torch.ops.aten._assert_tensor_metadata.default' if item['host_metadata'] else compound_report['groups'][item['compound']]['builder'] if item['compound'] is not None else flash_builders[item['macro']] if family=='flash' else native[family][item['macro']])
  for row in data['kinds']:
   row['actual_builders']=sorted({x['builder'] for x in data['instance_bindings'] if (x['macro'],x['kind'],x['adapter'])==(row['macro'],row['kind'],row['adapter']) and x['status']!='missing-source-cut-adapter'})
+ if family=='flash' and flash_recipes:
+  data['native_recipe_evidence']={'path':str(args.flash_native_recipes),'summary':flash_recipes['summary'],'source_cut_bound':False,'scope':'actual Programs/push/QMD arguments; associations do not bind source ports'}
+  associations={'embedding':['prelude'],'positions_and_mask':[],'rotary':[],'hc_read':['attention','route'],'hc_write':['attention','experts_combine'],'hc_output':['head_mixer'],'gdn':['attention'],'qsa':['attention'],'ple':['attention'],'router':['route'],'shared':['shared'],'routed_experts':['expert_groups','expert_input_readback','join','join_rows','join_collect'],'combine_shared_routed':['experts_combine'],'combine':['experts_combine'],'logits':[]}
+  for row in data['kinds']:
+   layers={e[0] for e in row['examples']}
+   row['native_recipe_examples']=[i for i,a in enumerate(flash_recipes['attempts']) if a['segment'] in associations[row['macro']] and a['layer'] in layers]
+   row['known_signature_differences'].append('BF16 source versus native FP32 residual/epilogues; typed conversion and host ownership pending')
  data['summary']={'instances':data['instances'],'target_kinds':len({x['kind'] for x in data['kinds']}),'variants':len(data['kinds']),'standalone_frames':sum(x['standalone_frames'] for x in data['kinds']),'compound_covered':sum(x['compound_covered'] for x in data['kinds']),'host_metadata_bound':sum(x['host_metadata_bound'] for x in data['kinds']),'bound':sum(x['bound'] for x in data['kinds']),'unbound':sum(x['unbound'] for x in data['kinds']),'native_alignment':data['native_comparison']}
 c['host_metadata_evidence']=host_metadata
 c['native_compound_evidence']=compound_report
