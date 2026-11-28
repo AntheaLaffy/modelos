@@ -156,7 +156,7 @@ def measure(
             pass
 
         harness._flush_cache_with_retry = disabled_cache
-        if cache_policy == "preflushed":
+        if cache_policy in ("preflushed", "cache-prompt-disabled"):
             harness.get_cache_tokens_from_metrics = lambda *a, **k: None
     texts = {tuple(c["input_ids"]): c["text"] for c in cases}
     harness.get_dataset = lambda *args, **kw: [
@@ -180,9 +180,12 @@ def measure(
             payload = dict(payload)
             payload["prompt"] = [texts[tuple(ids)] for ids in payload["prompt"]]
             payload["stream_options"] = dict(include_usage=True, continuous_usage_stats=True)
+            if cache_policy == "cache-prompt-disabled":
+                payload["cache_prompt"] = False
+                payload["stream_options"] = dict(include_usage=True)
             if token_ids:
                 payload.update(return_token_ids=True, stream_interval=1)
-            else:
+            elif cache_policy != "cache-prompt-disabled":
                 payload["detokenize"] = True
             kwargs["json"] = payload
         if kind == "generate" and payload and "input_ids" in payload:
@@ -207,7 +210,7 @@ def measure(
                             payload = line[5:].strip()
                             if payload != b"[DONE]":
                                 data = json.loads(payload)
-                                positive = any(c.get("token_ids") for c in data.get("choices",[])) if backend=="vllm" else data.get("meta_info",{}).get("completion_tokens",0)>0
+                                positive = (any(c.get("token_ids") or (not token_ids and c.get("text")) for c in data.get("choices", [])) if backend == "vllm" else data.get("meta_info", {}).get("completion_tokens", 0) > 0)
                                 if positive:
                                     first_seen = True
                                     on_first_token(arrival)

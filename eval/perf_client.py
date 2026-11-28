@@ -85,7 +85,7 @@ try:
         backend = "sglang"
     else:
         backend = "sglang" if engine.startswith("sglang") or engine == "modelos" else "vllm"
-    token_ids = engine != "trtllm"
+    token_ids = engine not in ("trtllm", "llamacpp")
     from eval.boundary import measure
 
     options = dict(
@@ -93,7 +93,8 @@ try:
         model_name=activation["served_model"],
         token_ids=token_ids,
         strict_gate=False,
-        cache_policy="flush" if token_ids else "block-reuse-disabled",
+        cache_policy=("cache-prompt-disabled" if engine == "llamacpp" else
+                      "flush" if token_ids else "block-reuse-disabled"),
     )
     # A scene may name the path its engine answers, when it is neither
     # /generate nor /v1/completions. Our own reference request takes it as a
@@ -338,7 +339,7 @@ try:
     if cfg.get("closed_shapes") and not cfg.get("open_rates"):
         reference_cases = min(reference_cases, max(
             1, sum(batch for _shape, batch in cfg["closed_shapes"])))
-    if engine == "modelos":
+    if engine == "modelos" or (engine == "llamacpp" and cfg.get("reference_corpus")):
         import shutil
 
         shutil.copyfile(cfg["reference_corpus"], job / "reference-corpus.jsonl")
@@ -405,6 +406,9 @@ try:
         launcher_manifest=activation["launcher"],
         qemu_pids=activation["qemu_pids"],
     )
+
+    if engine == "llamacpp":
+        load.update(cache_prompt=False, final_text_gate=True)
 
     def trace(config, name):
         config = dict(

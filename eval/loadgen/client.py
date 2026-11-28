@@ -65,7 +65,7 @@ class Case:
     __slots__ = ("id", "shape", "text", "budget", "arrival", "model_id",
                  "prefix_group", "client", "input_tokens", "tool_ns", "after", "url", "model",
                  "reference", "reference_text", "has_reference", "text_gate", "protocol", "engine",
-                 "slo")
+                 "slo", "cache_prompt")
 
     def __init__(self, row, *, reference_engine, final_text_gate, url, model):
         self.id = str(row.get("case_id", ""))
@@ -93,6 +93,7 @@ class Case:
         # (TTFT ms, time-a-token ms) this request is judged by when the run
         # names per-model targets (`slo`); None keeps the fixed tiers only.
         self.slo = None
+        self.cache_prompt = None
         reference = (row.get("references") or {}).get(reference_engine)
         self.reference = ids(reference.get("output_ids")) if reference else []
         self.reference_text = str(reference.get("output_text", "")) if reference else ""
@@ -330,12 +331,14 @@ def body_for(request, protocol, engine, model):
         return body
     body = {"stream": True, "model": model, "prompt": case.text,
             "temperature": 0, "max_tokens": case.budget, "ignore_eos": True}
-    if engine != "trtllm":
+    if engine not in ("trtllm", "llamacpp"):
         body["return_token_ids"] = True
         body["stream_interval"] = 1
-    else:
+    elif engine == "trtllm":
         body["detokenize"] = True
     body["stream_options"] = {"include_usage": True}
+    if getattr(case, "cache_prompt", None) is not None:
+        body["cache_prompt"] = case.cache_prompt
     return body
 
 
@@ -674,6 +677,7 @@ def parse_cases(config, replay):
         case = Case(row, reference_engine=reference_engine,
                     final_text_gate=final_text_gate,
                     url=str(config.get("url", "")), model=str(config.get("model", "")))
+        case.cache_prompt = config.get("cache_prompt")
         if replay:
             case.replay_fields(row)
         cases.append(case)

@@ -3073,3 +3073,12 @@ runtime = "~15.0 min workload on best measured engine + boot; whole-run cap20min
 tolerance = "per-request TTFT/TPOT; per-session completion time/jobs/hour; incomplete sessions are misses"
 backs = "docs/osdi/experiments.md; operator quotes470/473/483"
 note = "Quote483 whole recorded sessions, every input and recorded output length unchanged; one sequential closed client per session with recorded tool delays; parallel sessions. Same model sample across engines. Per-request timeout1200s is not an output cap; coordinator must cap whole run1200s including boot and teardown. Incomplete requests and sessions are misses; never shrink sample for slower engines. TTFT and TPOT are per request; per-session completion time and jobs/hour require all planned turns. Coalesced SSE TPOT is response-span/token-count, not proven per-token ITL."
+
+[experiment.qwen3-06b-b128-llamacpp]
+claim = "Single-model floor: Qwen3-0.6B B128 llama.cpp beside ModelOS"
+kind = "perf"
+case = "qwen3-06b-b128-llamacpp"
+runtime = "expected under20min including boot; coordinator whole-run cap1200s"
+tolerance = "completion counts; text differences report-only; token IDs unavailable"
+backs = "operator quotes485/492; same qwen3-06b-b128-modelos corpus/concurrency"
+note = "BF16 GGUF1198182848bytes, officialCUDA SM120,128slots, flash attention; cache_prompt=false for flushed-floor parity. Preparation only."

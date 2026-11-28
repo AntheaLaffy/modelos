@@ -1,0 +1,77 @@
+{
+ "engine": "llamacpp",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "served_model": "perf",
+ "corpus": "bench/corpora/reference-corpus.jsonl",
+ "reference_corpus": "bench/corpora/reference-corpus.jsonl",
+ "long_corpus": null,
+ "open_rates": [
+  192
+ ],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [
+  "128/128"
+ ],
+ "oracle_provenance": {
+  "engine": "llamacpp",
+  "diagnostic": true,
+  "boundary": "Same ordered128 inputs/output budgets and fiveB128closed repeats as qwen3-06b-b128-modelos; exact retained corpus also supplies the same open-loop pool/seed at192req/s, three20s controls. Closed references served by llama.cpp itself. Text differences report-only. Official OpenAI replies provide no token IDs: completion uses terminal per-index usage; no verified token ITL claim."
+ },
+ "artifacts": [
+  {
+   "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-06b-gguf-bf16}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/llamacpp-06b-b128.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/reference-corpus.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  }
+ ],
+ "closed_shapes": [
+  [
+   "128/128",
+   128
+  ]
+ ],
+ "component_profiles": false,
+ "open_repeats": 3,
+ "loadgen_provenance": {
+  "source": "eval/loadgen/client.py",
+  "boundary": "Shared carrier build host client; no per-baseline parser or counter implementation"
+ },
+ "reference_engine": "sglang-stock",
+ "kernel_times": false,
+ "closed_repeats": 5,
+ "server_script": "bench/scripts/llamacpp-06b-b128.sh",
+ "ready_timeout_s": 300,
+ "whole_run_timeout_s": 1200,
+ "boundary": "Quote485/492: Qwen3-0.6B BF16 GGUF from the same base checkpoint. Existing official llama.cpp1.0.0 Release CUDA/SM120 build. All layers on32GiB GPU, flash attention;128slots and65536totalKVtokens give512tokens/slot for unchanged128/128inputs/outputs, no context shift. Default2048logical/512physicalbatch. Prefix reuse disabled via official cache_prompt=false in reference/timedfloor/open requests, no nonexistentvLLM reset call. Same corpus, concurrency, repeats, arrivals as ModelOS. Coordinator whole-run1200s includesboot/teardown; partials retained, no startup/GPU claim fromdry-run.",
+ "gguf_provenance": {
+  "checkpoint": "Qwen/Qwen3-0.6B",
+  "source": "https://huggingface.co/unsloth/Qwen3-0.6B-GGUF",
+  "file": "Qwen3-0.6B-BF16.gguf",
+  "bytes": 1198182848,
+  "weight_type": "BF16",
+  "modelos_weight_type": "BF16",
+  "configuration_source": "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md",
+  "cuda_build_source": "https://github.com/ggml-org/llama.cpp/blob/master/docs/build.md"
+ }
+}

@@ -495,3 +495,10 @@ source = "https://ennanzhai.github.io/pub/sosp25-aegaeon.pdf ; https://doi.org/1
 revision = "SOSP2025 author PDF,16pages,6893367bytes; sections4/5 and AppendixA.2 CPU preparation"
 size_gib = 0.00642
 note = "One author PDF for read-only preparation of assigned Aegaeon policy reimplementation. Installed0.30 step/pause/sleep/kvcached APIs reviewed in eval/bench/evidence/aegaeon-policy-preparation-cpu.json; live-KV restore integration, implementation, own scene/dry and GPU function remain pending. No simulator or GPU run."
+
+[data.qwen3-06b-gguf-bf16]
+path = "/local-nvme/models/gguf/unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-BF16.gguf"
+kind = "model"
+source = "huggingface:unsloth/Qwen3-0.6B-GGUF/Qwen3-0.6B-BF16.gguf"
+size_gib = 1.1158947348594666
+note = "1198182848 bytes; Qwen/Qwen3-0.6B checkpoint, BF16 GGUF, same storage precision as ModelOS."
