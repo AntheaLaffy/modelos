@@ -19,6 +19,7 @@ import signal
 import socket
 import subprocess
 import threading
+import tempfile
 import time
 from pathlib import Path
 from tools.paths import paths
@@ -31,6 +32,15 @@ HOST_CPUS = set(range(20, 24))
 # device's completions off a single thread's CPU, which is what a load at the
 # PCIe 5.0 x4 line needs (operator 325/327).
 IO_THREADS = 4
+
+
+def monitor_socket(run_dir):
+    """Keep long cold-sample job names within Linux's UNIX socket limit."""
+    path = Path(run_dir) / 'eval-qmp.sock'
+    if len(str(path).encode()) < 108:
+        return path, None
+    directory = tempfile.TemporaryDirectory(prefix='modelos-qmp-')
+    return Path(directory.name) / 'qmp.sock', directory
 
 
 def io_threads(count, prefix):
@@ -336,6 +346,7 @@ class Guest:
         self.log = None
         self.qmp_socket = None
         self.qmp_file = None
+        self.qmp_directory = None
         self.qmp_mutex = threading.RLock()
         self.stop = threading.Event()
         self.watcher = None
@@ -384,6 +395,8 @@ class Guest:
     def qmp(self, execute, arguments=None):
         # One monitor stream: each command retains its own complete reply.
         with self.qmp_mutex:
+            if self.qmp_file is None:
+                raise SetupError("QMP is not connected")
             body = {"execute": execute}
             if arguments is not None:
                 body["arguments"] = arguments
@@ -510,7 +523,8 @@ class Guest:
             subprocess.run(["ip", "route", "replace", self.host + "/32", "dev", self.tap,
                             "src", str(ipaddress.IPv4Interface(self.tap_host).ip)], check=True)
             shutil.copyfile(FIRMWARE / "OVMF_VARS_4M.fd", self.run_dir / "eval-vars.fd")
-            qmp = self.run_dir / "eval-qmp.sock"
+            qmp, self.qmp_directory = monitor_socket(self.run_dir)
+            self.record["qmp_socket"] = str(qmp)
             qmp.unlink(missing_ok=True)
             # One fresh, sealed RAM object for every engine. Populate its
             # pages on the admitted host workers before VFIO pins them, so
@@ -779,6 +793,9 @@ class Guest:
         for f in [self.qmp_file, self.qmp_socket, self.log]:
             if f:
                 f.close()
+        if self.qmp_directory is not None:
+            self.qmp_directory.cleanup()
+            self.qmp_directory = None
         removed = True
         if self.tap_created:
             deletion = subprocess.run(
