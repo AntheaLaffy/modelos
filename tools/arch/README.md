@@ -65,14 +65,16 @@ Original nearest schemas and named adapters are included in the graph manifest:
 - GDN: gdn_prefill_qk16_v32_d128_k_last is nearest; the exact
   gdn_prefill_qk16_v48_d128_k_last Definition is missing. gdn_gva48_k_last
   records changed geometry, GVA replication/L2 normalization and state layout.
-  The real exported recurrence remains ATen.
+  The source GDN recurrence is retained inside a typed CPU reference call;
+  its exported precomputed gates are an explicit schema-port variant.
 - RMSNorm: rmsnorm_h5120 is nearest. qwen_fp32_offset_weight_rmsnorm keeps
   the exported FP32 (1+weight), multiplication and final cast. Rounding the
   effective weight back to the Definition's BF16 input changes the operation;
   no equivalent fused Definition is claimed.
-- Attention: gqa_paged_prefill_causal_h24_kv4_d128_ps1 is nearest; the exact
+- Attention: gqa_ragged_prefill_causal_h8_kv1_d256 supplies head-grouped
+  CPU reference composition; the exact
   gqa_ragged_prefill_causal_h24_kv4_d256 Definition is missing.
-  dense_causal_gqa_head256 records the head-width/layout gap. Dense attention
+  dense_causal_gqa_head256 records the head-group/layout gap. Dense attention
   with the causal-mask input remains ATen.
 
 All dimensions in these gap records are inferred from exported parameter
@@ -230,3 +232,22 @@ Sources: [torch.export](https://docs.pytorch.org/docs/stable/export),
 [Trace Definitions](https://huggingface.co/datasets/flashinfer-ai/flashinfer-trace),
 [QSA source](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen4_exp/modeling_qwen4_exp.py).
 Raw exports, downloads, logs and comparisons remain in the lane directory.
+
+## Flash GDN source-region canonicalization
+
+Flash uses the same original-helper provenance and PyTorch split_module pass.
+Both the ordinary linear-attention export and the PLE-containing layer export
+have their own five-port recurrence region. Their live argument order comes
+from each extracted GraphModule, rather than a shared assumed ordering. Each
+CPU operation carries a region key selecting its own original FX computation
+and output metadata. The arithmetic check runs after all region registrations,
+checking both source cuts and dispatch independently of registration order.
+
+Only GDN is selected on Flash. Hyper-connections, grouped/offset norms, PLE,
+routed experts and QSA remain their original ATen dataflow. The scaffold still
+provides the actual repeat, masks and rotary values. Sequence2 covers the QSA
+tail; full-block pooling, cache state, quantization and native installation are
+not established. GDN's nearest Trace Definition is an explicit port/shape
+description variant; the CPU reference executes the original exported source,
+not the dataset's raw-gate reference. Its internal temporary tensors are managed
+by Torch and are excluded from MOSARC slot counts.

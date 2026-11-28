@@ -357,7 +357,7 @@ def flash_schemas(root, exports):
         dict(name="gdn_gva48_k_last", nearest=desired[0],
             missing_definition=f"gdn_prefill_qk{qk}_v{vh}_d{dim}_k_last",
             exported_axes=dict(num_q_heads=qk,num_k_heads=qk,num_v_heads=vh,head_size=dim),
-            status="missing exact Definition; actual ATen GDN retained"),
+            status="original exported GDN region canonicalized as an explicit port/shape variant; no raw-gate Trace or native binding equivalence"),
         dict(name="flash_grouped_fp32_offset_rmsnorm", nearest=desired[1],
             missing_definition=f"grouped RMSNorm h{hidden}, FP32(1+BF16 weight), multiply before cast",
             exported_axes=dict(hidden_size=hidden,streams=g["attn_hyper_connection.hc_norm.weight"].shape[0]//hidden),
@@ -387,6 +387,8 @@ def lower_flash(a, bundle, bp):
                for name,entry in bundle["exports"].items()}
     compiler = Compiler()
     compiler.family = "flash"
+    from canonical import TraceCanonicalizer
+    compiler.canonicalizer = TraceCanonicalizer(None,a.definitions)
     scaffold = exports["scaffold"].run_decompositions({})
     compiler.normalized["prelude"] = scaffold
     ns = list(scaffold.graph.nodes)
@@ -440,7 +442,9 @@ def lower_flash(a, bundle, bp):
         facts_source="original export tensor sizes and library symbolic bounds",
         buffers_source="actual FX liveness; persistent hidden/logits and prelude boundary values",
         operands_source="export input signatures, FX arguments and source-derived model boundary aliases",
-        canonicalization="ATen retained for missing or incompatible Trace schemas",
+        canonicalization="original exported GDN cores use separate typed CPU references; unmatched Flash operations remain ATen",
+        canonical_operations=compiler.canonicalizer.calls(compiler.stages),
+        canonical_matches_per_fragment=compiler.canonical_matches,
         graph_bytes=Path(a.output).stat().st_size,stages=len(compiler.stages),
         buffer_bytes=compiler.capacity,roles=compiler.roles,fragments=compiler.fragments,
         prelude_boundaries=dict(labels=labels,output_slots=outputs),
@@ -450,7 +454,8 @@ def lower_flash(a, bundle, bp):
             "No native graph, ABI, port signature, scratch geometry or host deployment descriptors are borrowed.",
             "Native readbacks, expert groups, JOIN, MTP and cache/state are not invented from the ATen graph.",
             "BF16 logical experts are not native IQ3_S experts; no quantized or numerical/device equivalence.",
-            "JSON ATen vocabulary is not installed in the native runtime."])
+            "Explicit slots exclude Torch-managed CPU core temporaries; no native workspace/capacity claim.",
+            "JSON ATen/CPU-adapter vocabulary is not installed in the native runtime."])
     save(a.output+".json",report)
     print(json.dumps(dict(independent=True,family="flash",stages=len(compiler.stages),
         buffers=len(compiler.capacity),bytes=report["graph_bytes"])))

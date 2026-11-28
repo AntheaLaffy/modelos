@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MIT
-"""Check the real rewritten RMSNorm graph, including source metadata."""
+"""Check rewritten RMSNorm and GDN source-region ports and CPU dispatch."""
 import argparse
 import copy
 import json
@@ -28,9 +28,14 @@ def validate(bundle_path,definitions):
     bp=Path(bundle_path);bundle=json.loads(bp.read_text())
     def load(name):
         return torch.export.load((bp.parent/bundle["exports"][name]["nodes"]).with_suffix(".pt2"))
-    canonical=TraceCanonicalizer(load("final_norm"),definitions)
+    flash=bundle["family"]=="flash"
+    if flash:
+        import transformers.models.qwen4_exp.modeling_qwen4_exp
+    canonical=TraceCanonicalizer(None if flash else load("final_norm"),definitions)
+    pending=[]
     report=dict(scope="CPU rewritten inference graph and source pattern coverage; no GPU/runtime evidence",matches={})
-    for name in ["linear_attention","full_attention","final_norm"]:
+    names=["linear_attention","ple_layer_1","indexed_attention"] if flash else ["linear_attention","full_attention","final_norm"]
+    for name in names:
         ep=load(name).run_decompositions({})
         original=cpu_copy(ep.graph_module) if name=="final_norm" else None
         count=canonical.apply(ep)
@@ -40,31 +45,8 @@ def validate(bundle_path,definitions):
             metadata=[dict(definition=n.meta.get("trace_definition"),shape=list(n.meta["val"].shape),
                 dtype=str(n.meta["val"].dtype),modules=str(n.meta.get("nn_module_stack"))) for n in nodes])
 
-        if name=="linear_attention" and canonical.gdn_regions:
-            region=canonical.gdn_regions[-1]
-            values={}
-            for node in region["inputs"]:
-                meta=node.meta["val"]
-                shape=tuple(meta.shape)
-                if meta.ndim==3:
-                    value=torch.rand(shape,dtype=meta.dtype)
-                    if meta.dtype==torch.float32:
-                        value=-value*0.1
-                else:
-                    value=torch.randn(shape,dtype=meta.dtype)
-                values[node.name]=value
-            original_core=cpu_reference(region["original"])
-            expected=original_core(*[values[n.name] for n in region["inputs"]])
-            replacement=region["replacement"]
-            actual=replacement.target([values[n.name] for n in replacement.args[0]])
-            error=actual.float()-expected.float()
-            report["gdn_rewritten_cpu_result"]=dict(elements=error.numel(),
-                mismatches=int(torch.count_nonzero(error)),max_abs=float(error.abs().max()),
-                rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()),
-                original_inputs=[n.name for n in region["inputs"]],
-                replacement_inputs=[n.name for n in replacement.args[0]],
-                ports=region["ports"],source_operations=region["source_operations"],
-                reference="original exported library region, not a raw-gate Trace evaluation")
+        if count["gdn"]:
+            pending.append((name,canonical.gdn_regions[-1]))
         if name=="final_norm":
             x=torch.randn(1,128,5120,dtype=torch.bfloat16)
             w=torch.randn(5120,dtype=torch.bfloat16)*0.1
@@ -74,6 +56,35 @@ def validate(bundle_path,definitions):
             report["rewritten_cpu_result"]=dict(elements=error.numel(),
                 mismatches=int(torch.count_nonzero(error)),max_abs=float(error.abs().max()),
                 rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()))
+    # Execute after all region registrations, so multiple source fragments
+    # must dispatch to their own saved region instead of the last configured one.
+    report["gdn_rewritten_cpu_results"]={}
+    for name,region in pending:
+        values={}
+        for node in region["inputs"]:
+            meta=node.meta["val"]
+            shape=tuple(meta.shape)
+            if meta.ndim==3:
+                value=torch.rand(shape,dtype=meta.dtype)
+                if meta.dtype==torch.float32:
+                    value=-value*0.1
+            else:
+                value=torch.randn(shape,dtype=meta.dtype)
+            values[node.name]=value
+        original_core=cpu_reference(region["original"])
+        expected=original_core(*[values[n.name] for n in region["inputs"]])
+        replacement=region["replacement"]
+        actual=replacement.target(replacement.args[0],[values[n.name] for n in replacement.args[1]])
+        error=actual.float()-expected.float()
+        result=dict(elements=error.numel(),
+            mismatches=int(torch.count_nonzero(error)),max_abs=float(error.abs().max()),
+            rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()),
+            original_inputs=[n.name for n in region["inputs"]],
+            replacement_inputs=[n.name for n in replacement.args[1]],
+            ports=region["ports"],source_operations=region["source_operations"],
+            reference="original exported library region, not a raw-gate Trace evaluation")
+        report["gdn_rewritten_cpu_results"][name]=result
+        report["gdn_rewritten_cpu_result"]=result
     report["reference_calls"]=canonical.reference_counts()
     report["gdn_unhandled"]=canonical.gdn_unhandled
     report["interpretation"]="Pattern coverage and numeric differences are recorded; no numeric acceptance threshold."

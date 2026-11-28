@@ -10,8 +10,7 @@ from torch.utils import _pytree
 from adapters import TraceAdapters
 
 _LIBRARY = None
-_GDN_CORE_CPU = None
-_GDN_OUTPUT = None
+_GDN_CORES = {}
 _GDN_CPU_CALLS = 0
 
 
@@ -28,19 +27,19 @@ def _fake_rmsnorm(hidden, stored_weight):
 
 
 @torch.library.custom_op("modelos_trace::gdn_exported_core",mutates_args=(),device_types="cpu")
-def gdn_exported_core(inputs: list[torch.Tensor]) -> torch.Tensor:
+def gdn_exported_core(region: str, inputs: list[torch.Tensor]) -> torch.Tensor:
     global _GDN_CPU_CALLS
-    if _GDN_CORE_CPU is None:
+    if region not in _GDN_CORES:
         raise RuntimeError("configure the original exported GDN region before execution")
     _GDN_CPU_CALLS += 1
-    return _GDN_CORE_CPU(*inputs)
+    return _GDN_CORES[region][0](*inputs)
 
 
 @gdn_exported_core.register_fake
-def _fake_gdn(inputs):
-    if _GDN_OUTPUT is None:
+def _fake_gdn(region,inputs):
+    if region not in _GDN_CORES:
         raise RuntimeError("configure GDN output metadata before fake execution")
-    shape,dtype = _GDN_OUTPUT
+    _,shape,dtype = _GDN_CORES[region]
     return torch.empty(shape,dtype=dtype,device=inputs[0].device)
 
 
@@ -63,6 +62,9 @@ class TraceCanonicalizer:
         self.gdn_regions = []
         self.gdn_unhandled = []
         _LIBRARY = self.library
+        if pattern_export is None:
+            self.pattern = None
+            return
         self.pattern = copy.deepcopy(pattern_export.run_decompositions({}).graph_module)
         # Value-graph matching ignores void metadata assertions. Keep those
         # original guards in the target graph; deleting them from the pattern
@@ -100,6 +102,8 @@ class TraceCanonicalizer:
             and w.dtype==self.weight_dtype and x.dtype==self.hidden_dtype)
 
     def apply_rms(self, exported):
+        if self.pattern is None:
+            return 0
         replacements = subgraph_rewriter.replace_pattern_with_filters(
             exported.graph_module,self.pattern,self.replacement,match_filters=[self.compatible])
         for replacement in replacements:
@@ -117,7 +121,6 @@ class TraceCanonicalizer:
 
 
     def apply_gdn(self,exported):
-        global _GDN_CORE_CPU,_GDN_OUTPUT
         graph=exported.graph_module.graph
         nodes=list(graph.nodes);position={n:i for i,n in enumerate(nodes)}
         selected={n for n in nodes if n.op=="call_function"
@@ -142,12 +145,12 @@ class TraceCanonicalizer:
             return 0
         original=outputs[0]
         value=original.meta["val"]
-        _GDN_CORE_CPU=cpu_reference(core)
-        _GDN_OUTPUT=(tuple(value.shape),value.dtype)
+        region="gdn_core_"+str(len(_GDN_CORES))
+        _GDN_CORES[region]=(cpu_reference(core),tuple(value.shape),value.dtype)
         ports=[dict(name=n.name,shape=[str(x) for x in n.meta["val"].shape],
                     dtype=str(n.meta["val"].dtype),producer=str(n.target)) for n in inputs]
         with graph.inserting_before(original):
-            replacement=graph.call_function(torch.ops.modelos_trace.gdn_exported_core.default,(inputs,))
+            replacement=graph.call_function(torch.ops.modelos_trace.gdn_exported_core.default,(region,inputs))
         replacement.meta=dict(original.meta)
         replacement.meta["trace_definition"]=TraceAdapters.GDN
         replacement.meta["trace_adapter"]="exported_log_gate_linear_beta_gdn"
