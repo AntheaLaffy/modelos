@@ -20,6 +20,7 @@ mod owner;
 #[allow(dead_code)]
 mod native_batch;
 mod native_inventory;
+mod native_flash;
 fn describe(bytes: &[u8], geometry: Value, rows: u32) -> Value {
     let g = Graph::parse(bytes).unwrap();
     let buffers:Vec<_>=(0..g.buffers()).map(|i|{
@@ -446,6 +447,7 @@ fn main() {
         Some("native-bindings")=>native_rms(&a),
         Some("native-compounds")=>native_batch::run(&a[2],a[3].parse().unwrap(),&a[4]),
         Some("native-inventory")=>native_inventory::run(&a[2],&a[3]),
+        Some("native-flash")=>native_flash::run(&a[2],&a[3],a[4].parse().unwrap()),
         Some("compare")=>{
             let r=trace(&fs::read(&a[2]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
             let g=trace(&fs::read(&a[3]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());

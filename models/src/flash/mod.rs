@@ -464,7 +464,7 @@ impl<'a> Model<'a> {
     /// # Safety
     /// Exclusive activation before any state/Program reader. Retain all of
     /// frame's original Objects through retirement; binding grants no Version.
-    pub(crate) unsafe fn bind_native_state(
+    pub unsafe fn bind_native_state(
         &self,
         frame: state::allocation::StateFrame<'a>,
     ) -> Result<()> {
@@ -480,7 +480,7 @@ impl<'a> Model<'a> {
     }
     /// # Safety
     /// Every old reader, including cancelled Steps and state transfers, drained.
-    pub(crate) unsafe fn release_native_state(&self) {
+    pub unsafe fn release_native_state(&self) {
         self.native_state.set(core::ptr::null());
     }
     /// Architecture facts before state binding need no nominal addresses.

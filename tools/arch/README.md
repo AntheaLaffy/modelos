@@ -471,3 +471,22 @@ unbound. Native FP8/NVFP4 versus logical BF16 arithmetic, cache/state/host ports
 full-logit versus native tail-head demand and typed Flash BF16/FP32 boundaries
 remain explicit work. This is a CPU construction inventory, not a runtime
 replacement or GPU numerical result.
+
+
+## Activated Flash native recipe probe
+
+`modelos-arch-host native-flash PARTS OUTPUT_DIR ROWS` places the original
+tensor banks/aliases through TensorBinding and attaches an original StateFrame
+with checked CPU metadata aliases and device/KV mappings. The existing unsafe
+native-state bind/release methods retain their checks and lifetime contracts;
+their public surface lets host tooling borrow the same original recipes.
+No new state owner, initialization bypass or numerical implementation is added.
+
+The probe runs every original private native graph segment through the existing
+compiler, retaining constructed descriptors and exact refusals. This native
+graph is an opaque builder implementation, never an export generator input.
+Fresh mappings and CPU schema initialization are emulated; weight payloads,
+metadata/reset transfers, real Request versions and GPU execution are not
+claimed. Expert GroupPlans and typed source-cut BF16/FP32/host adapters remain
+distinct prerequisites. A successfully constructed native Program is not a
+binding of an exported source operation; source_cut_bound remains false.
