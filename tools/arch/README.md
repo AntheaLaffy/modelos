@@ -1,112 +1,98 @@
-# Architecture export
+# Architecture export and independent dataflow lowering
 
-CPU tools for the quotes 471/472 path: library model -> torch.export ->
-FlashInfer Trace Definition coverage -> MOSARC01 -> production composer comparison.
+The generator reads only library ExportedPrograms, their HF configuration,
+and original FlashInfer Trace Definition JSON. It reads no native architecture
+graph, scratch layout, or operand signature. This is a CPU graph artifact,
+not a runtime replacement.
 
-Use the existing perf-sglang environment (torch 2.14.1, Transformers 5.19.0).
-The exporter calls Transformers modules and torch.export directly; it does not
-implement a model, tensor computation, device code, or a replacement exporter.
+Earlier commits 7df6800d5/c4c449608 reused native buffer/operand ABIs; their
+zero-difference results were binding-reuse checks, not independent generation.
+Those lowering commands have been removed. Raw earlier receipts remain in the
+lane directory.
 
 ```bash
 P=/workspaces/venvs/perf-sglang/bin/python
 A=/workspaces/.agent-state/lanes/ws/arch
-CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 $P tools/arch/arch.py export-q27 \
-  --model /local-nvme/models/qwen3.8-27b-nvfp4 --output $A/q27-export
+export CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 PYTHONDONTWRITEBYTECODE=1
+$P tools/arch/arch.py export-q27 --model /local-nvme/models/qwen3.8-27b-nvfp4 \
+  --output $A/q27-independent-export
 $P tools/arch/arch.py definitions --output $A/flashinfer-trace
-$P tools/arch/arch.py coverage --bundle $A/q27-export/bundle.json \
-  --definitions $A/flashinfer-trace --output $A/q27-coverage.json
+$P tools/arch/arch.py lower --bundle $A/q27-independent-export/bundle.json \
+  --definitions $A/flashinfer-trace --output $A/q27-independent.bin
 
-# Run builds/host comparisons only without a QEMU guest and under tree.lock.
+# Only the comparison side reads today's hand-written graph. Run builds and
+# host tests under tree.lock, without a QEMU guest, in the sole build directory.
 export CARGO_TARGET_DIR=/workspaces/core/mtp-build/cargo
 export MODELOS_QWEN35_IMAGE=/local-nvme/model-disks/qwen3.8-27b-nvfp4/image.bin
-cargo run --manifest-path tools/arch/Cargo.toml -- dump q27-decode $A/reference 1
-$P tools/arch/arch.py lower-q27 --bundle $A/q27-export/bundle.json \
-  --bindings $A/reference/q27-decode.json --sample --output $A/q27-decode.bin
-$CARGO_TARGET_DIR/debug/modelos-arch-host compare $A/reference/q27-decode.bin \
-  $A/q27-decode.bin 64 1 $A/q27-decode-comparison.json
+cargo build --manifest-path tools/arch/Cargo.toml
+B=$CARGO_TARGET_DIR/debug/modelos-arch-host
+$B dump q27-prompt $A/reference-independent-current 128
+$B compare-independent $A/reference-independent-current/q27-prompt.bin \
+  $A/q27-independent.bin 64 128 $A/q27-independent-comparison.json
 ```
 
-For prompt bindings, use `dump q27-prompt $A/reference 128` and compare at
-128 rows. The host utility also dumps the installed Flash prompt graph with
-`dump flash $A/reference 1`.
+The exporter calls the original Transformers modules and torch.export on meta.
+At 128 tokens, one real decoder layer per kind, embedding, final norm and logits head are
+exported. Full-attention receives the Transformers create_causal_mask result,
+represented as an explicit live mask port. The 128-token export matches the native supported prompt shape. The older unmasked layer export
+is retained as historical evidence and is not used for the independent graph.
 
-The lowering takes topological source-module regions from the exports and the
-actual config's layer_types. It does not take the reference's stage order,
-layer ranges, or residue masks. Native graph data supplies backend buffer sizes,
-port signatures and fused operation ABIs; this dependency is explicit and
-remains necessary until native binding metadata is independent of arch.rs.
-The sampler is a deployment suffix, not part of the exported CausalLM logits.
-Native final_norm can retain the MTP target through its existing ABI.
+PyTorch's run_decompositions({}) functionalizes mutations. The compiler takes
+weights/live inputs from the library graph signature, tensor extents from
+FakeTensor metadata and library symbolic bounds, and operands/literals/outputs
+from actual FX argument trees. Storage facts are byte capacities determined by
+liveness, with persistent hidden/logits values between fragments. Layer order
+comes from the actual config.layer_types. No attention periodicity is assumed.
 
-Comparison walks both graphs through os/model/graph.rs, resolving every stage
-and operand against the same symbolic ports and arena. Differences are numbers,
-not an admission or correctness gate. This establishes schedule/ABI equivalence,
-not numerical equivalence of opaque native operations.
+Each MOSARC01 operation name is a JSON ATen vocabulary descriptor, containing
+the real target, nested arguments, output references and metadata. Scalar and
+dtype literals are retained. These descriptors fit the existing graph format;
+the production parser and composer consume them in the host comparison.
+The native runtime does not interpret this vocabulary yet. Unsupported source
+operations are retained as ATen instead of silently changed to a fused kernel.
 
-The export scope is BF16 logical prefill on meta, one real layer per type,
-batch 1, sequence 2, no cache. Shapes and the full 64-layer order come from the
-local HF configuration. It does not load weights or exercise NVFP4/FP8 packing,
-cache mutation, MTP, dynamic shapes, or GPU execution. Runtime graph selection
-has not been switched to this tool's output.
+The host report records raw native versus ATen instance counts and projects
+contiguous source-module regions for a stage-by-stage listing. Every native
+compound operand interface is shown beside its independently derived FX
+boundary values. Region names are descriptive: matching names do not prove
+argument, numerical or kernel equivalence. Storage/layout, logits versus native
+sampling, and absent native state/cache/MTP are explicit differences.
 
-Coverage retains original Definition names, constant axes, input/output shapes
-and dtypes in the downloaded dataset; it reports each ATen linear and composite
-GDN/attention/rotary/norm region with candidate Definitions and axis differences.
-An axis match still needs semantic, dtype, layout, and weight adapters.
-In particular Qwen RMSNorm uses 1+weight, and qk16/v48/d128 GDN has no same-shape
-definition in the downloaded set. Missing coverage is not renamed support.
+## Definition gaps
 
-Sources:
-- https://nvidia.github.io/TensorRT-LLM/features/auto_deploy/transforms/export.html
-- https://huggingface.co/datasets/flashinfer-ai/flashinfer-trace
-- https://github.com/flashinfer-ai/flashinfer-trace/blob/main/definition.md
+Original nearest schemas and named adapters are included in the graph manifest:
 
-Raw exports, downloads, logs and comparison receipts stay in the lane directory.
+- GDN: gdn_prefill_qk16_v32_d128_k_last is nearest; the exact
+  gdn_prefill_qk16_v48_d128_k_last Definition is missing. gdn_gva48_k_last
+  records changed geometry, GVA replication/L2 normalization and state layout.
+  The real exported recurrence remains ATen.
+- RMSNorm: rmsnorm_h5120 is nearest. qwen_fp32_offset_weight_rmsnorm keeps
+  the exported FP32 (1+weight), multiplication and final cast. Rounding the
+  effective weight back to the Definition's BF16 input changes the operation;
+  no equivalent fused Definition is claimed.
+- Attention: gqa_paged_prefill_causal_h24_kv4_d128_ps1 is nearest; the exact
+  gqa_ragged_prefill_causal_h24_kv4_d256 Definition is missing.
+  dense_causal_gqa_head256 records the head-width/layout gap. Dense attention
+  with the causal-mask input remains ATen.
 
-## Flash
+All dimensions in these gap records are inferred from exported parameter
+shapes. Named adapters document retained source computation or missing schema
+adaptations; they do not introduce device code or claim new kernel support.
 
-Download only the public model config into the lane's `flash-hf` directory
-using `huggingface_hub.hf_hub_download("Qwen/Qwen3.8-Flash-Next", "config.json",
-local_dir=...)`, then use the same existing environment:
+## Flash export
 
-```bash
-CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=1 $P tools/arch/arch.py export-flash \
-  --model $A/flash-hf --output $A/flash-export-library
-$P tools/arch/arch.py coverage --bundle $A/flash-export-library/bundle.json \
-  --definitions $A/flashinfer-trace --output $A/flash-coverage.json
-# Same no-guest/tree.lock requirement as the Q27 host commands above.
-$CARGO_TARGET_DIR/debug/modelos-arch-host dump flash $A/reference-flash-current 1
-$P tools/arch/arch.py lower-flash --bundle $A/flash-export-library/bundle.json \
-  --bindings $A/reference-flash-current/flash.json --deployment --output $A/flash.bin
-$CARGO_TARGET_DIR/debug/modelos-arch-host compare $A/reference-flash-current/flash.bin \
-  $A/flash.bin 48 1 $A/flash-comparison.json
-```
+export-flash still exports the original library GDN, indexed-attention, PLE,
+embedding, final HC mixer and head from a local HF config. Use the library's
+batched_mm experts, retaining all 512 experts and top-10 routing on meta.
+Independent Flash lowering follows the Q27 comparison; no ABI-copying Flash
+lowerer remains.
 
-Flash exports actual GDN, indexed-attention and PLE layer representatives,
-embedding, final hyper-connection mixer and logits head. The existing library
-`batched_mm` expert path preserves all 512 experts and the top-10 router on
-meta. No weights are loaded and no expert implementation is added.
+The sequence2 QSA export covers the tail, not complete-block pooling.
+A sequence8 export fails at modeling_qwen4_exp.py:728 on the data-dependent
+nonzero visibility count. No mask specialization or replacement implementation
+is inserted. HC/PLE/QSA/IQ3_S also lack exact Trace Definitions in this dataset.
 
-Native lowering uses exported module regions and residual injections, the
-config's layer_types and PLE locations, and existing fused backend signatures.
-It derives where a preceding combine can provide the next norm. Host route
-readbacks and expert groups are explicit native boundaries; `--deployment`
-adds the existing MTP prompt and JOIN descriptors. Embedding replication across
-hyper-connection streams remains a native binding operation. No reference
-stage ranges/order or periodic attention assumption is used.
-
-The default sequence2 indexed-attention export includes the real QSA indexer
-and tail selection. It cannot cover a complete compressed block. A sequence8
-attempt with the unmodified library fails at modeling_qwen4_exp.py:728:
-`GuardOnDataDependentSymNode: ((u0//4)) > 0`, for the visibility `nonzero`
-count. `--sequence 8` exposes that error; no visibility-mask assumption is
-inserted. Long pooled QSA remains inside the opaque native `qsa` binding and
-is not established by this export. See the
-[PyTorch control-flow contract](https://docs.pytorch.org/docs/main/user_guide/torch_compiler/export/programming_model.html)
-and the [original QSA implementation](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen4_exp/modeling_qwen4_exp.py).
-
-Coverage includes original Definition I/O/axis descriptions and reports
-unmapped HC, PLE, QSA indexer and IQ3_S composites. Existing DSA and FP4/FP8 MoE
-definitions do not silently become equivalent operations. The tool remains
-dependent on native ABI metadata; it has not replaced the runtime architecture
-or vocabulary implementations.
+Sources: [torch.export](https://docs.pytorch.org/docs/stable/export),
+[Trace Definitions](https://huggingface.co/datasets/flashinfer-ai/flashinfer-trace),
+[QSA source](https://github.com/huggingface/transformers/blob/main/src/transformers/models/qwen4_exp/modeling_qwen4_exp.py).
+Raw exports, downloads, logs and comparisons remain in the lane directory.

@@ -58,7 +58,17 @@ fn dump(kind: &str, output: &Path, rows: u32) {
         let model =
             qwen3_5::Model::bind(NativeBinding::new(directory, &parts).unwrap(), &s).unwrap();
         let layout = if kind == "q27-prompt" {
-            Layout::for_prompt(model.schema(), rows, 1, rows.div_ceil(64)).unwrap()
+            {
+                let chunk = model
+                    .schema()
+                    .compiled()
+                    .unwrap()
+                    .prefill(model.schema())
+                    .unwrap()
+                    .1
+                    .chunk;
+                Layout::for_prompt(model.schema(), rows, 1, rows.div_ceil(chunk)).unwrap()
+            }
         } else {
             Layout::for_rows(model.schema(), rows).unwrap()
         };
@@ -136,10 +146,122 @@ fn trace(bytes: &[u8], layers: u32, rows: u32) -> Vec<Value> {
     graph::compose(&g, &t, &Ports, 0..layers, u32::MAX, rows, 0x400000000).unwrap();
     t.0.into_inner()
 }
+
+#[derive(Default)]
+struct SourceGroup {
+    layer: u64,
+    operation: String,
+    first: usize,
+    last: usize,
+    nodes: Vec<String>,
+    targets: std::collections::BTreeMap<String, usize>,
+    reads: std::collections::BTreeSet<String>,
+    writes: std::collections::BTreeSet<String>,
+    outputs: std::collections::BTreeSet<String>,
+}
+fn compare_independent(a: &[String]) {
+    let reference = fs::read(&a[2]).unwrap();
+    let generated = fs::read(&a[3]).unwrap();
+    let layers: u32 = a[4].parse().unwrap();
+    let rows: u32 = a[5].parse().unwrap();
+    let native = trace(&reference, layers, rows);
+    let raw = trace(&generated, layers, rows);
+    let mut groups: Vec<SourceGroup> = Vec::new();
+    for (index, call) in raw.iter().enumerate() {
+        let desc: Value = serde_json::from_str(call["op"].as_str().unwrap()).unwrap();
+        let layer = call["layer"].as_u64().unwrap();
+        let operation = desc["macro"].as_str().unwrap();
+        if groups
+            .last()
+            .is_none_or(|g| g.layer != layer || g.operation != operation)
+        {
+            groups.push(SourceGroup {
+                layer,
+                operation: operation.into(),
+                first: index,
+                ..Default::default()
+            });
+        }
+        let group = groups.last_mut().unwrap();
+        group.last = index;
+        let fragment = desc["source"]["fragment"].as_str().unwrap();
+        let qualify = |name: &str| format!("{layer}:{fragment}:{name}");
+        let node = qualify(desc["source"]["node"].as_str().unwrap());
+        group.nodes.push(node.clone());
+        group.writes.insert(node.clone());
+        for input in desc["flow"]["reads"].as_array().unwrap() {
+            group.reads.insert(qualify(input.as_str().unwrap()));
+        }
+        if desc["phase_output"].as_bool() == Some(true) {
+            group.outputs.insert(node);
+        }
+        *group
+            .targets
+            .entry(desc["target"].as_str().unwrap().into())
+            .or_default() += 1;
+    }
+    // Logical region boundaries come from FX dependency IDs, not native operands.
+    let mut writer = std::collections::BTreeMap::new();
+    for (i, group) in groups.iter().enumerate() {
+        for node in &group.writes {
+            writer.insert(node.clone(), i);
+        }
+    }
+    let mut crossing = Vec::new();
+    for (i, group) in groups.iter().enumerate() {
+        for input in group.reads.difference(&group.writes) {
+            if let Some(&from) = writer.get(input) {
+                if from != i {
+                    crossing.push((from, input.clone()));
+                }
+            }
+        }
+    }
+    for (from, output) in crossing {
+        groups[from].outputs.insert(output);
+    }
+    let projected: Vec<_> = groups.iter().map(|g| json!({
+        "layer":g.layer,"op":g.operation,"first_aten_stage":g.first,"last_aten_stage":g.last,
+        "aten_nodes":g.nodes,"targets":g.targets,
+        "input_values":g.reads.difference(&g.writes).collect::<Vec<_>>(),"output_values":g.outputs
+    })).collect();
+    let mut name_differences = 0;
+    let differences: Vec<_> = (0..native.len().max(projected.len())).map(|i| {
+        let n = native.get(i); let p = projected.get(i);
+        let same_name = n.zip(p).is_some_and(|(n,p)|n["op"]==p["op"] && n["layer"]==p["layer"]);
+        if !same_name { name_differences += 1; }
+        json!({"stage":i,"native":n,"exported":p,
+            "operation_or_layer_differs":!same_name,
+            "interface_difference":"native compound scratch/state/live arguments versus independently derived FX value flow; no interface equivalence assumed"})
+    }).collect();
+    let ng = Graph::parse(&reference).unwrap();
+    let eg = Graph::parse(&generated).unwrap();
+    let mut offsets = [0; graph::MAX_BUFFERS];
+    let native_bytes = ng.layout(rows, &mut offsets).unwrap();
+    let generated_bytes = eg.layout(rows, &mut offsets).unwrap();
+    let manifest: Value =
+        serde_json::from_slice(&fs::read(format!("{}.json", &a[3])).unwrap()).unwrap();
+    let report = json!({
+        "independent_generator":manifest["independent"],
+        "native_stage_instances":native.len(),"exported_aten_instances":raw.len(),
+        "exported_source_regions":projected.len(),"operation_name_or_layer_differences":name_differences,
+        "stage_interface_differences":differences.len(),"differences":differences,
+        "storage":{"native_buffers":ng.buffers(),"generated_buffers":eg.buffers(),
+            "native_arena_bytes":native_bytes,"generated_arena_bytes":generated_bytes},
+        "generated_weight_and_live_roles":manifest["roles"],
+        "definition_adapters":manifest["schemas"]["adapters"],
+        "scope":"Both binaries parsed/composed by production code. FX region projection is descriptive. ATen flow and native fused interfaces differ; no numerical/kernel/runtime equivalence."
+    });
+    fs::write(&a[6], serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    println!("native={} independent-aten={} source-regions={} names/layers-differ={} different-interfaces={}",
+        native.len(),raw.len(),projected.len(),name_differences,native.len().max(projected.len()));
+}
+
 fn main() {
     let a: Vec<_> = std::env::args().collect();
     match a.get(1).map(String::as_str){
         Some("dump")=>dump(&a[2],Path::new(&a[3]),a.get(4).map(|s|s.parse().unwrap()).unwrap_or(1)),
+        Some("compare-independent")=>compare_independent(&a),
         Some("compare")=>{
             let r=trace(&fs::read(&a[2]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
             let g=trace(&fs::read(&a[3]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
@@ -150,6 +272,6 @@ fn main() {
                 "generated_instances":g.len(),"differences":differences,
                 "scope":"production parser/composer, symbolic ports; no GPU or kernel arithmetic"})).unwrap()).unwrap();
         },
-        _=>panic!("dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare <reference> <generated> <layers> <rows> <report>"),
+        _=>panic!("dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
     }
 }
