@@ -67,6 +67,14 @@
    {
     "path": "{data:qwen3-0_6b_hf}",
     "immutable": true
+   },
+   {
+    "path": "/workspaces/venvs/perf-sglang",
+    "immutable": true
+   },
+   {
+    "path": "/workspaces/venvs/perf-sglang/bin/python",
+    "immutable": true
    }
   ],
   "closed_shapes": [],
@@ -258,6 +266,8 @@
    ],
    "storage_boundary": "Local NVMe mirror of stock root, runtimes, model source and the CRIU capture; actual local files evicted before each fresh guest"
   },
-  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl"
+  "corpus": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+  "python": "/workspaces/venvs/perf-sglang/bin/python",
+  "client_environment": "/workspaces/venvs/perf-sglang"
  }
 }

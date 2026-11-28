@@ -15,8 +15,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "vllm",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "port": 8000,
  "oracle_provenance": {
   "engine": "vllm-native-mtp",
@@ -57,6 +57,14 @@
   },
   {
    "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],

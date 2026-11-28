@@ -15,8 +15,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "llamacpp",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "port": 8000,
  "artifacts": [
   {
@@ -53,6 +53,14 @@
   },
   {
    "path": "{data:llamacpp}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],

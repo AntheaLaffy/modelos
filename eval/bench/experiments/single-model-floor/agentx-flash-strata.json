@@ -15,8 +15,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "strata",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "port": 8000,
  "artifacts": [
   {
@@ -37,6 +37,14 @@
   },
   {
    "path": "bench/corpora/agentx-eval-flash.jsonl"
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
   }
  ],
  "server_script": "bench/scripts/strata-flash-agentx.sh",

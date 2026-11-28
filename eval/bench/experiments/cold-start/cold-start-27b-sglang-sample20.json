@@ -27,8 +27,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "sglang-stock",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "server_script": "bench/scripts/sglang-27b-nvfp4.sh",
  "disk": "{data:strata_pack}",
  "artifacts": [
@@ -58,6 +58,14 @@
   },
   {
    "path": "bench/scripts/sglang-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],

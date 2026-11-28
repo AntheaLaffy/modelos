@@ -15,8 +15,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "strata",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "port": 8000,
  "artifacts": [
   {
@@ -49,6 +49,14 @@
   },
   {
    "path": "/local-nvme/assets/offload-original-worker-r2",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],

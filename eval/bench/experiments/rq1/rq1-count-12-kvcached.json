@@ -2,8 +2,8 @@
  "schema": "modelos-bench-scene-v1",
  "kind": "perf",
  "engine": "vllm",
- "python": "{data:venv_vllm}/bin/python",
- "client_environment": "/workspaces/venvs/perf-vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "served_model": "perf",
  "port": 18000,
  "corpus": "bench/corpora/rq1-count-12.jsonl",
@@ -387,6 +387,14 @@
   },
   {
    "path": "/workspaces/venvs/perf-vllm",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],

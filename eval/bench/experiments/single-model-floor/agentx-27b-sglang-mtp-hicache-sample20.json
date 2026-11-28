@@ -15,8 +15,8 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "sglang-stock",
- "python": "{data:venv_sglang}/bin/python",
- "client_environment": "{data:venv_sglang}",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
  "port": 8000,
  "artifacts": [
   {
@@ -59,6 +59,14 @@
   },
   {
    "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
    "immutable": true
   }
  ],
