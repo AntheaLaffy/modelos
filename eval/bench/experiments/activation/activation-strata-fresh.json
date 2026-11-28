@@ -68,7 +68,7 @@
     "immutable": true
    },
    {
-    "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+    "path": "/local-nvme/assets/offload-original-worker-r2",
     "immutable": true
    },
    {
@@ -124,7 +124,7 @@
     {
      "name": "Qwen3.8-Flash-Next",
      "engine": "strata",
-     "path": "/workspaces/modelos/assets/offload-original-worker-r2",
+     "path": "/local-nvme/assets/offload-original-worker-r2",
      "port": 8000,
      "health": "/health",
      "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
@@ -146,19 +146,19 @@
       "8000"
      ],
      "env": {
-      "PYTHONPATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/source:/workspaces/modelos/assets/offload-original-worker-r2/state/source/tools",
+      "PYTHONPATH": "/local-nvme/assets/offload-original-worker-r2/state/source:/local-nvme/assets/offload-original-worker-r2/state/source/tools",
       "STRATA_OFFLINE": "1",
       "PYTHONDONTWRITEBYTECODE": "1"
      },
      "server_config": {
-      "exe": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
+      "exe": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
       "args": [
        "--pack",
        "{model_disk}/pack",
        "--native",
        "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
        "--expert-profile",
-       "/workspaces/modelos/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
+       "/local-nvme/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
        "--expert-cache",
        "auto",
        "--prefill",
@@ -200,7 +200,7 @@
        "repetition_penalty": 1
       },
       "env": {
-       "LD_LIBRARY_PATH": "/workspaces/modelos/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
+       "LD_LIBRARY_PATH": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
        "STRATA_OFFLINE": "1",
        "STRATA_SLOT_COPY_DIRECT": "1",
        "STRATA_SLOT_COPY_BATCHSYNC": "1",
