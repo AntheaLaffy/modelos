@@ -2095,3 +2095,693 @@ runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Vendor1020s startup allowance,30s request budget,1200s total queuecap; cold subset one fresh guest."
+
+[experiment.rq1-count-12-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-12-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-12-modelos, 1866 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-16-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-16-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-16-modelos, 2485 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-2-modelos, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-4-modelos, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-6-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-6-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-6-modelos, 969 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-8-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-8-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-count-8-modelos, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_125-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_125-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-rate-0_125-modelos, 302 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_25-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_25-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-rate-0_25-modelos, 643 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-1-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-1-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-rate-1-modelos, 2316 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-2-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-2-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-rate-2-modelos, 4965 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-4-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-4-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-rate-4-modelos, 7744 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_3-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_3-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-slo-0_3-modelos, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_5-modelos-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_5-modelos-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "same-point vendor window300 scenes"
+note = "First300s of rq1-slo-0_5-modelos, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-12-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-12-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-12-modelos-window300"
+note = "First300s of rq1-count-12-kvcached, 1866 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-12-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-12-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-12-modelos-window300"
+note = "First300s of rq1-count-12-sleep1, 1866 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-12-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-12-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-12-modelos-window300"
+note = "First300s of rq1-count-12-sleep2, 1866 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-12-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-12-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-12-modelos-window300"
+note = "First300s of rq1-count-12-sllm-native, 1866 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-16-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-16-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-16-modelos-window300"
+note = "First300s of rq1-count-16-kvcached, 2485 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-16-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-16-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-16-modelos-window300"
+note = "First300s of rq1-count-16-sleep1, 2485 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-16-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-16-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-16-modelos-window300"
+note = "First300s of rq1-count-16-sleep2, 2485 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-16-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-16-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-16-modelos-window300"
+note = "First300s of rq1-count-16-sllm-native, 2485 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-kvcached, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-mps-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-mps-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-mps, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-resident-timeslice-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-resident-timeslice-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-resident-timeslice, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-sleep1, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls. Measured completed starts: rq1-m00=178.971s, rq1-m01=185.525s; excludes park fences/other setup."
+
+[experiment.rq1-count-2-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-sleep2, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-2-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-2-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-2-modelos-window300"
+note = "First300s of rq1-count-2-sllm-native, 378 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-kvcached, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-mps-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-mps-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-mps, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-resident-timeslice-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-resident-timeslice-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-resident-timeslice, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-sleep1, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-sleep2, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-4-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-4-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-4-modelos-window300"
+note = "First300s of rq1-count-4-sllm-native, 658 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-6-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-6-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-6-modelos-window300"
+note = "First300s of rq1-count-6-kvcached, 969 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-6-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-6-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-6-modelos-window300"
+note = "First300s of rq1-count-6-sleep1, 969 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-6-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-6-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-6-modelos-window300"
+note = "First300s of rq1-count-6-sleep2, 969 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-6-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-6-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-6-modelos-window300"
+note = "First300s of rq1-count-6-sllm-native, 969 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-8-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-8-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-8-modelos-window300"
+note = "First300s of rq1-count-8-kvcached, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-8-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-8-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-8-modelos-window300"
+note = "First300s of rq1-count-8-sleep1, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-8-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-8-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-8-modelos-window300"
+note = "First300s of rq1-count-8-sleep2, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-count-8-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-count-8-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-count-8-modelos-window300"
+note = "First300s of rq1-count-8-sllm-native, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_125-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_125-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_125-modelos-window300"
+note = "First300s of rq1-rate-0_125-kvcached, 302 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_125-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_125-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_125-modelos-window300"
+note = "First300s of rq1-rate-0_125-sleep1, 302 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_125-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_125-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_125-modelos-window300"
+note = "First300s of rq1-rate-0_125-sleep2, 302 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_125-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_125-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_125-modelos-window300"
+note = "First300s of rq1-rate-0_125-sllm-native, 302 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_25-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_25-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_25-modelos-window300"
+note = "First300s of rq1-rate-0_25-kvcached, 643 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_25-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_25-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_25-modelos-window300"
+note = "First300s of rq1-rate-0_25-sleep1, 643 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_25-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_25-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_25-modelos-window300"
+note = "First300s of rq1-rate-0_25-sleep2, 643 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-0_25-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-0_25-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-0_25-modelos-window300"
+note = "First300s of rq1-rate-0_25-sllm-native, 643 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-1-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-1-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-1-modelos-window300"
+note = "First300s of rq1-rate-1-kvcached, 2316 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-1-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-1-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-1-modelos-window300"
+note = "First300s of rq1-rate-1-sleep1, 2316 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-1-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-1-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-1-modelos-window300"
+note = "First300s of rq1-rate-1-sleep2, 2316 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-1-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-1-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-1-modelos-window300"
+note = "First300s of rq1-rate-1-sllm-native, 2316 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-2-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-2-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-2-modelos-window300"
+note = "First300s of rq1-rate-2-kvcached, 4965 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-2-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-2-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-2-modelos-window300"
+note = "First300s of rq1-rate-2-sleep1, 4965 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-2-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-2-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-2-modelos-window300"
+note = "First300s of rq1-rate-2-sleep2, 4965 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-2-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-2-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-2-modelos-window300"
+note = "First300s of rq1-rate-2-sllm-native, 4965 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-4-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-4-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-4-modelos-window300"
+note = "First300s of rq1-rate-4-kvcached, 7744 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-4-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-4-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-4-modelos-window300"
+note = "First300s of rq1-rate-4-sleep1, 7744 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-4-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-4-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-4-modelos-window300"
+note = "First300s of rq1-rate-4-sleep2, 7744 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-rate-4-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-rate-4-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-rate-4-modelos-window300"
+note = "First300s of rq1-rate-4-sllm-native, 7744 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_3-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_3-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_3-modelos-window300"
+note = "First300s of rq1-slo-0_3-kvcached, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_3-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_3-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_3-modelos-window300"
+note = "First300s of rq1-slo-0_3-sleep1, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_3-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_3-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_3-modelos-window300"
+note = "First300s of rq1-slo-0_3-sleep2, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_3-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_3-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_3-modelos-window300"
+note = "First300s of rq1-slo-0_3-sllm-native, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_5-kvcached-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_5-kvcached-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_5-modelos-window300"
+note = "First300s of rq1-slo-0_5-kvcached, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_5-sleep1-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_5-sleep1-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_5-modelos-window300"
+note = "First300s of rq1-slo-0_5-sleep1, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_5-sleep2-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_5-sleep2-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_5-modelos-window300"
+note = "First300s of rq1-slo-0_5-sleep2, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."
+
+[experiment.rq1-slo-0_5-sllm-native-window300]
+claim = "RQ1 matched300s windows including startup"
+kind = "perf"
+case = "rq1-slo-0_5-sllm-native-window300"
+runtime = "expected20min including boot; hardcap20min (750s readiness+300s arrivals+120s drain+30s boundary)"
+tolerance = "completion counts and per-model scaled SLO; incomplete setup is censored, not zero attainment"
+backs = "docs/osdi/experiments.md RQ1; operator quote473"
+baseline = "rq1-slo-0_5-modelos-window300"
+note = "First300s of rq1-slo-0_5-sllm-native, 1267 unchanged requests; same original arrivals/SLO. Source600s scenes remain historical, not matched controls."

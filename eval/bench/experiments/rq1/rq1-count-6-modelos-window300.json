@@ -1,0 +1,121 @@
+{
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-rq1.json",
+ "profile": "small",
+ "ready_timeout_s": 750,
+ "request_timeout_ms": 120000,
+ "corpus": "bench/corpora/rq1-count-6-window300.jsonl",
+ "scene": {
+  "model": "Qwen3-0.6B",
+  "model_names": {
+   "rq1-m00": "Qwen3-0.6B",
+   "rq1-m01": "Qwen3-8B",
+   "rq1-m02": "Qwen3Guard-Gen-0.6B",
+   "rq1-m03": "Qwen3-0.6B",
+   "rq1-m04": "Qwen3Guard-Gen-0.6B",
+   "rq1-m05": "Qwen3Guard-Gen-8B"
+  },
+  "model_instances": {
+   "rq1-m00": 1,
+   "rq1-m01": 2,
+   "rq1-m02": 3,
+   "rq1-m05": 4
+  },
+  "source_copies": {
+   "rq1-m03": 1,
+   "rq1-m04": 3
+  },
+  "replay_time_scale": 1.0,
+  "slo": {
+   "scale": 1.0,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m04": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m05": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  }
+ },
+ "expected_model": {
+  "catalog": {
+   "architecture": "qwen3",
+   "key": 1,
+   "name": "Qwen3-0.6B",
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024
+  }
+ },
+ "expected_models": [
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 3,
+    "name": "Qwen3-8B",
+    "source": "Qwen/Qwen3-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdb"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 5,
+    "name": "Qwen3Guard-Gen-0.6B",
+    "source": "Qwen/Qwen3Guard-Gen-0.6B"
+   },
+   "configuration": {
+    "hidden_size": 1024
+   },
+   "device": "vdc"
+  },
+  {
+   "catalog": {
+    "architecture": "qwen3",
+    "key": 6,
+    "name": "Qwen3Guard-Gen-8B",
+    "source": "Qwen/Qwen3Guard-Gen-8B"
+   },
+   "configuration": {
+    "hidden_size": 4096
+   },
+   "device": "vdd"
+  }
+ ],
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq1-count-6-window300.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-6-window300.manifest.json",
+   "immutable": true
+  }
+ ],
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "boundary": "Matched RQ1 300s window, source rq1-count-6-modelos.json. Same original requests/arrivals/rate/modelIDs/Images/SLO; only first300s arrival prefix, not a compressed600s trace. Readiness750s +arrival300s +drain120s +boot/teardown30s =1200s. Whole-run queue cap required; unfinished startup/traffic is censored, not zero attainment. Compare only vendor twins carrying window300, never old600s ModelOS numbers."
+}

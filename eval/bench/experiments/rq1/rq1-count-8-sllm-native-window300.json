@@ -1,0 +1,504 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "engine": "sllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "served_model": "rq1-m00",
+ "port": 18000,
+ "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 750,
+ "request_timeout_ms": 120000,
+ "open_repeats": 1,
+ "component_profiles": false,
+ "measurement_policy": "per-model SLO attainment against each model's own TTFT and time-a-token targets times the scale (client scaled_slo), completion counts, and the fixed interactive and 100 ms tiers; text differences report-only",
+ "lifecycle": {
+  "engine": "sllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+  "replay_time_scale": 1.0,
+  "models": [
+   {
+    "engine": "sllm",
+    "name": "rq1-m00",
+    "model_id": "rq1-m00",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18000,
+    "served_model": "rq1-m00",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18000",
+     "--start-cluster"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m00",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install",
+     "cluster_models": [
+      {
+       "name": "rq1-m00",
+       "path": "{data:qwen3-0_6b_hf}",
+       "canonical_name": "qwen3-0.6b-half"
+      },
+      {
+       "name": "rq1-m01",
+       "path": "{data:qwen3-8b-hf}",
+       "canonical_name": "qwen3-8b-half"
+      },
+      {
+       "name": "rq1-m02",
+       "path": "{data:qwen3guard-0_6b_hf}",
+       "canonical_name": "qwen3guard-gen-0.6b"
+      },
+      {
+       "name": "rq1-m03",
+       "path": "{data:qwen3-0_6b_hf}",
+       "canonical_name": "qwen3-0.6b-half"
+      },
+      {
+       "name": "rq1-m04",
+       "path": "{data:qwen3guard-0_6b_hf}",
+       "canonical_name": "qwen3guard-gen-0.6b"
+      },
+      {
+       "name": "rq1-m05",
+       "path": "{data:qwen3guard-8b_hf}",
+       "canonical_name": "qwen3guard-gen-8b"
+      },
+      {
+       "name": "rq1-m06",
+       "path": "{data:qwen3-0_6b_hf}",
+       "canonical_name": "qwen3-0.6b-half"
+      },
+      {
+       "name": "rq1-m07",
+       "path": "{data:qwen3guard-0_6b_hf}",
+       "canonical_name": "qwen3guard-gen-0.6b"
+      }
+     ],
+     "mem_pool_size": "20GB",
+     "ray_head_cpus": 12,
+     "ray_control_slots": 2
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m01",
+    "model_id": "rq1-m01",
+    "path": "{data:qwen3-8b-hf}",
+    "port": 18001,
+    "served_model": "rq1-m01",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18001"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m01",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m02",
+    "model_id": "rq1-m02",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18002,
+    "served_model": "rq1-m02",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18002"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m02",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m03",
+    "model_id": "rq1-m03",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18003,
+    "served_model": "rq1-m03",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18003"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m03",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m04",
+    "model_id": "rq1-m04",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18004,
+    "served_model": "rq1-m04",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18004"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m04",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m05",
+    "model_id": "rq1-m05",
+    "path": "{data:qwen3guard-8b_hf}",
+    "port": 18005,
+    "served_model": "rq1-m05",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18005"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m05",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m06",
+    "model_id": "rq1-m06",
+    "path": "{data:qwen3-0_6b_hf}",
+    "port": 18006,
+    "served_model": "rq1-m06",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18006"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m06",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   },
+   {
+    "engine": "sllm",
+    "name": "rq1-m07",
+    "model_id": "rq1-m07",
+    "path": "{data:qwen3guard-0_6b_hf}",
+    "port": 18007,
+    "served_model": "rq1-m07",
+    "api": "chat",
+    "corpus": "bench/corpora/rq1-count-8-window300.jsonl",
+    "argv": [
+     "{data:venv_sllm}/bin/python",
+     "bench/scripts/sllm-rq1-server.py",
+     "--config",
+     "{backend}/server.json",
+     "--port",
+     "18007"
+    ],
+    "env": {
+     "PYTHONPATH": "{data:sllm_source}:/workspaces/repository/eval/bench/scripts",
+     "HF_HUB_OFFLINE": "1",
+     "TRANSFORMERS_OFFLINE": "1",
+     "TOKENIZERS_PARALLELISM": "false",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "model_name": "rq1-m07",
+     "storage": "{data:sllm_rq1_store}",
+     "job_root": "{job}",
+     "worker_process_setup_hook": "sllm_rq1_observer.install"
+    }
+   }
+  ],
+  "slo": {
+   "scale": 1.0,
+   "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+   "models": {
+    "rq1-m00": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m01": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m02": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m03": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m04": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m05": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m06": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    },
+    "rq1-m07": {
+     "ttft_ms": 2000,
+     "tpot_ms": 100
+    }
+   }
+  },
+  "closed_clients": false,
+  "think_s": 0.0
+ },
+ "artifacts": [
+  {
+   "path": "bench/corpora/rq1-count-8-window300.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/rq1-count-8-window300.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sllm}",
+   "immutable": true
+  },
+  {
+   "path": "{data:sllm_source}",
+   "immutable": true
+  },
+  {
+   "path": "{data:sllm_rq1_store}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-rq1-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-native-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm-transformers-server.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_runtime.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_native_observer.py",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/sllm_rq1_observer.py",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3-8b-hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3guard-0_6b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen3guard-8b_hf}",
+   "immutable": true
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-vllm",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  }
+ ],
+ "oracle_provenance": {
+  "engine": "ServerlessLLM0.8 native policy with recorded-prompt adapter",
+  "diagnostic": true,
+  "original_point": "bench/experiments/rq1/rq1-count-8-modelos-window300.json",
+  "prompt_receipt": "eval/bench/evidence/sllm-rq1-prompt-cpu.json",
+  "boundary": "Native ServerlessLLM0.8 policy on exact rq1-count-8-modelos.json requests/modelIDs/checkpoints/arrivals/SLO: original Ray controller/storage-aware scheduler/routers/autoscaler and TransformersBackend, no ReplayPool admission. One canonical author-format checkpoint per source, logical IDs alias its files, with separate native model instances. RQ1-only tokenizer proxy preserves already-rendered Qwen prompts verbatim; live callback observer overhead disclosed. CPU prompt/token audit is not a native policy/function or SLO result. CPU-only preparation now completed all four canonical formats and16 logical aliases; see eval/bench/evidence/sllm-rq1-store-prepared-cpu.json. Replays reuse prepared files; native store CUDA operation/read-only-store behavior and policy function remain unverified. Mixed-trace r3 stopped before Ray and is not an RQ1 function receipt. No new GPU run submitted; wait for explicit GPU yours.",
+  "recorded_client_receipt": "eval/bench/evidence/rq1-recorded-client-config-cpu.json",
+  "source_scene": "eval/bench/experiments/rq1/rq1-count-8-sllm-native.json",
+  "comparison_scene": "rq1-count-8-modelos-window300",
+  "window_s": 300,
+  "startup_observation": {
+   "models": [],
+   "recorded_model_start_sum_s": null,
+   "recorded_start_sum_exceeds_15min": null,
+   "boundary": "No completed per-model start journal for this exact original point; no extrapolation from other engines/counts."
+  }
+ },
+ "boundary": "RQ1 first300s arrival window; comparison ModelOS twin=rq1-count-8-modelos-window300. Same immutable corpus, original timestamps/text/outputlengths/modelIDs/rate/scaledSLO; unchanged vendor engine/process/sleep/MPS/storage policy and memory shares. No time dilation/resampling. Readiness750s +arrival300s +drain120s +boot/teardown30s=1200s; queuehardcap required. A readiness refusal is budget-censored startup, not zero SLO/model-count infeasibility. No measured per-model startup journal available for this exact point.  Start intervals exclude parks and other setup; the300s replay alone cannot fix a park that never completes.",
+ "slo": {
+  "scale": 1.0,
+  "source": "docs/osdi/plan.md section 2: MLPerf server SLO (TTFT <= 2 s, TPOT <= 100 ms; the Llama-3.1-8B class) for every dense model up to 8B; docs/osdi/experiments.md RQ1 (c) scales it",
+  "models": {
+   "rq1-m00": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m01": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m02": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m03": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m04": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m05": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m06": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   },
+   "rq1-m07": {
+    "ttft_ms": 2000,
+    "tpot_ms": 100
+   }
+  }
+ },
+ "closed_clients": false,
+ "think_s": 0.0,
+ "store_preparation_receipt": "eval/bench/evidence/sllm-rq1-store-prepared-cpu.json"
+}
