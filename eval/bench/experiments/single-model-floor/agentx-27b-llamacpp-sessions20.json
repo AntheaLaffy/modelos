@@ -81,7 +81,7 @@
    "https://github.com/ggml-org/llama.cpp/blob/master/tools/server/README.md"
   ]
  },
- "guest_memory_mib": 65536,
+ "guest_memory_mib": 40960,
  "closed_clients": true,
  "think_s": 0,
  "replay_time_scale": 1,

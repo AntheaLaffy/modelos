@@ -204,6 +204,6 @@
   ]
  },
  "whole_run_timeout_s": 1200,
- "guest_memory_mib": 65536,
+ "guest_memory_mib": 40960,
  "no_cache_flush": true
 }
