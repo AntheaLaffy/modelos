@@ -91,5 +91,25 @@
    }
   },
   "boundary": "No timing imported and no vendor rerun; only three missing references attached to the unchanged request corpus."
- }
+ },
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b.json",
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3-0.6B",
+   "key": 1,
+   "source": "Qwen/Qwen3-0.6B"
+  },
+  "configuration": {
+   "hidden_size": 1024,
+   "intermediate_size": 3072,
+   "num_hidden_layers": 28,
+   "num_attention_heads": 16,
+   "num_key_value_heads": 8,
+   "head_dim": 128,
+   "vocab_size": 151936
+  }
+ },
+ "gpu_paths": [
+  "native"
+ ]
 }
