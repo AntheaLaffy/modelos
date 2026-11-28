@@ -31,15 +31,18 @@ def validate(bundle_path,definitions):
     flash=bundle["family"]=="flash"
     if flash:
         import transformers.models.qwen4_exp.modeling_qwen4_exp
-    canonical=TraceCanonicalizer(None if flash else load("final_norm"),definitions,bundle["config"])
+    pattern_name="norm_pattern" if flash and "norm_pattern" in bundle["exports"] else (None if flash else "final_norm")
+    canonical=TraceCanonicalizer(load(pattern_name) if pattern_name else None,definitions,bundle["config"])
     pending=[]
     gemms={}
     gemm_count=0
     report=dict(scope="CPU rewritten inference graph and source pattern coverage; no GPU/runtime evidence",matches={})
     names=["linear_attention","ple_layer_1","indexed_attention"] if flash else ["linear_attention","full_attention","final_norm"]
+    if pattern_name and pattern_name not in names:
+        names.append(pattern_name)
     for name in names:
         ep=load(name).run_decompositions({})
-        original=cpu_copy(ep.graph_module) if name=="final_norm" else None
+        original=cpu_copy(ep.graph_module) if name==pattern_name else None
         count=canonical.apply(ep)
         for region in canonical.gemm_regions[gemm_count:]:
             gemms.setdefault(region["definition"],region)
@@ -52,9 +55,11 @@ def validate(bundle_path,definitions):
 
         if count["gdn"]:
             pending.append((name,canonical.gdn_regions[-1]))
-        if name=="final_norm":
-            x=torch.randn(1,128,5120,dtype=torch.bfloat16)
-            w=torch.randn(5120,dtype=torch.bfloat16)*0.1
+        if name==pattern_name:
+            placeholders=[n for n in original.graph.nodes if n.op=="placeholder"]
+            wmeta,xmeta=[n.meta["val"] for n in placeholders]
+            x=torch.randn(tuple(xmeta.shape),dtype=xmeta.dtype)
+            w=torch.randn(tuple(wmeta.shape),dtype=wmeta.dtype)*0.1
             expected=original(w,x)[0]
             actual=cpu_copy(ep.graph_module)(w,x)[0]
             error=actual.float()-expected.float()
@@ -162,6 +167,6 @@ def main():
     p=argparse.ArgumentParser(__doc__);p.add_argument("--bundle",required=True)
     p.add_argument("--definitions",required=True);p.add_argument("--output",required=True)
     a=p.parse_args();r=validate(a.bundle,a.definitions)
-    Path(a.output).write_text(json.dumps(r,indent=2)+"\n")
-    print(json.dumps(r))
+    Path(a.output).write_text(json.dumps(r,indent=2,default=str)+"\n")
+    print(json.dumps(r,default=str))
 if __name__=="__main__":main()

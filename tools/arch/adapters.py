@@ -6,6 +6,7 @@ registered. These adapters expose explicit packing/dtype contracts for the
 canonicalizer; native-runtime dispatch remains separate.
 """
 import collections
+import ast
 import json
 from pathlib import Path
 import torch
@@ -22,6 +23,7 @@ class TraceAdapters:
         self.functions = {}
         self.calls = collections.Counter()
         self.gemm_definitions = {}
+        self.rms_definitions = {}
         for path in self.dataset.glob("definitions/**/*.json"):
             definition = json.loads(path.read_text())
             inputs=definition.get("inputs",{})
@@ -32,9 +34,20 @@ class TraceAdapters:
                 and inputs["B"].get("shape")==["N","K"]
                 and definition.get("outputs",{}).get("C",{}).get("dtype")=="float16"
                 and all(axes.get(x,{}).get("type")=="const" for x in ["N","K"]))
+            # Epsilon is fixed by the original reference body, not an input
+            # axis. Read its literal along with the schema's width/dtypes.
+            rms=(definition.get("op_type")=="rmsnorm" and set(inputs)=={"hidden_states","weight"}
+                and axes.get("hidden_size",{}).get("type")=="const")
+            if rms:
+                eps=[n.value.value for n in ast.walk(ast.parse(definition["reference"]))
+                    if isinstance(n,ast.Assign) and isinstance(n.value,ast.Constant)
+                    and any(isinstance(t,ast.Name) and t.id=="EPS" for t in n.targets)]
+                rms=eps==[1e-6]
+            if rms:
+                self.rms_definitions[axes["hidden_size"]["value"]]=definition["name"]
             if plain:
                 self.gemm_definitions[(axes["N"]["value"],axes["K"]["value"])]=definition["name"]
-            if plain or definition["name"] in {self.RMS, self.GQA, self.GDN}:
+            if plain or rms or definition["name"] in {self.RMS, self.GQA, self.GDN}:
                 self.definitions[definition["name"]] = (path, definition)
 
     def reference(self, name, *args):
@@ -47,7 +60,7 @@ class TraceAdapters:
         return self.functions[name](*args)
 
     @torch.no_grad()
-    def qwen_offset_rmsnorm(self, hidden, stored_weight):
+    def qwen_offset_rmsnorm(self, hidden, stored_weight, definition=None):
         """Keep FP32(1+BF16 weight), FP32 multiply, then source output cast.
 
         The original reference accepts float32 tensors and preserves the input
@@ -57,7 +70,8 @@ class TraceAdapters:
         width = stored_weight.numel()
         flat = hidden.reshape(-1, width).float()
         effective_weight = torch.add(stored_weight.float(), 1.0)
-        result = self.reference(self.RMS, flat, effective_weight)
+        definition=self.rms_definitions[width] if definition is None else definition
+        result = self.reference(definition, flat, effective_weight)
         return result.to(hidden.dtype).reshape(hidden.shape)
 
     @torch.no_grad()

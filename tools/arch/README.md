@@ -216,7 +216,7 @@ kernel equivalence.
 The default sequence2 QSA export covers the real tail path, not complete-block
 pooling. A sequence8 library export fails at modeling_qwen4_exp.py:728 on the
 data-dependent nonzero visibility count; the original failure is retained.
-No visibility specialization, fabricated pooling node or replacement forward
+The default two-token path adds no visibility specialization, fabricated pooling node or replacement forward
 is inserted. A longer independent pooled-QSA graph remains open.
 
 Original Trace schemas accompany explicit gaps for GDN v48, grouped/shifted
@@ -246,8 +246,8 @@ checking both source cuts and dispatch independently of registration order.
 Only GDN is selected on Flash. Hyper-connections, grouped/offset norms, PLE,
 routed experts and QSA remain their original ATen dataflow. The scaffold still
 provides the actual repeat, masks and rotary values. Sequence2 covers the QSA
-tail; full-block pooling, cache state, quantization and native installation are
-not established. GDN's nearest Trace Definition is an explicit port/shape
+tail; optional guarded full-block pooling is described below. Cache state,
+quantization and native installation are not established. GDN's nearest Trace Definition is an explicit port/shape
 description variant; the CPU reference executes the original exported source,
 not the dataset's raw-gate reference. Its internal temporary tensors are managed
 by Torch and are excluded from MOSARC slot counts.
@@ -315,3 +315,17 @@ but remains below the actual 2048-token indexer budget; no cap-saturated sparse
 selection, long-context, arbitrary-mask, cache, quantized or GPU claim follows.
 Original draft failures and all raw receipts remain available. QSA has no exact
 Trace Definition; its real ATen and guard nodes are retained in MOSARC01.
+
+## Norm widths from original Definitions
+
+Plain RMSNorm schemas supply constant widths and input dtypes. The adapter
+also reads the original reference's EPS literal so the original 1e-6 source
+pattern selects the same reference epsilon. Library FX matching chooses an
+exact width; it does not pad or reinterpret grouped normalization.
+
+Flash exports its original Qwen4ExpTextRMSNorm at the indexer head width as a
+pattern. The ungrouped h128 indexer norms can use rmsnorm_h128, while grouped
+h2560 and Q/K h256 retain their source operations because no exact Definition
+is present. Offset weight arithmetic still passes FP32(1+BF16 weight) to the
+original reference and casts only after multiplication. The base BF16 kernel
+ABI is unchanged; this is an explicit CPU-reference dtype adapter.

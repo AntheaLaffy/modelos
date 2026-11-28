@@ -17,14 +17,14 @@ _ATTENTION_CALLS = collections.Counter()
 
 
 @torch.library.custom_op("modelos_trace::qwen_offset_rmsnorm", mutates_args=(), device_types="cpu")
-def qwen_offset_rmsnorm(hidden: torch.Tensor, stored_weight: torch.Tensor) -> torch.Tensor:
+def qwen_offset_rmsnorm(hidden: torch.Tensor, stored_weight: torch.Tensor, definition: str) -> torch.Tensor:
     if _LIBRARY is None:
         raise RuntimeError("configure the Trace reference dataset before CPU execution")
-    return _LIBRARY.qwen_offset_rmsnorm(hidden, stored_weight)
+    return _LIBRARY.qwen_offset_rmsnorm(hidden, stored_weight, definition)
 
 
 @qwen_offset_rmsnorm.register_fake
-def _fake_rmsnorm(hidden, stored_weight):
+def _fake_rmsnorm(hidden, stored_weight, definition):
     return torch.empty_like(hidden)
 
 
@@ -132,10 +132,6 @@ class TraceCanonicalizer:
             raise ValueError("the original RMSNorm export must bind weight and hidden")
         self.weight, self.hidden = placeholders
         self.output = next(n for n in self.pattern.graph.nodes if n.op == "output").all_input_nodes[0]
-        schema = self.library.definitions[TraceAdapters.RMS][1]
-        self.width = schema["axes"]["hidden_size"]["value"]
-        self.hidden_dtype = getattr(torch, schema["inputs"]["hidden_states"]["dtype"])
-        self.weight_dtype = getattr(torch, schema["inputs"]["weight"]["dtype"])
         constants = {n.args[1] for n in self.pattern.graph.nodes
             if n.op=="call_function" and n.target==torch.ops.aten.add.Tensor
             and len(n.args)>1 and isinstance(n.args[1],float)}
@@ -144,16 +140,21 @@ class TraceCanonicalizer:
         graph = torch.fx.Graph()
         weight = graph.placeholder(self.weight.name)
         hidden = graph.placeholder(self.hidden.name)
-        result = graph.call_function(torch.ops.modelos_trace.qwen_offset_rmsnorm.default,(hidden,weight))
+        result = graph.call_function(torch.ops.modelos_trace.qwen_offset_rmsnorm.default,(hidden,weight,"matched_from_definition"))
         graph.output((result,))
         self.replacement = torch.fx.GraphModule({},graph)
 
     def compatible(self, match, original_graph, pattern_graph):
         w = match.nodes_map[self.weight].meta.get("val")
         x = match.nodes_map[self.hidden].meta.get("val")
-        return (isinstance(w,torch.Tensor) and isinstance(x,torch.Tensor)
-            and tuple(w.shape)==(self.width,) and x.shape[-1]==self.width
-            and w.dtype==self.weight_dtype and x.dtype==self.hidden_dtype)
+        if not isinstance(w,torch.Tensor) or not isinstance(x,torch.Tensor) or w.ndim!=1 or x.shape[-1]!=w.shape[0]:
+            return False
+        definition=self.library.rms_definitions.get(w.shape[0])
+        if definition is None:
+            return False
+        schema=self.library.definitions[definition][1]
+        return (w.dtype==getattr(torch,schema["inputs"]["weight"]["dtype"])
+            and x.dtype==getattr(torch,schema["inputs"]["hidden_states"]["dtype"]))
 
     def apply_rms(self, exported):
         if self.pattern is None:
@@ -165,7 +166,10 @@ class TraceCanonicalizer:
             for node in replacement.replacements:
                 if node.op=="call_function" and node.target==torch.ops.modelos_trace.qwen_offset_rmsnorm.default:
                     node.meta = dict(original.meta)
-                    node.meta["trace_definition"] = TraceAdapters.RMS
+                    weight = replacement.nodes_map[self.weight].meta["val"]
+                    definition = self.library.rms_definitions[weight.shape[0]]
+                    node.args = (*node.args[:2],definition)
+                    node.meta["trace_definition"] = definition
                     node.meta["trace_adapter"] = "qwen_fp32_offset_weight_rmsnorm"
                     node.meta["trace_contract"] = dict(cpu_reference="original Trace reference",
                         reference_abi="FP32 hidden/effective weight/output, source BF16 cast")

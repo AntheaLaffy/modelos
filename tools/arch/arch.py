@@ -196,7 +196,7 @@ def export_flash(a):
     import torch
     from transformers import AutoConfig
     from transformers.masking_utils import create_causal_mask
-    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextDecoderLayer,Qwen4ExpTextGatedResidual,Qwen4ExpTextModel
+    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextDecoderLayer,Qwen4ExpTextGatedResidual,Qwen4ExpTextModel,Qwen4ExpTextRMSNorm
     torch.set_num_threads(1)
     cfg=AutoConfig.from_pretrained(a.model,local_files_only=True).text_config
     cfg._attn_implementation="eager";cfg._experts_implementation="batched_mm"
@@ -239,6 +239,13 @@ def export_flash(a):
         ep=export_module(module,args,out/name)
         bundle["exports"][name]=dict(nodes=name+".json",
             range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
+    # Capture the original ungrouped indexer norm as a library FX pattern.
+    # Its width is selected against original Trace Definitions by the compiler.
+    with torch.device("meta"):
+        norm=Qwen4ExpTextRMSNorm(cfg.indexer_head_dim,eps=cfg.rms_norm_eps).to(torch.bfloat16)
+        sample=torch.empty((1,a.sequence,cfg.indexer_n_heads,cfg.indexer_head_dim),dtype=torch.bfloat16)
+    ep=export_module(norm,(sample,),out/"norm_pattern")
+    bundle["exports"]["norm_pattern"]=dict(nodes="norm_pattern.json",range_constraints={})
     # Export the original TextModel around one original indexed layer. The
     # independent compiler takes the model's real prelude and its live-outs.
     with torch.device("meta"):

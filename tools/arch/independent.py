@@ -331,7 +331,7 @@ def flash_schemas(root, exports):
     import torch
     desired = ["gdn_prefill_qk16_v32_d128_k_last", "rmsnorm_h2048",
                "gqa_paged_prefill_causal_h24_kv4_d128_ps1",
-               "trtllm_fp4_block_scale_moe_topk10_e128_h2048_i512"]
+               "trtllm_fp4_block_scale_moe_topk10_e128_h2048_i512", "rmsnorm_h128"]
     definitions = {}
     for path in Path(root).glob("definitions/**/*.json"):
         d = json.loads(path.read_text())
@@ -358,6 +358,8 @@ def flash_schemas(root, exports):
             missing_definition=f"gdn_prefill_qk{qk}_v{vh}_d{dim}_k_last",
             exported_axes=dict(num_q_heads=qk,num_k_heads=qk,num_v_heads=vh,head_size=dim),
             status="original exported GDN region canonicalized as an explicit port/shape variant; no raw-gate Trace or native binding equivalence"),
+        dict(name="flash_indexer_offset_rmsnorm",nearest=desired[4],
+            status="original ungrouped h128 source pattern canonicalized to the original Trace CPU reference with FP32 offset weight; grouped h2560 remains ATen"),
         dict(name="flash_grouped_fp32_offset_rmsnorm", nearest=desired[1],
             missing_definition=f"grouped RMSNorm h{hidden}, FP32(1+BF16 weight), multiply before cast",
             exported_axes=dict(hidden_size=hidden,streams=g["attn_hyper_connection.hc_norm.weight"].shape[0]//hidden),
@@ -388,7 +390,7 @@ def lower_flash(a, bundle, bp):
     compiler = Compiler()
     compiler.family = "flash"
     from canonical import TraceCanonicalizer
-    compiler.canonicalizer = TraceCanonicalizer(None,a.definitions)
+    compiler.canonicalizer = TraceCanonicalizer(exports.get("norm_pattern"),a.definitions)
     scaffold = exports["scaffold"].run_decompositions({})
     compiler.normalized["prelude"] = scaffold
     ns = list(scaffold.graph.nodes)
@@ -442,7 +444,7 @@ def lower_flash(a, bundle, bp):
         facts_source="original export tensor sizes and library symbolic bounds",
         buffers_source="actual FX liveness; persistent hidden/logits and prelude boundary values",
         operands_source="export input signatures, FX arguments and source-derived model boundary aliases",
-        canonicalization="original GDN cores and exact-dimension source-dtype GEMM use CPU references; unmatched Flash operations remain ATen",
+        canonicalization="exact-width offset RMSNorm, original GDN cores and exact-dimension source-dtype GEMM use CPU references; unmatched Flash operations remain ATen",
         canonical_operations=compiler.canonicalizer.calls(compiler.stages),
         canonical_matches_per_fragment=compiler.canonical_matches,
         graph_bytes=Path(a.output).stat().st_size,stages=len(compiler.stages),
