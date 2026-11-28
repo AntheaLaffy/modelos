@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 os.environ["CUDA_VISIBLE_DEVICES"]=""
 import torch
-from canonical import TraceCanonicalizer, cpu_reference
+from canonical import TraceCanonicalizer, cpu_reference, original_causal_mask
 
 
 def cpu_copy(gm):
@@ -31,7 +31,7 @@ def validate(bundle_path,definitions):
     flash=bundle["family"]=="flash"
     if flash:
         import transformers.models.qwen4_exp.modeling_qwen4_exp
-    canonical=TraceCanonicalizer(None if flash else load("final_norm"),definitions)
+    canonical=TraceCanonicalizer(None if flash else load("final_norm"),definitions,bundle["config"])
     pending=[]
     gemms={}
     gemm_count=0
@@ -104,6 +104,26 @@ def validate(bundle_path,definitions):
             rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()),
             input_shapes=[list(t.shape) for t in inputs],input_strides=[list(t.stride()) for t in inputs],
             source_dtype=str(inputs[0].dtype),base_definition_dtype="float16",reference="original Trace reference")
+    report["attention_rewritten_cpu_results"]=[]
+    for region in canonical.attention_regions:
+        entry=region["entry"];indices=entry["indices"]
+        values=[torch.randn(tuple(n.meta["val"].shape),dtype=n.meta["val"].dtype) for n in region["inputs"]]
+        query=values[indices["query"]]
+        source=cpu_reference(region["original"])
+        replacement=region["replacement"]
+        cases={"original_causal_mask":original_causal_mask(entry["config"],query),
+            "unmasked_input":torch.zeros_like(values[indices["mask"]])}
+        results={}
+        for name,mask in cases.items():
+            values[indices["mask"]]=mask
+            expected=source(*values)
+            actual=replacement.target(replacement.args[0],values)
+            error=actual.float()-expected.float()
+            results[name]=dict(elements=error.numel(),mismatches=int(torch.count_nonzero(error)),
+                max_abs=float(error.abs().max()),rms=float(error.square().mean().sqrt()),finite=bool(torch.isfinite(actual).all()))
+        report["attention_rewritten_cpu_results"].append(dict(results=results,
+            source_port_order=[n.name for n in region["inputs"]],indices=indices,scale=entry["scale"]))
+    report["attention_unhandled"]=canonical.attention_unhandled
     report["reference_calls"]=canonical.reference_counts()
     report["gdn_unhandled"]=canonical.gdn_unhandled
     report["interpretation"]="Pattern coverage and numeric differences are recorded; no numeric acceptance threshold."

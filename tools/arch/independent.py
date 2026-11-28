@@ -276,7 +276,7 @@ def schema_report(root, exports):
         dict(name="dense_causal_gqa_head256", nearest=names["attention"],
             missing_definition=f"gqa_ragged_prefill_causal_h{qh}_kv{kv}_d{hd}",
             exported_axes=dict(num_qo_heads=qh,num_kv_heads=kv,head_dim=hd),
-            status="D256 CPU head-grouping composition implemented in adapters.TraceAdapters.grouped_causal_attention; source ATen retained",
+            status="D256 source core canonicalized to four original Trace head-grouping calls for the original causal mask; arbitrary mask retains original exported CPU core",
             requirements=["four h8/kv1/d256 ragged reference calls; pad/crop head axis only", "ragged causal layout; native cache/state and source precision remain separate",
                 "preserve q/k normalization, RoPE and output gate outside the attention core"]),
     ], policy="No unsupported Definition is renamed or emitted as an executable kernel.")
@@ -297,7 +297,7 @@ def lower(a):
         exports[fragment] = torch.export.load((bp.parent / entry["nodes"]).with_suffix(".pt2"))
     from canonical import TraceCanonicalizer
     compiler = Compiler()
-    compiler.canonicalizer = TraceCanonicalizer(exports["final_norm"], a.definitions)
+    compiler.canonicalizer = TraceCanonicalizer(exports["final_norm"], a.definitions, bundle["config"])
     compiler.fragment(exports["embedding"], "embedding", 0, 0)
     for layer, kind in enumerate(bundle["config"]["layer_types"]):
         compiler.fragment(exports[kind], kind, layer, 0)
@@ -310,7 +310,7 @@ def lower(a):
         facts_source="exported tensor element sizes, dimensions and liveness (library symbolic bounds)",
         buffers_source="liveness reuse, persistent exported hidden/logits values",
         operands_source="ExportedProgram input signatures and FX args/kwargs/output dataflow",
-        canonicalization="matched RMSNorm, exact-dimension source-dtype GEMM and original GDN cores use CPU references; unmatched operations remain ATen",
+        canonicalization="matched RMSNorm/GEMM, source GDN cores and mask-aware causal GQA use CPU references; unmatched operations remain ATen",
         canonical_operations=compiler.canonicalizer.calls(compiler.stages),
         canonical_matches_per_fragment=compiler.canonical_matches,
         graph_bytes=Path(a.output).stat().st_size, stages=len(compiler.stages),

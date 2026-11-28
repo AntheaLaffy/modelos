@@ -266,3 +266,22 @@ The check takes the real exported tensor shapes/strides and compares one
 source mm per matched Definition against the original imported reference.
 Differences are reported as values and never used as a tolerance gate. There
 is no own matrix-multiply implementation or device code.
+
+## Q27 dense causal attention CPU canonicalization
+
+The original library attention_interface call provenance selects its value
+region. PyTorch split_module extracts the real Q/K/V/mask boundary; the two
+source matmul operand ancestries identify Q, K and V, and the remaining port
+is the live mask. The scalar scale is taken from the actual score multiply.
+The selected batch1/Q24/KV4/D256 output uses four original h8/kv1/d256
+references through the existing head-grouping adapter. No attention algorithm
+or device code is implemented here.
+
+The operation keeps the actual mask input. CPU dispatch compares it with the
+original Transformers create_causal_mask result; a different mask runs the
+original extracted masked source core. The causal Trace path uses FP32 score
+and probability intermediates, while the original eager BF16 source rounds
+them; the arithmetic report records that difference. A separate unmasked-input
+check verifies mask preservation and the original-core path. Neither result is
+a numeric tolerance gate or native/GPU/cache equivalence claim. Flash QSA is
+not selected by this pass.
