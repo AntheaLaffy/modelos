@@ -346,3 +346,19 @@ exported modules. They exercise operand order, dtype materialization and slot
 reuse. They do not execute the whole model, arbitrary-stride view operations,
 native kernels, quantized weights or GPU code, and numeric differences are
 reported without a tolerance gate.
+
+## Multiple input ports in binary CPU replay
+
+The Q27 replay can also select the original ATen GDN recurrence cone or its
+canonical five-input operation, and the four-input Q/K/V/mask attention core.
+Cut values and port correspondence come from the original library FX region
+and its argument tree; the bytes being executed remain the generated MOSARC01
+descriptors and production-resolved arena offsets. Each source cut is bound
+once, so later buffer reuse cannot be hidden by resetting its input.
+
+BF16 Q/K/V/beta, FP32 log decay and the live attention mask retain their own
+shapes, dtype and parsed role/address. Causal and unmasked attention inputs
+exercise the original Trace composition and the original masked-source path,
+with differences recorded as numbers. No own GDN/attention arithmetic is
+implemented. This remains an isolated CPU binding check, not GPU/state/cache
+or whole-model qualification.
