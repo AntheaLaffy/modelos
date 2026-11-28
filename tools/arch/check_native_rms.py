@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: MIT
 """Observe the retained native RMS weight transform using original CPU references."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 import subprocess
@@ -64,9 +65,26 @@ def check(binding,model,definitions,tool,sass_output):
     image_reference=library.reference(TraceAdapters.RMS,x.float(),native.float()).to(x.dtype)
     gemma_reference=library.qwen_offset_rmsnorm(x,native)
     witness=program_witness(report,tool,sass_output)
+    checks=[]
+    shards={index[b["hf_tensor"]] for b in report["bindings"]}
+    with ExitStack() as stack:
+        handles={shard:stack.enter_context(safe_open(root/shard,framework="pt",device="cpu")) for shard in shards}
+        with Path(source["image"]).open("rb") as image_file:
+            for binding in report["bindings"]:
+                extent=binding["weight_source"];key=binding["hf_tensor"]
+                image_file.seek(extent["offset"])
+                value=torch.frombuffer(bytearray(image_file.read(extent["bytes"])),dtype=torch.bfloat16).clone()
+                hf=handles[index[key]].get_tensor(key).to(torch.bfloat16)
+                checks.append(dict(layer=binding["layer"],hf_tensor=key,role=binding["source_weight_role"],
+                    image_extent=extent,difference=difference(value,hf)))
+    total=sum(c["difference"]["elements"] for c in checks)
+    mismatches=sum(c["difference"]["mismatches"] for c in checks)
     return dict(scope=report["scope"],bound_operations=report["bound_operations"],
         unbound_operations=report["unbound_operations"],program=report["program"],
         weight_source=source,hf_tensor=name,hf_dtype=str(stored.dtype),
+        weight_summary=dict(bindings=len(checks),unique_hf_tensors=len({c["hf_tensor"] for c in checks}),
+            elements=total,mismatches=mismatches,max_abs=max(c["difference"]["max_abs"] for c in checks)),
+        weight_checks=checks,
         native_vs_stored=difference(native,export_weight),
         native_vs_fp32_effective=difference(native,effective),
         native_vs_bf16_effective=difference(native,effective.to(torch.bfloat16)),
@@ -82,5 +100,5 @@ def main():
     for name in ["binding","model","definitions","output"]:p.add_argument("--"+name,required=True)
     p.add_argument("--cuobjdump",required=True)
     a=p.parse_args();result=check(a.binding,a.model,a.definitions,a.cuobjdump,str(Path(a.output).with_suffix(".sass")))
-    Path(a.output).write_text(json.dumps(result,indent=2)+"\n");print(json.dumps(result))
+    Path(a.output).write_text(json.dumps(result,indent=2)+"\n");print(json.dumps({key:value for key,value in result.items() if key not in {"weight_checks","program_witness"}}))
 if __name__=="__main__":main()

@@ -366,9 +366,10 @@ or whole-model qualification.
 ## Existing native RMS call-frame candidate
 
 `modelos-arch-host native-rms graph.bin layers rows report.json` composes a
-generated graph and selects its h5120 final-norm operation. Its real binary
+generated graph and selects its h5120 RMS operations. Its real binary
 argument/output indices resolve arena ranges, while the retained Image supplies
-the existing RMS program, launch specialization and final-norm weight range.
+the existing RMS program and launch specialization. Parsed source weight roles
+select the retained layer input/output norm ranges or the final norm range.
 The existing `Norm::build` constructs the original call frame under emulated
 Mapping owners; this command submits no GPU work and installs no runtime path.
 
@@ -396,3 +397,18 @@ that bias in FP32. The original Trace offset-weight adapter models this CPU
 semantics while keeping the BF16 stored tensor unchanged. Both plain and Gemma
 CPU hypotheses remain numerical observations; static SASS/source evidence and
 CPU agreement do not prove native GPU reduction accuracy or whole-model output.
+
+## All generated Q27 h5120 RMS bindings
+
+The host command joins every parsed h5120 norm's weight role to the original
+export manifest. The existing Model layer binding supplies each input/output
+norm range; the final norm uses the model's own final-norm binding. No scratch
+layout or stage order is taken from native arch.rs. The shared original Gemma
+RMS program builds each launch frame from the generated operand/output indices.
+
+The checker reads each corresponding small Image weight extent and original
+HF safetensor, retaining per-layer role/name/extent differences in its report.
+Only the final norm's CPU reference arithmetic is repeated: all bindings share
+the same checked width, dtype, epsilon and original kernel program. This is
+CPU call-frame and weight identity evidence, not 129 measured GPU invocations,
+a whole-model native interpreter, cache/MTP or quantized arithmetic proof.

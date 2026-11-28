@@ -340,14 +340,15 @@ fn native_rms(a: &[String]) {
     let model=qwen3_5::Model::bind(NativeBinding::new(directory,&parts).unwrap(),&s).unwrap();
     let (program,norm)=model.compiled().unwrap().norm(norm::Kind::Rms).unwrap();
     let kernel=model.programs().nth(program as usize).unwrap().unwrap();
-    let weight=model.final_norm().unwrap().range();
+    let final_weight=model.final_norm().unwrap().range();
     let mut offsets=[0;graph::MAX_BUFFERS];
     let arena_bytes=graph.layout(rows,&mut offsets).unwrap();
     let arena=owners.map(arena_base,arena_bytes);
+    let manifest:Value=serde_json::from_slice(&fs::read(format!("{}.json",&a[2])).unwrap()).unwrap();
     let mut bindings=Vec::new();
     for call in &calls {
         let desc:Value=serde_json::from_str(call["op"].as_str().unwrap()).unwrap();
-        if desc["source"]["fragment"]!="final_norm" || desc["trace_vocabulary"]["definition"]!="rmsnorm_h5120" {continue;}
+        if desc["trace_vocabulary"]["definition"]!="rmsnorm_h5120" {continue;}
         let input_index=desc["args"][0]["operand"].as_u64().unwrap() as usize;
         let weight_index=desc["args"][1]["operand"].as_u64().unwrap() as usize;
         let output_index=desc["outputs"]["operand"].as_u64().unwrap() as usize;
@@ -361,22 +362,39 @@ fn native_rms(a: &[String]) {
         assert_eq!(hidden,norm.columns);
         let source=(0..graph.stages()).map(|i|graph.stage(i).unwrap()).find(|stage|
             stage.first as u64==call["layer"].as_u64().unwrap() && graph.name(stage.op).unwrap()==call["op"].as_str().unwrap()).unwrap();
+        let role=source.operands[weight_index];
+        assert_eq!(role.kind,graph::Operand::WEIGHT);
+        let target=manifest["roles"]["weights"][role.index as usize]["target"].as_str().unwrap();
+        let (weight,hf_tensor)=if desc["source"]["fragment"]=="final_norm" {
+            (final_weight,"model.language_model.norm.weight".to_string())
+        } else {
+            let index=call["layer"].as_u64().unwrap() as u32;
+            let layer=model.layer(index).unwrap();
+            let weight=match target {
+                "input_layernorm.weight"=>layer.input_norm.range(),
+                "post_attention_layernorm.weight"=>layer.output_norm.range(),
+                _=>continue,
+            };
+            (weight,format!("model.language_model.layers.{index}.{target}"))
+        };
         let input=view(input_index);let output=view(output_index);
         let invocation=norm.build(rows,norm::Kind::Rms,[input,weight,output]).unwrap();
         bindings.push(json!({"source_node":desc["source"],"layer":call["layer"],
-            "source_weight_role":[source.operands[weight_index].kind,source.operands[weight_index].index],
+            "source_weight_role":[role.kind,role.index],"source_tensor":target,"hf_tensor":hf_tensor,
+            "weight_source":{"image":hybrid_input::image().display().to_string(),
+                "offset":header.weights().offset+weight.address()-weights.virtual_address(),"bytes":weight.bytes()},
             "input":[input.address(),input.bytes()],"weight":[weight.address(),weight.bytes()],
             "output":[output.address(),output.bytes()],"native_op":invocation.op as u32,
             "grid":invocation.grid,"block":invocation.block,"shared":invocation.shared,
             "parameters":invocation.parameters(),"weight_adapter":"stored BF16 offset weight passed unchanged; compiled entry's Gemma bias requires separate program witness"}));
     }
-    let report=json!({"scope":"CPU-only generated final-RMS operand to existing Image-specialized Norm::build; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
+    let report=json!({"scope":"CPU-only generated exact-width RMS operands to existing Image-specialized Norm::build; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
         "rows":rows,"arena_base":arena_base,"composed_operations":calls.len(),"bound_operations":bindings.len(),"unbound_operations":calls.len()-bindings.len(),
         "program":program,"entry":String::from_utf8_lossy(kernel.entry),"origin":kernel.origin.map(String::from_utf8_lossy),
         "columns":norm.columns,"epsilon":f32::from_bits(norm.epsilon_bits),"rows_per_cta":norm.rows_per_cta,
         "program_source":{"image":hybrid_input::image().display().to_string(),"offset":kernel.offset,"bytes":kernel.bytes},
         "weight_source":{"image":hybrid_input::image().display().to_string(),
-            "offset":header.weights().offset+weight.address()-weights.virtual_address(),"bytes":weight.bytes()},
+            "offset":header.weights().offset+final_weight.address()-weights.virtual_address(),"bytes":final_weight.bytes()},
         "bindings":bindings});
     fs::write(&a[5],serde_json::to_vec_pretty(&report).unwrap()).unwrap();
     println!("native RMS candidate bindings={}, program={}, width={}",report["bound_operations"],program,norm.columns);
