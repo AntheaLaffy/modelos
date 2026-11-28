@@ -1,7 +1,7 @@
 # ModelOS design
 
 This file states the design the operator's words define. The words themselves
-are the raw record in `docs/user-instruction.md`, and they govern; the numbers
+are the raw record in the operator's instruction log (private), and they govern; the numbers
 below are quote numbers there. Where the code stands against this design is
 `docs/design-status.md`. What happens next, in order, is `docs/todo.md`. Only
 the coordinator edits this file (quote 37).

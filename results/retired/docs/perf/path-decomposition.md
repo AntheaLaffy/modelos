@@ -2,7 +2,7 @@
 
 This extends the earlier GPU-window analysis to the whole request. The current
 task specifies the six layers and the attribution rule: an OS gain must exceed
-what tuned Linux can reproduce with the same kernels and engine. Claude decides
+what tuned Linux can reproduce with the same kernels and engine. the coordinator decides
 the technical direction. This report changes no design/operator text.
 
 All measurements here use **g485 / modelos-vfio / one RTX 5090 / driver
@@ -60,7 +60,7 @@ ModelOS. Their ratio cannot isolate an OS effect.
    it is not all removable scheduler computation. Linux profiles expose
    scheduler/batch scopes, kernel batch shapes and launch counts. Enclosing
    annotation durations include waiting and are recorded as coverage, not an
-   exclusive causal share. OMP=1 versus OMP=4 is a Linux tuning control.
+   exclusive causal share. aux=1 versus aux=4 is a Linux tuning control.
 5. **Request path, external client/framework/network layers.** Client endpoints
    include HTTP/binary encoding, TCP, protocol handling and stream delivery.
    Later runs retain aiohttp connection/header/body milestones, client JSON
@@ -123,7 +123,7 @@ The initial 64/1 B1 observations have TTFT P50 **5.161 ms (vLLM)** and
 take **23.593/18.553 ms**, with only about **1.51/1.64 ms** of GPU activity.
 That explicitly demonstrates severe instrumentation perturbation for this
 short shape; it does not establish an uninstrumented 6–9% GPU share.
-Nsight Systems controls and the separate OMP=1 sweep check the short-path
+Nsight Systems controls and the separate aux=1 sweep check the short-path
 conclusion with different overhead. The full tables retain each measurement
 instead of mixing a profiled numerator with an unprofiled denominator.
 

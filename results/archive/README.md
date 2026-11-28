@@ -16,7 +16,7 @@ Original immutable Git commit links and recorded hashes remain authoritative.
 
 Filesystem aliases preserve old script paths. Editable Markdown links use the
 canonical destinations. Protected design/operator/plan links are left unchanged;
-their exact migration map is in `docs/maintenance/link-moves.json` for Claude.
+their exact migration map is in `docs/maintenance/link-moves.json` for coordinator.
 GitHub does not traverse directory symlinks as a checkout does.
 
 `docs/perf/results`, `docs/megakernel` evidence, the input-bearing parts of

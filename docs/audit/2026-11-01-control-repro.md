@@ -1,6 +1,6 @@
 # CUDA control, protocol provenance and event-input audit — 2026-11-01
 
-Local Codex audit lane, America/Los_Angeles. Baseline258324e follows
+Local audit lane, America/Los_Angeles. Baseline258324e follows
 [37febaa](2026-11-01-parallel-rm.md); source refresh4eddd01 adds canonical
 kernel4c53bcc1, with publication refresh througha222426. [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-control-repro.json)
 records exact checks and limitations. Current findings remain **0 high,
@@ -190,7 +190,7 @@ in the evidence. All1188 immutable inventory rows and1472 local Markdown links p
 | l2 | A13 `summarize-native.py`/capsules/prose: exact versus family labels remain; previous19-variant and continuation-reassembly checks retain their snapshots. |
 | kexec | Retain request-state and matched-Linux comparison provenance/pause boundaries; no new accepted comparison is inferred from prepared code. |
 | repo | A12 navigation/provenance migration: keep per-pin image identities, original logs and immutable witnesses; generated source snapshots are not discarded as dead duplication. |
-| Claude | Protected `docs/design.md`: targeted A10 reconciliation with current15 formal acceptance, canonical/default-serving distinctions, same-arithmetic control and remaining C2/C3/GB10 boundaries. |
+| the coordinator | Protected `docs/design.md`: targeted A10 reconciliation with current15 formal acceptance, canonical/default-serving distinctions, same-arithmetic control and remaining C2/C3/GB10 boundaries. |
 
 Only audit paths are committed. Handoffs use existing supervisor queues;
 file delivery/readback is distinct from agent consumption. Active writers,

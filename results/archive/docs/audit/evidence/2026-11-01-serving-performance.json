@@ -1170,7 +1170,7 @@
       "test",
       "repo",
       "trim",
-      "claude"
+      "the coordinator"
     ],
     "transport": "existing supervisor filesystem queues",
     "delivered_and_readback": true,

@@ -4,7 +4,7 @@ Part 0 of `docs/design-status.md` restated the design in the operator's words. T
 
 ## 0. The design in the operator's words (quote 378: "要是根据我的原话定义的设计")
 
-Each part below is defined by the quotes it cites, verbatim from `docs/user-instruction.md`; the line after a quote says what it requires, and "now" says where the code stands (21:55 UTC 11-21). Parts 1 to 14 below give the detail.
+Each part below is defined by the quotes it cites, verbatim from the operator's instruction log (private); the line after a quote says what it requires, and "now" says where the code stands (21:55 UTC 11-21). Parts 1 to 14 below give the detail.
 
 **(a) The goal and the bar.** 41: "我要性能最好, 并且有显著优势, 隔离我觉得不需要考虑隔离目前." 188: "能 osdi best paper? 记住这句话, 这是标准". 356: "那些事关键场景? 和硬件上限比起来?" 358: "重点是 flash 和 27b". 376: "要确保几个要顶着硬件上限来做." Performance first, judged against the hardware's ceiling, on Flash and the 27B above all; isolation is out of scope. Now: part 11 measures each key scene against its ceiling; none is at it yet.
 

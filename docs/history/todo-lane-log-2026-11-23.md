@@ -10,7 +10,7 @@ One ordered list. A step starts only when the step before it is done.
 Nothing is measured before steps 1 and 2 are done. Step 2's GPU work (items 9
 and 12) checks function only: does the round fence, is the text right.
 
-Where things are: the operator's words in `docs/user-instruction.md` (the raw
+Where things are: the operator's words in the operator's instruction log (private) (the raw
 record), the design in `docs/design.md`, the code against the design in
 `docs/design-status.md`, the algorithm comparison in `docs/algorithms.md`,
 numbers and receipts in `docs/numbers.md`, the notes this file held until 11-22
@@ -25,8 +25,8 @@ directory keeps it off.
 
 | Lane | Agent | Items | Files it owns |
 |---|---|---|---|
-| `codex` | Codex, gpt-6.1-sol | 4, 5, 6, 7, then step 2 | `os/model/graph*`, `models/src/flash/{arch,vocabulary,expert,walk,runtime}.rs`, `os/memory/tier*`, `os/image/activation/`, `tests/flash_program.rs` |
-| `flash` | omp, fleet/local-large | 4a, 4b | `os/engine/policy*`, the policy loader, `os/server/http.rs`, `os/gpu/cubin.rs`, crate manifests |
+| `dev` | a lane, local model | 4, 5, 6, 7, then step 2 | `os/model/graph*`, `models/src/flash/{arch,vocabulary,expert,walk,runtime}.rs`, `os/memory/tier*`, `os/image/activation/`, `tests/flash_program.rs` |
+| `flash` | aux, fleet/local-large | 4a, 4b | `os/engine/policy*`, the policy loader, `os/server/http.rs`, `os/gpu/cubin.rs`, crate manifests |
 
 A lane that needs a change in the other lane's files writes it into the other
 lane's `resume-msg.md` and goes on with its own work.
@@ -67,14 +67,14 @@ hardware mechanisms have runtime callers and host checks. 8. The documents
 agree (quotes 395, 396).
 
 Step 1's implementation wiring is closed on host evidence (2026-11-22,
-`step1-closure` receipts in the codex lane directory; freestanding rc=0,
+`step1-closure` receipts in the dev lane directory; freestanding rc=0,
 warnings=0, `/tmp/freestanding-C91O4h.log`). Step 2 starts at item 9. This
 does not qualify GPU arithmetic, notification DMA, MMU visibility or served
 text; those checks remain in their ordered steps below. The coordinator's
 older implementation assessment in `docs/design-status.md` needs its targeted
 update from these commits; no design thesis or claim changes here.
 
-### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). Lane `codex`. Done.
+### 4. An architecture graph and one generic composer (part 3; design.md §5 "Per-model code"). Lane `dev`. Done.
 
 - Goal: a Step runs a Program the composer built from a graph, and a model
   whose kernels are registered needs only a catalogue entry and a graph.
@@ -474,7 +474,7 @@ update from these commits; no design thesis or claim changes here.
 - Progress (2026-11-22): item 5's policy writer is
   `engine::policy::join_split` (the destinations `prompt.rs`'s
   `cpu_assignment` chose, as `join::Target` values, returning
-  `Strategy::Probe`), handed to codex through its `resume-msg.md`.
+  `Strategy::Probe`), handed to dev through its `resume-msg.md`.
 - Progress (2026-11-22): the ABI is at version 3 and carries every hook
   `Instance::observe` runs, plus the model's counter inputs.
   `engine::policy::loaded::Inputs` copies the native KV pool's last
@@ -545,7 +545,7 @@ update from these commits; no design thesis or claim changes here.
 - Done when: the audit's list is empty and every replacement passes the host
   checks.
 
-### 5. The Image declares its Join (part 4). Lane `codex`. Done (host wiring).
+### 5. The Image declares its Join (part 4). Lane `dev`. Done (host wiring).
 
 - Progress: the OS now has a data-only Join declaration and borrowed policy
   split-table reader (`os/model/join.rs`). Flash's architecture declares its
@@ -710,7 +710,7 @@ update from these commits; no design thesis or claim changes here.
   EXPERTS segment reads that table.
 - Done when: the walk reads the strategy and the split from the table.
 
-### 6. One tier (part 6). Lane `codex`. Done (host wiring).
+### 6. One tier (part 6). Lane `dev`. Done (host wiring).
 
 - Progress (2026-11-22): the resident tier now owns the chunk transfer cursor,
   landed reads, pending copy node and staging reuse. Activation lends its
@@ -748,7 +748,7 @@ update from these commits; no design thesis or claim changes here.
   tier and `Move`.
 - Done when: tier logic lives only under `os/memory/tier*`.
 
-### 7. The remaining hardware mechanisms (part 8). Lane `codex`. Done (host wiring).
+### 7. The remaining hardware mechanisms (part 8). Lane `dev`. Done (host wiring).
 
 - Progress (2026-11-22): the original bootstrap already posts both compute
   channels' CTA controls. Executor now observes those accepted requests and
@@ -904,7 +904,7 @@ update from these commits; no design thesis or claim changes here.
   mappings use 2 MiB GPU pages.
 - Done when: each has a caller in the runtime and a host test.
 
-## Step 2: the algorithms match (`docs/algorithms.md`). Lane `codex`.
+## Step 2: the algorithms match (`docs/algorithms.md`). Lane `dev`.
 
 - 9. F7/F8, Flash's prefill round: the G2 template never fences, so prompts
   read 8 rows a round. Find why, capture at Strata's automatic chunk (up to
@@ -1062,7 +1062,7 @@ update from these commits; no design thesis or claim changes here.
 
 - 15. The verification run (`docs/design-status.md` part 12), with F2's GPU
   check: `swapped` rises and the answers stay coherent. Progress (2026-11-22,
-  host prep for codex, no new setting): the F2 check reads one field of one
+  host prep for dev, no new setting): the F2 check reads one field of one
   existing line, `ROLE_GRAPH_ROUND checks ... swapped=` in the run's guest log,
   and "coherent" is part 12 step 1's own reading, the streams' text against
   `…1795132715328585839`. The chain the field counts is now host-tested end to
@@ -1074,7 +1074,7 @@ update from these commits; no design thesis or claim changes here.
   log shows decode rounds accumulating (`ROLE_GRAPH_ROUND checks` lines), the
   cause is the GPU path's, not the three host links'. The scenes are
   unchanged; every one of them dry-runs today except the 27B's, which waits
-  on codex's canonical rebuild.
+  on dev's canonical rebuild.
   Progress (2026-11-23, host): the field that check reads was being cut in
   half. `note` wrote each log line into a 320-byte buffer, and the widest
   line, `ROLE_GRAPH_ROUND checks` with its twelve fields, needs 327 bytes
@@ -1165,7 +1165,7 @@ update from these commits; no design thesis or claim changes here.
   Also re-derived number 8's Flash figures from raw
   `requests-observed.jsonl` rather than the table: 61 requests in 8
   `prefix_group`s, 53 resumed, 291,027 prompt tokens with 234,650 reused =
-  80.6%, which is what `docs/numbers.md` prints. Part 11 is Claude-only, so
+  80.6%, which is what `docs/numbers.md` prints. Part 11 is coordinator-only, so
   this is the record; the row is not edited here.
   18 progress (2026-11-23, host, receipts only): Flash **decode** itself is
   slower than its last recorded figure, not only the first token. The same
@@ -1263,7 +1263,7 @@ update from these commits; no design thesis or claim changes here.
   against the ceiling is therefore neither a missing map nor a zero share:
   the fill's 475 us a blob, whether the tier's slots hold the pairs a round
   routes, and the round's serial structure are the candidates, and choosing
-  among them needs the GPU. Facts recorded for codex, whose files these are.
+  among them needs the GPU. Facts recorded for dev, whose files these are.
   18 progress (2026-11-23, host): the permanent miss rate is by design, and
   the code says so. `RamTier::release` (`os/memory/tier.rs:506`) sets a
   served slot's clock to 1 (released) and `choose_victim` draws from
@@ -1276,7 +1276,7 @@ update from these commits; no design thesis or claim changes here.
   because the round is short and the tier keeps what it has just served,
   not because the pool is too small or unmapped. What the row still needs
   from a GPU is only whether a larger share, a bigger pool or a pipelined
-  step moves it, and each is a codex file and a real run.
+  step moves it, and each is a dev file and a real run.
   18 progress (2026-11-23, host, the other four rows of part 11): the 27B's
   two rows are close to their floor and the B1 cell is 1.18x it, not 1.6x.
   Part 11's floor is 21 GB a Step at the measured 1704.9 GB/s, which is
@@ -1298,7 +1298,7 @@ update from these commits; no design thesis or claim changes here.
   269 rounds are one row; `1795310631820095057` 244 of 277), no receipt
   logs a draft, proposal or verify line, and the only wider rounds are the
   prompt's. So part 11's B1 row is 1.18x a floor the model reaches only
-  through the draft round Q1, which is step 2's work and codex's.
+  through the draft round Q1, which is step 2's work and dev's.
   Activation's 0.6B row is 2.4-3.6x its floor: "about 19 ms of PCIe"
   against a recorded park to retained of 63.10 and 67.77 ms and a wake to
   ready of 45.62 and 45.54 ms
@@ -1334,7 +1334,7 @@ update from these commits; no design thesis or claim changes here.
   Image". The one command that closes that is
   `./modelos build --inputs kernels/capture/image/inputs-qwen3-8b.json`,
   whose dry-run resolves exactly the 16.57 GB disk above; then
-  `./modelos bench run activation-modelos-8b`. Both are codex's, since the
+  `./modelos bench run activation-modelos-8b`. Both are dev's, since the
   carrier is one build and one Image at a time and swapping it changes what
   every other scene measures.
   18 progress (2026-11-23, host, correction): part 11's 0.6B activation row
@@ -1358,7 +1358,7 @@ update from these commits; no design thesis or claim changes here.
   1,214,251,008, which is exactly the 0.6B's weight bytes, so 45.62 ms is
   the 0.6B's wake. The disk ratio 4.55x (1.213 GB at the measured 9.3 GB/s
   is 130.4 ms) is the number the row has never been compared with. That is
-  Claude's file to change; the facts are here.
+  the coordinator's file to change; the facts are here.
 
   18 progress (2026-11-23, host, numbers 4, 5 and 8 re-derived from the raw
   job directories rather than from `results/index.jsonl`): every cell in
@@ -1399,7 +1399,7 @@ update from these commits; no design thesis or claim changes here.
   `headline-azure6-modelos` already uses. `./modelos bench run
   agent-27b-flash-modelos --dry-run` passes; the build dry run plans both
   Images from one carrier. The run itself is a GPU job and the build that
-  carries both Images replaces the canonical one, so both are codex's to take:
+  carries both Images replaces the canonical one, so both are dev's to take:
   its rebuild was mid-flight when this was written.
 
 - 16 progress (2026-11-23, host prep, no new setting): number 3's Flash cell
@@ -1412,7 +1412,7 @@ update from these commits; no design thesis or claim changes here.
   as the second row of `many-model-parkwake` once the run exists. It unloads
   the carrier's 0.6B first, as `activation-modelos-flash` does, so Flash is
   alone for the cycle and the two scenes' numbers are the same host state.
-  Dry run passes. The run is a GPU job, so it goes with 15/18/19 to codex.
+  Dry run passes. The run is a GPU job, so it goes with 15/18/19 to dev.
 
 - 16 progress (2026-11-23, host prep): number 2's 27B cell had no scene
   either — the 0.6B's 7 s cold start is 1.2 GB of weights, and the 27B is
@@ -1424,7 +1424,7 @@ update from these commits; no design thesis or claim changes here.
   128 tokens, the same corpus the 27B floor scene uses). Rendering is the
   second row of `bench report cold-start`. Dry run passes. The run needs the
   27B carrier built first (`models/qwen3_5/boot.json`), so it goes with the
-  two-model scene to codex's rebuild.
+  two-model scene to dev's rebuild.
 
 ## Coordinator
 

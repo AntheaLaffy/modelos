@@ -1,6 +1,6 @@
 # Multi-CTA execution and native RM audit — 2026-11-01
 
-Local Codex audit lane, America/Los_Angeles. Baseline project `ecd260a`,
+Local audit lane, America/Los_Angeles. Baseline project `ecd260a`,
 following [f3219f5](2026-11-01-optim-cpu.md), with source/report refresh
 through `6badffb`, with supplemental CPU/L2 review through `10ba9b0` and control reassembly
 review through `8c55f81`. [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-parallel-rm.json)
@@ -225,7 +225,7 @@ anonymous private-blob404 is not proof that its exact Git object is missing.
 | trim | `kernel/`, trim evidence: keep full public623616 versus source-series644096 identities; existing active source work remains untouched. No new trim defect found. |
 | test | `tests/`, test records: latest805e7ba2 CPU acceptance verifies independently; retain A18 numerical sensitivity gate and exact artifact identities, including new1057792-byte serving image. No audit GPU rerun occurred. |
 | repo | `docs/README.md`, `docs/repo-layout.md`, indexes: maintain current scoped acceptance and immutable inventories; finish A12 migration while preserving owned witnesses. |
-| Claude | Protected `docs/design.md`: targeted A10 reconciliation with current CPU/multi-CTA/L2/K1 evidence and A18 limit; maintain C2 split and deferred C3. No protected edit by audit. |
+| the coordinator | Protected `docs/design.md`: targeted A10 reconciliation with current CPU/multi-CTA/L2/K1 evidence and A18 limit; maintain C2 split and deferred C3. No protected edit by audit. |
 
 Only this report, its JSON and the audit index are authored here. Existing
 supervisor queues carry named paths/instructions; delivery/readback and

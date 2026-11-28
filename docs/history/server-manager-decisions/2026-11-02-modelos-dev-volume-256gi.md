@@ -8,7 +8,7 @@
 
 > “去做啊, 自己决定, 不要问我, 记住”
 
-Claude decides capacity for this project under that direction. Pruning was tried first:
+the coordinator decides capacity for this project under that direction. Pruning was tried first:
 the test lane checked 49 of its build directories against the repository, found 48 cited
 and deleted none, as the deletion rule requires.
 
@@ -23,7 +23,7 @@ and deleted none, as the deletion rule requires.
 
 Facts on 2026-11-02 UTC: live PVC `coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-workspaces`,
 128 GiB, volume `pvc-42a60526-fe16-40ab-890f-3f3f4fd24900`, attached, healthy, one replica
-on lab; `/workspaces` at 860-965 MiB free. Claude declared the size in `63f62ad7` before
+on lab; `/workspaces` at 860-965 MiB free. the coordinator declared the size in `63f62ad7` before
 testing the patch. The Longhorn admission webhook then refused the live patch:
 `disk ... does not have sufficient physical space for expansion: physical free space would
 drop below minimal: left=100692656128 < minimal=196784606822`. `lab-work-ssd` has about

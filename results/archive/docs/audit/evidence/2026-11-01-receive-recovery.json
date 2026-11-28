@@ -1140,8 +1140,8 @@
         "bytes": 69096,
         "sha256": "e1cc2a071f65f058c3ba89fe6b8b069b40547512aff5d530ba49549e82d6f42e"
       },
-      "docs/user-instruction.md": {
-        "path": "/workspaces/build/audit/20261101-receive/repository/docs/user-instruction.md",
+      "the operator's instruction log (private)": {
+        "path": "the operator's instruction log (private)",
         "bytes": 11973,
         "sha256": "0e80d8e4bfac4121f8655f41bc3116a38e49d9a6a8b84c47c1a5bab2fb74378d"
       },
@@ -2132,7 +2132,7 @@
       "l2",
       "kexec",
       "repo",
-      "claude",
+      "the coordinator",
       "mega"
     ],
     "delivery": "existing filesystem queues; checked after publication",
@@ -2305,7 +2305,7 @@
     "docs/test-results/2026-11-01-summary.md",
     "docs/test-results/2026-11-01-unit.json",
     "docs/test-results/README.md",
-    "docs/user-instruction.md",
+    "the operator's instruction log (private)",
     "serve/gpu-l1/launch/image.py",
     "serve/gpu-l1/record.py",
     "serve/gpu-l1/throughput/README.md",

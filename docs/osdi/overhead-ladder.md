@@ -1,6 +1,6 @@
 # Overhead ladder: an end-to-end example for Antonio
 
-Status: assigned to the omp lane on 2026-11-20 (operator quote 360). This is a separate example and experiment; the paper's story and headline results stay as frozen (quotes 190, 191).
+Status: assigned to the aux lane on 2026-11-20 (operator quote 360). This is a separate example and experiment; the paper's story and headline results stay as frozen (quotes 190, 191).
 
 ## The request
 
@@ -32,4 +32,4 @@ Fix one model and one workload. On ordinary Linux, remove overhead one level at 
 - Machine: g485's RTX 5090, the ModelOS GPU host. Every level runs as a committed configuration under `eval/bench/experiments/overhead-ladder/` through `./modelos bench run`, under the shared build and GPU lock, with raw data kept. The Sparks stay on their inference work (deepseek41-flash).
 - Models: Qwen3-0.6B (on disk) and one more small checkpoint of the same family, four Instances or processes.
 - Table: this file gains a results section per level, each row naming its job.
-- Order: after number 6's window-round number (omp's item 1), levels 0 to 2 interleave with G2 under the GPU lock.
+- Order: after number 6's window-round number (aux's item 1), levels 0 to 2 interleave with G2 under the GPU lock.

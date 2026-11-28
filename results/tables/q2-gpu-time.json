@@ -31335,7 +31335,7 @@
       "next_cause": "Empty persistent HTTP connections retain owned TCP slots and never yield a listener to waiting opens"
     },
     {
-      "id": "claude-b-20261110-short-request-breakdown",
+      "id": "coordinator-b-20261110-short-request-breakdown",
       "table": "q2-gpu-time",
       "boundary": "Plan result 4. Five warm B1 requests per shape and side, complete text HTTP/SSE TCP, each split into network, tokenizer, scheduling and GPU; medians of per-request parts, which sum to the client TTFT by construction. Plan result 4: each short request split into network, tokenizer, scheduling and GPU time.  ModelOS (owner counters after a profile reset, one request per sample):   server  = request_to_first_token_ns (request text at the tokenizer -> first token SSE event)   network = client TTFT - server   tokenizer = text handoff dispatch + service + return   gpu     = device interval (GPU clock, post -> completion observed; kernels, copies, fences)   scheduling = server - tokenizer - gpu (Step selection, compose/emit, submit, poll, detokenize, event) SGLang (its own request-stage histograms around each request):   server  = time_to_first_token (TokenizerManager receipt -> first token back at it)   network = client TTFT - server   tokenizer = the same HF fast tokenizer call on the same prompt, timed on this host (not in the guest)   gpu     = prefill_forward stage (forward entry -> prefill finished: kernel launches and GPU work)   scheduling = server - tokenizer - gpu (dispatch IPC, request_process, queue, output IPC, detokenize) Both sides instrumented: ModelOS with profile counters (64/1 median 2.669 ms here against 2.524 ms in perfaudit's profiled 11-09 samples), SGLang with --enable-metrics (64/1 median 7.369 ms here against 6.278 ms without metrics, perfaudit-sglang-poll-short-five). SGLang is the busy_poll/idle=poll baseline (accepted low-concurrency preset, guest net.core.busy_poll 50 us, idle=poll) on the first eval-corpus ShareGPT prompt of each shape; ModelOS uses perfaudit's closed-worker corpus prompt of each shape. SGLang's GPU part is its forward window and includes its CPU kernel launches; ModelOS's is the device interval alone, with compose/emit/submit in scheduling. Separate guests on a shared host; mismatch 0 on both sides.",
       "date": "2026-11-10T08:34:25.218375+00:00",
@@ -31348,9 +31348,9 @@
           "--build",
           "/workspaces/perfaudit/native-2026-11-07/build",
           "--config",
-          "/workspaces/perfaudit/claude-b/short-modelos-r1.json",
+          "/workspaces/perfaudit/coordinator-b/short-modelos-r1.json",
           "--output",
-          "/workspaces/modelos/jobs/claude-b-short-modelos-r1",
+          "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1",
           "--wait"
         ],
         [
@@ -31360,15 +31360,15 @@
           "--build",
           "/workspaces/modelos/build",
           "--config",
-          "/workspaces/perfaudit/claude-b/short-sglang-r1.json",
+          "/workspaces/perfaudit/coordinator-b/short-sglang-r1.json",
           "--output",
-          "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1",
+          "/workspaces/modelos/jobs/coordinator-b-short-sglang-poll-r1",
           "--wait"
         ],
         [
           "/workspaces/venvs/perf-sglang/bin/python",
           "-I",
-          "/workspaces/perfaudit/claude-b/short-sum.py"
+          "/workspaces/perfaudit/coordinator-b/short-sum.py"
         ]
       ],
       "configuration": {
@@ -31394,16 +31394,16 @@
       },
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/component-native-64-1-B1.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1/component-native-64-1-B1.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-sglang-poll-r1/client-done.json"
         },
         {
-          "location": "/workspaces/perfaudit/claude-b/short-r1-summary.json"
+          "location": "/workspaces/perfaudit/coordinator-b/short-r1-summary.json"
         }
       ],
       "status": "current",
@@ -31958,11 +31958,11 @@
       }
     },
     {
-      "id": "claude-b-20261110-512-1-captured-native",
+      "id": "coordinator-b-20261110-512-1-captured-native",
       "table": "q2-gpu-time",
       "date": "2026-11-10T12:30:47.033872+00:00",
       "commit": "a44d259b5e2582901b8e12c75a7e5feb5946f929",
-      "boundary": "512/1 B1 Qwen3-0.6B on one Image (/workspaces/perfaudit/native-2026-11-07/build), five profiled samples per path after an untimed warmup, claude-b-short-modelos-r1's protocol. GPU = the owner's device interval of the prefill Step (post to completion on the GPU clock). Captured = the qualified SGLang graph replay at its original VAs (the path of the plan's 4.15 ms, docs/gpu-serve/status.md 512/1 column); native = the OS-built Step from pinned production kernels (285 launches).",
+      "boundary": "512/1 B1 Qwen3-0.6B on one Image (/workspaces/perfaudit/native-2026-11-07/build), five profiled samples per path after an untimed warmup, coordinator-b-short-modelos-r1's protocol. GPU = the owner's device interval of the prefill Step (post to completion on the GPU clock). Captured = the qualified SGLang graph replay at its original VAs (the path of the plan's 4.15 ms, docs/gpu-serve/status.md 512/1 column); native = the OS-built Step from pinned production kernels (285 launches).",
       "command": [
         "./modelos",
         "test",
@@ -31970,9 +31970,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/paths512-r1.json",
+        "/workspaces/perfaudit/coordinator-b/paths512-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-paths512-r1",
+        "/workspaces/modelos/jobs/coordinator-b-paths512-r1",
         "--wait"
       ],
       "configuration": {
@@ -31986,8 +31986,8 @@
         "samples": 5
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-paths512-r1/component-harness.jsonl",
-        "/workspaces/modelos/jobs/claude-b-paths512-r1/done.json"
+        "/workspaces/modelos/jobs/coordinator-b-paths512-r1/component-harness.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-paths512-r1/done.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -32069,21 +32069,21 @@
       }
     },
     {
-      "id": "claude-b-20261110-512-1-native-kernels",
+      "id": "coordinator-b-20261110-512-1-native-kernels",
       "table": "q2-gpu-time",
       "date": "2026-11-10T13:56:47.647224+00:00",
       "commit": "9e328333934d8d69cd4b9db9e67a2ff6221a737c",
-      "boundary": "512/1 B1 Qwen3-0.6B, native path of the default Image built at 9e328333, five profiled samples after an untimed warmup (claude-b-short-modelos-r1's protocol) with POST /modelos_profile/kernels: each kernel QMD's release1 stamps its completion GPU time; each kernel is charged the time since the previous completion (the Step's post for the first, so the first, embedding, also carries submission, frame upload and launch). The stamped totals equal the device interval. gate_up and down projections both run the prefill_gate_up_gemm program. The captured path (4.164-4.173 ms on one Image) has no per-kernel stamps, so the 0.59 ms difference is not split per kernel here.",
+      "boundary": "512/1 B1 Qwen3-0.6B, native path of the default Image built at 9e328333, five profiled samples after an untimed warmup (coordinator-b-short-modelos-r1's protocol) with POST /modelos_profile/kernels: each kernel QMD's release1 stamps its completion GPU time; each kernel is charged the time since the previous completion (the Step's post for the first, so the first, embedding, also carries submission, frame upload and launch). The stamped totals equal the device interval. gate_up and down projections both run the prefill_gate_up_gemm program. The captured path (4.164-4.173 ms on one Image) has no per-kernel stamps, so the 0.59 ms difference is not split per kernel here.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-default",
+        "/workspaces/perfaudit/coordinator-b/build-default",
         "--config",
-        "/workspaces/perfaudit/claude-b/kstat512-r1.json",
+        "/workspaces/perfaudit/coordinator-b/kstat512-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-kstat512-r1",
+        "/workspaces/modelos/jobs/coordinator-b-kstat512-r1",
         "--wait"
       ],
       "configuration": {
@@ -32095,8 +32095,8 @@
         "samples": 5
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-kstat512-r1/guest/eval-boot.log",
-        "/workspaces/modelos/jobs/claude-b-kstat512-r1/component-harness.jsonl"
+        "/workspaces/modelos/jobs/coordinator-b-kstat512-r1/guest/eval-boot.log",
+        "/workspaces/modelos/jobs/coordinator-b-kstat512-r1/component-harness.jsonl"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",

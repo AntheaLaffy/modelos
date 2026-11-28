@@ -1028,7 +1028,7 @@
     "docs/test-results/2026-11-01-summary.md",
     "docs/test-results/2026-11-01-unit.json",
     "docs/test-results/README.md",
-    "docs/user-instruction.md",
+    "the operator's instruction log (private)",
     "serve/megakernel/source-audit.py",
     "tests/kernel_series.py",
     "tests/protocol.py",

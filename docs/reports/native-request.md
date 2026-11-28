@@ -10,7 +10,7 @@ The unchanged case is `sharegpt-4-128-fcbcdcbf395c`, from
 tokens. All output IDs and final text match that retained reference exactly.
 The reference itself contains 128 copies of token 15 and 128 zero characters;
 this is one functional exact-match case, not corpus-wide correctness. Its
-recorded provenance is vLLM job `core-qwen06b-codex-b128-vllm-r1`, checked
+recorded provenance is vLLM job `core-qwen06b-dev-b128-vllm-r1`, checked
 against the original input IDs on 11-14. No reference was regenerated.
 
 Raw evidence remains in `/workspaces/modelos/jobs/native-model-r10/`:
@@ -111,7 +111,7 @@ mismatch at zero-based 53 (reference 56116, observed 98674). This is a completed
 nonexact inference, not a whole-job pass or parity. The artifact also includes
 the shared device-timestamp work; this run does not isolate individual changes.
 
-The retained `codex-8b-split-r3` control, with the same original chunking,
+The retained `dev-8b-split-r3` control, with the same original chunking,
 compares vLLM against its own original reference at prefix 46 / agreement 47
 for case 4 and prefix 117 / agreement 117 for case 5. The new case-4 split
 matches the old native/reference split at 53. The control's gap at 53 was

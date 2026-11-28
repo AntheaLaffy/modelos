@@ -1,6 +1,6 @@
 # Bind native models when their disks are opened
 
-The 2026-11-13 23:20 todo assigns native model binding to Codex. The many-model
+The 2026-11-13 23:20 todo assigns native model binding to dev. The many-model
 experiment and policy work belongs to Flash. Existing copy, load-operation,
 idle, parking and request-wake mechanisms remain available to that experiment.
 
@@ -436,33 +436,33 @@ All failedr1 and successfulr2 raw data remain retained.
 
 ## Stock references and per-entry evidence (2026-11-14)
 
-Offline receipt and readers: /workspaces/.agent-state/lanes/ws/codex/native8b-offline-reference-r1-comparison.json and native8b-offline-{reference,comparison}-r1.py. This uses existing raw jobs only; no new GPU job or build.
+Offline receipt and readers: /workspaces/.agent-state/lanes/ws/dev/native8b-offline-reference-r1-comparison.json and native8b-offline-{reference,comparison}-r1.py. This uses existing raw jobs only; no new GPU job or build.
 
 Every repeat, including the first, remains in each median. TPOT is client stream tail divided by127. Historical references and current subsets are separate runs, not the final floor. Sources are perf-done.json and closed-gates.jsonl under the job directories named below.
 
 | Job | Shape | Repeats | TTFT ms | TPOT ms | Output token/s | Completed |
 |---|---|---:|---:|---:|---:|---:|
-| core-qwen8b-codex-vllm-reference-r1 | 128/128-B1 | 5 | 17.756166 | 10.157610 | 97.887380 | 5/5 |
-| core-qwen8b-codex-vllm-reference-r1 | 2048/128-B1 | 5 | 153.654077 | 10.281597 | 87.723557 | 5/5 |
-| core-qwen8b-codex-vllm-reference-r1 | 128/128-B16 | 5 | 151.923595 | 11.118955 | 1309.631881 | 80/80 |
+| core-qwen8b-dev-vllm-reference-r1 | 128/128-B1 | 5 | 17.756166 | 10.157610 | 97.887380 | 5/5 |
+| core-qwen8b-dev-vllm-reference-r1 | 2048/128-B1 | 5 | 153.654077 | 10.281597 | 87.723557 | 5/5 |
+| core-qwen8b-dev-vllm-reference-r1 | 128/128-B16 | 5 | 151.923595 | 11.118955 | 1309.631881 | 80/80 |
 | core-bench-qwen3-8b-sglang-r3 | 128/128-B1 | 5 | 17.335942 | 9.835405 | 101.088327 | 5/5 |
 | core-bench-qwen3-8b-sglang-r3 | 2048/128-B1 | 5 | 154.375443 | 10.114152 | 88.978112 | 5/5 |
 | core-bench-qwen3-8b-sglang-r3 | 128/128-B16 | 5 | 149.153534 | 11.063806 | 1317.283675 | 80/80 |
-| bench-qwen3-8b-codex-source-b16-r1 | 128/128-B16 | 5 | 142.874759 | 12.088945 | 1219.324850 | 80/80 |
-| bench-qwen3-8b-codex-decode-plan-r1 | 128/128-B1 | 3 | 18.339809 | 10.201451 | 97.420270 | 3/3 |
+| bench-qwen3-8b-dev-source-b16-r1 | 128/128-B16 | 5 | 142.874759 | 12.088945 | 1219.324850 | 80/80 |
+| bench-qwen3-8b-dev-decode-plan-r1 | 128/128-B1 | 3 | 18.339809 | 10.201451 | 97.420270 | 3/3 |
 
 Actual measured native B1 and B16 case IDs, text and input-ID arrays match the retained vLLM short reference literally. Extra unused corpus rows differ across jobs; comparing entire corpus dictionaries was therefore inappropriate. The long measured case is absent from the retained vLLM short reference file, so this pass does not independently establish literal long-input equality.
 
 Actual native outputs versus actual stock SGLang outputs for the same short measured cases/repeats:
 
-- bench-qwen3-8b-codex-source-b16-r1: 40/80 exact streams; 8330/10240 equal token positions; 0 unavailable.
-- bench-qwen3-8b-codex-decode-plan-r1: 0/3 exact streams; 162/384 equal token positions; 0 unavailable.
+- bench-qwen3-8b-dev-source-b16-r1: 40/80 exact streams; 8330/10240 equal token positions; 0 unavailable.
+- bench-qwen3-8b-dev-decode-plan-r1: 0/3 exact streams; 162/384 equal token positions; 0 unavailable.
 
 The old vLLM B16 reference itself changes versus its frozen first output in later repeats:2048,1674,1720,1865,1684 matches out of2048. Stock SGLang B16 reports2048/2048 each time. Completion is separate from numerical agreement. Native B1 still trails both engines; native B16 first token leads both but decode and throughput trail. Final three-engine full runs remain outstanding.
 
 ### Per-entry populations
 
-Existing capture core-qwen8b-codex-vllm-capture-r8/kernel-capture/cupti-326.jsonl contains3,481,400 positive GPU kernel intervals and0invalid intervals. Every442,704 ordinary launch and13,482 graph launch is labelled startup, so phase cannot select a timed HTTP Request. Structurally selected graph7832 contains2,548 B1 embeddings and397 kernels per forward; its records are not filtered to individual measured cohorts or prompt lengths, and exclude LM head/sampling. Its measured multiplicities are retained in the receipt.
+Existing capture core-qwen8b-dev-vllm-capture-r8/kernel-capture/cupti-326.jsonl contains3,481,400 positive GPU kernel intervals and0invalid intervals. Every442,704 ordinary launch and13,482 graph launch is labelled startup, so phase cannot select a timed HTTP Request. Structurally selected graph7832 contains2,548 B1 embeddings and397 kernels per forward; its records are not filtered to individual measured cohorts or prompt lengths, and exclude LM head/sampling. Its measured multiplicities are retained in the receipt.
 
 Native decode means below cover127 Steps from the separate warmed decode-plan profile and use preceding-completion envelopes, including launch/copy gaps. Stock means use CUPTI start-to-end active intervals from graph7832. Different populations and clocks prevent a causal speedup ratio or matched-request GPU union.
 

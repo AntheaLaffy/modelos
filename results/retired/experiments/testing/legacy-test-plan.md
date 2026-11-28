@@ -1,6 +1,6 @@
 # ModelOS test plan
 
-The governing source is [user-instruction.md](../../docs/user-instruction.md). This plan
+The governing source is the operator's instruction log (private). This plan
 tests the architectural requirements in [design.md](../../docs/design.md); a passing
 build, PCI enumeration, or ordinary Linux GPU launch does not establish a
 working ModelOS GPU service. Historical lane reports are useful baselines,
@@ -312,7 +312,7 @@ checked, but only 2/5 full streams match (prefix lengths sum to 198/320).
 Cases 0/1/3 first differ at positions 9/46/18. Four long 128-output cases
 match 512/512 IDs; that does not cancel the short-stream failure. Owner Linux
 closed-loop throughput remains an observation, not same-backend OS/SLO or
-native serving acceptance. Kernels/Claude own numerical-contract resolution;
+native serving acceptance. Kernels/coordinator own numerical-contract resolution;
 any precision/accumulation change requires new binary provenance and its own
 baseline. Preserve failed arrays and the reference; do not infer a native-loader
 fault from this ordinary-Linux mismatch. No GPU was run by this test lane.
@@ -339,7 +339,7 @@ accepted bzImage/config remain hash-bound, but the old full ELF is unavailable
 following outside cache cleanup: historical static-audit PASS does not imply
 a fresh audit of a missing binary. Audit A13 also remains open for exact ELF
 section versus section-family labels; A10's root README/protected-design
-status corrections stay with repo/Claude. These are owner receipts, not fresh
+status corrections stay with repo/coordinator. These are owner receipts, not fresh
 test-lane GPU execution. The default CPU source fix is independently accepted
 by the fresh CPU result below.
 
@@ -371,7 +371,7 @@ not by themselves diagnose a native-port fidelity bug or establish general
 model quality. A same-backend native-versus-Linux fidelity comparison keeps
 that backend's pinned precision/math/outputs fixed and reports FP32-quality
 controls separately. Freeze the intended acceptance contract before sampling;
-Claude owns any governing contract decision. Existing CPU 5x64 FP32 acceptance
+the coordinator owns any governing contract decision. Existing CPU 5x64 FP32 acceptance
 and all historical failed arrays remain unchanged.
 
 ## Claim-to-suite map and current status

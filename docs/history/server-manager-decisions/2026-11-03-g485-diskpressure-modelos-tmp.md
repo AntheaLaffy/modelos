@@ -1,6 +1,6 @@
 # g485 DiskPressure from ModelOS data in a container's /tmp, 2026-11-03
 
-- Owner: Claude, ModelOS supervising session.
+- Owner: the coordinator, ModelOS the coordinator.
 - Status: recovered at 21:50 UTC; lanes restarted; the lost `/tmp` data was not recovered.
 
 ## Impact
@@ -16,14 +16,14 @@ results are intact.
 
 `/tmp/modelos-perf` held 1.2 TiB in the container's writable layer on g485's root disk, not on the PVC.
 The core lane then wrote a 142 GB pack image to `/tmp/modelos-core-strata`, taking the root disk to 93%,
-below the kubelet's eviction threshold. Claude's checks only watched `df /workspaces` and never the node's
+below the kubelet's eviction threshold. the coordinator's checks only watched `df /workspaces` and never the node's
 root disk, and three PVC expansions treated the symptom. The Workspace has no `ephemeral-storage` limit,
 and the lanes had no rule against large data outside `/workspaces`. Moving lanes into the Workspace at
 19:34 UTC meant the pod's death also stopped them, which had not happened while they ran on Windows.
 
 After eviction, a detached kernel loop device kept the file and its overlay pinned: `du` and `lsof` showed
 385 GB against `df`'s 1.6 TB, and `losetup -d` could not release it because the ext4 on that loop device was
-still alive with no visible holder. During diagnosis Claude first told the operator that its own Longhorn
+still alive with no visible holder. During diagnosis the coordinator first told the operator that its own Longhorn
 expansion snapshots had filled g485; that was wrong, since this volume's replica is on um760.
 
 ## Configuration audit
@@ -33,7 +33,7 @@ No declared configuration changed in this recovery. A stale `generic-device-plug
 
 ## Validation and rollback
 
-Before rebooting, Claude listed everything on g485: only the seaweedfs pods and this Workspace's Pending pod.
+Before rebooting, the coordinator listed everything on g485: only the seaweedfs pods and this Workspace's Pending pod.
 `systemctl reboot` at 21:32 UTC completed without hanging. After it: root disk 385 GB used and 1.4 TB free,
 DiskPressure False, GPU on `vfio-pci`, `devic.es/vfio=1`, vendor `0x10de`. The pod's first attach attempts
 failed for about ten minutes before succeeding; the agent answered at about 21:50. Lanes now have a hard rule

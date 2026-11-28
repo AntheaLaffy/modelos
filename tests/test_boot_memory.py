@@ -85,7 +85,7 @@ fn main(){
             self.assertEqual(sized(profile='cpu-only', role_memory_mib=45056).memory_mib, 45056)
 
     def test_the_launcher_passes_an_explicit_request_and_a_computed_requirement(self):
-        # Codex Turn92: passing `requested` alone loses a computed requirement -- an embedded boot end
+        # a lane Turn92: passing `requested` alone loses a computed requirement -- an embedded boot end
         # needing 44 GiB yields required 45056 with requested None, and the launcher would default to
         # 32 GiB. The one rule both callers use must keep each case.
         from eval.guest import requested_role_memory

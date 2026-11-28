@@ -23,7 +23,7 @@ were read. The execution limits were four build jobs and CPU guests of 1/4 GiB.
 | §9/D2/§16: C2 retained data, reconstructed execution, live device context are separate | Historical `serve/gpu-kexec/results/ram-result.json:2-9` validates 2 MiB stock-to-stock only. Later project `755785f`, `kernel/kho/verify.c:22-43` requires warm KHO and checks every byte; `docs/kernel-trim/kho/warm-result.json` records the actual ModelOS receiver. | RAM continuity now reaches ModelOS, superseding the old link-only blocker. No model weights/code/KV/request manifest, checked resumed token, GPU reconstruction or K2 adoption was demonstrated. No recovery timing/extra-KV result follows. **A10** covers stale status. |
 | §9.1/D3: per-platform memory contract | CPU `serve/serve_core.c:24-25,140` reserves/maps host RAM. L1 `replay.c:109-124,195-197` explicitly allocates host/control and GPU weight/state regions. `serve/gpu-l1/modelos.config` is x86; `docs/gpu-serve/l1-qwen-result.json:35-56` records an 8-GiB historical guest and a model at physical 4 GiB. | RTX has distinct host/VRAM copies. No measured complete host+VRAM accounting or native arm64 GB10 implementation/unique-physical-page accounting is accepted. The audit did not launch that 8-GiB GPU guest. |
 | §0/§12/§16: 1.3x primary performance, strong baselines and same-core/backend attribution | `tests/protocol.py` emits a not-run protocol; `docs/test-plan.md:166-233` defines baselines, offered load, uncertainty and total costs. Uncommitted perf tools are separate exploratory baseline work. | No completed C1/1.3x comparison, real LoRA or production soak/failover result. Correct token output and a successful build do not establish performance advantage. |
-| §0/§10/D4: C3 deferred under quote 41 | `docs/test-plan.md:135-137,237-244` explicitly defers isolation. Current C/driver trusted paths do not certify the future checked-GPU/Rust ownership contract. | No C3 acceptance is claimed. Do not impose the superseded isolation gate on current performance work; **A10** asks Claude to reconcile the stale milestone row. |
+| §0/§10/D4: C3 deferred under quote 41 | `docs/test-plan.md:135-137,237-244` explicitly defers isolation. Current C/driver trusted paths do not certify the future checked-GPU/Rust ownership contract. | No C3 acceptance is claimed. Do not impose the superseded isolation gate on current performance work; **A10** asks the coordinator to reconcile the stale milestone row. |
 
 ## A01 — High: serving source boundary and acceptance checker disagree
 
@@ -127,6 +127,6 @@ These are planned architecture work, not regressions hidden by this audit:
 - **kexec/trim** — use the now-passing receiver prerequisite to demonstrate the
   retained model-state manifest and checked resumed token; report reconstructed
   execution independently from live-context adoption and include full pause costs.
-- **serve/Claude** — qualify the native GB10/arm64 memory/placement contract and
+- **serve/coordinator** — qualify the native GB10/arm64 memory/placement contract and
   publish measured physical allocation accounting separately from RTX VRAM/staging.
   No fixed memory saving or universal coherence property is established today.

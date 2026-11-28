@@ -1,6 +1,6 @@
 # Controller cuts, memory owners and backend audit — 2026-11-01
 
-Local Codex audit lane; America/Los_Angeles. This continues
+Local audit lane; America/Los_Angeles. This continues
 [the control reproduction audit](2026-11-01-control-repro.md). The implementation
 snapshot is `ea1679f`; supplemental test/documentation review is bounded by
 `d2bc24a`. The clean CPU build uses public Linux
@@ -241,7 +241,7 @@ and retained full logs/source caches. No other owner path was reclaimed.
 D1-clarification or isolation/status contradictions. The root README cannot
 truthfully be made identical to both a current result and those stale design
 sentences. The design's current-status text is wrong at these points; the
-new source/JSON/logs do not need to be reverted. Only Claude may reconcile
+new source/JSON/logs do not need to be reverted. Only the coordinator may reconcile
 the protected sentences. Quote-48 engine policy is preserved.
 
 | Finding / owner | Precise instruction and paths |
@@ -252,7 +252,7 @@ the protected sentences. Quote-48 engine policy is preserved.
 | A07 / perf | `serve/perf/bench.py`, `docs/perf/`: publish actual-send TTFT, separate dispatch/planned-arrival latency, migrate the old results/bounds. Frozen v2 correctness does not publish the main-source correction. |
 | A08 / perf | Same paths: use the frozen half-open N/rate offered window for SLO goodput; retain drain throughput with its own denominator and recompute affected results. |
 | A09 / perf | `serve/perf/trace.py`, reports: clip every intersecting CPU/API interval before union accounting; retain the recomputed old/new values and attribution limit. |
-| A10 / Claude | Protected `docs/design.md`: targeted status/D1/C2/deferred-isolation reconciliation using the checked 17-patch CPU, stock DPS and bounded L1/L2/K results; preserve incomplete C1/full C2/native GB10. |
+| A10 / the coordinator | Protected `docs/design.md`: targeted status/D1/C2/deferred-isolation reconciliation using the checked 17-patch CPU, stock DPS and bounded L1/L2/K results; preserve incomplete C1/full C2/native GB10. |
 | A12 / serve, perf, repo | `launch/parallel.py`, throughput recipe and `throughput/freeze-protocol.py`: initialize the output before first write and identify committed regeneration inputs, or explicitly document the self-contained frozen artifact workflow. Maintain owned migration/navigation. Test selector subdetail is closed, not a request to fix it again. |
 | A13 / l2 | `summarize-native.py`, `results/{control-phase,memory-ownership,continuation}.json`, `docs/gpu-serve/l2.md`: distinguish exact sections from families, regenerate and label consistently. |
 | A17 / serve | `probe-modelos.py`, Graph/optim native manifests/archives: retain accepted image/ELF/config/source/compiler identities and checked outputs, or keep exact availability limitations explicit; fresh builds are separate artifacts. |

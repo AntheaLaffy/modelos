@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 from pathlib import Path
+from tools.paths import receipt_path
 import tempfile
 import unittest
 from kernels.capture.cache import Collector,identity,COMPILER_CACHE_NAMES
@@ -12,7 +13,7 @@ from kernels.capture.cache import Collector,identity,COMPILER_CACHE_NAMES
 class CacheObservation(unittest.TestCase):
     def test_default_roots_cover_the_actual_producer_aot_cache(self):
         import re
-        log=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7/guest/eval-boot.log')
+        log=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7/guest/eval-boot.log')
         if not log.is_file():self.skipTest('original vLLM r7 producer log required')
         matches=re.findall(r'(?:Using cache directory:|saved AOT compiled function to) (/tmp/baseline-home/\.cache/[^\s]+)',log.read_text())
         self.assertTrue(matches)

@@ -50,8 +50,8 @@ Owner handoffs (repository publication; owner consumption is not asserted):
   before claiming full C2. Historical whole-request-only evidence stays separate.
 - L2: latest named RM text removal is17.94%, with82.06% remaining. Actual standalone
   RM-free replay is still unqualified and gpu-l2 stays pending.
-- Repo/Claude: source-bound current CPU PASS supersedes old failure summaries;
-  only Claude edits protected design/operator files. C1 unproved, C2 partial,
+- Repo/coordinator: source-bound current CPU PASS supersedes old failure summaries;
+  only the coordinator edits protected design/operator files. C1 unproved, C2 partial,
   C3 deferred. No GPU suite or performance benchmark ran in this test lane.
 
 [Exact owner reports/hashes](../2026-11-01-gpu-status.json) distinguish published

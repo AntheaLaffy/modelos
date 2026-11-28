@@ -1,6 +1,6 @@
-# ChatGPT conversation export: 统一内存推理优化 (2026-10-30)
+# Coordinator conversation export: 统一内存推理优化 (2026-10-30)
 
-Conversation 6ae54f3c-725c-83ea-abde-b6462f1f8943, exported 2026-10-31 by Claude from the ChatGPT backend API. User turns and assistant final answers only; hidden reasoning and tool outputs omitted. ChatGPT's UI markup (<box>, <Cite>, <Link>) is left as is. Claims here are ChatGPT's and partly unverified; see ../related-work.md.
+Conversation 6ae54f3c-725c-83ea-abde-b6462f1f8943, exported 2026-10-31 by the coordinator from the conversation archive. User turns and assistant final answers only; hidden reasoning and tool outputs omitted. The original UI markup (<box>, <Cite>, <Link>) is left as is. Claims here are the coordinator's and partly unverified; see ../related-work.md.
 
 
 

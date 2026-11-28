@@ -501,7 +501,7 @@
     "owner": "L1 lane executes tests/run.sh gpu-l1"
   },
   "design_status_handoff": {
-    "owner": "Claude/coordinator",
+    "owner": "coordinator/coordinator",
     "file": "docs/design.md",
     "source_commit": "f7c21d1",
     "issues": [
@@ -750,7 +750,7 @@
     "timing_scope": "Drain-inclusive closed-loop ordinary-Linux client throughput, not native GPU body or same-backend OS/SLO qualification; no CUPTI/Triton observer hooks during measurement",
     "handoff_owner": [
       "kernels",
-      "Claude for numerical contract decisions"
+      "the coordinator for numerical contract decisions"
     ],
     "required": "Resolve and record the intended numerical contract before unchanged BF16 cubins qualify for the strict FP32 serving gate; retain observed IDs/failures. A precision/accumulation change needs fresh compiled-kernel provenance and its own baseline. No oracle swap or presumed native-loader defect.",
     "claims": "C1 unproved; no new ModelOS kernel-only serving acceptance; full C2 unqualified, C3 deferred"
@@ -835,7 +835,7 @@
     "audit_A10": {
       "owner": [
         "repo",
-        "Claude for protected design"
+        "the coordinator for protected design"
       ],
       "required": "Distinguish current20-patch644096-byte CPU pass/source-preflight failure from historical15-patch/full-PASS README/design statements"
     },
@@ -1353,7 +1353,7 @@
       "default_CPU": "Does not reopen A02 or change latest independently tested26-cut/default-serving acceptance."
     },
     "A10": {
-      "owner": "Claude/repo",
+      "owner": "coordinator/repo",
       "required": "Correct protected design CLC/static phase-baseline mixing and740.884<757.306 wording; preserve raw measurements and same-cubin+0.755% observation. No test-lane protected-file edit."
     },
     "A12_A18": {
@@ -1382,7 +1382,7 @@
     }
   },
   "OMP_receipt_linkage": {
-    "publication": "docs/omp/spot-check.md",
+    "publication": "docs/aux/spot-check.md",
     "source_commit": "8696ff22783ecd46ddc40e552d51f15a3e9cc2a5",
     "checks": 13,
     "pass": 11,
@@ -1411,7 +1411,7 @@
   },
   "A10_protected_text_correction": {
     "commit": "cde4638",
-    "owner": "Claude/repo",
+    "owner": "coordinator/repo",
     "status": "Corrected design control attribution and below-SGLang wording read in current publication; earlier audit snapshot preserved",
     "C1": "Still not demonstrated; engine rate is B1/no TCP with its own precision/token gate"
   }

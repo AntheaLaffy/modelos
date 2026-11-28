@@ -8,7 +8,7 @@ and it is not evidence of where things stand now.
 
 | Question | Document |
 |---|---|
-| What the operator said (the raw record; never rewritten) | [user-instruction.md](user-instruction.md) |
+| What the operator said (the raw record; never rewritten) | the operator's instruction log (private) |
 | What the system must be | [design.md](design.md) |
 | Where the code stands against the design, and every gap | [design-status.md](design-status.md) |
 | What happens next, in order | [todo.md](todo.md) |

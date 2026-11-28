@@ -150,7 +150,7 @@ a report/JSON contradiction. The four long128-output checks really match
 pass does not mean all_equal=true; the numerical failure remains literal.
 
 This original BF16 engine already fails before a native loader is involved.
-Kernels/Claude must resolve the numerical acceptance contract with retained
+Kernels/coordinator must resolve the numerical acceptance contract with retained
 failed arrays. An arithmetic/precision change needs new kernel provenance
 and its own ordinary-engine baseline; copied sources alone qualify neither
 the selected inference backend nor native Request/Job lifecycle.
@@ -268,7 +268,7 @@ caller-side A12 clarification, without inventing missing raw markers.
 | A07 MEDIUM partial | perf; serve/perf/bench.py:98-136, docs/perf | Publish actual-submit TTFT and separate arrival/dispatch, migrating affected numbers. |
 | A08 MEDIUM partial | perf; serve/perf/bench.py:203-239, docs/perf | Publish offered-window goodput with separate drain throughput. |
 | A09 MEDIUM | perf; serve/perf/trace.py:24-43 | Clip every intersecting event before union accounting. |
-| A10 MEDIUM partial | repo + Claude; README.md:47-48,58,173; protected docs/design.md:365-368,489-490,753-755,821-826 | Target-update current README/design status from the latest exact CPU/K/L2 evidence; label old PASS/size/patch records historical and preserve deferred C3 and lifecycle limits. |
+| A10 MEDIUM partial | repo + the coordinator; README.md:47-48,58,173; protected docs/design.md:365-368,489-490,753-755,821-826 | Target-update current README/design status from the latest exact CPU/K/L2 evidence; label old PASS/size/patch records historical and preserve deferred C3 and lifecycle limits. |
 | A12 LOW partial | kexec/test/repo/serve/perf/kernels; K preload, frozen protocol and provenance paths | Keep missing preload durations unknown; make exact required benchmark/protocol input snapshots retrievable and distinguish base Git revision from measured working-file hashes. Finish prior recipe/status hygiene; preserve closed subdetails. |
 | A13 MEDIUM | l2; summarize-native.py:9-13; firmware-profile.json:16,1284,2585; results/doc | Publish exact sections and explicitly named family sums; migrate current and historical labels while retaining artifact identities. Exact data636992 plus percpu98976 equals the published family735968. |
 | A17 MEDIUM | serve; Graph/optim manifests/native archives; current l1-throughput-cache-recovery.json:7 | Retain exact accepted image/ELF/config/source/vectors before cleanup; current final-public bzImage/config verify but full vmlinux is unavailable. Preserve that limitation and keep any fresh build separate. |
@@ -280,7 +280,7 @@ caller-side A12 clarification, without inventing missing raw markers.
 
 
 Each row is one outstanding finding instruction. Serve/mega and kernels/
-Claude additionally own the explicitly failed broader numerical eligibility
+the coordinator additionally own the explicitly failed broader numerical eligibility
 gates above; current docs correctly withhold native qualification. Kernels
 continues actual witnessed launch/module and native numerical/drain proof.
 Messages name all11 existing owners and exact report/source paths in the

@@ -1,6 +1,6 @@
 # Continuation, native production kernels and source provenance audit — 2026-11-02
 
-Local Codex audit lane. Frozen3179efb92dcddc9d4a615c75d0c9262da5c61b5e,
+Local audit lane. Frozen3179efb92dcddc9d4a615c75d0c9262da5c61b5e,
 402 changed paths since91236bd, including changes deferred by the previous
 publication. Work began November1; the completion date is November2 in
 America/Los_Angeles. Raw directories retain their original20261101 names.
@@ -163,7 +163,7 @@ continuation instead use the **static**92.970880 /125.688192ms baseline.
 The optimization report correctly names static; the protected design mixes
 CLC endpoints with static percentages. Its sentence that the engine “beats”
 SGLang also contradicts740.884 <757.306, which remains about2.2% behind.
-Claude must target-correct the protected sentences and stale status entries;
+the coordinator must target-correct the protected sentences and stale status entries;
 the audit changes no protected file and no raw measurements.
 
 The selected ordinary tensor/SIMT control independently checks7920 IDs over
@@ -243,7 +243,7 @@ full image admission, training or native GB10 memory accounting.
 | A07 MEDIUM partial | perf; serve/perf/bench.py:98-136, docs/perf | Publish actual-submit TTFT and separate arrival/dispatch, migrating affected numbers. |
 | A08 MEDIUM partial | perf; serve/perf/bench.py:203-239, docs/perf | Publish offered-window goodput with separate drain throughput. |
 | A09 MEDIUM | perf; serve/perf/trace.py:24-43 | Clip every intersecting event before union accounting. |
-| A10 MEDIUM partial | repo + Claude; README.md:52-66,187; protected docs/design.md:365-368,489-490,753-755,821-826 | Claude must reconcile protected status and docs/design.md:944-954: CLC-versus-static phase baselines are mixed, and740.884 is below757.306. Root README has advanced; preserve exact historical and C1/C2/C3 boundaries. |
+| A10 MEDIUM partial | repo + the coordinator; README.md:52-66,187; protected docs/design.md:365-368,489-490,753-755,821-826 | the coordinator must reconcile protected status and docs/design.md:944-954: CLC-versus-static phase baselines are mixed, and740.884 is below757.306. Root README has advanced; preserve exact historical and C1/C2/C3 boundaries. |
 | A12 LOW partial | kexec/test/repo/serve/perf/kernels; K preload, frozen protocol and provenance paths | Keep missing preload durations unknown and publish exact frozen protocol inputs. Repo/L2: repair four missing anchors at README.md:63, docs/repo-layout.md:126 and serve/gpu-l2/results/README.md:84; restore/repoint hash-bound joint2/tape.bin for FIFO regeneration. Coverage-dependent classification source is now fixed; full fresh FIFO replay is blocked by that missing input. |
 | A13 MEDIUM | l2; summarize-native.py:9-13; firmware-profile.json:16,1284,2585; results/doc | Publish exact sections and explicitly named family sums; migrate current and historical labels while retaining artifact identities. The exact-versus-family defect is unchanged at summarize-native.py:9-13; the old exact data636992 plus percpu98976 example remains historical. |
 | A17 MEDIUM | serve; Graph/optim manifests/native archives; current l1-throughput-cache-recovery.json:7 | Retain exact accepted image/ELF/config/source/vectors before cleanup. New d6 clean-public full ELF/config/image are verified; old a2/Graph/optim gaps remain historical. Extend the native fixture freezer and keep fresh builds separate. |

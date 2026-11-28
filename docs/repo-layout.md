@@ -10,14 +10,14 @@ and the one interface it presents to the rest of the tree.
 |---|---|---|
 | `os/lib.rs` | flash | The crate: `Image`, `Instance`, `Envelope`, `memory`, `gpu` |
 | `os/engine` | flash | `Step`, `Op`, `Device`, `Worker`, `owner_loop::pass_once`, `boot_stages::Owner` |
-| `models/src/qwen3/execution` | codex | `Binding`, `Round`, `Plan`: the model-compiler seam |
+| `models/src/qwen3/execution` | dev | `Binding`, `Round`, `Plan`: the model-compiler seam |
 | `os/server` | flash | HTTP/SSE framing, body decode, admission |
 | `os/platform` | flash | `boot::Stage`, `entry::start_kernel`, `envelope`, `processor`, `wait`, `mmio` |
-| `os/image` | codex | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
-| `os/memory` | codex | `ObjectMemory`: placement, `Commit`, pinning, Moves |
-| `os/resources` | codex | `Error`, `Range`, `ObjectId`, `SourceExtent` (shared leaf) |
-| `os/gpu` | codex | `Device` ops over channels, faults, BAR, page tables |
-| `os/disk` | codex | `DiskDevice`, NVMe queues, `BlockQueue` |
+| `os/image` | dev | `Image`, `Envelope`, `NativeHeader`, `BootCatalogue`, `ModelSource` |
+| `os/memory` | dev | `ObjectMemory`: placement, `Commit`, pinning, Moves |
+| `os/resources` | dev | `Error`, `Range`, `ObjectId`, `SourceExtent` (shared leaf) |
+| `os/gpu` | dev | `Device` ops over channels, faults, BAR, page tables |
+| `os/disk` | dev | `DiskDevice`, NVMe queues, `BlockQueue` |
 | `os/nic`, `os/net` | flash | The polled virtio-net device and the stack over it; `net::{Transport, Flush}` are the traits `server::serve` takes |
 | `os/pci.rs` | flash | Config space and BARs, shared by the devices |
 | `os/boot` | flash | The kernel-side link: the `obj-y` list and `head.S` the Image enters (its Rust half is `engine::boot_stages`) |
@@ -26,11 +26,11 @@ and the one interface it presents to the rest of the tree.
 
 | Directory | Owner | Public interface |
 |---|---|---|
-| `models/src/` | codex | `activation::FACTORY` implements the OS model traits; per-family tensor views and Program builders |
-| `models/` | codex | Python inputs beside the Rust crate: `catalog` (one TOML per model, its Image key and geometry) and the builders `kernels/capture` imports |
+| `models/src/` | dev | `activation::FACTORY` implements the OS model traits; per-family tensor views and Program builders |
+| `models/` | dev | Python inputs beside the Rust crate: `catalog` (one TOML per model, its Image key and geometry) and the builders `kernels/capture` imports |
 | `kernel/role` | flash | The `staticlib` the kernel image links (`start_kernel`) |
-| `kernel/configs` | codex | The one generated Linux configuration |
-| `kernels/capture` | codex | The capture root: the one offline input producer |
+| `kernel/configs` | dev | The one generated Linux configuration |
+| `kernels/capture` | dev | The capture root: the one offline input producer |
 
 ## Harness, evidence and tools
 

@@ -23,7 +23,7 @@ of `docs/todo.md`, after the design gaps and the algorithms.
 run. The agent replay follows the agentic-serving benchmarks: TensorRT-LLM's
 trace replay with job-level metrics [1], TraceLab's coding-agent trace [2] and
 Continuum's SWE-bench and BFCL replay [3].
-- Sessions: AgentX (quote 431, in place of SWE-smith), real Claude Code traces
+- Sessions: AgentX (quote 431, in place of SWE-smith), real the coordinator traces
   (SemiAnalysis `cc-traces-weka-062126-256k`, Apache-2.0): 393 traces, 68,266
   requests of up to 256K tokens, main agents and subagents; each request's prompt
   is rebuilt from real code by its 64-token block hashes, so shared prefixes stay

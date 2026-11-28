@@ -1,6 +1,7 @@
 """Check padding against unchanged original instructions, without a GPU."""
 import json
 from pathlib import Path
+from tools.paths import receipt_path
 import re
 import subprocess
 import unittest
@@ -11,7 +12,7 @@ from kernels.capture.recording.inventory import elf_sections
 
 class OriginalQkvPadding(unittest.TestCase):
     def test_qkv_padding_is_never_read_by_the_original_entry(self):
-        job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
+        job=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7')
         tool=Path('/workspaces/megakernel/fast/tools/nvidia/cu13/bin/cuobjdump')
         if not tool.is_file() or not (job/'prefill-provenance-r1.json').is_file():
             self.skipTest('original r7 witness and NVIDIA disassembler required')

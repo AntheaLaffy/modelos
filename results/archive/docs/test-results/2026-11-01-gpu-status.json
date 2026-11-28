@@ -501,7 +501,7 @@
     "owner": "L1 lane executes tests/run.sh gpu-l1"
   },
   "design_status_handoff": {
-    "owner": "Claude/coordinator",
+    "owner": "coordinator/coordinator",
     "file": "docs/design.md",
     "source_commit": "f7c21d1",
     "issues": [
@@ -750,7 +750,7 @@
     "timing_scope": "Drain-inclusive closed-loop ordinary-Linux client throughput, not native GPU body or same-backend OS/SLO qualification; no CUPTI/Triton observer hooks during measurement",
     "handoff_owner": [
       "kernels",
-      "Claude for numerical contract decisions"
+      "the coordinator for numerical contract decisions"
     ],
     "required": "Resolve and record the intended numerical contract before unchanged BF16 cubins qualify for the strict FP32 serving gate; retain observed IDs/failures. A precision/accumulation change needs fresh compiled-kernel provenance and its own baseline. No oracle swap or presumed native-loader defect.",
     "claims": "C1 unproved; no new ModelOS kernel-only serving acceptance; full C2 unqualified, C3 deferred"
@@ -835,7 +835,7 @@
     "audit_A10": {
       "owner": [
         "repo",
-        "Claude for protected design"
+        "the coordinator for protected design"
       ],
       "required": "Distinguish current20-patch644096-byte CPU pass/source-preflight failure from historical15-patch/full-PASS README/design statements"
     },

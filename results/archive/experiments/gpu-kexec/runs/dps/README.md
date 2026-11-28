@@ -142,6 +142,6 @@ retention of actual GPU DMA pages next, keeping this qualified DPS workload.
 Engine optimization continues in its owning lane. Best-system C1 still needs a
 tuned same-backend external serving comparison; these OS ratios do not support it.
 
-Proposed targeted update for Claude: retain the fresh-RM WPR2 failure, and add
+Proposed targeted update for coordinator: retain the fresh-RM WPR2 failure, and add
 qualified resident DPS/TMA data-plane continuity separately in Section 8/13.
 This does not complete RM lifecycle adoption or C2 service acceptance.

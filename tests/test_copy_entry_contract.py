@@ -1,6 +1,7 @@
 """Original host-layout and unused-capture evidence for the admitted copy entry."""
 import json
 from pathlib import Path
+from tools.paths import receipt_path
 import re
 import subprocess
 import unittest
@@ -17,7 +18,7 @@ HEADERS = {'ATen/cuda/detail/OffsetCalculator.cuh': 5112,
 class OriginalGroupCopyContract(unittest.TestCase):
     def test_original_offset_calculator_and_capture_tail(self):
         root=Path('/workspaces/venvs/perf-vllm/lib/python3.12/site-packages/torch/include')
-        job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
+        job=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7')
         tool=Path('/workspaces/megakernel/fast/tools/nvidia/cu13/bin/cuobjdump')
         if not tool.is_file() or not (job/'provenance-r2.json').is_file() or not root.is_dir():
             self.skipTest('original Torch headers, saved r7 witness and NVIDIA disassembler required')

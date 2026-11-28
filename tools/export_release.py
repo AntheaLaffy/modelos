@@ -43,7 +43,7 @@ PATTERNS = {
 def protected(name):
     return name in {
         "docs/design.md",
-        "docs/user-instruction.md",
+        # the operator's instruction log (private) stays outside the public tree.
         "docs/osdi/plan.md",
     } or name.startswith("docs/design/")
 

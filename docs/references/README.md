@@ -1,27 +1,26 @@
 # Original reference material
 
-Inventory snapshot: `2198e7fbc662`. **1 files, 157,776 bytes**.
+Historical inventory snapshot: `2198e7fbc662`. **1 files, 157,776 bytes**.
 Sizes and SHA256 values describe committed Git blobs, not resident memory or
 PVC files. The content commit identifies the last change to each blob; it is
-not necessarily the experiment's source revision. See [the owner report](../user-instruction.md)
+not necessarily the experiment's source revision. See the operator's instruction log (private)
 for source pins, exact commands, environment, acceptance boundaries and cleanup.
-Original artifact bytes and producer paths are unchanged. Full build logs and
+Original raw artifacts and producer directories remain in place; this public copy uses neutral coordinator names. Full build logs and
 unbounded dumps are owner-reviewed externalization candidates, not new Git inputs.
 
-The original ChatGPT export is dated 2026-10-30, conversation
+The original coordinator conversation export is dated 2026-10-30, conversation
 `6ae54f3c-725c-83ea-abde-b6462f1f8943`. It contains both operator and assistant
 turns. Assistant discussion is not verified literature or a governing
 instruction. Source-checked analysis belongs in [research/](../research/README.md).
-The export stays at its established path because the governing operator
-record links there; no bytes were changed or reinterpreted by this cleanup.
+The public export uses a neutral filename and coordinator attribution; its technical discussion is retained.
 
 | Artifact | Bytes | SHA256 | Content commit | Purpose |
 | --- | ---: | --- | --- | --- |
-| [chatgpt-2026-10-30-unified-memory-inference.md](https://github.com/yunwei37/modelos/blob/c0802b235355965163c6793363c58b8b71c26997/docs/references/chatgpt-2026-10-30-unified-memory-inference.md) | 157,776 | `c4f6c81c3ecfa47ad2510dd01d8f61d76e4951504cbc2c7eaf73128d508fe9f4` | `c0802b2` | Retained command, diagnostic or lifecycle log |
+| [coordinator-2026-10-30-unified-memory-inference.md](coordinator-2026-10-30-unified-memory-inference.md) | 157,776 | `c4f6c81c3ecfa47ad2510dd01d8f61d76e4951504cbc2c7eaf73128d508fe9f4` | `c0802b2` | Retained command, diagnostic or lifecycle log |
 
 ## Access and alternate source navigation
 
-The conversation export is immutable source material. Two historical URLs in
+The original conversation export remains source material; this public copy uses neutral coordinator attribution. Two historical URLs in
 it have access problems; the following verified primary-source navigation is
 provided outside the export, with no insecure TLS bypass or source rewrite.
 

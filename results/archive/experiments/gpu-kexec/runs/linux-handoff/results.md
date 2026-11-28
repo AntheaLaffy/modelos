@@ -153,7 +153,7 @@ Both Linux profiles engage real retention and kernel replacement rather than
 being forced to recompute. Unmeasured tuning prevents a general OS superiority
 claim. No independent reviewer is claimed because the brief forbids agents.
 
-Claude-only status updates proposed: replace obsolete receiver-link blockers
+coordinator-only status updates proposed: replace obsolete receiver-link blockers
 in design sections 8.2/9.2/13/D2 with source-bound K1/KV results and the K2
 negative. Preserve the separation of retained data, reconstructed execution
 and live-context adoption; do not promote this comparison to C1.

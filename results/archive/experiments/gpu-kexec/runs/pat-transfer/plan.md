@@ -56,7 +56,7 @@ fixed cold need not lose to K1. The strongest alternative (preserving request
 KV across K1) becomes interpretable only after removing this avoidable slow
 cold control. Self-review only: the lane brief forbids additional agents, so
 no independent review is claimed. Global docs/evaluation.md and design remain
-outside lane ownership; the owner report carries the result for Claude.
+outside lane ownership; the owner report carries the result for coordinator.
 
 Source-native definitions: Linux 6.18's
 [ktime/CLOCK_MONOTONIC](https://github.com/torvalds/linux/blob/v6.18/Documentation/core-api/timekeeping.rst)

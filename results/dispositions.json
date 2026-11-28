@@ -264,7 +264,7 @@
           "requests": 4
         },
         {
-          "job": "core-flash-qwen-codex-semaphore-r3-spin",
+          "job": "core-flash-qwen-dev-semaphore-r3-spin",
           "max_distinct_tokens": 1,
           "requests": 10
         },

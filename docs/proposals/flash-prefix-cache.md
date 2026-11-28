@@ -48,7 +48,7 @@ Generic core/native coordination is needed for variable-length longest-prefix
 lookup and restoring a private Flash bank without a simultaneous writer.
 The current fixed single-key Publish/Restore interface cannot represent that
 entire lifetime. Following the 2026-11-14 lane handoff, kv owns Flash checkpoint/cache,
-context capture and disk integration; Codex owns the core contract. Proposed extension keeps candidate lookup separate from successful
+context capture and disk integration; a lane owns the core contract. Proposed extension keeps candidate lookup separate from successful
 activation/restore and counts skipped tokens only after a fenced restoration.
 No borrowed descriptor pointer outlives the admitted Image. A later allocation
 phase must expand actual KV/page-table/RoPE capacity and three-tier backing;

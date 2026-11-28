@@ -11,9 +11,7 @@ fn decode<T: core::marker::Copy>(raw: &[u8]) -> T {
 }
 #[test]
 fn original_native_ple_parameters_and_registered_entries_cover_the_layer_boundary() {
-    let raw = std::fs::read(
-        "/workspaces/.agent-state/lanes/ws/codex/flash-compose/native-ple-source.json",
-    )
+    let raw = std::fs::read(catalogue::source_path("/workspaces/.agent-state/lanes/ws/dev/flash-compose/native-ple-source.json"))
     .unwrap();
     let source: serde_json::Value = serde_json::from_slice(&raw).unwrap();
     let mut counts = [0; 5];

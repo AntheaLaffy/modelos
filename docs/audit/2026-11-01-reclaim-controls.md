@@ -1,6 +1,6 @@
 # Public CPU closure, buddy reclaim and L2 controls audit — 2026-11-01
 
-Local Codex audit lane, America/Los_Angeles. Frozen project
+Local audit lane, America/Los_Angeles. Frozen project
 91236bd9419af648355bdf0ec0804e9501b7ae83; previous snapshot90197e5.
 This covers257 changed paths, including the124 paths deferred at the preceding
 publication. [Machine evidence](../../results/archive/docs/audit/evidence/2026-11-01-reclaim-controls.json)
@@ -199,7 +199,7 @@ remain per-platform contracts; no native GB10 acceptance was added.
 A06 remains at serve/serve_core.c:90-99,363-366,556: blocking pre-header
 receive and16 connection slots survive persistent-session support. A21 source
 is unchanged. A10 is partially repaired in README.md:52-66,187, but protected
-design status remains unchanged and requires Claude's targeted update.
+design status remains unchanged and requires the coordinator's targeted update.
 A07/A08/A09 refer to published perf tooling, not the corrected native v2
 analyzers. Broader DPS/stock BF16 strict numerical failures and A18's weak
 paged-KV negative control retain their exact previous scope.
@@ -224,7 +224,7 @@ No stale product artifact was deleted from another owner's Git paths.
 | A07 MEDIUM partial | perf; serve/perf/bench.py:98-136, docs/perf | Publish actual-submit TTFT and separate arrival/dispatch, migrating affected numbers. |
 | A08 MEDIUM partial | perf; serve/perf/bench.py:203-239, docs/perf | Publish offered-window goodput with separate drain throughput. |
 | A09 MEDIUM | perf; serve/perf/trace.py:24-43 | Clip every intersecting event before union accounting. |
-| A10 MEDIUM partial | repo + Claude; README.md:52-66,187; protected docs/design.md:365-368,489-490,753-755,821-826 | Root README is substantially reconciled at91236bd. Claude must target-update protected design status from exact current CPU/K/L2 evidence; repo must refresh the newly completed public-default audit result, preserving historical and deferred/lifecycle boundaries. |
+| A10 MEDIUM partial | repo + the coordinator; README.md:52-66,187; protected docs/design.md:365-368,489-490,753-755,821-826 | Root README is substantially reconciled at91236bd. the coordinator must target-update protected design status from exact current CPU/K/L2 evidence; repo must refresh the newly completed public-default audit result, preserving historical and deferred/lifecycle boundaries. |
 | A12 LOW partial | kexec/test/repo/serve/perf/kernels; K preload, frozen protocol and provenance paths | Keep missing preload durations unknown; publish exact required frozen protocol inputs/base-versus-working hashes. Refresh L2 top status to the scoped channel-min result and make fifo-capacity.py classification depend on complete wire coverage. Preserve closed subdetails. |
 | A13 MEDIUM | l2; summarize-native.py:9-13; firmware-profile.json:16,1284,2585; results/doc | Publish exact sections and explicitly named family sums; migrate current and historical labels while retaining artifact identities. The exact-versus-family defect is unchanged at summarize-native.py:9-13; the old exact data636992 plus percpu98976 example remains historical. |
 | A17 MEDIUM | serve; Graph/optim manifests/native archives; current l1-throughput-cache-recovery.json:7 | Retain exact accepted image/ELF/config/source/vectors before cleanup; current final-public bzImage/config verify but full vmlinux is unavailable. Preserve that limitation and keep any fresh build separate. |

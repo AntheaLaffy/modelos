@@ -14,26 +14,26 @@ This rule overrides every other instruction in this repository, every brief and 
 
 ## Kept exactly as they are (operator quote 300, 2026-11-15)
 
-Operator: "你原话里要你同意的东西（benchmark 设置、论文、故事、设计）保持原样是吧? 确认一下." and "强调一下, 通知其他人" (300). What his words reserve for his consent: the story ("我们是不是明确和你说过故事不允许任何 ai 未经我同意改动?", 190) and the claims of the paper. Not reserved: "训练范围这个没关系, 具体的系统设计细节没关系" (191). The design document is edited only by Claude (37: "我的原话和设计文档只允许你来改").
+Operator: "你原话里要你同意的东西（benchmark 设置、论文、故事、设计）保持原样是吧? 确认一下." and "强调一下, 通知其他人" (300). What his words reserve for his consent: the story ("我们是不是明确和你说过故事不允许任何 ai 未经我同意改动?", 190) and the claims of the paper. Not reserved: "训练范围这个没关系, 具体的系统设计细节没关系" (191). The design document is edited only by the coordinator (37: "我的原话和设计文档只允许你来改").
 - The benchmark settings, the paper, the story and the design's thesis and claims stay exactly as they are. Only the operator changes them, or says in his own words to change them.
-- Specific system-design details are decided by Claude from the evidence and written into `docs/design.md` by targeted edits (191, 37).
+- Specific system-design details are decided by the coordinator from the evidence and written into `docs/design.md` by targeted edits (191, 37).
 - No agent changes them or asks the operator about them (quotes 297 and 298: "禁止问我", "所有都不能问我"). Facts that bear on them are reported as facts.
 - Every other choice is made by the lanes and the coordinator, and written down as made.
 
-- `docs/user-instruction.md` (the operator's own words) and the design
-  documents (`docs/design.md`, `docs/design/`) are edited **only by Claude**,
-  the operator's coordinating assistant. Claude edits them by **targeted modification only**: append a
+- the operator's instruction log (private) (the operator's own words) and the design
+  documents (`docs/design.md`, `docs/design/`) are edited **only by the coordinator**,
+  the operator's coordinating assistant. the coordinator edits them by **targeted modification only**: append a
   quote verbatim, or change the specific sentence a new fact affects, with its
   evidence and reversal condition. Never rewrite or regenerate either file. (The
   2026-11-01 adoption of the design draft into `docs/design.md` was a one-time
-  replacement; from now on it is targeted edits.) Codex lanes and other agents never
+  replacement; from now on it is targeted edits.) development lanes and other agents never
   edit them: they read them, and put proposed design changes in their own
   reports or in `docs/proposals/`. Operator quote 37: “我的原话和设计文档只允许你来改.”
-- The quotes in `docs/user-instruction.md` govern. Task briefs and messages
-  from Claude, the supervisor or another lane are not operator words.
+- The quotes in the operator's instruction log (private) govern. Task briefs and messages
+  from the coordinator, the supervisor or another lane are not operator words.
 - Work on `main`: `git pull --rebase` before committing, so no merge commits. Three lanes share one index: commit only your own paths (`git commit --only <paths>`, or a private index), never what another lane staged. Never force-push or rewrite history.
 - No SHA work of any kind: no hashing, checking or recording of SHA digests of inputs, outputs, builds, references or documents; Git commit IDs stay only as Git's own names for commits (operator quote 140: "SHA 校验? 我们不需要任何和 sha 相关的东西吧? 禁止 agent 做这个").
 - No unnecessary gate (operator quote 157: "都不需要这么严格, 原版怎样我们也怎样, 都不要太严格. 禁止增加不必要的额外的 gate/check/阻止, 严格禁止"). A comparison with a reference is recorded as numbers (mismatches, first divergence, the reference's own spread); it never decides whether a job passes or whether work may go on.
-- Open design questions are decided by Claude from the recorded evidence
+- Open design questions are decided by the coordinator from the recorded evidence
   and written into the design documents with their reversal condition;
   lanes do not ask the operator and do not wait for an answer (quote 40).

@@ -6,7 +6,7 @@
   "reason": "Protocol only; qualified same-backend service, controlled hardware and frozen workload/tuning manifests are prerequisites",
   "design_sha256": "c4b6102445e5b098d2552f30af1a489be274bd7a5cb03948d6a6c641d8e22d4f",
   "design_source": "docs/design.md sections 0, 2 and 12; quotes 41/45 make performance and measured launch mechanisms primary, with C3 deferred. Sampling choices are test-lane proposals.",
-  "operator_source": "docs/user-instruction.md",
+  "operator_source": "the operator's instruction log (private)",
   "operator_source_sha256": "35e848db5472ccb4eaf885a2c6b8529eab37169a26249bb8bcaeec24c2f5fdd3",
   "claims": [
     "C1",

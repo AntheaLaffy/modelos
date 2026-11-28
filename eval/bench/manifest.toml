@@ -63,7 +63,7 @@ kind = "perf"
 case = "bench-qwen3-8b-source-b16"
 runtime = "~20 min (one guest, 8B activated from device 2, 16x128 prompts, five repeats)"
 tolerance = "does the selected Image serve the standard B16 shape: completion counts are exact; first-token and tpot are report-only here"
-backs = "docs/design.md 'Many-model host experiment' (quotes 225, 233); Codex Turn87's source-selection contract"
+backs = "docs/design.md 'Many-model host experiment' (quotes 225, 233); a lane Turn87's source-selection contract"
 baseline = "none: no Scene carries a 0.6B B16 on this carrier, so this scene has no twin to differ from; it is the 8B served from a second native Image, and a difference from any other 8B number is the selection path, not the model"
 
 [experiment.headline-qwen2-mixed-modelos]
@@ -691,7 +691,7 @@ case = "bench-floor-qwen3-8b-modelos-frame-b1"
 runtime = "~2 min"
 tolerance = "affected B1 closed groups and separate device counters"
 backs = "8B live frame upload intervals"
-baseline = "core-qwen8b-codex-native-vllm032-r6 B1, unchanged original reference"
+baseline = "core-qwen8b-dev-native-vllm032-r6 B1, unchanged original reference"
 
 [experiment.witness-flash-prefix-park-disk]
 claim = "Diagnostic: committed state moves through a writable disk cache across model parking"

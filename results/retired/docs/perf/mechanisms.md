@@ -1,4 +1,4 @@
-# Mechanism proposals for Claude
+# Mechanism proposals for the coordinator
 
 Machine/date underlying measured arithmetic: **g485 RTX 5090 VFIO,
 2026-11-01 UTC, driver 615.78.08**, detailed versions in the linked runs.
@@ -216,7 +216,7 @@ The last loading-policy change alone is about **1.89x**; the complete chain
 is about **3.42x**. This is the Linux baseline to beat. It is not ModelOS
 performance and must not be credited to removing the user/kernel boundary.
 
-For Claude's decision, the scene changes the priorities:
+For the coordinator's decision, the scene changes the priorities:
 
 1. **Production kernels plus native memory policy.** The small-model current
    service still needs production attention/GEMM performance. For the large

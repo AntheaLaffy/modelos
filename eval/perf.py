@@ -545,7 +545,7 @@ def closed_loop(job, inputs, cfg, vm, instance_of, base, served_names=None, clie
     save(job / 'job.json', current)
     log_path = job / 'closed.log'
     # A stale result from an earlier attempt would pass a child that exited nonzero, so the result file
-    # must be written by THIS child. Codex Turn90: the Popen child also outlived a readiness or guest
+    # must be written by THIS child. a lane Turn90: the Popen child also outlived a readiness or guest
     # exception and kept running. `client_group` stops the whole group in its `finally`, so neither can
     # happen, and the log is still retained.
     done = job / 'client-done.json'
@@ -732,12 +732,12 @@ def scene(job, inputs, cfg):
         cases = [json.loads(line) for line in Path(cfg['corpus']).read_text().split('\n') if line.strip()]
         # A closed corpus carries `shape`/`input_ids`/`references` and NO per-row `model_id`: the batch is one
         # model by construction, and the standard closed client selects rows by shape. A replay maps each row
-        # to its own Instance, so only a replay corpus needs routes (Codex Turn88's B16 scenes are closed).
+        # to its own Instance, so only a replay corpus needs routes (a lane Turn88's B16 scenes are closed).
         closed_batch = bool(cfg.get('closed_shapes'))
         base = 'http://%s:%d' % (vm.host, cfg.get('port', 8000))
         # A closed scene does no replay setup at all: its corpus has `shape`/`input_ids`/`references` and
         # neither `arrival_ns` nor `model_id`, so building replay routes or a replay config would fail on
-        # the very corpus the standard closed client consumes (Codex Turn88).
+        # the very corpus the standard closed client consumes (a lane Turn88).
         config = None if closed_batch else dict(engine='modelos', protocol='sglang', model=target,
             url=base+'/generate', replay=cfg['corpus'],
             # A recorded trace keeps its arrival SHAPE when every arrival and the duration are scaled by the
@@ -799,7 +799,7 @@ def scene(job, inputs, cfg):
             # instant, repeats it, and compares each stream against the original worker's reference.
             # The compiled loadgen replays arrivals (`replay`) and knows nothing about closed_shapes,
             # so routing a B16 batch through it produced 16 sequential arrivals and one repeat --
-            # sequential open traffic wearing a closed batch's name (Codex Turn88).
+            # sequential open traffic wearing a closed batch's name (a lane Turn88).
             closed = closed_loop(job, inputs, cfg, vm, instance_of, base,
                                  served_names=cfg['scene'].get('model_names') or {}, control=control)
         parking=None

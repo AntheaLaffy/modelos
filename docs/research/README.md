@@ -3,7 +3,7 @@
 Primary-source audit: **2026-10-31 UTC**. This lane reads literature, official
 documentation, source code and original incident reports. It does not run
 benchmarks, build kernels, operate GPUs, or change hosts. The operator's
-[instructions](../user-instruction.md) govern; the design suggestions below do
+the operator's instruction log (private) govern; the design suggestions below do
 not change [the design](../design.md).
 
 Later implementation evidence is tracked in the [project status](../../README.md),

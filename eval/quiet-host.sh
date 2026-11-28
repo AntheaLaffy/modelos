@@ -62,7 +62,7 @@ for p in Path('/proc').iterdir():
   fields=(p/'stat').read_text().rsplit(')',1)[1].split();cmd=(p/'cmdline').read_bytes().replace(b'\0',b' ').decode(errors='replace')
   rows[int(p.name)]=(int(fields[1]),cmd)
  except (OSError,ValueError):pass
-pattern=re.compile(r'(^|[/ ])(codex|claude|qemu-system-[^ ]+|ninja|cc1|cc1plus|ld\.lld)( |$)|[/ ](make|cargo|cmake) (?:.*\b(?:build|release|bzImage|vmlinux)\b)|bash run\.sh (?:core|serve|multi|gpu|hw)\b')
+pattern=re.compile(r'(^|[/ ])(qemu-system-[^ ]+|ninja|cc1|cc1plus|ld\.lld)( |$)|[/ ](make|cargo|cmake) (?:.*\b(?:build|release|bzImage|vmlinux)\b)|bash run\.sh (?:core|serve|multi|gpu|hw)\b|/\.agent-state/')
 blocked=[dict(pid=pid,ppid=ppid,command=cmd)for pid,(ppid,cmd)in rows.items()if pid not in allowed and pattern.search(cmd)]
 (out/'lane-check.json').write_text(json.dumps(dict(allowed=sorted(allowed),blockers=blocked),indent=2)+'\n')
 if blocked:

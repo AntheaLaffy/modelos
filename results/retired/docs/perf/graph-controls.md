@@ -1,9 +1,9 @@
 # Persistent kernels, CUDA Graph and their combination
 
-The governing record gained [operator quote 45](../user-instruction.md) during
+The governing record gained the operator's instruction log (private) during
 this lane's run: CUDA Graph and common GPU optimizations must run under ModelOS,
 and persistent-kernel plus graph execution must be compared. This report does
-not edit that record or decide the implementation route for Claude.
+not edit that record or decide the implementation route for coordinator.
 
 ## What actually ran
 
@@ -69,7 +69,7 @@ the linked cubin's unresolved device `cudaGraphLaunch` relocation; it lacks
 the builtin resolver and uploaded device-graph launch-environment ABI. This
 is a native loader/runtime boundary, not evidence that SM120 cannot perform
 device graph launch. No native device-graph timing is inferred from that
-rejection. Claude chooses the implementation route from this evidence.
+rejection. the coordinator chooses the implementation route from this evidence.
 
 ## Common-kernel functional coverage
 
@@ -134,7 +134,7 @@ and dependencies through the direct driver path, with addresses/queues rebound
 to current allocations. Bounded kernel-graph replay and the common-kernel
 fixtures now have execution evidence. Generic graph coverage and efficient
 full-model integration remain implementation questions for the GPU owner and
-Claude; their performance requires the matched comparison above.
+the coordinator; their performance requires the matched comparison above.
 
 Graph replay and persistence often remove the same CPU launch gaps, so their
 individual speedups must not be multiplied. At the measured SGLang B1 point,

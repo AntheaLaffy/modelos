@@ -27098,7 +27098,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-32"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-64",
@@ -27304,7 +27304,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-64"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-96",
@@ -27510,7 +27510,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-96"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-128",
@@ -27716,7 +27716,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-128"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-160",
@@ -27922,7 +27922,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-160"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-192",
@@ -28128,7 +28128,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-192"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-128-128-224",
@@ -28334,7 +28334,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-128-128-224"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-128-128-224"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-32",
@@ -28540,7 +28540,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-32"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-32"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-64",
@@ -28746,7 +28746,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-64"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-64"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-96",
@@ -28952,7 +28952,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-96"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-96"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-128",
@@ -29158,7 +29158,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-128"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-128"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-160",
@@ -29364,7 +29364,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-160"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-160"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-192",
@@ -29570,7 +29570,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-192"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-192"
     },
     {
       "id": "perfaudit-20261108-modelos-native-open-mixed-224",
@@ -29776,7 +29776,7 @@
           }
         }
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-224"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224"
     },
     {
       "id": "perfaudit-20261108-modelos-captured-slo-128-128",
@@ -41597,7 +41597,7 @@
       "next_cause": "Empty persistent HTTP connections retain owned TCP slots and never yield a listener to waiting opens"
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-32",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-32",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -41626,20 +41626,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-32-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-32-0.json"
         }
       ],
       "status": "current",
@@ -41783,7 +41783,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-64",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-64",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -41812,20 +41812,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-64-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-64-0.json"
         }
       ],
       "status": "current",
@@ -41969,7 +41969,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-96",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-96",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -41998,20 +41998,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-96-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-96-0.json"
         }
       ],
       "status": "current",
@@ -42155,7 +42155,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-128",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-128",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -42184,20 +42184,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-128-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-128-0.json"
         }
       ],
       "status": "current",
@@ -42341,7 +42341,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-160",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-160",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -42370,20 +42370,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-160-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-160-0.json"
         }
       ],
       "status": "current",
@@ -42527,7 +42527,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-192",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-192",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -42556,20 +42556,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-192-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-192-0.json"
         }
       ],
       "status": "current",
@@ -42713,7 +42713,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-128-128-224",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-128-128-224",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -42742,20 +42742,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-128-128-224-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-128-128-224-0.json"
         }
       ],
       "status": "current",
@@ -42899,7 +42899,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-32",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-32",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -42928,20 +42928,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-32-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-32-0.json"
         }
       ],
       "status": "current",
@@ -43085,7 +43085,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-64",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-64",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -43114,20 +43114,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-64-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-64-0.json"
         }
       ],
       "status": "current",
@@ -43271,7 +43271,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-96",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-96",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -43300,20 +43300,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-96-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-96-0.json"
         }
       ],
       "status": "current",
@@ -43457,7 +43457,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-128",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-128",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -43486,20 +43486,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-128-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-128-0.json"
         }
       ],
       "status": "current",
@@ -43643,7 +43643,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-160",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-160",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -43672,20 +43672,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-160-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-160-0.json"
         }
       ],
       "status": "current",
@@ -43829,7 +43829,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-192",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-192",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -43858,20 +43858,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-192-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-192-0.json"
         }
       ],
       "status": "current",
@@ -44015,7 +44015,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-224",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -44044,20 +44044,20 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/open-native-mixed-224-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/open-native-mixed-224-0.json"
         }
       ],
       "status": "superseded",
@@ -44199,10 +44199,10 @@
         "duration_s": 20,
         "all_requests_complete": true
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-open-mixed-224-r2"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224-r2"
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-slo-128-128",
+      "id": "coordinator-b-20261110-modelos-native-mixed-slo-128-128",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -44230,14 +44230,14 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         }
       ],
       "status": "current",
@@ -44250,7 +44250,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-modelos-native-mixed-slo-mixed",
+      "id": "coordinator-b-20261110-modelos-native-mixed-slo-mixed",
       "table": "q1-serving",
       "date": "2026-11-10T07:17:26.990509+00:00",
       "commit": "909f9a05c9f2745dd6558855ace0811c6c19aa7f",
@@ -44278,14 +44278,14 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-native-r1.json",
+        "/workspaces/perfaudit/coordinator-b/open-native-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-native-r1",
+        "/workspaces/modelos/jobs/coordinator-b-open-native-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-native-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-native-r1/client-done.json"
         }
       ],
       "status": "superseded",
@@ -44296,10 +44296,10 @@
         "server_slo_highest_all_three_tested_rps": 192,
         "server_upper_tested_rate_passes": false
       },
-      "superseded_by": "claude-b-20261110-modelos-native-mixed-slo-mixed-r2"
+      "superseded_by": "coordinator-b-20261110-modelos-native-mixed-slo-mixed-r2"
     },
     {
-      "id": "claude-b-20261110-short-request-breakdown",
+      "id": "coordinator-b-20261110-short-request-breakdown",
       "table": "q1-serving",
       "boundary": "Plan result 4. Five warm B1 requests per shape and side, complete text HTTP/SSE TCP, each split into network, tokenizer, scheduling and GPU; medians of per-request parts, which sum to the client TTFT by construction. Plan result 4: each short request split into network, tokenizer, scheduling and GPU time.  ModelOS (owner counters after a profile reset, one request per sample):   server  = request_to_first_token_ns (request text at the tokenizer -> first token SSE event)   network = client TTFT - server   tokenizer = text handoff dispatch + service + return   gpu     = device interval (GPU clock, post -> completion observed; kernels, copies, fences)   scheduling = server - tokenizer - gpu (Step selection, compose/emit, submit, poll, detokenize, event) SGLang (its own request-stage histograms around each request):   server  = time_to_first_token (TokenizerManager receipt -> first token back at it)   network = client TTFT - server   tokenizer = the same HF fast tokenizer call on the same prompt, timed on this host (not in the guest)   gpu     = prefill_forward stage (forward entry -> prefill finished: kernel launches and GPU work)   scheduling = server - tokenizer - gpu (dispatch IPC, request_process, queue, output IPC, detokenize) Both sides instrumented: ModelOS with profile counters (64/1 median 2.669 ms here against 2.524 ms in perfaudit's profiled 11-09 samples), SGLang with --enable-metrics (64/1 median 7.369 ms here against 6.278 ms without metrics, perfaudit-sglang-poll-short-five). SGLang is the busy_poll/idle=poll baseline (accepted low-concurrency preset, guest net.core.busy_poll 50 us, idle=poll) on the first eval-corpus ShareGPT prompt of each shape; ModelOS uses perfaudit's closed-worker corpus prompt of each shape. SGLang's GPU part is its forward window and includes its CPU kernel launches; ModelOS's is the device interval alone, with compose/emit/submit in scheduling. Separate guests on a shared host; mismatch 0 on both sides.",
       "date": "2026-11-10T08:34:25.218375+00:00",
@@ -44312,9 +44312,9 @@
           "--build",
           "/workspaces/perfaudit/native-2026-11-07/build",
           "--config",
-          "/workspaces/perfaudit/claude-b/short-modelos-r1.json",
+          "/workspaces/perfaudit/coordinator-b/short-modelos-r1.json",
           "--output",
-          "/workspaces/modelos/jobs/claude-b-short-modelos-r1",
+          "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1",
           "--wait"
         ],
         [
@@ -44324,15 +44324,15 @@
           "--build",
           "/workspaces/modelos/build",
           "--config",
-          "/workspaces/perfaudit/claude-b/short-sglang-r1.json",
+          "/workspaces/perfaudit/coordinator-b/short-sglang-r1.json",
           "--output",
-          "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1",
+          "/workspaces/modelos/jobs/coordinator-b-short-sglang-poll-r1",
           "--wait"
         ],
         [
           "/workspaces/venvs/perf-sglang/bin/python",
           "-I",
-          "/workspaces/perfaudit/claude-b/short-sum.py"
+          "/workspaces/perfaudit/coordinator-b/short-sum.py"
         ]
       ],
       "configuration": {
@@ -44358,16 +44358,16 @@
       },
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-modelos-r1/component-native-64-1-B1.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-modelos-r1/component-native-64-1-B1.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-short-sglang-poll-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-short-sglang-poll-r1/client-done.json"
         },
         {
-          "location": "/workspaces/perfaudit/claude-b/short-r1-summary.json"
+          "location": "/workspaces/perfaudit/coordinator-b/short-r1-summary.json"
         }
       ],
       "status": "current",
@@ -44932,23 +44932,23 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-mixed224-r2.json",
+        "/workspaces/perfaudit/coordinator-b/open-mixed224-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-mixed224-r3",
+        "/workspaces/modelos/jobs/coordinator-b-open-mixed224-r3",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-mixed224-r3/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-mixed224-r3/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
         }
       ],
       "status": "current",
-      "id": "claude-b-20261110-modelos-native-mixed-open-mixed-224-r2",
+      "id": "coordinator-b-20261110-modelos-native-mixed-open-mixed-224-r2",
       "table": "q1-serving",
-      "boundary": "Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (claude-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
+      "boundary": "Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (coordinator-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
       "values": {
         "requests": [
           4501,
@@ -45161,23 +45161,23 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/open-mixed224-r2.json",
+        "/workspaces/perfaudit/coordinator-b/open-mixed224-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-open-mixed224-r3",
+        "/workspaces/modelos/jobs/coordinator-b-open-mixed224-r3",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-open-mixed224-r3/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-open-mixed224-r3/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-mixed224-diag-r5/open-native-mixed-224-1-profile.json"
         }
       ],
       "status": "current",
-      "id": "claude-b-20261110-modelos-native-mixed-slo-mixed-r2",
+      "id": "coordinator-b-20261110-modelos-native-mixed-slo-mixed-r2",
       "table": "q1-serving",
-      "boundary": "Highest tested offered rate with >= 99% of offered requests meeting each SLO in all three 20 s traces, as the vLLM/stock SLO rows. Rates 32-192 from the 11-10 grid (cf4a1864; no misses there), 224 from the rerun on 5f445cc7. Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (claude-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
+      "boundary": "Highest tested offered rate with >= 99% of offered requests meeting each SLO in all three 20 s traces, as the vLLM/stock SLO rows. Rates 32-192 from the 11-10 grid (cf4a1864; no misses there), 224 from the rerun on 5f445cc7. Mixed workload at 224 req/s by the q1 protocol (three 20 s traces, same seeds, pool, warmup and flush as the 11-10 grid), native path, build of 5f445cc7: encoded Requests waiting for a decoder entry adopt in arrival order (5edebf94), and drained keep-alives yield while fewer than 4 empty TCP slots remain beside the listener (5f445cc7). Before (cf4a1864 row): a freed decoder entry went to the lowest connection index, starving a few waiters 2-15 s, and a keep-alive yielded only after a SYN had been dropped, costing the client 1-15 s of SYN retransmissions. Diagnosis from the same scene with owner counters (coordinator-b-mixed224-diag-r5): deferred SYNs per trace [0, 324, 28]. Shared-host diagnostic; mismatch report-only.",
       "configuration": {
         "engine": "modelos",
         "gpu_path": "native",
@@ -45202,7 +45202,7 @@
       }
     },
     {
-      "id": "claude-b-20261111-modelos-native-128-128-192",
+      "id": "coordinator-b-20261111-modelos-native-128-128-192",
       "table": "q1-serving",
       "date": "2026-11-10T15:17:44.989330+00:00",
       "commit": "93141f502271211f3844c332a4ee88dc27b94080",
@@ -45223,7 +45223,7 @@
         ],
         "image_commit": "93141f502271211f3844c332a4ee88dc27b94080",
         "step_policy": "mixed prefill+decode Steps",
-        "build": "/workspaces/perfaudit/claude-b/build-q1",
+        "build": "/workspaces/perfaudit/coordinator-b/build-q1",
         "kernel_times": true
       },
       "command": [
@@ -45231,55 +45231,55 @@
         "test",
         "perf",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-q1",
+        "/workspaces/perfaudit/coordinator-b/build-q1",
         "--config",
-        "/workspaces/perfaudit/claude-b/q1-192-r1.json",
+        "/workspaces/perfaudit/coordinator-b/q1-192-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-q1-192-r1",
+        "/workspaces/modelos/jobs/coordinator-b-q1-192-r1",
         "--wait"
       ],
       "raw_data": [
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/client-done.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/client-done.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-0.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-1.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-2.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0-profile.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-0-profile.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1-profile.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-1-profile.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2-profile.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-2-profile.json"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-0.jsonl"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-0.jsonl"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-1.jsonl"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-1.jsonl"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/open-native-128-128-192-2.jsonl"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/open-native-128-128-192-2.jsonl"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/reference-corpus.jsonl"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/reference-corpus.jsonl"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/guest/eval-boot.log"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/guest/eval-boot.log"
         },
         {
-          "location": "/workspaces/modelos/jobs/claude-b-q1-192-r1/guest/launcher.json"
+          "location": "/workspaces/modelos/jobs/coordinator-b-q1-192-r1/guest/launcher.json"
         }
       ],
       "status": "current",

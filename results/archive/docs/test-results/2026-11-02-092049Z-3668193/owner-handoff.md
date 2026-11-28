@@ -58,7 +58,7 @@ Owner handoffs (repository publication; consumption is not asserted):
 - L2: guarded BIF replacement removes one query, retaining 82.07% of named RM
   text. BAR2 root observation retains dynamic root/queue/IOMMU dependencies.
   Standalone RM-free bootstrap/replay is still unqualified; gpu-l2 pending.
-- Repo/Claude: only Claude edits protected design/operator files. Keep the
+- Repo/coordinator: only the coordinator edits protected design/operator files. Keep the
   current CPU PASS distinct from historical failures and the bounded GPU-owner
   results. C1 unproved, full C2 unqualified, C3 deferred; performance not_run.
 
@@ -70,7 +70,7 @@ Latest read-only audit/L2 publication handoff:
 - Kernels owns A22: bind the actual complete compiled private tree, initialize
   prerequisites and fix the clean native fixture recipe. Keep binary hashes and
   small-copy PASS separate; no causal attention diagnosis or A02 reopening.
-- Claude/repo: cde4638 corrects A10's phase-control attribution and below-SGLang wording. The earlier audit remains historical. The corrected no-TCP, B1, engine result still does not meet the strongest-baseline target; precision/token gates and transport boundaries must remain explicit. Protected files were not edited by this lane.
+- coordinator/repo: cde4638 corrects A10's phase-control attribution and below-SGLang wording. The earlier audit remains historical. The corrected no-TCP, B1, engine result still does not meet the strongest-baseline target; precision/token gates and transport boundaries must remain explicit. Protected files were not edited by this lane.
 - L2's latest bar2-typed profile retains2724362B named RM text (82.07%) and
   177/193 RPCs; live dynamic roots/queues/bootstrap remain. Restore/repoint
   hash-bound joint2 input before claiming a fresh FIFO regeneration.
@@ -79,7 +79,7 @@ Latest read-only audit/L2 publication handoff:
 These later reports are read-only owner/audit evidence. The frozen audit's
 A02 closure and this newer26-cut full CPU execution have distinct source scope.
 
-OMP read-only spot-check (owner publication at 8696ff2): 11 of 13 arithmetic/source checks pass. The two failures identify absent token/step counters in `docs/gpu-serve/l1-qwen-result.json`; separate graph receipts carry 320/441. L1/repo owns the receipt/claim linkage. Missing fields do not prove incorrect GPU tokens or reopen this default CPU acceptance. No GPU was run here. [Exact source and output](../../../../../docs/omp/spot-check.md).
+aux read-only spot-check (owner publication at 8696ff2): 11 of 13 arithmetic/source checks pass. The two failures identify absent token/step counters in `docs/gpu-serve/l1-qwen-result.json`; separate graph receipts carry 320/441. L1/repo owns the receipt/claim linkage. Missing fields do not prove incorrect GPU tokens or reopen this default CPU acceptance. No GPU was run here. [Exact source and output](../../../../../docs/aux/spot-check.md).
 
 Resume verification, 2026-11-02: the retry finished normally during the control-channel outage. Actual token arrays, all 26 ordered patches/tree, eight source-reclamation artifact hashes and all twelve retained final images/configs/maps/ELFs were rechecked after reconnect. No rerun was launched. [Post-run readback](post-run-source-check.json).
 

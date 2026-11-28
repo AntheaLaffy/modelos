@@ -1,6 +1,6 @@
 # g485 DiskPressure evicted the modelos-vfio Workspace after its volume moved local, 2026-11-06
 
-- Owner: Claude, ModelOS supervising session.
+- Owner: the coordinator, ModelOS the coordinator.
 - Status: Workspace recovered at about 09:12 UTC; replica still carries two removed snapshots; follow-ups below.
 
 ## Impact

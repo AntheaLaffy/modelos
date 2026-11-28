@@ -57,7 +57,7 @@ Owner handoffs (repository publication; consumption is not asserted):
 - L2: guarded BIF replacement removes one query, retaining 82.07% of named RM
   text. BAR2 root observation retains dynamic root/queue/IOMMU dependencies.
   Standalone RM-free bootstrap/replay is still unqualified; gpu-l2 pending.
-- Repo/Claude: only Claude edits protected design/operator files. Keep the
+- Repo/coordinator: only the coordinator edits protected design/operator files. Keep the
   current CPU PASS distinct from historical failures and the bounded GPU-owner
   results. C1 unproved, full C2 unqualified, C3 deferred; performance not_run.
 
@@ -69,7 +69,7 @@ Latest read-only audit/L2 publication handoff:
 - Kernels owns A22: bind the actual complete compiled private tree, initialize
   prerequisites and fix the clean native fixture recipe. Keep binary hashes and
   small-copy PASS separate; no causal attention diagnosis or A02 reopening.
-- Claude/repo owns A10's mixed CLC/static phase percentages and erroneous
+- coordinator/repo owns A10's mixed CLC/static phase percentages and erroneous
   “beats SGLang” wording at740.884<757.306. Protected files remain untouched here.
 - L2's latest bar2-typed profile retains2724362B named RM text (82.07%) and
   177/193 RPCs; live dynamic roots/queues/bootstrap remain. Restore/repoint

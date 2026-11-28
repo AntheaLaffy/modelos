@@ -3048,7 +3048,7 @@
         "sha256": "99b6850c123a918566aea300c674b0162457c0f850f14a4b5ff8a5f45b7163df"
       },
       {
-        "path": "docs/user-instruction.md",
+        "path": "the operator's instruction log (private)",
         "sha256": "1331522b570402f49dea44be938fbb27b1af6749ef9425a4c344eb760c62dc12"
       },
       {
@@ -8656,7 +8656,7 @@
       "test",
       "repo",
       "design",
-      "claude",
+      "the coordinator",
       "kexec",
       "l2"
     ],

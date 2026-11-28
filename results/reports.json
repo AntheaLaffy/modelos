@@ -1831,7 +1831,7 @@
       "setup": "measured under the old setup; no plan-v2 qualification"
     },
     "6764ffe2cc29": {
-      "source_path": "docs/omp/spot-check.md",
+      "source_path": "docs/aux/spot-check.md",
       "source_snapshot": "ef8171b",
       "content_commit": "8696ff22783ecd46ddc40e552d51f15a3e9cc2a5",
       "boundary": "See the named table/section and original owner report; boundaries differ within reports.",
@@ -6912,7 +6912,7 @@
       "reason": "governing instructions, design, literature or proposal; not measured project results"
     },
     {
-      "path": "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+      "path": "docs/references/coordinator-2026-10-30-unified-memory-inference.md",
       "reason": "governing instructions, design, literature or proposal; not measured project results"
     },
     {
@@ -6952,7 +6952,7 @@
       "reason": "governing instructions, design, literature or proposal; not measured project results"
     },
     {
-      "path": "docs/user-instruction.md",
+      "path": "the operator's instruction log (private)",
       "reason": "governing instructions, design, literature or proposal; not measured project results"
     }
   ]

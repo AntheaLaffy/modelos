@@ -1,6 +1,6 @@
 # modelos-vfio Workspace container OOM-killed on g485, 2026-11-07
 
-- Owner: Claude, ModelOS supervising session.
+- Owner: the coordinator, ModelOS the coordinator.
 - Status: the container was OOM-killed again at 03:55 and 04:11 UTC (restart count 3), despite the memory admission landed at 03:32. The per-job cgroup limit that confines an over-budget job is assigned to the `core` lane; see "Recurrence" below.
 
 ## Impact
@@ -10,13 +10,13 @@ At 00:31:52 UTC the container of the `modelos-vfio` Workspace pod (`coder-43928b
 - **`trim`** died mid-turn after a passing diagnostic. Its GPU gate in flight was lost.
 - **`lane-waker.sh`** died too. Nothing resumed `trim` until the next hourly check.
 - **Monitoring gap.** The check at 02:57 UTC was the first to run since about 20:45 UTC, so the lane sat idle for about 2 h 45 min.
-- **The five local Codex lanes** run on the operator's Windows machine and kept running. Any Workspace command of theirs in flight at that moment was killed.
+- **The five local development lanes** run on the operator's Windows machine and kept running. Any Workspace command of theirs in flight at that moment was killed.
 
 ## Cause
 
 - g485 has 60 GB of RAM.
 - Every QEMU guest the shared ModelOS launcher starts reserves `-m 32768` (`serve/eval/guest.py`).
-- From about 20:40 UTC on 2026-11-06, five local Codex lanes (`idle`, `uefi`, `train`, `bringup`, `mgmt`; quote 133) were building and testing in the same Workspace alongside `trim`.
+- From about 20:40 UTC on 2026-11-06, five local development lanes (`idle`, `uefi`, `train`, `bringup`, `mgmt`; quote 133) were building and testing in the same Workspace alongside `trim`.
 - At 00:31 `trim`'s stock CUDA guest was running, and the parallel guests and kernel builds pushed the host past its memory.
 - The container has no memory limit, so it was the one killed.
 - I started those lanes without a memory budget. The GPU queue serializes GPU guests, but CPU-suite guests and builds had no admission.
@@ -31,7 +31,7 @@ At 00:31:52 UTC the container of the `modelos-vfio` Workspace pod (`coder-43928b
 
 ## Recurrence at 03:55 and 04:11 UTC
 
-**Setup at the time.** By the operator's quote 139, three local lanes were running (`core`, `perfaudit`, `uefi`). No Codex ran in the Workspace. `trim` had landed memory admission at 03:32 (`270eb230`): guests and builds take one host lock with a measured budget, the CPU guest at 26 GiB and the GPU guest at 32 GiB.
+**Setup at the time.** By the operator's quote 139, three local lanes were running (`core`, `perfaudit`, `uefi`). No lane ran in the Workspace. `trim` had landed memory admission at 03:32 (`270eb230`): guests and builds take one host lock with a measured budget, the CPU guest at 26 GiB and the GPU guest at 32 GiB.
 
 **The kills.**
 - The container was killed with exit 137 `OOMKilled` at 03:55:44 and 04:11:11. It had run 16 minutes after its previous start.

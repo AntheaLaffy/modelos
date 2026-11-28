@@ -907,7 +907,7 @@
         "unchanged_from_previous_frozen_403a63e": true
       },
       {
-        "path": "docs/user-instruction.md",
+        "path": "the operator's instruction log (private)",
         "sha256": "1331522b570402f49dea44be938fbb27b1af6749ef9425a4c344eb760c62dc12",
         "unchanged_from_previous_frozen_403a63e": true
       },
@@ -1083,7 +1083,7 @@
       "test",
       "repo",
       "design",
-      "claude",
+      "the coordinator",
       "kexec",
       "l2"
     ],

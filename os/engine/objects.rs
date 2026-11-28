@@ -26,7 +26,7 @@ pub enum ImageState {
 pub enum InstanceState {
     /// Built from an Image and registered, but no activation Step has fenced
     /// yet: the weights, initial state and channel that Requests need are not
-    /// proven. Codex: `native=None` with a null context is not a fenced
+    /// proven. dev: `native=None` with a null context is not a fenced
     /// activation, so an Instance in this state admits nothing.
     Activating,
     /// An activation or placement Step fenced: admission, Steps and placement

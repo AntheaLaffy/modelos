@@ -3,7 +3,7 @@
     "serve/gpu-kexec": "experiments/gpu-kexec",
     "serve/gpu-l2": "experiments/gpu-l2",
     "serve/megakernel": "experiments/megakernel",
-    "tests/omp": "experiments/omp",
+    "tests/aux": "experiments/aux",
     "docs/audit/evidence": "results/archive/docs/audit/evidence",
     "docs/test-results": "results/archive/docs/test-results",
     "docs/kernels/results": "results/archive/docs/kernels/results",
@@ -76,6 +76,6 @@
   "protected_unchanged": [
     "docs/design.md",
     "docs/osdi/plan.md",
-    "docs/user-instruction.md"
+    "the operator's instruction log (private)"
   ]
 }

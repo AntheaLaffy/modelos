@@ -24,7 +24,7 @@ as written; RQ5 the OS's cost on the two.
   through; a second GPU class only if one becomes reachable.
 - Models: Flash (MoE, IQ3_S, offload), the 27B (NVFP4 hybrid, MTP), Qwen3-8B and
   Qwen3-0.6B with public fine-tunes of each, so that "many models" are distinct weights.
-- Traffic: W1 agent sessions, AgentX (quote 431, in place of SWE-smith): the Claude
+- Traffic: W1 agent sessions, AgentX (quote 431, in place of SWE-smith): the coordinator
   Code traces SemiAnalysis publishes (`cc-traces-weka-062126-256k`, Apache-2.0; 393
   traces, 68,266 requests of up to 256K tokens, 58% inside subagents), prefixes rebuilt
   from real code by their 64-token block hashes as RSInfer prepares them, each turn after
@@ -87,7 +87,7 @@ runs on the baselines alone; none needs a ModelOS number.
   which serves one (rows are data in 4c's native graph; Strata captures a graph a
   shape): per-step TTFT and jobs an hour against N.
 - System needed: 4c's native Flash on the GPU (code done; its first GPU run comes with
-  this experiment). Owner: `codex`.
+  this experiment). Owner: `dev`.
 
 ## RQ3. More actions: what does each OS-only mechanism give?
 
@@ -98,7 +98,7 @@ figure from "off" to "on", as LithOS's feature breakdown:
 |---|---|---|---|
 | One VRAM budget across models | RQ1's scene, budget policy against fixed shares | cross-model policy missing | coordinator |
 | Runlist priority and compute preemption | a latency-bound chat model beside a batch agent model; P99 TTFT of the first, jobs an hour of the second; against XSched (OSDI'25), LithOS (SOSP'25), MPS priority and time slicing (quote 445) | priority read, preemption unused | coordinator (`os/gpu/runlist.rs`, policy table) |
-| Several copy engines | Flash decode with expert fills on COPY4/COPY5 beside compute (microbenchmark today: 20.00 against 31.97 ms) | partly used; `free_copy` read by nothing | `codex` (9b) |
+| Several copy engines | Flash decode with expert fills on COPY4/COPY5 beside compute (microbenchmark today: 20.00 against 31.97 ms) | partly used; `free_copy` read by nothing | `dev` (9b) |
 | Access counters | KV hot and cold for long-context agents: which blocks stay in VRAM across tool calls (Continuum's question) | counted, reach no policy table | `q27` (the 27B's KV tier) |
 | GPU replayable faults | first-touch placement of KV and n-gram rows | ring up, never booted with a demand range | `q27` |
 | 2 MiB pages | weight TLB misses, time a token | 2 MiB leaves in use | coordinator |
@@ -113,7 +113,7 @@ figure from "off" to "on", as LithOS's feature breakdown:
   TTFT and time a token P50 and P99; prefix reuse; for W2, SLO attainment against rate.
 - System needed: 9b (Flash decode overlap; today 25.4 ms a token against Strata's
   4.64), F3's activation warm-up, the 27B's MTP and 8192-token steps at full context
-  (function checked). Owners: `codex` (9b), `q27` (F3, 27B).
+  (function checked). Owners: `dev` (9b), `q27` (F3, 27B).
 
 ## RQ5. What the OS costs
 

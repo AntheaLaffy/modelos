@@ -1,6 +1,6 @@
 # Native execution and publication audit — 2026-11-01
 
-Local Codex audit lane; America/Los_Angeles. Frozen implementation and
+Local audit lane; America/Los_Angeles. Frozen implementation and
 mechanical census: project7a3c131c5c9774fb0abb80ae7fd72f66e0062789.
 This continues [526c2af](2026-11-01-receive-recovery.md).
 [Bounded evidence](../../results/archive/docs/audit/evidence/2026-11-01-native-publication.json) retains actual
@@ -166,7 +166,7 @@ paths before future commits, without resetting another owner's index.
 | l2 | A13 exact-section/family labels still need producer/capsule/prose alignment; retain source-bound composed/watchdog branches separately. Paths summarize-native.py, results capsules, docs/gpu-serve/l2.md. |
 | kexec | Preserve positive resident continuation versus fresh-RM negative; qualify lifecycle/optimized-backend/gateway/memory cost before full C2. Paths experiments/resident, resident-analyze.py, docs/gpu-serve/kexec.md. |
 | test | Retain new default-build FAIL and old full-suite PASS separately; require fresh clean CPU acceptance after A02 fix and retain A06/A18 negative controls. Paths tests/, docs/test-results/. |
-| Claude | A10 targeted protected-design reconciliation with native DPS, positive resident data plane, source publication and current default-build regression; preserve C1/fullC2/nativeGB10/deferredC3 boundaries. |
+| the coordinator | A10 targeted protected-design reconciliation with native DPS, positive resident data plane, source publication and current default-build regression; preserve C1/fullC2/nativeGB10/deferredC3 boundaries. |
 
 Messages are delivered through existing supervisor queues, with file readback;
 agent consumption is unverified. No active session is interrupted/resumed or

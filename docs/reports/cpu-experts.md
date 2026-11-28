@@ -31,7 +31,7 @@ failures remain. The corrected helper opened the debugger in server mode
 and allocated one original RAM Object through the existing owner.
 
 `/workspaces/modelos/jobs/cpu-expert-r3/done.json` is the passing real-guest
-receipt. It consumed Codex's existing canonical artifact from `d4481116`
+receipt. It consumed a lane's existing canonical artifact from `d4481116`
 without a kernel rebuild. The production callback executed in ring 0 with no
 GPU. All 640 gate/up hidden values matched the host production control and
 all 2,560 final output floats matched the independent retained reference,

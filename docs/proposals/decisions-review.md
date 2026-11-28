@@ -1,7 +1,7 @@
 # Review of the adopted decisions
 
-Proposal for Claude's targeted review; this lane does not edit the canonical
-design or quotation log ([Q37], [Q44]). Repository evidence was read at
+Proposal for the coordinator's targeted review; this lane does not edit the canonical
+design or quotation log (Q37 (the operator's instruction log (private)), Q44 (the operator's instruction log (private))). Repository evidence was read at
 [`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383)
 on 2026-11-01. The [maintained draft](design-draft.md) follows the current task's
 decisions and the canonical [performance focus](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01).
@@ -10,8 +10,8 @@ The [paper outline](paper-outline.md) maps them to experiments.
 **Decision** means the selected engineering/acceptance policy. **Observed**
 means a committed lane result, not rerun here. **Target** means work must
 still meet that requirement. Evidence can support trying an architecture
-without demonstrating its performance or production readiness. Claude decides
-from the evidence under [Q40]; no operator answer is pending.
+without demonstrating its performance or production readiness. the coordinator decides
+from the evidence under Q40 (the operator's instruction log (private)); no operator answer is pending.
 
 ## Current D1/D2 evidence: launch choice and request continuation
 
@@ -42,7 +42,7 @@ rates exclude the first output; output rates include token-by-token prefill.
 The image has **no TCP** and does not replace the existing four-stream service.
 It is neither a randomized repeated comparison nor a serving SLO result.
 
-**Proposed implementation default for Claude under [Q40], [Q45]:** use the
+**Proposed implementation default for the coordinator under Q40 (the operator's instruction log (private)), [Q45]:** use the
 finite Graph path for this decoder/configuration, and reselect after backend,
 shape or service integration changes. The previous one-warp tie does not make
 persistence universal. True native device-side CUDA Graph remains loader-
@@ -92,16 +92,16 @@ residual **0.027 ms**, independently rounded to three decimals. GPU body totals
 interpret the cross-clock residual as measured Linux/OS overhead. The image
 has no TCP, HTTP or gateway. Cold upload, request scheduling, allocation/fault
 duration and exact PCIe traffic are missing from this record. No OS-removal
-ceiling or end-to-end service speedup follows from that subtraction ([Q46]).
+ceiling or end-to-end service speedup follows from that subtraction (Q46 (the operator's instruction log (private))).
 
 **D1/D5 consequence:** keep finite Graph as this decoder's local default;
 prioritize the mature-framework or standard-kernel Graph integration adopted
-under [Q48], including efficient prefill, before reselecting launch mode.
+under Q48 (the operator's instruction log (private)), including efficient prefill, before reselecting launch mode.
 This control partially fills F4's identical-kernel diagnostic,
 not the matched request/core/placement/scheduling/transport comparison or the
 strongest-engine acceptance. Reconsider the diagnosis if matched repeated runs
 show critical-path host/transfer costs instead. The binding **>=1.3x target**
-is unchanged ([Q40], [Q41], [Q45], [Q46]).
+is unchanged (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 The [standard-operation follow-up](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3)
 also passes the actual five-node optimization dependency chain after combined
@@ -121,7 +121,7 @@ fresh RM resources and restores into a zeroed allocation at a different GPU
 VA. **58782728 arena bytes** are copied, including unused capacity; FNV detects
 accidental corruption, not hostile-checkpoint authenticity. No old GPU context,
 queue or pointer is adopted. This supports D2's retained-data/reconstruction
-route under [Q32]–[Q35], rather than only byte retention or a fresh first token.
+route under Q32 (the operator's instruction log (private))–Q35 (the operator's instruction log (private)), rather than only byte retention or a fresh first token.
 
 | Checkpoint after emitted outputs | Restore full-pause median, s | Serial-prefix-replay full-pause median, s | Successor steps: restore / replay |
 | --- | ---: | ---: | ---: |
@@ -173,7 +173,7 @@ Qwen3-0.6B on RTX 5090 with four vCPUs/16 GiB, the frozen handwritten
 correctness cubin and FP32 state. Full Linux is 6.18.57 with NVIDIA 615.78.08,
 minimal BusyBox startup and no distro services. Linux userspace belongs to
 the control; ModelOS remains CPL 0, `mm=none`, without user init/initramfs
-([Q24]–[Q26], [Q35]). None is a DPS recovery result.
+(Q24 (the operator's instruction log (private))–Q26 (the operator's instruction log (private)), Q35 (the operator's instruction log (private))). None is a DPS recovery result.
 
 | Receiver profile | Outputs before handoff | Full pause median [min,max], seconds |
 | --- | ---: | ---: |
@@ -211,7 +211,7 @@ root improves total pause. Full Linux still differs in kernel/config,
 firmware/module and frontend initialization; boot/validation tuning remains
 possible. Shared-host scheduling changed as recorded in the plan; the added
 block-root guests ran later. These samples establish neither a pure process/
-VM-abstraction effect, P99 nor best-tuned Linux superiority ([Q41], [Q46]).
+VM-abstraction effect, P99 nor best-tuned Linux superiority (Q41 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 **Independent readback and its boundary.** This review checks the committed
 JSON receipts and console excerpts, reference outputs, CSV arithmetic, shared
@@ -233,7 +233,7 @@ The colocated raw `result.json` hashes match the published receipts. This
 closes the profile-engagement readback gap without booting a guest. For an
 independently downloadable artifact, the owning lane should retain these
 mount lines with its public excerpts; access to large retained binaries/full
-logs is still a separate reproduction requirement ([Q42], [Q43]). No image,
+logs is still a separate reproduction requirement (Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private))). No image,
 driver or kernel was rebuilt or executed by this review.
 
 **Proposed adoption.** D2's retained-data/reconstructed-execution route has a
@@ -244,16 +244,16 @@ pause is a different metric, and combined boot/frontend choices remain.
 Next evidence that changes the design is accepted optimized-engine KV/cursor
 export/import on both sides, like-for-like tuned boot/recovery paths and
 complete service delivery. Multi-request/job state, repeated generations,
-cancellation and K2 remain open. Claude retains the decision; neither the
-pause ratio nor a passing token suite changes D5 or resumes C3 ([Q40], [Q41]).
+cancellation and K2 remain open. the coordinator retains the decision; neither the
+pause ratio nor a passing token suite changes D5 or resumes C3 (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))).
 
 ## D1: a load-time execution set, with launch mechanism measured
 
 **Decision.** Several compiled kernels are permitted; a whole-model kernel is
 not mandatory. Prefer a qualified mature megakernel framework; the current
 Section 0 also permits a standard fast-kernel set under CUDA Graph. Retain
-the no-runtime-JIT/no-libcuda ModelOS boundary ([Q14], [Q21], [Q26], [Q48]).
-Under [Q45], compare persistent execution,
+the no-runtime-JIT/no-libcuda ModelOS boundary (Q14 (the operator's instruction log (private)), Q21 (the operator's instruction log (private)), Q26 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
+Under Q45 (the operator's instruction log (private)), compare persistent execution,
 host-created CUDA Graph replay through RM, device-side graph launch, and their
 combination. The first working mechanism does not predetermine the winner.
 
@@ -278,8 +278,8 @@ service-level performance win.
 ### Q48: engine selection and evidence to admit a backend
 
 Read at [snapshot c4d70b0](https://github.com/yunwei37/modelos/tree/c4d70b0489c82d25ce757cd6e4a54d4faecfff7b).
-[Q48] calls the current kernel a functional prototype and prioritizes a mature
-megakernel framework. Claude's adopted [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
+Q48 (the operator's instruction log (private)) calls the current kernel a functional prototype and prioritizes a mature
+megakernel framework. the coordinator's adopted [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
 adds a standard fast-kernel CUDA Graph option when no mature framework is
 qualified for the target. Keep that option distinct from the operator's quote.
 The older Section 7/D1 mature-backend wording needs a targeted cross-reference
@@ -302,7 +302,7 @@ The [megakernel lane's source qualification](https://github.com/yunwei37/modelos
 and [pinned source/dispatch capsule](../megakernel/mirage-source-audit.json)
 change the candidate inventory, without qualifying a replacement engine.
 The older survey remains evidence for its inspected revisions; an exclusion
-at one branch does not exclude the whole project ([Q21], [Q48]).
+at one branch does not exclude the whole project (Q21 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
 
 | Pinned Mirage source | Observed frontend behavior | Admitted consequence |
 | --- | --- | --- |
@@ -350,7 +350,7 @@ performance ratios. Acceptance
 still needs the selected configuration's full model numerics and lifecycle,
 then native replay and same-engine service evidence. Log effective build
 tuning and model configuration alongside source hashes: a source fallback
-alone does not identify the code that ran ([Q40], [Q43], [Q46], [Q48]).
+alone does not identify the code that ran (Q40 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
 
 #### Stock model acceptance: DPS selection is now evidence-backed within B1
 
@@ -396,8 +396,8 @@ Neither this verification nor the guest's healthy teardown is native acceptance.
 
 The [lane selects DPS for the native port](https://github.com/yunwei37/modelos/blob/07610cdc6df2f1f060ce61cc481b0834704895dd/docs/megakernel/README.md#step-4-alpindale-numerical-failure-resolved-in-an-explicit-fp32-mode).
 **Proposed design adoption:** treat DPS as the selected integration candidate
-for this checkpoint/SM120/B1 envelope, with Claude retaining the final engine
-decision ([Q40], [Q41], [Q48]). Do not generalize this to a mature generic
+for this checkpoint/SM120/B1 envelope, with the coordinator retaining the final engine
+decision (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))). Do not generalize this to a mature generic
 framework, sm_121, longer contexts, batching or backward/optimizer support.
 The comparison between these precision modes supports a port priority, not
 an isolated scheduler/precision effect or a strongest-baseline win. Keep the
@@ -433,14 +433,14 @@ retained-KV/cursor checkpoint contract. Those interfaces need observed engine-
 specific evidence before inheriting the older TCP/C2 passes. This is a
 correctness/lifecycle boundary, not resumption of deferred C3. A native port
 failure or a matched performance reversal changes the selection; no new
-operator question or artificial throughput floor is introduced ([Q40], [Q46]).
+operator question or artificial throughput floor is introduced (Q40 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 #### Q49: selected DPS now runs natively, with a bounded same-cubin control
 
 Read at [snapshot 7a3c131](https://github.com/yunwei37/modelos/tree/7a3c131c5c9774fb0abb80ae7fd72f66e0062789).
 Canonical [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01)
 and the [engine optimization baseline](../history/design-2026-11-01.md#engine-optimization-baseline-quote-49-2026-11-02)
-now select DPS and optimization on top of it under [Q49]. This replaces this
+now select DPS and optimization on top of it under Q49 (the operator's instruction log (private)). This replaces this
 draft's earlier *proposed integration candidate* status. The
 [native report](../megakernel/native.md) and [pairing capsule](../megakernel/paired-results.json)
 also supersede earlier stock-only/native-pending status for the accepted
@@ -493,7 +493,7 @@ identical cubin SHA256
 `ceb6c01effa2562cea605c9e64b4b8fbffeddedc2e629d64fda8baef229c02fa`.
 Native execution has no initrd, user process or libcuda; its
 [ELF audit](../megakernel/native/entry-audit.json) and observed CPL 0/`mm=none`
-support that boundary ([Q24]–[Q26]). The private Linux export and retained
+support that boundary (Q24 (the operator's instruction log (private))–Q26 (the operator's instruction log (private))). The private Linux export and retained
 patch are distinct from a new public-fork integration or byte-identical rebuild.
 
 **A source-level timing correction for adoption.** The report calls these
@@ -507,7 +507,7 @@ completion acknowledgement, while host input population, post-completion ID
 copy/validation, API/event delivery and networking lie outside. They do not
 measure per-token streaming, TTFT/ITL or full service goodput. Use this narrower
 label in the design and F4; reserve delivery terminology for a measured
-consumer boundary ([Q43], [Q46]).
+consumer boundary (Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 The independently recomputed native/Linux median-rate ratio is **1.006862x**,
 or **+0.686%** (rounded to six and three decimals respectively). Unlocked
@@ -546,8 +546,8 @@ serving static/runtime, concurrency and lifecycle acceptance are not reached.
 This is not a new four-user-symbol failure or a network error. Earlier CPU
 passes and the separately pinned native DPS image retain their verdicts.
 The current clean-checkout artifact contract remains blocked until serve/trim
-publish a consistent source/pin pair and the full CPU gate is rerun ([Q42],
-[Q43]). This proposal records the failure without bypassing or changing the
+publish a consistent source/pin pair and the full CPU gate is rerun (Q42 (the operator's instruction log (private)),
+Q43 (the operator's instruction log (private))). This proposal records the failure without bypassing or changing the
 product's consistency gate. It does not reinterpret it as a DPS numerical
 regression or a new performance measurement.
 
@@ -561,11 +561,11 @@ regression or a new performance measurement.
 | Same engine to service claim | Matched core/exported kernels, precision, work, memory and request boundary on tuned Linux and ModelOS; report repeated whole-path latency/goodput, CPU and energy, then compare strongest eligible engines. | The same-cubin body diagnostic fills only part of this comparison. The binding >=1.3x target remains unproved. |
 
 These are evidence obligations, not a prescribed porting sequence or new
-implementation limits. Serve/perf choose the integration route; Claude
-selects and records the engine from their results ([Q40], [Q41], [Q48]). Keep
+implementation limits. Serve/perf choose the integration route; the coordinator
+selects and records the engine from their results (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))). Keep
 hand-written L1 as a functional/size control. Kernel counts and a framework's
 name do not decide acceptance. A qualified port, a compatibility failure or
-a reversal in matched performance supplies evidence for Claude to revise
+a reversal in matched performance supplies evidence for the coordinator to revise
 the selection. An unqualified candidate changes neither the default nor the
 paper's completed-contribution count.
 
@@ -601,7 +601,7 @@ and "Selected public image and complete launch/copy counters") now supplies
 real TCP service evidence, superseding the earlier future-only path description.
 It uses the handwritten fast backend, not the selected DPS engine. Its
 numerics and counters cannot be inherited by a future DPS streaming service
-([Q46], [Q48]–[Q50]).
+(Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))–Q50 (the operator's instruction log (private))).
 
 The [prefill stage record](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/gpu-serve/l1-throughput-prefill-stages.json),
 `stages`, gives the following **CPU prefill means**, each over three repeats
@@ -697,8 +697,8 @@ No optimized candidate or fresh native pair is published in this snapshot.
 The report's **664.56 output tokens/s** is the local optimization target
 `1.3 * 511.2`, using its rounded historical DPS reference. The words
 "operator target" in that report must not imply a new verbatim quote:
-[Q49] requests DPS optimization; D5's adopted significant-advantage line is
-over the strongest eligible system on the primary metric ([Q40], [Q41]).
+Q49 (the operator's instruction log (private)) requests DPS optimization; D5's adopted significant-advantage line is
+over the strongest eligible system on the primary metric (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))).
 For orientation only, `664.56 / 757.31 = 0.877527` (rounded), using the
 [perf matrix](https://github.com/yunwei37/modelos/blob/964e7de4e1384cc5574ea8877b53e73ae8ead193/docs/perf/results/matrix.md)'s observed SGLang 128/128
 B1 output-rate point. Thus even reaching that local DPS target would not
@@ -770,9 +770,9 @@ The tracked snapshot also lacks `prepare-dps-experiment.py`, `dps-warps.py`
 and `dps-chunks.py` named by the manifests. Valid retained arrays/rates do not
 establish clean regeneration from the published scripts. Preserve the receipts;
 close the gap by publishing the exact required source bytes and bindings,
-without rewriting historical hashes ([Q42], [Q43]).
+without rewriting historical hashes (Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private))).
 
-For D1, static is a qualified local stock candidate under [Q49], not a generic
+For D1, static is a qualified local stock candidate under Q49 (the operator's instruction log (private)), not a generic
 scheduler policy for all hardware. For D5, it supplies neither strongest-engine
 SLO goodput nor optimized identical-engine Linux/ModelOS service evidence.
 Do not multiply this gain by the resident TMA/emulated contrast: that experiment
@@ -780,7 +780,7 @@ uses a different atomic resident queue and already produces its copy/barrier
 gain on Linux. A source-bound optimized native pair and matched client-level
 measurements would change the performance assessment. Existing K1/request
 recovery and resident new-request acceptance do not transfer automatically to
-this static launch/lifecycle configuration ([Q40], [Q41], [Q45], [Q46], [Q49]).
+this static launch/lifecycle configuration (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q49 (the operator's instruction log (private))).
 
 ### Q49 optimized gate: stock gain, native body parity and service-input rejection
 
@@ -795,7 +795,7 @@ not a new GPU experiment, compilation or clean reproduction.
 original numerical workload; its adapted cubin also runs in ModelOS; the
 optimized stock backend fails the wider strict serving-input gate. Those
 statements are compatible. None supplies the strongest-baseline service
-advantage required by D5 ([Q41], [Q43], [Q46], [Q48], [Q49], [Q54]).
+advantage required by D5 (Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 | Evidence boundary | Recomputed observation | Admission consequence |
 | --- | --- | --- |
@@ -851,7 +851,7 @@ fall **61.742%** and **7.604%**, respectively (percentages rounded to three
 decimals). Mixing CLC absolute times with static-relative percentages gives
 the wrong direction for continuation. The mixed host/copy/allocation/launch
 residual is not a measured OS cost; neither phase attribution nor source
-trimming establishes an OS speedup ([Q46]).
+trimming establishes an OS speedup (Q46 (the operator's instruction log (private))).
 
 **The optimized OS pair is real, with bounded timing.** The
 [paired record](https://github.com/yunwei37/modelos/blob/296cbb3aa2697e4971307b0ca57cf90cc80599fe/docs/megakernel/optimization/native-paired-results.json),
@@ -924,13 +924,13 @@ still missing. Nor does it revoke the narrow passing native pair. Precision,
 accumulation path and implementation cause remain unresolved; no golden,
 tolerance or corpus change is authorized by this review. Replacing the
 handwritten service requires resolving the mismatch or an independently
-justified common quality contract adopted by Claude, followed by native
-streaming/cancel/lifecycle and matched-service acceptance ([Q40], [Q41],
-[Q43], [Q49], [Q54]).
+justified common quality contract adopted by the coordinator, followed by native
+streaming/cancel/lifecycle and matched-service acceptance (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)),
+Q43 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
-**Proposed targeted corrections to current canonical Section 16.** Claude
-alone edits the canonical text ([Q37], [Q44]); no operator answer is needed
-([Q40], [Q55]).
+**Proposed targeted corrections to current canonical Section 16.** the coordinator
+alone edits the canonical text (Q37 (the operator's instruction log (private)), Q44 (the operator's instruction log (private))); no operator answer is needed
+(Q40 (the operator's instruction log (private)), Q55 (the operator's instruction log (private))).
 
 | Current phrase / issue | Proposed correction and reversal evidence |
 | --- | --- |
@@ -951,17 +951,17 @@ fails source consistency at serving pin `a2eec0eca9ca30319bf8529fca26d5925873c7e
 The new pin therefore does not close the previous CPU artifact blocker.
 No serving ELF/guest/static/runtime result was produced. Preserve the equality
 gate and let serve/trim publish matching sources and rerun; this is separate
-from the accepted instrumented GPU candidate ([Q42], [Q43]).
+from the accepted instrumented GPU candidate (Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private))).
 
 ### Publication follow-up: production kernels and resident DPS
 
-The later [operator record](https://github.com/yunwei37/modelos/blob/9df5feb/docs/user-instruction.md), [Q54],
+The later the operator's instruction log (private), Q54 (the operator's instruction log (private)),
 directs examining and reusing SGLang's kernel code. Carry production-kernel
 source identity, license/attribution, model/dtype/resource ABI and correctness
 through the existing replay path; the handwritten backend's prefill results
 are diagnostics, not a reason to keep inventing replacement model operators.
 Reuse is a direction, not demonstrated import, tuned performance or a native
-SGLang service. Claude decides the integration from the evidence ([Q40]).
+SGLang service. the coordinator decides the integration from the evidence (Q40 (the operator's instruction log (private))).
 
 The concurrently published [DPS handoff report](https://github.com/yunwei37/modelos/blob/9df5feb/serve/gpu-kexec/experiments/dps/README.md)
 now demonstrates the selected engine's **resident data-plane continuity**,
@@ -982,7 +982,7 @@ explicitly tied to its frozen snapshot.
 
 At [snapshot b5dc962](https://github.com/yunwei37/modelos/tree/b5dc962a13200094eb69bc5c1f2b457549ceaf0d),
 the [kernel reuse report](../kernels/README.md) and
-[source ledger](../kernels/sources.json) advance [Q54] from a direction to
+[source ledger](../kernels/sources.json) advance Q54 (the operator's instruction log (private)) from a direction to
 retained, inspectable production source. This review independently recomputed
 SHA256 for **15 copied files** and compared every file byte-for-byte with its
 pinned upstream URL in that ledger. All matched upstream SGLang commit
@@ -1006,7 +1006,7 @@ its GEMMs to a particular library or license.
 
 The following are source-level limits of the committed builder tools, not
 observed incorrect GPU output or reasons to reintroduce libcuda into ModelOS
-([Q26], [Q45], [Q54]):
+(Q26 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))):
 
 | Evidence boundary | What the committed tools establish | What remains to admit the stronger claim |
 | --- | --- | --- |
@@ -1023,15 +1023,15 @@ Graph, device-side launch or persistent-plus-Graph. For D5, no rate from this
 publication fills the strongest-service comparison or same-engine OS
 ablation. Carry separate provenance for CUDA/cuBLASLt, PyTorch and FlashInfer
 where executed; the SGLang package license does not establish permission to
-redistribute every loaded binary ([Q42], [Q43], [Q54]).
+redistribute every loaded binary (Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 The next evidence that would change this assessment is a published capture
 with explicit unknowns, executed binary/graph bindings and independent output
 checks, followed by native numerical acceptance of that exported work and a
 matched same-engine service measurement. These are admission conditions for
 claims, not a prescribed implementation route or a new workload/count/SLO.
-The implementation owner chooses how to close them; Claude decides adoption
-from the evidence ([Q40], [Q41]). Keep the selected DPS path and its bounded
+The implementation owner chooses how to close them; the coordinator decides adoption
+from the evidence (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))). Keep the selected DPS path and its bounded
 acceptance separate until a production-kernel replacement qualifies.
 
 ### Q54 BF16 baseline follow-up: numerical contract before native attribution
@@ -1047,7 +1047,7 @@ owner's retained raw requests and benchmark source without running a GPU.
 The raw request and benchmark files match their hashes in
 [evidence.json](../../results/archive/docs/kernels/results/20261102T045851Z-measure/evidence.json).
 Do not infer native execution or completed binary extraction from this stock
-measurement ([Q26], [Q43], [Q54]).
+measurement (Q26 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 The decisive numerical observations are:
 
@@ -1092,30 +1092,30 @@ of only **32 samples per cell**. One-output requests have no within-request
 ITL observations; their output tokens/s also equals requests/s. Random
 throughput requests have returned IDs but no independent expected arrays in
 this run. The golden checks are a separate numerical subset. These bounds
-matter for F2/F3 and [Q46], [Q50]; neither the small tail sample nor the
+matter for F2/F3 and Q46 (the operator's instruction log (private)), Q50 (the operator's instruction log (private)); neither the small tail sample nor the
 `all_equal: false` result is hidden by the throughput table.
 
-**Proposed decision for Claude.** Keep two explicit qualification questions.
+**Proposed decision for coordinator.** Keep two explicit qualification questions.
 For **export fidelity**, compare native execution against the pinned stock
 engine's own outputs and intermediate/operator references with the same
 image, precision, layouts and declared numerical contract. That can diagnose
 an import defect even when both engines differ from the strict CPU reference;
 it cannot turn the CPU gate into a pass. For **model/task quality and D5
-eligibility**, retain the strict suite's failure until Claude records an
+eligibility**, retain the strict suite's failure until the coordinator records an
 independently justified precision/quality contract applied to all contenders.
 Changing precision or accumulation requires new code/provenance and a fresh
 stock control. Do not edit golden IDs to make the current variant pass, waive
 failed cases after seeing results, or silently remove the strongest production
 baseline because its numerical contract is unresolved. Keep its measured rates
 visible and label eligibility pending; selecting only weaker passing systems
-would not settle best performance ([Q40], [Q41], [Q43], [Q46], [Q54]).
+would not settle best performance (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 The evidence that would change that decision is a supported numerical/quality
 contract with independent checks, a source/binary-bound native export that
 passes it, and matched same-engine and strongest-service measurements under
 that contract. No new error tolerance or performance target is invented here.
 The [test plan](../test-plan.md) already retains this BF16 failure; its owner
-and Claude decide the numerical resolution. Small copied-operator fixtures
+and the coordinator decide the numerical resolution. Small copied-operator fixtures
 can progress independently while full-model acceptance remains pending.
 
 The capture implementation has also changed since the frozen source audit
@@ -1141,7 +1141,7 @@ No GPU guest, CUDA call, compilation or new experiment was run by this review.
 The unchanged production copy operator now has native fixture acceptance;
 production attention and a composed model service do not. That distinction
 matters before treating the standard-kernel option as a performance backend
-([Q26], [Q41]–[Q43], [Q45], [Q46], [Q54]).
+(Q26 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 **Executed identity, not a cache inventory.** Capture
 `20261102T061714Z-capture` uses the stock SGLang BF16 Triton-attention path.
@@ -1181,7 +1181,7 @@ Non-kernel node types are not complete serialized operation payloads. Thus
 this advances executed-node identity without providing a portable whole-model
 replay recipe or qualifying device-side graph launch/persistent-plus-graph.
 The observer's CUDA queries run outside CUPTI callbacks; builder use of
-libcuda does not introduce libcuda into ModelOS ([Q26], [Q45]).
+libcuda does not introduce libcuda into ModelOS (Q26 (the operator's instruction log (private)), Q45 (the operator's instruction log (private))).
 
 The [family ledger](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/families.json)
 and [extraction report](../kernels/EXTRACTION.md) now identify the actual
@@ -1191,7 +1191,7 @@ and PyTorch argmax. No Triton GEMM path is established by this capture. Reuse
 must preserve that actual dependency set, not substitute a generic list of
 fast kernels. The source/license and installed-wheel differences remain
 separate in [provenance](../kernels/PROVENANCE.md); a SGLang source license
-is not provenance for every loaded library binary ([Q42], [Q43], [Q54]).
+is not provenance for every loaded library binary (Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 **Native copy passes with runtime assertions, not model tokens.** The
 [copy binding](https://github.com/yunwei37/modelos/blob/929f80aecf71fd41d08c25fa71f2fd3766da772c/docs/kernels/native-copy-binding.json)
@@ -1259,7 +1259,7 @@ Required resources left unknown must block that operator's admission rather
 than inherit smoke-kernel zeros. A node's name, cubin presence and geometry
 do not establish that ABI. Keep buffer ownership and graph mutations explicit;
 this refines the existing export contract without another runtime abstraction
-([Q26], [Q43], [Q45], [Q54]).
+(Q26 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 The evidence that would change admission is a native attention/operator result
 matching its stock binary/input/resource control, followed by a composed
@@ -1268,8 +1268,8 @@ lifecycle and same-engine client-level performance. The unchanged BF16
 engine's existing strict CPU-reference failure remains a separate numerical
 boundary. Neither the copy fixture, capture completion, nor loaded-module
 byte count fills D5, C1 or the missing native SGLang model/throughput row.
-Preserve the stock success and native failure together. Claude can adopt
-these targeted corrections under [Q40], [Q55]; no operator answer is pending.
+Preserve the stock success and native failure together. the coordinator can adopt
+these targeted corrections under Q40 (the operator's instruction log (private)), Q55 (the operator's instruction log (private)); no operator answer is pending.
 
 ### Q49/Q54 broader inputs: a pinned DPS rejection and a separate public service pass
 
@@ -1280,7 +1280,7 @@ This review independently reconstructs the planned input list from the
 existing CPU references, reparses both committed guest logs and checks the
 [witness](../gpu-serve/l1-throughput-dps-shape-witness-checked.json). A past
 short-suite pass remains valid; it does not qualify a larger input envelope
-([Q9], [Q41], [Q43], [Q49], [Q54]).
+(Q9 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 | Boundary | Independently checked evidence | Consequence |
 | --- | --- | --- |
@@ -1310,9 +1310,9 @@ accepted suites. A replacement engine must satisfy the actual serving inputs
 before inheriting the service's numerical claim. The newer static/TMA variants
 need their own broader-input evidence; do not transfer either the old port's
 failure or its earlier success to them. Apply the same rule to the unresolved
-SGLang BF16 contract above. Claude decides backend/quality policy from this
-evidence; no reference edits or tolerance waiver are proposed ([Q40], [Q41],
-[Q43], [Q46], [Q49], [Q54]).
+SGLang BF16 contract above. the coordinator decides backend/quality policy from this
+evidence; no reference edits or tolerance waiver are proposed (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)),
+Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 The same publication also closes an older artifact boundary for the
 **separate handwritten service**. The
@@ -1348,8 +1348,8 @@ not an offered-load capacity curve or an OS advantage. The owner's prefill/
 decode turn-policy candidate is compiled/static-audited only at this snapshot;
 GPU/SLO acceptance is pending. A matched same-cubin policy experiment can
 test whether scheduling recovers this observed tail loss. Integration of mature
-backends and comparison with the strongest service remain separate requirements ([Q41], [Q43], [Q46], [Q48],
-[Q54]). No speedup or new target is inferred from that candidate's source.
+backends and comparison with the strongest service remain separate requirements (Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private)),
+Q54 (the operator's instruction log (private))). No speedup or new target is inferred from that candidate's source.
 
 ### Public TCP follow-up: accepted tails and exact-input body control
 
@@ -1428,7 +1428,7 @@ upload, **126.559 ms** CPU staging and **24.958 ms** GPU copy brackets, using
 **285** submissions of at most **4 MiB** (V, three decimals for times;
 `cold_copy_record`, `cold_upload_ms`). These windows are outside warm serving;
 the component clocks do not supply a nonoverlapping cold-time partition.
-Do not turn their removal into a warm-throughput improvement ([Q46]).
+Do not turn their removal into a warm-throughput improvement (Q46 (the operator's instruction log (private))).
 
 **The input-matched CUDA control closes a different gap.** Its
 [checked record](https://github.com/yunwei37/modelos/blob/f645cc7d230805ee3c4e2bb5e45e8044a08a9374/docs/gpu-serve/l1-throughput-matched-selected-checked.json)
@@ -1471,7 +1471,7 @@ same-policy, same-protocol Linux service comparison, followed by the strongest
 production-service comparison. Single-variable policy/session controls would
 settle their attribution if that becomes a paper claim. Do not relabel this
 handwritten regression closure as DPS acceptance or an OS advantage
-([Q40]–[Q43], [Q46], [Q48], [Q49], [Q54]).
+(Q40 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 ### Q48/Q49 alternative: FP32 AlpinDale passes the actual-input gate
 
@@ -1484,7 +1484,7 @@ The [lane report](../gpu-serve/l1.md#fp32-mature-backend-alternative-full-input-
 [guest receipt](../gpu-serve/l1-throughput-alpin-fp32-inputs-result.json)
 now qualify an existing alternative on the **actual** frozen serving inputs.
 This advances its earlier short-suite-only acceptance. It does not repair or
-requalify a DPS binary ([Q43], [Q48], [Q49]).
+requalify a DPS binary (Q43 (the operator's instruction log (private)), Q48 (the operator's instruction log (private)), Q49 (the operator's instruction log (private))).
 
 **V, independently recomputed from the console and independent references:**
 **53/53 distinct complete inputs and 2,640/2,640 generated IDs** agree exactly.
@@ -1526,7 +1526,7 @@ the head counter and launches the separate fused LM head. This is a
 source-derived control-flow observation, not a dynamic launch trace or a
 whole-request single-launch result. The numerical gate uses Python/ordinary
 CUDA to coordinate prompt and output steps; it does not validate native
-Graph, device-side Graph or a persistent whole-request loop ([Q45], [Q46]).
+Graph, device-side Graph or a persistent whole-request loop (Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 D1 already permits several checked load-time kernels: no new runtime or
 megakernel definition is needed to admit this candidate for porting.
 
@@ -1539,7 +1539,7 @@ versus **224 MiB** at BF16 element width. This excludes weights, scratch,
 allocator reservations, temporary conversion buffers and driver state; it is
 not measured VRAM occupancy or a multi-request admission limit. Preserve typed
 buffer and capacity identity when comparing Linux with ModelOS; changing
-precision can change both arithmetic and the memory budget ([Q41], [Q46]).
+precision can change both arithmetic and the memory budget (Q41 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 **What is not a performance result.** The new receipt is an ordinary Linux
 **6.12.113** guest with **8 GiB / four vCPUs**, initrd, read-only Workspace/root
@@ -1555,14 +1555,14 @@ It is not a new full-corpus rate, native result, streaming goodput or a floor
 for this port. No rate ratio against DPS, the handwritten TCP service or a
 production engine is admitted by joining these records.
 
-**Decision supported and reversal evidence.** Keep DPS selected under [Q49],
+**Decision supported and reversal evidence.** Keep DPS selected under Q49 (the operator's instruction log (private)),
 retain its exact failed variants, and record this explicit FP32 candidate as
 stock actual-input-qualified and **native/performance pending**. It is an
-available evidence-backed alternative under [Q48], not proof that the
+available evidence-backed alternative under Q48 (the operator's instruction log (private)), not proof that the
 selected DPS witnesses are inherent to all megakernels. Switching the
-execution engine is Claude's recorded decision under [Q40], [Q55], after its
+execution engine is the coordinator's recorded decision under Q40 (the operator's instruction log (private)), Q55 (the operator's instruction log (private)), after its
 native numerical/lifecycle gate and matched end-to-end performance establish
-which eligible implementation is strongest ([Q41], [Q43], [Q46]).
+which eligible implementation is strongest (Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 The next settling evidence is the same arithmetic loaded through L1 with
 explicit body/head dependencies, counter initialization, typed buffers,
@@ -1595,13 +1595,13 @@ its own entry audit. This review reparses those immutable receipts and
 cancellation prefix and **115/115** balanced releases, with zero final active/
 live/arena counters. It does not rebuild or run a guest. This closes the
 current CPU artifact blocker for the recorded image, not C1 performance,
-GPU qualification, training, soak or full C2 ([Q25], [Q26], [Q36], [Q42], [Q43]).
+GPU qualification, training, soak or full C2 (Q25 (the operator's instruction log (private)), Q26 (the operator's instruction log (private)), Q36 (the operator's instruction log (private)), Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private))).
 
 ## D2: retained data first, reconstructed execution
 
 **Decision.** First deliver retained model data plus reconstructed execution
 (K1); report live device-context adoption (K2) independently. Do not call full C2
-complete from RAM continuity alone ([Q32]–[Q35], canonical D2).
+complete from RAM continuity alone (Q32 (the operator's instruction log (private))–Q35 (the operator's instruction log (private)), canonical D2).
 
 **Support: RAM and bounded K1 reconstruction work; full C2 is unproved.**
 The [trim receiver](../kernel-trim/README.md#kho-receiver-integration-2026-11-01)
@@ -1656,7 +1656,7 @@ the [paired DPS report](https://github.com/yunwei37/modelos/blob/d37d84f787854a8
 `*/result.json` pairs, independent CPU references, compiler receipts and source
 timing brackets. This supersedes the initial report-only admission above.
 It adds evidence for the selected engine's Model Instance lifetime under
-[Q35], [Q49]; it does not change the binding performance gate ([Q41], [Q46]).
+Q35 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)); it does not change the binding performance gate (Q41 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 **Numerical and configuration scope.** Each OS phase in each guest executes
 **24 B1 requests**, six cases over four rounds: **1,792 output comparisons**.
@@ -1751,7 +1751,7 @@ request state with an explicit compatibility descriptor and client endpoint.
 Retain failed probes and old/new ownership boundaries. These are proposed
 closure conditions for the claims eventually made, not new hardware runs or
 fixed implementation instructions. Current C1 goodput, full C2 service, Jobs
-and native GB10 remain unqualified ([Q9], [Q35], [Q41]–[Q43]).
+and native GB10 remain unqualified (Q9 (the operator's instruction log (private)), Q35 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private))).
 
 ### C2 capacity follow-up: source-free RAM reuse with a surviving GPU instance
 
@@ -1807,9 +1807,9 @@ metadata, and reuse only positively identified source-free RAM after protecting
 new boot state. Thus the older whole-RAM reservation is no longer an inherent
 cost of every resident handoff. The remaining reservation still includes old
 CPU/page-cache state and new boot protections, not a measured minimum GPU
-working set. This is supporting C2 ownership/capacity evidence under [Q35],
+working set. This is supporting C2 ownership/capacity evidence under Q35 (the operator's instruction log (private)),
 not a completed Model Image/Request lifecycle, an offload/GB10 capacity result,
-a C3 guarantee or D5's strongest-system performance advantage ([Q41], [Q46]).
+a C3 guarantee or D5's strongest-system performance advantage (Q41 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 Keep the tested source/receiver pins in
 [provenance](../../results/archive/experiments/gpu-kexec/runs/buddy/provenance.json):
@@ -1823,7 +1823,7 @@ same KVM/VFIO mappings are assumptions. GPU-owned allocations stay quarantined
 until VM exit. Safe GPU resource allocation/free, repeated handoff, device-epoch
 control, external-service recovery and native GB10 require their own evidence;
 these remain correctness/lifecycle boundaries, not renewed tenant-isolation
-gates. Claude can adopt the bounded capacity result under [Q40], [Q42], [Q43].
+gates. the coordinator can adopt the bounded capacity result under Q40 (the operator's instruction log (private)), Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)).
 
 ### C2 external TCP follow-up: retained Requests, duplicate suppression and a Linux control
 
@@ -1834,7 +1834,7 @@ finishes the same parked Requests. **V** denotes primary records read and
 CPU-only recomputation here; no new GPU run, build or network service was
 started. Both ModelOS and the full-Linux same-core control pass. Retained
 request continuity is consequently not exclusive to the trimmed substrate
-([Q35], [Q40]–[Q43], [Q46]).
+(Q35 (the operator's instruction log (private)), Q40 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 **Exact evidence and workload.** The [summary](https://github.com/yunwei37/modelos/blob/6c6f608ef502aebf7d0534ce579de22ff2de1b6d/serve/gpu-kexec/experiments/tcp/summary.json)
 links the full six-cell matrix: **three ModelOS and three Linux successors**,
@@ -1979,14 +1979,14 @@ command timing that explains the slower successor path, and the selected
 production/quality workload with its own lifecycle/resource release. Retain
 all client failures/retries, cached replay and full-drain completion in the
 window. Existing performance targets are not replaced by the favorable
-first-token pause. Claude can adopt the bounded extension under [Q35],
-[Q40]–[Q43], [Q46], [Q55] without an operator question.
+first-token pause. the coordinator can adopt the bounded extension under Q35 (the operator's instruction log (private)),
+Q40 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q55 (the operator's instruction log (private)) without an operator question.
 
 ## D3: native GB10, passthrough development on RTX 5090
 
 **Decision.** Develop on the existing g485 passthrough environment; the later
 GB10 target runs its own ModelOS kernel natively, with an arm64 configuration
-and distinct memory contract ([Q21], [Q27]–[Q29], canonical D3).
+and distinct memory contract (Q21 (the operator's instruction log (private)), Q27 (the operator's instruction log (private))–Q29 (the operator's instruction log (private)), canonical D3).
 
 **Support: platform constraint supports the route, not a completed port.**
 The [platform audit](../research/feasibility.md#gb10-passthrough-and-io) records
@@ -2012,7 +2012,7 @@ performance and C2 remain unmeasured, not inherited from RTX 5090.
 ## D4: isolation deferred
 
 **Decision.** Current performance work assumes one trusted tenant. Multi-tenant
-isolation and its overhead are deferred under [Q41]; they are not acceptance
+isolation and its overhead are deferred under Q41 (the operator's instruction log (private)); they are not acceptance
 gates. Keep D4's validated-image threat model as future scope, not an active
 claim. This scope choice follows the direction; it is not an experimental
 finding that isolation is unnecessary in other deployments.
@@ -2024,7 +2024,7 @@ prove containment of hostile native code. Rust does not itself establish GPU
 access safety; the [research record](../research/motivation-numbers.md#cross-request-kv-exposure-primary-incident-and-advisories)
 explains the distinct initialized-state and temporal-lifetime risks.
 
-**Evidence that changes the decision.** Claude would need to record a changed
+**Evidence that changes the decision.** the coordinator would need to record a changed
 scope/priority under the governing directions before resuming C3 as a gate.
 If resumed, the compiler/TCB contract, adversarial spatial/temporal tests,
 delayed-DMA/cancel/reuse evidence and paired overhead measurements must support
@@ -2042,7 +2042,7 @@ all future security mechanisms as current correctness requirements.
 
 **Decision.** The current task and canonical Section 0 make **at least 1.3x**
 over the strongest eligible same-hardware baseline the binding performance
-target ([Q40]–[Q41]). The draft now accepts that gate; it no longer recommends
+target (Q40 (the operator's instruction log (private))–Q41 (the operator's instruction log (private))). The draft now accepts that gate; it no longer recommends
 replacing it with functional counts. **Target is not attained performance.**
 No qualifying matched comparison is published in the evidence snapshot.
 
@@ -2079,17 +2079,17 @@ they are not the matched OS acceptance experiment.
 measurements may reject a mechanism or falsify the present performance story.
 Publish paired runs, uncertainty, raw timing, admission/failure counts, total
 host/gateway/device/memory/energy costs and a time breakdown. A negative result
-does not automatically lower the gate. Claude must record any changed target,
+does not automatically lower the gate. the coordinator must record any changed target,
 its evidence and reversal condition; this lane cannot waive it. The current
 protocol specifies uncertainty reporting but does not separately define whether
-the acceptance line applies to a point estimate or an interval bound; Claude
+the acceptance line applies to a point estimate or an interval bound; the coordinator
 should record that statistical policy before claim evaluation, without
 inventing another percentage in this proposal.
 
 **Canonical mismatch to fix, not reinterpret.** At the read snapshot, D5 still
 lists the earlier background-training/recovery/isolation targets; Section 0
 already states the performance gate. This review follows the current task's
-binding D5 interpretation and flags that exact paragraph for Claude. Older
+binding D5 interpretation and flags that exact paragraph for coordinator. Older
 absolute latency/profile values retained in the test plan are protocol choices,
 not measured results or independent replacements for the binding gate. Recovery
 and source-deletion correctness still need evidence even though they do not
@@ -2097,7 +2097,7 @@ constitute the headline speedup.
 
 ## D5 follow-up: whole-path attribution and offload
 
-At [snapshot bc60a93](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7), [Q46]–[Q47] and canonical Section 0 add
+At [snapshot bc60a93](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7), Q46 (the operator's instruction log (private))–Q47 (the operator's instruction log (private)) and canonical Section 0 add
 copy, launch, scheduling and TCP costs, kernel-versus-OS attribution,
 prefill-heavy requests and CPU offload. This does not lower the binding target,
 qualify an offload backend or retroactively change earlier microbenchmark scope.
@@ -2113,7 +2113,7 @@ Concurrent queue and paged-addressing fixtures do not supply a transfer engine,
 live KV migration or a mature offload service. Hardware capacity, placement and
 bottleneck assertions need actual profile-specific accounting.
 
-**Decision proposal for Claude.** Retain the existing decode controls; qualify
+**Decision proposal for coordinator.** Retain the existing decode controls; qualify
 prefill-heavy/short concurrent/mixed requests and a feasible offload profile
 with the same-core Linux control and the strongest supported tuned alternatives.
 Publish a dependency-based account of the whole request and memory ownership;
@@ -2131,7 +2131,7 @@ proposed experiments and accounting rules, not outcomes or extra numeric SLOs.
 
 ## Launch and recovery evidence admission
 
-This is a targeted update for [Q32]–[Q35], [Q41]–[Q45], read at the
+This is a targeted update for Q32 (the operator's instruction log (private))–Q35 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))–Q45 (the operator's instruction log (private)), read at the
 snapshot above. **Observed** values below come from committed lane evidence;
 this lane checked their internal consistency without running a GPU guest.
 Keep the experiments separate: graph acceptance, GPU/TCP service and Kexec
@@ -2182,13 +2182,13 @@ do not support whole-startup superiority. The coupled MTRR/PAT configuration
 repairs a control without restoring process VM; its **12288-byte** bzImage
 increase is a measured image cost, not a universal footprint rule.
 
-**Proposed next decisive evidence.** For D1/[Q45], qualify the actual optimized
+**Proposed next decisive evidence.** For D1/Q45 (the operator's instruction log (private)), qualify the actual optimized
 model backend and compare ordinary launch, recorded graph, persistent and
 hybrid/device-launch candidates at matched arithmetic/layout/work and timing
 boundaries. Keep device-side launch distinct from a host-submitted root whose
 QMD dependencies execute on the GPU. Measure uninstrumented service goodput
 and separate attribution traces; a functional graph pass cannot select a winner.
-For D2/[Q35], preserve real KV/cursor and validate the *next* output against an
+For D2/Q35 (the operator's instruction log (private)), preserve real KV/cursor and validate the *next* output against an
 uninterrupted reference, using the same qualified backend and explicit WC
 control. Include quiescence, serialization, shutdown, kernel entry, mapping/
 device reconstruction and gateway reconnection in the declared pause boundary.
@@ -2211,7 +2211,7 @@ checks pass for the four changed proposal documents.
 
 The [subsequent launch experiment](../gpu-serve/l1.md#matched-launch-measurements-quote-45-step-2)
 and [all samples](../gpu-serve/l1-launch-mechanisms.json) now supply a bounded
-native comparison for [Q45]. It uses Qwen3-0.6B BF16 weights/FP32 arithmetic,
+native comparison for Q45 (the operator's instruction log (private)). It uses Qwen3-0.6B BF16 weights/FP32 arithmetic,
 one 32-thread CTA, fixed decode position 32 and the same checked output after
 32 prefix steps. One 8192-MiB/four-vCPU guest, unlocked clocks, three rotating
 rounds and ten samples per mode/round give 120 samples. Prefix, upload and
@@ -2244,12 +2244,12 @@ rejects the cubin before GPU submission: unresolved device text relocations
 and the device-graph executable/launch-environment ABI are not implemented.
 No native device-graph latency or hardware-impossibility claim follows.
 
-**Decision proposal under [Q40]–[Q41], [Q45].** Keep the functional graph path;
+**Decision proposal under Q40 (the operator's instruction log (private))–Q41 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)).** Keep the functional graph path;
 do not select graph-aware persistent for speed from these samples or mark the
 true hybrid/device-launch requirement complete. Prioritize a qualified mature
 parallel model backend and the same-core Linux/ModelOS service comparison:
 the current custom arithmetic body dominates this microbenchmark. This is an
-evidence-based ordering proposal for Claude, not a new restriction on GPU
+evidence-based ordering proposal for the coordinator, not a new restriction on GPU
 lanes. A matched, correctness-qualified service win with measured CPU/device
 costs would change the launch default. The binding >=1.3x gate is unchanged.
 
@@ -2258,7 +2258,7 @@ costs would change the launch default. The binding >=1.3x gate is unchanged.
 The [ordinary-performance-kernel report](../gpu-serve/l1.md#ordinary-performance-kernels-quote-45-step-3),
 [native result](../gpu-serve/l1-optim-result.json),
 [console](../gpu-serve/l1-optim.log), and
-[entry audit](../gpu-serve/l1-optim-entry.json) extend D1/[Q45] support.
+[entry audit](../gpu-serve/l1-optim-entry.json) extend D1/Q45 (the operator's instruction log (private)) support.
 Ordinary nvcc SM120 code runs through replayed RM bring-up without guest
 libcuda or instruction patching; native output, cleanup and entry checks pass.
 These are **four optimization fixtures**, not qualification of all four
@@ -2286,7 +2286,7 @@ They do not select a launch winner or relax the mature-backend/no-libcuda
 requirements. Next decisive evidence is actual optimized model integration,
 reference numerics and matched service comparisons, with library/shape and
 resource envelopes declared. Device-side graph resolution and the true hybrid
-remain separate missing launch contracts. C3 remains deferred under [Q41].
+remain separate missing launch contracts. C3 remains deferred under Q41 (the operator's instruction log (private)).
 
 ### Page-selection oracle: narrow the admitted claim
 
@@ -2296,7 +2296,7 @@ finds a qualification gap in the earlier paged fixture. Primary inputs are
 [`optim.cu`, initialization and attention](../../serve/gpu-l1/launch/optim.cu)
 and the [complete counterexample](../../results/archive/docs/audit/evidence/2026-11-01-optim-cpu.json)
 under `A18_paged_oracle`. This is ordinary functional qualification under
-[Q43], [Q45], not a reason to resume deferred C3 ([Q41]).
+Q43 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), not a reason to resume deferred C3 (Q41 (the operator's instruction log (private))).
 
 The fixture scatters all **32 K/V pairs into four 8-token pages**, then reduces
 the entire set. Single-query attention is
@@ -2318,7 +2318,7 @@ The positive native output/chain results remain real, within this narrower
 qualification boundary. Tensor/softmax numerics, concurrent queues, full-model
 token equality and K1 continuation retain their separate evidence.
 
-**Proposed admission rule for Claude.** Record paged-fixture execution and
+**Proposed admission rule for coordinator.** Record paged-fixture execution and
 source-visible table use, while keeping independent page-selection qualification
 pending. To restore that claim, the owner chooses a workload whose required
 output changes under the declared wrong mapping/table bypass, compares against
@@ -2344,7 +2344,7 @@ workload. Sources: [graphics linkage/pruning](../gpu-serve/l2.md#continuation-re
 and [doorbell/FECS follow-up](../gpu-serve/l2.md#continuation-direct-doorbell-and-explicit-fecs-ownership).
 This updates the earlier one-CPU-compute-object checkpoint. The accepted
 native image is kernel-only **with RM linked**; absence of a userspace driver
-or `nvidia.ko` is not absence of RM. [Q26], [Q32]–[Q34] permit this measured
+or `nvidia.ko` is not absence of RM. Q26 (the operator's instruction log (private)), Q32 (the operator's instruction log (private))–Q34 (the operator's instruction log (private)) permit this measured
 reduction path; they do not make incomplete RM-free bootstrap an achieved claim.
 
 ### What is actually replaced
@@ -2426,7 +2426,7 @@ have no verdict in this snapshot.
 For F6, show runtime-object replacement, attributed named text/linked sections
 and stock packet stability separately, each with its variant and denominator.
 Keep L1's checked model replay distinct from L2's cubin/control experiments.
-The strongest-system and same-core comparisons under [Q41], [Q46] remain
+The strongest-system and same-core comparisons under Q41 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)) remain
 necessary for any performance claim. This lane recomputed capsule accounting,
 unknown-command retention, native censuses and the changed-handle witness;
 it did not reparse private raw tapes/images or run hardware.
@@ -2435,7 +2435,7 @@ it did not reparse private raw tapes/images or run hardware.
 
 The [current trim checkpoint](../kernel-trim/README.md#current-checkpoint-tcp-integration-and-unused-syscall-unit-removal)
 now demonstrates the source-deletion boundary with a real TCP consumer
-([Q24]–[Q26]), rather than only no-network boot profiles. The
+(Q24 (the operator's instruction log (private))–Q26 (the operator's instruction log (private))), rather than only no-network boot profiles. The
 [network consumer map](../kernel-trim/network.md#consumer-evidence-and-source-exclusions)
 keeps kernel TCP/socket buffers, wait queues, RCU lifetime, kernel iterators,
 checksum-copy, static IP/route and virtio callbacks. Socket files/fds/sockfs,
@@ -2484,7 +2484,7 @@ checks, not a rebuilt whole producer or same-core service/performance control.
 
 ### Reproduction and pin policy proposed for adoption
 
-Under [Q30], [Q42]–[Q44], the artifact contract should cite **tested snapshots
+Under Q30 (the operator's instruction log (private)), Q42 (the operator's instruction log (private))–Q44 (the operator's instruction log (private)), the artifact contract should cite **tested snapshots
 per artifact**, not whichever public branch head exists at publication time.
 At the controller/sysfs snapshot, [kernel/sources.env](../../kernel/sources.env)
 pins Linux `f152463669f2e3d20b6bdb814b33e6f65784d218` and NVIDIA
@@ -2521,20 +2521,20 @@ historical evidence. The dedicated direct-RM hardware fixture still remains
 pending in the [publication record](../kernel-trim/controls/publication.json).
 L1's separately pinned model pass cannot certify the newer profile's
 store/launch/wrap/cleanup path. Keep these owner/artifact boundaries explicit
-under [Q36], [Q42]–[Q43].
+under Q36 (the operator's instruction log (private)), Q42 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)).
 
 **Target for the next accepted artifact:** preserve clean source-series
 application and final-ELF acceptance, then reproduce that artifact's own payload
 and lifecycle with pinned inputs. Record source tree/config/toolchain/image
 hashes and the actual run environment. These are regression/traceability
 targets based on recorded lab facts, not universal image-size ceilings or
-substitutes for the binding **>=1.3x** performance target ([Q41]).
+substitutes for the binding **>=1.3x** performance target (Q41 (the operator's instruction log (private))).
 
 **Paper consequence.** The implemented substrate now has stronger evidence
 for ring-0 TCP service without process/user-VM interfaces. It remains Linux-
 derived: scheduler/kthreads/workqueues, kernel page tables, physical allocation/
 vmap, IRQs, timers, RCU and actual driver dependencies survive. This supports
-the architectural boundary in [Q24], not a claim that Linux has no remaining
+the architectural boundary in Q24 (the operator's instruction log (private)), not a claim that Linux has no remaining
 execution or scheduling mechanism. C1 still requires the same-core/same-kernel
 Linux control plus the strongest eligible serving engines; source/image
 reduction alone cannot establish a runtime advantage. Bounded C2 request-state
@@ -2554,56 +2554,20 @@ committed evidence, not another boot/build or hardware measurement.
 | Location | Observed mismatch or unsupported implication | Proposed targeted correction |
 | --- | --- | --- |
 | Sections 5/13/16, substrate/artifact | Older text retains CPU VFS/MM and no-TCP limitations; public branch heads advance independently of measured pins. | Cite the reusable kernel-only TCP/source-series acceptance and artifact-specific tested pins; distinguish source-only export from the whole application fork and GPU images. |
-| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending ([Q45]). |
-| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under [Q48], while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference Q49's selected DPS engine and its bounded native same-cubin acceptance. Distinguish original TMA/CLC from the port-compatible variant, and submission/completion timing from service delivery; bound launch-cost evidence to the accepted workload. |
+| Section 0, standard GPU optimizations | “Cubins and RM calls” can read as blanket replay support. | Record tensor-core/attention/concurrent-queue fixtures and paged output consistency with exact scopes; A18 leaves independent page-selection qualification pending. Keep optimized-model/library integration and performance separate. Native device graph and true hybrid remain pending (Q45 (the operator's instruction log (private))). |
+| Section 7/D1, backend and launch-rate wording | Section 0 now admits a standard fast-kernel Graph engine under Q48 (the operator's instruction log (private)), while older paragraphs still read as megakernel-only; broad launch-cost removal also exceeds one persistent workload. | Cross-reference Q49's selected DPS engine and its bounded native same-cubin acceptance. Distinguish original TMA/CLC from the port-compatible variant, and submission/completion timing from service delivery; bound launch-cost evidence to the accepted workload. |
 | D2 and M3 status | Receiver-link failure and “GPU untested” are superseded. | Link RAM, actual KV/cursor continuation and the matched functional-backend Linux recovery control; preserve full timing and packaging boundaries. Label K2's fresh-RM pre-adoption failure precisely and add the [independent resident DPS review](#independently-checked-resident-dps-continuity-cost-and-admission-limits). Selected-engine new-request continuity now works; interrupted DPS Request, reclamation and full C2 remain unqualified. |
 | D4 and older requirements/milestones | Active C3 gates survive in older sections. | Mark isolation deferred consistently; retain the future contract and present resource correctness. |
 | D5 and Section 2 | Earlier targets coexist with the binding performance gate. | Record Section 0/current-task precedence explicitly and keep policy targets distinct from measurements. |
 | Sections 2/13, test status | The old four-symbol failure was superseded by passing images; the latest full CPU run now stops at serving source consistency. | Link the [late report](https://github.com/yunwei37/modelos/blob/55b176c572ea3d8efb2cf8a4fd95b69ab24a2a31/docs/test-results/2026-11-01-summary.md), preserving historical PASS and current pre-build FAIL separately. No serving static/runtime verdict exists for the unbuilt image; native GPU artifacts retain their own audits. |
 | Section 16 contributions | Planned general RM replacement and recovery benefit can sound already established. | L1 persistent/TCP and recorded kernel-node graph work within separate declared scopes; L2 replaces the CPU compute object while retaining RM/GSP services. K1 reconstruction passes, K2 has a precise negative, and corrected cold control removes the prior startup-advantage interpretation. Full continuation and headline advantage remain unqualified. |
 
-These are proposals for evidence-linked sentence edits by Claude, not changes
-to the canonical files ([Q37], [Q44]). Public forks, a clean boot or generated
-protocol are not artifact acceptance. [Q42]–[Q43] require reproducibility and
+These are proposals for evidence-linked sentence edits by the coordinator, not changes
+to the canonical files (Q37 (the operator's instruction log (private)), Q44 (the operator's instruction log (private))). Public forks, a clean boot or generated
+protocol are not artifact acceptance. Q42 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)) require reproducibility and
 the engineering-audit loop described in the paper outline. The now-published
 [audit index](../audit/README.md) supplies the owner/deviation record; its
 source-level failure findings must remain distinct from GPU fault experiments
 that have not been run.
 
 ## Direction references
-
-[Q14]: ../user-instruction.md
-[Q21]: ../user-instruction.md
-[Q26]: ../user-instruction.md
-[Q27]: ../user-instruction.md
-[Q28]: ../user-instruction.md
-[Q29]: ../user-instruction.md
-[Q32]: ../user-instruction.md
-[Q33]: ../user-instruction.md
-[Q34]: ../user-instruction.md
-[Q35]: ../user-instruction.md
-[Q37]: ../user-instruction.md
-[Q40]: ../user-instruction.md
-[Q41]: ../user-instruction.md
-[Q42]: ../user-instruction.md
-[Q43]: ../user-instruction.md
-[Q44]: ../user-instruction.md
-[Q45]: ../user-instruction.md
-[Q24]: ../user-instruction.md
-[Q25]: ../user-instruction.md
-[Q30]: ../user-instruction.md
-[Q46]: ../user-instruction.md
-[Q47]: ../user-instruction.md
-[Q48]: ../user-instruction.md
-[Q36]: ../user-instruction.md
-[Q49]: ../user-instruction.md
-[Q50]: ../user-instruction.md
-[Q51]: ../user-instruction.md
-[Q52]: ../user-instruction.md
-[Q53]: ../user-instruction.md
-
-[Q54]: ../user-instruction.md
-
-[Q9]: ../user-instruction.md
-
-[Q55]: ../user-instruction.md

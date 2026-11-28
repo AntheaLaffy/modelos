@@ -24,8 +24,8 @@
     "same_repository_depth": true
   },
   {
-    "from": "tests/omp",
-    "to": "experiments/omp",
+    "from": "tests/aux",
+    "to": "experiments/aux",
     "files": 1,
     "old_paths_readable": true,
     "content_sha256_unchanged": true,

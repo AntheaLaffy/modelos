@@ -57,7 +57,7 @@ Owner handoffs (repository publication; consumption is not asserted):
 - L2: guarded BIF replacement removes one query, retaining 82.07% of named RM
   text. BAR2 root observation retains dynamic root/queue/IOMMU dependencies.
   Standalone RM-free bootstrap/replay is still unqualified; gpu-l2 pending.
-- Repo/Claude: only Claude edits protected design/operator files. Keep the
+- Repo/coordinator: only the coordinator edits protected design/operator files. Keep the
   current CPU PASS distinct from historical failures and the bounded GPU-owner
   results. C1 unproved, full C2 unqualified, C3 deferred; performance not_run.
 

@@ -20996,21 +20996,21 @@
       "boundary": "Five fresh OVMF/NVMe guests, QEMU start to first 128/1 HTTP/SSE token, native path only, same inputs, guest shape, memfd backend and harness as uefi-cold-native-gpu-r16 (7.225 s), on 56db2cac: the tokenizer is parsed once and the encoder context copies the owner's memory (0.43 -> 0.28 s). Main also moved by the mixed-Step commits between r16 and r17; a single 128/1 request runs a prefill-only Step."
     },
     {
-      "id": "claude-b-20261110-result5-modelos-qwen-alone",
+      "id": "coordinator-b-20261110-result5-modelos-qwen-alone",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:32:15.551324+00:00",
       "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
-      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3-0.6B alone: unloaded to disk, then loaded from the boot NVMe (native source 1.30 GB) with no other Model loaded; five samples, one 128/1 request after each. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
+      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/coordinator-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3-0.6B alone: unloaded to disk, then loaded from the boot NVMe (native source 1.30 GB) with no other Model loaded; five samples, one 128/1 request after each. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/activation-qwen-alone.json",
+        "/workspaces/perfaudit/coordinator-b/activation-qwen-alone.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2",
         "--wait"
       ],
       "configuration": {
@@ -21018,12 +21018,12 @@
         "case": "qwen-alone",
         "storage": "disk",
         "samples": 5,
-        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json"
+        "inputs": "/workspaces/perfaudit/coordinator-b/native-2ch-inputs.json"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/done.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2/done.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2/guest/eval-boot.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -21171,21 +21171,21 @@
       }
     },
     {
-      "id": "claude-b-20261110-result5-modelos-qwen-beside-flash",
+      "id": "coordinator-b-20261110-result5-modelos-qwen-beside-flash",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:33:36.527691+00:00",
       "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
-      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3-0.6B beside Flash: core-qwen-activation-nvme-r10's scene and corpora (Flash loaded and serving one request between Qwen's unload and each load); five samples. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
+      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/coordinator-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3-0.6B beside Flash: core-qwen-activation-nvme-r10's scene and corpora (Flash loaded and serving one request between Qwen's unload and each load); five samples. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/activation-qwen-beside-flash.json",
+        "/workspaces/perfaudit/coordinator-b/activation-qwen-beside-flash.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1",
         "--wait"
       ],
       "configuration": {
@@ -21193,12 +21193,12 @@
         "case": "qwen-beside-flash",
         "storage": "disk",
         "samples": 5,
-        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json"
+        "inputs": "/workspaces/perfaudit/coordinator-b/native-2ch-inputs.json"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/done.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/done.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/guest/eval-boot.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -21346,21 +21346,21 @@
       }
     },
     {
-      "id": "claude-b-20261110-result5-modelos-flash-alone",
+      "id": "coordinator-b-20261110-result5-modelos-flash-alone",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:34:33.357721+00:00",
       "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
-      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3.8-Flash-Next alone: Qwen3-0.6B unloaded first, then Flash unloaded and loaded again from the timing pack on the local NVMe; five samples, one 128/1 x86-prompt request after each. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
+      "boundary": "Result 5. ModelOS build of 3200687c from /workspaces/perfaudit/coordinator-b/native-2ch-inputs.json: native-only owner (33.76 GB of VRAM owned, no captured prefetch Image), two compute channels. Qwen3.8-Flash-Next alone: Qwen3-0.6B unloaded first, then Flash unloaded and loaded again from the timing pack on the local NVMe; five samples, one 128/1 x86-prompt request after each. Activate to ready = control POST load to the Model's ready state over HTTP; first token adds the client launch and a fresh 128-token prefill. The other Model, when loaded, keeps serving; no stop of another Model is inside the interval. Owned bytes = every Object byte plus free bytes in the owner's tiers at ready.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/activation-flash-alone.json",
+        "/workspaces/perfaudit/coordinator-b/activation-flash-alone.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2",
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2",
         "--wait"
       ],
       "configuration": {
@@ -21368,12 +21368,12 @@
         "case": "flash-alone",
         "storage": "disk",
         "samples": 5,
-        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json"
+        "inputs": "/workspaces/perfaudit/coordinator-b/native-2ch-inputs.json"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/done.json",
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/done.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/guest/eval-boot.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -21521,26 +21521,26 @@
       }
     },
     {
-      "id": "claude-b-20261110-result5-table",
+      "id": "coordinator-b-20261110-result5-table",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:34:33.357721+00:00",
       "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
       "boundary": "Plan result 5, activation, loading and memory available: one table assembled from the three ModelOS rows measured here on one native-only Image (3200687c) and existing rows (core r10 captured boot; uefi Strata fresh process, vLLM sleep levels 1/2, SGLang fresh process; vLLM and SGLang startup logs). Linux activation intervals are the target's own start/wake (activate_target_ns), excluding the stop of the other model their harness performs first; ModelOS keeps the other Model serving. The vLLM level-2 row reads weights over 9p, not the local NVMe; no matched NVMe level-2 row exists. Memory: GiB as the engines print them (2^30 B).",
       "command": [
         "python3",
-        "/workspaces/perfaudit/claude-b/record-result5.py"
+        "/workspaces/perfaudit/coordinator-b/record-result5.py"
       ],
       "configuration": {
         "sources": [
-          "claude-b-activation-qwen-alone-r2",
-          "claude-b-activation-qwen-beside-flash-r1",
-          "claude-b-activation-flash-alone-r2"
+          "coordinator-b-activation-qwen-alone-r2",
+          "coordinator-b-activation-qwen-beside-flash-r1",
+          "coordinator-b-activation-flash-alone-r2"
         ]
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/activation-cost.json"
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/activation-cost.json"
       ],
       "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -21550,7 +21550,7 @@
             "system": "ModelOS",
             "model": "Qwen3-0.6B",
             "setting": "from local NVMe, alone",
-            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-alone",
             "ready": [
               296.8,
               284.0,
@@ -21570,7 +21570,7 @@
             "system": "ModelOS",
             "model": "Qwen3-0.6B",
             "setting": "from local NVMe, beside Flash",
-            "source": "claude-b-20261110-result5-modelos-qwen-beside-flash",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-beside-flash",
             "ready": [
               282.3,
               280.9,
@@ -21610,7 +21610,7 @@
             "system": "ModelOS",
             "model": "Qwen3.8-Flash-Next IQ3_S",
             "setting": "from local NVMe, alone",
-            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "source": "coordinator-b-20261110-result5-modelos-flash-alone",
             "ready": [
               26827.9,
               26855.8,
@@ -21718,7 +21718,7 @@
           {
             "system": "ModelOS",
             "model": "Qwen3.8-Flash-Next IQ3_S alone",
-            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "source": "coordinator-b-20261110-result5-modelos-flash-alone",
             "vram_owned_bytes": [
               33755758592,
               33755758592,
@@ -21766,7 +21766,7 @@
           {
             "system": "ModelOS",
             "model": "Qwen3-0.6B alone",
-            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-alone",
             "vram_owned_bytes": [
               33755758592,
               33755758592,
@@ -21889,10 +21889,10 @@
           }
         ]
       },
-      "superseded_by": "claude-b-20261110-result5-table-r2"
+      "superseded_by": "coordinator-b-20261110-result5-table-r2"
     },
     {
-      "id": "claude-b-20261110-result5-vllm-level2-nvme",
+      "id": "coordinator-b-20261110-result5-vllm-level2-nvme",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:59:38.846686+00:00",
       "commit": "bcdabb59e3a1f8dbe9658d2e462a23e578ff1e26",
@@ -21904,9 +21904,9 @@
         "--build",
         "/workspaces/uefi/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/lifecycle-vllm-level2-nvme-r1.json",
+        "/workspaces/perfaudit/coordinator-b/lifecycle-vllm-level2-nvme-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1",
+        "/workspaces/modelos/jobs/coordinator-b-vllm-level2-nvme-r1",
         "--wait"
       ],
       "configuration": {
@@ -21916,8 +21916,8 @@
         "samples": 5
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/lifecycle/activation.json",
-        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/done.json"
+        "/workspaces/modelos/jobs/coordinator-b-vllm-level2-nvme-r1/lifecycle/activation.json",
+        "/workspaces/modelos/jobs/coordinator-b-vllm-level2-nvme-r1/done.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -21971,27 +21971,27 @@
       }
     },
     {
-      "id": "claude-b-20261110-result5-table-r2",
+      "id": "coordinator-b-20261110-result5-table-r2",
       "table": "q3-lifecycle",
       "date": "2026-11-10T12:59:38.846686+00:00",
       "commit": "3200687c12a1c9f87acb21572ce18a449a563a04",
-      "boundary": "Plan result 5, activation, loading and memory available: one table assembled from the three ModelOS rows measured here on one native-only Image (3200687c) and existing rows (core r10 captured boot; uefi Strata fresh process, vLLM sleep levels 1/2, SGLang fresh process; vLLM and SGLang startup logs). Linux activation intervals are the target's own start/wake (activate_target_ns), excluding the stop of the other model their harness performs first; ModelOS keeps the other Model serving. vLLM level 2 now has a row with the weights on the local NVMe mirror (claude-b-20261110-result5-vllm-level2-nvme); the older level-2 row read them over 9p from the Workspace volume. Memory: GiB as the engines print them (2^30 B).",
+      "boundary": "Plan result 5, activation, loading and memory available: one table assembled from the three ModelOS rows measured here on one native-only Image (3200687c) and existing rows (core r10 captured boot; uefi Strata fresh process, vLLM sleep levels 1/2, SGLang fresh process; vLLM and SGLang startup logs). Linux activation intervals are the target's own start/wake (activate_target_ns), excluding the stop of the other model their harness performs first; ModelOS keeps the other Model serving. vLLM level 2 now has a row with the weights on the local NVMe mirror (coordinator-b-20261110-result5-vllm-level2-nvme); the older level-2 row read them over 9p from the Workspace volume. Memory: GiB as the engines print them (2^30 B).",
       "command": [
         "python3",
-        "/workspaces/perfaudit/claude-b/record-result5.py"
+        "/workspaces/perfaudit/coordinator-b/record-result5.py"
       ],
       "configuration": {
         "sources": [
-          "claude-b-activation-qwen-alone-r2",
-          "claude-b-activation-qwen-beside-flash-r1",
-          "claude-b-activation-flash-alone-r2"
+          "coordinator-b-activation-qwen-alone-r2",
+          "coordinator-b-activation-qwen-beside-flash-r1",
+          "coordinator-b-activation-flash-alone-r2"
         ]
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-alone-r2/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-qwen-beside-flash-r1/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-activation-flash-alone-r2/activation-cost.json",
-        "/workspaces/modelos/jobs/claude-b-vllm-level2-nvme-r1/lifecycle/activation.json"
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-qwen-beside-flash-r1/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-activation-flash-alone-r2/activation-cost.json",
+        "/workspaces/modelos/jobs/coordinator-b-vllm-level2-nvme-r1/lifecycle/activation.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -22001,7 +22001,7 @@
             "system": "ModelOS",
             "model": "Qwen3-0.6B",
             "setting": "from local NVMe, alone",
-            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-alone",
             "ready": [
               296.8,
               284.0,
@@ -22021,7 +22021,7 @@
             "system": "ModelOS",
             "model": "Qwen3-0.6B",
             "setting": "from local NVMe, beside Flash",
-            "source": "claude-b-20261110-result5-modelos-qwen-beside-flash",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-beside-flash",
             "ready": [
               282.3,
               280.9,
@@ -22061,7 +22061,7 @@
             "system": "ModelOS",
             "model": "Qwen3.8-Flash-Next IQ3_S",
             "setting": "from local NVMe, alone",
-            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "source": "coordinator-b-20261110-result5-modelos-flash-alone",
             "ready": [
               26827.9,
               26855.8,
@@ -22108,7 +22108,7 @@
             "system": "vLLM 0.32.0",
             "model": "Qwen3-0.6B",
             "setting": "sleep level 2 wake and weight reload, weights on the local NVMe mirror; target only (Strata stop excluded)",
-            "source": "claude-b-20261110-result5-vllm-level2-nvme",
+            "source": "coordinator-b-20261110-result5-vllm-level2-nvme",
             "ready": [
               851.4,
               691.4,
@@ -22189,7 +22189,7 @@
           {
             "system": "ModelOS",
             "model": "Qwen3.8-Flash-Next IQ3_S alone",
-            "source": "claude-b-20261110-result5-modelos-flash-alone",
+            "source": "coordinator-b-20261110-result5-modelos-flash-alone",
             "vram_owned_bytes": [
               33755758592,
               33755758592,
@@ -22237,7 +22237,7 @@
           {
             "system": "ModelOS",
             "model": "Qwen3-0.6B alone",
-            "source": "claude-b-20261110-result5-modelos-qwen-alone",
+            "source": "coordinator-b-20261110-result5-modelos-qwen-alone",
             "vram_owned_bytes": [
               33755758592,
               33755758592,

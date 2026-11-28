@@ -19,6 +19,6 @@ does not establish ModelOS performance or target-hardware acceptance.
   for later qualifications.
 
 The [design](design.md) derives from the governing
-[operator instructions](user-instruction.md). Original conversation material
-stays under [references/](references/chatgpt-2026-10-30-unified-memory-inference.md),
+the operator's instruction log (private). Original conversation material
+stays under [references/](references/coordinator-2026-10-30-unified-memory-inference.md),
 separate from the research lane's source-checked analysis.

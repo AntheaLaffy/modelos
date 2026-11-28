@@ -1,8 +1,8 @@
 # ModelOS paper outline
 
-Working outline for Claude, following canonical
+Working outline for the coordinator, following canonical
 [Section 16](../history/design-2026-11-01.md#16-osdi-form-and-artifact-contract-quotes-42-43) and
-[Q42]–[Q43]. This is not a completed paper or evidence of venue acceptance.
+Q42 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)). This is not a completed paper or evidence of venue acceptance.
 Repository evidence snapshot:
 [`52b1e7b`](https://github.com/yunwei37/modelos/tree/52b1e7b8fcc988d1713185dc5714cec1f4295383),
 read on 2026-11-01. [Decisions review](decisions-review.md) records policy,
@@ -11,7 +11,7 @@ counterevidence and canonical sentences needing targeted updates.
 The binding target is **at least 1.3x** on the selected primary metric against
 the strongest eligible same-hardware baseline, from canonical
 [Section 0](../history/design-2026-11-01.md#0-performance-focus-quote-41-2026-11-01) and this task.
-It is not an achieved result. Isolation C3 is deferred under [Q41]; the third
+It is not an achieved result. Isolation C3 is deferred under Q41 (the operator's instruction log (private)); the third
 paper contribution below is model-state lifetime, not isolation.
 
 ## Title candidates
@@ -58,7 +58,7 @@ root-packaging and remaining initialization differences bound attribution.
 The evaluation compares tuned serving engines, qualified existing GPU engines
 and a Linux control with the same execution core, separating backend gains from
 the OS contribution. The proposed attribution extension includes request-path,
-copy/placement and CPU-offload costs under [Q46]–[Q47]. Handwritten TCP
+copy/placement and CPU-offload costs under Q46 (the operator's instruction log (private))–Q47 (the operator's instruction log (private)). Handwritten TCP
 prefill/counter diagnostics now exist; matched causal attribution and the
 offload scene remain unmeasured. It also compares persistent and graph-based execution and
 measures reconstruction from retained model objects. The performance acceptance
@@ -81,7 +81,7 @@ their qualified scope. Do not fill a missing result with an estimated speedup.
 
 The [publication follow-up](decisions-review.md#publication-follow-up-production-kernels-and-resident-dps)
 adds the new resident DPS report to F6/F7's mechanism evidence, without
-equating new-request completion with interrupted-request recovery. Under [Q54],
+equating new-request completion with interrupted-request recovery. Under Q54 (the operator's instruction log (private)),
 production-kernel reuse is the implementation direction; F4 must carry the
 reused code/precision/ABI and matched Linux control. Native import and its
 performance remain to be demonstrated.
@@ -90,7 +90,7 @@ performance remain to be demonstrated.
 
 **Thesis.** For a machine dedicated to models, make model execution objects the
 OS's owners rather than implementing those owners above a process boundary.
-This is the architectural proposal under [Q8]–[Q10], [Q24]. Its value must be
+This is the architectural proposal under Q8 (the operator's instruction log (private))–Q10 (the operator's instruction log (private)), Q24 (the operator's instruction log (private)). Its value must be
 shown against strong alternatives; a small kernel image, ring-0 execution or
 fused kernels alone does not establish that value.
 
@@ -101,7 +101,7 @@ fused kernels alone does not establish that value.
 | Model state as an OS object, architectural C2 | Valid model state outlives runtime/kernel execution and can reconstruct useful work with a measured pause. | Actual retained weight/code/layout/KV or job-state manifest, checked continuation and matched cold/reload controls. Separate K1 reconstruction from K2 context adoption. | RAM and bounded K1 weight/cubin-to-first-token reconstruction pass. K2 fails at WPR2 bootstrap before adoption. Bounded GPU KV/cursor continuation now passes; a matched Linux retention/kernel-replacement control now passes with bounded pause evidence. Resident selected-engine new-request continuity now passes with independently checked matched rates and RAM-quarantine cost. Interrupted DPS Request, optimized external-service recovery, multi-request/job recovery and RM lifecycle adoption remain unqualified. |
 
 The first contribution needs both a practically competitive result and causal
-attribution. Under [Q48] and the adopted Section 0, use a qualified mature
+attribution. Under Q48 (the operator's instruction log (private)) and the adopted Section 0, use a qualified mature
 megakernel framework where available, otherwise a standard fast-kernel Graph
 engine. The hand-written decoder supplies functional and size controls. This
 is engine-selection policy; the later stock model gate below now passes,
@@ -111,7 +111,7 @@ qualification remains missing. The
 requires a reproducible export and actual native model acceptance before the
 same-engine service experiment completes F3/F4; native DPS supplies an
 intermediate same-cubin submission/completion comparison. Kernel or compiler novelty is not
-claimed as a substitute for the OS contribution ([Q46]).
+claimed as a substitute for the OS contribution (Q46 (the operator's instruction log (private))).
 
 The replay contribution must be distinguished from compiling a
 custom kernel or replaying a fixed pointer tape. The state contribution must
@@ -127,7 +127,7 @@ defect in a separate Qwen implementation. Keep the earlier failed full-model
 tokens alongside the repair hypothesis. F3/F4 still require a correct engine;
 frontend success and a CPU selection witness do not admit diagnostic timing
 as a competitive result. Effective compiler tuning and checkpoint semantics
-must accompany every engine revision and numerical reference ([Q43], [Q48]).
+must accompany every engine revision and numerical reference (Q43 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
 
 The [stock acceptance follow-up](decisions-review.md#stock-model-acceptance-dps-selection-is-now-evidence-backed-within-b1)
 adds a concrete F10 transition: failed original/reduction-only variants,
@@ -138,7 +138,7 @@ with direct warm rate arithmetic recomputed. These data fill a backend
 qualification record, not F3's SLO curve or F4's native OS ablation. Different
 precision modes and whole-request versus per-token host delivery also prevent
 attributing their rate difference to a scheduler alone. Keep unsupported
-B16 and the aborted padded-variant timing visible ([Q43], [Q46], [Q48]).
+B16 and the aborted padded-variant timing visible (Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
 
 For F3/F4, the next decisive records are matched Linux/ModelOS whole-service
 runs of the accepted native engine variant described below. The full-request
@@ -160,7 +160,7 @@ For F5, label the persistent request engine separately from host Graph/RM
 submission: this pair holds the engine fixed, rather than comparing those
 as mutually exclusive execution bodies.
 
-The next workload scenes follow [Q50]–[Q53]: prefill-only comparisons, NVFP4
+The next workload scenes follow Q50 (the operator's instruction log (private))–[Q53]: prefill-only comparisons, NVFP4
 candidates, and low-precision Flash-Next within the requested host/GPU budget.
 Keep rare weights on disk and experts in RAM/VRAM for the corrected scene;
 do not substitute expert streaming from NVMe or infer capacity from active
@@ -237,7 +237,7 @@ are required to test scheduling/generalization and avoid a fixed-workload win.
 ### Whole-path attribution and offload extension
 
 The [new canonical performance account](../history/design-2026-11-01.md#where-a-win-can-come-from-and-what-counts-as-an-os-win-quote-46)
-and [Q46]–[Q47] add the following proposed evaluation extension, read at
+and Q46 (the operator's instruction log (private))–Q47 (the operator's instruction log (private)) add the following proposed evaluation extension, read at
 [`bc60a93`](https://github.com/yunwei37/modelos/tree/bc60a93622b7d09e68d9bcf5d64d4315418386f7). The existing perf sweep and test-plan cell counts
 above retain their original definitions. The current test plan now separately
 publishes this extension: **7280 additional primary logical cells and 12480
@@ -285,7 +285,7 @@ compiled work is reproduced under stock CUDA. F2 can separately show the
 native request's token-by-token prefill and decode wait. This is bounded
 counterevidence to a host-launch-only explanation of this decoder's deficit,
 not a confidence interval, an additive six-layer breakdown, a new ModelOS
-speedup or a completed same-core serving experiment ([Q46]).
+speedup or a completed same-core serving experiment (Q46 (the operator's instruction log (private))).
 
 The [new prefill and whole-path review](decisions-review.md#q46q50-prefill-progress-and-a-bounded-whole-path-ceiling)
 now admits a real HTTP/SSE service gate on the handwritten fast backend,
@@ -297,7 +297,7 @@ outside-body time alone cannot produce a 1.3x trace-local speedup. Show every re
 including the slower rate/tail, and label nearest-rank tails from the small
 closed-loop sample as descriptive observations, not capacity certification.
 
-For [Q50], 64/1 output-token throughput is also requests/s; it is not input
+For Q50 (the operator's instruction log (private)), 64/1 output-token throughput is also requests/s; it is not input
 prefill tokens/s or attention-only throughput. Prefill includes the first
 generated token and last-prompt head. Report phase duration and admitted
 input work with that definition; one output has no within-request ITL sample.
@@ -316,7 +316,7 @@ parent-plus-patch provenance separately from a clean public-pin rerun; the
 is historical; the [later full run](decisions-review.md#late-cpu-closure-clean-synchronized-source-and-full-acceptance)
 passes after source synchronization. These additions fill
 bounded F2 diagnostics and artifact status, not C1 or a new OS speedup
-([Q41]–[Q43], [Q46], [Q48]–[Q50]).
+(Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))–Q50 (the operator's instruction log (private))).
 
 ### DPS scheduling data for F2, F4 and F10
 
@@ -354,7 +354,7 @@ service rate from these records. The decisive next evidence is a qualified
 actual-input engine with native streaming/lifecycle semantics and matched
 same-policy/protocol service controls; retain negative results and the
 strongest eligible engine rather than changing corpus or quality after
-seeing outcomes ([Q41]–[Q43], [Q46], [Q49], [Q54]).
+seeing outcomes (Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 ### Actual-input alternative: evidence for F10 before F3/F4
 
@@ -371,8 +371,8 @@ F4 remains empty for this engine until the same arithmetic, typed state and
 request protocol run on both OSes. Report FP32 KV's changed payload budget
 separately from measured VRAM occupancy; do not use a precision/launch change
 as an OS effect. Native lifecycle/streaming acceptance and strongest-service
-measurements can change the selected engine, through Claude's recorded
-process ([Q40], [Q41], [Q43], [Q45], [Q46], [Q48], [Q49], [Q55]).
+measurements can change the selected engine, through the coordinator's recorded
+process (Q40 (the operator's instruction log (private)), Q41 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q55 (the operator's instruction log (private))).
 
 ### Production-kernel reuse: evidence for F4 and F10
 
@@ -405,8 +405,8 @@ and client boundaries. Keep instrumentation-heavy capture separate from clean
 performance runs. An `all_equal: false` capture cannot become a numerical pass
 because the job completed. Numerical tolerance changes require their own
 model-quality evidence; this outline supplies none. No new source count or
-capture speed is a substitute for D5's primary-metric advantage ([Q41]–[Q43],
-[Q45], [Q46], [Q54]).
+capture speed is a substitute for D5's primary-metric advantage (Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)),
+Q45 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 ### Production BF16 baseline: observed speed and unresolved quality
 
@@ -425,10 +425,10 @@ different counts. Long golden matches are a separate subset from random
 timed traffic. F4 requires native/stock fidelity with the same exported work,
 then a fair model-quality contract and matched client boundaries; stock BF16
 divergence alone cannot be attributed to the native loader. Keep the strongest
-production baseline visible while Claude resolves quality eligibility; do not
+production baseline visible while the coordinator resolves quality eligibility; do not
 replace it silently with a slower contender. Capture-tool source improvements
 advance provenance only until actual graph/module/ABI coverage is published.
-These distinctions preserve [Q41]–[Q43], [Q46], [Q50] and [Q54] without changing
+These distinctions preserve Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q50 (the operator's instruction log (private)) and Q54 (the operator's instruction log (private)) without changing
 numerical tolerances or D5's target.
 
 ### Broader-input rejection and the public service tail gap
@@ -449,7 +449,7 @@ request's maximum gap. F2/F4 may use a future matched same-cubin scheduling
 comparison to test that policy explanation. The compiled policy candidate is
 not an accepted result at this snapshot. Maintain closed-loop and client-path
 boundaries and keep strongest-service curves/mature-backend qualification
-pending ([Q41]–[Q43], [Q46], [Q49], [Q54]).
+pending (Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q49 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 ### F2–F4 update: service tails pass; body parity is not an OS win
 
@@ -474,7 +474,7 @@ output comparisons (V); plot prefill and decode brackets by shape, never a
 Linux service-goodput point. F10 binds both accepted artifacts to their own
 pins/hashes and numerical/lifecycle scope. Strongest-service curves and
 same-core, same-policy, same-protocol Linux/ModelOS service data remain
-required for C1 and the binding performance gate ([Q41]–[Q43], [Q46], [Q54]).
+required for C1 and the binding performance gate (Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q54 (the operator's instruction log (private))).
 
 ### Evaluation questions and decisive records
 
@@ -482,11 +482,11 @@ required for C1 and the binding performance gate ([Q41]–[Q43], [Q46], [Q54]).
 | --- | --- | --- |
 | Is ModelOS practically faster? | Owner-published tuned vLLM/SGLang/TRT-LLM and qualified mature-backend rows, followed by the same workload under ModelOS. | `performance`: strongest-baseline serving-goodput or training-step-time ratio must meet the binding **1.3x target**. Report all paired runs and uncertainty; do not choose only successful cells after the fact. |
 | What is the OS contribution? | Matched core, cubins/math, capacity/admission and protocol across Linux, tuned Linux and ModelOS. | `performance`, plus CPU `unit/kernel/integration` correctness prerequisites. Backend-only gains do not establish the OS claim; a winning Linux control is a valid negative result. |
-| Which execution mechanism wins, and why? | [Q45] persistent, CUDA Graph, device-side graph and persistent+graph, with standard-operation coverage and separate uninstrumented timing/activity traces. | Extend the owner-qualified GPU execution/performance records; no existing GPU wrapper automatically passes graph support. Compare launch gaps, busy intervals, memory traffic, CPU work, synchronization and retained resources. |
+| Which execution mechanism wins, and why? | Q45 (the operator's instruction log (private)) persistent, CUDA Graph, device-side graph and persistent+graph, with standard-operation coverage and separate uninstrumented timing/activity traces. | Extend the owner-qualified GPU execution/performance records; no existing GPU wrapper automatically passes graph support. Compare launch gaps, busy intervals, memory traffic, CPU work, synchronization and retained resources. |
 | Does replay reconstruct resources correctly? | L1 resource/placement matrix; future graph-operation and failure/release coverage; L2 standalone replayer with matched full-RM control. | `gpu-l1` exact reference arrays and lifecycle; `gpu-l2` real RM-free output. Report linked text/data/bss/full image and firmware separately; capture volume is not RM removal. |
 | Does retained model state resume useful work? | Real object manifest, reconstructed resources and first checked output; native GB10 memory/capacity where qualified. | `gpu-k1` measured kexec-to-checked-token interval with retained-state integrity; compare cold/reload. K2 adoption remains independent. RAM-only KHO cannot pass it. |
 | Do mixed work and accounting remain correct? | LoRA loss/gradient/update and checkpoint reference, then inference+training at the frozen serving SLO. | Training-owner acceptance and `performance`; current domain cancel/balance regressions are CPU prerequisites. LoRA adapter serving is not optimizer training; unsupported training cells stay explicit. |
-| Can another contributor reproduce the artifact? | Public pins, manifests, documented command set, trace compiler and replay tools. | Clean source reconstruction, full common static audit and actual guest/runtime checks, followed by independent reproduction. Use [Q43]'s audit loop to fix or record deviations. |
+| Can another contributor reproduce the artifact? | Public pins, manifests, documented command set, trace compiler and replay tools. | Clean source reconstruction, full common static audit and actual guest/runtime checks, followed by independent reproduction. Use Q43 (the operator's instruction log (private))'s audit loop to fix or record deviations. |
 
 Metric definitions and the planned uncertainty procedure remain those in the
 test plan: external monotonic TTFT/ITL, offered-work accounting, paired results,
@@ -585,7 +585,7 @@ Use the control to state that Linux also reconstructs retained state. An
 observed pause ratio cannot populate F3's SLO-goodput curve or F4's steady-state
 OS effect; a ratio above the design's numeric target on a different metric
 does not pass that target. The functional backend and additional boot/frontend
-tuning remain explicit limits ([Q41]–[Q43], [Q46], [Q48]).
+tuning remain explicit limits (Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private)), Q48 (the operator's instruction log (private))).
 
 ### F7/F8 update: client-visible retained-Request recovery
 
@@ -617,7 +617,7 @@ in the review. This is cooperative token-boundary recovery with one trusted,
 volatile external client, not arbitrary crash durability, cancellation or
 multi-client exactly-once. F10 binds the fixed source/cubin/images and
 preserved slow-HELLO/original-checker records. F3/F4 and full C2 resource
-lifecycle remain unqualified by this result ([Q35], [Q41]–[Q43], [Q46]).
+lifecycle remain unqualified by this result (Q35 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 ### F7 admission: three different recovery properties
 
@@ -637,7 +637,7 @@ label the descriptor's implemented queue checks separately from the proposed
 image/request/epoch ABI and keep conservative quarantine visible. Figure F10
 needs tested receiver/cubin/config provenance; a later public merge is not a
 separately run image. GPU resource release, repeated upgrade and interrupted selected-
-engine Request recovery require their own records ([Q35], [Q42], [Q43], [Q46]).
+engine Request recovery require their own records (Q35 (the operator's instruction log (private)), Q42 (the operator's instruction log (private)), Q43 (the operator's instruction log (private)), Q46 (the operator's instruction log (private))).
 
 ### F7/F9 capacity evidence: reclaim versus retention controls
 
@@ -656,8 +656,8 @@ is not a recovery-speedup baseline. F4 retains the matched resident-engine
 throughput near parity; this capacity result supplies no strongest-service
 performance point. F10 needs the exact tested source/receiver/config/snapshot
 identities, rather than a later untested integrated tree. Full GPU lifecycle,
-repeated upgrades and external-service recovery remain open ([Q35], [Q41]–[Q43],
-[Q46]).
+repeated upgrades and external-service recovery remain open (Q35 (the operator's instruction log (private)), Q41 (the operator's instruction log (private))–Q43 (the operator's instruction log (private)),
+Q46 (the operator's instruction log (private))).
 
 ## Threats to validity and rejection criteria
 
@@ -693,7 +693,7 @@ repeated upgrades and external-service recovery remain open ([Q35], [Q41]–[Q43
   export. Record engine/source/layout identities and precision-appropriate
   correctness/quality on both systems. A new math/packing choice on only one
   side cannot establish an OS effect; training and native GB10 remain separate
-  qualifications ([Q48]).
+  qualifications (Q48 (the operator's instruction log (private))).
 - **Generality:** L1 persistent/TCP and recorded kernel-node graph acceptances
   are bounded desktop-GPU artifacts; changed guest placement is not cross-
   architecture qualification. Larger models, long context, efficient multi-SM
@@ -704,19 +704,19 @@ repeated upgrades and external-service recovery remain open ([Q35], [Q41]–[Q43
 - **Scope and engineering fidelity:** isolation is deferred, and the Rust core,
   mature backend remain incomplete; source deletion passes on the latest
   pinned CPU image and has separate GPU image audits. An implementation
-  deviation must be fixed by its owner or recorded by Claude; it cannot be hidden
+  deviation must be fixed by its owner or recorded by the coordinator; it cannot be hidden
   in an artifact appendix while the main text claims the final architecture.
 
 If strongest-baseline performance misses the binding target, or the same-core
 control explains the whole gain, report it and revise the paper claim through
-Claude. If only replay works, the paper currently has a bounded mechanism
+coordinator. If only replay works, the paper currently has a bounded mechanism
 result; this outline does not assert that result alone meets the intended
 OSDI contribution bar. K2 failure and unsupported matrix rows remain publishable
 negative evidence within an honestly scoped account.
 
 ## Artifact and engineering-audit loop
 
-Under [Q42]–[Q44], each contribution has a source pin, build/run entry point,
+Under Q42 (the operator's instruction log (private))–Q44 (the operator's instruction log (private)), each contribution has a source pin, build/run entry point,
 prerequisite/hardware manifest, numerical acceptance, result JSON and bounded
 raw evidence. Keep large model/build/firmware inputs outside Git with exact
 retrieval/version/licensing requirements. Preserve recorder/compiler inputs
@@ -726,7 +726,7 @@ binary. A successful source build is distinct from a successful GPU run.
 Audit records should connect requirement, owner, code/source pin, test result,
 deviation, corrective change and rerun. The latest serving image has its own
 passing common audit and functional rerun; a trim/KHO ELF cannot supply that
-acceptance. Retain the earlier failed artifacts. Claude alone records targeted canonical
+acceptance. Retain the earlier failed artifacts. the coordinator alone records targeted canonical
 changes with evidence and reversal conditions. This lane adds no new release
 automation, experiments, fixtures or implementation files.
 
@@ -754,27 +754,3 @@ GPU run. Image admission, failed-free ownership and performance metric findings
 remain explicit owner work.
 
 ## Direction references
-
-[Q8]: ../user-instruction.md
-[Q9]: ../user-instruction.md
-[Q10]: ../user-instruction.md
-[Q24]: ../user-instruction.md
-[Q41]: ../user-instruction.md
-[Q42]: ../user-instruction.md
-[Q43]: ../user-instruction.md
-[Q44]: ../user-instruction.md
-[Q45]: ../user-instruction.md
-[Q46]: ../user-instruction.md
-[Q47]: ../user-instruction.md
-[Q48]: ../user-instruction.md
-[Q49]: ../user-instruction.md
-[Q50]: ../user-instruction.md
-[Q51]: ../user-instruction.md
-[Q52]: ../user-instruction.md
-[Q53]: ../user-instruction.md
-
-[Q54]: ../user-instruction.md
-
-[Q35]: ../user-instruction.md
-[Q55]: ../user-instruction.md
-[Q40]: ../user-instruction.md

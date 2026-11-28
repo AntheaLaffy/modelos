@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Strata 0.1.45.3 serving Qwen3.8-Flash-Next, under the Codex lane's capture
+# Strata 0.1.45.3 serving Qwen3.8-Flash-Next, under the development lane's capture
 # hook: this script installs the hook itself (MODELOS_KERNEL_CAPTURE,
 # MODELOS_CAPTURE_TIMELINE, LD_PRELOAD), so the engine's kernel launches,
 # copies, stream syncs and host steps land in $JOB/kernel-capture.

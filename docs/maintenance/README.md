@@ -34,7 +34,7 @@ Known unresolved release issues, reported rather than silently decided:
 3. Historical numeric rows often omit a complete command/source pin/date/raw
    location. The result index exposes nulls, not manufactured provenance.
 4. Protected design/operator/plan links still name old evidence paths. Local
-   compatibility symlinks work; GitHub directory-link navigation needs Claude's
+   compatibility symlinks work; GitHub directory-link navigation needs the coordinator's
    targeted updates from `link-moves.json`.
 5. The new clean-machine bootstrap builds a private pinned environment instead
    of relying on prepared Workspace trees. Its CPU path passed a fresh Ubuntu
@@ -42,5 +42,5 @@ Known unresolved release issues, reported rather than silently decided:
    coordinator's freeze window. Final quiet-host validation stays with hw/serve.
 
 Coordinator follow-up: the original three protected links/design sentences were
-reconciled by Claude; cubins stay private and are omitted only from a local
+reconciled by the coordinator; cubins stay private and are omitted only from a local
 publication export. Missing historical provenance remains missing.

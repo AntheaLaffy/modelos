@@ -169,12 +169,12 @@ acknowledged as repaired. A10 remains partial at this report base: protected
 §8.2/§9.2/D2 (docs/design.md:492,493,590,829 at this base) still contain
 zero-RM-removal/unimplemented replay and receiver-
 link-failure statements that conflict with the documented earlier K/L2 results.
-Only Claude may target-edit those sentences with their actual evidence/scope.
+Only the coordinator may target-edit those sentences with their actual evidence/scope.
 
 | Owner | Precise remaining instruction |
 | --- | --- |
 | kernels | A22: validate actual complete source/tree and config, initialize clean-build prerequisites and prove the documented build; preserve old binary identities. A21 metadata ambiguity and composed copied-kernel Qwen remain separate unqualified work. |
-| Claude/design | A10: retain the repaired phase/target attribution and reconcile the remaining protected K/L2/receiver statements with exact results; never substitute664.56 as the operator target. |
+| coordinator/design | A10: retain the repaired phase/target attribution and reconcile the remaining protected K/L2/receiver statements with exact results; never substitute664.56 as the operator target. |
 | repo/L2/serve/test | Label named deleted raw bytes as coordinator-removed on2026-11-02; preserve original committed summaries/hashes. If regenerating an input, freeze it under a distinct identity and compare hashes. Existing A12/A17 reproducibility gaps are not new product failures. |
 | test | Keep cited finals/results; apply its own ownership/citation checks in /workspaces/build/tests. The092049Z PASS was read; do not launch a duplicate merely because the route was interrupted. |
 | perf/mega | Retain engine/request/batch/precision/token-gate boundaries and correct any coordinator-stop attribution in owned reports. C1/full strongest-baseline acceptance remain unproved. |

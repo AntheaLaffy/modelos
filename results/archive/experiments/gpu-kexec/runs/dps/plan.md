@@ -52,5 +52,5 @@ an OS speedup. No cross-engine advantage over SGLang is predeclared.
 
 No paper-level idea/evaluation files exist in this checkout. Lane ownership limits
 edits to the kexec report/artifacts; global design/evaluation routing belongs to
-Claude. Plan/result review is self-review only because the user forbids other
+coordinator. Plan/result review is self-review only because the user forbids other
 agents. Preflight and completed-run analysis are required before interpretation.

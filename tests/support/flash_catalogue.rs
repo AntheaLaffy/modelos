@@ -79,3 +79,24 @@ else:
     );
     output.stdout
 }
+
+
+/// Resolve a public fixture alias while the original recording stays in place.
+pub fn source_path(alias: &str) -> std::path::PathBuf {
+    let path = std::path::PathBuf::from(alias);
+    if path.exists() {
+        return path;
+    }
+    if let Ok(mapping) = std::fs::read_to_string(
+        "/workspaces/.agent-state/operator/identifier-map.tsv",
+    ) {
+        for row in mapping.lines() {
+            if let Some((original, public)) = row.split_once('\t') {
+                if public == alias && std::path::Path::new(original).exists() {
+                    return original.into();
+                }
+            }
+        }
+    }
+    path
+}

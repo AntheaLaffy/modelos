@@ -2,7 +2,7 @@
 # `./modelos bench report headline-real` regenerates this table.
 title = "Many-model host: vLLM on the trace slice (retained control: four always-resident processes)"
 # NOT sleep mode. The scene sets `together: true`, and eval/lifecycle.py:75 adds --enable-sleep-mode only
-# when `together` is false (Codex, source-verified). So both rows below are four always-resident vLLM processes
+# when `together` is false (a lane, source-verified). So both rows below are four always-resident vLLM processes
 # sharing one immutable model directory and one 32 GiB guest: a retained-residency control, not a dynamic
 # sleep-1 result. The experiment names keep "sleep1" for continuity with their existing results lines.
 columns = ["Results line", "Requests", "Complete", "TTFT p99 (ms)", "TPOT p99 (ms)", "Complete p99 (ms)"]

@@ -1,6 +1,6 @@
 # g485 RTX 5090 fell off the PCIe bus during ModelOS work, 2026-11-04
 
-- Owner: Claude, ModelOS supervising session.
+- Owner: the coordinator, ModelOS the coordinator.
 - Status: recovered at 12:31 UTC by a soft reboot; lanes restarted at 12:36 UTC. Root cause of the fault is not established.
 
 ## Impact
@@ -22,13 +22,13 @@ The RTX 5090 on g485 stopped answering config reads from 12:03:55 UTC. The `serv
 
 ## Cause and contributing process failure
 
-Not established. The first error came during the reset for a guest start, so the device was already bad or went bad during that reset. The guests before it were ModelOS experiments, including native guests in CPL 0 and capture runs that change RM-level behaviour; the last guest before 12:03:39 has not been identified. `power_state=D3cold` in sysfs is what Linux records after reading all-ones, so it is not evidence of a real D3cold transition. Idle D3 between guests (`disable_idle_d3=N`) stays a candidate and was not changed. The monitoring process was also slow: the lanes stopped at about 12:07 and nothing told the supervising session until the 12:26 check.
+Not established. The first error came during the reset for a guest start, so the device was already bad or went bad during that reset. The guests before it were ModelOS experiments, including native guests in CPL 0 and capture runs that change RM-level behaviour; the last guest before 12:03:39 has not been identified. `power_state=D3cold` in sysfs is what Linux records after reading all-ones, so it is not evidence of a real D3cold transition. Idle D3 between guests (`disable_idle_d3=N`) stays a candidate and was not changed. The monitoring process was also slow: the lanes stopped at about 12:07 and nothing told the coordinator until the 12:26 check.
 
 ## Finding: a host module-load loop, present since 2026-10-31
 
 Each failed `nvidia` load produces a udev `add` event for the driver. `/lib/udev/rules.d/71-nvidia.rules` then runs `modprobe nvidia-modeset`, `nvidia-drm` and `nvidia-uvm`, each of which loads `nvidia` again, so the loop sustains itself through the rule alone. The module cannot claim the device because `vfio-pci` holds it. That made about 5 loads per second and kept `systemd-udevd` at about one full core, with 581,591 probe log lines in the boot ending 11-03 and 313,565 in the next. Every ModelOS and Linux control measured on g485 before 2026-11-05 01:45 UTC ran with this load. Its effect on those numbers is being measured, and no link to the bus fault is established.
 
-**Correction, 2026-11-05.** At 12:35 UTC on 11-04 Claude masked `nvidia-persistenced` and reported the loop stopped, because a count of `is already bound` lines in `dmesg` went flat. That count was wrong: the kernel ring buffer had wrapped, so the line count no longer grew. A later measurement with `bpftrace` on `module_load` showed 29 loads in 6 s with the mask in place, and `systemd-udevd` at about 100% of a core. The operator was told the loop had stopped and had little effect on the numbers; both statements were unfounded and were corrected on 11-05.
+**Correction, 2026-11-05.** At 12:35 UTC on 11-04 the coordinator masked `nvidia-persistenced` and reported the loop stopped, because a count of `is already bound` lines in `dmesg` went flat. That count was wrong: the kernel ring buffer had wrapped, so the line count no longer grew. A later measurement with `bpftrace` on `module_load` showed 29 loads in 6 s with the mask in place, and `systemd-udevd` at about 100% of a core. The operator was told the loop had stopped and had little effect on the numbers; both statements were unfounded and were corrected on 11-05.
 
 ## Configuration audit
 

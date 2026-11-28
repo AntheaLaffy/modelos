@@ -1,6 +1,7 @@
 """Qualify only the padding excluded by the original FA2 operand comparison."""
 import json
 from pathlib import Path
+from tools.paths import receipt_path
 import re
 import subprocess
 import unittest
@@ -10,7 +11,7 @@ from kernels.capture.recording.inventory import elf_sections
 
 class OriginalAttentionPadding(unittest.TestCase):
     def test_four_original_entries_never_read_aggregate_padding(self):
-        job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
+        job=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7')
         tool=Path('/workspaces/megakernel/fast/tools/nvidia/cu13/bin/cuobjdump')
         if not tool.is_file() or not (job/'prefill-provenance-r1.json').is_file():
             self.skipTest('saved original production entries and NVIDIA disassembler required')

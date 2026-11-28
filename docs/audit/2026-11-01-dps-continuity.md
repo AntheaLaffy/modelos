@@ -193,7 +193,7 @@ compiled binary/weight cleanup in another owner's Git area is justified.
 | A07 MEDIUM partial | perf; serve/perf/bench.py:98-136, docs/perf | Publish actual-submit TTFT and separate arrival/dispatch, migrating affected numbers. |
 | A08 MEDIUM partial | perf; serve/perf/bench.py:203-239, docs/perf | Publish offered-window goodput with separate drain throughput. |
 | A09 MEDIUM | perf; serve/perf/trace.py:24-43 | Clip every intersecting event before union accounting. |
-| A10 MEDIUM partial | Claude; protected docs/design.md:365-368,489-490,753-755,821-826 | Target-update stale tests, link/backend and K/C2 statements from exact evidence, retaining deferred C3 and lifecycle limits. |
+| A10 MEDIUM partial | the coordinator; protected docs/design.md:365-368,489-490,753-755,821-826 | Target-update stale tests, link/backend and K/C2 statements from exact evidence, retaining deferred C3 and lifecycle limits. |
 | A12 LOW partial | kexec/test/repo/serve/perf; K preload records and prior hygiene paths | Keep missing preload durations unknown; finish prior recipe/input/status hygiene; budget/count and five-fragment details are closed. |
 | A13 MEDIUM | l2; summarize-native.py:9-13/results/doc | Distinguish exact ELF sections from section families in schema/prose. |
 | A17 MEDIUM | serve; old Graph/optim manifests/native archives | Retain exact accepted image/ELF/config/source/vectors or keep unavailable historical artifacts explicit. |

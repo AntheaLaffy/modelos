@@ -1,4 +1,4 @@
-# Repo cleanup handoff to Claude — 2026-11-05
+# Repo cleanup handoff to the coordinator — 2026-11-05
 
 Protected files were not edited. Proposed targeted changes below require the
 coordinator to check the linked implementation snapshot, not regenerate design.

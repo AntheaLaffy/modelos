@@ -28,7 +28,7 @@ add_rms_norm）来自原 Image 的显式 ELF 记录。当前上游 helper 重新
 移动 Image、recording、environment、offload 和训练导出器及其调用者。
 CPU 编译器为 `kernels/capture/cpu.py`，保持原 Strata／ggml／musl 编译与
 canonical production.o/role-runtime 合并。Flash 的四处运行时模型事实已改从
-Image 读取；Qwen 与 engine/model 由 Codex 按分工继续。
+Image 读取；Qwen 与 engine/model 由 a lane 按分工继续。
 
 `563a3285`、`18deea65` 用 Rust 桥读取未改动的 ggml host MMQ 配置，96 行
 全部匹配。`75023b83` 重打包完整 Program bank；`e0b8359b` 添加合并入口与
@@ -44,7 +44,7 @@ Image 读取；Qwen 与 engine/model 由 Codex 按分工继续。
 CPU 检查为 125 项合并子集通过；最后路径修复的 12 项现有用例另有通过回执，
 与 125 有重叠。原 Expert 检查另计 worker 9 项和 host 数值对照 1 项。
 本 lane 真实 guest 始终是 3 次启动、3 次 HTTP、1 次 Expert 精确数值通过；
-收拢过程新增 guest/GPU 为 0。Codex r4 的外部资源激活通过不计入本 lane，
+收拢过程新增 guest/GPU 为 0。a lane r4 的外部资源激活通过不计入本 lane，
 也不代表模型算术。
 
 原始成功回执在

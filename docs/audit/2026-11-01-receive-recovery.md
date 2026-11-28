@@ -1,6 +1,6 @@
 # Receive lifecycle and matched recovery audit — 2026-11-01
 
-Local Codex audit lane; America/Los_Angeles. This follows
+Local audit lane; America/Los_Angeles. This follows
 [d9ee385](2026-11-01-controls-backend.md). CPU build/runtime inputs are frozen
 at project `d9ee385`; K/L2/proposal review and the mechanical documentation
 census cover `d902aa6`. Concurrent dirty trim/test work was preserved and is
@@ -208,7 +208,7 @@ Protected operator/design content is unchanged from the previous complete
 reading; the committed test plan and dirty owner edits were distinguished.
 A10's stale consolidated-test/receiver-link/D1/isolation/status sentences in
 the governing design remain wrong; updated proposals are not governing edits.
-Only Claude may reconcile them. Fresh CPU PASS, bounded K1 pause and partial
+Only the coordinator may reconcile them. Fresh CPU PASS, bounded K1 pause and partial
 L2 replay cannot be reverted or promoted merely to match stale status text.
 
 At supplemental `d902aa6`, **1188 immutable inventory rows** match Git object
@@ -239,7 +239,7 @@ and historical boundaries. No product/report bytes are moved by the audit.
 | A07 / perf | `serve/perf/bench.py`, `docs/perf/`: publish actual-submission TTFT with separate planned-arrival/dispatch measurements and migrate affected results. |
 | A08 / perf | Same files: use half-open N/rate offered-window goodput, retain separately named drain throughput and recalculate affected values. |
 | A09 / perf | `serve/perf/trace.py`, trace reports: clip every intersecting CPU/API interval before resource unions; preserve old/new results and attribution limits. |
-| A10 / Claude | Protected `docs/design.md`: targeted current CPU/K1/L2/D1/deferred-C3 reconciliation; preserve C1/full-C2/native-GB10 and native-engine gates. |
+| A10 / the coordinator | Protected `docs/design.md`: targeted current CPU/K1/L2/D1/deferred-C3 reconciliation; preserve C1/full-C2/native-GB10 and native-engine gates. |
 | A12 / serve, perf, repo | `launch/parallel.py`, throughput recipe/freeze generator, `docs/repo-layout.md`: correct first-write prerequisites, committed generator provenance and identified status sentences. Test-reference subdetail remains closed. |
 | A13 / l2 | `summarize-native.py`, result capsules and L2 report: distinguish exact sections/families and regenerate consistently. |
 | A17 / serve | `probe-modelos.py`, accepted Graph/optim archives/manifests: retain exact accepted image/ELF/config/source/compiler and checked outputs, or explicit availability limits; new builds are separate artifacts. |

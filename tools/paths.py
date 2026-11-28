@@ -49,3 +49,18 @@ def build_submission(build):
     with build.with_name(build.name + ".submit.lock").open("a") as stream:
         fcntl.flock(stream, fcntl.LOCK_EX)
         yield
+
+
+def receipt_path(value):
+    """Resolve a public receipt alias through the operator's private mapping."""
+    path = Path(value)
+    if path.exists():
+        return path
+    mapping = Path("/workspaces/.agent-state/operator/identifier-map.tsv")
+    if mapping.is_file():
+        for row in mapping.read_text().splitlines():
+            original, public = row.split("\t", 1)
+            candidate = Path(original) if public == str(path) else path.with_name(original) if public == path.name and "/" not in original else None
+            if candidate is not None and candidate.exists():
+                return candidate
+    return path

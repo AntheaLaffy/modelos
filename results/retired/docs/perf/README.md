@@ -13,7 +13,7 @@ TCP boundary, model/shape, batch, precision and token-correctness gate.
 Evidence dates: **2026-11-01–02 UTC**, g485 / `yunwei356/modelos-vfio`, one RTX
 5090 passed through to QEMU. The original measurements concern Qwen3-0.6B checkpoint
 `c1899de289a04d12100db370d81485cdf75e47ca`; the whole-path extension also
-measures controlled Qwen3-8B partial CPU offload. Claude decides the technical
+measures controlled Qwen3-8B partial CPU offload. the coordinator decides the technical
 direction; this lane does not change the design or operator-instruction files.
 
 Operator quote 53 corrects the Flash-Next scene: **experts stay resident in

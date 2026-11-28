@@ -6,7 +6,7 @@
 
 尚可研究的是“在先例限制之外，从异步生产GPU栈提取可复用、带生命周期约束的执行契约”，以及“GPU硬件对象跨host-kernel epoch的安全接管协议”。**两者都只是有条件候选，没有哪项已被现有证据证明足以支撑OSDI论文。** Conversation和semantic residency的宽泛叙事基本不剩新颖性；GPUReplay已经做参数化与CPU/GPU分段，Prism已有engine pool，Linux KHO/LUO已有跨内核持久状态接口。详见下文逐项反证。
 
-**提交前新增operator方向的边界：** quotes 84–86要求比较完整TCP/软件栈、继续优化后再定叙事，且不以“engine跑一次当compiler”作为重点。下文A/B因此只是候选的反证测试，不是已采用thesis，也不要求把项目转向compiler研究。GPUReplay确实没有ModelOS的request admission、HTTP、多模型服务管理；本文比较其recording的对象语义，**不把一个机制等同于整个OS**。删掉旧抽象后的整体设计仍可能有贡献，但需给出跨组件的新约束、能力或收益，而不是由旧对象分别不新就推断整机必然不新。[operator记录](../user-instruction.md)、[更新后的设计](../design.md)、[GR §3–5](https://arxiv.org/html/2105.05085v4)。
+**提交前新增operator方向的边界：** quotes 84–86要求比较完整TCP/软件栈、继续优化后再定叙事，且不以“engine跑一次当compiler”作为重点。下文A/B因此只是候选的反证测试，不是已采用thesis，也不要求把项目转向compiler研究。GPUReplay确实没有ModelOS的request admission、HTTP、多模型服务管理；本文比较其recording的对象语义，**不把一个机制等同于整个OS**。删掉旧抽象后的整体设计仍可能有贡献，但需给出跨组件的新约束、能力或收益，而不是由旧对象分别不新就推断整机必然不新。the operator's instruction log (private)、[更新后的设计](../design.md)、[GR §3–5](https://arxiv.org/html/2105.05085v4)。
 
 ## 1. OSDI/SOSP实际接受什么
 
@@ -308,7 +308,7 @@
 
 ## 6. 给协调者的一条thesis建议与反转条件
 
-**建议现在不要定稿thesis；用“删除传统边界后，哪个具体执行/生命周期合约变得可行或更便宜”作为论文检验框架，待优化和完整路径归因后选主贡献。** 这遵循operator quote 86；engine-as-compiler是迁移手段，不把它本身提升为重点。A是当前最清楚的机制差分检查，B只有协议确有增量且实现后才可能成为OS能力；五个对象名字、ring0位置和“first-class model”都不能单独作新颖性。Conversation和semantic residency除非有前述机制增量，不列独立首创。新设计的单owner run-to-completion、布局前移和生命周期协同，应对照IX/Demikernel等已有结构，以全路径新收益/新洞见证明整体价值；不能由“旧组件”直接否定组合，也不能以“新OS”免除对照。如果最佳Linux小runtime同样实现全部能力且成本无差，不应声称换OS必要。[operator与当前方向](../user-instruction.md)、[CFP](https://www.usenix.org/conference/osdi27/call-for-papers)、[IX](https://csl.stanford.edu/~christos/publications/2014.ix.osdi.pdf)、[Demikernel](https://irenezhang.net/papers/demikernel-sosp21.pdf)、[我们的控制义务](../osdi/abstractions.md)。
+**建议现在不要定稿thesis；用“删除传统边界后，哪个具体执行/生命周期合约变得可行或更便宜”作为论文检验框架，待优化和完整路径归因后选主贡献。** 这遵循operator quote 86；engine-as-compiler是迁移手段，不把它本身提升为重点。A是当前最清楚的机制差分检查，B只有协议确有增量且实现后才可能成为OS能力；五个对象名字、ring0位置和“first-class model”都不能单独作新颖性。Conversation和semantic residency除非有前述机制增量，不列独立首创。新设计的单owner run-to-completion、布局前移和生命周期协同，应对照IX/Demikernel等已有结构，以全路径新收益/新洞见证明整体价值；不能由“旧组件”直接否定组合，也不能以“新OS”免除对照。如果最佳Linux小runtime同样实现全部能力且成本无差，不应声称换OS必要。the operator's instruction log (private)、[CFP](https://www.usenix.org/conference/osdi27/call-for-papers)、[IX](https://csl.stanford.edu/~christos/publications/2014.ix.osdi.pdf)、[Demikernel](https://irenezhang.net/papers/demikernel-sosp21.pdf)、[我们的控制义务](../osdi/abstractions.md)。
 
 **反转条件：** 若A的所谓契约仍只有capture diff+手工adapter，或已有artifact覆盖相同async/shape/lifetime约束，撤回其抽象新颖性；若KHO/VFIO reattach给出相同device epoch语义，撤回B的独立性；若完整安全契约/泛化/用户态强控制都无法建立，则本轮结论是“尚无足够的新抽象/新OS设计证据”，而不是继续堆新对象名。最终设计选择仍由协调者根据证据记录。
 
@@ -402,4 +402,4 @@ UKL自己的Figure3还明确基础UKL syscall收益 **小于5%**，更大的UKL_
 5. **环境、正确性与推广。** 同样tokenization/TCP、样本与到达负载/SLO、token gate、功耗/CPU设置；matched guest先控制host/VFIO/QEMU路径，再以bare metal检验外部有效性，不能因去guest boot直接称OS快。至少跨多个model/shape/engine，展示捕获失效与恢复边界；是否有故障/隔离承诺按论文实际主张决定，不凭本文新增要求。
 6. **正反结论都可接受。** 最强on-top方案胜出或相同，就定位vendor接口/engine问题或承认该轴无OS收益；在相同功能约束下，OS结构若稳定减少成本/增加能力，则足以支撑有边界的设计主张，无需证明Linux宇宙中绝无实现。Theseus还示范了能力/新洞见可作主贡献，但这不撤销operator已要求的性能目标。
 
-**论文缺的是归因证据，不是逻辑上必须证明Linux不可能。** 已有exact-token和同kernel Linux控制说明迁移可行；尚缺最终设计的同image raw-user RM归因、完整idle/park成本、优化齐平后的tiering、关键对象组合消融及bare-metal资格。不要把“旧名字已有”推成“新OS必无价值”，也不要把“on-top实现费力”推成“ring0必需”。按冻结计划先完成生产系统比较和优化，再在最后归因阶段记录新能力需改哪条边界；这些是证据缺口，**不是要求现在停下其他lane等待归因**。[现状账本](../osdi/abstractions.md)、[operator quotes82–92](../user-instruction.md)、[计划 §6](../osdi/plan.md)。
+**论文缺的是归因证据，不是逻辑上必须证明Linux不可能。** 已有exact-token和同kernel Linux控制说明迁移可行；尚缺最终设计的同image raw-user RM归因、完整idle/park成本、优化齐平后的tiering、关键对象组合消融及bare-metal资格。不要把“旧名字已有”推成“新OS必无价值”，也不要把“on-top实现费力”推成“ring0必需”。按冻结计划先完成生产系统比较和优化，再在最后归因阶段记录新能力需改哪条边界；这些是证据缺口，**不是要求现在停下其他lane等待归因**。[现状账本](../osdi/abstractions.md)、the operator's instruction log (private)、[计划 §6](../osdi/plan.md)。

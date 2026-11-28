@@ -5,7 +5,7 @@
   "date_timezone": "America/Los_Angeles",
   "workspace": "modelos-dev",
   "hostname": "coder-21b4f7a2-4aca-4772-91b6-de8764c961b4-d7dcfd76f-5dvm6",
-  "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/kernel-trim/notifications/\n?? docs/test-results/2026-11-01-064742Z-3324752/\n?? kernel/test-thermal.py\n?? kernel/thermal-probe.c\n?? tests/omp/\n",
+  "source_worktree": " M kernel/measure.py\n M kernel/sources.env\n?? docs/kernel-trim/notifications/\n?? docs/test-results/2026-11-01-064742Z-3324752/\n?? kernel/test-thermal.py\n?? kernel/thermal-probe.c\n?? tests/aux/\n",
   "jobs": "4",
   "guest_limits": {
     "MiB": 4096,

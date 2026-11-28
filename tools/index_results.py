@@ -25,10 +25,10 @@ def main():
         if path in {
             "AGENTS.md",
             "CONTRIBUTING.md",
-            "docs/user-instruction.md",
+            # the operator's instruction log (private) stays excluded from historical imports.
             "docs/design.md",
             "docs/osdi/plan.md",
-        } or path.startswith(("docs/research/", "docs/references/", "docs/proposals/")):
+        } or path.endswith("-instruction.md") or path.startswith(("docs/research/", "docs/references/", "docs/proposals/")):
             excluded.append(
                 dict(
                     path=path,

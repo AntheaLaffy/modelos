@@ -10406,7 +10406,7 @@
       "boundary": "Five distinct production chat prompts,128/128 C1, four8K slots, original readonly Flash pack; public prompt cache disabled. Timed cohort precedes own untimed reference. Observed reused tokens zero in every request; all128 outputs complete and own-reference differences zero. No expert-file-read increment in all five; this is not zero PCIe transfer. First sample and all variation retained; no ModelOS speedup ratio."
     },
     {
-      "id": "claude-b-20261110-result1-modelos-strata",
+      "id": "coordinator-b-20261110-result1-modelos-strata",
       "table": "q4-offload",
       "date": "2026-11-10T10:02:51.906956+00:00",
       "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
@@ -10418,9 +10418,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-strata-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r4",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4",
         "--wait"
       ],
       "configuration": {
@@ -10430,13 +10430,13 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "strata",
-        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "corpus": "/workspaces/perfaudit/coordinator-b/result1-corpus-r2.jsonl",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r4/profile-start.json"
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r4/profile-start.json"
       ],
       "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -10538,10 +10538,10 @@
           32.16
         ]
       },
-      "superseded_by": "claude-b-20261110-result1-modelos-native-only-strata"
+      "superseded_by": "coordinator-b-20261110-result1-modelos-native-only-strata"
     },
     {
-      "id": "claude-b-20261110-result1-modelos-frequency",
+      "id": "coordinator-b-20261110-result1-modelos-frequency",
       "table": "q4-offload",
       "date": "2026-11-10T10:04:49.468356+00:00",
       "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
@@ -10553,9 +10553,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-frequency-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-frequency-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4",
+        "/workspaces/modelos/jobs/coordinator-b-result1-frequency-r4",
         "--wait"
       ],
       "configuration": {
@@ -10565,13 +10565,13 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "frequency",
-        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "corpus": "/workspaces/perfaudit/coordinator-b/result1-corpus-r2.jsonl",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-frequency-r4/profile-start.json"
+        "/workspaces/modelos/jobs/coordinator-b-result1-frequency-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-frequency-r4/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-frequency-r4/profile-start.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -10675,7 +10675,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-result1-modelos-lru",
+      "id": "coordinator-b-20261110-result1-modelos-lru",
       "table": "q4-offload",
       "date": "2026-11-10T10:06:12.461286+00:00",
       "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
@@ -10687,9 +10687,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-lru-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-lru-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-lru-r4",
+        "/workspaces/modelos/jobs/coordinator-b-result1-lru-r4",
         "--wait"
       ],
       "configuration": {
@@ -10699,13 +10699,13 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "lru",
-        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "corpus": "/workspaces/perfaudit/coordinator-b/result1-corpus-r2.jsonl",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-lru-r4/profile-start.json"
+        "/workspaces/modelos/jobs/coordinator-b-result1-lru-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-lru-r4/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-lru-r4/profile-start.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -10809,7 +10809,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-result1-modelos-static",
+      "id": "coordinator-b-20261110-result1-modelos-static",
       "table": "q4-offload",
       "date": "2026-11-10T10:07:42.044218+00:00",
       "commit": "a4f91d34390d90149218cedfbc097495bebeee35",
@@ -10821,9 +10821,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-static-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-static-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r4",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r4",
         "--wait"
       ],
       "configuration": {
@@ -10833,13 +10833,13 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "static",
-        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl",
+        "corpus": "/workspaces/perfaudit/coordinator-b/result1-corpus-r2.jsonl",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-static-r4/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r4/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r4/profile-start.json"
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r4/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r4/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r4/profile-start.json"
       ],
       "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -10941,10 +10941,10 @@
           34.94
         ]
       },
-      "superseded_by": "claude-b-20261110-result1-modelos-native-only-static"
+      "superseded_by": "coordinator-b-20261110-result1-modelos-native-only-static"
     },
     {
-      "id": "claude-b-20261110-result1-linux-strata-vllm",
+      "id": "coordinator-b-20261110-result1-linux-strata-vllm",
       "table": "q4-offload",
       "date": "2026-11-10T10:18:46.711611+00:00",
       "commit": "f2f0e03ffb20ac58a9475aeeff3a45b1bee795d5",
@@ -10956,9 +10956,9 @@
         "--build",
         "/workspaces/perfaudit/native-2026-11-07/build",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-linux-r1.json",
+        "/workspaces/perfaudit/coordinator-b/result1-linux-r1.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-linux-r3",
+        "/workspaces/modelos/jobs/coordinator-b-result1-linux-r3",
         "--wait"
       ],
       "configuration": {
@@ -10968,12 +10968,12 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "memory": "static shares: vLLM 0.12, Strata auto from the rest",
-        "corpus": "/workspaces/perfaudit/claude-b/result1-corpus-r2.jsonl"
+        "corpus": "/workspaces/perfaudit/coordinator-b/result1-corpus-r2.jsonl"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/together.json",
-        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/model-1/engine.log",
-        "/workspaces/modelos/jobs/claude-b-result1-linux-r3/lifecycle/model-0/server.log"
+        "/workspaces/modelos/jobs/coordinator-b-result1-linux-r3/lifecycle/together.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-linux-r3/lifecycle/model-1/engine.log",
+        "/workspaces/modelos/jobs/coordinator-b-result1-linux-r3/lifecycle/model-0/server.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -11069,7 +11069,7 @@
       }
     },
     {
-      "id": "claude-b-20261110-result1-modelos-native-only-strata",
+      "id": "coordinator-b-20261110-result1-modelos-native-only-strata",
       "table": "q4-offload",
       "date": "2026-11-10T10:50:16.217484+00:00",
       "commit": "8c84af0ba5e03d2c041cf84f49cbae02dc09af04",
@@ -11079,11 +11079,11 @@
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-strata-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r6",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6",
         "--wait"
       ],
       "configuration": {
@@ -11097,10 +11097,10 @@
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r6/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r6/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r6/profile-start.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r6/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/profile-start.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r6/guest/eval-boot.log"
       ],
       "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -11204,10 +11204,10 @@
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
       },
-      "superseded_by": "claude-b-20261110-result1-modelos-two-channels-strata"
+      "superseded_by": "coordinator-b-20261110-result1-modelos-two-channels-strata"
     },
     {
-      "id": "claude-b-20261110-result1-modelos-native-only-static",
+      "id": "coordinator-b-20261110-result1-modelos-native-only-static",
       "table": "q4-offload",
       "date": "2026-11-10T10:51:42.938837+00:00",
       "commit": "8c84af0ba5e03d2c041cf84f49cbae02dc09af04",
@@ -11217,11 +11217,11 @@
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-static-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-static-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r6",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r6",
         "--wait"
       ],
       "configuration": {
@@ -11235,10 +11235,10 @@
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-static-r6/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r6/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r6/profile-start.json",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r6/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/profile-start.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r6/guest/eval-boot.log"
       ],
       "status": "superseded",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -11342,24 +11342,24 @@
         "expert_pool_bytes": 24282923008,
         "owner_vram_bytes": 33759952896
       },
-      "superseded_by": "claude-b-20261110-result1-modelos-two-channels-static"
+      "superseded_by": "coordinator-b-20261110-result1-modelos-two-channels-static"
     },
     {
-      "id": "claude-b-20261110-result1-modelos-two-channels-strata",
+      "id": "coordinator-b-20261110-result1-modelos-two-channels-strata",
       "table": "q4-offload",
       "date": "2026-11-10T11:52:25.579118+00:00",
       "commit": "5d527a6437724b62a4054638f36a79fe63320757",
-      "boundary": "Result 1, placement policy strata, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer claude-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
+      "boundary": "Result 1, placement policy strata, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/coordinator-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer coordinator-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-strata-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r11",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r11",
         "--wait"
       ],
       "configuration": {
@@ -11369,14 +11369,14 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "strata",
-        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json",
+        "inputs": "/workspaces/perfaudit/coordinator-b/native-2ch-inputs.json",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/profile-start.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r11/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r11/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r11/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r11/profile-start.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r11/guest/eval-boot.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -11482,21 +11482,21 @@
       }
     },
     {
-      "id": "claude-b-20261110-result1-modelos-two-channels-static",
+      "id": "coordinator-b-20261110-result1-modelos-two-channels-static",
       "table": "q4-offload",
       "date": "2026-11-10T11:54:12.046004+00:00",
       "commit": "5d527a6437724b62a4054638f36a79fe63320757",
-      "boundary": "Result 1, placement policy static, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/claude-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer claude-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
+      "boundary": "Result 1, placement policy static, two channels. One ModelOS Image on the native-only owner with two recorded compute channels (build of 5d527a64 from /workspaces/perfaudit/coordinator-b/native-2ch-inputs.json: core's Flash inputs with a boot from producer coordinator-b-producer2-r2, whose idle context has a second channel in its own TSG on the same VAS; 33.76 GB owned, Flash's Expert pool 24.28 GB). Flash keeps channel 0, Qwen's native Instance channel 1, and the owner posts one Step per channel (c1f1bf37), so the runlist time-slices Qwen's Steps with Flash's windows. Same requests as the 8c84af0b native-only rows (one shared channel): five Flash 128/128 x86-prompt requests 10 s apart and five Qwen 128/128 0.5 s after each, compiled client over /generate; policy through /modelos/control/policy. GPU hit rate over prefill and decode from the Flash Instance's layer counters; tier moves = Expert promotions and bytes. One run per policy.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-static-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-static-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r11",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r11",
         "--wait"
       ],
       "configuration": {
@@ -11506,14 +11506,14 @@
           "Qwen3.8-Flash-Next IQ3_S"
         ],
         "policy": "static",
-        "inputs": "/workspaces/perfaudit/claude-b/native-2ch-inputs.json",
+        "inputs": "/workspaces/perfaudit/coordinator-b/native-2ch-inputs.json",
         "memory": "one budget across both models"
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-static-r11/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r11/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r11/profile-start.json",
-        "/workspaces/modelos/jobs/claude-b-result1-static-r11/guest/eval-boot.log"
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r11/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r11/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r11/profile-start.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-static-r11/guest/eval-boot.log"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",
@@ -11619,21 +11619,21 @@
       }
     },
     {
-      "id": "claude-b-20261110-result1-modelos-flash-tsg-128us-strata",
+      "id": "coordinator-b-20261110-result1-modelos-flash-tsg-128us-strata",
       "table": "q4-offload",
       "date": "2026-11-10T13:10:00.075932+00:00",
       "commit": "66c048885235caacbc00de748eeab5bb00dffb0b",
-      "boundary": "Result 1, placement policy strata, two channels with the first TSG (Flash's) at a 128 us timeslice and the second (Qwen's) at the default 1024 us: producer of 66c04888 (job native-capacity-producer-r3), boot native-capacity-boot-r3, build of /workspaces/core/native-flash-inputs.json with that boot at bcdabb59. Same scene and requests as claude-b-20261110-result1-modelos-two-channels-strata (both TSGs at 1024 us). One run. The slice was reverted in 9a7bbf77 and the r3 producer and boot were deleted; 66c04888 regenerates them.",
+      "boundary": "Result 1, placement policy strata, two channels with the first TSG (Flash's) at a 128 us timeslice and the second (Qwen's) at the default 1024 us: producer of 66c04888 (job native-capacity-producer-r3), boot native-capacity-boot-r3, build of /workspaces/core/native-flash-inputs.json with that boot at bcdabb59. Same scene and requests as coordinator-b-20261110-result1-modelos-two-channels-strata (both TSGs at 1024 us). One run. The slice was reverted in 9a7bbf77 and the r3 producer and boot were deleted; 66c04888 regenerates them.",
       "command": [
         "./modelos",
         "test",
         "gpu",
         "--build",
-        "/workspaces/perfaudit/claude-b/build-native",
+        "/workspaces/perfaudit/coordinator-b/build-native",
         "--config",
-        "/workspaces/perfaudit/claude-b/result1-strata-r2.json",
+        "/workspaces/perfaudit/coordinator-b/result1-strata-r2.json",
         "--output",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r12",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r12",
         "--wait"
       ],
       "configuration": {
@@ -11647,9 +11647,9 @@
         "second_tsg_timeslice_us": 1024
       },
       "raw_data": [
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/requests-observed.jsonl",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/profile.json",
-        "/workspaces/modelos/jobs/claude-b-result1-strata-r12/profile-start.json"
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r12/requests-observed.jsonl",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r12/profile.json",
+        "/workspaces/modelos/jobs/coordinator-b-result1-strata-r12/profile-start.json"
       ],
       "status": "current",
       "setup": "plan-v2 guest, 32 GiB RAM, one RTX 5090",

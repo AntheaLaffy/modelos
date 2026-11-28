@@ -517,7 +517,7 @@
         "url": "https://doi.org/10.1145/3102980.3102992",
         "references": [
           [
-            "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+            "docs/references/coordinator-2026-10-30-unified-memory-inference.md",
             833
           ]
         ],
@@ -589,7 +589,7 @@
         "url": "https://pdos.lcs.mit.edu/papers/exo-sosp97/exo-sosp97.html",
         "references": [
           [
-            "docs/references/chatgpt-2026-10-30-unified-memory-inference.md",
+            "docs/references/coordinator-2026-10-30-unified-memory-inference.md",
             771
           ]
         ],

@@ -4,6 +4,7 @@ import json
 import lzma
 import os
 from pathlib import Path
+from tools.paths import receipt_path
 from tests.rust_runtime import native_library, os_library
 import subprocess
 import sys
@@ -2168,7 +2169,7 @@ except BlockingIOError:sys.exit(7)
 
     def test_vllm_entry_library_preserves_all_actual_qualified_r7_cubins(self):
         from kernels.capture.image.entry_library import prepare
-        job=Path('/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7')
+        job=receipt_path('/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7')
         if not (job/'provenance-r2.json').is_file():
             self.skipTest('external corrected r7 capture absent; portable admission checks still run')
         with tempfile.TemporaryDirectory() as directory:

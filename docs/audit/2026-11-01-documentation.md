@@ -28,7 +28,7 @@ No nonexistent cited commit was established. Anonymous 404s for two private
 ModelOS URLs are not evidence that their locally verified commits are absent.
 
 This is an implementation/artifact consistency audit. It does not revalidate
-every scientific number in the immutable exported ChatGPT conversation or
+every scientific number in the immutable exported the coordinator conversation or
 recertify all literature claims. Those remain the research lane's source audit;
 the export is explicitly provenance, not current measured ModelOS results.
 
@@ -112,7 +112,7 @@ now link the current consolidated CPU failure and ModelOS receiver evidence;
 `6806168` explicitly labels the old Kexec failure table historical. Those
 owner portions of A10 are closed. The protected design still has the old status
 rows, D1 clarification and isolation gate (their line numbers shifted by six
-after quote 45). Claude's portion remains open; the original evidence above is
+after quote 45). the coordinator's portion remains open; the original evidence above is
 kept as the baseline finding rather than presented as unchanged current README.
 
 The same refresh includes L1 project `7e71dd5`/public Linux `bb3f4e4`:
@@ -133,7 +133,7 @@ the larger counts reflect newly published evidence and indexes, not repairs
 to previously broken local links. Audit-owned additions receive a separate
 local-link/JSON/verdict self-check before commit.
 
-**Instruction → Claude (protected design), repo (`README.md`, indexes), kexec
+**Instruction → the coordinator (protected design), repo (`README.md`, indexes), kexec
 (`docs/gpu-serve/kexec.md`) and serve (CPU report): reconcile these exact rows
 against dated static/runtime results and `755785f`, retain historical failed
 evidence, keep C2 and K1/K2 unqualified, and remove superseded clarification/
@@ -149,16 +149,16 @@ separate evidence for source pins.
 
 | Target | Source and line | Observed result / responsibility |
 | --- | --- | --- |
-| `github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md` | `docs/design.md:450,697`; proposal `:473,728` | Anonymous 404. May be private; no public access established. Claude owns protected citations; repo owns artifact navigation. |
+| `github.com/agent-sight/server-manage/blob/main/docs/configuration-decisions/2026-10-31-vfio-dev-template-g485.md` | `docs/design.md:450,697`; proposal `:473,728` | Anonymous 404. May be private; no public access established. the coordinator owns protected citations; repo owns artifact navigation. |
 | `github.com/yunwei37/modelos/commit/2dbef84920d2aad71fc19911a6fc29d07ec5fbd2` | `docs/proposals/review-notes.md:12` | Anonymous 404; commit exists locally. Proposal/repo owners. |
 | `github.com/yunwei37/modelos/tree/6405147e608f18d91e4472bc66abb5d0a8e7ff11` | proposal `:16`, review notes `:5` | Anonymous 404; commit exists locally. Proposal/repo owners. |
 | `doi.org/10.1145/3102980.3102992` | immutable reference export `:833` | Publisher 403 after redirect. Access failure, not a proven invalid DOI. Repo should add accessible navigation outside the export. |
 | `pdos.lcs.mit.edu/papers/exo-sosp97/exo-sosp97.html` | immutable reference export `:771` | TLS hostname mismatch; no insecure TLS bypass was used. Repo should verify an authoritative accessible mirror outside the export. |
 
-**Instruction → repo/Claude/proposal owners (paths above): provide verified,
+**Instruction → repo/coordinator/proposal owners (paths above): provide verified,
 reader-accessible evidence links or explicit access requirements/alternate
 bounded evidence, preserving the immutable conversation and leaving protected
-design edits to Claude. Do not call private 404s nonexistent commits.**
+design edits to coordinator. Do not call private 404s nonexistent commits.**
 
 ## A12 — Low: generated-output and duplicate evidence debt
 

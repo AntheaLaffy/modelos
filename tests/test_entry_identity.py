@@ -2,6 +2,7 @@
 import copy
 import json
 from pathlib import Path
+from tools.paths import receipt_path
 import struct
 import tempfile
 import unittest
@@ -127,7 +128,7 @@ class EntryIdentity(unittest.TestCase):
                         entry_library.collect(capture,report,infer_entries=True)
 
     def test_actual_decode_and_prefill_source_selections_keep_distinct_proof_kinds(self):
-        job=Path("/workspaces/modelos/jobs/core-qwen8b-codex-vllm-capture-r7")
+        job=receipt_path("/workspaces/modelos/jobs/core-qwen8b-dev-vllm-capture-r7")
         if not (job/"entry-identity-r1.json").is_file():
             self.skipTest("external r7 evidence absent; portable metadata tests still run")
         for name,counts in [("provenance-r2.json",{"observed_module":578,"unique_saved_entry":216,"equivalent_entries":72}),

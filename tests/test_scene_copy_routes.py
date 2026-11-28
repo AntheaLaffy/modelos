@@ -229,7 +229,7 @@ class SceneCopyRoutes(unittest.TestCase):
                          'device 2 must resolve to source token 6, not to 2')
 
     def test_closed_batch_keeps_its_shapes_and_repeats_and_routes_to_the_selected_instance(self):
-        # Codex Turn88: a scene that says `closed_shapes` must execute a closed batch. The replay path issues
+        # a lane Turn88: a scene that says `closed_shapes` must execute a closed batch. The replay path issues
         # sequential arrivals and reads neither closed_shapes nor closed_repeats, so a B16 "closed" scene routed
         # through it ran sixteen open arrivals once -- open traffic wearing a closed batch's name.
         import eval.perf as perf
@@ -322,7 +322,7 @@ class SceneCopyRoutes(unittest.TestCase):
             self.assertTrue((job / 'closed.json').exists())
 
     def test_a_failing_closed_child_ends_and_a_stale_result_cannot_pass_it(self):
-        # Codex Turn90: the Popen child outlived a readiness or guest exception, and a client-done.json left
+        # a lane Turn90: the Popen child outlived a readiness or guest exception, and a client-done.json left
         # by an earlier attempt let a child that exited nonzero look successful. Both are closed here: the
         # child runs inside client_group (which stops the group in a finally), the result file is cleared
         # first, and a nonzero exit raises.

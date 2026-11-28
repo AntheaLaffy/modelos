@@ -1,7 +1,7 @@
 # Contributing
 
 Read [`AGENTS.md`](AGENTS.md), the operator's
-[instructions](docs/user-instruction.md) and the [design](docs/design.md) first.
+the operator's instruction log (private) and the [design](docs/design.md) first.
 `AGENTS.md` holds the rules that override everything else in this repository.
 
 ## One tree
@@ -48,7 +48,7 @@ comments and every module file opens with `//!`.
 
 ## Editing the design
 
-Only the coordinator edits `docs/user-instruction.md`, `docs/design.md` and
+Only the coordinator edits the operator's instruction log (private), `docs/design.md` and
 `docs/design/`, by targeted change: a quote verbatim, or the one sentence a new
 fact affects, with its evidence and reversal condition. Other lanes put
 proposed design changes in their own reports or `docs/proposals/`.

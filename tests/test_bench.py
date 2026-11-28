@@ -2,6 +2,7 @@
 import argparse
 import json
 from pathlib import Path
+from tools.paths import receipt_path
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -384,7 +385,7 @@ class BenchSubmission(unittest.TestCase):
         # rather than invented into a row, and every other must still be findable in the index.
         self.assertFalse((marked - unindexed) - seen)
         for name in marked | unindexed:
-            self.assertTrue((Path("/workspaces/modelos/jobs") / name).is_dir(), name + " must still exist")
+            self.assertTrue(receipt_path(Path("/workspaces/modelos/jobs") / name).is_dir(), name + " must still exist")
 
     TABLE = ('title = "t"\ncolumns = ["Scene", "ModelOS", "Baseline", "Ratio"]\n'
              'mode = "pairs"\n[[rows]]\nlabel = "row"\nleft = "L"\nright = "R"\n'
