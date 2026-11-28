@@ -362,3 +362,19 @@ exercise the original Trace composition and the original masked-source path,
 with differences recorded as numbers. No own GDN/attention arithmetic is
 implemented. This remains an isolated CPU binding check, not GPU/state/cache
 or whole-model qualification.
+
+## Existing native RMS call-frame candidate
+
+`modelos-arch-host native-rms graph.bin layers rows report.json` composes a
+generated graph and selects its h5120 final-norm operation. Its real binary
+argument/output indices resolve arena ranges, while the retained Image supplies
+the existing RMS program, launch specialization and final-norm weight range.
+The existing `Norm::build` constructs the original call frame under emulated
+Mapping owners; this command submits no GPU work and installs no runtime path.
+
+The source reference computes FP32(1+stored BF16 weight), while the native
+kernel receives the Image's BF16 weight. `check_native_rms.py` reads only that
+small Image tensor and the corresponding original HF safetensor, records the
+stored/effective/rounded weight differences, and compares both through the
+original Trace CPU reference. It does not infer GPU output equivalence from a
+valid call frame. Other generated operations remain explicitly unbound.

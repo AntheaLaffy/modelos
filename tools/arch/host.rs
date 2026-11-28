@@ -318,12 +318,75 @@ fn replay_plan(a: &[String]) {
     });
     fs::write(&a[5], serde_json::to_vec(&plan).unwrap()).unwrap();
 }
+fn native_rms(a: &[String]) {
+    use modelos_core::memory::state::transfer::MappedRange;
+    use modelos_models::qwen3_5::{self, norm};
+    let bytes=fs::read(&a[2]).unwrap();
+    let layers:u32=a[3].parse().unwrap();
+    let rows:u32=a[4].parse().unwrap();
+    let graph=Graph::parse(&bytes).unwrap();
+    let arena_base=0x40000000000u64;
+    let recorder=Trace(RefCell::new(Vec::new()));
+    graph::compose(&graph,&recorder,&Ports,0..layers,u32::MAX,rows,arena_base).unwrap();
+    let calls=recorder.0.into_inner();
+    let (p,d,s)=hybrid_input::input();
+    let header=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
+    let directory=header.bind(&d).unwrap();
+    let mut owners=owner::Owner::new();
+    let weights=owners.map(0x100000000,header.weights().bytes);
+    let rotary=owners.map(0x1000000000,header.rotary().bytes);
+    let parts=[MappedPart {source:header.weights(),mapping:&weights,more:&[]},
+        MappedPart {source:header.rotary(),mapping:&rotary,more:&[]}];
+    let model=qwen3_5::Model::bind(NativeBinding::new(directory,&parts).unwrap(),&s).unwrap();
+    let (program,norm)=model.compiled().unwrap().norm(norm::Kind::Rms).unwrap();
+    let kernel=model.programs().nth(program as usize).unwrap().unwrap();
+    let weight=model.final_norm().unwrap().range();
+    let mut offsets=[0;graph::MAX_BUFFERS];
+    let arena_bytes=graph.layout(rows,&mut offsets).unwrap();
+    let arena=owners.map(arena_base,arena_bytes);
+    let mut bindings=Vec::new();
+    for call in &calls {
+        let desc:Value=serde_json::from_str(call["op"].as_str().unwrap()).unwrap();
+        if desc["source"]["fragment"]!="final_norm" || desc["trace_vocabulary"]["definition"]!="rmsnorm_h5120" {continue;}
+        let input_index=desc["args"][0]["operand"].as_u64().unwrap() as usize;
+        let weight_index=desc["args"][1]["operand"].as_u64().unwrap() as usize;
+        let output_index=desc["outputs"]["operand"].as_u64().unwrap() as usize;
+        let operands=call["operands"].as_array().unwrap();
+        let view=|index:usize| {
+            let item=&operands[index];
+            assert_eq!(item[0],0);
+            MappedRange::new(&arena,item[1].as_u64().unwrap()-arena.virtual_address(),item[2].as_u64().unwrap()).unwrap()
+        };
+        let hidden=desc["output_meta"]["shape"].as_array().unwrap().last().unwrap().as_str().unwrap().parse::<u32>().unwrap();
+        assert_eq!(hidden,norm.columns);
+        let source=(0..graph.stages()).map(|i|graph.stage(i).unwrap()).find(|stage|
+            stage.first as u64==call["layer"].as_u64().unwrap() && graph.name(stage.op).unwrap()==call["op"].as_str().unwrap()).unwrap();
+        let input=view(input_index);let output=view(output_index);
+        let invocation=norm.build(rows,norm::Kind::Rms,[input,weight,output]).unwrap();
+        bindings.push(json!({"source_node":desc["source"],"layer":call["layer"],
+            "source_weight_role":[source.operands[weight_index].kind,source.operands[weight_index].index],
+            "input":[input.address(),input.bytes()],"weight":[weight.address(),weight.bytes()],
+            "output":[output.address(),output.bytes()],"native_op":invocation.op as u32,
+            "grid":invocation.grid,"block":invocation.block,"shared":invocation.shared,
+            "parameters":invocation.parameters(),"weight_adapter":"Image BF16 weight replaces stored-offset source role; actual transform/rounding checked separately"}));
+    }
+    let report=json!({"scope":"CPU-only generated final-RMS operand to existing Image-specialized Norm::build; emulated Mapping owners, no GPU launch, no runtime installation or numeric kernel equivalence",
+        "rows":rows,"arena_base":arena_base,"composed_operations":calls.len(),"bound_operations":bindings.len(),"unbound_operations":calls.len()-bindings.len(),
+        "program":program,"entry":String::from_utf8_lossy(kernel.entry),"origin":kernel.origin.map(String::from_utf8_lossy),
+        "columns":norm.columns,"epsilon":f32::from_bits(norm.epsilon_bits),"rows_per_cta":norm.rows_per_cta,
+        "weight_source":{"image":hybrid_input::image().display().to_string(),
+            "offset":header.weights().offset+weight.address()-weights.virtual_address(),"bytes":weight.bytes()},
+        "bindings":bindings});
+    fs::write(&a[5],serde_json::to_vec_pretty(&report).unwrap()).unwrap();
+    println!("native RMS candidate bindings={}, program={}, width={}",report["bound_operations"],program,norm.columns);
+}
 fn main() {
     let a: Vec<_> = std::env::args().collect();
     match a.get(1).map(String::as_str){
         Some("dump")=>dump(&a[2],Path::new(&a[3]),a.get(4).map(|s|s.parse().unwrap()).unwrap_or(1)),
         Some("compare-independent")=>compare_independent(&a),
         Some("replay-plan")=>replay_plan(&a),
+        Some("native-rms")=>native_rms(&a),
         Some("compare")=>{
             let r=trace(&fs::read(&a[2]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
             let g=trace(&fs::read(&a[3]).unwrap(),a[4].parse().unwrap(),a[5].parse().unwrap());
@@ -334,6 +397,6 @@ fn main() {
                 "generated_instances":g.len(),"differences":differences,
                 "scope":"production parser/composer, symbolic ports; no GPU or kernel arithmetic"})).unwrap()).unwrap();
         },
-        _=>panic!("replay-plan <graph> <layers> <rows> <output> | dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
+        _=>panic!("native-rms <graph> <layers> <rows> <output> | replay-plan <graph> <layers> <rows> <output> | dump <q27-decode|q27-prompt|flash> <output-dir> [rows] | compare[-independent] <reference> <generated> <layers> <rows> <report>"),
     }
 }
