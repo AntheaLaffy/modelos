@@ -1,0 +1,71 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+ "measurement_policy": "RQ5 matched complete AgentX requests: time a token and guest_host_cpu_seconds per1000outputtokens fromrequests.json, generator_cpu_seconds separately; ModelOS profile.json owner/engine elapsed counters overlap and are not CPU cycles. launcher.json records configured QEMU/vCPU/I/O/vhost threads, not Linux engine thread count. CPU cycles and guest interrupt counts require coordinator observer; absent fields stay unavailable. Same checkpoint and precision, each engine native model representation; not a claim of identical on-disk Image.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "inputs": "models/qwen3_5/boot.json",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.manifest.json",
+   "immutable": true
+  }
+ ],
+ "reference_engine": "sglang-stock",
+ "gpu_paths": [
+  "native"
+ ],
+ "expected_model": {
+  "catalog": {
+   "name": "Qwen3.8-27B-NVFP4",
+   "key": 4,
+   "source": "RadixArk/Qwen3.8-27B-NVFP4"
+  },
+  "configuration": {
+   "hidden_size": 5120,
+   "intermediate_size": 17408,
+   "num_hidden_layers": 64,
+   "num_attention_heads": 24,
+   "num_key_value_heads": 4,
+   "head_dim": 256,
+   "vocab_size": 248320
+  }
+ },
+ "request_timeout_ms": 180000,
+ "scene": {
+  "model": "Qwen3.8-27B-NVFP4",
+  "policy": "round-robin",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1.0
+ },
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+ },
+ "ready_timeout_s": 300
+}

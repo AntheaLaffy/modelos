@@ -1996,3 +1996,102 @@ runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+
+[experiment.activation-27b-vllm-sleep1-sample20]
+claim = "RQ2: 27B actual vLLM sleep/wake"
+kind = "perf"
+case = "activation-27b-vllm-sleep1-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "One original lifecycle sample; level1; Flash active predecessor;128/1 proof; long companion separate."
+
+[experiment.activation-27b-vllm-sleep1-long-sample20]
+claim = "RQ2: 27B sleep/wake with long context"
+kind = "perf"
+case = "activation-27b-vllm-sleep1-long-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Native sleep level1, first sampled request includes wake; five full requests, transition journal."
+
+[experiment.activation-27b-vllm-sleep2-sample20]
+claim = "RQ2: 27B actual vLLM sleep/wake"
+kind = "perf"
+case = "activation-27b-vllm-sleep2-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "One original lifecycle sample; level2; Flash active predecessor;128/1 proof; long companion separate."
+
+[experiment.activation-27b-vllm-sleep2-long-sample20]
+claim = "RQ2: 27B sleep/wake with long context"
+kind = "perf"
+case = "activation-27b-vllm-sleep2-long-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Native sleep level2, first sampled request includes wake; five full requests, transition journal."
+
+[experiment.rq5-27b-modelos-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "perf"
+case = "rq5-27b-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+
+[experiment.rq5-27b-vllm-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "perf"
+case = "rq5-27b-vllm-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+
+[experiment.rq5-flash-modelos-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "perf"
+case = "rq5-flash-modelos-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+
+[experiment.rq5-flash-strata-sample20]
+claim = "RQ5: OS cost on27B andFlash"
+kind = "perf"
+case = "rq5-flash-strata-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Matched request input/output and long contexts; TTFT/TPOT, actual output count, guest host CPU seconds; CPU cycles/guest interrupts need observer, never inferred."
+
+[experiment.m1-27b-vllm-stages-sample20]
+claim = "M1: large-model startup and new-shape stages"
+kind = "perf"
+case = "m1-27b-vllm-stages-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."
+
+[experiment.m1-27b-sglang-stages-sample20]
+claim = "M1: large-model startup and new-shape stages"
+kind = "perf"
+case = "m1-27b-sglang-stages-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."
+
+[experiment.m1-flash-strata-stages-sample20]
+claim = "M1: large-model startup and new-shape stages"
+kind = "perf"
+case = "m1-flash-strata-stages-sample20"
+runtime = "~18 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
+note = "Original production engine argv and kernels; existing host/API capture; complete sampled long contexts; instrumented only."

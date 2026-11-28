@@ -1,0 +1,129 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "perf",
+ "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+ "measurement_policy": "M1 instrumented fresh-process startup and five independent AgentX shapes, including128K+: raw CUDA API/context, transfer/pinned staging and graph events in kernel-capture, engine logs for load/capture stages and actual graph memory/count, requests-observed.jsonl for first-token timestamps. Preserve missing stages as unavailable; overlapping intervals are not summed. Timings instrumented, not floor numbers. Lifecycle switch timing is in the27B sleep1/2 direct/long twins and activation-strata-fresh.",
+ "open_repeats": 1,
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "vllm",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "port": 8000,
+ "artifacts": [
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/agentx-eval-27b-sample20.manifest.json",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/m1-large-stages.sh",
+   "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}/capture.so",
+   "immutable": true
+  },
+  {
+   "path": "{data:vllm8b_capture_hook}/capture.json",
+   "immutable": true
+  }
+ ],
+ "server_script": "bench/scripts/m1-large-stages.sh",
+ "disk": "{data:strata_pack}",
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 180000,
+ "tokenizer_file": "{data:qwen38-27b-nvfp4}/tokenizer.json",
+ "replay_time_scale": 1.0,
+ "closed_clients": true,
+ "think_s": 0,
+ "boundary": "Quote 473: conditional AgentX request sample, seed473, five context strata, recorded outputs <=128, original input and output lengths unchanged; independent serial requests per model, no session dependencies, no tool gaps. Not full-session/job-level results. Queue must cap entire run including boot and teardown at1200s; timeout is incomplete, not success.",
+ "lifecycle": {
+  "engine": "vllm",
+  "together": true,
+  "recorded_replay": true,
+  "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+  "closed_clients": true,
+  "think_s": 0,
+  "replay_time_scale": 1,
+  "models": [
+   {
+    "engine": "vllm",
+    "name": "perf",
+    "model_id": "qwen3.8-27b-nvfp4",
+    "served_model": "perf",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "corpus": "bench/corpora/agentx-eval-27b-sample20.jsonl",
+    "port": 8000,
+    "api": "completions",
+    "argv": [
+     "bash",
+     "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh"
+    ],
+    "env": {
+     "MODELOS_SCENE_JOB": "{job}",
+     "LD_PRELOAD": "{data:vllm8b_capture_hook}/capture.so",
+     "MODELOS_KERNEL_CAPTURE": "{backend}",
+     "MODELOS_CAPTURE_TIMELINE": "1"
+    },
+    "headers": {}
+   }
+  ]
+ },
+ "oracle_provenance": {
+  "engine": "vllm",
+  "diagnostic": true,
+  "boundary": "Same five complete requests for every engine; seeded conditional output<=128 sample; no full-session estimate."
+ },
+ "timeline_capture": {
+  "library": "{data:vllm8b_capture_hook}/capture.so",
+  "baseline_script": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh"
+ }
+}

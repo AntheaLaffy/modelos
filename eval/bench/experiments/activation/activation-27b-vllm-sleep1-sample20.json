@@ -1,0 +1,226 @@
+{
+ "engine": "vllm",
+ "python": "/workspaces/venvs/perf-sglang/bin/python",
+ "client_environment": "/workspaces/venvs/perf-sglang",
+ "served_model": "perf",
+ "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+ "open_rates": [],
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "open_shapes": [],
+ "artifacts": [
+  {
+   "path": "/workspaces/serve/eval-corpus-r1/cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/serve/eval-corpus-r1/long-cases.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/local-nvme/models/strata-resident/iq3_s/pack-iq3_s-ed59f920.raw",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/venvs/perf-sglang/bin/python",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/generation_config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/vocab.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer_config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/tokenizer.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/config.json",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf/model.safetensors",
+   "immutable": true
+  },
+  {
+   "path": "/local-nvme/assets/offload-original-worker-r2",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "/workspaces/models/qwen3-0.6b/hf",
+   "immutable": true
+  },
+  {
+   "path": "{data:qwen38-27b-nvfp4}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_vllm}",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/short.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4-mtp.sh",
+   "immutable": true
+  },
+  {
+   "path": "bench/scripts/vllm-27b-nvfp4.sh",
+   "immutable": true
+  }
+ ],
+ "closed_shapes": [],
+ "component_profiles": false,
+ "closed_repeats": 1,
+ "disk": "{data:strata_pack}",
+ "measurement_policy": "operator quotes157/158 completion counts; IDs/text differences report-only",
+ "open_repeats": 1,
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "Updated host client only; carrier Image retains build repo commit"
+ },
+ "port": 8000,
+ "lifecycle": {
+  "engine": "vllm",
+  "level": 1,
+  "samples": 1,
+  "disk_mount": true,
+  "models": [
+   {
+    "name": "Qwen3.8-Flash-Next",
+    "engine": "strata",
+    "path": "/local-nvme/assets/offload-original-worker-r2",
+    "port": 8001,
+    "health": "/health",
+    "served_model": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+    "corpus": "/workspaces/uefi/lifecycle-flash-prompts-r1.jsonl",
+    "headers": {
+     "Authorization": "Bearer modelos-local-benchmark"
+    },
+    "argv": [
+     "/workspaces/venvs/perf-sglang/bin/python",
+     "-m",
+     "serve.server",
+     "--engine",
+     "strata",
+     "--config",
+     "{job}/lifecycle/active/server.json",
+     "--host",
+     "0.0.0.0",
+     "--port",
+     "8001"
+    ],
+    "env": {
+     "PYTHONPATH": "/local-nvme/assets/offload-original-worker-r2/state/source:/local-nvme/assets/offload-original-worker-r2/state/source/tools",
+     "STRATA_OFFLINE": "1",
+     "PYTHONDONTWRITEBYTECODE": "1"
+    },
+    "server_config": {
+     "exe": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13/strata",
+     "args": [
+      "--pack",
+      "{model_disk}/pack",
+      "--native",
+      "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00001-of-00002.gguf",
+      "--expert-profile",
+      "/local-nvme/assets/offload-original-worker-r2/state/source/data/expert-profile.bin",
+      "--expert-cache",
+      "auto",
+      "--prefill",
+      "512",
+      "--spec",
+      "6",
+      "--spec-min-p",
+      "0.7",
+      "--mtp",
+      "{model_disk}/mtp/rt",
+      "--max-context",
+      "8192",
+      "--kv",
+      "int8",
+      "--ple-gguf",
+      "{model_disk}/gguf/IQ3_S/Qwen3.8-Flash-Next-GSQ-RCO-IQ3_S-00002-of-00002.gguf",
+      "--batch",
+      "4",
+      "--batch-max-context",
+      "8192",
+      "--batch-mtp",
+      "--no-low-ram",
+      "--resident-experts",
+      "--eos-ids",
+      "2147483647"
+     ],
+     "cwd": "{job}/lifecycle/active",
+     "log": "{job}/lifecycle/active/engine.log",
+     "tokenizer": "{model_disk}/pack/tokenizer",
+     "model_name": "ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF",
+     "arch": null,
+     "api_key": "modelos-local-benchmark",
+     "sampling": {
+      "temperature": 0,
+      "presence_penalty": 0,
+      "frequency_penalty": 0,
+      "repetition_penalty": 1
+     },
+     "env": {
+      "LD_LIBRARY_PATH": "/local-nvme/assets/offload-original-worker-r2/state/image/opt/strata/components/engine/0.1.45.3-linux-x86_64-cuda-cuda13:/usr/lib",
+      "STRATA_OFFLINE": "1",
+      "STRATA_SLOT_COPY_DIRECT": "1",
+      "STRATA_SLOT_COPY_BATCHSYNC": "1",
+      "STRATA_SLOT_CKPT_MOVE": "1",
+      "STRATA_QSA_SLOTS": "1",
+      "STRATA_ROUTE_TAIL_SKIP": "0",
+      "STRATA_RESIDENT_HEADROOM_GIB": "3"
+     }
+    }
+   },
+   {
+    "name": "Qwen3.8-27B-NVFP4",
+    "engine": "vllm",
+    "path": "{data:qwen38-27b-nvfp4}",
+    "port": 8000,
+    "served_model": "perf",
+    "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+    "cold_files": [],
+    "guest_cold_files": [
+     "{data:qwen38-27b-nvfp4}"
+    ],
+    "argv": [
+     "bash",
+     "/workspaces/repository/eval/bench/scripts/vllm-27b-nvfp4-mtp-agent.sh",
+     "--enable-sleep-mode"
+    ]
+   }
+  ]
+ },
+ "boundary": "27B lifecycle twin ofactivation-vllm-sleep1, actual vLLM sleep level1; one park/wake sample and128/1 proof, real Flash predecessor request. Accepted27B full262144context MTP2 launcher. Long context is exercised by companion activation-27b-vllm-sleep1-long-sample20, not by this128-token proof. Exact32GiB guest refusal/OOM is retained as refusal, never a timing result.",
+ "oracle_provenance": {
+  "engine": "vllm",
+  "diagnostic": true,
+  "boundary": "One original lifecycle sample; level1; Flash active predecessor;128/1 proof; long companion separate."
+ },
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 180000
+}
