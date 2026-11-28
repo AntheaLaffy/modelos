@@ -1962,40 +1962,40 @@ backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "2 fresh guests; original128/1 cold boundary, no shortened prompt."
 
 [experiment.rq1-large-count-2-modelos-sample20]
-claim = "RQ1: large-model mixes, bounded request sample"
+claim = "RQ1:27B plus increasingFlashInstances"
 kind = "perf"
 case = "rq1-large-count-2-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+note = "Quote470/473:2logicalInstances:one27B and1Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
 
 [experiment.rq1-large-count-4-modelos-sample20]
-claim = "RQ1: large-model mixes, bounded request sample"
+claim = "RQ1:27B plus increasingFlashInstances"
 kind = "perf"
 case = "rq1-large-count-4-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+note = "Quote470/473:4logicalInstances:one27B and3Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
 
 [experiment.rq1-large-count-6-modelos-sample20]
-claim = "RQ1: large-model mixes, bounded request sample"
+claim = "RQ1:27B plus increasingFlashInstances"
 kind = "perf"
 case = "rq1-large-count-6-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+note = "Quote470/473:6logicalInstances:one27B and5Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
 
 [experiment.rq1-large-count-8-modelos-sample20]
-claim = "RQ1: large-model mixes, bounded request sample"
+claim = "RQ1:27B plus increasingFlashInstances"
 kind = "perf"
 case = "rq1-large-count-8-modelos-sample20"
 runtime = "~18 min including boot; coordinator whole-run cap 20 min"
 tolerance = "report completion counts and per-request timings; no full-session inference"
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
-note = "Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot."
+note = "Quote470/473:8logicalInstances:one27B and7Flash sourcecopies, existing27B+Flashinput with one native codec; no small-model nativeImage with incompatibletokenizer. EachInstance serves one complete independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, additionalFlashcopies rotate the five sampled contextstrata; recorded outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; no completed capacity result until actual receipts."
 
 [experiment.activation-27b-vllm-sleep1-sample20]
 claim = "RQ2: 27B actual vLLM sleep/wake"

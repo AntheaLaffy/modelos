@@ -197,33 +197,52 @@ def cold():
 
 
 def rq1():
-    # The old first-two-session subset does not span all five context strata.
-    # Use the same full-eval stratified requests as the single-model twins.
+    # One native tokenizer:27B plusFlashsourcecopies share its text codec.
+    # Each logical Instance gets one complete independent AgentX request.
+    # Counts grow byFlashInstances, not incompatible Qwen3 native Images.
     source = read(BENCH/'corpora/agentx-eval-27b.jsonl')
     chosen = sample(source)
-    large = []
-    for tag, model in [('27b', LARGE[0]), ('flash', LARGE[1])]:
-        for i, row in enumerate(chosen):
-            large.append(independent(dict(row, model_id=model,
-                case_id=row['case_id']+'-'+tag), i))
     for count in (2, 4, 6, 8):
         name = f'rq1-large-count-{count}-modelos'
-        path, scene = original(name)
-        old = scene['corpus']
-        rows = read(ROOT/'eval'/old)
-        small = [r for r in rows if r['model_id'] not in LARGE and int(r['arrival_ns']) < 180_000_000_000]
-        merged = sorted(small+large, key=lambda r:(int(r['arrival_ns']),r['case_id']))
-        new = corpus(f'rq1-large-count-{count}-sample20', merged, old,
-            small_window_s=180, small_rate_rps=0.5, large_requests=len(large),
-            cases=[r['case_id'] for r in chosen])
-        replay(scene, new)
-        scene['boundary'] += ' Small models keep their original arrivals/rate/SLO over the first180s; no new arrivals afterwards.'
-        # Preserve model routes, boot inputs, offload and existing SLO unchanged.
-        for artifact in scene['artifacts']:
-            if artifact['path'] == old.replace('.jsonl','.manifest.json'):
-                artifact['path'] = new.replace('.jsonl','.manifest.json')
-        add(name+'-sample20', scene, path.parent.name, 18,
-            'RQ1: large-model mixes, bounded request sample', 'Two large models, five independent AgentX requests each; small-model original180s window/rate/SLO; cap includes boot.')
+        path, scene = original(name+'-sample20')
+        rows = [independent(dict(chosen[4], model_id=LARGE[0],
+            case_id=chosen[4]['case_id']+'-count-27b'),0)]
+        copies = {}
+        names = {LARGE[0]:'Qwen3.8-27B-NVFP4'}
+        for index in range(count-1):
+            identity = f'rq1-flash-{index:02d}'
+            # FirstFlash is alwayslong; additional copies cover all bins.
+            row = chosen[(index+3)%len(chosen)]
+            rows.append(independent(dict(row,model_id=identity,
+                case_id=row['case_id']+'-'+identity),index+1))
+            copies[identity] = 2
+            names[identity] = 'Qwen3.8-Flash-Next'
+        new = corpus(f'rq1-large-count-{count}-flash-copies-sample20',rows,
+            'bench/corpora/agentx-eval-27b.jsonl',logical_instances=count,
+            allocation='one27B plusN-1Flashsourcecopies; one complete request perInstance; first27B156224tokens,firstFlash75520tokens',
+            cases=[r['case_id'] for r in rows])
+        scene['inputs'] = 'kernels/capture/image/inputs-27b-and-flash.json'
+        scene['corpus'] = new
+        scene.pop('expected_models',None)
+        scene['scene'] = dict(model='Qwen3.8-27B-NVFP4',closed_clients=True,
+            think_s=0,replay_time_scale=1.0,model_names=names,
+            source_copies=copies,slo=dict(scale=1.0,
+                source='MLPerf long-context server class:TTFT6s,TPOT175ms',
+                models={key:dict(ttft_ms=6000,tpot_ms=175) for key in names}))
+        scene['artifacts'] = [a for a in scene.get('artifacts',[])
+            if not a['path'].startswith('bench/corpora/')]
+        scene['artifacts'] += [dict(path=p,immutable=True)
+            for p in (new,new.replace('.jsonl','.manifest.json'))]
+        scene['boundary'] = (f'Quote470/473:{count}logicalInstances:one27B and{count-1}Flash '
+            'sourcecopies, existing27B+Flashinput with one native codec; no small-model '
+            'nativeImage with incompatibletokenizer. EachInstance serves one complete '
+            'independent seeded AgentX request. The27B156224inputtokens, firstFlash75520, '
+            'additionalFlashcopies rotate the five sampled contextstrata; recorded '
+            'outputs unchanged, <=128. Modelcount is Instancecount, notdistinctcheckpointcount. '
+            'Flashoffload unchanged. Coordinator caps boot/work/teardown at1200s; '
+            'no completed capacity result until actual receipts.')
+        add(name+'-sample20',scene,path.parent.name,18,
+            'RQ1:27B plus increasingFlashInstances',scene['boundary'])
 
 
 if __name__ == '__main__':
