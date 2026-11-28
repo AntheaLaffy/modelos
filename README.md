@@ -7,9 +7,10 @@
 
 ---
 
-ModelOS is an operating system built for models. The machine runs one kernel,
-and what that kernel manages are models: their weights, KV caches, experts and
-GPU programs. It drives the GPU itself from ring 0, takes its GPU kernels
+ModelOS is an operating system built for models, written in Rust. It has no
+processes, no user space and no file system. The machine runs one kernel, and
+what that kernel manages are models: their weights, KV caches, experts and GPU
+programs. It drives the GPU itself from ring 0, takes its GPU kernels
 unchanged from production binaries (cuBLAS, Strata, SGLang), and answers
 HTTP/SSE requests with tokenization, batching and GPU launch all on one core.
 
@@ -20,6 +21,12 @@ and boot it.
 
 Measured on one NVIDIA RTX 5090 (32 GB).
 
+- **2.4× faster short requests than SGLang.** A Qwen3-0.6B request with a
+  64-token prompt completes in 2.28 ms against SGLang's 5.48 ms; 1.9× at 512
+  tokens and 1.5× at 1,024.
+- **1.4× faster first token than vLLM, 1.5× than SGLang.** Qwen3.8-27B streams
+  its first token 56 ms after a 128-token request; vLLM takes 80 ms and SGLang
+  87 ms.
 - **11× faster cold start than SGLang, 4.9× faster than CRIU restore.**
   Qwen3-0.6B streams its first token 4.95 s after the guest starts; a fresh
   SGLang process takes 54.6 s and a CRIU restore 24.5 s.
@@ -40,6 +47,13 @@ Measured on one NVIDIA RTX 5090 (32 GB).
 <details>
 <summary>Receipts (job IDs in <code>results/index.jsonl</code>)</summary>
 
+- Short requests: `perfaudit-20261106-closed-main-64-1-1`,
+  `perfaudit-20261106-closed-main-512-1-1`,
+  `perfaudit-20261106-closed-main-1024-1-1`,
+  `bench-short-requests-sglang-1794509894231398105` (median of five).
+- First token: `bench-qwen38-27b-nvfp4-modelos-1795310631820095057`,
+  `bench-qwen38-27b-nvfp4-vllm-client-r1`,
+  `bench-qwen38-27b-nvfp4-sglang-client-r1`.
 - Cold start: `bench-cold-start-modelos-1795645466122989356`,
   `bench-cold-start-sglang-1794495766669804514`,
   `bench-cold-start-criu-1794495212022526566` (guest start to first token,
@@ -103,7 +117,7 @@ RAM, and wakes follow the deadlines of the requests waiting for them.
 ./modelos bench run <scene> --dry-run    # a benchmark scene, checked before it boots
 ```
 
-The build takes the pinned Linux source and prepared local inputs (toolchain,
+The build takes the pinned source and prepared local inputs (toolchain,
 firmware, weights, licensed programs): see [getting started](docs/getting-started.md)
 and [environment](docs/environment.md). GPU runs use QEMU/KVM with the GPU
 passed through by VFIO.
