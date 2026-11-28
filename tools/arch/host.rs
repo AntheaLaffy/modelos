@@ -241,8 +241,53 @@ fn compare_independent(a: &[String]) {
     let generated_bytes = eg.layout(rows, &mut offsets).unwrap();
     let manifest: Value =
         serde_json::from_slice(&fs::read(format!("{}.json", &a[3])).unwrap()).unwrap();
+    // Match equal names within each layer by occurrence. Retain both original
+    // orders and all unmatched regions; this is descriptive, not equivalence.
+    let mut available: std::collections::BTreeMap<
+        (u64, String),
+        std::collections::VecDeque<usize>,
+    > = std::collections::BTreeMap::new();
+    for (i, p) in projected.iter().enumerate() {
+        available
+            .entry((
+                p["layer"].as_u64().unwrap(),
+                p["op"].as_str().unwrap().into(),
+            ))
+            .or_default()
+            .push_back(i);
+    }
+    let mut aligned = Vec::new();
+    let mut matched = 0;
+    let mut native_only = 0;
+    for (i, n) in native.iter().enumerate() {
+        let key = (
+            n["layer"].as_u64().unwrap(),
+            n["op"].as_str().unwrap().to_string(),
+        );
+        let source_index = available.get_mut(&key).and_then(|q| q.pop_front());
+        if source_index.is_some() {
+            matched += 1;
+        } else {
+            native_only += 1;
+        }
+        aligned.push(json!({"native_index":i,"source_index":source_index,"native":n,
+            "exported":source_index.map(|j|&projected[j]),
+            "status":if source_index.is_some(){"same layer/name; interfaces not equivalent"}else{"native-only region"}}));
+    }
+    let mut source_only = 0;
+    for queue in available.values() {
+        for &i in queue {
+            source_only += 1;
+            aligned.push(json!({"native_index":null,"source_index":i,"native":null,
+                "exported":&projected[i],"status":"export-only region"}));
+        }
+    }
+    println!("aligned common={matched} native-only={native_only} export-only={source_only}");
     let report = json!({
         "independent_generator":manifest["independent"],
+        "alignment":{"matched_names":matched,"native_only":native_only,"export_only":source_only,
+            "method":"same layer/name by occurrence; order retained by native/source indices, no interface equivalence"},
+        "aligned_regions":aligned,
         "native_stage_instances":native.len(),"exported_aten_instances":raw.len(),
         "exported_source_regions":projected.len(),"operation_name_or_layer_differences":name_differences,
         "stage_interface_differences":differences.len(),"differences":differences,

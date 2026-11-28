@@ -79,18 +79,56 @@ All dimensions in these gap records are inferred from exported parameter
 shapes. Named adapters document retained source computation or missing schema
 adaptations; they do not introduce device code or claim new kernel support.
 
-## Flash export
+## Independent Flash graph
 
-export-flash still exports the original library GDN, indexed-attention, PLE,
-embedding, final HC mixer and head from a local HF config. Use the library's
-batched_mm experts, retaining all 512 experts and top-10 routing on meta.
-Independent Flash lowering follows the Q27 comparison; no ABI-copying Flash
-lowerer remains.
+```bash
+# Use the public config already downloaded under the lane's flash-hf directory.
+$P tools/arch/arch.py export-flash --model $A/flash-hf --sequence 2 \
+  --output $A/flash-independent-export
+$P tools/arch/arch.py lower --bundle $A/flash-independent-export/bundle.json \
+  --definitions $A/flashinfer-trace --output $A/flash-independent.bin
+# Same tree.lock/no-guest requirement as all host commands above.
+$B dump flash $A/reference-independent-flash 2
+$B compare-independent $A/reference-independent-flash/flash.bin \
+  $A/flash-independent.bin 48 2 $A/flash-independent-comparison.json
+```
 
-The sequence2 QSA export covers the tail, not complete-block pooling.
-A sequence8 export fails at modeling_qwen4_exp.py:728 on the data-dependent
-nonzero visibility count. No mask specialization or replacement implementation
-is inserted. HC/PLE/QSA/IQ3_S also lack exact Trace Definitions in this dataset.
+Flash exports one original decoder layer per kind and the real PLE layer,
+final HC mixer and logits head. An original Qwen4ExpTextModel retains one
+original indexed layer to export the model scaffold. The compiler selects its
+actual FX prelude and live-out edges: stream repeat, causal mask and RoPE.
+Those values persist across the 48 layers in the config. Direct layer input
+aliases connect them by source dataflow; the PLE token input aliases the
+original model's input_ids, as in the library forward. No repeat/mask/rotary
+operation or operand signature is supplied by native architecture code.
+
+The only external live tensor is token IDs. Weights and immutable model
+buffers have their own roles from export signatures. Tensor extents and the
+QSA symbols' original library bounds determine buffer capacities. Importing
+the original model module registers its ModelOutput pytree before loading the
+scaffold; no custom deserializer is added.
+
+The host report keeps positional comparisons and also aligns same layer/name
+regions by occurrence, recording both original indices. Shared/routed branches
+can have a different source order. Missing native readbacks, expert-group
+dispatch, JOIN and MTP stay native-only; source mask/rotary/logits or unfused
+regions remain export-only. Name alignment does not establish interface or
+kernel equivalence.
+
+The default sequence2 QSA export covers the real tail path, not complete-block
+pooling. A sequence8 library export fails at modeling_qwen4_exp.py:728 on the
+data-dependent nonzero visibility count; the original failure is retained.
+No visibility specialization, fabricated pooling node or replacement forward
+is inserted. A longer independent pooled-QSA graph remains open.
+
+Original Trace schemas accompany explicit gaps for GDN v48, grouped/shifted
+RMSNorm h2560, QSA h24/kv2/d256, 512-expert IQ3_S MoE, HC and PLE. The original
+library batched_mm path retains all experts/top-10 in BF16 on meta. It does not
+prove native IQ3_S packing or execution. No device code is introduced.
+
+Both independent generators produce JSON ATen vocabulary descriptors inside
+MOSARC01. The native runtime has no interpreter for these descriptors yet;
+this work does not replace its architecture or vocabulary implementation.
 
 Sources: [torch.export](https://docs.pytorch.org/docs/stable/export),
 [Trace Definitions](https://huggingface.co/datasets/flashinfer-ai/flashinfer-trace),

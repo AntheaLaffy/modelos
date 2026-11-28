@@ -161,7 +161,7 @@ def export_flash(a):
     import torch
     from transformers import AutoConfig
     from transformers.masking_utils import create_causal_mask
-    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextDecoderLayer,Qwen4ExpTextGatedResidual
+    from transformers.models.qwen4_exp.modeling_qwen4_exp import Qwen4ExpTextDecoderLayer,Qwen4ExpTextGatedResidual,Qwen4ExpTextModel
     torch.set_num_threads(1)
     cfg=AutoConfig.from_pretrained(a.model,local_files_only=True).text_config
     cfg._attn_implementation="eager";cfg._experts_implementation="batched_mm"
@@ -182,14 +182,22 @@ def export_flash(a):
         bundle["exports"][name]=dict(nodes=name+".json",source_layer=index,
             range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
     with torch.device("meta"):
-        embedding=torch.nn.Embedding(cfg.vocab_size,cfg.hidden_size).to(torch.bfloat16)
         mixer=Qwen4ExpTextGatedResidual(cfg,use_combine=False).to(torch.bfloat16)
         head=torch.nn.Linear(cfg.hidden_size,cfg.vocab_size,bias=False).to(torch.bfloat16)
         narrow=torch.empty((1,a.sequence,cfg.hidden_size),dtype=torch.bfloat16)
-    for name,module,args in [("embedding",embedding,(ids,)),("hc_output",mixer,(hidden,)),("head",head,(narrow,))]:
+    for name,module,args in [("hc_output",mixer,(hidden,)),("head",head,(narrow,))]:
         ep=export_module(module,args,out/name)
         bundle["exports"][name]=dict(nodes=name+".json",
             range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
+    # Export the original TextModel around one original indexed layer. The
+    # independent compiler takes the model's real prelude and its live-outs.
+    with torch.device("meta"):
+        scaffold=Qwen4ExpTextModel(cfg).to(torch.bfloat16)
+        index=cfg.layer_types.index("indexed_attention")
+        scaffold.layers=torch.nn.ModuleList([scaffold.layers[index]])
+    ep=export_module(scaffold,(ids,),out/"scaffold",dict(use_cache=False))
+    bundle["exports"]["scaffold"]=dict(nodes="scaffold.json",source_layer=index,
+        range_constraints={str(k):str(v) for k,v in ep.range_constraints.items()})
     save(out/"bundle.json",bundle)
     print(json.dumps(dict(output=str(out),exports=list(bundle["exports"]))))
 
@@ -203,4 +211,5 @@ def main():
     q=sub.add_parser("lower");q.add_argument("--bundle",required=True);q.add_argument("--definitions",required=True);q.add_argument("--output",required=True);q.set_defaults(run=lower)
     a=p.parse_args();a.run(a)
 if __name__=="__main__":main()
+
 
