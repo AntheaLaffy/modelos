@@ -10,6 +10,7 @@ use crate::{
         state::layout::{StateBacking, StateRequirements},
         Ask, Stats, Tier,
     },
+    model::{PreparationLayout, PreparationRegion},
     Error, Result,
 };
 
@@ -66,6 +67,51 @@ pub struct RegionRequirement {
     pub offset: u64,
     pub bytes: u64,
     pub alignment: u64,
+}
+
+fn pack_region(
+    region: PreparationRegion,
+    backing: u8,
+    next: &mut u64,
+    backing_alignment: &mut u64,
+) -> Result<RegionRequirement> {
+    if region.bytes == 0 {
+        return if region.alignment == 0 {
+            Ok(RegionRequirement::default())
+        } else {
+            Err(Error::Invalid)
+        };
+    }
+    if region.alignment == 0 || !region.alignment.is_power_of_two() {
+        return Err(Error::Invalid);
+    }
+    let offset = next
+        .checked_add(region.alignment - 1)
+        .map(|value| value & !(region.alignment - 1))
+        .ok_or(Error::Capacity)?;
+    *next = offset.checked_add(region.bytes).ok_or(Error::Capacity)?;
+    *backing_alignment = (*backing_alignment).max(region.alignment);
+    Ok(RegionRequirement {
+        backing,
+        offset,
+        bytes: region.bytes,
+        alignment: region.alignment,
+    })
+}
+
+fn packed_backing(tier: Tier, bytes: u64, alignment: u64) -> Result<Option<BackingRequirement>> {
+    if bytes == 0 {
+        return Ok(None);
+    }
+    let bytes = bytes
+        .checked_add(4095)
+        .map(|value| value & !4095)
+        .ok_or(Error::Capacity)?;
+    Ok(Some(BackingRequirement {
+        tier,
+        ask: Ask::from((bytes, alignment.max(4096))),
+        held: None,
+    }))
 }
 
 /// One caller-charged relocation table using the encoder's actual ABI and
@@ -132,6 +178,84 @@ pub struct PrepareRequirements {
 }
 
 impl PrepareRequirements {
+    /// Coallocate architecture-declared preparation geometry into one RAM
+    /// backing and one device backing. Immutable sources, CPU-writable slot
+    /// regions and relocation tables stay in RAM; device descriptor targets
+    /// alone use VRAM. Every logical region remains separately borrowable.
+    pub fn from_layout(layout: PreparationLayout) -> Result<Self> {
+        const RAM: u8 = 0;
+        const VRAM: u8 = 1;
+        let (mut ram_bytes, mut ram_alignment) = (0, 0);
+        let (mut vram_bytes, mut vram_alignment) = (0, 0);
+        let template_descriptors = pack_region(
+            layout.template_descriptors,
+            RAM,
+            &mut ram_bytes,
+            &mut ram_alignment,
+        )?;
+        let template_push = pack_region(
+            layout.template_push,
+            RAM,
+            &mut ram_bytes,
+            &mut ram_alignment,
+        )?;
+        let template_relocations = pack_region(
+            layout.template_relocations,
+            RAM,
+            &mut ram_bytes,
+            &mut ram_alignment,
+        )?;
+        let mut slots = [None; PREPARE_SLOTS];
+        for (output, declared) in slots.iter_mut().zip(layout.slots) {
+            let Some(declared) = declared else { continue };
+            *output = Some(SlotRequirements {
+                rows: pack_region(declared.rows, RAM, &mut ram_bytes, &mut ram_alignment)?,
+                descriptor_source: pack_region(
+                    declared.descriptor_source,
+                    RAM,
+                    &mut ram_bytes,
+                    &mut ram_alignment,
+                )?,
+                descriptors: pack_region(
+                    declared.descriptors,
+                    VRAM,
+                    &mut vram_bytes,
+                    &mut vram_alignment,
+                )?,
+                push: pack_region(declared.push, RAM, &mut ram_bytes, &mut ram_alignment)?,
+                readback: pack_region(
+                    declared.readback,
+                    RAM,
+                    &mut ram_bytes,
+                    &mut ram_alignment,
+                )?,
+                signal: pack_region(declared.signal, RAM, &mut ram_bytes, &mut ram_alignment)?,
+                relocations: pack_region(
+                    declared.relocations,
+                    RAM,
+                    &mut ram_bytes,
+                    &mut ram_alignment,
+                )?,
+                extra: pack_region(declared.extra, RAM, &mut ram_bytes, &mut ram_alignment)?,
+            });
+        }
+        if layout.template_push.bytes & 3 != 0 {
+            return Err(Error::Invalid);
+        }
+        let mut backings = [None; PREPARE_BACKINGS];
+        backings[RAM as usize] = packed_backing(Tier::Ram, ram_bytes, ram_alignment)?;
+        backings[VRAM as usize] = packed_backing(Tier::Vram, vram_bytes, vram_alignment)?;
+        Self::new(
+            layout.template_descriptors.bytes,
+            layout.template_push.bytes / 4,
+            template_descriptors,
+            template_push,
+            template_relocations,
+            slots,
+            backings,
+        )
+    }
+
     pub fn new(
         template_descriptor_bytes: u64,
         template_push_words: u64,
@@ -805,6 +929,7 @@ impl ReadyFacts {
 mod tests {
     use super::*;
     use crate::memory::{Kind, Range, state::layout::StateBacking};
+    use crate::model::PreparationSlotLayout;
 
     const MIB: u64 = 1 << 20;
     const EMPTY: Ask = Ask {
@@ -821,6 +946,51 @@ mod tests {
             asks,
             [EMPTY; DEVICE_ROLES],
         )
+    }
+
+    #[test]
+    fn architecture_prepare_geometry_uses_two_charged_coallocations() {
+        let region = |bytes, alignment| PreparationRegion { bytes, alignment };
+        let slot = PreparationSlotLayout {
+            rows: region(1024, 16),
+            descriptor_source: region(4096, 256),
+            descriptors: region(4096, 256),
+            push: region(512, 4),
+            readback: region(8, 8),
+            signal: region(4, 4),
+            relocations: region(256, 16),
+            extra: region(16, 16),
+        };
+        let declared = PreparationLayout {
+            template_descriptors: region(4096, 256),
+            template_push: region(512, 4),
+            template_relocations: region(256, 16),
+            slots: [Some(slot), Some(slot)],
+        };
+        let prepare = PrepareRequirements::from_layout(declared).unwrap();
+        let ram = prepare.backings[0].unwrap();
+        let vram = prepare.backings[1].unwrap();
+        assert_eq!(ram.tier, Tier::Ram);
+        assert_eq!(ram.ask.bytes & 4095, 0);
+        assert_eq!(vram.tier, Tier::Vram);
+        assert_eq!(vram.ask, Ask::from((8192, 4096)));
+        assert!(prepare.backings[2..].iter().all(Option::is_none));
+        assert_eq!(prepare.template_descriptors.backing, 0);
+        assert_eq!(prepare.template_push.backing, 0);
+        assert_eq!(prepare.template_relocations.backing, 0);
+        let first = prepare.slots[0].unwrap();
+        let second = prepare.slots[1].unwrap();
+        assert_eq!(first.descriptors.backing, 1);
+        assert_eq!(first.descriptors.offset, 0);
+        assert_eq!(second.descriptors.backing, 1);
+        assert_eq!(second.descriptors.offset, 4096);
+        assert_eq!(first.descriptor_source.backing, 0);
+        assert_eq!(second.relocations.backing, 0);
+        assert_ne!(first.relocations.offset, second.relocations.offset);
+
+        let mut invalid = declared;
+        invalid.template_push.bytes = 3;
+        assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Invalid));
     }
 
     #[test]
