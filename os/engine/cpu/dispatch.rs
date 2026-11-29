@@ -49,6 +49,7 @@ impl CpuKernels for Backend<'_, '_> {
 }
 
 /// Storage provisioned by the owner and exclusively consumed by one AP.
+/// Several Instances may register disjoint rings on that same AP.
 /// Queue, registered Experts and their buffers remain borrowed until the AP
 /// acknowledges stop. The owner reads only atomic state/receipt fields.
 pub struct Assignment<'queue, 'buffers> {
@@ -56,6 +57,9 @@ pub struct Assignment<'queue, 'buffers> {
     state: AtomicU32,
     observed_core: AtomicU32,
     completed: AtomicUsize,
+    // Intrusive membership needs no separate allocation. The owner initializes
+    // this link before publishing; only the assigned AP unlinks registrations.
+    next: AtomicPtr<Assignment<'static, 'static>>,
 }
 // Safety: only the uniquely registered AP accesses context. Publication and
 // stop acknowledgement bound its lifetime; all owner-visible fields are atomic.
@@ -82,6 +86,7 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
                 state: AtomicU32::new(NEW),
                 observed_core: AtomicU32::new(u32::MAX),
                 completed: AtomicUsize::new(0),
+                next: AtomicPtr::new(ptr::null_mut()),
             },
         ))
     }
@@ -101,10 +106,13 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
                 state: AtomicU32::new(NEW),
                 observed_core: AtomicU32::new(u32::MAX),
                 completed: AtomicUsize::new(0),
+                next: AtomicPtr::new(ptr::null_mut()),
             },
         ))
     }
-    /// Publish to one dedicated online AP. The caller then wakes it using the
+    /// Publish one ring to an online AP. The AP services each registered ring
+    /// once per turn, retaining one consumer for each Instance. The caller
+    /// then wakes it using the
     /// existing platform rendezvous; descriptor posts need no further wake.
     ///
     /// # Safety
@@ -126,17 +134,20 @@ impl<'queue, 'buffers> Assignment<'queue, 'buffers> {
             .compare_exchange(NEW, LIVE, Ordering::AcqRel, Ordering::Acquire)
             .map_err(|_| Error::State)?;
         let pointer = self as *const Self as *mut Assignment<'static, 'static>;
-        if ASSIGNED[slot]
-            .compare_exchange(
-                ptr::null_mut(),
+        // The serialized owner prepends; the AP may concurrently remove a
+        // stopped head. Retry that race without touching any other ring.
+        let mut head = ASSIGNED[slot].load(Ordering::Acquire);
+        loop {
+            self.next.store(head, Ordering::Relaxed);
+            match ASSIGNED[slot].compare_exchange_weak(
+                head,
                 pointer,
                 Ordering::Release,
                 Ordering::Acquire,
-            )
-            .is_err()
-        {
-            self.state.store(NEW, Ordering::Release);
-            return Err(Error::State);
+            ) {
+                Ok(_) => break,
+                Err(current) => head = current,
+            }
         }
         Ok(())
     }
@@ -171,7 +182,7 @@ pub fn online_workers() -> usize {
     (CPUS.load(Ordering::Acquire) as usize).saturating_sub(1)
 }
 
-/// Poll this AP's registered ring; true means it must remain on that ring.
+/// Poll each of this AP's registered rings once; true keeps it on these rings.
 /// Unassigned APs return to the platform's existing fence/idle path.
 ///
 /// # Safety
@@ -187,24 +198,42 @@ pub unsafe fn poll(core: u32) -> bool {
     if crate::platform::processor::core_slot() != Some(core) {
         return false;
     }
-    let pointer = ASSIGNED[slot].load(Ordering::Acquire);
+    let mut pointer = ASSIGNED[slot].load(Ordering::Acquire);
     if pointer.is_null() {
         return false;
     }
-    let assignment = &*pointer;
-    if assignment.state.load(Ordering::Acquire) == STOPPING {
-        // Remove the only discoverable pointer before the final access. The
-        // owner's acquire of STOPPED then permits retirement of the backing.
-        ASSIGNED[slot].store(ptr::null_mut(), Ordering::Release);
-        assignment.state.store(STOPPED, Ordering::Release);
-        return true;
-    }
-    let context = &mut *assignment.context.get();
-    if context.worker.run_one(&mut context.kernels) {
-        assignment.observed_core.store(core, Ordering::Release);
-        assignment.completed.fetch_add(1, Ordering::Release);
-    } else {
-        core::hint::spin_loop();
+    let mut previous: *mut Assignment<'static, 'static> = ptr::null_mut();
+    while !pointer.is_null() {
+        let assignment = &*pointer;
+        let next = assignment.next.load(Ordering::Acquire);
+        if assignment.state.load(Ordering::Acquire) == STOPPING {
+            if previous.is_null() {
+                if ASSIGNED[slot]
+                    .compare_exchange(pointer, next, Ordering::AcqRel, Ordering::Acquire)
+                    .is_err()
+                {
+                    // A new head arrived. The stopped ring stays retained;
+                    // the next AP turn sees its actual predecessor.
+                    return true;
+                }
+            } else {
+                // Only this AP edits an already-published next link. A
+                // predecessor visited live cannot be freed until this AP
+                // acknowledges its stop on a later turn.
+                (*previous).next.store(next, Ordering::Release);
+            }
+            // No discoverable link names this registration. Capture next
+            // before acknowledging: the owner may now free this Assignment.
+            assignment.state.store(STOPPED, Ordering::Release);
+        } else {
+            let context = &mut *assignment.context.get();
+            if context.worker.run_one(&mut context.kernels) {
+                assignment.observed_core.store(core, Ordering::Release);
+                assignment.completed.fetch_add(1, Ordering::Release);
+            }
+            previous = pointer;
+        }
+        pointer = next;
     }
     true
 }
@@ -239,5 +268,185 @@ mod tests {
             !unsafe { poll(core) },
             "a retired Assignment leaves the AP on the idle path"
         );
+    }
+    #[test]
+    fn shared_ap_runs_each_instances_ring_and_retires_only_the_stopped_one() {
+        use crate::step::{Device, Op, Posted, Producer, Release, Ticket};
+        struct Count;
+        impl CpuKernels for Count {
+            fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
+                assert_eq!((kernel, args, rows.first, rows.count), (7, 19, 0, 1));
+                Ok(())
+            }
+        }
+        let core = 2;
+        let mut qa = CpuQueue::<1>::new();
+        let mut qb = CpuQueue::<1>::new();
+        let mut ka = Count;
+        let mut kb = Count;
+        let (mut da, a) = Assignment::with_kernels(&mut qa, &mut ka).unwrap();
+        let (mut db, b) = Assignment::with_kernels(&mut qb, &mut kb).unwrap();
+        unsafe { a.publish(core).unwrap() };
+        assert_eq!(unsafe { a.publish(core) }, Err(Error::State));
+        let second = unsafe { b.publish(core) };
+        // The old single pointer refuses b. Retire a before the assertion,
+        // so a failed negative control never leaves a dangling global link.
+        if second.is_err() {
+            unsafe {
+                a.stop().unwrap();
+                poll(core);
+            }
+        }
+        assert_eq!(second, Ok(()), "another Instance already holds this AP");
+        let op = Op::Cpu {
+            kernel: 7,
+            args: 19,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release::NONE,
+        };
+        let ta = Ticket { step: 1, op: 0 };
+        let tb = Ticket { step: 2, op: 0 };
+        let producer = AtomicU32::new(0);
+        let waiting = Op::Cpu {
+            kernel: 7,
+            args: 19,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer {
+                address: core::ptr::addr_of!(producer) as u64,
+                value: 7,
+            },
+            release: Release::NONE,
+        };
+        assert_eq!(da.post(ta, &waiting, &[]), Ok(Posted::Accepted));
+        assert_eq!(db.post(tb, &op, &[]), Ok(Posted::Accepted));
+        assert!(unsafe { poll(core) });
+        assert!(
+            da.poll().unwrap().is_none(),
+            "the GPU producer has not released a"
+        );
+        assert_eq!(
+            db.poll().unwrap().unwrap().ticket,
+            tb,
+            "b still runs on the same AP"
+        );
+        producer.store(7, Ordering::Release);
+        unsafe {
+            poll(core);
+        }
+        assert_eq!(da.poll().unwrap().unwrap().ticket, ta);
+        assert_eq!((a.completed(), b.completed()), (1, 1));
+        assert_eq!(
+            (a.observed_core(), b.observed_core()),
+            (Some(core), Some(core))
+        );
+        // a is the interior/tail registration. Its stop cannot remove b.
+        unsafe {
+            a.stop().unwrap();
+            poll(core);
+        }
+        assert!(a.is_stopped());
+        assert!(!b.is_stopped());
+        assert_eq!(db.post(tb, &op, &[]), Ok(Posted::Accepted));
+        unsafe {
+            poll(core);
+        }
+        assert_eq!(db.poll().unwrap().unwrap().ticket, tb);
+        assert_eq!(b.completed(), 2);
+        unsafe {
+            b.stop().unwrap();
+            poll(core);
+        }
+        assert!(b.is_stopped());
+        assert!(!unsafe { poll(core) });
+    }
+
+    #[test]
+    fn shared_ap_acknowledges_head_and_middle_before_their_owners_are_dropped() {
+        let core = 3;
+        let mut qa = CpuQueue::<1>::new();
+        let mut qb = CpuQueue::<1>::new();
+        let mut qc = CpuQueue::<1>::new();
+        let mut ea: [Expert<'_>; 0] = [];
+        let mut eb: [Expert<'_>; 0] = [];
+        let mut ec: [Expert<'_>; 0] = [];
+        let (_, a) = Assignment::new(&mut qa, &mut ea).unwrap();
+        let (_, b) = Assignment::new(&mut qb, &mut eb).unwrap();
+        let (_, c) = Assignment::new(&mut qc, &mut ec).unwrap();
+        unsafe {
+            a.publish(core).unwrap();
+            b.publish(core).unwrap();
+            c.publish(core).unwrap();
+        }
+        unsafe {
+            b.stop().unwrap();
+            poll(core);
+        }
+        assert!(b.is_stopped());
+        drop(b);
+        unsafe {
+            c.stop().unwrap();
+            poll(core);
+        }
+        assert!(c.is_stopped());
+        drop(c);
+        assert!(!a.is_stopped());
+        assert!(unsafe { poll(core) });
+        unsafe {
+            a.stop().unwrap();
+            poll(core);
+        }
+        assert!(a.is_stopped());
+        assert!(!unsafe { poll(core) });
+    }
+
+    #[test]
+    fn shared_ap_publication_can_race_its_consumers_retirement() {
+        extern crate std;
+        use core::sync::atomic::AtomicBool;
+        let core = 4;
+        let mut base_queue = CpuQueue::<1>::new();
+        let mut base_experts: [Expert<'_>; 0] = [];
+        let (_, base) = Assignment::new(&mut base_queue, &mut base_experts).unwrap();
+        unsafe {
+            base.publish(core).unwrap();
+        }
+        let finished = AtomicBool::new(false);
+        let mut admitted = 0;
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                while !finished.load(Ordering::Acquire) {
+                    unsafe {
+                        poll(core);
+                    }
+                }
+            });
+            for _ in 0..256 {
+                let mut queue = CpuQueue::<1>::new();
+                let mut experts: [Expert<'_>; 0] = [];
+                let (_, registration) = Assignment::new(&mut queue, &mut experts).unwrap();
+                if unsafe { registration.publish(core) }.is_err() {
+                    break;
+                }
+                admitted += 1;
+                unsafe {
+                    registration.stop().unwrap();
+                }
+                while !registration.is_stopped() {
+                    std::thread::yield_now();
+                }
+                // This owner and its queue leave scope while the AP keeps
+                // polling base. No published link may still name them.
+            }
+            finished.store(true, Ordering::Release);
+            worker.join().unwrap();
+        });
+        unsafe {
+            base.stop().unwrap();
+            poll(core);
+        }
+        assert!(base.is_stopped());
+        assert!(!unsafe { poll(core) });
+        assert_eq!(admitted, 256);
     }
 }
