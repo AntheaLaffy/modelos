@@ -8,7 +8,9 @@ use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::program::RelocationSlot,
     model::{
-        program::{BindingSlots, InstalledProgram, SlotExtras, SlotStorage},
+        program::{
+            BindingSlots, InstalledProgram, ProgramCache, SlotExtras, SlotLease, SlotStorage,
+        },
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
     },
@@ -23,17 +25,24 @@ use modelos_core::{
 /// field of the compiler that carries them.  This type does not install or
 /// submit a Program by itself.
 pub struct ProgramPreparation<'a> {
+    owner: u64,
     identity: ProgramBindingIdentity,
-    retained: RetainedPreparation<'a>,
+    template: UnsafeCell<Option<TemplateAliases<'a>>>,
+    slots: BindingSlots<'a>,
+    aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
 }
 
 impl<'a> ProgramPreparation<'a> {
     pub fn new(owner: u64, preparation: PreparationBinding<'a>) -> Result<Self> {
         let (handoff, identity) = preparation.into_parts();
+        let (template, slots, aliases) = RetainedPreparation::new(owner, handoff)?.into_parts();
         Ok(Self {
+            owner,
             identity,
-            retained: RetainedPreparation::new(owner, handoff)?,
+            template: UnsafeCell::new(Some(template)),
+            slots,
+            aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             entries: UnsafeCell::new([None]),
         })
     }
@@ -43,7 +52,58 @@ impl<'a> ProgramPreparation<'a> {
     }
 
     pub fn slots(&self) -> &BindingSlots<'a> {
-        self.retained.slots()
+        &self.slots
+    }
+
+    /// Move the immutable template aliases into the one-time recorder.
+    ///
+    /// # Safety
+    /// The caller is the exclusive idle owner. No recorder or cache operation
+    /// currently borrows this frame. A refused recorder must restore the
+    /// aliases before another attempt.
+    pub unsafe fn take_template_aliases(&self) -> Result<TemplateAliases<'a>> {
+        (&mut *self.template.get()).take().ok_or(Error::State)
+    }
+
+    /// Return aliases when recording refused before a template retained them.
+    ///
+    /// # Safety
+    /// The aliases came from `take_template_aliases` on this same frame and no
+    /// retained template borrows their slices.
+    pub unsafe fn restore_template_aliases(&self, aliases: TemplateAliases<'a>) -> Result<()> {
+        let target = &mut *self.template.get();
+        if target.is_some() {
+            return Err(Error::State);
+        }
+        *target = Some(aliases);
+        Ok(())
+    }
+
+    /// Borrow one slot's stable CPU aliases while its matching lease is held.
+    ///
+    /// # Safety
+    /// The caller holds `slot`, is the exclusive idle owner for that slot and
+    /// keeps the returned aliases inside the lease's lifetime.
+    pub unsafe fn slot_aliases<'s>(
+        &'s self,
+        slot: &SlotLease<'s, 'a>,
+    ) -> Result<&'s mut SlotAliases<'a>> {
+        let slot = slot.identity();
+        if slot.owner() != self.owner {
+            return Err(Error::Stale);
+        }
+        (&mut *self.aliases[slot.index() as usize].get())
+            .as_mut()
+            .ok_or(Error::State)
+    }
+
+    /// Borrow the stable cache metadata without moving this frame.
+    ///
+    /// # Safety
+    /// The caller is the exclusive idle owner and no prior `ProgramCache`
+    /// borrow remains live.
+    pub unsafe fn cache(&self) -> ProgramCache<'a, '_> {
+        ProgramCache::new(&mut *self.entries.get())
     }
 
     /// Recover every owner only after all runtime borrows have drained.
@@ -51,10 +111,18 @@ impl<'a> ProgramPreparation<'a> {
         self,
     ) -> (
         ProgramBindingIdentity,
-        RetainedPreparation<'a>,
+        Option<TemplateAliases<'a>>,
+        BindingSlots<'a>,
+        [Option<SlotAliases<'a>>; PREPARATION_SLOTS],
         [Option<InstalledProgram<'a>>; 1],
     ) {
-        (self.identity, self.retained, self.entries.into_inner())
+        (
+            self.identity,
+            self.template.into_inner(),
+            self.slots,
+            self.aliases.map(UnsafeCell::into_inner),
+            self.entries.into_inner(),
+        )
     }
 }
 

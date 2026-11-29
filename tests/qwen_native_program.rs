@@ -170,11 +170,24 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     assert_ne!(first.identity().index(), second.identity().index());
     assert!(preparation.slots().reserve().unwrap().is_none());
     drop((first, second));
-    assert!(preparation.slots().reserve().unwrap().is_some());
-    let (returned_identity, retained, entries) = preparation.into_parts();
+    let first = preparation.slots().reserve().unwrap().unwrap();
+    assert!(unsafe { preparation.slot_aliases(&first) }.is_ok());
+    drop(first);
+    let template_aliases = unsafe { preparation.take_template_aliases() }.unwrap();
+    assert!(unsafe { preparation.take_template_aliases() }.is_err());
+    unsafe { preparation.restore_template_aliases(template_aliases) }.unwrap();
+    assert!(unsafe { preparation.cache() }
+        .find(modelos_core::model::graph::TemplateKey {
+            image,
+            graph_version: 1,
+            shape: modelos_core::model::graph::ShapeClassId(1),
+            vocabulary_abi: 1,
+        })
+        .is_none());
+    let (returned_identity, template, slots, mut aliases, entries) = preparation.into_parts();
     assert_eq!(returned_identity, identity);
     assert!(entries.into_iter().all(|entry| entry.is_none()));
-    let (template, slots, mut aliases) = retained.into_parts();
+    let template = template.unwrap();
     let (template_descriptors, template_push, template_relocations) = template.into_parts();
     assert_eq!(template_descriptors.len(), DESCRIPTORS as usize);
     assert_eq!(template_push.len(), (PUSH / 4) as usize);
