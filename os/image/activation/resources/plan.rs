@@ -19,7 +19,11 @@ pub struct RequirementIdentity(u64);
 
 impl RequirementIdentity {
     pub const fn new(value: u64) -> Option<Self> {
-        if value == 0 { None } else { Some(Self(value)) }
+        if value == 0 {
+            None
+        } else {
+            Some(Self(value))
+        }
     }
 
     /// Compatibility identity for the old activation path.  It has one
@@ -119,10 +123,7 @@ impl RoomFacts {
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<Self> {
         let ram_short = memory
-            .needs_room_for_tiered_asks(
-                0,
-                asks.ram.iter().copied().map(|ask| Ok((Tier::Ram, ask))),
-            )
+            .needs_room_for_tiered_asks(0, asks.ram.iter().copied().map(|ask| Ok((Tier::Ram, ask))))
             .map_err(|_| Error::Capacity)?;
         let device_short = if ram_short {
             false
@@ -224,6 +225,34 @@ impl ResourcePlan {
     pub const fn state(&self) -> PlanState {
         self.state
     }
+
+    /// Seal this plan for one activation after rechecking its exact ordered
+    /// geometry against the same budget generation.  This reserves no Object
+    /// by itself: the Resources owner keeps the progress in `Reserved` until
+    /// it owns every allocation, mapping and initialization fence.
+    pub(crate) fn reserve<const O: usize, const R: usize>(
+        &self,
+        memory: &memory::ObjectMemory<O, R>,
+        table: &BudgetTable,
+        activation_generation: u64,
+    ) -> Result<ActivationProgress> {
+        if activation_generation == 0 || table.generation != self.identity.budget_generation {
+            return Err(Error::Stale);
+        }
+        let facts = RoomFacts::inspect(&self.requirements, memory)?;
+        let current = resource_plan(&self.requirements, &facts, table)?;
+        if current.identity != self.identity {
+            return Err(Error::Stale);
+        }
+        match current.state {
+            PlanState::Ready => Ok(ActivationProgress {
+                activation_generation,
+                plan: current.identity,
+                stage: ActivationStage::Reserved,
+            }),
+            PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
+        }
+    }
 }
 
 pub fn resource_plan(
@@ -287,6 +316,72 @@ pub struct ResourceGrant {
     pub plan: ResourcePlanIdentity,
 }
 
+/// Progress of the real Resources owner for one sealed plan.  `Reserved`
+/// means only that admission was rechecked; only that owner may change it to
+/// `Ready` after retaining every Object/Map/Move proof, or to `Released` once
+/// those owners have actually retired.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ActivationStage {
+    Reserved,
+    Ready,
+    Released,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ActivationProgress {
+    activation_generation: u64,
+    plan: ResourcePlanIdentity,
+    stage: ActivationStage,
+}
+
+impl ActivationProgress {
+    pub const fn activation_generation(&self) -> u64 {
+        self.activation_generation
+    }
+
+    pub const fn plan(&self) -> ResourcePlanIdentity {
+        self.plan
+    }
+
+    pub const fn stage(&self) -> ActivationStage {
+        self.stage
+    }
+
+    pub(crate) fn mark_ready(&mut self) -> Result<()> {
+        if self.stage != ActivationStage::Reserved {
+            return Err(Error::State);
+        }
+        self.stage = ActivationStage::Ready;
+        Ok(())
+    }
+
+    pub(crate) fn release(&mut self) {
+        self.stage = ActivationStage::Released;
+    }
+
+    pub const fn ready_facts(&self, instance: u64, instance_generation: u64) -> ReadyFacts {
+        let ready = matches!(self.stage, ActivationStage::Ready);
+        ReadyFacts {
+            instance,
+            instance_generation,
+            activation_generation: self.activation_generation,
+            grant: if ready {
+                Some(ResourceGrant {
+                    identity: self.activation_generation,
+                    plan: self.plan,
+                })
+            } else {
+                None
+            },
+            unmet: if ready {
+                Dependencies::NONE
+            } else {
+                Dependencies::ACTIVATION.union(Dependencies::RESOURCES)
+            },
+        }
+    }
+}
+
 /// Borrow-free readiness view consumed by C4.  The registry's logical
 /// Instance ID is never reused; `instance_generation` records that identity
 /// epoch separately from the activation generation that may change on wake.
@@ -301,10 +396,14 @@ pub struct ReadyFacts {
 
 impl ReadyFacts {
     pub const fn covers(&self, requirements: RequirementIdentity) -> bool {
-        self.unmet.is_empty()
+        self.instance != 0
+            && self.instance_generation != 0
+            && self.activation_generation != 0
+            && self.unmet.is_empty()
             && matches!(
                 self.grant,
                 Some(grant) if grant.identity != 0
+                    && grant.identity == self.activation_generation
                     && grant.plan.requirements.get() == requirements.get()
             )
     }
@@ -344,10 +443,18 @@ mod tests {
                 },
             )
             .unwrap();
-        let a = memory.allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB).unwrap();
-        let _middle = memory.allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB).unwrap();
-        let c = memory.allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB).unwrap();
-        let _tail = memory.allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB).unwrap();
+        let a = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let _middle = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let c = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
+        let _tail = memory
+            .allocate(Kind::Tensor, Tier::Ram, 8 * MIB, 2 * MIB)
+            .unwrap();
         memory.free(a).unwrap();
         memory.free(c).unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
@@ -432,7 +539,7 @@ mod tests {
             instance: 4,
             instance_generation: 4,
             activation_generation: 29,
-            grant: Some(ResourceGrant { identity: 31, plan }),
+            grant: Some(ResourceGrant { identity: 29, plan }),
             unmet: Dependencies::NONE,
         };
         assert!(facts.covers(requirement));
@@ -440,5 +547,44 @@ mod tests {
         facts.unmet = Dependencies::MOVE.union(Dependencies::IO);
         assert!(facts.unmet.contains(Dependencies::MOVE));
         assert!(!facts.covers(requirement));
+    }
+
+    #[test]
+    fn reserve_rechecks_the_same_geometry_before_the_owner_publishes_a_grant() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(47);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 16 * MIB,
+                },
+            )
+            .unwrap();
+        let asks = requirements(21, Ask::from((8 * MIB, 2 * MIB)));
+        let table = BudgetTable {
+            generation: 5,
+            ..BudgetTable::default()
+        };
+        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+        let plan = resource_plan(&asks, &facts, &table).unwrap();
+        let mut progress = plan.reserve(&memory, &table, 33).unwrap();
+        assert_eq!(progress.stage(), ActivationStage::Reserved);
+        assert!(!progress.ready_facts(9, 9).covers(asks.identity()));
+        progress.mark_ready().unwrap();
+        assert!(progress.ready_facts(9, 9).covers(asks.identity()));
+        progress.release();
+        assert!(!progress.ready_facts(9, 9).covers(asks.identity()));
+
+        let changed = BudgetTable {
+            generation: 6,
+            ..table
+        };
+        assert_eq!(plan.reserve(&memory, &changed, 34), Err(Error::Stale));
+        let held = memory
+            .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, 2 * MIB)
+            .unwrap();
+        assert_eq!(plan.reserve(&memory, &table, 35), Err(Error::Capacity));
+        memory.free(held).unwrap();
     }
 }

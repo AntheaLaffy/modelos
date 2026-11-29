@@ -39,14 +39,15 @@ use core::{
 use crate::model::activation::RESOURCE_MAPS as MAPS;
 type Pool = KvPool<{ objects::RANGES }>;
 pub(crate) use crate::memory::state::layout::KvLayout;
-use crate::memory::state::layout::ZERO_BYTES;
 #[cfg(feature = "demand-faults")]
 use crate::memory::state::layout::TAIL_WORDS;
-mod retained;
+use crate::memory::state::layout::ZERO_BYTES;
 mod plan;
+mod retained;
 pub use plan::{
-    resource_plan, BudgetTable, Dependencies, PlanState, ReadyFacts, RequirementIdentity,
-    Requirements, ResourceGrant, ResourcePlan, ResourcePlanIdentity, RoomFacts,
+    resource_plan, ActivationProgress, ActivationStage, BudgetTable, Dependencies, PlanState,
+    ReadyFacts, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
+    ResourcePlanIdentity, RoomFacts,
 };
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
@@ -1441,6 +1442,7 @@ pub struct Resources<'c> {
     parked_version: crate::memory::state::Version,
     depth: usize,
     id: u64,
+    resource_progress: ActivationProgress,
     instance: u64,
     queue: u32,
     rm_handle: u32,
@@ -1538,6 +1540,44 @@ impl<'c> Resources<'c> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
         Self::device_bytes(kv, local, reserved.is_some())
     }
+
+    /// The one ordered resource demand used by both the room check and the
+    /// constructor's admission seal.
+    fn requirements(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+        identity: RequirementIdentity,
+    ) -> Result<Requirements> {
+        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
+        let held = match reserved.as_ref() {
+            Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
+            None => None,
+        };
+        let state = kv.requirements(identity.get(), Tier::Vram, held)?;
+        Requirements::new(
+            identity,
+            Self::ram_asks(code, tokens, reserved)?,
+            Self::device_bytes(kv, local, reserved.is_some())?,
+        )
+        .with_state(state)
+    }
+
+    fn resource_plan(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+        identity: RequirementIdentity,
+        table: &BudgetTable,
+    ) -> Result<ResourcePlan> {
+        let asks = Self::requirements(code, tokens, reserved, identity)?;
+        unsafe {
+            objects::with_memory(|memory| {
+                let facts = RoomFacts::inspect(&asks, memory)?;
+                resource_plan(&asks, &facts, table)
+            })
+        }
+    }
     pub(crate) fn needs_room(
         code: &Code<'c>,
         tokens: u32,
@@ -1556,22 +1596,13 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
-        let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
-        let ram = Self::ram_asks(code, tokens, reserved)?;
         let identity = RequirementIdentity::legacy();
-        let held = match reserved.as_ref() {
-            Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
-            None => None,
-        };
-        let state = kv.requirements(identity.get(), Tier::Vram, held)?;
-        let asks = Requirements::new(
-            identity,
-            ram,
-            Self::device_bytes(kv, local, reserved.is_some())?,
-        )
-        .with_state(state)?;
-        unsafe {
-            objects::with_memory(|memory| Ok(RoomFacts::inspect(&asks, memory)?.short_tier()))
+        match Self::resource_plan(code, tokens, reserved, identity, &BudgetTable::default())?
+            .state()
+        {
+            PlanState::Ready => Ok(None),
+            PlanState::NeedsRoom(tier) => Ok(Some(tier)),
+            PlanState::DeferredByBudget => Err(Error::Capacity),
         }
     }
     /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
@@ -1772,6 +1803,12 @@ impl<'c> Resources<'c> {
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
+        let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
+        let budget = BudgetTable::default();
+        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget)
+            .map_err(|e| (e, None))?;
+        let resource_progress = objects::with_memory(|memory| plan.reserve(memory, &budget, id))
+            .map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv.zero_copies().map_err(|e| (e, None))?)
@@ -1858,6 +1895,7 @@ impl<'c> Resources<'c> {
             parked_version: Default::default(),
             depth,
             id,
+            resource_progress,
             instance,
             queue,
             rm_handle,
@@ -2606,6 +2644,7 @@ impl<'c> Resources<'c> {
             self.activation = Some(Fenced::of(&step)?);
             self.attach_model_views()?;
             self.commit_initial()?;
+            self.resource_progress.mark_ready()?;
             self.done = true;
             return Ok(true);
         }
@@ -2631,6 +2670,7 @@ impl<'c> Resources<'c> {
         }
         self.attach_model_views()?;
         self.commit_initial()?;
+        self.resource_progress.mark_ready()?;
         self.done = true;
         Ok(true)
     }
@@ -3420,6 +3460,11 @@ impl<'c> Resources<'c> {
     pub fn instance(&self) -> u64 {
         self.instance
     }
+    /// The resource plan sealed before construction and advanced only by
+    /// this owner after its real initialization fence or final retirement.
+    pub fn activation_progress(&self) -> ActivationProgress {
+        self.resource_progress
+    }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a
@@ -3590,6 +3635,7 @@ impl<'c> Resources<'c> {
             self.tail = None;
             super::retirement::buffer(&mut self.tail_buffer)?;
         }
+        self.resource_progress.release();
         Ok(true)
     }
 }
