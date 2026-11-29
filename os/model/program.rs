@@ -456,11 +456,11 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
     }
 
     pub fn find(&self, key: TemplateKey) -> Option<ProgramRef> {
-        self.entries
-            .iter()
-            .flatten()
-            .find(|p| p.template.key() == key)
-            .map(|p| p.reference)
+        self.view().find(key)
+    }
+
+    pub fn view(&self) -> ProgramCacheView<'a, '_> {
+        ProgramCacheView::new(self.entries)
     }
 
     pub fn remove(&mut self, program: ProgramRef) -> Result<ProgramTemplate<'a>> {
@@ -486,6 +486,62 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
         self.bind_with_arguments(program, key, slot, storage, copies, &[])
     }
 
+    /// Bind while this cache keeps its entries exclusively borrowed.
+    /// # Safety
+    /// As for `ProgramCacheView::bind_with_arguments`.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn bind_with_arguments<'s, 'd>(
+        &'s self,
+        program: ProgramRef,
+        key: BindingKey<'_>,
+        slot: SlotLease<'s, 'a>,
+        storage: Storage<'d>,
+        copies: &[CopyOperands],
+        arguments: &[&[u8]],
+    ) -> Result<BoundProgram<'s, 'a, 'd>> {
+        self.view()
+            .bind_with_arguments(program, key, slot, storage, copies, arguments)
+    }
+}
+
+/// Read-only binding access to an owner's stable Program entries. A bound
+/// Program borrows the entry itself, so this view can be recreated on each
+/// owner pass without taking a mutable borrow through a live Flight.
+#[derive(Clone, Copy)]
+pub struct ProgramCacheView<'a, 'slots> {
+    entries: &'slots [Option<InstalledProgram<'a>>],
+}
+
+impl<'a, 'slots> ProgramCacheView<'a, 'slots> {
+    pub fn new(entries: &'slots [Option<InstalledProgram<'a>>]) -> Self {
+        Self { entries }
+    }
+
+    pub fn find(self, key: TemplateKey) -> Option<ProgramRef> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|p| p.template.key() == key)
+            .map(|p| p.reference)
+    }
+
+    /// Bind a template with CopySlot values and no changing CB0 fields.
+    /// # Safety
+    /// As for `bind_with_arguments`.
+    pub unsafe fn bind<'s, 'd>(
+        self,
+        program: ProgramRef,
+        key: BindingKey<'_>,
+        slot: SlotLease<'s, 'a>,
+        storage: Storage<'d>,
+        copies: &[CopyOperands],
+    ) -> Result<BoundProgram<'s, 'a, 'd>>
+    where
+        'slots: 's,
+    {
+        self.bind_with_arguments(program, key, slot, storage, copies, &[])
+    }
+
     /// Materialize the template in its original slot or in an independently
     /// charged slot supported by its relocation manifest. The original key
     /// still identifies the domain and recorded CopySlot ports. A slot-local
@@ -499,14 +555,17 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
     /// declared patches. Remaining operands are stable in this binding domain.
     #[allow(clippy::too_many_arguments)]
     pub unsafe fn bind_with_arguments<'s, 'd>(
-        &'s self,
+        self,
         program: ProgramRef,
         key: BindingKey<'_>,
         slot: SlotLease<'s, 'a>,
         mut storage: Storage<'d>,
         copies: &[CopyOperands],
         arguments: &[&[u8]],
-    ) -> Result<BoundProgram<'s, 'a, 'd>> {
+    ) -> Result<BoundProgram<'s, 'a, 'd>>
+    where
+        'slots: 's,
+    {
         let record = self
             .entries
             .iter()
@@ -1489,6 +1548,7 @@ mod tests {
         let mut cache = ProgramCache::new(&mut entries);
         let reference = unsafe { cache.install(key, template, binding, area) }.unwrap();
         assert_eq!(cache.find(key), Some(reference));
+        let view = || ProgramCacheView::new(&entries);
 
         let signal = UnsafeCell::new(0);
         fn storage<'a>(
@@ -1520,7 +1580,7 @@ mod tests {
         let first_id = first.identity();
         assert!(matches!(
             unsafe {
-                cache.bind(
+                view().bind(
                     reference,
                     other_binding,
                     first,
@@ -1534,7 +1594,7 @@ mod tests {
         let stale_slot = other_activation.reserve().unwrap().unwrap();
         assert!(matches!(
             unsafe {
-                cache.bind_with_arguments(
+                view().bind_with_arguments(
                     reference,
                     binding,
                     stale_slot,
@@ -1560,7 +1620,7 @@ mod tests {
         for copy in [protected, protected_alias, wrong_port] {
             let slot = slots.reserve().unwrap().unwrap();
             let bind = unsafe {
-                cache.bind_with_arguments(
+                view().bind_with_arguments(
                     reference,
                     binding,
                     slot,
@@ -1607,7 +1667,7 @@ mod tests {
         let old = slots.reserve().unwrap().unwrap();
         assert!(old.identity().generation() > first_id.generation());
         let bound = unsafe {
-            cache.bind_with_arguments(
+            view().bind_with_arguments(
                 reference,
                 binding,
                 old,
@@ -1667,7 +1727,7 @@ mod tests {
         assert!(slots.reserve().unwrap().is_none());
         assert!(matches!(
             unsafe {
-                cache.bind_with_arguments(
+                view().bind_with_arguments(
                     reference,
                     binding,
                     next,
@@ -1689,7 +1749,7 @@ mod tests {
         let next = slots.reserve().unwrap().unwrap();
         assert_eq!(next.identity().index(), 1);
         let bound_b = unsafe {
-            cache.bind_with_arguments(
+            view().bind_with_arguments(
                 reference,
                 borrowed_key,
                 next,
@@ -1796,7 +1856,7 @@ mod tests {
         assert_eq!(reused.identity().index(), current.index());
         assert!(reused.identity().generation() > current.generation());
         let bound = unsafe {
-            cache.bind_with_arguments(
+            view().bind_with_arguments(
                 reference,
                 binding,
                 reused,
@@ -1817,6 +1877,7 @@ mod tests {
             &recorded.descriptors()[0x390..]
         );
         drop(bound);
+        let mut cache = ProgramCache::new(&mut entries);
         drop(cache.remove(reference).unwrap());
         assert!(cache.find(key).is_none());
     }
