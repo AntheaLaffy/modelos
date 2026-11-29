@@ -7,7 +7,7 @@
 //! not confuse an output-token allowance with a device-row shape.
 
 use super::{Placement, Plan, Queue, Request, Shape, StepPlan, StepRound};
-use crate::{Error, Result};
+use crate::{memory::state::Version, Error, Result};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -51,7 +51,23 @@ pub struct ReadyRequest {
     pub remaining_output: u32,
     pub first_deadline: u64,
     pub token_interval: u64,
-    pub committed_version: u64,
+    /// Exact state Version from the retained Request lease.
+    pub committed_version: Version,
+}
+
+/// Exact cost of one ready action in one model pass.
+///
+/// C8 supplies these values from the selected shape. C4 never infers model
+/// geometry from a useful-token count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PassDemand {
+    pub request: RequestKey,
+    pub pass: u16,
+    pub target_rows: u32,
+    pub target_query_work: u64,
+    pub proposal_rows: u32,
+    pub proposal_query_work: u64,
 }
 
 /// One outstanding Step. `S` is the execution component's binding-slot type.
@@ -72,6 +88,8 @@ pub struct ReadySnapshot<'a, A, S> {
     pub admission: &'a A,
     pub epoch: PlannerEpoch,
     pub ready_requests: &'a [ReadyRequest],
+    /// Per-pass costs for the ready actions above.
+    pub pass_demands: &'a [PassDemand],
     pub in_flight: &'a [InFlightFact<S>],
 }
 
@@ -126,9 +144,19 @@ pub struct SpecCosts {
 pub struct PlanEntry {
     pub request: RequestKey,
     pub useful_tokens: u32,
-    pub physical_rows: u32,
-    pub query_work: u64,
     pub proposals: u8,
+}
+
+/// Rows and query work charged to one pass for one selected Request.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(C)]
+pub struct PassAllocation {
+    pub request: RequestKey,
+    pub pass: u16,
+    pub target_rows: u32,
+    pub proposal_rows: u32,
+    pub target_query_work: u64,
+    pub proposal_query_work: u64,
 }
 
 /// An immutable view of a planner result.
@@ -137,6 +165,7 @@ pub struct BatchIntent<'a> {
     pub epoch: PlannerEpoch,
     pub round: StepRound,
     pub entries: &'a [PlanEntry],
+    pub passes: &'a [PassAllocation],
     pub useful_tokens: u64,
     pub physical_rows: u64,
     pub query_work: u64,
@@ -150,34 +179,43 @@ pub struct BatchIntent<'a> {
 /// second batch arena.
 pub struct Planner {
     entries: Vec<PlanEntry>,
-    limit: usize,
+    passes: Vec<PassAllocation>,
+    entry_limit: usize,
+    pass_limit: usize,
     epoch: Option<PlannerEpoch>,
     round: Option<StepRound>,
 }
 
 impl Planner {
-    pub fn new(limit: usize) -> Result<Self> {
-        if limit == 0 {
+    pub fn new(entry_limit: usize, pass_limit: usize) -> Result<Self> {
+        if entry_limit == 0 || pass_limit == 0 {
             return Err(Error::Invalid);
         }
         let mut entries = Vec::new();
         entries
-            .try_reserve_exact(limit)
+            .try_reserve_exact(entry_limit)
+            .map_err(|_| Error::Capacity)?;
+        let mut passes = Vec::new();
+        passes
+            .try_reserve_exact(pass_limit)
             .map_err(|_| Error::Capacity)?;
         Ok(Self {
             entries,
-            limit,
+            passes,
+            entry_limit,
+            pass_limit,
             epoch: None,
             round: None,
         })
     }
 
-    pub fn capacity(&self) -> usize {
-        self.limit
+    pub fn capacity(&self) -> (usize, usize) {
+        (self.entry_limit, self.pass_limit)
     }
 
     pub fn begin(&mut self, epoch: PlannerEpoch, round: StepRound) {
         self.entries.clear();
+        self.passes.clear();
         self.epoch = Some(epoch);
         self.round = Some(round);
     }
@@ -193,24 +231,64 @@ impl Planner {
         {
             return Err(Error::Invalid);
         }
-        if self.entries.len() == self.limit {
+        if self.entries.len() == self.entry_limit {
             return Err(Error::Capacity);
         }
         self.entries.push(entry);
         Ok(())
     }
 
+    pub fn push_pass(&mut self, allocation: PassAllocation) -> Result<()> {
+        if self.epoch.is_none() || self.round.is_none() {
+            return Err(Error::State);
+        }
+        if !self
+            .entries
+            .iter()
+            .any(|entry| entry.request == allocation.request)
+            || self
+                .passes
+                .iter()
+                .any(|held| held.request == allocation.request && held.pass == allocation.pass)
+        {
+            return Err(Error::Invalid);
+        }
+        if self.passes.len() == self.pass_limit {
+            return Err(Error::Capacity);
+        }
+        self.passes.push(allocation);
+        Ok(())
+    }
+
     pub fn intent(&self) -> Result<BatchIntent<'_>> {
         let epoch = self.epoch.ok_or(Error::State)?;
         let round = self.round.ok_or(Error::State)?;
+        if self.entries.iter().any(|entry| {
+            !self
+                .passes
+                .iter()
+                .any(|allocation| allocation.request == entry.request)
+        }) {
+            return Err(Error::Invalid);
+        }
         let useful_tokens = checked_sum(&self.entries, |entry| u64::from(entry.useful_tokens))?;
-        let physical_rows = checked_sum(&self.entries, |entry| u64::from(entry.physical_rows))?;
-        let query_work = checked_sum(&self.entries, |entry| entry.query_work)?;
+        let physical_rows = checked_sum(&self.passes, |allocation| {
+            u64::from(allocation.target_rows) + u64::from(allocation.proposal_rows)
+        })?;
+        let query_work = self
+            .passes
+            .iter()
+            .try_fold(0u64, |sum, allocation| {
+                sum.checked_add(allocation.target_query_work)?
+                    .checked_add(allocation.proposal_query_work)
+            })
+            .ok_or(Error::Capacity)?;
         let proposals = checked_sum(&self.entries, |entry| u64::from(entry.proposals))?;
         Ok(BatchIntent {
             epoch,
             round,
             entries: &self.entries,
+            passes: &self.passes,
             useful_tokens,
             physical_rows,
             query_work,
@@ -219,7 +297,7 @@ impl Planner {
     }
 }
 
-fn checked_sum(entries: &[PlanEntry], value: impl Fn(&PlanEntry) -> u64) -> Result<u64> {
+fn checked_sum<T>(entries: &[T], value: impl Fn(&T) -> u64) -> Result<u64> {
     entries
         .iter()
         .try_fold(0u64, |sum, entry| sum.checked_add(value(entry)))
@@ -389,8 +467,21 @@ mod tests {
                 generation: 2,
             },
             phase: ReadyPhase::Decode,
-            committed_version: 12,
+            committed_version: Version {
+                epoch: 12,
+                position: 7,
+                history: [5, 6],
+                valid: 1,
+                reserved: 0,
+            },
             ..ReadyRequest::default()
+        }];
+        let demands = [PassDemand {
+            request: requests[0].key,
+            pass: 2,
+            target_rows: 1,
+            target_query_work: 7,
+            ..PassDemand::default()
         }];
         let flights = [InFlightFact {
             step: 13,
@@ -402,11 +493,13 @@ mod tests {
             admission: &admission,
             epoch,
             ready_requests: &requests,
+            pass_demands: &demands,
             in_flight: &flights,
         };
         assert!(snapshot.is_current(epoch));
         assert_eq!(snapshot.admission, &Admission(9));
         assert_eq!(snapshot.ready_requests[0].key, requests[0].key);
+        assert_eq!(snapshot.pass_demands, demands);
         assert_eq!(snapshot.in_flight[0].slot, Slot(1));
         assert!(!snapshot.is_current(PlannerEpoch {
             policy_epoch: 7,
@@ -422,8 +515,9 @@ mod tests {
             activation_generation: 3,
             policy_epoch: 4,
         };
-        let mut planner = Planner::new(2).unwrap();
-        let storage = planner.entries.as_ptr();
+        let mut planner = Planner::new(2, 3).unwrap();
+        let entry_storage = planner.entries.as_ptr();
+        let pass_storage = planner.passes.as_ptr();
         planner.begin(epoch, StepRound::Slots);
         planner
             .push(PlanEntry {
@@ -434,8 +528,6 @@ mod tests {
                     generation: 1,
                 },
                 useful_tokens: 2,
-                physical_rows: 3,
-                query_work: 5,
                 proposals: 1,
             })
             .unwrap();
@@ -448,28 +540,48 @@ mod tests {
                     generation: 1,
                 },
                 useful_tokens: 7,
-                physical_rows: 11,
-                query_work: 13,
                 proposals: 2,
+            })
+            .unwrap();
+        planner
+            .push_pass(PassAllocation {
+                request: planner.entries[0].request,
+                pass: 2,
+                target_rows: 2,
+                proposal_rows: 1,
+                target_query_work: 3,
+                proposal_query_work: 2,
+            })
+            .unwrap();
+        planner
+            .push_pass(PassAllocation {
+                request: planner.entries[1].request,
+                pass: 2,
+                target_rows: 9,
+                proposal_rows: 2,
+                target_query_work: 11,
+                proposal_query_work: 2,
             })
             .unwrap();
         let intent = planner.intent().unwrap();
         assert_eq!(intent.epoch, epoch);
         assert_eq!(intent.round, StepRound::Slots);
         assert_eq!(intent.entries.len(), 2);
+        assert_eq!(intent.passes.len(), 2);
         assert_eq!(intent.useful_tokens, 9);
         assert_eq!(intent.physical_rows, 14);
         assert_eq!(intent.query_work, 18);
         assert_eq!(intent.proposals, 3);
 
         planner.begin(epoch, StepRound::Window);
-        assert_eq!(planner.entries.as_ptr(), storage, "begin reuses the arena");
+        assert_eq!(planner.entries.as_ptr(), entry_storage, "entry arena");
+        assert_eq!(planner.passes.as_ptr(), pass_storage, "pass arena");
         assert!(planner.intent().unwrap().entries.is_empty());
     }
 
     #[test]
     fn planner_refuses_an_unbegun_duplicate_or_over_capacity_intent() {
-        let mut planner = Planner::new(1).unwrap();
+        let mut planner = Planner::new(1, 1).unwrap();
         let entry = PlanEntry {
             request: RequestKey {
                 session: 1,
@@ -493,6 +605,59 @@ mod tests {
             }),
             Err(Error::Capacity)
         );
-        assert_eq!(Planner::new(0).err(), Some(Error::Invalid));
+        let pass = PassAllocation {
+            request: entry.request,
+            pass: 1,
+            target_rows: 1,
+            ..PassAllocation::default()
+        };
+        planner.push_pass(pass).unwrap();
+        assert_eq!(planner.push_pass(pass), Err(Error::Invalid));
+        assert_eq!(Planner::new(0, 1).err(), Some(Error::Invalid));
+        assert_eq!(Planner::new(1, 0).err(), Some(Error::Invalid));
+    }
+
+    #[test]
+    fn every_selected_request_has_an_exact_pass_allocation() {
+        let request = RequestKey {
+            session: 1,
+            request: 2,
+            slot: 3,
+            generation: 4,
+        };
+        let mut planner = Planner::new(1, 1).unwrap();
+        planner.begin(PlannerEpoch::default(), StepRound::Slots);
+        planner
+            .push(PlanEntry {
+                request,
+                useful_tokens: 1,
+                proposals: 0,
+            })
+            .unwrap();
+        assert_eq!(planner.intent(), Err(Error::Invalid));
+        assert_eq!(
+            planner.push_pass(PassAllocation {
+                request: RequestKey {
+                    request: 9,
+                    ..request
+                },
+                pass: 0,
+                target_rows: 1,
+                ..PassAllocation::default()
+            }),
+            Err(Error::Invalid)
+        );
+        planner
+            .push_pass(PassAllocation {
+                request,
+                pass: 0,
+                target_rows: 1,
+                target_query_work: 8,
+                ..PassAllocation::default()
+            })
+            .unwrap();
+        let intent = planner.intent().unwrap();
+        assert_eq!(intent.physical_rows, 1);
+        assert_eq!(intent.query_work, 8);
     }
 }
