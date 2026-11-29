@@ -99,6 +99,24 @@ impl PartialEq for BindingKey<'_> {
 }
 impl Eq for BindingKey<'_> {}
 
+/// Private dependency or timing ranges in a charged preparation slot.
+#[derive(Clone, Copy)]
+pub enum SlotExtras<'a> {
+    /// Fixed layouts carry their optional range without borrowing a separate list.
+    Inline(Option<MappedRange<'a>>),
+    /// Layouts with multiple regions can retain their original owner's list.
+    Borrowed(&'a [MappedRange<'a>]),
+}
+
+impl<'a> SlotExtras<'a> {
+    fn as_slice(&self) -> &[MappedRange<'a>] {
+        match self {
+            Self::Inline(range) => range.as_slice(),
+            Self::Borrowed(ranges) => ranges,
+        }
+    }
+}
+
 /// Small writable regions separately reserved for each known preparation.
 /// Descriptor source lives in an independent CPU-written staging range.
 /// Optional private dependency flags and timing reports share the same slot.
@@ -110,11 +128,11 @@ pub struct SlotStorage<'a> {
     pub push: MappedRange<'a>,
     pub readback: MappedRange<'a>,
     pub signal: MappedRange<'a>,
-    pub extra: &'a [MappedRange<'a>],
+    pub extra: SlotExtras<'a>,
 }
 
 impl<'a> SlotStorage<'a> {
-    fn ranges(self) -> impl Iterator<Item = MappedRange<'a>> + 'a {
+    fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + '_ {
         [
             self.rows,
             self.descriptor_source,
@@ -124,7 +142,7 @@ impl<'a> SlotStorage<'a> {
             self.signal,
         ]
         .into_iter()
-        .chain(self.extra.iter().copied())
+        .chain(self.extra.as_slice().iter().copied())
     }
 
     fn validate(self) -> Result<()> {
@@ -158,7 +176,7 @@ impl<'a> SlotStorage<'a> {
     }
 
     fn same_ranges(self, other: SlotStorage<'_>) -> bool {
-        self.extra.len() == other.extra.len()
+        self.extra.as_slice().len() == other.extra.as_slice().len()
             && self
                 .ranges()
                 .zip(other.ranges())
@@ -311,7 +329,7 @@ impl InstalledProgram<'_> {
         let touches_private = |range: MappedRange<'_>| {
             private
                 .iter()
-                .chain(areas.extra)
+                .chain(areas.extra.as_slice())
                 .any(|&other| range.overlaps(other))
                 || (relocated && original.ranges().any(|other| range.overlaps(other)))
         };
@@ -458,7 +476,9 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
             || !areas.signal.same_bytes(storage.signal)
             || storage
                 .timing
-                .is_some_and(|t| !areas.extra.iter().any(|a| a.same_bytes(t.range())))
+                .is_some_and(|t| {
+                    !areas.extra.as_slice().iter().any(|a| a.same_bytes(t.range()))
+                })
         {
             return Err(Error::Invalid);
         }
@@ -1167,7 +1187,7 @@ mod tests {
                 push: range(20480, 4096),
                 readback: range(24576, 4),
                 signal: range(24580, 4),
-                extra: &[],
+                extra: SlotExtras::Inline(Some(range(25088, 32))),
             }
         }
         let mut owner = super::test_support::Owner::new();
@@ -1175,9 +1195,27 @@ mod tests {
         let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
         let alias = owner.alias(&a, 0x700000000);
         assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
-        let slots = BindingSlots::new(1, areas(&a), Some(areas(&b))).unwrap();
         let area = areas(&a);
         let area_b = areas(&b);
+        let reports = [MappedRange::new(&a, 25088, 32).unwrap()];
+        let borrowed = SlotStorage {
+            extra: SlotExtras::Borrowed(&reports),
+            ..area
+        };
+        assert!(area.same_ranges(borrowed));
+        assert_eq!(area.bytes(), 4096 + 8192 + 8192 + 4096 + 4 + 4 + 32);
+        let no_reports = SlotStorage {
+            extra: SlotExtras::Inline(None),
+            ..area
+        };
+        assert!(!area.same_ranges(no_reports));
+        assert_eq!(area.bytes() - no_reports.bytes(), 32);
+        let aliased_reports = SlotStorage {
+            extra: SlotExtras::Inline(Some(MappedRange::new(&alias, 25088, 32).unwrap())),
+            ..area_b
+        };
+        assert!(BindingSlots::new(1, area, Some(aliased_reports)).is_err());
+        let slots = BindingSlots::new(1, area, Some(area_b)).unwrap();
         let generation = BindingGeneration::new(1, 1).unwrap();
         let domain = BindingDomain {
             instance: generation,
