@@ -539,6 +539,7 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
     if s.state() == InstanceState::Ready {
         s.quiesce()?;
     }
+    #[cfg(feature = "kernel")]
     registry::publish_resource_facts(instance, None)?;
     s.retire()
 }
@@ -625,9 +626,11 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
                     if !instance.park_idle()? {
                         return Err(Error::State);
                     }
+                    #[cfg(feature = "kernel")]
                     registry::publish_resource_facts(id, None)?;
                 }
                 InstanceState::Drained => {
+                    #[cfg(feature = "kernel")]
                     registry::publish_resource_facts(id, None)?;
                     instance.park()?;
                 }
