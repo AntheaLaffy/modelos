@@ -1044,6 +1044,37 @@ impl<'a> Sequence<'a> {
     pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
         self.copy_slot(source, destination, bytes).map(|_| ())
     }
+    /// Import one original capture packet into the shared Program recorder.
+    /// The caller supplies the packet's admitted operand edits. Endianness
+    /// and scratch extent are checked before applying them. The same packet
+    /// recorder roots its QMD and leaves capture-specific control untouched.
+    pub fn captured_packet(
+        &mut self,
+        bytes: &[u8],
+        scratch: &mut [u32],
+        adapt: impl FnOnce(&mut [u32]) -> Result<()>,
+    ) -> Result<()> {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = (|| {
+            let (source, trailing) = bytes.as_chunks::<4>();
+            if !trailing.is_empty() {
+                return Err(Error::Bounds);
+            }
+            let words = scratch.get_mut(..source.len()).ok_or(Error::Bounds)?;
+            for (out, raw) in words.iter_mut().zip(source) {
+                *out = u32::from_le_bytes(*raw);
+            }
+            adapt(words)?;
+            self.packet(words)
+        })();
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
     /// Publish an already-encoded push packet verbatim: the words a template
     /// recorded, which name their own sources and lengths. The recorder only
     /// bounds them against this Program's push storage.
@@ -2255,6 +2286,31 @@ mod encoding_tests {
     }
 
     #[test]
+    fn a_partial_captured_packet_cannot_finish_a_program() {
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            0x500000000,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        sequence.copy(0x400000000, 0x710000000, 4096).unwrap();
+        let mut scratch = [0; 1];
+        assert_eq!(
+            sequence.captured_packet(&[1, 2, 3], &mut scratch, |_| unreachable!()),
+            Err(Error::Bounds)
+        );
+        assert!(matches!(sequence.finish_image(), Err(Error::Invalid)));
+    }
+
+    #[test]
     fn a_run_of_packets_roots_its_first_launch_and_releases_after_it() {
         // A captured prefill packet, roomy for one launch: `0x2b4` at QMD
         // `0x2400`, its schedule, then the four-word work-completion wait.
@@ -2279,7 +2335,18 @@ mod encoding_tests {
         )
         .unwrap()
         .with_relocations(&mut patches);
-        sequence.packet(&mut packet).unwrap();
+        let mut raw = [0u8; 32];
+        for (bytes, word) in raw.chunks_exact_mut(4).zip(packet) {
+            bytes.copy_from_slice(&word.to_le_bytes());
+        }
+        let mut scratch = [0u32; 8];
+        sequence
+            .captured_packet(&raw, &mut scratch, |words| {
+                words[7] = 7;
+                Ok(())
+            })
+            .unwrap();
+        packet[7] = 7;
         let (image, relocations) = sequence.finish_relocatable().unwrap();
         assert!(relocations.is_none());
         let done = image.recording();
