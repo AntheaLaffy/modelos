@@ -3464,8 +3464,8 @@ impl<'c> Resources<'c> {
     }
     /// The resource plan sealed before construction and advanced only by
     /// this owner after its real initialization fence or final retirement.
-    pub fn activation_progress(&self) -> ActivationProgress {
-        self.resource_progress
+    pub fn activation_progress(&self) -> &ActivationProgress {
+        &self.resource_progress
     }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a

@@ -547,7 +547,7 @@ pub enum ActivationStage {
     Released,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct ActivationProgress {
     activation_generation: u64,
     plan: ResourcePlanIdentity,

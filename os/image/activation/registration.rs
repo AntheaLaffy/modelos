@@ -56,7 +56,7 @@ pub(crate) struct PreparedBinding<'a> {
     /// The exact C7 reservation that reached Ready beside this binding.
     /// Synthetic compatibility fixtures leave it absent; Image handoff never
     /// reconstructs it from the registry or from the runtime binding.
-    pub resource_progress: Option<super::resources::ActivationProgress>,
+    pub resource_progress: Option<&'a super::resources::ActivationProgress>,
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
