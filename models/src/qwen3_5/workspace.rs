@@ -531,6 +531,6 @@ impl Layout {
         if s.bytes == 0 {
             return Err(Error::Missing);
         }
-        crate::flash::program::sub(range, s.offset, s.bytes)
+        range.sub(s.offset, s.bytes)
     }
 }

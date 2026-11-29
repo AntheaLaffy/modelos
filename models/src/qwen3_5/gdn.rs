@@ -602,8 +602,7 @@ impl MtpVerification<'_, '_> {
             let mut v = [b.qkv; 6];
             for (i, width) in widths.into_iter().enumerate() {
                 let bytes = product(&[width, 2])?;
-                v[i] =
-                    crate::flash::program::sub(inputs[i], product(&[token as u64, bytes])?, bytes)?;
+                v[i] = inputs[i].sub(product(&[token as u64, bytes])?, bytes)?;
             }
             s.convolution(
                 1,
@@ -612,11 +611,7 @@ impl MtpVerification<'_, '_> {
                     projected_ba: v[1],
                     state: b.state,
                     weight: b.weight,
-                    indices: crate::flash::program::sub(
-                        b.indices,
-                        product(&[request as u64, 4])?,
-                        4,
-                    )?,
+                    indices: b.indices.sub(product(&[request as u64, 4])?, 4)?,
                     qkv: v[2],
                     z: v[3],
                     b: v[4],

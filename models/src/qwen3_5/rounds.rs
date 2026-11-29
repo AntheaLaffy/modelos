@@ -52,8 +52,10 @@ impl<'a> Rounds<'a> {
         )?;
         if layers.len() != model.facts().layers as usize
             || state.bytes() < layout.bytes()
-            || !crate::flash::program::view(metadata.kv(), state.bytes())
-                .is_ok_and(|kv| crate::flash::program::same(state, kv))
+            || !metadata
+                .kv()
+                .head(state.bytes())
+                .is_ok_and(|kv| state.same_bytes(kv))
             || metadata.tokens() != layout.kv_tokens()
             || device.compute_units == 0
             || device.max_threads_per_sm == 0

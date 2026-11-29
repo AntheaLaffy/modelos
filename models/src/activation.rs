@@ -935,8 +935,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         let layout = flash::state::allocation::StateLayout::for_model(&self.model)?;
         // The native state spans the KV's one VA range, over every extent.
-        let kv =
-            flash::program::view(kv, layout.device.size() as u64).map_err(|_| Error::Invalid)?;
+        let kv = kv
+            .head(layout.device.size() as u64)
+            .map_err(|_| Error::Invalid)?;
         self.model.bind_native_state(layout.bind_with_rotary(
             source,
             cpu,

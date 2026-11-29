@@ -380,9 +380,8 @@ impl Layout {
             return Err(Error::Bounds);
         }
         Ok((
-            crate::flash::program::sub(state, mul(rank, self.conv_layer)?, self.conv_layer)?,
-            crate::flash::program::sub(
-                state,
+            state.sub(mul(rank, self.conv_layer)?, self.conv_layer)?,
+            state.sub(
                 add(self.recurrent_offset, mul(rank, self.recurrent_layer)?)?,
                 self.recurrent_layer,
             )?,
@@ -400,8 +399,8 @@ impl Layout {
         }
         let at = add(self.kv_offset, mul(mul(rank, 2)?, self.kv_plane)?)?;
         Ok((
-            crate::flash::program::sub(state, at, self.kv_plane)?,
-            crate::flash::program::sub(state, add(at, self.kv_plane)?, self.kv_plane)?,
+            state.sub(at, self.kv_plane)?,
+            state.sub(add(at, self.kv_plane)?, self.kv_plane)?,
         ))
     }
     pub fn convolution_histories<'a>(
@@ -417,8 +416,7 @@ impl Layout {
         if state.bytes() < self.bytes {
             return Err(Error::Bounds);
         }
-        crate::flash::program::sub(
-            state,
+        state.sub(
             add(self.history_offset, mul(rank, self.history_layer)?)?,
             self.history_layer,
         )
@@ -435,12 +433,8 @@ impl Layout {
             return Err(Error::Bounds);
         }
         Ok((
-            crate::flash::program::sub(state, self.mtp_kv_offset, self.kv_plane)?,
-            crate::flash::program::sub(
-                state,
-                add(self.mtp_kv_offset, self.kv_plane)?,
-                self.kv_plane,
-            )?,
+            state.sub(self.mtp_kv_offset, self.kv_plane)?,
+            state.sub(add(self.mtp_kv_offset, self.kv_plane)?, self.kv_plane)?,
         ))
     }
     pub fn mtp_row<'a>(
@@ -464,7 +458,7 @@ impl Layout {
             MtpField::DraftHidden => (add(self.hidden_offset, self.hidden_plane)?, self.hidden_row),
             MtpField::Proposal => (self.proposal_offset, 8),
         };
-        crate::flash::program::sub(state, add(base, mul(index, width)?)?, width)
+        state.sub(add(base, mul(index, width)?)?, width)
     }
     /// Project ONE committed Request. The caller retains its existing row-slot
     /// lease and excludes writers through the common CopyPlan completion.
@@ -551,7 +545,7 @@ impl Layout {
         if out.len() < count {
             return Err(Error::Bounds);
         }
-        let state = crate::flash::program::view(kv, self.bytes)?;
+        let state = kv.head(self.bytes)?;
         // All shape, range and capacity checks precede writes to the output.
         for layer in 0..schema.layers()? {
             match schema.layer(layer)? {

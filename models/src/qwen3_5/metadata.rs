@@ -176,7 +176,7 @@ impl Layout {
     }
     fn view<'a>(&self, range: MappedRange<'a>, field: Field) -> Result<MappedRange<'a>> {
         let s = self.spans[field as usize];
-        crate::flash::program::sub(range, s.offset, s.bytes)
+        range.sub(s.offset, s.bytes)
     }
 }
 pub struct Round<'a> {
@@ -331,7 +331,7 @@ impl Round<'_> {
             if w.count == 0
                 || w.handle.slot >= l.rows
                 || end > l.context
-                || !crate::flash::program::same(a.kv(), self.kv)
+                || !a.kv().same_bytes(self.kv)
                 || b.work[..i]
                     .iter()
                     .any(|previous| previous.handle.slot == w.handle.slot)
@@ -706,7 +706,7 @@ impl<'a> Port<'a> {
             || kv.bytes() < layout.state_bytes
             || kv.address() != kv.mapping().virtual_address()
             || kv.mapping().object_offset() != 0
-            || crate::flash::program::mappings(kv).any(|m| {
+            || kv.mappings().any(|m| {
                 m.object() == source.mapping().object()
                     || m.object() == destination.mapping().object()
             })

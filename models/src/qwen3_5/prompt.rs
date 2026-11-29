@@ -44,7 +44,7 @@ fn strided<'a>(
         .and_then(|n| n.checked_add(width as u64))
         .and_then(|n| n.checked_mul(2))
         .ok_or(Error::Bounds)?;
-    crate::flash::program::sub(v, offset, bytes)
+    v.sub(offset, bytes)
 }
 pub(super) fn clear(
     destination: u64,

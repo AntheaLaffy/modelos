@@ -121,13 +121,11 @@ impl Wave<'_, '_> {
         }
         let (program, qk) = table.qk_rope()?;
         let packed_view = s.get(B::Packed)?;
-        let key = crate::flash::program::sub(
-            packed_view,
+        let key = packed_view.sub(
             2 * q as u64 * 2,
             ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
         )?;
-        let value = crate::flash::program::sub(
-            packed_view,
+        let value = packed_view.sub(
             (2 * q + k) as u64 * 2,
             ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
         )?;
