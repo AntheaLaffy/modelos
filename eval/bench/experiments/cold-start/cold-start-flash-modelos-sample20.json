@@ -27,6 +27,7 @@
   "boundary": "host client only; carrier Image retains the build's commit"
  },
  "engine": "modelos",
+ "http_endpoint": "/generate/2",
  "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
  "python": "{data:venv_sglang}/bin/python",
  "client_environment": "{data:venv_sglang}",

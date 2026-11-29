@@ -193,7 +193,8 @@ def run_client(job, cfg, activation):
     measured, tokens = measure(activation["base"], [case], 128, 1,
         job / "cold-harness.jsonl", "cold-start", backend=backend,
         model_name=activation["served_model"], token_ids=engine != "llamacpp",
-        cache_policy="preflushed", on_first_token=first.append)
+        cache_policy="preflushed", on_first_token=first.append,
+        endpoint_override=cfg.get("http_endpoint"))
     complete = time.monotonic_ns()
     resources=None
     if cfg.get("lifecycle"):
