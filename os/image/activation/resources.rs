@@ -1553,6 +1553,7 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
         identity: RequirementIdentity,
+        prepare: Option<PrepareRequirements>,
     ) -> Result<Requirements> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
         let held = match reserved.as_ref() {
@@ -1560,12 +1561,16 @@ impl<'c> Resources<'c> {
             None => None,
         };
         let state = kv.requirements(identity.get(), Tier::Vram, held)?;
-        Requirements::new(
+        let requirements = Requirements::new(
             identity,
             Self::ram_asks(code, tokens, reserved)?,
             Self::device_bytes(kv, local, reserved.is_some())?,
         )
-        .with_state(state)
+        .with_state(state)?;
+        Ok(match prepare {
+            Some(prepare) => requirements.with_prepare(prepare),
+            None => requirements,
+        })
     }
 
     fn resource_plan(
@@ -1574,8 +1579,9 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
         identity: RequirementIdentity,
         table: &BudgetTable,
+        prepare: Option<PrepareRequirements>,
     ) -> Result<ResourcePlan> {
-        let asks = Self::requirements(code, tokens, reserved, identity)?;
+        let asks = Self::requirements(code, tokens, reserved, identity, prepare)?;
         unsafe {
             objects::with_memory(|memory| {
                 let facts = RoomFacts::inspect(&asks, memory)?;
@@ -1602,7 +1608,14 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
         let identity = RequirementIdentity::legacy();
-        match Self::resource_plan(code, tokens, reserved, identity, &BudgetTable::default())?
+        match Self::resource_plan(
+            code,
+            tokens,
+            reserved,
+            identity,
+            &BudgetTable::default(),
+            None,
+        )?
             .state()
         {
             PlanState::Ready => Ok(None),
@@ -1758,6 +1771,19 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, None)
+    }
+
+    /// Start the same activation with caller-supplied, already validated
+    /// preparation geometry. The legacy entry passes None and is unchanged.
+    pub(crate) unsafe fn new_for_tokens_with_prepare(
+        code: &mut Code<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        tokens: u32,
+        reserved: &mut Option<ReservedState>,
+        prepare: Option<PrepareRequirements>,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
@@ -1810,7 +1836,7 @@ impl<'c> Resources<'c> {
         let id = code.next_step_id().map_err(|e| (e, None))?;
         let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
         let budget = BudgetTable::default();
-        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget)
+        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare)
             .map_err(|e| (e, None))?;
         let admission = objects::with_memory(|memory| plan.reserve(memory, &budget))
             .map_err(|e| (e, None))?;
@@ -2197,6 +2223,19 @@ impl<'c> Resources<'c> {
                 Error::Capacity
             })?);
         }
+        if let Some(requirements) = self.resource_progress.prepare_requirements() {
+            match prepare::PrepareBackings::allocate(requirements, space) {
+                Ok((owner, objects)) => {
+                    self.prepare_backings = Some(owner);
+                    self.resource_progress
+                        .realize_prepare(objects, &BudgetTable::default())?;
+                }
+                Err((error, owner)) => {
+                    self.prepare_backings = Some(owner);
+                    return Err(error);
+                }
+            }
+        }
         Ok(())
     }
     fn own(&self) -> usize {
@@ -2581,6 +2620,11 @@ impl<'c> Resources<'c> {
         r
     }
     unsafe fn advance(&mut self, body: Option<&mut Placed>, space: &mut Space<'_>) -> Result<bool> {
+        if let Some(owner) = self.prepare_backings.as_mut() {
+            if !owner.poll(space)? {
+                return Ok(false);
+            }
+        }
         while self.mapped < MAPS {
             if self.absent(self.mapped) {
                 self.mapped += 1;

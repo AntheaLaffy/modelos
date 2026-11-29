@@ -38,7 +38,7 @@ impl PrepareBackings {
     pub(super) unsafe fn allocate(
         requirements: PrepareRequirements,
         space: &mut Space<'_>,
-    ) -> core::result::Result<(Self, PrepareRequirements), (Error, Self)> {
+    ) -> core::result::Result<(Self, [Option<Object>; PREPARE_BACKINGS]), (Error, Self)> {
         let mut this = Self::empty(requirements);
         let mut objects = [None::<Object>; PREPARE_BACKINGS];
         for index in 0..PREPARE_BACKINGS {
@@ -95,7 +95,7 @@ impl PrepareBackings {
             Err(error) => return Err((error, this)),
         };
         this.requirements = realized;
-        Ok((this, realized))
+        Ok((this, objects))
     }
 
     /// Progress at most the owners' existing MMU map Steps. Readiness still

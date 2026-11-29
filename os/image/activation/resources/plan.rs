@@ -702,6 +702,34 @@ impl ActivationProgress {
         self.stage
     }
 
+    pub(crate) const fn prepare_requirements(&self) -> Option<PrepareRequirements> {
+        self.requirements.prepare()
+    }
+
+    /// Replace requested preparation backings with the exact Objects retained
+    /// by this activation owner. The progress is still Reserved and cannot be
+    /// published until those Objects are mapped and initialization fences.
+    pub(crate) fn realize_prepare(
+        &mut self,
+        objects: [Option<memory::Object>; PREPARE_BACKINGS],
+        table: &BudgetTable,
+    ) -> Result<()> {
+        if self.stage != ActivationStage::Reserved {
+            return Err(Error::State);
+        }
+        if table.generation != self.plan.budget_generation {
+            return Err(Error::Stale);
+        }
+        let mut exact = self.requirements;
+        let prepare = exact.prepare.ok_or(Error::State)?;
+        exact.prepare = Some(prepare.realize(objects)?);
+        if !table.allows(&exact)? {
+            return Err(Error::Capacity);
+        }
+        self.requirements = exact;
+        Ok(())
+    }
+
     pub(crate) fn mark_ready(&mut self) -> Result<()> {
         if self.stage != ActivationStage::Reserved {
             return Err(Error::State);
@@ -1288,6 +1316,10 @@ mod tests {
             .unwrap()
             .reserve(&memory, &table)
             .unwrap();
+        let progress_reservation = resource_plan(&requested, &facts, &table)
+            .unwrap()
+            .reserve(&memory, &table)
+            .unwrap();
         let tight = BudgetTable {
             generation: 11,
             ram_bytes: Some(12 * 1024),
@@ -1308,6 +1340,8 @@ mod tests {
             Err(Error::Capacity)
         ));
         let realized = reservation.realize_prepare(objects, &table).unwrap();
+        let mut owner_progress = progress_reservation.activate(42).unwrap();
+        owner_progress.realize_prepare(objects, &table).unwrap();
         assert_eq!(
             realized.requirements().prepare().unwrap().backings[0]
                 .unwrap()
@@ -1320,6 +1354,10 @@ mod tests {
         let ready = progress.ready_facts(13, 13);
         assert!(ready.covers_requirements(&exact));
         assert!(!ready.covers_requirements(&requested));
+        owner_progress.mark_ready().unwrap();
+        assert!(owner_progress
+            .ready_facts(13, 13)
+            .covers_requirements(&exact));
 
         let mut stale = object;
         stale.version += 1;
