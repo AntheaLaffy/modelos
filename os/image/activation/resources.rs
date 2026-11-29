@@ -1619,10 +1619,15 @@ impl<'c> Resources<'c> {
         identity: RequirementIdentity,
         table: &BudgetTable,
         prepare: Option<PrepareRequirements>,
+        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
     ) -> Result<ResourcePlan> {
         let asks = Self::requirements(code, tokens, reserved, identity, prepare)?;
         unsafe {
             objects::with_memory(|memory| {
+                let asks = match experts {
+                    Some(experts) => asks.with_experts_in(experts, memory)?,
+                    None => asks,
+                };
                 let facts = RoomFacts::inspect(&asks, memory)?;
                 resource_plan(&asks, &facts, table)
             })
@@ -1674,7 +1679,24 @@ impl<'c> Resources<'c> {
         prepare: Option<PreparationLayout>,
         budget: BudgetTable,
     ) -> Result<Option<Tier>> {
-        let identity = RequirementIdentity::legacy();
+        Self::short_tier_with_demands(code, tokens, reserved, prepare, None, budget)
+    }
+
+    /// Plan both architecture preparation and C6 expert pool geometry against
+    /// one room snapshot and budget generation. Existing callers use the
+    /// compatibility wrapper above until their model publishes expert facts.
+    pub(crate) fn short_tier_with_demands(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
+        budget: BudgetTable,
+    ) -> Result<Option<Tier>> {
+        let identity = match experts {
+            Some(experts) => RequirementIdentity::new(experts.generation).ok_or(Error::Invalid)?,
+            None => RequirementIdentity::legacy(),
+        };
         let prepare = prepare.map(PrepareRequirements::from_layout).transpose()?;
         match Self::resource_plan(
             code,
@@ -1683,6 +1705,7 @@ impl<'c> Resources<'c> {
             identity,
             &budget,
             prepare,
+            experts,
         )?
             .state()
         {
@@ -1875,11 +1898,31 @@ impl<'c> Resources<'c> {
         prepare: Option<PreparationLayout>,
         budget: BudgetTable,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        Self::new_for_tokens_with_demands(
+            code, space, now, tokens, reserved, prepare, None, budget,
+        )
+    }
+
+    /// Construct from the same preparation and expert values used by the room
+    /// query. The real expert sources, slot assignment and release stay with
+    /// C6; Resources seals only their declared backing and capacity.
+    pub(crate) unsafe fn new_for_tokens_with_demands(
+        code: &mut Code<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        tokens: u32,
+        reserved: &mut Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
+        budget: BudgetTable,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let prepare = prepare
             .map(PrepareRequirements::from_layout)
             .transpose()
             .map_err(|error| (error, None))?;
-        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, prepare, budget)
+        Self::new_for_tokens_with_prepare(
+            code, space, now, tokens, reserved, prepare, experts, budget,
+        )
     }
 
     unsafe fn new_for_tokens_with_prepare(
@@ -1889,6 +1932,7 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
         prepare: Option<PrepareRequirements>,
+        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
         budget: BudgetTable,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let model = code.model().map_err(|e| (e, None))?;
@@ -1941,9 +1985,15 @@ impl<'c> Resources<'c> {
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
-        let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
-        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare)
-            .map_err(|e| (e, None))?;
+        let identity = match experts {
+            Some(experts) => RequirementIdentity::new(experts.generation)
+                .ok_or((Error::Invalid, None))?,
+            None => RequirementIdentity::new(id).ok_or((Error::Invalid, None))?,
+        };
+        let plan = Self::resource_plan(
+            code, tokens, reserved, identity, &budget, prepare, experts,
+        )
+        .map_err(|e| (e, None))?;
         let admission = objects::with_memory(|memory| plan.reserve(memory, &budget))
             .map_err(|e| (e, None))?;
         let resource_progress = admission.activate(id).map_err(|e| (e, None))?;
