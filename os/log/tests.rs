@@ -241,3 +241,28 @@ fn direct_output_finishes_a_partial_ring_line_before_its_own_bytes() {
     assert!(ring::recorded().is_empty());
     empty();
 }
+
+#[test]
+fn a_rejected_summary_can_retry_after_sent_storage_is_reclaimed() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    empty();
+    let full = alloc::vec![b'x'; ring::BYTES];
+    assert!(ring::try_record(&full));
+    assert!(!ring::try_record(b"peak\n"));
+    assert_eq!(ring::recorded(), full.as_slice());
+    assert_eq!(ring::dropped(), 1);
+    let mut received = alloc::vec::Vec::new();
+    ring::drain_chunk(16, |bytes| {
+        received.extend_from_slice(bytes);
+        bytes.len()
+    });
+    assert!(ring::try_record(b"peak\n"));
+    ring::drain_chunk(usize::MAX, |bytes| {
+        received.extend_from_slice(bytes);
+        bytes.len()
+    });
+    assert_eq!(&received[..full.len()], full.as_slice());
+    assert_eq!(&received[full.len()..], b"peak\n");
+    assert!(ring::recorded().is_empty());
+    empty();
+}

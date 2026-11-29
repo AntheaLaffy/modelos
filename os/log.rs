@@ -265,6 +265,12 @@ pub mod ring {
 
     /// Append bytes; a line that does not fit is dropped whole.
     pub fn record(bytes: &[u8]) {
+        let _ = try_record(bytes);
+    }
+
+    /// True only when this entire line is retained by the original ring.
+    /// A rejected diagnostic can retry after the owner drains storage.
+    pub fn try_record(bytes: &[u8]) -> bool {
         let mut used = HEAD.load(Ordering::Relaxed) as usize;
         let tail = TAIL.load(Ordering::Relaxed) as usize;
         if used + bytes.len() > BYTES && tail != 0 {
@@ -279,7 +285,7 @@ pub mod ring {
         }
         if used + bytes.len() > BYTES {
             DROPPED.fetch_add(1, Ordering::Relaxed);
-            return;
+            return false;
         }
         // Safety: one writer, and the range was bounds-checked against BYTES.
         unsafe {
@@ -287,6 +293,7 @@ pub mod ring {
             data[used..used + bytes.len()].copy_from_slice(bytes);
         }
         HEAD.store((used + bytes.len()) as u64, Ordering::Release);
+        true
     }
 
     /// The bytes recorded since the last flush, for a host test.

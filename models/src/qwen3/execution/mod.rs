@@ -143,6 +143,8 @@ pub(crate) struct Native<'a> {
     /// only, reset with this binding; later rounds keep the deferred log path.
     first_mtp: Option<(u64, bool)>,
     fenced_peak: (u32, u64, u64),
+    /// Last peak actually accepted by the diagnostic ring, not a Request.
+    reported_peak: Option<(u32, u64, u64)>,
     in_place_failed: bool,
 }
 impl<'a> Binding<'a> {
@@ -380,6 +382,7 @@ impl<'a> Binding<'a> {
             mtp: None,
             first_mtp: None,
             fenced_peak: (0, 0, 0),
+            reported_peak: None,
             in_place_failed: false,
         })
     }
@@ -518,6 +521,7 @@ impl<'a> Native<'a> {
             mtp,
             first_mtp,
             fenced_peak,
+            reported_peak,
             in_place_failed,
         } = self;
         match device.into_channel() {
@@ -535,6 +539,7 @@ impl<'a> Native<'a> {
                     mtp,
                     first_mtp,
                     fenced_peak,
+                    reported_peak,
                     in_place_failed,
                 },
             )),
@@ -584,9 +589,12 @@ impl<'a> Native<'a> {
         self.compiler.inputs.release(w)?;
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
-            // The finite per-round ring may have dropped the widest Step.
-            // Re-emit its already-fenced observation at Request release,
-            // where the existing server flushes once. No per-token UART.
+            // Keep the already-fenced peak if the per-round ring overflowed,
+            // but identical Request releases contain no new peak observation.
+            // Retry a full ring rather than marking an unrecorded line sent.
+            if self.fenced_peak.0 == 0 || self.reported_peak == Some(self.fenced_peak) {
+                return Ok(());
+            }
             use modelos_core::log::{put, put_hex, ring};
             let mut line = [0u8; 224];
             let mut at = put(&mut line, 0, b"ROLE_NATIVE_SHAPE fenced_peak key=");
@@ -600,7 +608,9 @@ impl<'a> Native<'a> {
                 at = put_hex(&mut line, at, value);
             }
             at = put(&mut line, at, b"; actual_published_step\n");
-            ring::record(&line[..at]);
+            if ring::try_record(&line[..at]) {
+                self.reported_peak = Some(self.fenced_peak);
+            }
         }
         Ok(())
     }
