@@ -242,6 +242,28 @@ against their floors) are in the lane log as input for this step.
   Flash's first token, the 27B at B1 and B16, activation.
 - 19. Number 1 (models a GPU holds at the SLO) and number 9 (the gain only an
   OS policy gives).
+- 18 measurement, composed decode path (2026-11-29, `flash` lane). The 9b question
+  (why 325 ms a token now against 25.4 on 11-22) is answered by the round's own
+  stage times, from three independent receipts (one 20-min sample run plus the two
+  11-27 sharegpt runs). For consecutive decode rounds the stage sums over wall = 1.06
+  (median; range 0.97-1.10): every fenced stage is fully paid, no fill overlaps a
+  fence. Per round (median of the sample run; round = 2 tokens by MTP): wall 801.6,
+  gpu 325.5 (41%), fill 157.6 (20%), compute 126.3 (16%), plan 116.5 (15%), first
+  125.5 (16%). The two 11-27 runs repeat this: gpu 40-41%, plan 19%, first 19%.
+  Against the 11-22 captured-graph round (8804 `ROLE_GRAPH_ROUND checks`, one Step:
+  plan 1.5, fill 83.6, compute 30.6, gpu 24.6, first 0.0 ms), the composed path is
+  ~120x on plan, ~13x on gpu and adds a 125 ms first-time the graph path never had.
+  Cause is stage count, not per-call cost: the graph compiles 22 stages once and
+  fences once; the composed round fences per (layer, phase). At 256 Experts and
+  GROUP 16, a layer is 16 group stages plus route/tail/attention, so ~470-740
+  fenced stages a round, each paid serially (sum/wall ~1). `join_declaration`
+  re-runs a full `join::resolve` on every `join_policy` call but measures 7.7 us an
+  entity on the real Image: ~2 ms a round, not the 117 ms plan. first_us is fixed
+  125 ms per round independent of fill spread -- the PLE input read for 1-2 decode
+  rows from the offload pack, paid before layer-0 routing. Next increment for 9b is
+  therefore fewer steps per round (chain a layer's group stages into one Step's
+  node list via `Node.after`), which removes the per-stage first-time and per-stage
+  fence; that is the design change, no timing claimed as step-4 work yet.
 
 ## Coordinator work list (quote 458, 2026-11-25)
 
