@@ -6,7 +6,7 @@
 //! - `Header`, then `facts` u32 values, then `buffers` `BufferSpec`s, then
 //!   `stages` `StageSpec`s, then the names: NUL-terminated UTF-8, which
 //!   `BufferSpec::name` and `StageSpec::op` index by byte offset.
-use crate::{Error, Result};
+use crate::{resources::ObjectId, Error, Result};
 use core::mem::size_of;
 
 pub const MAGIC: [u8; 8] = *b"MOSARC01";
@@ -302,6 +302,36 @@ fn bytes_of<T: Copy>(v: &T) -> &[u8] {
     unsafe { core::slice::from_raw_parts((v as *const T).cast::<u8>(), core::mem::size_of::<T>()) }
 }
 
+/// Selects a shape declared by this Image's graph producer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeClassId(pub u32);
+
+/// The geometry recorded for one pass. Useful tokens and speculative row
+/// allocations belong to the planner and fit within this physical capacity.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PassShape {
+    pub id: u16,
+    pub rows: u32,
+    pub segments: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ShapeClass<'a> {
+    pub id: ShapeClassId,
+    pub passes: &'a [PassShape],
+}
+
+/// Identity of the reusable program before any Instance binding.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TemplateKey {
+    /// The Image-owned object in whose lifetime the template is installed.
+    pub image: ObjectId,
+    /// Producer's graph revision, independent of the MOSARC01 wire version.
+    pub graph_version: u64,
+    pub shape: ShapeClassId,
+    pub vocabulary_abi: u32,
+}
+
 /// A parsed graph, borrowed from the Image's bytes.
 #[derive(Clone, Copy)]
 pub struct Graph<'a> {
@@ -311,6 +341,7 @@ pub struct Graph<'a> {
     buffers_at: usize,
     stages_at: usize,
     names_at: usize,
+    shapes: &'a [ShapeClass<'a>],
 }
 
 fn read<T: Copy>(data: &[u8], at: usize) -> Result<T> {
@@ -344,6 +375,7 @@ impl<'a> Graph<'a> {
             buffers_at,
             stages_at,
             names_at,
+            shapes: &[],
         };
         // Every name, term and operand is checked once here, so a walk over
         // the graph meets no malformed record.
@@ -384,6 +416,36 @@ impl<'a> Graph<'a> {
         }
         Ok(graph)
     }
+    /// Bind the producer's shape declarations at Image setup. Legacy graph
+    /// bytes always parse without declarations and still support composition.
+    pub fn with_shape_classes(mut self, shapes: &'a [ShapeClass<'a>]) -> Result<Self> {
+        for (index, shape) in shapes.iter().enumerate() {
+            if shape.passes.is_empty() || shapes[..index].iter().any(|prior| prior.id == shape.id) {
+                return Err(Error::Invalid);
+            }
+            for (index, pass) in shape.passes.iter().enumerate() {
+                if pass.rows == 0
+                    || pass.segments == 0
+                    || shape.passes[..index]
+                        .iter()
+                        .any(|prior| prior.id == pass.id)
+                {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        self.shapes = shapes;
+        Ok(self)
+    }
+
+    pub fn shape_class(&self, id: ShapeClassId) -> Result<ShapeClass<'a>> {
+        self.shapes
+            .iter()
+            .copied()
+            .find(|shape| shape.id == id)
+            .ok_or(Error::Invalid)
+    }
+
     pub fn facts(&self) -> u32 {
         self.header.facts
     }

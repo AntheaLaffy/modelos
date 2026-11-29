@@ -430,3 +430,37 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
         Err(Error::Capacity)
     );
 }
+
+#[test]
+fn shape_classes_keep_the_pass_geometry_separate_from_legacy_graph_bytes() {
+    let data = toy();
+    let graph = Graph::parse(&data).unwrap();
+    let passes = [
+        PassShape {
+            id: 0,
+            rows: 2048,
+            segments: 1,
+        },
+        PassShape {
+            id: 1,
+            rows: 16,
+            segments: 1,
+        },
+    ];
+    let shape = ShapeClass {
+        id: ShapeClassId(7),
+        passes: &passes,
+    };
+    let declared = [shape];
+    let ambiguous = [shape, shape];
+    let bound = graph.with_shape_classes(&declared).unwrap();
+
+    assert_eq!(bound.shape_class(shape.id), Ok(shape));
+    assert_eq!(bound.shape_class(ShapeClassId(8)), Err(Error::Invalid));
+    assert_eq!(graph.shape_class(shape.id), Err(Error::Invalid));
+    assert_eq!(bound.buffer_bytes(0, 3), graph.buffer_bytes(0, 3));
+    assert!(matches!(
+        graph.with_shape_classes(&ambiguous),
+        Err(Error::Invalid)
+    ));
+}

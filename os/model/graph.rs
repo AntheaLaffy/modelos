@@ -17,7 +17,8 @@ mod schema;
 
 pub use compose::{compose, Places, Resolved, Vocabulary};
 pub use schema::{
-    BufferSpec, Graph, Header, Operand, StageSpec, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,
+    BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
+    TemplateKey, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,
 };
 
 #[cfg(test)]
