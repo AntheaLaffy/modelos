@@ -1,0 +1,63 @@
+{
+ "schema": "modelos-bench-scene-v1",
+ "kind": "perf",
+ "served_model": "qwen3.8-flash-next-iq3_s",
+ "port": 8000,
+ "corpus": "bench/corpora/qwen35-nvfp4/short.jsonl",
+ "long_corpus": "bench/corpora/qwen35-nvfp4/long.jsonl",
+ "closed_shapes": [
+  [
+   "128/1",
+   1
+  ]
+ ],
+ "closed_repeats": 1,
+ "open_rates": [],
+ "open_repeats": 1,
+ "open_duration": 20,
+ "warmup_duration": 5,
+ "component_profiles": false,
+ "measurement_policy": "operator quotes 157/158 completion counts; IDs and text differences report-only",
+ "cold_start": {
+  "samples": 5
+ },
+ "loadgen_provenance": {
+  "commit": "9711ddba",
+  "source": "eval/loadgen/client.py",
+  "boundary": "host client only; carrier Image retains the build's commit"
+ },
+ "engine": "modelos",
+ "inputs": "kernels/capture/image/inputs-qwen3-0.6b-and-flash.json",
+ "python": "{data:venv_sglang}/bin/python",
+ "client_environment": "{data:venv_sglang}",
+ "artifacts": [
+  {
+   "path": "{data:strata_pack}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}",
+   "immutable": true
+  },
+  {
+   "path": "{data:venv_sglang}/bin/python",
+   "immutable": false
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/short.jsonl",
+   "immutable": true
+  },
+  {
+   "path": "bench/corpora/qwen35-nvfp4/long.jsonl",
+   "immutable": true
+  }
+ ],
+ "boundary": "Quote473: 5 fresh guests, one 128/1 request and the cold-page protocol; QEMU start to Flash's first token. The Image carries Qwen3-0.6B beside Flash and the boot activates both, so the boundary holds more boot work than Flash alone. The request is the 27B cold start's 128-token prompt (same Qwen3.5 tokenizer family); cold-start-flash-llamacpp-sample20 sends its own 128-token prompt. Coordinator caps whole run including teardown at1200s; partial samples retain their raw receipts and are not a completed run.",
+ "oracle_provenance": {
+  "engine": "modelos",
+  "diagnostic": true,
+  "boundary": "5 fresh guests; 128/1 cold boundary on Flash, no shortened prompt."
+ },
+ "ready_timeout_s": 300,
+ "request_timeout_ms": 180000
+}

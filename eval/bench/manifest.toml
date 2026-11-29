@@ -1943,6 +1943,15 @@ tolerance = "report completion counts and per-request timings; no full-session i
 backs = "docs/osdi/experiments.md; operator quotes 470 and 473"
 note = "5 fresh guests; original128/1 cold boundary, no shortened prompt."
 
+[experiment.cold-start-flash-modelos-sample20]
+claim = "RQ2: Flash cold start"
+kind = "perf"
+case = "cold-start-flash-modelos-sample20"
+runtime = "~5 min including boot; coordinator whole-run cap 20 min"
+tolerance = "report completion counts and per-request timings; no full-session inference"
+backs = "docs/osdi/experiments.md; operator quotes 470, 473 and 485"
+note = "5 fresh guests; 128/1 cold boundary on Flash; ModelOS twin of cold-start-flash-llamacpp-sample20, the Image carries Qwen3-0.6B beside Flash."
+
 [experiment.cold-start-27b-sglang-sample20]
 claim = "RQ2: 27B cold start"
 kind = "perf"
