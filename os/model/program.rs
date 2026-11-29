@@ -812,10 +812,25 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     }
 }
 
+/// A fixed runtime Program Step. The complete dense Program is one GPU
+/// node, including its recorded copies; its retained slot lives in the value.
+pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 1>;
+
+/// The same fixed runtime Program after its actual device accepted work.
+pub type ProgramStepTicket<'a> = StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), 1>;
+
 fn next_id() -> Result<u64> {
+    next_id_after(0)
+}
+
+fn next_id_after(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
-    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-        .map_err(|_| Error::Capacity)
+    let minimum = floor.checked_add(1).ok_or(Error::Capacity)?;
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
+        next.max(minimum).checked_add(1)
+    })
+    .map(|next| next.max(minimum))
+    .map_err(|_| Error::Capacity)
 }
 
 /// A serial reserved before claiming the Step's state writers. Sealing
@@ -824,7 +839,13 @@ pub struct StepId(u64);
 
 impl StepId {
     pub fn reserve() -> Result<Self> {
-        next_id().map(Self)
+        Self::reserve_after(0)
+    }
+
+    /// Reserve a unique Step serial after the owner's last activation,
+    /// placement or execution serial. Use this same value for state writers.
+    pub fn reserve_after(floor: u64) -> Result<Self> {
+        next_id_after(floor).map(Self)
     }
 
     pub fn get(&self) -> u64 {
@@ -926,6 +947,7 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
                     flight: ManuallyDrop::new(self),
                     device_set: set.0,
                     device_count: devices.len(),
+                    busy_ns: 0,
                 };
                 if uncertain {
                     LaunchOutcome::Quarantined(ticket)
@@ -971,6 +993,7 @@ pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     flight: ManuallyDrop<PreparedStep<'a, R, N>>,
     device_set: u64,
     device_count: usize,
+    busy_ns: u64,
 }
 
 impl<R, const N: usize> StepTicket<'_, R, N> {
@@ -980,6 +1003,11 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
 
     pub fn slot(&self) -> BindingSlot {
         self.flight.slot()
+    }
+
+    /// Sum of the busy time reported by this Step's collected completions.
+    pub fn device_busy_ns(&self) -> u64 {
+        self.busy_ns
     }
 
     pub fn cancel(&mut self) {
@@ -1005,7 +1033,12 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
             flight.step.post_ready(devices)?;
             for (index, device) in devices.iter_mut().enumerate() {
                 let collected = device.poll().and_then(|completion| match completion {
-                    Some(completion) => flight.step.complete(index, completion),
+                    Some(completion) => {
+                        let elapsed = completion.busy_ns;
+                        flight.step.complete(index, completion)?;
+                        self.busy_ns = self.busy_ns.saturating_add(elapsed);
+                        Ok(())
+                    }
                     None => Ok(()),
                 });
                 if collected.is_err() {
@@ -1182,12 +1215,12 @@ mod tests {
             Ok(self.ready.get().then(|| Completion {
                 ticket: self.ticket.take().unwrap(),
                 result: Ok(()),
-                busy_ns: 0,
+                busy_ns: 41,
             }))
         }
     }
 
-    fn prepare<R>(resources: R) -> PreparedStep<'static, R, 1> {
+    fn prepare<R>(id: StepId, slot: BindingSlot, resources: R) -> PreparedStep<'static, R, 1> {
         let node = Node {
             device: 0,
             op: Op::Gpu {
@@ -1199,8 +1232,8 @@ mod tests {
         };
         unsafe {
             PreparedStep::new(
-                StepId::reserve().unwrap(),
-                BindingSlot::new(1, 0, 1).unwrap(),
+                id,
+                slot,
                 &[node],
                 &[],
                 StepDeps {
@@ -1225,13 +1258,23 @@ mod tests {
         let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut queue];
         let held = Rc::new(());
-        let prepared = prepare(Rc::clone(&held));
-        let id = prepared.id();
+        let mut memory = super::test_support::Owner::new();
+        let mapping = memory.map_in(crate::memory::Tier::Ram, 0x500000000, 32768);
+        let slots = BindingSlots::new(1, areas(&mapping), None).unwrap();
+        let slot = slots.reserve().unwrap().unwrap();
+        let floor = 1024;
+        let serial = StepId::reserve_after(floor).unwrap();
+        let id = serial.get();
+        assert!(id > floor);
+        assert!(StepId::reserve_after(floor).unwrap().get() > id);
+        assert!(matches!(StepId::reserve_after(u64::MAX), Err(Error::Capacity)));
+        let prepared = prepare(serial, slot.identity(), (slot, Rc::clone(&held)));
         let prepared = match unsafe { prepared.launch(&set, &mut devices) } {
             LaunchOutcome::Busy(prepared) => prepared,
             _ => panic!("Busy must return the preparation"),
         };
         assert_eq!(prepared.id(), id);
+        assert!(slots.reserve().unwrap().is_none());
         let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("the same Program should accept on retry"),
@@ -1242,6 +1285,7 @@ mod tests {
             unsafe { flight.poll(&set, &mut devices) }.unwrap(),
             StepProgress::Pending
         ));
+        assert_eq!(flight.device_busy_ns(), 0);
         flight.cancel();
         assert!(matches!(
             unsafe { flight.poll(&set, &mut devices) }.unwrap(),
@@ -1267,7 +1311,17 @@ mod tests {
             }
             _ => panic!("cancellation must wait for the accepted ticket"),
         }
-        drop(flight.retire().ok().unwrap());
+        assert!(slots.reserve().unwrap().is_none());
+        assert_eq!(flight.device_busy_ns(), 41);
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+            StepProgress::Drained(_)
+        ));
+        assert_eq!(flight.device_busy_ns(), 41);
+        let owners = flight.retire().ok().unwrap();
+        assert!(slots.reserve().unwrap().is_none());
+        drop(owners);
+        assert!(slots.reserve().unwrap().is_some());
         assert_eq!(Rc::strong_count(&held), 1);
         assert_eq!(queue.accepts, 1);
     }
@@ -1291,7 +1345,9 @@ mod tests {
         let released = Cell::new(false);
         let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut queue];
-        let mut flight = match unsafe { prepare(Pin(&released)).launch(&set, &mut devices) } {
+        let slot = BindingSlot::new(1, 0, 1).unwrap();
+        let preparation = prepare(StepId::reserve().unwrap(), slot, Pin(&released));
+        let mut flight = match unsafe { preparation.launch(&set, &mut devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("the device accepted before its fence became uncertain"),
         };
@@ -1369,6 +1425,26 @@ mod tests {
             signal: range(24580, 4),
             extra: SlotExtras::Inline(Some(range(25088, 32))),
         }
+    }
+
+    #[test]
+    fn binding_key_rejects_a_different_mapping_at_the_same_va() {
+        use crate::memory::Tier;
+
+        let mut original_space = super::test_support::Owner::new();
+        let original = original_space.map_in(Tier::Ram, 0x500000000, 32768);
+        let mut other_space = super::test_support::Owner::new();
+        let remapped = other_space.map_in(Tier::Ram, original.virtual_address(), original.bytes());
+        let capability = BindingGeneration::from_object(original.object()).unwrap();
+        let domain = BindingDomain::new(1, capability, capability, capability, capability).unwrap();
+        let key = BindingKey {
+            domain,
+            operands: BindingOperands::Inline([Some(areas(&original).rows), None, None]),
+        };
+        assert!(key != BindingKey {
+            operands: BindingOperands::Inline([Some(areas(&remapped).rows), None, None]),
+            ..key
+        });
     }
 
     #[test]
@@ -1562,17 +1638,6 @@ mod tests {
                     ..binding
                 }
         );
-        let mut another_space = super::test_support::Owner::new();
-        let same_va = another_space.map_in(Tier::Ram, a.virtual_address(), a.bytes());
-        let remapped = [areas(&same_va).rows, metadata_port, area.readback];
-        assert!(
-            binding
-                != BindingKey {
-                    operands: BindingOperands::Inline(remapped.map(Some)),
-                    ..binding
-                }
-        );
-
         let windows = || DriverWindows {
             shared: 0x5000000000,
             local: 0x6000000000,
@@ -1900,7 +1965,9 @@ mod tests {
             unsafe { flight.poll(&set, &mut devices) }.unwrap(),
             StepProgress::Complete(_)
         ));
+        assert!(slots.reserve().unwrap().is_none());
         let (bound, ()) = flight.retire().ok().unwrap();
+        assert!(slots.reserve().unwrap().is_none());
         assert_eq!(gpu.channel().put(), 1);
         gpu.clear_prepared().unwrap();
         assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
@@ -1922,7 +1989,7 @@ mod tests {
             segment: key_b.segment,
             bindings: key_b.bindings,
         };
-        let prepared_b = unsafe {
+        let prepared_b: PreparedProgramStep<'_> = unsafe {
             bound_b.prepare_step::<_, 1>(
                 StepId::reserve().unwrap(),
                 &[Node { op: op_b, ..node }],
@@ -1937,11 +2004,12 @@ mod tests {
         .ok()
         .unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut gpu];
-        let LaunchOutcome::Accepted(mut flight_b) =
+        let LaunchOutcome::Accepted(flight_b) =
             (unsafe { prepared_b.launch(&set, &mut devices) })
         else {
             panic!("relocated slot should launch its own compute");
         };
+        let mut flight_b: ProgramStepTicket<'_> = flight_b;
         let identity_b = flight_b.slot();
         assert!(matches!(
             unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),

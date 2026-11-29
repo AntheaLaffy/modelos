@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
+use super::program::{PreparedProgramStep, StepId};
 use crate::{
     gpu::execution::{GpuDevice, Key},
     memory::Region,
@@ -311,6 +312,20 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
+    /// Prepare one retained fixed Program with the owner's reserved StepId.
+    /// `None` leaves the binding idle and selects the ordinary `prepare` path.
+    /// On success the returned Step owns the Program, its submission
+    /// dependencies and the charged slot. Only the engine launches or polls
+    /// it. The model keeps its Work/readback/state owners through `retire`,
+    /// which receives the actual drainage proof before the ticket is retired.
+    fn prepare_program_step(
+        &mut self,
+        _phase: Phase,
+        _batch: &'a [Work],
+        _id: StepId,
+    ) -> Result<Option<PreparedProgramStep<'a>>> {
+        Ok(None)
+    }
     /// Prepare the round's initial original Programs for immutable
     /// retained Work, into the caller's buffer, and return how many nodes it
     /// filled. A native round is one node; a graph round is every Op its
@@ -527,6 +542,14 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn mixed(&self) -> bool {
         self.port.mixed()
+    }
+    pub(crate) fn prepare_program_step(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        id: StepId,
+    ) -> Result<Option<PreparedProgramStep<'a>>> {
+        self.port.prepare_program_step(phase, batch, id)
     }
     pub(crate) fn prepare(
         &mut self,
