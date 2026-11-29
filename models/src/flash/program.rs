@@ -531,47 +531,24 @@ pub(super) fn locate<'a>(
 /// a KV's extents keeps every extent it crosses (`MappedRange::over`); a
 /// range inside one Mapping stays that one Mapping's.
 pub(crate) fn sub<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if offset > range.bytes() || bytes > range.bytes() - offset {
-        return Err(gpu::Error::Bounds);
-    }
-    let at = range.address() + offset;
-    let (mut first, mut rest) = (range.mapping(), range.more());
-    while at - first.virtual_address() >= first.bytes() {
-        let (&next, tail) = rest.split_first().ok_or(gpu::Error::Bounds)?;
-        (first, rest) = (next, tail);
-    }
-    let inside = at - first.virtual_address();
-    let (mut end, mut count) = (first.bytes(), 0);
-    while end - inside < bytes {
-        end += rest.get(count).ok_or(gpu::Error::Bounds)?.bytes();
-        count += 1;
-    }
-    MappedRange::over(first, &rest[..count], inside, bytes)
+    range.sub(offset, bytes)
 }
 /// The first `bytes` of `range` (`sub`).
 pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
-    sub(range, 0, bytes)
+    range.head(bytes)
 }
 /// Every Mapping `range` runs through, in VA order: its first, then `more`.
 pub(crate) fn mappings<'a>(range: MappedRange<'a>) -> impl Iterator<Item = &'a Mapping> + 'a {
-    core::iter::once(range.mapping()).chain(range.more().iter().copied())
+    range.mappings()
 }
 /// Whether `operands` retain every Mapping `range` runs through.
 pub(crate) fn retained(operands: &[&Mapping], range: MappedRange<'_>) -> bool {
-    mappings(range).all(|m| operands.iter().any(|&o| core::ptr::eq(o, m)))
+    range.is_retained_by(operands)
 }
 /// Whether `a` and `b` are the same bytes over the same Mappings, each taken
 /// to the Mappings its bytes cross (`view`).
 pub(crate) fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
-    let (Ok(a), Ok(b)) = (view(a, a.bytes()), view(b, b.bytes())) else {
-        return false;
-    };
-    a.address() == b.address()
-        && a.bytes() == b.bytes()
-        && mappings(a).count() == mappings(b).count()
-        && mappings(a)
-            .zip(mappings(b))
-            .all(|(x, y)| core::ptr::eq(x, y))
+    a.same_bytes(b)
 }
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
