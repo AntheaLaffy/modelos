@@ -53,6 +53,10 @@ pub(crate) struct Failure {
 pub(crate) struct PreparedBinding<'a> {
     pub acceptance: &'a mut super::acceptance::Acceptance,
     pub step: &'a dyn crate::ActivationStep,
+    /// The exact C7 reservation that reached Ready beside this binding.
+    /// Synthetic compatibility fixtures leave it absent; Image handoff never
+    /// reconstructs it from the registry or from the runtime binding.
+    pub resource_progress: Option<super::resources::ActivationProgress>,
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
@@ -67,6 +71,7 @@ impl<'a> PreparedBinding<'a> {
         Ok(Self {
             acceptance,
             step: resources.completed_step()?,
+            resource_progress: Some(resources.activation_progress()),
             reactivation,
         })
     }

@@ -247,6 +247,12 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
+    if prepared.resource_progress.is_some_and(|progress| {
+        progress.stage()
+            != crate::image::activation::resources::ActivationStage::Ready
+    }) {
+        return Err(crate::Error::State);
+    }
     let acceptance = prepared.acceptance;
     let binding = acceptance.take_binding()?;
     let result = match prepared.reactivation {

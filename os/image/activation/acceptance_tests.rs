@@ -400,6 +400,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(1),
+            resource_progress: None,
             reactivation: None,
         },
     )
@@ -451,6 +452,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(ticket + 1),
+            resource_progress: None,
             reactivation: Some(ticket),
         },
     )
@@ -530,6 +532,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(ticket + 1),
+            resource_progress: None,
             reactivation: Some(ticket + 1),
         },
     );
