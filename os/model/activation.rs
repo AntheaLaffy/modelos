@@ -147,6 +147,25 @@ pub trait Factory {
 pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
+    /// Resolve one Image-declared execution shape for the shared compiler.
+    ///
+    /// The default keeps every existing native or graph model on its original
+    /// preparation path. Implementations opt in only after their Image owns a
+    /// validated Graph and the selected shape has a fixed binding contract.
+    fn execution_graph(
+        &self,
+        _shape: crate::model::graph::ShapeClassId,
+    ) -> crate::gpu::Result<crate::model::ModelGraphBinding<'_>> {
+        Err(crate::gpu::Error::Unsupported)
+    }
+    /// Declare which state groups a prepared Step may write.
+    ///
+    /// Legacy keeps the existing model-owned recovery path. Versioned models
+    /// opt in explicitly once their KV and history ownership is represented
+    /// by the shared state proof.
+    fn state_contract(&self) -> crate::model::StateContract {
+        crate::model::StateContract::Legacy
+    }
     /// Bind this Image's immutable Tensor aliases after their MMU fences.
     /// # Safety
     /// Same activation assignment; retain the exact mapping reference slice
