@@ -10,7 +10,7 @@ use modelos_core::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{CopySlot, RelocationSlot, Sequence},
+        program::{CopySlot, RecordedProgram, RecordedRelocations, RelocationSlot, Sequence},
     },
     Work,
 };
@@ -242,6 +242,40 @@ impl<'image> Model<'image> {
             }
         }
         Ok(())
+    }
+
+    /// Record the same complete sampled native command walk into one
+    /// relocatable, caller-charged slot. C3 still owns retention, installation,
+    /// binding, launch and drain.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_native_relocatable<'s>(
+        &self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'_>,
+        storage: &'s mut Storage<'_>,
+        batch: &[Work],
+        operands: &[&Mapping],
+        upload: InputUpload<'_>,
+        relocations: &'s mut [RelocationSlot],
+    ) -> Result<(RecordedProgram<'s>, RecordedRelocations<'s>, CopySlot)> {
+        let ((recorded, relocation), input) = self.encode_native_sequence(
+            plan,
+            last_rows,
+            registry,
+            storage,
+            batch,
+            operands,
+            true,
+            Some(upload),
+            Some(relocations),
+            Sequence::finish_relocatable,
+        )?;
+        Ok((
+            recorded,
+            relocation.ok_or(gpu::Error::Unsupported)?,
+            input.ok_or(gpu::Error::Invalid)?,
+        ))
     }
 
     #[allow(clippy::too_many_arguments)]

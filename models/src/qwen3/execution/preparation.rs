@@ -4,17 +4,20 @@
 //! The CPU aliases point into C7-owned retained RAM. `BindingSlots` keeps the
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
+use crate::qwen3::{native::model, program::InputUpload, Model};
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
         self,
         entry::DriverWindows,
         launch::LocalStorage,
+        page_tables::Mapping,
         program::{
             CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations, RelocationSlot,
             Storage, TemplateStorage, Timing,
         },
     },
+    image::modules::Registry,
     memory::state::transfer::MappedRange,
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
@@ -25,7 +28,7 @@ use modelos_core::{
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
     },
-    Error, Result,
+    Error, Result, Work,
 };
 
 /// Stable owner frame for one charged fixed-Program preparation.
@@ -312,6 +315,70 @@ impl<'a> ProgramPreparation<'a> {
                 Err(error)
             }
         }
+    }
+
+    /// Record and retain the complete one-row dense sampled Program from the
+    /// original Qwen encoder. The caller still owns the slot lease and no GPU
+    /// submission or Step is created here.
+    ///
+    /// # Safety
+    /// The caller is the exclusive idle owner. `model`, `plan`, Registry,
+    /// operands, metadata ranges and `slot` are the same live binding; every
+    /// backing remains retained through cache removal and all later Flights.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn record_dense(
+        &self,
+        model: &Model<'a>,
+        graph: &Graph<'_>,
+        shape: ShapeClassId,
+        plan: &model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        slot: &SlotLease<'_, 'a>,
+        batch: &[Work],
+        operands: &[&Mapping],
+        metadata_source: MappedRange<'a>,
+        metadata_destination: MappedRange<'a>,
+        metadata_bytes: u32,
+        windows: DriverWindows,
+        local: LocalStorage,
+    ) -> Result<ProgramRef> {
+        if shape != crate::qwen3::arch::DENSE_DECODE_CLASS
+            || plan.config.phase != 1
+            || plan.config.rows != 1
+            || plan.config.outputs != 1
+            || batch.len() != 1
+            || last_rows != [0]
+        {
+            return Err(Error::Invalid);
+        }
+        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
+        let upload = InputUpload {
+            source: metadata_source,
+            destination: metadata_destination,
+            bytes: metadata_bytes,
+        };
+        let (recorded, manifest, copy_slot) = model
+            .record_native_relocatable(
+                plan,
+                last_rows,
+                registry,
+                &mut storage,
+                batch,
+                operands,
+                upload,
+                relocations,
+            )
+            .map_err(retention_error)?;
+        self.retain_and_install(
+            graph,
+            shape,
+            &recorded,
+            &manifest,
+            Some(copy_slot),
+            slot,
+            metadata_destination,
+        )
     }
 
     /// Recover every owner only after all runtime borrows have drained.
