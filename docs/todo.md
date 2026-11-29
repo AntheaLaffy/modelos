@@ -1,15 +1,50 @@
 # ModelOS todo
 
-One ordered list. A step starts only when the step before it is done.
+One ordered list. The active order below supersedes the historical “done”
+labels and per-change testing instructions in the retained receipt notes.
+Benchmark settings, the paper, design claims and README are unchanged.
 
-- **Step 1:** the design's gaps. Done on host evidence (11-22).
-- **Step 2:** the algorithms match the best frameworks'. Now.
-- **Step 3:** one verification run, then the ten numbers with receipts.
-- **Step 4:** optimization.
+## Active order after the 2026-11-29 design review (quotes 508–510)
 
-Nothing is measured before steps 1 and 2 are done. Step 2's GPU work (items 9
-and 12) checks function only: does the round fence, is the text right. No lane
-works on an item of a later step while an earlier step is open (quote 394).
+The comprehensive code/receipt review is in `docs/design-status.md`. It ran
+no new scenario. Graphs, Image Join declarations, loaded policies and MTP now
+exist; those items must not be restarted from the obsolete implementation
+summary. Their execution and deployment gaps below remain real work.
+
+| Order | General work, with the existing item numbers | Next concrete result / checkpoint |
+|---|---|---|
+| D1 | Canonical Program execution and graph-region/Join lowering (4,4c,5,9b; §5.2–5.5) | Map the Flash phase machine's mandatory data rendezvous versus static boundaries; connect the existing generated MOSARC01/Trace-binding artifacts (quotes471–472); define one retained Program/operand/Commit and recurrent shadow/failure contract for captured and composed regions. Preserve both producers and original kernels. Reduce artificial per-phase host fences, not a particular scene's Stage count. Focused region/ownership tests only while this batch develops. |
+| D2 | Common tier/state/activation lifecycle (6,10,13; §4,§5.6) | Resolve same-tier KV fallback versus mixed-tier kernel operands, verify the existing same-tier delta-growth/recurrent-state ownership, and keep activation/room retries idempotent. Separate concrete budget/pacing choices from physical safety and fitting geometry. Review total host lifetime memory using the existing ledger and both OOM receipts; no per-scene larger allowance or new admission gate. |
+| D3 | Deployment and hardware evidence (4a,7,12,14; §5 extension/mechanisms) | Separate supported-family data loading from an unknown architecture's compiled Factory/vocabulary. Review actual fault/counter/copy/preemption coverage; preserve implemented Commit(n_keep) and capacity-aware MTP. Missing hardware evidence is not a missing source implementation. Select C1 only after the related contracts are ready. |
+| P1 | General execution/activation bottlenecks (18), after D1–D3's relevant gaps | Flash staged submission and repeated CPU preparation first; then 42–43s repeated activation and RAM-backed long-context prefill; then dense CPU/descriptor/diagnostic cost. Batch related fixes and select C2, not one GPU run per patch. |
+| P2 | Global-budget/SLO behavior (19), after the mechanisms | Use the fixed workload and existing opponents. Distinguish setup, offered, observed, completed and SLO goodput; do not tune count6/8 attainment or increase frozen deadlines. |
+| R | Remaining frozen result collection (original Step3) | C3 after the relevant function/design gaps; retain failed/unscored and censored points, do not rerun an already-run opponent. |
+
+### Testing checkpoints
+
+- During this review: read source/design/existing receipts; no new optimization
+  patch or new GPU scene. The already queued short run finished before the
+  instruction: job1795965106505733299/index542d8ac9b completes15/15,
+  ID/text0differences, median64/512/1024=3.825/7.494/12.123ms; first64 cold3.419s.
+  No further short-request run is queued, and README is not updated.
+- Per actual change after review: only tests covering the changed contract,
+  plus a necessary affected compile check. No OS-all-variants/models-all/
+  freestanding/GPU confirmation per increment (quotes509,510).
+- **C1, batched function/contract checkpoint:** after a related graph/state/
+  tier batch is complete, full host confirmation and freestanding once on
+  the committed clean tree; one existing bounded GPU function scene only
+  for the changed end-to-end fact host fixtures cannot prove. No new
+  completion-rate gate. No C1 job is submitted by this review.
+- **C2, batched bottleneck checkpoint:** one smallest existing floor/session
+  after the general fixes for that mechanism are batched. Reuse opponent
+  receipts; retain cold outliers/misses. Existing run20 caps each performance
+  job at20min; do not change the workload or add a measurement-only mode.
+- **C3, frozen collection:** only then collect remaining unrun points. A
+  failure returns to focused contract checks, not repeated full sweeps.
+
+The original numbered sections and their chronological receipts remain
+below for traceability. They are not a second active queue, and historical
+“required full checks then one run20” lines do not restart that old loop.
 
 Where things are: the operator's words in the operator's instruction log (private) (the raw
 record), the design in `docs/design.md`, the code against the design in
@@ -26,6 +61,7 @@ settled through this file.
 
 | Who | Items | Files |
 |---|---|---|
+| review owner | Current conformance, bottleneck review and active order | `docs/design-status.md`, this file |
 | coordinator | 13, F11 of 14, direction and review | `os/memory/tier/prefix.rs`, `docs/algorithms.md`, this file's structure |
 | `dev` | 4c, 9, 9b, then 10 and 11 (Flash end to end) | `models/src/flash/`, `os/model/graph*`, `kernels/capture/`, `tests/flash_program.rs`, parts and Role builds |
 | `q27` | 12, Q3 and Q4 of 14 | `models/src/qwen3*` |
@@ -50,13 +86,10 @@ How work is done:
   else goes into the lane's `cont.md`.
 - When a lane's items are done, it takes the next open item of this file in
   order, never one of a later step while an earlier step is open.
-- Host checks before each commit, from the tree's root:
-  `(cd os && cargo fmt) && (cd models && cargo fmt)`;
-  `cd os && cargo test -q --lib --features kernel && cargo test -q --lib`;
-  `cd os && cargo test -q --test gpu_access --test gpu_demand`;
-  `cd models && cargo test -q --lib --test flash_binding`;
-  `cd models && cargo test -q --test flash_program -- --nocapture`; and
-  `bash /workspaces/.agent-state/lanes/freestanding.sh`, with no warning.
+- Tests follow the C1–C3 checkpoints above (quotes508–510). A documentation
+  review needs its own diff/reference checks, not a runtime build or GPU run.
+  An implementation increment runs focused tests and a necessary compile
+  check; the full host/freestanding confirmation is batched at C1/C2.
 - Use a library for computation and parsing; write none of our own
   (quote 403). No WebAssembly (quotes 401, 402).
 - Never delete raw data or results. Kill only the exact pids you started.
@@ -78,10 +111,11 @@ How work is done:
 - Quote 425 ("先确保符合设计, 能跑出所有数据, 然后在考虑优化; 现在先不做优化"): the design gaps first, then every figure of `docs/osdi/experiments.md` produced as the system stands, then optimization. No tuning now: 9b and F3 stay algorithm parity with Strata and stop there; step 4 waits until all five questions have their data.
 - Quote 429 ("我们的之前的 eval 方案冻结, 明确记住, 禁止修改."): `docs/osdi/experiments.md` and `plan.md` section 5, as approved by quote 425 (`bdef0209`, `13c5baa8`), are frozen. No one edits them; a question about other systems gets an answer, not a change.
 
-## Step 1: the design's gaps (`docs/design-status.md` parts 1 to 8). Done.
+## Step 1: historical host closure of the design items
 
-Closed on host evidence on 11-22; the GPU checks of each piece are part of
-step 3's verification run.
+These items were labelled closed on host evidence on 11-22. The 11-29
+review distinguishes implemented interfaces from remaining execution,
+deployment and hardware-evidence gaps; D1–D3 above are the active work.
 
 | # | Item | Commits |
 |---|---|---|
@@ -96,13 +130,13 @@ step 3's verification run.
 | 7 | Access counters to a policy table, compute preemption, 2 MiB pages | `fcadfed4` to `6c2e9a43` |
 | 8 | The documents agree | quotes 395, 396 |
 
-Coordinator: `docs/design-status.md` parts 3 to 8 are updated from these
-commits.
+The 11-29 review reconciles these commits with the current code and later
+receipts in `docs/design-status.md`; the former status summary was stale.
 
 ### 4c. Flash deploys without a capture (quote 408). Lane `dev`.
 
 - 11-29: dcf1240d3 PLE lanes pass host regressions, but shared job1795921337346109067 still completes only1/9 requests; last visible input progress3325/7136, no phase transition. New rows previously waited another whole owner turn before their disk Move progressed. PLE now services the same reader for at most1ms per owner call, then yields with its original writers retained; cached-I/O/yield regressions keep readiness tied to actual completions. Shared coherent output remains unproved; a79206da8 restores freestanding zero warnings.
-- 11-29 short0.6B requests: e4048e537/indexfa2a587c9 job1795963456860677572 completes15/15 with0 original ID/text differences; full hosts/native18 and freestanding0warnings pass. Five medians64/1=6.2772ms,512/1=9.0433ms,1024/1=13.3391ms versus6.6517/9.5487/13.5894ms; first64 cold3.3772s retained. Exact automatic prefill encoding reuse lowers median preparation to0.275/0.300/0.288ms;64 remains above existing SGLang5.48ms. Admission still synchronously flushes its full diagnostic before any model post. Defer only that unchanged record to the existing RAM ring, preserve capacity-overflow drain and original retirement/failure flush, all per-request/fence fields and ordering; no admission/scheduling/math/prefix-policy/scene change. Focused RAM/overflow/retirement evidence fixtures and required hosts precede one unchanged short run20; no opponent rerun or README update.
+- 11-29 short0.6B requests: f204a1c45/index542d8ac9b job1795965106505733299 completes15/15 with0 original ID/text differences and all15 admitted/prepared/fenced/retired records, no error/drop. Five medians64/1=3.8254ms,512/1=7.4937ms,1024/1=12.1234ms; first64 cold3.4195s retained. The prior automatic-prefill encoding receipt had6.2772/9.0433/13.3391ms and CPU preparation~0.275/0.300/0.288ms. No README update. Per quotes508–510 the short-request patch/test loop ends: no more queued GPU or full-suite jobs; general graph/lifecycle/bottleneck work now follows D1–D3/P1 and batched checkpoints above.
 - 11-29 cold-start routing: eval/cold.py passes cfg.http_endpoint to the existing measure adapter; the Flash scene selects /generate/2. Old receipt bench-cold-start-flash-modelos-sample20-1795914230282298253 measured Qwen3-0.6B through default instance0 (4.39s), not Flash; Flash registered as2 at6.4s. Dry run and host checks precede one original Flash cold run20. Compare only to the existing llama.cpp receipt1795904296590405891 (one sample: guest-resume-to-first46.646s, QEMU-start-to-first50.714s), never rerun it; the configured128/1 request and five fresh samples stay unchanged. f79a18edc routing run1795940616315131046/index9ba2a156b completed one of five configured samples before run20 interrupted sample2 after queue time; the parent has no scored segment. Raw cold-0/Flash composed retirement and completed token ID17/text2 confirm the corrected model path. That one sample is guest-resume-to-first63.281s and QEMU-start-to-first66.846s, versus existing llama.cpp single-sample46.646s/50.714s; it is slower, not a five-sample median. No rerun or README update follows.
 - 11-29 shared Flash first Step: 6bbc2fa8f bounds CPU sources beside kept blobs; 0119013be advances original expert reads. Owner interval traces c7d0273d1/e07654312 locate repeated activation work; 3758dae50 retains immutable template RAM geometry instead of reparsing CUBINs on room retries. Job1795938009556582055/indexf51ed9a19 completes2/9: both448-input/24-output streams are coherent Python continuations, and Flash serial1 plus decode rounds retire; seven longer requests timeout0, last Flash request not offered before cap. First source fill falls59.23s to about0.74s. This closes the first-Step stop and both-model short-text function requirement, not long-request completion; no five-of-five gate or baseline rerun.
 
