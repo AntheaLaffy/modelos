@@ -939,19 +939,53 @@ impl<'a> FlashSlot<'a> {
             if round.staged.is_some() {
                 return self.native_group_stage(round, nodes);
             }
+            // A resident layer's fill is claimed once, at its first group;
+            // every later group names its own Experts in that same fill.
+            if round.window.is_none() && round.fill.is_some() {
+                round.phase = Phase::GroupSource;
+                return self.prompt_gpu_group(round, nodes);
+            }
             if let Some(source) = round.source {
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
                 round.source = None;
                 return self.native_group_stage(round, nodes);
             }
-            let source = unsafe {
-                filler.prepare_prompt_source(
-                    model,
-                    round.layer,
-                    &round.misses[..round.missing],
-                    round.rows,
-                )
-            }?;
+            // A streaming layer prefetches its next group while the current
+            // one computes (`next_native_source`); its fill stays per group.
+            // A resident layer has nothing to overlap, so one request covers
+            // every miss of the layer on as many reader lanes as exist.
+            let source = if round.group == 0 && round.window.is_none() {
+                let mut layer_misses = [0u32; EXPERTS];
+                let mut count = 0;
+                for &e in &tables.order[..round.summary.experts] {
+                    if round.on_cpu[e as usize]
+                        || policy.table.target(e)? != modelos_core::model::join::Target::Probe
+                    {
+                        continue;
+                    }
+                    layer_misses[count] = e;
+                    count += 1;
+                }
+                unsafe {
+                    filler.prepare_prompt_source(
+                        model,
+                        round.layer,
+                        &layer_misses[..count],
+                        round.rows,
+                    )
+                }?
+            } else if round.group == 0 {
+                unsafe {
+                    filler.prepare_prompt_source(
+                        model,
+                        round.layer,
+                        &round.misses[..round.missing],
+                        round.rows,
+                    )
+                }?
+            } else {
+                round.source.ok_or(Error::State)?
+            };
             round.source = Some(source);
             round.phase = Phase::GroupSource;
             return self.prompt_source(round, source, nodes);
@@ -1142,11 +1176,7 @@ impl<'a> FlashSlot<'a> {
                 }?
                 .ok_or(Error::State)?,
                 modelos_core::model::join::Target::Probe => {
-                    let index = round.misses[..round.missing]
-                        .iter()
-                        .position(|&e| e == expert)
-                        .ok_or(Error::State)?;
-                    unsafe { filler.prompt_blob(model, fill, index, round.operands) }?.weights
+                    unsafe { filler.prompt_blob_of(model, fill, expert, round.operands)? }.weights
                 }
                 modelos_core::model::join::Target::Cpu => return Err(Error::State),
             };
@@ -1394,7 +1424,10 @@ impl<'a> FlashSlot<'a> {
                     }
                 }
                 Phase::GroupSource => {
-                    if r.staged.is_none() {
+                    // The source claimed here carries the layer's fill until
+                    // the layer's last GPU group ends it; a later group finds
+                    // its own Experts already landed.
+                    if r.source.is_some() && r.fill.is_none() {
                         r.fill = Some(unsafe {
                             filler.claim_prompt_source(r.source.ok_or(Error::State)?)
                         }?);
@@ -1408,11 +1441,17 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::GroupStage => self.native_group_after_stage(&mut r, nodes),
                 Phase::GroupGpu => {
-                    if let Some(fill) = r.fill {
-                        unsafe { filler.end_prompt(fill) }?;
-                        r.fill = None;
-                    }
                     r.group += 1;
+                    // A streaming group's fill ended at its own copy fence
+                    // (`finish_transfer`), so this only meets a resident
+                    // layer's fill, at its last GPU group.
+                    if let Some(fill) = r.fill.take() {
+                        if r.window.is_some() || r.group == r.summary.groups() {
+                            unsafe { filler.end_prompt(fill) }?;
+                        } else {
+                            r.fill = Some(fill);
+                        }
+                    }
                     self.prompt_next(&mut r, nodes)
                 }
                 Phase::CpuSource => {

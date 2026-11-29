@@ -68,6 +68,8 @@ impl<'a> FlashSlot<'a> {
         let mut inputs: [MaybeUninit<MappedRange<'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let mut bytes = 0u64;
+        // This request is exactly this group's (or its prefetch's) misses,
+        // so its own entry order is that order.
         for (i, out) in inputs[..count].iter_mut().enumerate() {
             let data = unsafe { filler.prompt_blob(model, fill, i, round.operands) }?
                 .weights
@@ -235,7 +237,7 @@ impl<'a> FlashSlot<'a> {
             if count != round.missing {
                 return Err(Error::State);
             }
-        } else {
+        } else if round.window.is_some() {
             unsafe {
                 self.filler
                     .ok_or(Error::State)?
@@ -288,7 +290,13 @@ impl<'a> FlashSlot<'a> {
         let blobs = unsafe {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts)
         };
-        let next = self.next_native_source(round)?;
+        // A resident layer's fill already holds every group's misses, so
+        // there is no next source to prefetch; a streaming layer prefetches.
+        let next = if round.window.is_some() {
+            self.next_native_source(round)?
+        } else {
+            None
+        };
         round.source = next.map(|(source, _)| source);
         round.next_missing = next.map_or(0, |(_, count)| count);
         if round.source.is_some() && nodes.len() < 2 {
