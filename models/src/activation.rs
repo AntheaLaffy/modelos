@@ -1544,6 +1544,35 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         compute_units: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
+        self.bind_execution_with_preparation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            registry,
+            storage,
+            mappings,
+            scratch,
+            kv_slots,
+            compute_units,
+            None,
+        )
+    }
+    unsafe fn bind_execution_with_preparation(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+        preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
         use modelos_core::model::BindFailure;
         let qwen = match self.live() {
             Ok(q) => q,
@@ -1580,6 +1609,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         binding
+            .with_preparation(preparation)
             .with_automatic(rounds)
             .map_err(|(e, b)| BindFailure::Binding(e, b))
     }

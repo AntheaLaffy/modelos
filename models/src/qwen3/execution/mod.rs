@@ -8,7 +8,7 @@ use crate::qwen3::{
 };
 use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::ProgramInfo;
+use modelos_core::model::{PreparationHandoff, ProgramInfo};
 use modelos_core::{
     gpu::{
         channel::Channel,
@@ -131,6 +131,7 @@ struct Compiler<'a> {
     queued: Option<Round<'a>>,
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
+    preparation: Option<PreparationHandoff<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -148,6 +149,15 @@ pub(crate) struct Native<'a> {
     in_place_failed: bool,
 }
 impl<'a> Binding<'a> {
+    /// Retain the activation owner's exclusive preparation borrow beside the
+    /// compiler until the returned runtime Binding detaches. Conversion to a
+    /// cached Program is a later compiler action; this method never drops the
+    /// handoff after inspecting it or stores it in the long-lived model.
+    pub fn with_preparation(mut self, preparation: Option<PreparationHandoff<'a>>) -> Self {
+        debug_assert!(self.compiler.preparation.is_none());
+        self.compiler.preparation = preparation;
+        self
+    }
     /// Attach only hybrid argument data to the same compiler, before load.
     /// Refusal preserves the original Binding and Channel for recovery.
     pub fn with_hybrid_rounds(
@@ -365,6 +375,7 @@ impl<'a> Binding<'a> {
                 queued: None,
                 automatic: None,
                 hybrid: None,
+                preparation: None,
                 inputs,
             },
         })
