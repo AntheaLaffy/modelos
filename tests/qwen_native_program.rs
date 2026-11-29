@@ -124,6 +124,7 @@ fn actual_image_pool(
         retained_pool,
         state_tokens,
         false,
+        None,
     )
 }
 fn actual_image_projection(
@@ -136,6 +137,7 @@ fn actual_image_projection(
     retained_pool: bool,
     state_tokens: Option<u32>,
     projection: bool,
+    prefill_replays: Option<&[u32]>,
 ) {
     let (h, d, data) = current(path);
     let directory = h.bind(&d).unwrap();
@@ -316,6 +318,11 @@ fn actual_image_projection(
             u64::from(state.kv_tokens) + 1
         })
         .unwrap_or_else(|| {
+            if let Some(rows) = prefill_replays {
+                // One physical pool serves every fresh replay, including
+                // its largest shape; Requests release it between submissions.
+                return 3 + u64::from(*rows.iter().max().unwrap() + output_budget);
+            }
             3 + prompt_lengths
                 .iter()
                 .map(|n| u64::from(n + output_budget))
@@ -1036,7 +1043,9 @@ fn actual_image_projection(
         },
     };
     if automatic {
-        if projection {
+        if let Some(rows) = prefill_replays {
+            model_owner::drive_prefill_replays(binding, image, round, &signal, &token_cells, rows);
+        } else if projection {
             model_owner::drive_checkpoint(binding, image, round, kernels, &signal, &token_cells);
         } else if retained_pool {
             model_owner::drive_automatic_pressure(
@@ -1064,7 +1073,7 @@ fn actual_image_projection(
             assert!(os_model.state_layout().is_err());
         }
 
-        if work.len() == 1 && !projection {
+        if work.len() == 1 && !projection && prefill_replays.is_none() {
             if let Some(generated_forward) = generated_forward {
                 let f = unsafe { (&*generated_forward.get()).as_ref().unwrap() };
                 assert_eq!(
@@ -1408,6 +1417,7 @@ fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec() {
                 false,
                 None,
                 true,
+                None,
             );
         })
         .unwrap()
@@ -1430,6 +1440,30 @@ fn actual_image_06b_full64_prompt_keeps_a_shorter_prefix_after_one_round() {
                 false,
                 None,
                 true,
+                None,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
+
+#[test]
+fn actual_image_06b_reuses_drained_single_prefills_across_new_requests() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            actual_image_projection(
+                &paths::present(paths::native_image("0.6b")),
+                &[64],
+                true,
+                true,
+                true,
+                1,
+                false,
+                None,
+                false,
+                Some(&[64, 64, 64, 128, 128, 64, 64]),
             );
         })
         .unwrap()

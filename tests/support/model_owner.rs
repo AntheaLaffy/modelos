@@ -1116,3 +1116,94 @@ fn drive_waiting_cohort<'a>(
     instance.quiesce().unwrap();
     instance.retire().unwrap();
 }
+
+/// Repeated real automatic Native submissions over fresh logical Requests.
+/// GPU execution/results alone are emulated; input ownership, metadata,
+/// original commands, serials and Version commits use the production owner.
+pub fn drive_prefill_replays<'a>(
+    binding: impl Into<Binding<'a>>,
+    mut image: Image,
+    round: Round<'a>,
+    signal: &UnsafeCell<u32>,
+    tokens: &[UnsafeCell<i64>],
+    rows: &[u32],
+) {
+    assert_eq!(round.work.len(), 1);
+    image.validate(image.identity()).unwrap();
+    let mut arena = vec![round.work[0]; image.bounds().max_batch];
+    let mut gpu = ModelGpu::with_binding(binding);
+    Engine::load(&mut gpu, &image).unwrap();
+    unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
+    let mut previous_key = 0;
+    for (index, &count) in rows.iter().enumerate() {
+        let work = Work {
+            handle: modelos_core::Handle {
+                slot: 0,
+                generation: index as u32 + 1,
+            },
+            request: index as u32 + 1,
+            position: 0,
+            token: 0,
+            count,
+        };
+        let prompt: Vec<u32> = (0..count)
+            .map(|n| (n + index as u32 + 7) % image.bounds().vocab)
+            .collect();
+        gpu.reserve(work, &prompt, 1)
+            .unwrap_or_else(|e| panic!("replay {index}, {count} prompt tokens: {e:?}"));
+        assert_eq!(gpu.owned_prompt(work).unwrap(), prompt.as_slice());
+        let before = gpu.request_version(work).unwrap();
+        gpu.plan_step(1, &[work]).unwrap();
+        assert_eq!(
+            gpu.prefill_quantum(count, image.bounds().prefill_quantum, &[work]),
+            Ok(count)
+        );
+        let mut output = [u32::MAX];
+        assert_eq!(
+            gpu.submit_batch(modelos_core::Phase::Prefill, &[work], &mut output),
+            Ok(false)
+        );
+        let info = gpu.current_program().unwrap();
+        if index == 0 || index > 0 && rows[index - 1] != count {
+            assert!(
+                !info.encoding_reused,
+                "a new shape rebuilds the original command program"
+            );
+        } else if index >= 2 {
+            assert!(
+                info.encoding_reused,
+                "same drained automatic prefill reuses immutable encoding"
+            );
+        }
+        assert!(info.key.bindings > previous_key);
+        previous_key = info.key.bindings;
+        assert!(
+            info.copies > 0,
+            "descriptor/input upload still belongs to this Program"
+        );
+        assert_eq!(gpu.poll_batch(&mut output), Ok(false));
+        assert_eq!(output, [u32::MAX]);
+        assert_eq!(gpu.request_version(work).unwrap(), before);
+        assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
+        unsafe {
+            std::ptr::write_volatile(tokens[0].get(), 17 + index as i64);
+            std::ptr::write_volatile(signal.get(), 91);
+        }
+        assert_eq!(gpu.poll_batch(&mut output), Ok(true));
+        assert_eq!(output, [17 + index as u32]);
+        let committed = gpu.request_version(work).unwrap();
+        assert_eq!(committed.position, u64::from(count));
+        assert_eq!(committed.epoch, before.epoch + 1);
+        assert_eq!(
+            committed.history,
+            [
+                prompt[count as usize - 2] as i32,
+                prompt[count as usize - 1] as i32
+            ]
+        );
+        gpu.release(work).unwrap();
+        assert!(gpu.owned_prompt(work).is_err());
+        assert!(gpu.current_program().is_none());
+    }
+    Engine::unload(&mut gpu).unwrap();
+}

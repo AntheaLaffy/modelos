@@ -10,6 +10,22 @@ use modelos_core::{
     Work,
 };
 
+// Decode retains its original rule. Automatic single-output prefill uses
+// one immutable activation-owned layer table and its canonical last row;
+// queued/manual rounds never acquire this additional reuse permission.
+fn reusable_shape(
+    f: &native::model::ForwardConfig,
+    last_rows: &[u32],
+    fixed_prefill: bool,
+) -> bool {
+    f.phase == 1
+        || (fixed_prefill
+            && f.phase == 0
+            && f.outputs == 1
+            && f.rows != 0
+            && last_rows == [f.rows - 1])
+}
+
 impl<'image> Model<'image> {
     /// Compile the original backend's entire forward, gather and sampling plan.
     /// Copy operands use actual Mapping identity and remain borrowed along with
@@ -29,7 +45,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, true, None,
+            plan, last_rows, registry, storage, key, batch, operands, true, None, false,
         )
     }
     /// Same complete native forward without sampling for a continuation chunk.
@@ -46,7 +62,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, false, None,
+            plan, last_rows, registry, storage, key, batch, operands, false, None, false,
         )
     }
     // Retaining an encoding never retains earlier Work or bypasses current
@@ -64,6 +80,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
+        fixed_prefill: bool,
     ) -> Result<Compiled<'a, 'image>> {
         let Idle {
             mut storage,
@@ -74,6 +91,8 @@ impl<'image> Model<'image> {
         }
         if let Some(encoding) = encoding.filter(|e| {
             sample
+                && !storage.initialize_context
+                && reusable_shape(&plan.config, last_rows, fixed_prefill)
                 && e.signature.as_ref() == Some(&plan.config)
                 && e.input.is_some() == upload.is_some()
                 && e.timing == storage.timing.map(|t| t.range().address())
@@ -101,7 +120,16 @@ impl<'image> Model<'image> {
             });
         }
         self.compile_native_mode(
-            plan, last_rows, registry, storage, key, batch, operands, sample, upload,
+            plan,
+            last_rows,
+            registry,
+            storage,
+            key,
+            batch,
+            operands,
+            sample,
+            upload,
+            fixed_prefill,
         )
     }
     fn validate_native_plan(
@@ -222,6 +250,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         sample: bool,
         upload: Option<InputUpload<'a>>,
+        fixed_prefill: bool,
     ) -> Result<Compiled<'a, 'image>> {
         self.validate_native_plan(plan, last_rows, batch)?;
         let f = &plan.config;
@@ -322,7 +351,7 @@ impl<'image> Model<'image> {
         // its destination QMD. Every reuse still restores that destination by
         // the original CE prefix, so no device-immutability premise is needed.
         let signature = (sample
-            && f.phase == 1
+            && reusable_shape(f, last_rows, fixed_prefill)
             && !storage.initialize_context
             && storage.descriptor_source.is_some())
         .then_some(*f);

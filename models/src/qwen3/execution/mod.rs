@@ -857,6 +857,10 @@ impl<'a> Native<'a> {
             .map_err(|_| Error::Invalid)?;
             (compiled, assignments)
         } else {
+            // Only the automatic owner retains this same immutable layer/KV
+            // table for the binding's lifetime. Queued rounds keep the
+            // original decode-only encoding reuse rule.
+            let fixed_prefill = self.compiler.queued.is_none();
             let round = match self.compiler.queued.take() {
                 Some(round) => round,
                 None => {
@@ -909,6 +913,7 @@ impl<'a> Native<'a> {
                     c.mappings,
                     plan.sample,
                     prepared.upload,
+                    fixed_prefill,
                 )
                 .map_err(|_| Error::Invalid)?;
             (compiled, assignments)
