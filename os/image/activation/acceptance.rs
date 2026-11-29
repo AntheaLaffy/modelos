@@ -499,6 +499,10 @@ impl Acceptance {
         resources.completed_step()?;
         self.bind_step = c"registry";
         let registry = resources.registry()?;
+        let model = resources.model();
+        let kv_slots = resources.kv_slots();
+        self.bind_step = c"preparation_handoff";
+        let preparation = resources.preparation_handoff()?;
         self.bind_step = c"take_channel";
         let Taken {
             id,
@@ -507,7 +511,7 @@ impl Acceptance {
             channel,
         } = resources.take_channel()?;
         self.bind_step = c"model_bind";
-        let binding = match resources.model().bind_execution(
+        let binding = match model.bind_execution_with_preparation(
             resources.completed_step()?,
             channel,
             id,
@@ -516,8 +520,9 @@ impl Acceptance {
             storage,
             maps,
             scratch,
-            resources.kv_slots(),
+            kv_slots,
             self.compute_units,
+            preparation,
         ) {
             Ok(b) => b,
             Err(BindFailure::Channel(e, channel)) => {

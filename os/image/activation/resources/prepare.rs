@@ -166,9 +166,9 @@ impl PrepareBackings {
     }
 
     /// Borrow the exact fenced regions represented by this realized grant.
-    /// The mutable borrow keeps the owner and every other CPU writer excluded
-    /// for the complete lifetime of the returned model-facing handoff.
-    pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'_>> {
+    /// The serialized activation owner keeps this backing and every other CPU
+    /// writer excluded through the returned model Binding's full lifetime.
+    pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'static>> {
         if self.mapped != PREPARE_BACKINGS || !self.relocations_initialized {
             return Err(Error::State);
         }

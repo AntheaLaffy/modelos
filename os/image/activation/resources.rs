@@ -3632,11 +3632,14 @@ impl<'c> Resources<'c> {
     /// initialization fence. Legacy activations return `None`.
     ///
     /// # Safety
-    /// The caller retains this owner and excludes device/CPU writers until
-    /// every consumer of the returned aliases drains.
+    /// The caller retains this pinned owner until the model's Binding detaches,
+    /// then retires that Binding before Acceptance and this Resources owner.
+    /// No device/CPU writer may access the returned aliases in between. The
+    /// static lifetime matches the other pinned activation views; it does not
+    /// permit the owner to retire early.
     pub unsafe fn preparation_handoff(
         &mut self,
-    ) -> Result<Option<crate::model::PreparationHandoff<'_>>> {
+    ) -> Result<Option<crate::model::PreparationHandoff<'static>>> {
         if !self.done || self.failed.is_some() {
             return Err(Error::State);
         }
