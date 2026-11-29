@@ -34,8 +34,8 @@ Measured on one NVIDIA RTX 5090 (32 GB).
   1.69 s for the same model.
 - **Long contexts for a 27B model on one 32 GB card.** Qwen3.8-27B (NVFP4,
   hybrid Gated DeltaNet attention, MTP) serves a 48,064-token agent request
-  with its first token at 9.97 s and 15.0 ms a token after that, and a
-  27,648-token request at 5.90 s; SGLang on the same card accepts inputs up to
+  with its first token at 8.48 s and 14.9 ms a token after that, and a
+  27,648-token request at 5.10 s; SGLang on the same card accepts inputs up to
   15,760 tokens.
 - **The whole GPU goes to the model.** 31.44 GiB of the 32 GB is free for
   models after boot; a vLLM process leaves at most 28.85 GiB for weights and
@@ -60,7 +60,7 @@ Measured on one NVIDIA RTX 5090 (32 GB).
   median of five).
 - Activation: `bench-activation-modelos-qwen-1795892341137307534` (median of five),
   `bench-activation-vllm-sleep1-1794497825108927189`.
-- Long context: `bench-agentx-27b-modelos-sample20-1795920580118354641`,
+- Long context: `bench-agentx-27b-modelos-sample20-1795929554159638903`,
   `bench-agentx-27b-sglang-mtp-sample20-1795873796692119683`.
 - Memory: `graph-native-route-co29`, `bench-qwen3-8b-vllm-1794505586996242640`.
 - Many models: `bench-rq1-count-6-modelos-1795846638875146452`,
