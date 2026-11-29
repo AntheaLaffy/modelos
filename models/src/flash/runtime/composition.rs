@@ -1121,16 +1121,18 @@ impl<'a> Composition<'a> {
     /// # Safety
     /// The owner excludes every table writer/reader until these derived views
     /// are ready, then retains them through all accepted Expert consumers.
-    pub unsafe fn device_routing(
-        &mut self,
+    pub unsafe fn device_routing<'t>(
+        &'t mut self,
         rows: u32,
-    ) -> Result<super::super::walk::prompt::Summary> {
+    ) -> Result<(super::super::walk::prompt::Summary, &'t [u32])> {
         let experts = self.frame.layout.experts;
         let top_k = self.frame.layout.top_k;
         let pointer = self.host_pointer(HostBuffer::Order).cast::<u32>();
         let footer = core::array::from_fn(|i| pointer.add(experts as usize + i).read_volatile());
         let (_, mut tables) = self.routing(rows, top_k, experts)?;
-        tables.from_device(rows.checked_mul(top_k).ok_or(Error::Capacity)?, footer)
+        let summary =
+            tables.from_device(rows.checked_mul(top_k).ok_or(Error::Capacity)?, footer)?;
+        Ok((summary, &*tables.order))
     }
     pub fn mappings(&self) -> [&'a Mapping; 2] {
         [self.arena.mapping(), self.mapped.mapping()]

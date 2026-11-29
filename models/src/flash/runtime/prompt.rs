@@ -1351,22 +1351,15 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::JoinRows => {
                     let c = self.composition.as_mut().ok_or(Error::State)?;
-                    r.summary = unsafe { c.device_routing(r.rows) }?;
+                    let policy = unsafe { c.join_policy(r.layer, r.rows, self.serial) }?;
+                    let (summary, order) = unsafe { c.device_routing(r.rows) }?;
+                    r.summary = summary;
                     // Resident requires the device's entire routed set to be
                     // backed by resident weights. Never silently change strategy.
-                    if r.summary.cpu_rows != 0 {
+                    if summary.cpu_rows != 0 {
                         return Err(Error::State);
                     }
-                    let g = self
-                        .model()
-                        .prompt()
-                        .weights()
-                        .geometry()
-                        .map_err(|_| Error::Invalid)?;
-                    let c = self.composition.as_mut().ok_or(Error::State)?;
-                    let policy = unsafe { c.join_policy(r.layer, r.rows, self.serial) }?;
-                    let (_, tables) = unsafe { c.routing(r.rows, g.top_k, g.experts) }?;
-                    for &e in &tables.order[..r.summary.experts] {
+                    for &e in &order[..summary.experts] {
                         if policy.table.target(e)? != modelos_core::model::join::Target::Resident {
                             return Err(Error::State);
                         }
