@@ -1604,9 +1604,12 @@ mod encoding_tests {
     }
 
     #[test]
-    fn retained_template_restores_descriptors_and_patches_its_declared_copy() {
+    fn retained_template_restores_descriptors_and_patches_declared_operands() {
         use crate::{
-            gpu::program::{ProgramTemplate, Storage},
+            gpu::{
+                program::{ProgramTemplate, Storage},
+                Parameter,
+            },
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{ShapeClassId, TemplateKey},
         };
@@ -1631,8 +1634,8 @@ mod encoding_tests {
         )
         .unwrap();
         let copy = sequence.copy_slot(0x400000000, 0x710000000, 4096).unwrap();
-        sequence
-            .kernel(
+        let args = sequence
+            .kernel_with_arguments(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0; 1144],
@@ -1645,6 +1648,13 @@ mod encoding_tests {
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
         let slots = [copy];
+        let cb0 = [args
+            .declare(Parameter {
+                ordinal: 0,
+                offset: 0,
+                bytes: 8,
+            })
+            .unwrap()];
         let key = TemplateKey {
             image: target.object(),
             graph_version: 1,
@@ -1653,6 +1663,8 @@ mod encoding_tests {
         };
         let template =
             ProgramTemplate::retain(key, &recorded, &mut saved_stage, &mut saved_push, &slots)
+                .unwrap()
+                .with_arguments(&cb0)
                 .unwrap();
         let before = stage.0;
         let original_push = push;
@@ -1679,17 +1691,27 @@ mod encoding_tests {
             destination: 0x710000000,
             bytes: 8192,
         }];
+        let arg_value = 19_u64.to_le_bytes();
+        assert_eq!(
+            template.prepare_fixed_with_arguments(&mut storage, &operands, &[&arg_value]),
+            Err(Error::Invalid)
+        );
+        assert_eq!(storage.push_words[0], 0xffffffff);
+        storage.value = 91;
         assert_eq!(
             template.prepare_fixed(&mut storage, &operands),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
-        storage.value = 91;
-        let done = template.prepare_fixed(&mut storage, &operands).unwrap();
+        let done = template
+            .prepare_fixed_with_arguments(&mut storage, &operands, &[&arg_value])
+            .unwrap();
         assert_eq!(template.key(), key);
+        assert_eq!(&storage.descriptor_bytes[..0x380], &before[..0x380]);
+        assert_eq!(&storage.descriptor_bytes[0x380..0x388], &arg_value);
         assert_eq!(
-            &storage.descriptor_bytes[..done.bytes],
-            &before[..done.bytes]
+            &storage.descriptor_bytes[0x388..done.bytes],
+            &before[0x388..done.bytes]
         );
         assert_eq!(storage.push_words[4], operands[0].source as u32);
         assert_eq!(storage.push_words[8], operands[0].bytes);

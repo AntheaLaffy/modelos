@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources for replay in the original binding layout.
-use super::{CopyOperands, CopySlot, RecordedProgram, Recording, Storage};
+use super::{ArgumentSlot, CopyOperands, CopySlot, RecordedProgram, Recording, Storage};
 use crate::{
     gpu::{Error, Result},
     model::graph::TemplateKey,
@@ -14,6 +14,7 @@ pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_slots: &'a [CopySlot],
+    arguments: &'a [ArgumentSlot],
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -39,7 +40,24 @@ impl<'a> ProgramTemplate<'a> {
             key,
             original: recorded.retain(descriptors, push_words)?,
             copy_slots,
+            arguments: &[],
         })
+    }
+
+    /// Declare CB0 fields against the retained source before any use.
+    /// Two declarations cannot assign different writes to the same bytes.
+    pub fn with_arguments(mut self, slots: &'a [ArgumentSlot]) -> Result<Self> {
+        for (index, slot) in slots.iter().enumerate() {
+            let range = slot.check(self.original.descriptors())?;
+            for prior in &slots[..index] {
+                let other = prior.check(self.original.descriptors())?;
+                if range.start < other.end && other.start < range.end {
+                    return Err(Error::Invalid);
+                }
+            }
+        }
+        self.arguments = slots;
+        Ok(self)
     }
 
     pub fn key(&self) -> TemplateKey {
@@ -60,12 +78,25 @@ impl<'a> ProgramTemplate<'a> {
         storage: &mut Storage<'_>,
         copies: &[CopyOperands],
     ) -> Result<Recording> {
-        if copies.len() != self.copy_slots.len() {
+        self.prepare_fixed_with_arguments(storage, copies, &[])
+    }
+
+    /// Like prepare_fixed, with one argument value per declared CB0 field.
+    pub fn prepare_fixed_with_arguments(
+        &self,
+        storage: &mut Storage<'_>,
+        copies: &[CopyOperands],
+        arguments: &[&[u8]],
+    ) -> Result<Recording> {
+        if copies.len() != self.copy_slots.len() || arguments.len() != self.arguments.len() {
             return Err(Error::Invalid);
         }
         self.original.restore(storage)?;
         for (slot, operands) in self.copy_slots.iter().zip(copies) {
             slot.patch(*operands, storage.push_words)?;
+        }
+        for (slot, bytes) in self.arguments.iter().zip(arguments) {
+            slot.patch(bytes, storage.descriptor_bytes)?;
         }
         Ok(self.recording())
     }
