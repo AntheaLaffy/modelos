@@ -262,10 +262,11 @@ against their floors) are in the lane log as input for this step.
   attention_interval 4. `Summary.experts` is the *distinct Experts this round
   routed to* (`routing()`'s count, not 512), so a decode round over 1-2 rows with
   top_k 10 routes to <= 20 distinct Experts and `div_ceil(<=20, GROUP 16)` is 1-2
-  Expert groups a layer, not 16. The round's fenced stages are still tens a layer:
-  route, (group source, group gpu) x 1-2, tail, and the per-layer attention/conv
-  stages the composed walk posts. ~48 layers x a handful each is the count that
-  makes sum/wall ~1. `join_declaration` re-runs a full `join::resolve` on every
+  Expert groups a layer, not 16. The round's fenced stages are a handful a layer,
+  not tens: route, (group source, group gpu) x 1-2, tail, and the per-layer
+  attention/conv stages the composed walk posts -- 249-371 over 48 layers is
+  ~5-8 a layer, the count that makes sum/wall ~1. `join_declaration` re-runs a
+  full `join::resolve` on every
   `join_policy` call but measures 7.7 us an entity on the real Image: ~2 ms a
   round, not the 117 ms plan. On those three receipts first_us was a fixed
   125 ms a round independent of fill spread -- the PLE input read for 1-2 decode
