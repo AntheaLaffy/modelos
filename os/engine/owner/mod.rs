@@ -362,6 +362,7 @@ impl ModelGpu<'_> {
                     // C7 reservation supplies the actual BudgetTable epoch.
                     budget_generation: 0,
                 },
+                requirements: None,
             }),
             unmet,
         })

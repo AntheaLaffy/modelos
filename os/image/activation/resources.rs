@@ -45,9 +45,10 @@ use crate::memory::state::layout::ZERO_BYTES;
 mod plan;
 mod retained;
 pub use plan::{
-    resource_plan, ActivationProgress, ActivationStage, BudgetTable, Dependencies, PlanState,
-    ReadyFacts, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
-    ResourcePlanIdentity, RoomFacts,
+    resource_plan, ActivationProgress, ActivationStage, BackingRequirement, BudgetTable,
+    Dependencies, PlanState, PrepareRequirements, ReadyFacts, RegionRequirement,
+    RequirementIdentity, Requirements, ResourceGrant, ResourcePlan, ResourcePlanIdentity,
+    RoomFacts, SlotRequirements, PREPARE_BACKINGS, PREPARE_SLOTS,
 };
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;

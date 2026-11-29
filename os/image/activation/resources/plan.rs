@@ -4,12 +4,155 @@
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
 use crate::{
-    memory::{self, state::layout::StateRequirements, Ask, Stats, Tier},
     Error, Result,
+    memory::{self, Ask, Stats, Tier, state::layout::StateRequirements},
 };
 
 pub const RAM_ROLES: usize = 7;
 pub const DEVICE_ROLES: usize = 3;
+pub const PREPARE_SLOTS: usize = 2;
+pub const PREPARE_BACKINGS: usize = 16;
+pub const SLOT_REGIONS: usize = 7;
+
+/// One physical backing charged once even when several disjoint logical
+/// regions share it.  C8 supplies this from its actual shape layout.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackingRequirement {
+    pub tier: Tier,
+    pub ask: Ask,
+}
+
+/// One logical region inside a charged backing.  The offset makes
+/// coallocation explicit and lets admission reject overlapping aliases
+/// without counting their Object twice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RegionRequirement {
+    pub backing: u8,
+    pub offset: u64,
+    pub bytes: u64,
+    pub alignment: u64,
+}
+
+/// C3's writable regions for one known preparation slot.  `extra` covers the
+/// optional retained dependency/timing/worker region; zero bytes means absent.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SlotRequirements {
+    pub rows: RegionRequirement,
+    pub descriptor_source: RegionRequirement,
+    pub descriptors: RegionRequirement,
+    pub push: RegionRequirement,
+    pub readback: RegionRequirement,
+    pub signal: RegionRequirement,
+    pub extra: RegionRequirement,
+}
+
+impl SlotRequirements {
+    const fn regions(self) -> [RegionRequirement; SLOT_REGIONS] {
+        [
+            self.rows,
+            self.descriptor_source,
+            self.descriptors,
+            self.push,
+            self.readback,
+            self.signal,
+            self.extra,
+        ]
+    }
+}
+
+/// Immutable template sources and one or two charged writable slots.  Region
+/// facts describe the C3 contract; `backings` alone describes physical room.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PrepareRequirements {
+    pub template_descriptor_bytes: u64,
+    pub template_push_words: u64,
+    pub template_descriptors: RegionRequirement,
+    pub template_push: RegionRequirement,
+    pub slots: [Option<SlotRequirements>; PREPARE_SLOTS],
+    pub backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
+}
+
+impl PrepareRequirements {
+    pub fn new(
+        template_descriptor_bytes: u64,
+        template_push_words: u64,
+        template_descriptors: RegionRequirement,
+        template_push: RegionRequirement,
+        slots: [Option<SlotRequirements>; PREPARE_SLOTS],
+        backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
+    ) -> Result<Self> {
+        let value = Self {
+            template_descriptor_bytes,
+            template_push_words,
+            template_descriptors,
+            template_push,
+            slots,
+            backings,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+
+    fn regions(&self) -> [RegionRequirement; 2 + PREPARE_SLOTS * SLOT_REGIONS] {
+        let mut regions = [RegionRequirement::default(); 2 + PREPARE_SLOTS * SLOT_REGIONS];
+        regions[0] = self.template_descriptors;
+        regions[1] = self.template_push;
+        for (slot, requirements) in self.slots.iter().enumerate() {
+            if let Some(requirements) = requirements {
+                let start = 2 + slot * SLOT_REGIONS;
+                regions[start..start + SLOT_REGIONS].copy_from_slice(&requirements.regions());
+            }
+        }
+        regions
+    }
+
+    fn validate(&self) -> Result<()> {
+        if self.slots[0].is_none() {
+            return Err(Error::Invalid);
+        }
+        let push_bytes = self
+            .template_push_words
+            .checked_mul(4)
+            .ok_or(Error::Capacity)?;
+        if self.template_descriptors.bytes != self.template_descriptor_bytes
+            || self.template_push.bytes != push_bytes
+        {
+            return Err(Error::Invalid);
+        }
+        let regions = self.regions();
+        for (index, region) in regions.iter().copied().enumerate() {
+            if region.bytes == 0 {
+                continue;
+            }
+            let backing = self
+                .backings
+                .get(region.backing as usize)
+                .and_then(|backing| *backing)
+                .ok_or(Error::Invalid)?;
+            let end = region
+                .offset
+                .checked_add(region.bytes)
+                .ok_or(Error::Capacity)?;
+            if region.alignment == 0
+                || !region.alignment.is_power_of_two()
+                || region.offset & (region.alignment - 1) != 0
+                || end > backing.ask.bytes
+                || backing.ask.alignment < region.alignment
+            {
+                return Err(Error::Invalid);
+            }
+            if regions[..index].iter().copied().any(|other| {
+                other.bytes != 0
+                    && other.backing == region.backing
+                    && region.offset < other.offset.saturating_add(other.bytes)
+                    && other.offset < end
+            }) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Version of the complete resource demand.  It is assigned by the owner
 /// when state, expert or preparation demand changes; it is deliberately not
@@ -19,11 +162,7 @@ pub struct RequirementIdentity(u64);
 
 impl RequirementIdentity {
     pub const fn new(value: u64) -> Option<Self> {
-        if value == 0 {
-            None
-        } else {
-            Some(Self(value))
-        }
+        if value == 0 { None } else { Some(Self(value)) }
     }
 
     /// Compatibility identity for the old activation path.  It has one
@@ -46,6 +185,7 @@ pub struct Requirements {
     ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
     state: Option<StateRequirements>,
+    prepare: Option<PrepareRequirements>,
 }
 
 impl Requirements {
@@ -59,6 +199,7 @@ impl Requirements {
             ram,
             device,
             state: None,
+            prepare: None,
         }
     }
 
@@ -89,19 +230,41 @@ impl Requirements {
         self.state
     }
 
+    pub fn with_prepare(mut self, prepare: PrepareRequirements) -> Self {
+        self.prepare = Some(prepare);
+        self
+    }
+
+    pub const fn prepare(&self) -> Option<PrepareRequirements> {
+        self.prepare
+    }
+
     fn bytes(&self, tier: Tier) -> Result<u64> {
         let asks = match tier {
             Tier::Ram => &self.ram[..],
             Tier::Vram => &self.device[..],
             Tier::Disk => &[],
         };
-        asks.iter().try_fold(0u64, |sum, ask| {
+        let base = asks.iter().try_fold(0u64, |sum, ask| {
             sum.checked_add(ask.bytes).ok_or(Error::Capacity)
-        })
+        })?;
+        self.prepare
+            .iter()
+            .flat_map(|prepare| prepare.backings.iter().flatten())
+            .filter(|backing| backing.tier == tier)
+            .try_fold(base, |sum, backing| {
+                sum.checked_add(backing.ask.bytes).ok_or(Error::Capacity)
+            })
     }
 
     fn ram_records(&self) -> usize {
         self.ram.iter().filter(|ask| ask.bytes != 0).count()
+            + self
+                .prepare
+                .iter()
+                .flat_map(|prepare| prepare.backings.iter().flatten())
+                .filter(|backing| backing.tier == Tier::Ram && backing.ask.bytes != 0)
+                .count()
     }
 }
 
@@ -123,7 +286,20 @@ impl RoomFacts {
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<Self> {
         let ram_short = memory
-            .needs_room_for_tiered_asks(0, asks.ram.iter().copied().map(|ask| Ok((Tier::Ram, ask))))
+            .needs_room_for_tiered_asks(
+                0,
+                asks.ram
+                    .iter()
+                    .copied()
+                    .map(|ask| Ok((Tier::Ram, ask)))
+                    .chain(
+                        asks.prepare
+                            .iter()
+                            .flat_map(|prepare| prepare.backings.iter().flatten())
+                            .filter(|backing| backing.tier == Tier::Ram)
+                            .map(|backing| Ok((backing.tier, backing.ask))),
+                    ),
+            )
             .map_err(|_| Error::Capacity)?;
         let device_short = if ram_short {
             false
@@ -131,7 +307,17 @@ impl RoomFacts {
             memory
                 .needs_room_for_tiered_asks(
                     asks.ram_records(),
-                    asks.device.iter().copied().map(|ask| Ok((Tier::Vram, ask))),
+                    asks.device
+                        .iter()
+                        .copied()
+                        .map(|ask| Ok((Tier::Vram, ask)))
+                        .chain(
+                            asks.prepare
+                                .iter()
+                                .flat_map(|prepare| prepare.backings.iter().flatten())
+                                .filter(|backing| backing.tier == Tier::Vram)
+                                .map(|backing| Ok((backing.tier, backing.ask))),
+                        ),
                 )
                 .map_err(|_| Error::Capacity)?
         };
@@ -248,6 +434,7 @@ impl ResourcePlan {
             PlanState::Ready => Ok(ActivationProgress {
                 activation_generation,
                 plan: current.identity,
+                requirements: current.requirements,
                 stage: ActivationStage::Reserved,
             }),
             PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
@@ -314,6 +501,10 @@ impl Dependencies {
 pub struct ResourceGrant {
     pub identity: u64,
     pub plan: ResourcePlanIdentity,
+    /// Exact demand sealed by the real Resources owner. Compatibility grants
+    /// from the old binding path leave this absent and support identity checks
+    /// only; new C8 preparations require the exact check below.
+    pub requirements: Option<Requirements>,
 }
 
 /// Progress of the real Resources owner for one sealed plan.  `Reserved`
@@ -331,6 +522,7 @@ pub enum ActivationStage {
 pub struct ActivationProgress {
     activation_generation: u64,
     plan: ResourcePlanIdentity,
+    requirements: Requirements,
     stage: ActivationStage,
 }
 
@@ -369,6 +561,7 @@ impl ActivationProgress {
                 Some(ResourceGrant {
                     identity: self.activation_generation,
                     plan: self.plan,
+                    requirements: Some(self.requirements),
                 })
             } else {
                 None
@@ -407,12 +600,20 @@ impl ReadyFacts {
                     && grant.plan.requirements.get() == requirements.get()
             )
     }
+
+    /// Exact C7 coverage check for C8's template and charged slot geometry.
+    /// Compatibility grants deliberately fail this check until their real
+    /// Resources owner is carried through the shared binding interface.
+    pub fn covers_requirements(&self, requirements: &Requirements) -> bool {
+        self.covers(requirements.identity)
+            && matches!(self.grant, Some(grant) if matches!(grant.requirements, Some(held) if held == *requirements))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::{state::layout::StateBacking, Kind, Range};
+    use crate::memory::{Kind, Range, state::layout::StateBacking};
 
     const MIB: u64 = 1 << 20;
     const EMPTY: Ask = Ask {
@@ -539,7 +740,11 @@ mod tests {
             instance: 4,
             instance_generation: 4,
             activation_generation: 29,
-            grant: Some(ResourceGrant { identity: 29, plan }),
+            grant: Some(ResourceGrant {
+                identity: 29,
+                plan,
+                requirements: None,
+            }),
             unmet: Dependencies::NONE,
         };
         assert!(facts.covers(requirement));
@@ -586,5 +791,82 @@ mod tests {
             .unwrap();
         assert_eq!(plan.reserve(&memory, &table, 35), Err(Error::Capacity));
         memory.free(held).unwrap();
+    }
+
+    #[test]
+    fn prepare_regions_share_charged_backings_and_exact_grants_cover_their_geometry() {
+        let region = |backing, offset, bytes, alignment| RegionRequirement {
+            backing,
+            offset,
+            bytes,
+            alignment,
+        };
+        let slot = SlotRequirements {
+            rows: region(1, 0, 1024, 4),
+            descriptor_source: region(1, 1024, 4096, 256),
+            descriptors: region(1, 5120, 4096, 256),
+            push: region(1, 9216, 512, 4),
+            readback: region(1, 9728, 64, 4),
+            signal: region(1, 9792, 4, 4),
+            extra: region(1, 9796, 256, 4),
+        };
+        let mut backings = [None; PREPARE_BACKINGS];
+        backings[0] = Some(BackingRequirement {
+            tier: Tier::Ram,
+            ask: Ask::from((8192, 4096)),
+        });
+        backings[1] = Some(BackingRequirement {
+            tier: Tier::Ram,
+            ask: Ask::from((12 * 1024, 4096)),
+        });
+        let prepare = PrepareRequirements::new(
+            4096,
+            128,
+            region(0, 0, 4096, 1),
+            region(0, 4096, 512, 4),
+            [Some(slot), None],
+            backings,
+        )
+        .unwrap();
+        let asks = requirements(25, EMPTY).with_prepare(prepare);
+        assert_eq!(asks.bytes(Tier::Ram), Ok(20 * 1024));
+
+        let mut memory = memory::ObjectMemory::<8, 8>::new(49);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 24 * 1024,
+                },
+            )
+            .unwrap();
+        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+        let table = BudgetTable {
+            generation: 7,
+            ram_bytes: 20 * 1024,
+            vram_bytes: 0,
+        };
+        let plan = resource_plan(&asks, &facts, &table).unwrap();
+        let mut progress = plan.reserve(&memory, &table, 41).unwrap();
+        progress.mark_ready().unwrap();
+        let ready = progress.ready_facts(11, 11);
+        assert!(ready.covers_requirements(&asks));
+
+        let changed = requirements(25, EMPTY);
+        assert!(!ready.covers_requirements(&changed));
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    ram_bytes: 20 * 1024 - 1,
+                    ..table
+                }
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
     }
 }
