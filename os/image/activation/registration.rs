@@ -75,4 +75,13 @@ impl<'a> PreparedBinding<'a> {
             reactivation,
         })
     }
+
+    /// Snapshot the exact resource grant at the binding publication point.
+    /// The snapshot is not an owner: C4 must recheck a later seal against a
+    /// value republished by the live Resources owner.
+    pub(crate) fn ready_facts(&self) -> Option<super::resources::ReadyFacts> {
+        let instance = self.acceptance.instance();
+        self.resource_progress
+            .map(|progress| progress.ready_facts(instance, instance))
+    }
 }
