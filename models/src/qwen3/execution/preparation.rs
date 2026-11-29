@@ -7,6 +7,7 @@
 use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::program::RelocationSlot,
+    memory::state::transfer::MappedRange,
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
@@ -58,12 +59,24 @@ impl<'a> ProgramPreparation<'a> {
         graph.template_key(self.identity.image(), shape)
     }
 
-    /// Bind current operand ranges only inside this preparation's live domain.
-    pub fn binding_key<'b>(&self, operands: BindingOperands<'b>) -> BindingKey<'b> {
-        BindingKey {
-            domain: self.identity.domain(),
-            operands,
+    /// Bind the dense data ports in their recorded order inside this live domain.
+    pub fn binding_key(
+        &self,
+        slot: &SlotLease<'_, 'a>,
+        metadata_destination: MappedRange<'a>,
+    ) -> Result<BindingKey<'a>> {
+        if slot.identity().owner() != self.owner {
+            return Err(Error::Stale);
         }
+        let storage = slot.storage();
+        Ok(BindingKey {
+            domain: self.identity.domain(),
+            operands: BindingOperands::Inline([
+                Some(storage.rows),
+                Some(metadata_destination),
+                Some(storage.readback),
+            ]),
+        })
     }
 
     pub fn slots(&self) -> &BindingSlots<'a> {
