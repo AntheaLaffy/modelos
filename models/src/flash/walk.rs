@@ -46,7 +46,9 @@ use core::{
     sync::atomic::{fence, AtomicU32, AtomicU64, Ordering},
 };
 #[cfg(feature = "kernel")]
-use modelos_core::image::{activation::body::WeightReader, FileRange};
+use modelos_core::image::activation::body::WeightReader;
+#[cfg(any(feature = "kernel", test))]
+use modelos_core::image::FileRange;
 use modelos_core::{
     engine::CpuKernels, gpu::page_tables::Mapping, platform::objects::RamBuffer, resources::Rows,
     Error, Result,
@@ -75,6 +77,10 @@ pub const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
 pub const MAX_HELPERS: usize = 15;
 /// What a weight read in flight is for, as its tag comes back from the reader.
+#[cfg(feature = "kernel")]
+const PLE_LANES: usize = modelos_core::disk::weights::LANES;
+#[cfg(not(feature = "kernel"))]
+const PLE_LANES: usize = 4;
 const TAG_PLE: u32 = 1;
 const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
@@ -466,9 +472,13 @@ pub struct Filler {
     ple_selected: Cell<*const u32>,
     ple_count: Cell<u32>,
     ple_cursor: Cell<u32>,
+    /// Issued rows and their original output indices, one per reader lane.
+    ple_next: Cell<u32>,
+    ple_pending: [Cell<Option<u32>>; PLE_LANES],
     ple_out: Cell<*mut f32>,
-    /// One row's bytes in flight, and the probe's decoded row.
-    ple_raw: UnsafeCell<[u8; 128]>,
+    /// Independent row destinations until each original disk Move fences.
+    /// The startup probe uses lane zero before request rows are issued.
+    ple_raw: UnsafeCell<[[u8; 128]; PLE_LANES]>,
     probe_out: UnsafeCell<[f32; super::ple::HEAD_DIM]>,
     probe_pending: Cell<bool>,
     /// What the read in flight is for: 1 a round's PLE row, 2 an Expert
@@ -566,8 +576,10 @@ impl Filler {
             ple_selected: Cell::new(core::ptr::null()),
             ple_count: Cell::new(0),
             ple_cursor: Cell::new(0),
+            ple_next: Cell::new(0),
+            ple_pending: [const { Cell::new(None) }; PLE_LANES],
             ple_out: Cell::new(core::ptr::null_mut()),
-            ple_raw: UnsafeCell::new([0; 128]),
+            ple_raw: UnsafeCell::new([[0; 128]; PLE_LANES]),
             #[cfg(feature = "kernel")]
             tables: UnsafeCell::new(None),
             probe_out: UnsafeCell::new([0.; super::ple::HEAD_DIM]),
@@ -596,6 +608,7 @@ impl Filler {
         self.ple_selected.set(rows);
         self.ple_out.set(out);
         self.ple_cursor.set(0);
+        self.ple_next.set(0);
         // No table: nothing to read, and the round is ready as staged.
         self.ple_count
             .set(if self.ple_base.get() == 0 { 0 } else { count });
@@ -1543,22 +1556,32 @@ impl Filler {
         use super::ple;
         let fills = &self.fills;
         while let Some(tag) = reader.landed()? {
-            let raw = &*self.ple_raw.get();
             match tag {
-                TAG_PLE => {
-                    self.inflight.set(0);
-                    let at = self.ple_cursor.get() as usize;
+                tag if tag & 0xff == TAG_PLE => {
+                    let lane = (tag >> 8) as usize;
+                    let at = self
+                        .ple_pending
+                        .get(lane)
+                        .and_then(|pending| pending.take())
+                        .ok_or(Error::State)? as usize;
                     let out = core::slice::from_raw_parts_mut(
                         self.ple_out.get().add(at * ple::HEAD_DIM),
                         ple::HEAD_DIM,
                     );
-                    ple::dequant(raw, out);
-                    self.ple_cursor.set(at as u32 + 1);
+                    ple::dequant(&(*self.ple_raw.get())[lane], out);
+                    self.ple_cursor.set(self.ple_cursor.get() + 1);
+                    if self
+                        .ple_pending
+                        .iter()
+                        .all(|pending| pending.get().is_none())
+                    {
+                        self.inflight.set(0);
+                    }
                 }
                 TAG_PROBE => {
                     self.inflight.set(0);
                     let out = &mut *self.probe_out.get();
-                    ple::dequant(raw, out);
+                    ple::dequant(&(*self.ple_raw.get())[0], out);
                     let matches = out[..8] == ple::PROBE_HEAD[..]
                         && out[ple::HEAD_DIM - 8..] == ple::PROBE_TAIL[..];
                     fills
@@ -1579,6 +1602,59 @@ impl Filler {
             }
         }
         Ok(())
+    }
+    /// Issue PLE rows on every free lane of the original weight reader.
+    /// Each tag retains its output index, so out-of-order disk completions
+    /// decode into their own row. A destination is reused only after land().
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn serve_ple(
+        &self,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+    ) -> Result<bool> {
+        use super::ple;
+        let table = self.ple_base.get();
+        if self.probe_pending.get() {
+            if self.inflight.get() == 0
+                && reader.read(
+                    FileRange {
+                        offset: table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES,
+                        bytes: ple::ROW_BYTES,
+                    },
+                    (*self.ple_raw.get())[0].as_mut_ptr(),
+                    TAG_PROBE,
+                )?
+            {
+                self.inflight.set(3);
+            }
+            return Ok(true);
+        }
+        while self.ple_next.get() < self.ple_count.get() && reader.free() {
+            let Some(lane) = self.ple_pending.iter().position(|p| p.get().is_none()) else {
+                break;
+            };
+            let at = self.ple_next.get();
+            let selected = self.ple_selected.get();
+            let rows = if selected.is_null() {
+                (*self.ple_rows.get()).as_ptr()
+            } else {
+                selected
+            };
+            let row = rows.add(at as usize).read();
+            if !reader.read(
+                FileRange {
+                    offset: table + u64::from(row) * ple::ROW_BYTES,
+                    bytes: ple::ROW_BYTES,
+                },
+                (*self.ple_raw.get())[lane].as_mut_ptr(),
+                TAG_PLE | ((lane as u32) << 8),
+            )? {
+                break;
+            }
+            self.ple_pending[lane].set(Some(at));
+            self.ple_next.set(at + 1);
+            self.inflight.set(1);
+        }
+        Ok(self.ple_cursor.get() < self.ple_count.get())
     }
     /// The Expert request's half of the owner's pass, the one path every
     /// missed blob is read by (the walk's step and a composed round's
@@ -1682,49 +1758,7 @@ impl Filler {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
             // The PLE rows first: layer 0's walk waits on them.
-            let table = self.ple_base.get();
-            let raw = unsafe { (*self.ple_raw.get()).as_mut_ptr() };
-            if self.inflight.get() == 0 && self.probe_pending.get() {
-                let offset = table + u64::from(ple::PROBE_ROW) * ple::ROW_BYTES;
-                if unsafe {
-                    reader.read(
-                        FileRange {
-                            offset,
-                            bytes: ple::ROW_BYTES,
-                        },
-                        raw,
-                        TAG_PROBE,
-                    )
-                }? {
-                    self.inflight.set(3);
-                }
-                return Ok(());
-            }
-            if self.ple_cursor.get() < self.ple_count.get() {
-                if self.inflight.get() == 0 {
-                    let row = unsafe {
-                        let selected = self.ple_selected.get();
-                        let rows = if selected.is_null() {
-                            (*self.ple_rows.get()).as_ptr()
-                        } else {
-                            selected
-                        };
-                        rows.add(self.ple_cursor.get() as usize).read()
-                    };
-                    let offset = table + u64::from(row) * ple::ROW_BYTES;
-                    if unsafe {
-                        reader.read(
-                            FileRange {
-                                offset,
-                                bytes: ple::ROW_BYTES,
-                            },
-                            raw,
-                            TAG_PLE,
-                        )
-                    }? {
-                        self.inflight.set(1);
-                    }
-                }
+            if self.serve_ple(&mut *reader)? {
                 return Ok(());
             }
             if self.inflight.get() != 0 {

@@ -305,3 +305,112 @@ impl Filler {
         })
     }
 }
+
+#[test]
+fn ple_rows_share_the_original_reader_depth_and_keep_their_output_indices() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            struct Rows {
+                pending: Vec<(FileRange, *mut u8, u32)>,
+                budget: usize,
+                refuse: bool,
+                posted: usize,
+                most: usize,
+            }
+            impl SlotReads for Rows {
+                fn free(&self) -> bool {
+                    self.pending.len() < DEPTH
+                }
+                fn busy(&self) -> bool {
+                    !self.pending.is_empty()
+                }
+                unsafe fn read(&mut self, range: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+                    if self.refuse {
+                        self.refuse = false;
+                        return Ok(false);
+                    }
+                    assert!(self.free());
+                    self.pending.push((range, to, tag));
+                    self.posted += 1;
+                    self.most = self.most.max(self.pending.len());
+                    Ok(true)
+                }
+                unsafe fn landed(&mut self) -> Result<Option<u32>> {
+                    if self.budget == 0 {
+                        return Ok(None);
+                    }
+                    let Some((range, to, tag)) = self.pending.pop() else {
+                        return Ok(None);
+                    };
+                    self.budget -= 1;
+                    let row = (range.offset - 4096) / crate::flash::ple::ROW_BYTES;
+                    for block in 0..5 {
+                        to.add(block * 18).cast::<u16>().write_unaligned(0x3c00);
+                        core::ptr::write_bytes(to.add(block * 18 + 2), row as u8, 16);
+                    }
+                    Ok(Some(tag))
+                }
+            }
+            let filler = Filler::new();
+            filler.ple_base.set(4096);
+            let rows: Vec<u32> = (0..11).map(|i| i * 7 + 1).collect();
+            let mut output = std::vec![12345.; rows.len()*crate::flash::ple::HEAD_DIM];
+            filler
+                .start_ple(rows.as_ptr(), rows.len(), output.as_mut_ptr())
+                .unwrap();
+            let mut disk = Rows {
+                pending: Vec::new(),
+                budget: 0,
+                refuse: true,
+                posted: 0,
+                most: 0,
+            };
+            assert!(filler.serve_ple(&mut disk).unwrap());
+            assert_eq!(filler.ple_next.get(), 0, "refusal retains the same row");
+            assert!(filler.serve_ple(&mut disk).unwrap());
+            assert_eq!(disk.pending.len(), DEPTH, "use every existing reader lane");
+            assert_eq!(filler.ple_cursor.get(), 0);
+            assert!(output.iter().all(|v| *v == 12345.));
+            // Complete the newest row first, retain other writers, and refill
+            // only its freed destination. No earlier row is falsely decoded.
+            disk.budget = 1;
+            filler.land(&mut disk).unwrap();
+            assert_eq!(filler.ple_cursor.get(), 1);
+            assert!(output[..3 * crate::flash::ple::HEAD_DIM]
+                .iter()
+                .all(|v| *v == 12345.));
+            assert!(filler.serve_ple(&mut disk).unwrap());
+            while filler.ple_cursor.get() < rows.len() as u32 {
+                disk.budget = 1;
+                filler.land(&mut disk).unwrap();
+                filler.serve_ple(&mut disk).unwrap();
+            }
+            assert!(!disk.busy());
+            assert_eq!(disk.posted, rows.len());
+            assert_eq!(disk.most, DEPTH);
+            assert_eq!(filler.inflight.get(), 0);
+            for (at, row) in rows.iter().enumerate() {
+                let mut raw = [0u8; 128];
+                for block in 0..5 {
+                    raw[block * 18..block * 18 + 2].copy_from_slice(&0x3c00u16.to_ne_bytes());
+                    raw[block * 18 + 2..block * 18 + 18].fill(*row as u8);
+                }
+                let mut expected = [0f32; crate::flash::ple::HEAD_DIM];
+                crate::flash::ple::dequant(&raw, &mut expected);
+                assert_eq!(
+                    &output[at * expected.len()..(at + 1) * expected.len()],
+                    &expected
+                );
+            }
+            assert_eq!(filler.fills.ple_ready.load(Ordering::Acquire), 0);
+            assert_eq!(
+                filler.fills.ple_quiet.load(Ordering::Acquire),
+                0,
+                "row completion alone does not publish the source generation"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
