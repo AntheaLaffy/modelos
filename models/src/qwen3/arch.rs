@@ -7,6 +7,10 @@ use modelos_core::{
 };
 
 pub const GRAPH_BYTES: usize = 8 << 10;
+/// Revision of the dense graph contract used to retain a recorded Program.
+pub const DENSE_GRAPH_VERSION: u64 = 1;
+/// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
+pub const DENSE_VOCABULARY_ABI: u32 = 1;
 /// The complete one-row dense decode and sampling pass already implemented by
 /// the original native Program. Wider and prompt geometries stay on their
 /// compatibility path until their fixed binding is installed as well.
@@ -232,10 +236,20 @@ mod tests {
         let graph = Graph::parse(&bytes[..used])
             .unwrap()
             .with_shape_classes(dense_shapes())
+            .unwrap()
+            .with_template_revision(DENSE_GRAPH_VERSION, DENSE_VOCABULARY_ABI)
             .unwrap();
         let shape = graph.shape_class(DENSE_DECODE_CLASS).unwrap();
         assert_eq!(shape.passes, &DENSE_DECODE_PASSES);
         assert_eq!(graph.stages(), Op::ALL.len() as u32);
+        let image = modelos_core::resources::ObjectId {
+            namespace: 7,
+            slot: 3,
+            generation: 11,
+        };
+        let key = graph.template_key(image, DENSE_DECODE_CLASS).unwrap();
+        assert_eq!(key.graph_version, DENSE_GRAPH_VERSION);
+        assert_eq!(key.vocabulary_abi, DENSE_VOCABULARY_ABI);
 
         let mut ports = 0;
         visit_declared_ports(&graph, DENSE_DECODE_CLASS, 0, 0..33, |_, _| {

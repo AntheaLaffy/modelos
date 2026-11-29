@@ -1393,6 +1393,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         let graph =
             modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
                 .and_then(|graph| graph.with_shape_classes(qwen3::arch::dense_shapes()))
+                .and_then(|graph| {
+                    graph.with_template_revision(
+                        qwen3::arch::DENSE_GRAPH_VERSION,
+                        qwen3::arch::DENSE_VOCABULARY_ABI,
+                    )
+                })
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
         modelos_core::model::ModelGraphBinding::new(graph, shape)
     }
