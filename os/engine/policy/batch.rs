@@ -27,7 +27,36 @@ pub struct PlannerEpoch {
     pub instance: u64,
     pub instance_generation: u64,
     pub activation_generation: u64,
+    pub resource_grant: u64,
+    pub requirements_generation: u64,
+    pub budget_generation: u64,
     pub policy_epoch: u64,
+}
+
+#[cfg(feature = "kernel")]
+impl PlannerEpoch {
+    /// Freeze the identities of the actual C7 grant that covers this shape.
+    /// This reads values only; the activation owner remains the sole owner of
+    /// reservation, retry and release.
+    pub fn from_ready_facts(
+        facts: &crate::image::activation::resources::ReadyFacts,
+        requirements: &crate::image::activation::resources::Requirements,
+        policy_epoch: u64,
+    ) -> Result<Self> {
+        if !facts.covers_requirements(requirements) {
+            return Err(Error::Stale);
+        }
+        let grant = facts.grant.ok_or(Error::Stale)?;
+        Ok(Self {
+            instance: facts.instance,
+            instance_generation: facts.instance_generation,
+            activation_generation: facts.activation_generation,
+            resource_grant: grant.identity,
+            requirements_generation: grant.plan.requirements.get(),
+            budget_generation: grant.plan.budget_generation,
+            policy_epoch,
+        })
+    }
 }
 
 /// The kind of useful work one ready Request carries.
@@ -101,6 +130,40 @@ impl<A, S> ReadySnapshot<'_, A, S> {
     /// Whether a later seal still observes the generations this snapshot did.
     pub fn is_current(&self, current: PlannerEpoch) -> bool {
         self.epoch == current
+    }
+}
+
+#[cfg(feature = "kernel")]
+impl<'a, S> ReadySnapshot<'a, crate::image::activation::resources::ReadyFacts, S> {
+    /// Build a planner view only from an exact, activation-owned resource
+    /// grant. No allocation or activation state transition happens here.
+    pub fn from_ready_facts(
+        admission: &'a crate::image::activation::resources::ReadyFacts,
+        requirements: &crate::image::activation::resources::Requirements,
+        policy_epoch: u64,
+        ready_requests: &'a [ReadyRequest],
+        pass_demands: &'a [PassDemand],
+        in_flight: &'a [InFlightFact<S>],
+    ) -> Result<Self> {
+        Ok(Self {
+            admission,
+            epoch: PlannerEpoch::from_ready_facts(admission, requirements, policy_epoch)?,
+            ready_requests,
+            pass_demands,
+            in_flight,
+        })
+    }
+
+    /// Recheck the exact grant and budget generation before sealing this
+    /// snapshot. A new activation or policy plan makes the view stale.
+    pub fn remains_ready(
+        &self,
+        current: &crate::image::activation::resources::ReadyFacts,
+        requirements: &crate::image::activation::resources::Requirements,
+        policy_epoch: u64,
+    ) -> bool {
+        PlannerEpoch::from_ready_facts(current, requirements, policy_epoch)
+            .is_ok_and(|epoch| self.epoch == epoch)
     }
 }
 
@@ -822,6 +885,7 @@ mod tests {
             instance_generation: 4,
             activation_generation: 5,
             policy_epoch: 6,
+            ..PlannerEpoch::default()
         };
         let requests = [ReadyRequest {
             key: RequestKey {
@@ -871,6 +935,83 @@ mod tests {
         }));
     }
 
+    #[cfg(feature = "kernel")]
+    #[test]
+    fn a_snapshot_tracks_the_exact_resource_grant_and_budget_generation() {
+        use crate::{
+            image::activation::resources::{
+                Dependencies, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant,
+                ResourcePlanIdentity,
+            },
+            memory::Ask,
+        };
+
+        const EMPTY: Ask = Ask {
+            bytes: 0,
+            alignment: 1,
+            pieces: false,
+        };
+        let requirements =
+            Requirements::new(RequirementIdentity::new(9).unwrap(), [EMPTY; 7], [EMPTY; 3]);
+        let ready = ReadyFacts {
+            instance: 3,
+            instance_generation: 4,
+            activation_generation: 5,
+            grant: Some(ResourceGrant {
+                identity: 5,
+                plan: ResourcePlanIdentity {
+                    requirements: requirements.identity(),
+                    budget_generation: 6,
+                },
+                requirements: Some(requirements),
+            }),
+            unmet: Dependencies::NONE,
+        };
+        let snapshot: ReadySnapshot<'_, ReadyFacts, u8> =
+            ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[], &[]).unwrap();
+        assert_eq!(
+            snapshot.epoch,
+            PlannerEpoch {
+                instance: 3,
+                instance_generation: 4,
+                activation_generation: 5,
+                resource_grant: 5,
+                requirements_generation: 9,
+                budget_generation: 6,
+                policy_epoch: 7,
+            }
+        );
+        assert!(snapshot.remains_ready(&ready, &requirements, 7));
+
+        let mut changed_budget = ready;
+        changed_budget
+            .grant
+            .as_mut()
+            .unwrap()
+            .plan
+            .budget_generation = 8;
+        assert!(!snapshot.remains_ready(&changed_budget, &requirements, 7));
+
+        let mut waiting = ready;
+        waiting.unmet = Dependencies::STATE;
+        assert!(!snapshot.remains_ready(&waiting, &requirements, 7));
+
+        let changed_requirements = Requirements::new(
+            RequirementIdentity::new(10).unwrap(),
+            [EMPTY; 7],
+            [EMPTY; 3],
+        );
+        assert!(ReadySnapshot::<ReadyFacts, u8>::from_ready_facts(
+            &ready,
+            &changed_requirements,
+            7,
+            &[],
+            &[],
+            &[],
+        )
+        .is_err());
+    }
+
     #[test]
     fn planner_storage_is_reused_and_intent_totals_are_derived_from_entries() {
         let epoch = PlannerEpoch {
@@ -878,6 +1019,7 @@ mod tests {
             instance_generation: 2,
             activation_generation: 3,
             policy_epoch: 4,
+            ..PlannerEpoch::default()
         };
         let mut planner = Planner::new(2, 3).unwrap();
         let entry_storage = planner.entries.as_ptr();
@@ -1075,6 +1217,7 @@ mod tests {
                 instance_generation: 1,
                 activation_generation: 1,
                 policy_epoch: 1,
+                ..PlannerEpoch::default()
             },
             ready_requests: &requests,
             pass_demands: &demands,
@@ -1125,6 +1268,7 @@ mod tests {
                 instance_generation: 1,
                 activation_generation: 1,
                 policy_epoch: 1,
+                ..PlannerEpoch::default()
             },
             ready_requests: &requests,
             pass_demands: &demands,
@@ -1216,6 +1360,7 @@ mod tests {
                 instance_generation: 1,
                 activation_generation: 1,
                 policy_epoch: 1,
+                ..PlannerEpoch::default()
             },
             ready_requests: &requests,
             pass_demands: &demands,
@@ -1263,6 +1408,7 @@ mod tests {
             instance_generation: 2,
             activation_generation: 3,
             policy_epoch: 4,
+            ..PlannerEpoch::default()
         };
         let request = RequestKey {
             session: 5,
@@ -1313,6 +1459,7 @@ mod tests {
             instance_generation: 2,
             activation_generation: 3,
             policy_epoch: 4,
+            ..PlannerEpoch::default()
         };
         let request = RequestKey {
             session: 5,
