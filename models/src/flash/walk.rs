@@ -1000,6 +1000,8 @@ impl Filler {
     /// # Safety
     /// No pool writer or assignment until every accepted reader of this
     /// blob has drained. `end_prompt` follows those fences, including failure.
+    ///
+    /// The claimed blob at `index` of the request's own entry order.
     pub unsafe fn prompt_blob<'a, 'image>(
         &'a self,
         model: &'a super::Model<'image>,
@@ -1010,7 +1012,25 @@ impl Filler {
         if !self.prompt_ready(request)? || index >= request.count as usize {
             return Err(Error::State);
         }
-        let expert = self.fills.entries[index].load(Ordering::Relaxed);
+        let entry = self.fills.entries[index].load(Ordering::Relaxed);
+        self.prompt_blob_of(model, request, entry, mappings)
+    }
+    /// The claimed blob of `expert` in the request, wherever its entry sits.
+    /// One layer-wide claim lands every group's misses; a group then names
+    /// its own Experts rather than assuming they start at entry 0.
+    pub unsafe fn prompt_blob_of<'a, 'image>(
+        &'a self,
+        model: &'a super::Model<'image>,
+        request: PromptFill,
+        expert: u32,
+        mappings: &[&'a Mapping],
+    ) -> Result<PromptBlob<'a, 'image>> {
+        if !self.prompt_ready(request)? {
+            return Err(Error::State);
+        }
+        let index = (0..request.count as usize)
+            .find(|&i| self.fills.entries[i].load(Ordering::Relaxed) == expert)
+            .ok_or(Error::State)?;
         let slot = self.fills.slots[index].load(Ordering::Relaxed);
         if self.tier.slot_of(request.layer, expert) != Some(slot) {
             return Err(Error::State);
