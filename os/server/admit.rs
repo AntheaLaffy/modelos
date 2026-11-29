@@ -68,7 +68,7 @@ where
             interval,
         ) {
             Ok(handle) => {
-                crate::log::note(
+                crate::log::defer_note(
                     b"ROLE_REQUEST_ADMITTED session=",
                     &[
                         (b"", session),

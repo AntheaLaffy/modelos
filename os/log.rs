@@ -296,6 +296,11 @@ pub mod ring {
         true
     }
 
+    // The same serialized owner may compact already-sent bytes on append.
+    pub(super) fn remaining() -> usize {
+        BYTES - (HEAD.load(Ordering::Relaxed) - TAIL.load(Ordering::Relaxed)) as usize
+    }
+
     /// The bytes recorded since the last flush, for a host test.
     #[cfg(test)]
     pub fn recorded() -> &'static [u8] {
@@ -407,6 +412,31 @@ fn record_note(line: &[u8], mut flush: impl FnMut()) {
     flush();
     ring::record(line);
     flush();
+}
+
+#[cfg(any(test, all(feature = "kernel", target_os = "none")))]
+fn record_deferred_note(line: &[u8], mut flush: impl FnMut()) {
+    // These bounded notes fit in an empty ring. Drain preceding records only
+    // when their unsent bytes leave insufficient room; do not count a drop
+    // for a line that this same owner can retain after that drain.
+    if ring::remaining() < line.len() {
+        flush();
+    }
+    ring::record(line);
+}
+
+/// Keep an ordinary admission in the same RAM ring as its model rounds.
+/// Retirement/failure retains the existing flush; a full ring first drains
+/// preceding evidence. No allocation, separate writer or missing event.
+pub fn defer_note(label: &[u8], values: &[(&[u8], u64)]) {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    {
+        let mut line = [0u8; NOTE_LINE];
+        let at = fields(&mut line, label, values);
+        record_deferred_note(&line[..at], || unsafe { ring::flush() });
+    }
+    #[cfg(not(all(feature = "kernel", target_os = "none")))]
+    let _ = (label, values);
 }
 
 /// One rare-event line (a round's preparation, its refusal and its fence, an

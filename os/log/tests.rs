@@ -266,3 +266,63 @@ fn a_rejected_summary_can_retry_after_sent_storage_is_reclaimed() {
     assert!(ring::recorded().is_empty());
     empty();
 }
+
+#[test]
+fn admission_stays_in_ram_until_the_existing_retirement_flush() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    empty();
+    let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
+    let mut received = alloc::vec::Vec::new();
+    super::record_deferred_note(admission, || {
+        received.extend_from_slice(ring::recorded());
+        unsafe { ring::flush_port_free() };
+    });
+    assert!(received.is_empty(), "admission performs no serial flush");
+    assert_eq!(ring::recorded(), admission);
+    ring::record(b"original-round-fence\n");
+    super::record_note(b"ROLE_REQUEST_RETIRED session=1\n", || {
+        received.extend_from_slice(ring::recorded());
+        unsafe { ring::flush_port_free() };
+    });
+    assert_eq!(
+        received,
+        b"ROLE_REQUEST_ADMITTED session=1\noriginal-round-fence\nROLE_REQUEST_RETIRED session=1\n"
+    );
+    assert_eq!(ring::dropped(), 0);
+    assert!(ring::recorded().is_empty());
+}
+
+#[test]
+fn a_deferred_admission_drains_only_when_unsent_evidence_fills_the_ring() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    empty();
+    let full = alloc::vec![b'x'; ring::BYTES];
+    ring::record(&full);
+    let admission = b"ROLE_REQUEST_ADMITTED session=1\n";
+    let mut received = alloc::vec::Vec::new();
+    super::record_deferred_note(admission, || {
+        received.extend_from_slice(ring::recorded());
+        unsafe { ring::flush_port_free() };
+    });
+    assert_eq!(received, full);
+    assert_eq!(ring::recorded(), admission);
+    assert_eq!(
+        ring::dropped(),
+        0,
+        "the retained admission was never dropped"
+    );
+    empty();
+    ring::record(&full);
+    let mut sent = 0;
+    ring::drain_chunk(64, |bytes| {
+        sent = bytes.len();
+        bytes.len()
+    });
+    super::record_deferred_note(admission, || {
+        panic!("already-transmitted space is reusable")
+    });
+    assert_eq!(&ring::recorded()[..full.len() - sent], &full[sent..]);
+    assert!(ring::recorded().ends_with(admission));
+    assert_eq!(ring::dropped(), 0);
+    empty();
+}
