@@ -293,6 +293,16 @@ against their floors) are in the lane log as input for this step.
   (chain a layer's group stages into one Step's node list via `Node.after`), which
   removes the per-stage fence. Quote 425 ("现在先不做优化") keeps that a step-4
   change, not taken now; the counts below are the step-3 measurement.
+  What `first` measures on the composed path (code, 2026-11-29): the round's
+  `spent_first` is set by `first_routing()` (`models/src/flash/walk.rs:1243`,
+  called at `runtime/prompt.rs:1329` on `Phase::Route` when `layer == 0`), so
+  it is the span from round open to layer-0 routing -- the round's inputs, its
+  prelude and layer 0's first attention -- not a dedicated PLE offload read.
+  The 125 ms the older receipts showed is that whole prelude on that tree; on
+  the 11-29 composed tree it is 14.7 ms (decode) / 36.6 ms (prefill), and the
+  PLE read is one part of it, not the whole. (The native path's `:2504` sets
+  `spent_first` to step 0's first-doorbell wait instead; r3 is composed, so it
+  took the `first_routing()` span.)
   The round's fenced-Stage count is now read into the retirement line as
   `stages=` (`round.sequence`, one per `prompt_program`). Measured on the
   `stages=` build (`bench-agentx-flash-modelos-sample20-1795940600804716210`,
