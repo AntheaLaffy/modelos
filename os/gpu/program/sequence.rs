@@ -346,6 +346,12 @@ impl RecordedProgram<'_> {
     }
 
     pub(super) fn restore(&self, storage: &mut super::Storage<'_>) -> Result<()> {
+        self.check_storage(storage)?;
+        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        Ok(())
+    }
+
+    pub(super) fn check_storage(&self, storage: &super::Storage<'_>) -> Result<()> {
         storage.validate()?;
         let layout = self.layout;
         if layout.descriptor_va != storage.descriptors.address()
@@ -359,7 +365,11 @@ impl RecordedProgram<'_> {
         {
             return Err(Error::Invalid);
         }
-        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        if self.recording.bytes > storage.descriptor_bytes.len()
+            || self.recording.words > storage.push_words.len()
+        {
+            return Err(Error::Bounds);
+        }
         Ok(())
     }
 }
@@ -1617,6 +1627,7 @@ mod encoding_tests {
         use core::cell::UnsafeCell;
         let mut owner = test_support::Owner::new();
         let target = owner.map(0x500000000, 8192);
+        let source = owner.map_in(Tier::Ram, 0x400000000, 8192);
         let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
         let signal = MappedRange::new(&commands, 512, 4).unwrap();
         let signal_cpu = UnsafeCell::new(0);
@@ -1634,7 +1645,10 @@ mod encoding_tests {
             false,
         )
         .unwrap();
-        let copy = sequence.copy_slot(0x400000000, 0x710000000, 4096).unwrap();
+        sequence
+            .upload_descriptors(source.virtual_address())
+            .unwrap();
+        let copy = sequence.copy_slot(0x420000000, 0x710000000, 4096).unwrap();
         let args = sequence
             .kernel_with_arguments(
                 &prototype(),
@@ -1675,7 +1689,7 @@ mod encoding_tests {
         push.fill(0xffffffff);
         let mut storage = Storage {
             descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
-            descriptor_source: None,
+            descriptor_source: Some(MappedRange::new(&source, 0, 8192).unwrap()),
             descriptor_bytes: &mut stage.0,
             push: MappedRange::new(&commands, 0, 512).unwrap(),
             push_words: &mut push,
@@ -1688,7 +1702,7 @@ mod encoding_tests {
             initialize_context: false,
         };
         let operands = [CopyOperands {
-            source: 0x400002000,
+            source: 0x420002000,
             destination: 0x710000000,
             bytes: 8192,
         }];
@@ -1713,7 +1727,7 @@ mod encoding_tests {
         assert_eq!(
             recorded_copies.next(),
             Some(Ok(CopyOperands {
-                source: 0x400000000,
+                source: 0x420000000,
                 destination: 0x710000000,
                 bytes: 4096,
             }))
@@ -1724,12 +1738,33 @@ mod encoding_tests {
             &storage.descriptor_bytes[0x388..done.bytes],
             &before[0x388..done.bytes]
         );
-        assert_eq!(storage.push_words[4], operands[0].source as u32);
-        assert_eq!(storage.push_words[8], operands[0].bytes);
+        assert_eq!(storage.push_words[23 + 4], operands[0].source as u32);
+        assert_eq!(storage.push_words[23 + 8], operands[0].bytes);
         assert_eq!(
-            &storage.push_words[9..done.words],
-            &original_push[9..done.words]
+            &storage.push_words[23 + 9..done.words],
+            &original_push[23 + 9..done.words]
         );
+
+        assert_eq!(&storage.push_words[..23], &original_push[..23]);
+        let new_arg = 23_u64.to_le_bytes();
+        let new_copy = [CopyOperands {
+            bytes: 2048,
+            ..operands[0]
+        }];
+        // Only the CPU source is edited. The published Program already
+        // transfers it before its first root.
+        assert_eq!(
+            unsafe { template.refresh_fixed_slot(&mut storage, &new_copy, &[&new_arg]) },
+            Ok(done),
+        );
+        assert_eq!(&storage.descriptor_bytes[..0x380], &before[..0x380]);
+        assert_eq!(&storage.descriptor_bytes[0x380..0x388], &new_arg);
+        assert_eq!(
+            &storage.descriptor_bytes[0x388..done.bytes],
+            &before[0x388..done.bytes]
+        );
+        assert_eq!(storage.push_words[23 + 8], 2048);
+        assert_eq!(&storage.push_words[..23], &original_push[..23]);
     }
 
     #[test]
