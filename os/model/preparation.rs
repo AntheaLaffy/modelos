@@ -52,6 +52,12 @@ impl<'a, T> PreparationAlias<'a, T> {
         self.cpu
     }
 
+    /// Return the original owner-backed range and alias without shortening
+    /// their lifetime to a borrow of this wrapper.
+    pub fn into_parts(self) -> (Option<MappedRange<'a>>, &'a mut [T]) {
+        (self.range, self.cpu)
+    }
+
     fn matches(&self, declared: PreparationRegion) -> bool {
         range_matches(self.range, declared)
             && if declared.bytes == 0 {
@@ -281,5 +287,14 @@ mod tests {
             bytes: 4,
             alignment: 4,
         }));
+    }
+
+    #[test]
+    fn alias_parts_keep_the_owner_borrow() {
+        let mut empty = [0u32; 0];
+        let alias = unsafe { PreparationAlias::from_parts(None, &mut empty) }.unwrap();
+        let (range, cpu) = alias.into_parts();
+        assert!(range.is_none());
+        assert!(cpu.is_empty());
     }
 }
