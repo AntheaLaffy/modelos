@@ -99,8 +99,15 @@ impl Engine for ModelGpu<'_> {
             .native
             .as_ref()
             .map_or(crate::engine::policy::Shape::OPEN, |native| native.shape());
-        let plan =
-            crate::engine::policy::step_plan(self.table, shape, live, prompts, decodes, left);
+        let plan = crate::engine::policy::batch::legacy_step(
+            self.table,
+            shape,
+            live,
+            prompts,
+            decodes,
+            left,
+        )
+        .plan;
         self.plan = Some(plan);
         if let Some(native) = self.native.as_mut() {
             native.plan_round(plan.round);
@@ -314,6 +321,66 @@ pub unsafe fn instance_vram_share(id: u64) -> Result<u64> {
 /// Serialized registry owner, as for instance_by_id.
 pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
     registry::set_vram_share(id, bytes)
+}
+
+impl ModelGpu<'_> {
+    /// Compatibility readiness over the existing activation binding.  The
+    /// registry's logical Instance numbers are monotonic and never reused,
+    /// so the logical id is also this R0 Instance identity epoch.  A wake
+    /// changes the separately recorded activation/grant generation.
+    fn resource_ready_facts(
+        &self,
+        instance: u64,
+        state: InstanceState,
+    ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
+        use crate::image::activation::resources::{
+            Dependencies, ReadyFacts, RequirementIdentity, ResourceGrant,
+            ResourcePlanIdentity,
+        };
+        if instance == 0 {
+            return Err(Error::Invalid);
+        }
+        let activation_generation = self.native.as_ref().map_or(0, |native| native.activation_id());
+        let requirement = RequirementIdentity::new(activation_generation);
+        let mut unmet = Dependencies::NONE;
+        if state != InstanceState::Ready {
+            unmet = unmet.union(Dependencies::ACTIVATION);
+        }
+        if requirement.is_none() {
+            unmet = unmet.union(Dependencies::RESOURCES);
+        }
+        Ok(ReadyFacts {
+            instance,
+            instance_generation: instance,
+            activation_generation,
+            grant: requirement.map(|requirements| ResourceGrant {
+                identity: activation_generation,
+                plan: ResourcePlanIdentity {
+                    requirements,
+                    // The old path has one compiled-in table epoch.  A later
+                    // C7 reservation supplies the actual BudgetTable epoch.
+                    budget_generation: 0,
+                },
+            }),
+            unmet,
+        })
+    }
+}
+
+/// Allocation-free C7 facts for C4's ReadySnapshot.  This reads the same
+/// registered Instance and retained activation binding that the owner will
+/// launch; it does not enter or advance the activation state machine.
+///
+/// # Safety
+/// The serialized owner excludes registry retirement or rebind while the
+/// returned value is read.
+pub unsafe fn ready_facts(
+    instance: u64,
+) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
+    let registered = registry::get(instance)?;
+    registered
+        .engine
+        .resource_ready_facts(instance, registered.state())
 }
 
 /// Sum the free host/device request memory of every live Instance.

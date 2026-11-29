@@ -40,6 +40,20 @@ fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate:
 }
 
 #[test]
+fn compatibility_readiness_keeps_activation_and_resource_dependencies_explicit() {
+    use crate::image::activation::resources::{Dependencies, RequirementIdentity};
+    let gpu = gpu();
+    let facts = gpu
+        .resource_ready_facts(7, InstanceState::Activating)
+        .unwrap();
+    assert_eq!((facts.instance, facts.instance_generation), (7, 7));
+    assert_eq!(facts.activation_generation, 0);
+    assert!(facts.unmet.contains(Dependencies::ACTIVATION));
+    assert!(facts.unmet.contains(Dependencies::RESOURCES));
+    assert!(!facts.covers(RequirementIdentity::new(1).unwrap()));
+}
+
+#[test]
 fn prompts_share_the_images_total_rows() {
     let mut gpu = gpu();
     for batch in [1, 2, 3, 15, 16] {
