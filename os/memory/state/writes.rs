@@ -42,10 +42,38 @@ enum WriteStatus {
 
 impl<'a> StepWrites<'a> {
     pub fn begin(step: &StepId, intents: &'a [WriteIntent<'a>]) -> Result<Self> {
+        let mut writes = Self {
+            step: step.get(),
+            intents: &[],
+            status: WriteStatus::Writing,
+        };
+        writes.extend(step, intents)?;
+        Ok(writes)
+    }
+
+    /// Add the dependent rows after seal while preserving the known writers.
+    /// Holding the unconsumed StepId ensures this happens before preparation.
+    /// The final order follows the Step's batch, even if known rows moved.
+    pub fn extend(&mut self, step: &StepId, intents: &'a [WriteIntent<'a>]) -> Result<()> {
+        if self.step != step.get() || self.status != WriteStatus::Writing {
+            return Err(Error::Stale);
+        }
         if intents.is_empty() {
             return Err(Error::Invalid);
         }
-        let step = step.get();
+        for known in self.intents {
+            if known.lease.writer() != Some(self.step)
+                || !intents.iter().any(|intent| {
+                    intent.work == known.work
+                        && core::ptr::eq(intent.lease, known.lease)
+                        && intent.tokens == known.tokens
+                        && intent.kind == known.kind
+                })
+            {
+                return Err(Error::Stale);
+            }
+        }
+        let already_claimed = |handle| self.intents.iter().any(|i| i.work.handle == handle);
         for (index, intent) in intents.iter().enumerate() {
             let work = intent.work;
             if intents[..index]
@@ -58,19 +86,23 @@ impl<'a> StepWrites<'a> {
             {
                 return Err(Error::Invalid);
             }
-            intent.lease.check_begin(step, work.position, work.count)?;
+            if !already_claimed(work.handle) {
+                intent
+                    .lease
+                    .check_begin(self.step, work.position, work.count)?;
+            }
         }
-        for intent in intents {
+        for intent in intents
+            .iter()
+            .filter(|intent| !already_claimed(intent.work.handle))
+        {
             intent
                 .lease
-                .begin_write(step, intent.work.position, intent.work.count)
+                .begin_write(self.step, intent.work.position, intent.work.count)
                 .expect("all writers were validated before claiming any");
         }
-        Ok(Self {
-            step,
-            intents,
-            status: WriteStatus::Writing,
-        })
+        self.intents = intents;
+        Ok(())
     }
 
     fn release_writers(&mut self) {
@@ -303,17 +335,31 @@ impl<'a> StateRecovery<'a> {
     }
 }
 
-/// Inputs a scheduler can use to seal a dependent Step.
-pub struct CommittedInputs<'a>(InputSource<'a>);
+/// Inputs a scheduler can use to seal a Step. A batch can contain both
+/// predecessor rows and the new Requests' already leased inputs.
+pub struct CommittedInputs<'a> {
+    previous: Option<Predecessor<'a>>,
+    known: Option<&'a StepWrites<'a>>,
+}
 
-enum InputSource<'a> {
-    Previous {
-        output: &'a CompletedStep<'a>,
-        state: &'a CommittedState<'a>,
-    },
-    Known {
-        writes: &'a StepWrites<'a>,
-    },
+struct Predecessor<'a> {
+    output: &'a CompletedStep<'a>,
+    state: &'a CommittedState<'a>,
+}
+
+/// Which actual Step warrants a row. A planner can match a deferred input
+/// to the specific Step it waited for, separately from comparing its Version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CommittedInputOrigin {
+    Known { step: u64 },
+    Predecessor { step: u64 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CommittedInput {
+    pub version: Version,
+    pub token: Option<u32>,
+    pub origin: CommittedInputOrigin,
 }
 
 impl<'a> CommittedInputs<'a> {
@@ -336,56 +382,90 @@ impl<'a> CommittedInputs<'a> {
                 return Err(Error::Stale);
             }
         }
-        Ok(Self(InputSource::Previous { output, state }))
+        Ok(Self {
+            previous: Some(Predecessor { output, state }),
+            known: None,
+        })
     }
 
     pub fn from_known(writes: &'a StepWrites<'_>) -> Result<Self> {
-        if writes.status != WriteStatus::Writing {
+        Self {
+            previous: None,
+            known: None,
+        }
+        .with_known(writes)
+    }
+
+    /// Add already leased inputs for independent Requests. Each Request
+    /// has one source across the pending batch.
+    pub fn with_known(mut self, writes: &'a StepWrites<'_>) -> Result<Self> {
+        if writes.status != WriteStatus::Writing
+            || self.known.is_some()
+            || self.previous.as_ref().is_some_and(|previous| {
+                previous.output.batch().iter().any(|work| {
+                    writes
+                        .intents
+                        .iter()
+                        .any(|intent| intent.work.handle == work.handle)
+                })
+            })
+        {
             return Err(Error::Stale);
         }
-        Ok(Self(InputSource::Known { writes }))
+        self.known = Some(writes);
+        Ok(self)
     }
 
     /// Actual Version and optional next token. A no-output predecessor can
     /// advance state for the next known prompt chunk without sampling.
     pub fn for_request(&self, handle: Handle) -> Result<(Version, Option<u32>)> {
-        self.lookup(handle, None)
+        let input = self.lookup(handle, None)?;
+        Ok((input.version, input.token))
     }
 
     /// Resolve the row only if its Handle generation and Request number are
     /// both the ones the planner observed.
     pub fn for_work(&self, handle: Handle, request: u32) -> Result<(Version, Option<u32>)> {
+        let input = self.input_for_work(handle, request)?;
+        Ok((input.version, input.token))
+    }
+
+    pub fn input_for_work(&self, handle: Handle, request: u32) -> Result<CommittedInput> {
         self.lookup(handle, Some(request))
     }
 
-    fn lookup(&self, handle: Handle, request: Option<u32>) -> Result<(Version, Option<u32>)> {
+    fn lookup(&self, handle: Handle, request: Option<u32>) -> Result<CommittedInput> {
         let matches = |work: &Work| {
             work.handle == handle && request.is_none_or(|request| work.request == request)
         };
-        match self.0 {
-            InputSource::Previous { output, state } => {
-                let row = output
-                    .batch()
-                    .iter()
-                    .position(matches)
-                    .ok_or(Error::Stale)?;
-                Ok((state.version(handle)?, output.token(row)))
-            }
-            InputSource::Known { writes } => {
-                let intent = writes
-                    .intents
-                    .iter()
-                    .find(|intent| matches(&intent.work))
-                    .ok_or(Error::Stale)?;
-                let version = intent.lease.version();
-                if intent.lease.writer() != Some(writes.step)
-                    || version.position != u64::from(intent.work.position)
-                {
-                    return Err(Error::Stale);
-                }
-                Ok((version, intent.tokens.first().map(|token| *token as u32)))
+        if let Some(previous) = &self.previous {
+            if let Some(row) = previous.output.batch().iter().position(matches) {
+                return Ok(CommittedInput {
+                    version: previous.state.version(handle)?,
+                    token: previous.output.token(row),
+                    origin: CommittedInputOrigin::Predecessor {
+                        step: previous.output.id(),
+                    },
+                });
             }
         }
+        let writes = self.known.ok_or(Error::Stale)?;
+        let intent = writes
+            .intents
+            .iter()
+            .find(|intent| matches(&intent.work))
+            .ok_or(Error::Stale)?;
+        let version = intent.lease.version();
+        if intent.lease.writer() != Some(writes.step)
+            || version.position != u64::from(intent.work.position)
+        {
+            return Err(Error::Stale);
+        }
+        Ok(CommittedInput {
+            version,
+            token: intent.tokens.first().map(|token| *token as u32),
+            origin: CommittedInputOrigin::Known { step: writes.step },
+        })
     }
 }
 
@@ -526,6 +606,101 @@ mod tests {
             }),
             Err(Error::Stale)
         );
+
+        let new_handle = Handle {
+            slot: 1,
+            generation: 2,
+        };
+        let new_lease = pool.reserve(&mut memory, new_handle, 2, 4, 4).unwrap();
+        unsafe { new_lease.initialize_after_fence() }.unwrap();
+        let new_work = Work {
+            handle: new_handle,
+            request: 2,
+            token: 45,
+            count: 1,
+            position: 0,
+        };
+        let new_intents = [WriteIntent {
+            work: new_work,
+            lease: &new_lease,
+            tokens: &[45],
+            kind: WriteKind::AppendOnly,
+        }];
+        let next_id = StepId::reserve().unwrap();
+        let mut mixed_writes = StepWrites::begin(&next_id, &new_intents).unwrap();
+        let continued = Work {
+            position: 2,
+            count: 1,
+            token: 31,
+            ..batch[0]
+        };
+        let mixed_batch = [continued, new_work];
+        let mixed_intents = [
+            WriteIntent {
+                work: continued,
+                lease: &lease,
+                tokens: &[31],
+                kind: WriteKind::AppendOnly,
+            },
+            WriteIntent { ..new_intents[0] },
+        ];
+        {
+            let mixed = CommittedInputs::from_predecessor(&done, &committed)
+                .unwrap()
+                .with_known(&mixed_writes)
+                .unwrap();
+            let previous = mixed.input_for_work(handle, 1).unwrap();
+            assert_eq!(
+                previous.origin,
+                CommittedInputOrigin::Predecessor { step: done.id() }
+            );
+            assert_eq!(previous.version.position, 2);
+            assert_eq!(previous.token, Some(31));
+            let known = mixed.input_for_work(new_handle, 2).unwrap();
+            assert_eq!(
+                known.origin,
+                CommittedInputOrigin::Known {
+                    step: next_id.get()
+                }
+            );
+            assert_eq!(known.version.position, 0);
+            assert_eq!(known.token, Some(45));
+            assert_eq!(mixed.input_for_work(new_handle, 1), Err(Error::Stale));
+        }
+        let other_id = StepId::reserve().unwrap();
+        assert_eq!(
+            mixed_writes.extend(&other_id, &mixed_intents),
+            Err(Error::Stale)
+        );
+        assert_eq!(
+            mixed_writes.extend(&next_id, &mixed_intents[..1]),
+            Err(Error::Stale)
+        );
+        assert_eq!(lease.writer(), None);
+        assert_eq!(new_lease.writer(), Some(next_id.get()));
+        mixed_writes.extend(&next_id, &mixed_intents).unwrap();
+        assert_eq!(lease.writer(), Some(next_id.get()));
+        let cancelled = unsafe {
+            PreparedStep::<_, 1>::new(
+                next_id,
+                slot,
+                &[node],
+                &mixed_batch,
+                StepDeps {
+                    resources: (),
+                    output: None,
+                },
+            )
+        }
+        .unwrap()
+        .withdraw();
+        assert_eq!(
+            abort(&cancelled.proof(), &mut mixed_writes),
+            Ok(AbortState::Unchanged)
+        );
+        assert_eq!(lease.writer(), None);
+        assert_eq!(new_lease.writer(), None);
+        pool.release(&mut memory, new_lease).ok().unwrap();
 
         let next = StepId::reserve().unwrap();
         let next_batch = [Work {

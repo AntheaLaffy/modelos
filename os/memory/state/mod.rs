@@ -8,13 +8,13 @@ mod commit;
 pub mod layout;
 mod writes;
 
-pub use writes::{
-    abort, commit, AbortState, CommittedInputs, CommittedState, KeptRows, RecoverySource,
-    StateRecovery, StepWrites, WriteIntent, WriteKind,
-};
 pub use abi::{Region, SchemaWorkspace};
 pub use banks::{Bank, BankError, BankRange};
 pub use commit::{commit_batch, copy_version, initialize, Commit, Version};
+pub use writes::{
+    abort, commit, AbortState, CommittedInput, CommittedInputOrigin, CommittedInputs,
+    CommittedState, KeptRows, RecoverySource, StateRecovery, StepWrites, WriteIntent, WriteKind,
+};
 #[cfg(test)]
 #[path = "tests/commit.rs"]
 mod tests;
