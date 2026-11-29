@@ -59,6 +59,18 @@ pub(super) struct MtpRound<'a> {
     previous_hidden: Option<MappedRange<'a>>,
     promote: bool,
 }
+/// Rows of one MTP round: its Requests' inputs and the proposals it verifies.
+const ROUND_ROWS: usize = 16;
+
+/// Whether a round's prime and draft passes feed a round that verifies them.
+/// The next round verifies a proposal in a row beside its Requests' own inputs
+/// (`spare` in `prepare_mtp_inner`), and a round of `ROUND_ROWS` Requests has
+/// no such row. A verifying round's first draft pass also promotes its kept
+/// histories (`promote`), so that pass runs whatever the Request count.
+fn drafts_read(requests: usize, promote: bool) -> bool {
+    promote || requests < ROUND_ROWS
+}
+
 fn view<'a>(range: MappedRange<'a>, first: u64, bytes: u64) -> Result<MappedRange<'a>> {
     if first
         .checked_add(bytes)
@@ -223,7 +235,7 @@ impl<'a> Native<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        if !self.is_idle() || batch.is_empty() || batch.len() > 16 {
+        if !self.is_idle() || batch.is_empty() || batch.len() > ROUND_ROWS {
             return Err(Error::State);
         }
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
@@ -282,7 +294,7 @@ impl<'a> Native<'a> {
             return Err(Error::Capacity);
         }
         let original = round.work;
-        let mut spare = 16usize - round.active;
+        let mut spare = ROUND_ROWS - round.active;
         // Mixed EXTEND consumes one pending decode input per running Request,
         // as SGLang's mix_with_running does. Its canonical GDN state is already
         // committed; the following pure-decode round can verify proposals.
@@ -510,11 +522,21 @@ impl<'a> Native<'a> {
             row += w.count as usize;
         }
         round.promote = round.verify;
-        round.pass = Pass::Prime {
-            request: 0,
-            first: 0,
-            count: 0,
-        };
+        if drafts_read(round.whole_active, round.promote) {
+            round.pass = Pass::Prime {
+                request: 0,
+                first: 0,
+                count: 0,
+            };
+        } else {
+            // Every Request's speculation was emptied above, so the next
+            // round samples one input each and this target pass carries the
+            // round: 16-request rounds of the 27B ran 33 fenced Steps for one
+            // token a Request (17.59 s for 128 tokens at 16 requests against
+            // 3.295 s on 11-22 without MTP rounds,
+            // bench-qwen38-27b-nvfp4-modelos-1795908279658329773).
+            round.advance(round.active.saturating_sub(1));
+        }
         Ok(())
     }
     fn finish_prime(
@@ -800,5 +822,18 @@ impl<'a> Native<'a> {
         }
         self.mtp = None;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod round_rows_tests {
+    use super::{drafts_read, ROUND_ROWS};
+
+    #[test]
+    fn a_round_of_sixteen_requests_reads_no_draft_unless_it_promotes() {
+        assert!(!drafts_read(ROUND_ROWS, false));
+        assert!(drafts_read(ROUND_ROWS, true));
+        assert!(drafts_read(ROUND_ROWS - 1, false));
+        assert!(drafts_read(1, false));
     }
 }
