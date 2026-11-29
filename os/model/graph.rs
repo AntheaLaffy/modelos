@@ -7,15 +7,13 @@
 //! layer runs, each naming an operation from a kernel vocabulary and the
 //! operands it reads and writes. The OS knows no model: `compose` walks the
 //! stages for every layer they apply to, resolves each operand to an address,
-//! and asks the vocabulary to emit the operation's launches into one sink, so
-//! one Program holds the whole round. A new architecture is a new graph over
-//! registered operations, not a new composer.
-//!
+//! and asks the vocabulary to emit the operation's launches into one sink.
+//! Shapes declare the geometry for each pass over registered operations.
 
 mod compose;
 mod schema;
 
-pub use compose::{compose, Places, Resolved, Vocabulary};
+pub use compose::{compose, compose_pass, Places, Resolved, Vocabulary};
 pub use schema::{
     BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,

@@ -464,3 +464,54 @@ fn shape_classes_keep_the_pass_geometry_separate_from_legacy_graph_bytes() {
         Err(Error::Invalid)
     ));
 }
+
+#[test]
+fn a_declared_pass_controls_the_composers_rows_and_segments() {
+    let op = "wide";
+    let mut writer = Builder::default();
+    let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
+    let data_buffer = writer.buffer("rows", 4, dims);
+    writer.stage("other", 0, 0, 0, 0, &[]);
+    writer.stage(op, 0, 0, 0, 0, &[buffer(data_buffer)]);
+    writer.stages.last_mut().unwrap().segment = 1;
+    let bytes = writer.finish();
+    let graph = Graph::parse(&bytes).unwrap();
+    let classes = [ShapeClass {
+        id: ShapeClassId(3),
+        passes: &[PassShape {
+            id: 9,
+            rows: 4,
+            segments: 1 << 1,
+        }],
+    }];
+    let graph = graph.with_shape_classes(&classes).unwrap();
+    let record = Record(RefCell::new(Vec::new()));
+    assert_eq!(
+        compose_pass(
+            &graph,
+            ShapeClassId(3),
+            0,
+            &record,
+            &Fixed,
+            0..1,
+            0x4000_0000
+        ),
+        Err(Error::Invalid),
+    );
+    assert!(record.0.borrow().is_empty());
+    assert_eq!(
+        compose_pass(
+            &graph,
+            ShapeClassId(3),
+            9,
+            &record,
+            &Fixed,
+            0..1,
+            0x4000_0000
+        ),
+        Ok(1),
+    );
+    let emitted = record.0.into_inner();
+    assert_eq!(emitted[0].0, op);
+    assert_eq!(emitted[0].2[0].bytes, 4 * 4);
+}

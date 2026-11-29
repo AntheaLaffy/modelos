@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Walk the architecture graph over an Instance's bound operands.
 
-use super::schema::{Graph, Operand, MAX_BUFFERS, OPERANDS};
+use super::schema::{Graph, Operand, ShapeClassId, MAX_BUFFERS, OPERANDS};
 use crate::{Error, Result};
 
 /// An operand as the composer resolved it for one layer.
@@ -90,4 +90,32 @@ pub fn compose(
         }
     }
     Ok(emitted)
+}
+
+/// Compose the fixed geometry of a predeclared shape pass. The caller
+/// supplies its original vocabulary, operand bindings and layer range.
+pub fn compose_pass(
+    graph: &Graph<'_>,
+    class: ShapeClassId,
+    pass: u16,
+    vocabulary: &dyn Vocabulary,
+    places: &dyn Places,
+    layers: core::ops::Range<u32>,
+    arena: u64,
+) -> Result<usize> {
+    let shape = graph.shape_class(class)?;
+    let pass = shape
+        .passes
+        .iter()
+        .find(|shape_pass| shape_pass.id == pass)
+        .ok_or(Error::Invalid)?;
+    compose(
+        graph,
+        vocabulary,
+        places,
+        layers,
+        pass.segments,
+        pass.rows,
+        arena,
+    )
 }
