@@ -324,10 +324,17 @@ impl Projection {
     /// Conservative split-K extent for the original1/16-row draft entries.
     /// The original factory may use fewer than the requested split count.
     pub fn workspace_bytes(&self, rows: u32) -> Result<u64> {
-        if rows == 0 || rows > 16 || self.phase != u32::from(rows > 1) {
+        let phase = if rows == 1 {
+            0
+        } else if rows <= 16 {
+            1
+        } else {
+            2
+        };
+        if rows == 0 || self.phase != phase {
             return Err(Error::Unsupported);
         }
-        if self.mode != 2 {
+        if !matches!(self.mode, 2 | 3) {
             return Ok(0);
         }
         (rows as u64)
@@ -335,6 +342,20 @@ impl Projection {
             .and_then(|n| n.checked_mul(self.splits as u64))
             .and_then(|n| n.checked_mul(2))
             .ok_or(Error::Bounds)
+    }
+    /// Exact serial tensor semaphore table from the existing launch geometry.
+    pub(crate) fn semaphore_bytes(&self, rows: u32) -> Result<u64> {
+        use crate::qwen3::native::tensor_gemm::Variant;
+        if self.mode != 4 {
+            return Ok(0);
+        }
+        let variant = if self.variant == 0 {
+            Variant::Tile128x64K64ThreeStage
+        } else {
+            Variant::Tile256x64K32FourStage
+        };
+        let (tn, tm, ..) = variant.layout();
+        Ok(u64::from(rows.div_ceil(tm)) * u64::from(self.columns.div_ceil(tn)) * 4)
     }
     /// Original source-derived direct, parallel split-K or serial split-K
     /// path. Workspace and semaphores are charged/retained by the same owner.
@@ -543,8 +564,7 @@ impl Draft<'_, '_> {
         let s = &wave.scratch;
         let rows = s.rows();
         s.validate(m)?;
-        if s.layout().is_prompt()
-            || !wave.state_layout.has_mtp()
+        if !wave.state_layout.has_mtp()
             || !wave.initialize_slots.is_empty()
             || wave.inputs.summary.rows == 0
             || wave.inputs.summary.rows > rows
@@ -680,6 +700,22 @@ impl Draft<'_, '_> {
             )?,
             sink,
         )?;
-        wave.sample_hidden(s, sink)
+        if s.layout().is_prompt() {
+            // Only the last known-input row proposes a token. Keep all of
+            // its causal KV writes, then gather that row into the original
+            // one-request head scratch rather than sample every prompt row.
+            if wave.inputs.requests.len() != 1 || s.layout().requests() != 1 {
+                return Err(Error::Invalid);
+            }
+            let row = u64::from(f.hidden) * 2;
+            sink(Command::Copy {
+                source: s.get(B::Hidden)?.address() + u64::from(wave.inputs.summary.rows - 1) * row,
+                destination: s.get(B::HeadHidden)?.address(),
+                bytes: u32::try_from(row).map_err(|_| Error::Bounds)?,
+            })?;
+            wave.sample_hidden(&s.sample()?, sink)
+        } else {
+            wave.sample_hidden(s, sink)
+        }
     }
 }

@@ -61,6 +61,19 @@ pub(super) struct MtpRound<'a> {
 }
 /// Rows of one MTP round: its Requests' inputs and the proposals it verifies.
 const ROUND_ROWS: usize = 16;
+// The Image already carries the large-row tensor projections. Prime uses
+// those over known shifted inputs; verification still has sixteen rows.
+const PRIME_ROWS: u32 = 128;
+fn prime_rows(remaining: u32) -> u32 {
+    remaining.min(PRIME_ROWS)
+}
+fn prime_sample(count: u32) -> (usize, usize) {
+    if count > ROUND_ROWS as u32 {
+        (1, 0)
+    } else {
+        (count as usize, count as usize - 1)
+    }
+}
 
 /// Whether a round's prime and draft passes feed a round that verifies them.
 /// The next round verifies a proposal in a row beside its Requests' own inputs
@@ -547,7 +560,8 @@ impl<'a> Native<'a> {
         count: u32,
     ) -> Result<()> {
         let mut samples = [0; 16];
-        self.read_mtp_pass(count as usize, &mut samples)?;
+        let (sampled, last) = prime_sample(count);
+        self.read_mtp_pass(sampled, &mut samples)?;
         if first + count < round.keep[request] {
             round.pass = Pass::Prime {
                 request,
@@ -561,7 +575,7 @@ impl<'a> Native<'a> {
         let prompt = self.compiler.inputs.prompt(w)?;
         let remaining = self.compiler.inputs.reservation(w)?.capacity() - end;
         if end as usize >= prompt.len() && remaining >= 2 {
-            round.first_draft = samples[count as usize - 1];
+            round.first_draft = samples[last];
             if remaining >= 3 {
                 round.pass = Pass::Second { request };
                 return Ok(());
@@ -640,12 +654,12 @@ impl<'a> Native<'a> {
                     sealed: false,
                 });
             }
-            let mut ids = [0; 16];
+            let mut ids = [0; PRIME_ROWS as usize];
             let hb = rounds.geometry().hidden_row_bytes();
             let (request, work, source) = match round.pass {
                 Pass::Prime { request, first, .. } => {
                     let w = round.work[request];
-                    let count = (round.keep[request] - first).min(16);
+                    let count = prime_rows(round.keep[request] - first);
                     let bank = self.compiler.inputs.words();
                     let base = w.handle.slot as usize * self.compiler.inputs.sequence()
                         + w.position as usize;
@@ -827,7 +841,7 @@ impl<'a> Native<'a> {
 
 #[cfg(test)]
 mod round_rows_tests {
-    use super::{drafts_read, ROUND_ROWS};
+    use super::{drafts_read, prime_rows, prime_sample, PRIME_ROWS, ROUND_ROWS};
 
     #[test]
     fn a_round_of_sixteen_requests_reads_no_draft_unless_it_promotes() {
@@ -835,5 +849,30 @@ mod round_rows_tests {
         assert!(drafts_read(ROUND_ROWS, true));
         assert!(drafts_read(ROUND_ROWS - 1, false));
         assert!(drafts_read(1, false));
+    }
+    #[test]
+    fn prime_covers_shifted_prompt_rows_in_large_waves_and_reads_only_the_tail() {
+        for keep in [1, 2, 16, 17, 127, 128, 129, 2048] {
+            let mut first = 0;
+            let mut passes = 0;
+            let mut shifted = 0;
+            while first < keep {
+                let count = prime_rows(keep - first);
+                assert!(count > 0 && count <= PRIME_ROWS);
+                let (samples, last) = prime_sample(count);
+                assert_eq!(last, samples - 1);
+                assert_eq!(samples, if count > 16 { 1 } else { count as usize });
+                for row in first + 1..=first + count {
+                    shifted += 1;
+                    assert_eq!(row, shifted, "shifted inputs remain gap-free and ordered");
+                }
+                first += count;
+                passes += 1;
+            }
+            assert_eq!(shifted, keep);
+            assert_eq!(passes, keep.div_ceil(PRIME_ROWS));
+        }
+        assert_eq!(prime_rows(2048), 128);
+        assert_eq!(prime_sample(128), (1, 0));
     }
 }

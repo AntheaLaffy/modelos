@@ -259,7 +259,7 @@ impl Round<'_> {
             .work
             .iter()
             .try_fold(0u32, |n, w| n.checked_add(w.count).ok_or(Error::Bounds))?;
-        let rows = if parallel {
+        let rows = if parallel || (drafting && logical > 16) {
             workspace::prompt_rows(logical)?
         } else {
             workspace::padded_rows(if verifying || drafting {

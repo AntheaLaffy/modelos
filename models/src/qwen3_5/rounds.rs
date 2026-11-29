@@ -227,8 +227,12 @@ impl<'a> Rounds<'a> {
             },
         )?;
         let b = prepared.bound;
-        let scratch = Scratch::bind(self.model, b.physical_rows, self.workspace)?
-            .with_auxiliary(b.zeros, output)?;
+        let scratch = if b.physical_rows > 16 {
+            Scratch::bind_prompt(self.model, b.physical_rows, 1, 1, self.workspace)?
+        } else {
+            Scratch::bind(self.model, b.physical_rows, self.workspace)?
+        }
+        .with_auxiliary(b.zeros, output)?;
         let hidden = scratch.get(workspace::Buffer::Hidden)?;
         let wave = Wave {
             model: self.model,

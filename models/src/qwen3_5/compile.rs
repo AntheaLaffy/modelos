@@ -333,7 +333,12 @@ impl<'image> Model<'image> {
             // The retained engine batch can also contain already verified
             // outputs; only current query rows occupy the GPU matrix.
             let logical = wave.inputs.summary.rows;
-            if super::workspace::padded_rows(logical)? != wave.scratch.rows()
+            let physical = if draft.is_some() && logical > 16 {
+                super::workspace::prompt_rows(logical)?
+            } else {
+                super::workspace::padded_rows(logical)?
+            };
+            if physical != wave.scratch.rows()
                 || (draft.is_none()
                     && wave.inputs.verification.is_none()
                     && work.iter().any(|w| w.count != 1))

@@ -400,7 +400,16 @@ impl Layout {
         )?;
         let sampled = sample_rows as u64;
         take(Buffer::SamplePartial, mul(sampled, max_sample_splits)?, 16)?;
-        take(Buffer::Semaphores, sampled, 4)?;
+        let mut semaphore_bytes = sampled * 4;
+        if prompt {
+            if let Some(mtp) = schema.mtp()? {
+                for weight in super::mtp::Weight::ALL {
+                    semaphore_bytes =
+                        semaphore_bytes.max(mtp.projection(weight, rows)?.semaphore_bytes(rows)?);
+                }
+            }
+        }
+        take(Buffer::Semaphores, semaphore_bytes, 1)?;
         take(Buffer::Tokens, sampled, 8)?;
         // The owner initializes this separate immutable source once, before
         // any accepted Step: original XMMA resets and sampler semaphores.
@@ -431,13 +440,18 @@ impl Layout {
             take(Buffer::HeadHidden, mul(sampled, h)?, 2)?;
         }
         if let Some(mtp) = schema.mtp()? {
-            take(Buffer::MtpConcat, mul(sampled, 2 * h)?, 2)?;
+            take(Buffer::MtpConcat, mul(r, 2 * h)?, 2)?;
             let mut bytes = 1;
             for weight in super::mtp::Weight::ALL {
                 bytes = bytes.max(
                     mtp.projection(weight, sample_rows)?
                         .workspace_bytes(sample_rows)?,
                 );
+            }
+            if prompt {
+                for weight in super::mtp::Weight::ALL {
+                    bytes = bytes.max(mtp.projection(weight, rows)?.workspace_bytes(rows)?);
+                }
             }
             take(Buffer::MtpWorkspace, bytes, 1)?;
         }
