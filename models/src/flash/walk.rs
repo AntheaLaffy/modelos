@@ -1889,6 +1889,19 @@ impl Filler {
                 } else {
                     self.timing_reported.set(true);
                 }
+                // Keep both records within the existing bounded log line;
+                // the interval fields must not truncate disk/copy/byte receipts.
+                super::runtime::note(
+                    b"ROLE_GRAPH_FILL_SERVICE layer=",
+                    &[
+                        (b"", u64::from(layer)),
+                        (b" replacing=", u64::from(before.replacing)),
+                        (b" wall_ns=", elapsed),
+                        (b" service_ns=", before.service_ns),
+                        (b" owner_gap_ns=", before.owner_gap_ns),
+                        (b" service_calls=", before.service_calls),
+                    ],
+                );
                 super::runtime::note(
                     b"ROLE_GRAPH_FILL_TIMING layer=",
                     &[
@@ -1901,9 +1914,6 @@ impl Filler {
                         (b" blobs=", u64::from(self.need_count.get())),
                         (b" parts=", reader.reads().saturating_sub(before.reads)),
                         (b" wall_ns=", elapsed),
-                        (b" service_ns=", before.service_ns),
-                        (b" owner_gap_ns=", before.owner_gap_ns),
-                        (b" service_calls=", before.service_calls),
                         (b" assign_ns=", before.assign_ns),
                         (
                             b" victim_ns=",

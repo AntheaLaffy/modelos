@@ -492,6 +492,8 @@ impl Live {
 /// # Safety
 /// Called from the booting core only, after the registry is populated.
 pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    let timing_start = crate::platform::envelope::role_now_ns();
     #[cfg(all(feature = "kernel", not(test)))]
     if let Ok(required) = required_capacity() {
         if live
@@ -550,6 +552,8 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
             }
         }
     }
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    let timing_capacity = crate::platform::envelope::role_now_ns();
     let served = serve(
         &mut live.connections,
         &mut live.input,
@@ -560,7 +564,11 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
         &mut live.session,
         now,
     );
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    let timing_network = crate::platform::envelope::role_now_ns();
     let pass = crate::engine::pass_once(&mut live.engine, now);
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    let timing_engine = crate::platform::envelope::role_now_ns();
     // A pass that failed published what it reached before failing, and the
     // drain still runs: a token already pledged leaves rather than waits for
     // the next pass to notice it.
@@ -596,6 +604,20 @@ pub unsafe fn pass_once(live: &mut Live, now: u64) -> bool {
         now,
     );
     release_inputs(&live.connections, &mut live.input);
+    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+    {
+        let end = crate::platform::envelope::role_now_ns();
+        crate::engine::owner_loop::note_owner_timing(
+            true,
+            end,
+            [
+                timing_capacity.saturating_sub(timing_start),
+                timing_network.saturating_sub(timing_capacity),
+                timing_engine.saturating_sub(timing_network),
+                end.saturating_sub(timing_engine),
+            ],
+        );
+    }
     matches!(pass, Ok(done) if done.active()) || served || drained
 }
 
