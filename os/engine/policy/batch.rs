@@ -7,7 +7,11 @@
 //! not confuse an output-token allowance with a device-row shape.
 
 use super::{Placement, Plan, Queue, Request, Shape, StepPlan, StepRound};
-use crate::{memory::state::Version, model::program::BindingSlot, Error, Result};
+use crate::{
+    memory::state::{CommittedInputs, Version},
+    model::program::BindingSlot,
+    Error, Handle, Result,
+};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -231,6 +235,8 @@ impl SpecCosts {
 #[repr(C)]
 pub struct PlanEntry {
     pub request: RequestKey,
+    /// Exact committed state observed when this action became ready.
+    pub committed_version: Version,
     pub useful_tokens: u32,
     pub proposals: u8,
 }
@@ -287,6 +293,31 @@ impl<'a> PendingStep<'a> {
     }
 }
 
+/// A pending batch whose actual C5 inputs still match the facts C4 planned.
+///
+/// This borrows the proof through the later C3 bind. It owns no writer,
+/// Program, device submission or completion and therefore cannot replace a
+/// C3 `PreparedStep`.
+#[must_use]
+pub struct SealedBatch<'p, 's, 'i> {
+    pending: PendingStep<'p>,
+    inputs: &'s CommittedInputs<'i>,
+}
+
+impl<'p, 's, 'i> SealedBatch<'p, 's, 'i> {
+    pub fn intent(&self) -> BatchIntent<'p> {
+        self.pending.intent()
+    }
+
+    pub fn slot(&self) -> BindingSlot {
+        self.pending.slot()
+    }
+
+    pub fn inputs(&self) -> &'s CommittedInputs<'i> {
+        self.inputs
+    }
+}
+
 /// Freeze a planned batch against an already charged slot identity.
 ///
 /// No descriptor, table, writer or device state is touched here.  In
@@ -299,6 +330,42 @@ pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<P
         return Err(Error::Stale);
     }
     Ok(PendingStep { intent, slot })
+}
+
+/// Recheck the ready generations and every actual committed input before C3
+/// binds a Program. Handle generation, Work request number and Version must
+/// all be the exact values the planner observed.
+///
+/// C3 still performs the final bind and returns its `PreparedStep`; this value
+/// only carries C4's immutable intent beside the borrowed C5 proof.
+pub fn seal_inputs<'p, 's, 'i>(
+    pending: PendingStep<'p>,
+    epoch: PlannerEpoch,
+    slot: BindingSlot,
+    inputs: &'s CommittedInputs<'i>,
+) -> Result<SealedBatch<'p, 's, 'i>> {
+    if !pending.is_current(epoch, slot) {
+        return Err(Error::Stale);
+    }
+    for entry in pending.intent.entries {
+        let handle = Handle {
+            slot: entry.request.slot,
+            generation: entry.request.generation,
+        };
+        let (version, _) = inputs
+            .for_work(handle, entry.request.request)
+            .map_err(|error| match error {
+                crate::memory::Error::Invalid => Error::Invalid,
+                crate::memory::Error::Stale => Error::Stale,
+                crate::memory::Error::Capacity | crate::memory::Error::NoSpace => Error::Capacity,
+                crate::memory::Error::Busy => Error::State,
+                crate::memory::Error::Uncertain => Error::Quarantined,
+            })?;
+        if version != entry.committed_version {
+            return Err(Error::Stale);
+        }
+    }
+    Ok(SealedBatch { pending, inputs })
 }
 
 /// Reusable storage for batch intents.
@@ -469,6 +536,7 @@ impl Planner {
             }
             self.push(PlanEntry {
                 request: request.key,
+                committed_version: request.committed_version,
                 useful_tokens: request.ready_tokens,
                 proposals: 0,
             })?;
@@ -620,6 +688,8 @@ fn validate_snapshot<A, S>(
             .enumerate()
             .any(|(index, request)| {
                 request.key.generation == 0
+                    || request.committed_version.checkpoint().is_err()
+                    || request.committed_version.position != u64::from(request.position)
                     || request.ready_tokens == 0
                     || match request.phase {
                         ReadyPhase::Prefill => {
@@ -1033,6 +1103,7 @@ mod tests {
                     slot: 0,
                     generation: 1,
                 },
+                committed_version: Version::default(),
                 useful_tokens: 2,
                 proposals: 1,
             })
@@ -1045,6 +1116,7 @@ mod tests {
                     slot: 1,
                     generation: 1,
                 },
+                committed_version: Version::default(),
                 useful_tokens: 7,
                 proposals: 2,
             })
@@ -1136,6 +1208,7 @@ mod tests {
         planner
             .push(PlanEntry {
                 request,
+                committed_version: Version::default(),
                 useful_tokens: 1,
                 proposals: 0,
             })
@@ -1181,7 +1254,7 @@ mod tests {
             max_proposals,
             committed_version: Version {
                 epoch: 1,
-                position: u64::from(slot),
+                position: 0,
                 history: [-1, -1],
                 valid: 1,
                 reserved: 0,
@@ -1402,6 +1475,180 @@ mod tests {
     }
 
     #[test]
+    fn seal_inputs_rechecks_handle_request_version_epoch_and_slot() {
+        use crate::memory::{
+            state::{kv::KvPool, StepWrites, WriteIntent, WriteKind},
+            ObjectMemory, Range, Tier,
+        };
+        use crate::model::program::StepId;
+
+        let mut memory = ObjectMemory::<16, 32>::new(301);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 4096,
+                    bytes: 65536,
+                },
+            )
+            .unwrap();
+        let mut pool = KvPool::<8>::allocate(&mut memory, Tier::Ram, 4096, 4096, 32, 4).unwrap();
+        let handle = Handle {
+            slot: 0,
+            generation: 1,
+        };
+        let lease = pool.reserve(&mut memory, handle, 6, 4, 4).unwrap();
+        unsafe { lease.initialize_after_fence() }.unwrap();
+        let committed_version = lease.version();
+
+        let epoch = PlannerEpoch {
+            instance: 17,
+            instance_generation: 2,
+            activation_generation: 3,
+            resource_grant: 3,
+            requirements_generation: 4,
+            budget_generation: 5,
+            policy_epoch: 6,
+        };
+        let request = RequestKey {
+            session: 5,
+            request: 6,
+            slot: handle.slot,
+            generation: handle.generation,
+        };
+        let entries = [PlanEntry {
+            request,
+            committed_version,
+            useful_tokens: 1,
+            proposals: 0,
+        }];
+        let passes = [PassAllocation {
+            request,
+            pass: 9,
+            target_rows: 1,
+            target_query_work: 11,
+            ..PassAllocation::default()
+        }];
+        let intent = BatchIntent {
+            epoch,
+            round: StepRound::Slots,
+            entries: &entries,
+            passes: &passes,
+            useful_tokens: 1,
+            physical_rows: 1,
+            query_work: 11,
+            proposals: 0,
+        };
+        let slot = BindingSlot::new(epoch.instance, 1, 8).unwrap();
+
+        let work = crate::Work {
+            handle,
+            request: request.request,
+            position: committed_version.position as u32,
+            token: 7,
+            count: 1,
+        };
+        let id = StepId::reserve().unwrap();
+        let intents = [WriteIntent {
+            work,
+            lease: &lease,
+            tokens: &[7],
+            kind: WriteKind::AppendOnly,
+        }];
+        let writes = StepWrites::begin(&id, &intents).unwrap();
+        let inputs = CommittedInputs::from_known(&writes).unwrap();
+
+        let sealed =
+            seal_inputs(prepare_known(intent, slot).unwrap(), epoch, slot, &inputs).unwrap();
+        assert_eq!(sealed.intent(), intent);
+        assert_eq!(sealed.slot(), slot);
+        assert_eq!(
+            sealed.inputs().for_work(handle, request.request).unwrap().0,
+            committed_version
+        );
+
+        assert_eq!(
+            seal_inputs(
+                prepare_known(intent, slot).unwrap(),
+                PlannerEpoch {
+                    policy_epoch: epoch.policy_epoch + 1,
+                    ..epoch
+                },
+                slot,
+                &inputs,
+            )
+            .err(),
+            Some(Error::Stale)
+        );
+        assert_eq!(
+            seal_inputs(
+                prepare_known(intent, slot).unwrap(),
+                epoch,
+                BindingSlot::new(epoch.instance, 0, slot.generation()).unwrap(),
+                &inputs,
+            )
+            .err(),
+            Some(Error::Stale)
+        );
+
+        let stale_entries = [PlanEntry {
+            committed_version: Version {
+                epoch: committed_version.epoch + 1,
+                ..committed_version
+            },
+            ..entries[0]
+        }];
+        assert_eq!(
+            seal_inputs(
+                prepare_known(
+                    BatchIntent {
+                        entries: &stale_entries,
+                        ..intent
+                    },
+                    slot,
+                )
+                .unwrap(),
+                epoch,
+                slot,
+                &inputs,
+            )
+            .err(),
+            Some(Error::Stale)
+        );
+
+        let foreign = RequestKey {
+            request: request.request + 1,
+            ..request
+        };
+        let foreign_entries = [PlanEntry {
+            request: foreign,
+            ..entries[0]
+        }];
+        let foreign_passes = [PassAllocation {
+            request: foreign,
+            ..passes[0]
+        }];
+        assert_eq!(
+            seal_inputs(
+                prepare_known(
+                    BatchIntent {
+                        entries: &foreign_entries,
+                        passes: &foreign_passes,
+                        ..intent
+                    },
+                    slot,
+                )
+                .unwrap(),
+                epoch,
+                slot,
+                &inputs,
+            )
+            .err(),
+            Some(Error::Stale)
+        );
+    }
+
+    #[test]
     fn prepare_known_freezes_the_existing_intent_for_its_instance_slot() {
         let epoch = PlannerEpoch {
             instance: 17,
@@ -1421,6 +1668,7 @@ mod tests {
         planner
             .push(PlanEntry {
                 request,
+                committed_version: Version::default(),
                 useful_tokens: 1,
                 proposals: 0,
             })
@@ -1469,6 +1717,7 @@ mod tests {
         };
         let entries = [PlanEntry {
             request,
+            committed_version: Version::default(),
             useful_tokens: 1,
             proposals: 0,
         }];
