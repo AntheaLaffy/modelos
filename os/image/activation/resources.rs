@@ -39,6 +39,11 @@ use core::{
 use crate::model::activation::RESOURCE_MAPS as MAPS;
 type Pool = KvPool<{ objects::RANGES }>;
 mod retained;
+mod plan;
+pub use plan::{
+    resource_plan, BudgetTable, Dependencies, PlanState, ReadyFacts, RequirementIdentity,
+    Requirements, ResourceGrant, ResourcePlan, ResourcePlanIdentity, RoomFacts,
+};
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 const ZERO_BYTES: u64 = 2 << 20;
@@ -1693,14 +1698,13 @@ impl<'c> Resources<'c> {
     ) -> Result<Option<Tier>> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
         let ram = Self::ram_asks(code, tokens, reserved)?;
+        let asks = Requirements::new(RequirementIdentity::legacy(), ram, Self::device_bytes(
+            kv,
+            local,
+            reserved.is_some(),
+        )?);
         unsafe {
-            objects::with_memory(|memory| {
-                if Self::ram_needs_room_in(&ram, memory)? {
-                    return Ok(Some(Tier::Ram));
-                }
-                Ok(Self::needs_room_in(kv, local, reserved.is_some(), memory)?
-                    .then_some(Tier::Vram))
-            })
+            objects::with_memory(|memory| Ok(RoomFacts::inspect(&asks, memory)?.short_tier()))
         }
     }
     /// The RAM buffers `prepare` allocates, in its order: metadata, templates,
