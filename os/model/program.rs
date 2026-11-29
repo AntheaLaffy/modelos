@@ -145,6 +145,18 @@ impl<'a> SlotStorage<'a> {
         Ok(())
     }
 
+    fn data_ports(self) -> [MappedRange<'a>; 2] {
+        [self.rows, self.readback]
+    }
+
+    fn port_offset(data: MappedRange<'_>, range: MappedRange<'_>) -> Option<u64> {
+        let offset = range.address().checked_sub(data.address())?;
+        data.sub(offset, range.bytes())
+            .ok()?
+            .same_bytes(range)
+            .then_some(offset)
+    }
+
     fn same_ranges(self, other: SlotStorage<'_>) -> bool {
         self.extra.len() == other.extra.len()
             && self
@@ -282,17 +294,9 @@ impl InstalledProgram<'_> {
                 .copied()
                 .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
             if relocated {
-                for (from, to) in [
-                    (original.rows, areas.rows),
-                    (original.readback, areas.readback),
-                ] {
-                    if let Some(offset) = range.address().checked_sub(from.address()) {
-                        if from
-                            .sub(offset, range.bytes())
-                            .is_ok_and(|part| part.same_bytes(range))
-                        {
-                            return to.sub(offset, range.bytes()).ok();
-                        }
+                for (from, to) in original.data_ports().into_iter().zip(areas.data_ports()) {
+                    if let Some(offset) = SlotStorage::port_offset(from, range) {
+                        return to.sub(offset, range.bytes()).ok();
                     }
                 }
             }
@@ -549,12 +553,25 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
+        let original_data = self.record.recorded_slot.data_ports();
+        let operands = self
+            .record
+            .recorded_for
+            .operands
+            .iter()
+            .copied()
+            .filter(|&range| {
+                !self.relocated
+                    || original_data
+                        .iter()
+                        .all(|&data| SlotStorage::port_offset(data, range).is_none())
+            });
         if self.recording.kernels == 0 && self.recording.packets == 0
             || !self
                 .slot
                 .storage()
                 .ranges()
-                .chain(self.record.recorded_for.operands.iter().copied())
+                .chain(operands)
                 .all(|r| r.is_retained_by(mappings))
         {
             return Err(Error::Invalid);
@@ -1417,7 +1434,8 @@ mod tests {
             &bound.storage.descriptor_bytes[0x390..recording.bytes],
             &recorded.descriptors()[0x390..]
         );
-        let mappings = [&a, &alias, &b];
+        let mappings = [&a, &alias];
+        let mappings_b = [&b, &alias];
         gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap())
             .unwrap();
         let gpu_key = bound.key();
@@ -1525,7 +1543,7 @@ mod tests {
         );
         drop(warm);
 
-        gpu.prepare(unsafe { bound_b.submission(&mappings) }.unwrap())
+        gpu.prepare(unsafe { bound_b.submission(&mappings_b) }.unwrap())
             .unwrap();
         let key_b = bound_b.key();
         let op_b = Op::Gpu {
