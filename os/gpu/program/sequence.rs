@@ -2130,7 +2130,6 @@ mod encoding_tests {
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
-        let copy_slots = [copy];
         let arguments = [arg];
         let key = TemplateKey {
             image: input.object(),
@@ -2138,13 +2137,20 @@ mod encoding_tests {
             shape: ShapeClassId(3),
             vocabulary_abi: 1,
         };
-        let template =
-            ProgramTemplate::retain(key, &recording, &mut source, &mut commands, &copy_slots)
-                .unwrap()
-                .with_arguments(&arguments)
-                .unwrap()
-                .with_relocations(manifest, retained)
-                .unwrap();
+        let template = ProgramTemplate::retain_with_copy_slot(
+            key,
+            &recording,
+            &mut source,
+            &mut commands,
+            Some(copy),
+        )
+        .unwrap()
+        .with_arguments(&arguments)
+        .unwrap()
+        .with_relocations(manifest, retained)
+        .unwrap();
+        assert_eq!(template.recorded_copies().next(), Some(Ok(old_copy)));
+        assert_eq!(template.recorded_copies().len(), 1);
 
         let mut second = Slot::new();
         let mut target = second.storage(&to);
