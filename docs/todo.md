@@ -264,6 +264,13 @@ against their floors) are in the lane log as input for this step.
   therefore fewer steps per round (chain a layer's group stages into one Step's
   node list via `Node.after`), which removes the per-stage first-time and per-stage
   fence; that is the design change, no timing claimed as step-4 work yet.
+- `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
+  a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
+  full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
+  Expert group, tail — all one layer before it advances). Keyed by `(layer, rows)`;
+  the policy table is still read fresh, so a republished table takes effect. It
+  removes the ~7 us-a-call recomposition, not the stage count; `models --lib`
+  190/0 and `flash::runtime` 58/0 pass.
 
 ## Coordinator work list (quote 458, 2026-11-25)
 
@@ -456,3 +463,5 @@ Quote 458: every item done and tested with data; full design conformance, good c
 
 - 11-29, known-input MTP head omission6ca1867c4 is checked and pushed: focus round2/runtime1/multi-target1; forcing the nonfinal prime to sample fails with Quarantined as expected. Full receipts prime-head-*-r3: OS807/684/809, models190, binding7, runtime1+20 original ignored, program16, freestanding rc0warnings0. Floor job1795929443755205479/index3ab19f280, five-run medians: B1 128/128 TTFT70.322ms total1.89467s; B1 2048/128 TTFT203.428ms total2.12082s; B16 128/128 TTFT632.245ms total3.77143s, all1/1/16 streams complete. Against the previous2048-prime run the floor is mixed and the short first token remains above the approved56ms; retain it as measurements, not a recovered-old-latency claim.
 - 11-29, AgentX27B sample on6ca1867c4: job1795929554159638903/index9003375fa completes4/5,347 output tokens; TTFT217.950/5104.042/8484.303/15458.948ms at448/27648/48064/75520, TPOT at48064 is14.93733ms. The156224 request again has no first token and times out after growth to all-RAM KV0x31cc00000; the guest did retire its first8192-input Step, so this is not evidence that activation failed. All four complete texts and token IDs are unchanged from the previous sample: Python continuation, the older malformed IP-method fragment, Unicode hex-table continuation and Latin-character mapping. No new native failure receipt and no all-text-correct claim. Quote505 permits only the three improved existing README long-context numbers5.90->5.10s,9.97->8.48s,15.0->14.9ms and the new receipt; wording/structure and56ms stay unchanged. No benchmark or opponent was repeated for this documentation update.
+
+- 11-29, the longest27B sample request still has no first token: job1795929554159638903 activates156328-token all-RAM KV and retires its first8192-input Step, then the old log has no later frontier. Add sparse permanent records for subsequent prompt Steps: CPU preparation entry/return, first target ticket collected, and final Step retirement/accepted inputs. Initial prompt and decode logs, mathematics, writers, schedules, tiers and budgets are unchanged. Existing restored-context and multi-target host cases exercise the path; required host confirmation precedes commit, then one original floor and AgentX27B sample through run20. These records distinguish missing dispatch, CPU preparation, device work and final retirement; a prepared or target-collected record does not claim final Commit.

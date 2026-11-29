@@ -211,6 +211,26 @@ impl<'a> Native<'a> {
             ],
         );
     }
+    /// Later prompt Steps must remain observable after the binding's first
+    /// Step retired. Decode and the initial prompt keep their original log.
+    fn note_prompt_frontier(&self, label: &[u8], serial: u64, work: &[Work], accepted: u64) {
+        let Some(first) = work.first().filter(|w| w.position != 0) else {
+            return;
+        };
+        modelos_core::log::note(
+            label,
+            &[
+                (b" now_ns=", modelos_core::platform::envelope::now_ns()),
+                (b" key=", self.compiler.model.facts().key),
+                (b" serial=", serial),
+                (b" request=", u64::from(first.request)),
+                (b" position=", u64::from(first.position)),
+                (b" inputs=", work.iter().map(|w| u64::from(w.count)).sum()),
+                (b" accepted=", accepted),
+                (b" requests=", work.len() as u64),
+            ],
+        );
+    }
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
@@ -221,7 +241,14 @@ impl<'a> Native<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
+        if phase == Phase::Prefill {
+            self.note_prompt_frontier(b"ROLE_NATIVE_MTP_PROMPT preparing", serial, batch, 0);
+        }
         let result = self.prepare_mtp_inner(phase, batch, serial, nodes);
+        if result.is_ok() && phase == Phase::Prefill {
+            // This is CPU preparation, not a device post or fence.
+            self.note_prompt_frontier(b"ROLE_NATIVE_MTP_PROMPT prepared", serial, batch, 0);
+        }
         if result.is_ok() && self.first_mtp.is_none() {
             if let Some(round) = self.mtp.as_ref() {
                 self.first_mtp = Some((serial, false));
@@ -630,6 +657,21 @@ impl<'a> Native<'a> {
                         // this target's device ticket; no polling or timer proof.
                         self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST target_collected", &round);
                     }
+                    if round.phase == Phase::Prefill
+                        && round.whole_keep[..round.whole_active]
+                            .iter()
+                            .all(|&n| n == 0)
+                    {
+                        // continue_mtp is entered only after collecting the
+                        // original target ticket. Later prime work still owns
+                        // this same Step; this is not its retirement.
+                        self.note_prompt_frontier(
+                            b"ROLE_NATIVE_MTP_PROMPT target_collected",
+                            serial,
+                            &round.whole_work[..round.whole_active],
+                            0,
+                        );
+                    }
                     self.finish_target(&mut round)?;
                 }
                 Pass::Prime {
@@ -858,6 +900,17 @@ impl<'a> Native<'a> {
         {
             // All producing passes drained and the canonical Commit succeeded.
             self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST retired", round);
+        }
+        if round.phase == Phase::Prefill {
+            self.note_prompt_frontier(
+                b"ROLE_NATIVE_MTP_PROMPT retired",
+                round.serial,
+                &round.whole_work[..round.whole_active],
+                round.whole_keep[..round.whole_active]
+                    .iter()
+                    .map(|&n| u64::from(n))
+                    .sum(),
+            );
         }
         self.mtp = None;
         Ok(())
