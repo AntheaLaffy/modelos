@@ -417,6 +417,10 @@ struct FillTiming {
     replacing: bool,
     reads: u64,
     disk: modelos_core::disk::weights::ReadTiming,
+    service_ns: u64,
+    owner_gap_ns: u64,
+    last_service_end: u64,
+    service_calls: u64,
 }
 
 #[cfg(any(feature = "kernel", test))]
@@ -1814,6 +1818,7 @@ impl Filler {
             return Ok(());
         }
         let fills = &self.fills;
+        let service_start = round_clock();
         let result = (|| {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
@@ -1847,8 +1852,26 @@ impl Filler {
                         replacing: begun.replacing,
                         reads,
                         disk,
+                        service_ns: 0,
+                        owner_gap_ns: 0,
+                        last_service_end: 0,
+                        service_calls: 0,
                     }));
                 }
+            }
+            if let Some(mut timing) = self.timing.get() {
+                let service_end = round_clock();
+                timing.service_ns = timing
+                    .service_ns
+                    .saturating_add(service_end.saturating_sub(service_start));
+                if timing.last_service_end != 0 {
+                    timing.owner_gap_ns = timing
+                        .owner_gap_ns
+                        .saturating_add(service_start.saturating_sub(timing.last_service_end));
+                }
+                timing.last_service_end = service_end;
+                timing.service_calls = timing.service_calls.saturating_add(1);
+                self.timing.set(Some(timing));
             }
             if !served.published {
                 return Ok(());
@@ -1878,6 +1901,9 @@ impl Filler {
                         (b" blobs=", u64::from(self.need_count.get())),
                         (b" parts=", reader.reads().saturating_sub(before.reads)),
                         (b" wall_ns=", elapsed),
+                        (b" service_ns=", before.service_ns),
+                        (b" owner_gap_ns=", before.owner_gap_ns),
+                        (b" service_calls=", before.service_calls),
                         (b" assign_ns=", before.assign_ns),
                         (
                             b" victim_ns=",
