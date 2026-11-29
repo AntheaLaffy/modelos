@@ -169,6 +169,15 @@ pub struct Received {
     /// Bytes copied into the caller's output, excluding MCTP header/padding.
     pub bytes: usize,
 }
+/// The same receive's already-read producer cursor and DMA header. Inspecting
+/// this receipt never reads hardware again or acknowledges another slot.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReceiveObservation {
+    pub head: u32,
+    pub tail: u32,
+    /// Absent when the counter was rejected before reading any DMA header.
+    pub header: Option<[u32; 6]>,
+}
 /// Retains the original live ring and its non-Copy Memory pin. Cursor credit
 /// is not GPU/model completion. An uncertain publication never frees/reuses it.
 #[must_use = "Retain GSP ring/MMIO until firmware DMA actually quiesces or resets"]
@@ -178,6 +187,7 @@ pub struct Queue<'a, R> {
     offset: usize,
     tx: u32,
     rx: u32,
+    receive_observation: Option<ReceiveObservation>,
     uncertain: bool,
 }
 impl<'a, R: Registers> Queue<'a, R> {
@@ -220,6 +230,7 @@ impl<'a, R: Registers> Queue<'a, R> {
                 offset,
                 tx,
                 rx,
+                receive_observation: None,
                 uncertain: false,
             }),
             Err(e) => Err((e, ram, registers)),
@@ -268,7 +279,13 @@ impl<'a, R: Registers> Queue<'a, R> {
         if self.uncertain {
             return Err(Error::Busy);
         }
-        let ready = self.registers.read32(RX_HEAD)?.wrapping_sub(self.rx);
+        let head = self.registers.read32(RX_HEAD)?;
+        let ready = head.wrapping_sub(self.rx);
+        self.receive_observation = Some(ReceiveObservation {
+            head,
+            tail: self.rx,
+            header: None,
+        });
         if ready == 0 {
             return Ok(None);
         }
@@ -280,6 +297,8 @@ impl<'a, R: Registers> Queue<'a, R> {
         let first = self.offset + RX_BASE + (self.rx % SLOTS) as usize * PAGE;
         let mut header = [0; HEAD];
         self.ram.read_bytes(first, &mut header)?;
+        self.receive_observation.as_mut().unwrap().header =
+            Some(core::array::from_fn(|i| word(&header, i * 4)));
         let (kind, bytes, slots) = match wire_header(&header) {
             Ok(v) => v,
             Err(error) => {
@@ -315,6 +334,11 @@ impl<'a, R: Registers> Queue<'a, R> {
         }
         self.rx = next;
         Ok(Some(Received { kind, bytes }))
+    }
+    /// Metadata from the original receive. Once an error quarantines this
+    /// queue, later Busy polls retain that first refusal's observed bytes.
+    pub fn receive_observation(&self) -> Option<ReceiveObservation> {
+        self.receive_observation
     }
     /// Unknown MMIO publication retains the entire ring; no timeout clears it.
     pub fn uncertain(&self) -> bool {

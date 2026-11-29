@@ -24,13 +24,16 @@ const ACK: u64 = 0x110c84;
 struct State {
     registers: BTreeMap<u64, u32>,
     writes: Vec<(u64, u32)>,
+    reads: Vec<u64>,
     fail: bool,
 }
 #[derive(Clone, Default)]
 struct Bar(Rc<RefCell<State>>);
 impl Registers for Bar {
     fn read32(&mut self, at: u64) -> GspResult<u32> {
-        Ok(*self.0.borrow().registers.get(&at).unwrap_or(&0))
+        let mut state = self.0.borrow_mut();
+        state.reads.push(at);
+        Ok(*state.registers.get(&at).unwrap_or(&0))
     }
     fn write32(&mut self, at: u64, value: u32) -> GspResult<()> {
         let mut s = self.0.borrow_mut();
@@ -169,6 +172,11 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     bar.0.borrow_mut().registers.insert(RX, 66);
     out.fill(0xa5);
     assert_eq!(q.receive(&mut out), Err(Error::Invalid));
+    let observed = q.receive_observation().unwrap();
+    assert_eq!((observed.head, observed.tail), (66, 64));
+    assert_eq!(observed.header.unwrap()[0], 0x5345454e);
+    assert_eq!(q.receive(&mut out), Err(Error::Busy));
+    assert_eq!(q.receive_observation(), Some(observed));
     assert!(out.iter().all(|v| *v == 0xa5));
     assert_eq!(q.cursors(), (64, 64));
     assert!(q.uncertain());
@@ -217,4 +225,40 @@ fn bad_headers_counter_overflow_and_unknown_publication_preserve_owner() {
     drop(ram);
     memory.unpin(lease).unwrap();
     memory.free(id).unwrap();
+}
+
+#[test]
+fn refused_receive_observes_only_the_original_counter_and_header_without_credit() {
+    for head in [gsp::SLOTS + 1, 1] {
+        let (mut memory, id, words) = memory();
+        let lease = memory.pin(id).unwrap();
+        let b = unsafe { bytes(&words) };
+        let ram = unsafe { Ram::after_mapping(&memory, &lease, b) }.unwrap();
+        let bar = Bar::default();
+        let mut q = unsafe { Queue::after_ring_init(ram, bar.clone(), 0, 0, 0) }
+            .ok()
+            .unwrap();
+        bar.0.borrow_mut().reads.clear();
+        bar.0.borrow_mut().registers.insert(RX, head);
+        let mut out = [0xa5; 64];
+        assert_eq!(q.receive(&mut out), Err(Error::Invalid));
+        let reads_after_receive = bar.0.borrow().reads.clone();
+        assert_eq!(reads_after_receive, [RX]);
+        let observed = q.receive_observation().unwrap();
+        assert_eq!((observed.head, observed.tail), (head, 0));
+        assert_eq!(observed.header, (head == 1).then_some([0; 6]));
+        assert_eq!(out, [0xa5; 64]);
+        assert!(bar.0.borrow().writes.is_empty());
+        assert_eq!(q.cursors(), (0, 0));
+        assert!(q.uncertain());
+        assert_eq!(q.receive(&mut out), Err(Error::Busy));
+        assert_eq!(q.receive_observation(), Some(observed));
+        assert_eq!(bar.0.borrow().reads, reads_after_receive);
+        assert!(bar.0.borrow().writes.is_empty());
+        assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
+        let (ram, _) = unsafe { q.after_reset() };
+        drop(ram);
+        memory.unpin(lease).unwrap();
+        memory.free(id).unwrap();
+    }
 }

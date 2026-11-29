@@ -453,8 +453,42 @@ unsafe impl Hardware for Mapped<'_> {
         result
     }
     fn gsp_receive(&mut self, ring: u64, out: &mut [u8]) -> Result<Option<Received>> {
-        let result = self.queue(ring)?.receive(out);
-        if result.is_err() {
+        let result = match self.queue(ring) {
+            Ok(queue) => queue.receive(out),
+            Err(error) => {
+                crate::log::note(
+                    b"ROLE_GSP_RECEIVE_QUEUE_ERROR",
+                    &[(b" code=", error as u64), (b" ring=", ring)],
+                );
+                return Err(error);
+            }
+        };
+        if let Err(error) = result {
+            if let Some(observed) = self.queue.as_ref().and_then(Queue::receive_observation) {
+                crate::log::note(
+                    b"ROLE_GSP_RECEIVE_ERROR",
+                    &[
+                        (b" code=", error as u64),
+                        (b" ring=", ring),
+                        (b" head=", observed.head as u64),
+                        (b" tail=", observed.tail as u64),
+                        (b" header=", u64::from(observed.header.is_some())),
+                    ],
+                );
+                if let Some(header) = observed.header {
+                    crate::log::note(
+                        b"ROLE_GSP_RECEIVE_HEADER",
+                        &[
+                            (b" magic=", header[0] as u64),
+                            (b" total=", header[1] as u64),
+                            (b" flags=", header[2] as u64),
+                            (b" kind=", header[3] as u64),
+                            (b" bytes=", header[4] as u64),
+                            (b" reserved=", header[5] as u64),
+                        ],
+                    );
+                }
+            }
             self.uncertain = true;
         }
         result
