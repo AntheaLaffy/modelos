@@ -1754,7 +1754,6 @@ impl Filler {
         }
         let fills = &self.fills;
         let result = (|| {
-            use super::ple;
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
             // The PLE rows first: layer 0's walk waits on them.
