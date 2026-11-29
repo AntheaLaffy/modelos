@@ -613,6 +613,27 @@ fn graph_composition_returns_the_original_recorders_complete_program() {
         ),
         Err(gpu::Error::Unsupported)
     ));
+
+    let mut sequence = Sequence::new(
+        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
+    )
+    .unwrap();
+    sequence.copy(arena, sink, 32).unwrap();
+    // Layer 1 has no operations in this declared shape. The existing
+    // prelude copy cannot stand in for a Program recorded from the graph.
+    assert!(matches!(
+        compose_recorded_pass(
+            &graph,
+            class,
+            4,
+            &Fixed,
+            1..2,
+            arena,
+            sequence,
+            |_, _, _, _, _| unreachable!(),
+        ),
+        Err(gpu::Error::Missing)
+    ));
 }
 
 #[test]
