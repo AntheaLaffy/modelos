@@ -313,6 +313,27 @@ against their floors) are in the lane log as input for this step.
   graph restore (`GPU_BOOTSTRAP_ERROR tape_offset 0x743a8ca op=5`, 0 requests);
   it did not reproduce on a clean tree, so it was that build's tree, not a
   regression.
+- Fill-copy vs lane-depth probe (part 11(d), part 12 item 4; 2026-11-29,
+  `flash` lane), measured from the same r3 job's two fills (no new run). The
+  `ROLE_GRAPH_FILL_SERVICE` line splits the fill's wall into the owner core's
+  own work (`service_ns`: copy from each lane's bounce buffer into the tier's
+  slot, plus the serve calls) and `owner_gap_ns` (the owner idle between reads,
+  waiting on the lanes). Layer-0 cold fill (40 blobs, 120 parts, 87 MB):
+  wall 76.3 ms, **service 60.3 ms (79%), owner_gap 16.0 ms (21%)**, 33 calls;
+  layer-15 replacement (29 blobs, 87 parts, 57 MB): wall 32.6 ms, **service
+  25.1 ms (77%), owner_gap 7.5 ms (23%)**, 18 calls. `ROLE_GRAPH_FILL_TIMING`
+  on the same fills: copy 43.4 / 12.5 ms (2.0 / 4.6 GB/s), effective disk
+  0.64 / 0.71 GB/s while `disk_busy_ns_sum` is 1.8-2.5x the wall (the lanes
+  do overlap). So the limit part 11(d) asked about is **the owner core's
+  per-part copy, not the lanes' queue depth**: the owner is busy 77-79% of the
+  fill and does one part a call (33 and 18 serve calls for 120 and 87 parts).
+  Two more jobs repeat it (rq1-large-count-4 `1795946569176286514`,
+  count-6 `1795951830645875062`, layer-0 fills): service 66-78%, owner_gap
+  22-34%, calls 29-67. So the owner is busy about three quarters of every fill
+  across jobs, not one tree's accident. This is the fill-side half of item
+  18's finding that the round is
+  owner-serial, and the copy rate (2 GB/s) is where it costs. No source
+  changed; the record is the lines.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
