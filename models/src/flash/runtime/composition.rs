@@ -368,6 +368,7 @@ impl<'a> CompositionFrame<'a> {
 /// The existing group builders' operands, borrowed from the activation.
 /// Weight gathers reuse their group scratch; down reads group-local Q8 rows
 /// and writes this group's interval in the shared coherent output.
+#[derive(Clone, Copy)]
 pub struct GroupBuffers<'a> {
     pub gate_up: mmq::Product<'a>,
     pub hidden: Hidden<'a>,

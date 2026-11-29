@@ -939,6 +939,24 @@ impl<'a> FlashSlot<'a> {
             if round.staged.is_some() {
                 return self.native_group_stage(round, nodes);
             }
+            if round.window.is_none()
+                && round.group == 0
+                && round.summary.experts != 0
+                && round.on_cpu[..g.experts as usize].iter().all(|&cpu| !cpu)
+            {
+                // Every group of this layer is resident: no fill, no ring, one
+                // Program for the whole layer (`docs/design.md` §5 R3).
+                let mut resident = true;
+                for &e in &tables.order[..round.summary.experts] {
+                    if policy.table.target(e)? != modelos_core::model::join::Target::Resident {
+                        resident = false;
+                        break;
+                    }
+                }
+                if resident {
+                    return self.prompt_gpu_layer(round, nodes);
+                }
+            }
             // A resident layer's fill is claimed once, at its first group;
             // every later group names its own Experts in that same fill.
             if round.window.is_none() && round.fill.is_some() {
@@ -1152,6 +1170,147 @@ impl<'a> FlashSlot<'a> {
         let stage = self.prompt_program(round, segments, &[plan], nodes)?;
         round.shared_issued = true;
         Ok(stage)
+    }
+    /// A layer whose every group is resident needs no RAM fill and no ring:
+    /// its groups differ only in their own weight interval and row range, so
+    /// they lower into one Program (`docs/design.md` §5 R3, resident first).
+    fn prompt_gpu_layer(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        const GROUPS_MAX: usize = EXPERTS / GROUP;
+        let model = self.model();
+        let g = model
+            .prompt()
+            .weights()
+            .geometry()
+            .map_err(|_| Error::Invalid)?;
+        let groups = round.summary.groups();
+        if groups == 0 || groups > GROUPS_MAX {
+            return Err(Error::Invalid);
+        }
+        // Each group's own interval and Expert order, copied out before the
+        // composition is borrowed again for buffers and device views.
+        let mut spans = [(0usize, 0usize, 0u32, 0u32, 0u32, 0usize); GROUPS_MAX];
+        let mut members = [[0u32; GROUP]; GROUPS_MAX];
+        {
+            let policy = self.layer_policy(round)?;
+            let c = self.composition.as_mut().ok_or(Error::State)?;
+            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+            for (group, span) in spans.iter_mut().enumerate().take(groups) {
+                let rows = round.summary.group(&tables, group)?;
+                let order = &tables.order[rows.first..rows.first + rows.experts];
+                for (i, &expert) in order.iter().enumerate() {
+                    if policy.table.target(expert)? != modelos_core::model::join::Target::Resident {
+                        return Err(Error::State);
+                    }
+                    members[group][i] = expert;
+                }
+                *span = (
+                    rows.first,
+                    rows.experts,
+                    rows.row,
+                    rows.rows,
+                    rows.max_rows,
+                    rows.gate_up_bounds,
+                );
+            }
+        }
+        let policy = self.layer_policy(round)?;
+        let c = self.composition.as_mut().ok_or(Error::State)?;
+        let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
+        let down = c.device(DeviceBuffer::DownWeights)?;
+        let mut ops: [MaybeUninit<ExpertOp<'_, 'a, 'a>>; 1 + 3 * GROUPS_MAX] =
+            [const { MaybeUninit::uninit() }; 1 + 3 * GROUPS_MAX];
+        let mut inputs: [[MaybeUninit<GroupInput<'_, 'a, 'a>>; GROUP]; GROUPS_MAX] =
+            unsafe { MaybeUninit::uninit().assume_init() };
+        let mut blobs: [[MaybeUninit<ExpertBlob<'a, 'a>>; GROUP]; GROUPS_MAX] =
+            unsafe { MaybeUninit::uninit().assume_init() };
+        let mut buffers: [MaybeUninit<GroupBuffers<'a>>; GROUPS_MAX] =
+            [const { MaybeUninit::uninit() }; GROUPS_MAX];
+        let mut used = 0;
+        for (group, (span, buffer)) in spans
+            .iter()
+            .zip(buffers.iter_mut())
+            .enumerate()
+            .take(groups)
+        {
+            let (first, experts, row, rows, max_rows, gate_up_bounds) = *span;
+            for (i, &expert) in members[group][..experts].iter().enumerate() {
+                let blob = unsafe {
+                    self.resident
+                        .as_ref()
+                        .ok_or(Error::State)?
+                        .blob(round.layer, expert)
+                }?
+                .ok_or(Error::State)?;
+                blobs[group][i].write(blob);
+                let at = blobs[group][i].as_ptr();
+                inputs[group][i].write(GroupInput::Resident(unsafe { &*at }));
+            }
+            buffer.write(c.expert_group(
+                model,
+                round.layer,
+                round.rows,
+                GroupRows {
+                    first,
+                    experts,
+                    row,
+                    rows,
+                    max_rows,
+                    gate_up_bounds,
+                    down_bounds: 0,
+                },
+            )?);
+            let b = unsafe { *buffer.as_ptr() };
+            if group == 0 {
+                ops[used].write(ExpertOp::Quantize(c.expert_input(round.layer, round.rows)?));
+                used += 1;
+            }
+            let group_inputs = unsafe {
+                core::slice::from_raw_parts(
+                    inputs[group].as_ptr().cast::<GroupInput<'_, 'a, 'a>>(),
+                    experts,
+                )
+            };
+            for (phase, product) in [(mmq::Phase::GateUp, b.gate_up), (mmq::Phase::Down, b.down)] {
+                ops[used].write(ExpertOp::Mixed(MixedGroup {
+                    layer: round.layer,
+                    phase,
+                    inputs: group_inputs,
+                    gate_up,
+                    down,
+                    product,
+                }));
+                used += 1;
+                if phase == mmq::Phase::GateUp {
+                    ops[used].write(ExpertOp::Hidden(b.hidden));
+                    used += 1;
+                }
+            }
+        }
+        // The plan records own no resources; every element of its prefix is
+        // initialized and only retained Mappings escape the recording.
+        let ops = unsafe {
+            core::slice::from_raw_parts(ops.as_ptr().cast::<ExpertOp<'_, 'a, 'a>>(), used)
+        };
+        let plan = GroupPlan {
+            layer: round.layer,
+            table: c.host(HostBuffer::Bounds)?,
+            routed: if let Some(window) = round.window {
+                window.layer(round.layer)?.host(NativeHost::Routed)?
+            } else {
+                c.host(HostBuffer::Routed)?
+            },
+            slots: c.host(HostBuffer::Slots)?,
+            ops,
+            exchange: None,
+            join: Some(policy),
+        };
+        round.group = groups - 1;
+        round.phase = Phase::GroupGpu;
+        self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
     }
     fn prompt_gpu_group(
         &mut self,

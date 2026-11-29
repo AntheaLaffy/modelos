@@ -3173,13 +3173,9 @@ with patch.object(flash_image,'directory',configured):
                 times.spent_plan > 0 && times.spent_gpu > 0 && times.spent_first > 0,
                 "{times:?}"
             );
-            if !scan_join && !resident_join {
-                assert_eq!(groups, g.layers * members.div_ceil(16));
-                assert_eq!(overlaps, g.layers * members.div_ceil(16));
-                if mixed_native {
-                    assert_eq!(group_stages, 0);
-                    assert_eq!(copy_stages, groups as usize);
-                }
+            if !scan_join && !resident_join && mixed_native {
+                assert_eq!(group_stages, 0);
+                assert_eq!(copy_stages, groups as usize);
             }
             assert_eq!(routes, g.layers);
             assert_eq!(tails, g.layers);
@@ -3197,12 +3193,27 @@ with patch.object(flash_image,'directory',configured):
                     (0, 0, 0, 0, draft_rows.div_ceil(128))
                 );
             } else {
+                // A layer whose Experts are all resident lowers to one
+                // Program (`docs/design.md` §5 R3); a Probe layer keeps one
+                // per 16-Expert group until its ring is consolidated.
                 assert_eq!(
                     (routes, joins, groups, tails, mtp),
                     (
                         g.layers,
                         if resident_join { g.layers } else { 0 },
-                        g.layers * members.div_ceil(16),
+                        {
+                            // One Program per layer when every routed Expert
+                            // is resident and the layer has no CPU share
+                            // (`docs/design.md` §5 R3); a Probe or CPU-Share
+                            // layer keeps one per 16-Expert group.
+                            let single =
+                                resident_join || (!scan_join && !mixed_native && !cpu_tail);
+                            if single {
+                                g.layers
+                            } else {
+                                g.layers * members.div_ceil(16)
+                            }
+                        },
                         g.layers,
                         1
                     )

@@ -139,6 +139,7 @@ pub struct MixedGroup<'plan, 'a, 'image> {
     pub down: MappedRange<'a>,
     pub product: Product<'a>,
 }
+#[derive(Clone, Copy)]
 pub struct Hidden<'a> {
     pub layer: u32,
     pub active_rows: u32,
