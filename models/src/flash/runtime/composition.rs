@@ -2,7 +2,10 @@
 //! Charged views for composed rounds. The activation owns both Objects;
 //! this module only lays out and borrows their model buffers.
 use super::super::{expert::Hidden, mmq, walk::prompt::GroupRows, Model};
-use core::{alloc::Layout, cell::UnsafeCell};
+use core::{
+    alloc::Layout,
+    cell::{Cell, UnsafeCell},
+};
 use modelos_core::{
     gpu::{page_tables::Mapping, program::StagingLayout},
     memory::state::transfer::{CommandLayout, MappedRange},
@@ -358,6 +361,7 @@ impl<'a> CompositionFrame<'a> {
             arena,
             frame: self,
             mapped: self.mapped.ok_or(Error::State)?,
+            join_memo: Cell::new(None),
         })
     }
 }
@@ -395,6 +399,12 @@ pub struct Composition<'a> {
     pub arena: MappedRange<'a>,
     frame: CompositionFrame<'a>,
     mapped: MappedRange<'a>,
+    /// The last `join_declaration` result and its `(layer, rows)` key. The
+    /// declaration depends only on the graph and those two, both fixed for a
+    /// round, while the owner asks for it once a stage (route, every group,
+    /// tail) on the same layer; recomposing the JOIN segment each time is
+    /// repeated work, not new information.
+    join_memo: Cell<Option<(u32, u32, modelos_core::model::join::Declaration)>>,
 }
 impl<'a> Composition<'a> {
     pub fn layout(&self) -> CompositionLayout {
@@ -542,6 +552,11 @@ impl<'a> Composition<'a> {
         layer: u32,
         rows: u32,
     ) -> Result<modelos_core::model::join::Declaration> {
+        if let Some((memo_layer, memo_rows, declaration)) = self.join_memo.get() {
+            if (memo_layer, memo_rows) == (layer, rows) {
+                return Ok(declaration);
+            }
+        }
         use modelos_core::model::join;
         let mut declaration = None;
         join::resolve(
@@ -569,6 +584,7 @@ impl<'a> Composition<'a> {
                 return Err(Error::Invalid);
             }
         }
+        self.join_memo.set(Some((layer, rows, declaration)));
         Ok(declaration)
     }
     /// Import a native frame's fenced keys into the existing charged Join
