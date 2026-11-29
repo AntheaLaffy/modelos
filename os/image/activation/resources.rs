@@ -43,6 +43,7 @@ pub(crate) use crate::memory::state::layout::KvLayout;
 use crate::memory::state::layout::TAIL_WORDS;
 use crate::memory::state::layout::ZERO_BYTES;
 mod plan;
+mod prepare;
 mod retained;
 pub use plan::{
     resource_plan, ActivationProgress, ActivationStage, AdmissionReservation,
@@ -1444,6 +1445,9 @@ pub struct Resources<'c> {
     depth: usize,
     id: u64,
     resource_progress: ActivationProgress,
+    /// Optional fixed compiler preparation storage. Legacy models keep this
+    /// absent and follow their unchanged Acceptance path.
+    prepare_backings: Option<prepare::PrepareBackings>,
     instance: u64,
     queue: u32,
     rm_handle: u32,
@@ -1898,6 +1902,7 @@ impl<'c> Resources<'c> {
             depth,
             id,
             resource_progress,
+            prepare_backings: None,
             instance,
             queue,
             rm_handle,
@@ -3611,6 +3616,12 @@ impl<'c> Resources<'c> {
         }
         if !super::retirement::allocations(self.slots, &mut self.mapped, space, next, last)? {
             return Ok(false);
+        }
+        if let Some(owner) = self.prepare_backings.as_mut() {
+            if !owner.retire(space, next, last)? {
+                return Ok(false);
+            }
+            self.prepare_backings = None;
         }
         self.step = None;
         self.activation = None;
