@@ -256,6 +256,19 @@ pub trait Model<'a> {
     ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }
+    /// The same preparation geometry before Code can expose a Registry. The
+    /// caller supplies the largest admitted constant bank from Code's actual
+    /// entries. Implementations must share their staging formula with
+    /// `preparation_layout`; `None` leaves room admission on the old path.
+    fn preparation_layout_before_code(
+        &self,
+        _shape: crate::model::graph::ShapeClassId,
+        _state: StateLayout,
+        _bank: usize,
+        _compute_units: u32,
+    ) -> Result<Option<PreparationLayout>> {
+        Ok(None)
+    }
     /// One fixed shape this admitted model chooses to prepare before its first
     /// binding becomes Ready. This is a model/graph declaration, not a C7
     /// inference from a name or from the scheduler's unrelated capacity

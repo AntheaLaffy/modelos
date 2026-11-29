@@ -14,6 +14,17 @@ impl Model<'_> {
     /// Actual emitters still validate and report used extents before posting.
     pub fn native_staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
         self.validate_registry(registry)?;
+        let bank = registry
+            .entries
+            .iter()
+            .map(|e| e.resources().constant0_bytes)
+            .max()
+            .ok_or(Error::Missing)?;
+        self.native_staging_layout_for_bank(bank)
+    }
+    /// The same native bound before Code publishes a Registry. `bank` is the
+    /// maximum constant-bank size derived from the admitted Code entries.
+    pub fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
         if f.family != 0 {
             return Err(Error::Unsupported);
@@ -22,20 +33,6 @@ impl Model<'_> {
             .checked_mul(17)
             .and_then(|n| n.checked_add(7))
             .ok_or(Error::Bounds)?;
-        self.staging_bound(registry, kernels, f.batch as usize + 1)
-    }
-    fn staging_bound(
-        &self,
-        registry: Registry<'_>,
-        kernels: usize,
-        copies: usize,
-    ) -> Result<StagingLayout> {
-        let bank = registry
-            .entries
-            .iter()
-            .map(|e| e.resources().constant0_bytes)
-            .max()
-            .ok_or(Error::Missing)?;
-        StagingLayout::for_launches(bank, kernels, kernels, copies)
+        StagingLayout::for_launches(bank, kernels, kernels, f.batch as usize + 1)
     }
 }

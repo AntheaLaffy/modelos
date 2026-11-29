@@ -1443,6 +1443,23 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             modelos_core::model::Model::execution_layout_for_device(self, registry, compute_units)?;
         qwen::activation::dense_preparation_layout(layout.staging, state.metadata_bytes).map(Some)
     }
+    fn preparation_layout_before_code(
+        &self,
+        shape: modelos_core::model::graph::ShapeClassId,
+        state: modelos_core::model::StateLayout,
+        bank: usize,
+        _compute_units: u32,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        if shape != qwen3::arch::DENSE_DECODE_CLASS {
+            return Ok(None);
+        }
+        let staging = self
+            .live()?
+            .model()
+            .native_staging_layout_for_bank(bank)
+            .map_err(|_| Error::Invalid)?;
+        qwen::activation::dense_preparation_layout(staging, state.metadata_bytes).map(Some)
+    }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
         Some(qwen3::arch::DENSE_DECODE_CLASS)
     }
