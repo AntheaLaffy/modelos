@@ -120,18 +120,23 @@ fn walk<E>(
     if rows == 0 || layers.is_empty() {
         return Err(graph_error(Error::Invalid));
     }
-    let mut offsets = [0u64; MAX_BUFFERS];
-    graph.layout(rows, &mut offsets).map_err(&graph_error)?;
+    let mut buffers = [(0, 0); MAX_BUFFERS];
+    graph
+        .visit_layout(rows, |index, offset, bytes| {
+            buffers[index] = (offset, bytes)
+        })
+        .map_err(&graph_error)?;
     visit_stages(graph, layers, segments, &graph_error, |layer, s| {
         let mut resolved = [Resolved::default(); OPERANDS];
         for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
             let (value, bytes) = match o.kind {
-                Operand::BUFFER => (
-                    arena
-                        .checked_add(offsets[o.index as usize])
-                        .ok_or_else(|| graph_error(Error::Capacity))?,
-                    graph.buffer_bytes(o.index, rows).map_err(&graph_error)?,
-                ),
+                Operand::BUFFER => {
+                    let (offset, bytes) = buffers[o.index as usize];
+                    let address = arena
+                        .checked_add(offset)
+                        .ok_or_else(|| graph_error(Error::Capacity))?;
+                    (address, bytes)
+                }
                 Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
                 Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                 Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,

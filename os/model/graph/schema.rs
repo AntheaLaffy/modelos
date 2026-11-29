@@ -536,13 +536,22 @@ impl<'a> Graph<'a> {
     /// The arena layout for a round of `rows`: each buffer's offset, 256-byte
     /// aligned as the kernels' vector loads need, and the arena's bytes.
     pub fn layout(&self, rows: u32, offsets: &mut [u64; MAX_BUFFERS]) -> Result<u64> {
+        self.visit_layout(rows, |index, offset, _| offsets[index] = offset)
+    }
+
+    /// Visit each buffer's byte interval in layout order. The composer uses
+    /// these same sizes when it resolves operands across repeated stages.
+    pub(super) fn visit_layout(
+        &self,
+        rows: u32,
+        mut visit: impl FnMut(usize, u64, u64),
+    ) -> Result<u64> {
         let mut at = 0u64;
         for i in 0..self.header.buffers {
             let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
-            offsets[i as usize] = start;
-            at = start
-                .checked_add(self.buffer_bytes(i, rows)?)
-                .ok_or(Error::Capacity)?;
+            let bytes = self.buffer_bytes(i, rows)?;
+            at = start.checked_add(bytes).ok_or(Error::Capacity)?;
+            visit(i as usize, start, bytes);
         }
         Ok(at)
     }
