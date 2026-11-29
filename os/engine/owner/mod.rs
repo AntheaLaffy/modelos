@@ -323,6 +323,7 @@ pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
     registry::set_vram_share(id, bytes)
 }
 
+#[cfg(feature = "kernel")]
 impl ModelGpu<'_> {
     /// Compatibility readiness over the existing activation binding.  The
     /// registry's logical Instance numbers are monotonic and never reused,
@@ -374,6 +375,7 @@ impl ModelGpu<'_> {
 /// # Safety
 /// The serialized owner excludes registry retirement or rebind while the
 /// returned value is read.
+#[cfg(feature = "kernel")]
 pub unsafe fn ready_facts(
     instance: u64,
 ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {

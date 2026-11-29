@@ -40,6 +40,7 @@ fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate:
 }
 
 #[test]
+#[cfg(feature = "kernel")]
 fn compatibility_readiness_keeps_activation_and_resource_dependencies_explicit() {
     use crate::image::activation::resources::{Dependencies, RequirementIdentity};
     let gpu = gpu();
