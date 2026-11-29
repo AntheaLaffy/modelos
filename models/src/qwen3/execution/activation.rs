@@ -17,7 +17,52 @@ use core::{
     ptr,
 };
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{gpu::program::StagingLayout, image::modules::Registry, Error, Result};
+use modelos_core::{
+    gpu::program::{RelocationSlot, StagingLayout, Timing},
+    image::modules::Registry,
+    model::{PreparationLayout, PreparationRegion, PreparationSlotLayout},
+    Error, Result,
+};
+
+fn region(bytes: u64, alignment: u64) -> PreparationRegion {
+    PreparationRegion { bytes, alignment }
+}
+
+/// Fixed Program geometry for the complete one-row dense pass. The caller
+/// supplies the selected state's metadata capacity; physical coallocation,
+/// tiers and retained Objects remain properties of the activation owner.
+pub fn dense_preparation_layout(
+    staging: StagingLayout,
+    metadata_bytes: u64,
+) -> Result<PreparationLayout> {
+    if metadata_bytes == 0 {
+        return Err(Error::Invalid);
+    }
+    let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
+    let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
+    let push = push_words.checked_mul(4).ok_or(Error::Capacity)?;
+    let relocation_count = staging.relocation_slots().map_err(|_| Error::Capacity)?;
+    let relocations =
+        Layout::array::<RelocationSlot>(relocation_count).map_err(|_| Error::Capacity)?;
+    let relocation_bytes = u64::try_from(relocations.size()).map_err(|_| Error::Capacity)?;
+    let relocation_alignment = u64::try_from(relocations.align()).map_err(|_| Error::Capacity)?;
+    let slot = PreparationSlotLayout {
+        rows: region(metadata_bytes, 16),
+        descriptor_source: region(descriptors, 256),
+        descriptors: region(descriptors, 256),
+        push: region(push, 4),
+        readback: region(8, 8),
+        signal: region(4, 4),
+        relocations: region(relocation_bytes, relocation_alignment),
+        extra: region(Timing::BYTES, 16),
+    };
+    Ok(PreparationLayout {
+        template_descriptors: region(descriptors, 256),
+        template_push: region(push, 4),
+        template_relocations: region(relocation_bytes, relocation_alignment),
+        slots: [Some(slot), Some(slot)],
+    })
+}
 
 /// Model state extents requested from the common Image resource owner.
 /// Slot zero is the native sentinel; this reserves no Request or Version.
@@ -260,5 +305,51 @@ impl<'a> Arguments<'a> {
             kv_slots,
             compute_units,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn dense_prepare_geometry_has_separate_template_and_two_complete_slots() {
+        let staging = StagingLayout {
+            descriptors: 12_288,
+            push_words: 4_096,
+            kernels: 64,
+        };
+        let layout = dense_preparation_layout(staging, 65_536).unwrap();
+        let relocation_bytes = u64::try_from(
+            Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
+                .unwrap()
+                .size(),
+        )
+        .unwrap();
+
+        assert_eq!(layout.template_descriptors, region(12_288, 256));
+        assert_eq!(layout.template_push, region(16_384, 4));
+        assert_eq!(layout.template_relocations.bytes, relocation_bytes);
+        let first = layout.slots[0].unwrap();
+        let second = layout.slots[1].unwrap();
+        assert_eq!(first, second);
+        assert_eq!(first.rows, region(65_536, 16));
+        assert_eq!(first.descriptor_source, region(12_288, 256));
+        assert_eq!(first.descriptors, region(12_288, 256));
+        assert_eq!(first.push, region(16_384, 4));
+        assert_eq!(first.readback, region(8, 8));
+        assert_eq!(first.signal, region(4, 4));
+        assert_eq!(first.relocations.bytes, relocation_bytes);
+        assert_eq!(first.extra, region(Timing::BYTES, 16));
+    }
+
+    #[test]
+    fn dense_prepare_geometry_refuses_an_empty_state_source() {
+        let staging = StagingLayout {
+            descriptors: 256,
+            push_words: 64,
+            kernels: 1,
+        };
+        assert_eq!(dense_preparation_layout(staging, 0), Err(Error::Invalid));
     }
 }

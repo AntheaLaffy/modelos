@@ -1429,6 +1429,20 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             workspace_bytes: p.workspace_bytes(),
         })
     }
+    fn preparation_layout(
+        &self,
+        shape: modelos_core::model::graph::ShapeClassId,
+        registry: Registry<'_>,
+        state: modelos_core::model::StateLayout,
+        compute_units: u32,
+    ) -> Result<Option<modelos_core::model::PreparationLayout>> {
+        if shape != qwen3::arch::DENSE_DECODE_CLASS {
+            return Ok(None);
+        }
+        let layout =
+            modelos_core::model::Model::execution_layout_for_device(self, registry, compute_units)?;
+        qwen::activation::dense_preparation_layout(layout.staging, state.metadata_bytes).map(Some)
+    }
     unsafe fn initialize_inputs(
         &self,
         range: MappedRange<'a>,

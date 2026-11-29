@@ -29,6 +29,9 @@ pub const RESOURCE_MAPPINGS: usize =
     RESOURCE_MAPS + crate::memory::state::kv::KV_EXTENTS - 1 + LOCAL_EXTENTS - 1;
 /// Original descriptor, command, workspace and argument aliases at binding.
 pub const ACCEPTANCE_MAPS: usize = 5;
+/// A recorded Program may prepare its current and next known binding without
+/// sharing writable command storage between them.
+pub const PREPARATION_SLOTS: usize = 2;
 
 /// Required state extents. The Image owner applies its real device granules.
 #[derive(Clone, Copy)]
@@ -57,6 +60,37 @@ impl ExecutionLayout {
     pub fn workspace_bytes(&self) -> u64 {
         self.workspace_bytes
     }
+}
+/// One architecture-declared preparation region. This is logical geometry,
+/// not an allocation, Mapping, tier choice or readiness grant.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PreparationRegion {
+    pub bytes: u64,
+    pub alignment: u64,
+}
+/// Writable storage for one known Program preparation. Relocation records are
+/// retained apart from command bytes so a later slot cannot rewrite the
+/// manifest that describes the installed template.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PreparationSlotLayout {
+    pub rows: PreparationRegion,
+    pub descriptor_source: PreparationRegion,
+    pub descriptors: PreparationRegion,
+    pub push: PreparationRegion,
+    pub readback: PreparationRegion,
+    pub signal: PreparationRegion,
+    pub relocations: PreparationRegion,
+    pub extra: PreparationRegion,
+}
+/// Immutable Program sources and the supported writable preparation slots for
+/// one shape. The resource owner translates this value into charged backing;
+/// the model neither chooses physical objects nor advances activation state.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PreparationLayout {
+    pub template_descriptors: PreparationRegion,
+    pub template_push: PreparationRegion,
+    pub template_relocations: PreparationRegion,
+    pub slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS],
 }
 /// A resident cache filled from the weight source disk. `blob` is the largest
 /// slot; a model may supply packed chunks and per-slot offsets. A zero `va`
@@ -207,6 +241,19 @@ pub trait Model<'a> {
         _bank: usize,
         _compute_units: u32,
     ) -> Result<Option<ExecutionLayout>> {
+        Ok(None)
+    }
+    /// Shape-specific immutable-template and writable-slot geometry. The
+    /// supplied state is the owner's already selected logical capacity; this
+    /// query cannot allocate it or publish readiness. `None` keeps the shape
+    /// on its established preparation path.
+    fn preparation_layout(
+        &self,
+        _shape: crate::model::graph::ShapeClassId,
+        _registry: Registry<'_>,
+        _state: StateLayout,
+        _compute_units: u32,
+    ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }
     /// # Safety
