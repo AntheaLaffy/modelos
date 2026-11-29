@@ -319,21 +319,37 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
         Ok(entry.take().unwrap().template)
     }
 
-    /// Replay the fixed-layout form emitted by the recorder. A different
-    /// Mapping lifetime or Space/Context/Channel generation requires a new
-    /// binding compile. Only recorded CopySlot data and independent tables
-    /// can change here.
+    /// Bind a fixed template with CopySlot values and no changing CB0 fields.
     /// # Safety
-    /// The Storage CPU aliases are the actual exclusive CPU views of these
-    /// mapped regions. The immutable template's CPU buffers are independent
-    /// of every writable binding slot and every device-writable QMD.
+    /// As for `bind_with_arguments`.
     pub unsafe fn bind<'s, 'd>(
+        &'s self,
+        program: ProgramRef,
+        key: BindingKey<'_>,
+        slot: SlotLease<'s, 'a>,
+        storage: Storage<'d>,
+        copies: &[CopyOperands],
+    ) -> Result<BoundProgram<'s, 'a, 'd>> {
+        self.bind_with_arguments(program, key, slot, storage, copies, &[])
+    }
+
+    /// Replay the recorder's fixed layout with the declared CopySlot and CB0
+    /// values. A different Mapping lifetime or domain generation invalidates
+    /// this fixed binding.
+    /// # Safety
+    /// Storage's CPU aliases are the actual exclusive views of these mapped
+    /// regions. The template's private CPU buffers are independent of every
+    /// writable slot and device QMD. A patched address still names a retained
+    /// Mapping in this binding with the original parameter's access rights.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn bind_with_arguments<'s, 'd>(
         &'s self,
         program: ProgramRef,
         key: BindingKey<'_>,
         slot: SlotLease<'s, 'a>,
         mut storage: Storage<'d>,
         copies: &[CopyOperands],
+        arguments: &[&[u8]],
     ) -> Result<BoundProgram<'s, 'a, 'd>> {
         let record = self
             .entries
@@ -380,7 +396,7 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
 
         let recording = record
             .template
-            .prepare_fixed(&mut storage, copies)
+            .prepare_fixed_with_arguments(&mut storage, copies, arguments)
             .map_err(|_| Error::Invalid)?;
         let bindings = slot.identity().generation();
         Ok(BoundProgram {
@@ -1037,9 +1053,15 @@ mod tests {
             parameter_bytes: 16,
             constants,
         };
-        recorder
-            .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
-            .unwrap();
+        let arguments = [recorder
+            .kernel_with_arguments(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
+            .unwrap()
+            .declare(crate::gpu::Parameter {
+                ordinal: 0,
+                offset: 0,
+                bytes: 16,
+            })
+            .unwrap()];
         let recorded = recorder.finish_image().unwrap();
         let key = TemplateKey {
             image: a.object(),
@@ -1050,7 +1072,10 @@ mod tests {
         let mut cpu_source = Descriptors([0; 8192]);
         let mut cpu_push = [0; 256];
         let template =
-            ProgramTemplate::retain(key, &recorded, &mut cpu_source.0, &mut cpu_push, &[]).unwrap();
+            ProgramTemplate::retain(key, &recorded, &mut cpu_source.0, &mut cpu_push, &[])
+                .unwrap()
+                .with_arguments(&arguments)
+                .unwrap();
         let mut entries = [None];
         let mut cache = ProgramCache::new(&mut entries);
         let reference = unsafe { cache.install(key, template, binding, area) }.unwrap();
@@ -1123,19 +1148,25 @@ mod tests {
         let old = slots.reserve().unwrap().unwrap();
         assert!(old.identity().generation() > first_id.generation());
         let bound = unsafe {
-            cache.bind(
+            cache.bind_with_arguments(
                 reference,
                 binding,
                 old,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 &[],
+                &[&[39; 16]],
             )
         }
         .unwrap();
         let recording = bound.recording();
+        assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
         assert_eq!(
-            bound.storage.descriptor_bytes[..recording.bytes],
-            *recorded.descriptors()
+            &bound.storage.descriptor_bytes[..0x380],
+            &recorded.descriptors()[..0x380]
+        );
+        assert_eq!(
+            &bound.storage.descriptor_bytes[0x390..recording.bytes],
+            &recorded.descriptors()[0x390..]
         );
         let mappings = [&a];
         gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap())
@@ -1187,19 +1218,25 @@ mod tests {
         assert_eq!(reused.identity().index(), current.index());
         assert!(reused.identity().generation() > current.generation());
         let bound = unsafe {
-            cache.bind(
+            cache.bind_with_arguments(
                 reference,
                 binding,
                 reused,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 &[],
+                &[&[57; 16]],
             )
         }
         .unwrap();
         assert_eq!(bound.recording(), recording);
+        assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [57; 16]);
         assert_eq!(
-            bound.storage.descriptor_bytes[..recording.bytes],
-            *recorded.descriptors()
+            &bound.storage.descriptor_bytes[..0x380],
+            &recorded.descriptors()[..0x380]
+        );
+        assert_eq!(
+            &bound.storage.descriptor_bytes[0x390..recording.bytes],
+            &recorded.descriptors()[0x390..]
         );
         drop(bound);
         drop(cache.remove(reference).unwrap());
