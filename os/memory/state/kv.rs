@@ -670,6 +670,7 @@ impl<const R: usize> KvPool<R> {
             granule: self.granule,
             version: UnsafeCell::new(Version::default()),
             writer: Cell::new(None),
+            readers: Cell::new(0),
         })
     }
     /// Admit a private paged or contiguous view using the same reservation
@@ -694,7 +695,7 @@ impl<const R: usize> KvPool<R> {
             if reservation.object != self.object() || !reservation.pins.held() {
                 return Err(Error::Stale);
             }
-            if reservation.writer.get().is_some() {
+            if reservation.writer.get().is_some() || reservation.readers.get() != 0 {
                 return Err(Error::Busy);
             }
             if self.ranges.get(reservation.span.ticket)? != reservation.span.range {
@@ -752,6 +753,7 @@ pub struct KvReservation {
     granule: u32,
     version: UnsafeCell<Version>,
     writer: Cell<Option<Writer>>,
+    readers: Cell<u32>,
 }
 /// A lease is the original exclusive reservation and its exact extent pins.
 pub type KvLease = KvReservation;
@@ -797,6 +799,54 @@ impl<'a> KvView<'a> {
             first_slot,
             tokens: (self.capacity() - first).min(self.page_tokens()),
         })
+    }
+
+    /// Borrow a committed page for a reader that may outlive admission for
+    /// another Request. Its Mapping and reservation stay held. Writers can
+    /// reserve a separate private span while these readers remain.
+    pub fn read_page(&self, index: u32) -> Result<KvPageReader<'a>> {
+        let mut page = self.page(index)?;
+        if self.lease.writer().is_some() {
+            return Err(Error::Busy);
+        }
+        let version = self.lease.version().checkpoint().map_err(|_| Error::Stale)?;
+        let start = u64::from(index) * u64::from(self.page_tokens());
+        let committed = version.position.checked_sub(start).filter(|&n| n != 0)
+            .ok_or(Error::Stale)?;
+        page.tokens = committed.min(u64::from(page.tokens)) as u32;
+        let readers = self.lease.readers.get().checked_add(1).ok_or(Error::Capacity)?;
+        self.lease.readers.set(readers);
+        Ok(KvPageReader { page, version, range: self.range })
+    }
+}
+
+/// One counted reader of committed token slots. A submitted reader keeps this
+/// object in its Flight until actual drainage so the source stays immutable.
+#[must_use]
+pub struct KvPageReader<'a> {
+    page: KvPage<'a>,
+    version: Version,
+    range: super::transfer::MappedRange<'a>,
+}
+
+impl<'a> KvPageReader<'a> {
+    pub fn page(&self) -> &KvPage<'a> {
+        &self.page
+    }
+
+    pub fn version(&self) -> Version {
+        self.version
+    }
+
+    pub fn range(&self) -> super::transfer::MappedRange<'a> {
+        self.range
+    }
+}
+
+impl Drop for KvPageReader<'_> {
+    fn drop(&mut self) {
+        let readers = &self.page.lease.readers;
+        readers.set(readers.get() - 1);
     }
 }
 
@@ -919,7 +969,7 @@ impl KvReservation {
         if !self.pins.held() || step == 0 || rows == 0 {
             return Err(Error::Invalid);
         }
-        if self.writer.get().is_some() {
+        if self.writer.get().is_some() || self.readers.get() != 0 {
             return Err(Error::Busy);
         }
         let v = self.version();
@@ -990,9 +1040,12 @@ impl KvReservation {
     /// # Safety
     /// The actual state copy/init/MMU/visibility fences have drained. source is
     /// the immutable frozen Version of those EXACT consumed rows, with no
-    /// concurrent writer. This method copies metadata, never physical KV.
+    /// concurrent reader or writer. This method copies metadata; the actual
+    /// restore copied into this private reservation before this call.
     pub unsafe fn restore_after_fence(&self, source: &Version) -> Result<()> {
-        if !self.pins.held() || self.writer.get().is_some() || self.version().position != 0 {
+        if !self.pins.held() || self.writer.get().is_some()
+            || self.readers.get() != 0 || self.version().position != 0
+        {
             return Err(Error::Busy);
         }
         source.checkpoint().map_err(|_| Error::Invalid)?;

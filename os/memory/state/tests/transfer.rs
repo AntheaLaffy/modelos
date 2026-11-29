@@ -666,7 +666,28 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
         (handle, 5, 3)
     );
     assert!(view.page(2).is_err());
+    unsafe { lease.initialize_after_fence() }.unwrap();
+    lease.begin_write(11, 0, 5).unwrap();
+    // No transfer is posted in this fixture; the original write records
+    // represent initialized data already held by this reservation.
+    unsafe { lease.commit_after_fence(11, &[4, 5, 6, 7, 8], 5) }.unwrap();
+    let reader_a = view.read_page(1).unwrap();
+    let reader_b = view.read_page(1).unwrap();
+    assert_eq!(reader_a.page().tokens(), 1);
+    assert_eq!(reader_a.page().first_slot(), reader_b.page().first_slot());
+    assert_eq!(reader_a.version(), lease.version());
+    assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
 
+    let private = pool.reserve_lease(&mut world.memory, Handle { slot: 1, generation: 1 },
+        KvDemand { request: 2, prompt: 5, output: 2 }).unwrap();
+    assert!(private.slot(0).unwrap() > reader_a.page().first_slot());
+    unsafe { private.initialize_after_fence() }.unwrap();
+    assert!(private.check_begin(13, 0, 5).is_ok());
+    drop(reader_a);
+    assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
+    drop(reader_b);
+    assert!(lease.check_begin(12, 5, 1).is_ok());
+    pool.release(&mut world.memory, private).ok().unwrap();
     pool.release(&mut world.memory, lease).ok().unwrap();
     let quiet = unsafe { Quiescent::after_work_fence() };
     for mapping in [first, second] {
