@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: MIT
 //! Ownership of a sealed Program across post, poll and state publication.
 use crate::{
+    gpu::{
+        execution::{GpuDevice, Key, Submission},
+        page_tables::Mapping,
+        program::{CopyOperands, ProgramTemplate, Recording, Storage},
+    },
+    memory::state::transfer::{MappedRange, MappingIdentity},
+    model::graph::TemplateKey,
     step::{Node, Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
+    cell::Cell,
     mem::ManuallyDrop,
     sync::atomic::{AtomicU64, Ordering},
 };
@@ -43,16 +51,476 @@ impl BindingSlot {
     }
 }
 
+/// Owner generations are scoped by the identities of their live objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BindingGeneration {
+    id: u64,
+    generation: u64,
+}
+
+impl BindingGeneration {
+    pub fn new(id: u64, generation: u64) -> Result<Self> {
+        if id == 0 || generation == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self { id, generation })
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BindingDomain {
+    pub instance: BindingGeneration,
+    pub space: BindingGeneration,
+    pub context: BindingGeneration,
+    pub channel: BindingGeneration,
+}
+
+/// The exact Mapping slices used for the template's address operands, in
+/// patch-port order, and the domain that can interpret those addresses.
+#[derive(Clone, Copy)]
+pub struct BindingKey<'a> {
+    pub domain: BindingDomain,
+    pub operands: &'a [MappedRange<'a>],
+}
+
+impl PartialEq for BindingKey<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        self.domain == other.domain
+            && self.operands.len() == other.operands.len()
+            && self.operands.iter().zip(other.operands).all(|(&a, &b)| {
+                a.address() == b.address()
+                    && a.bytes() == b.bytes()
+                    && a.more().len() == b.more().len()
+                    && a.mappings()
+                        .zip(b.mappings())
+                        .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
+            })
+    }
+}
+impl Eq for BindingKey<'_> {}
+
+/// Small writable regions separately reserved for each known preparation.
+/// Descriptor source lives in an independent CPU-written staging range.
+/// Extra retained release/timing/worker regions may be part of the same slot.
+#[derive(Clone, Copy)]
+pub struct SlotStorage<'a> {
+    pub rows: MappedRange<'a>,
+    pub descriptor_source: MappedRange<'a>,
+    pub descriptors: MappedRange<'a>,
+    pub push: MappedRange<'a>,
+    pub readback: MappedRange<'a>,
+    pub signal: MappedRange<'a>,
+    pub extra: &'a [MappedRange<'a>],
+}
+
+impl<'a> SlotStorage<'a> {
+    fn ranges(self) -> impl Iterator<Item = MappedRange<'a>> + 'a {
+        [
+            self.rows,
+            self.descriptor_source,
+            self.descriptors,
+            self.push,
+            self.readback,
+            self.signal,
+        ]
+        .into_iter()
+        .chain(self.extra.iter().copied())
+    }
+
+    fn validate(self) -> Result<()> {
+        if self.descriptors.address() & 255 != 0
+            || self.push.address() & 3 != 0
+            || self.signal.bytes() != 4
+            || self.signal.address() & 3 != 0
+        {
+            return Err(Error::Invalid);
+        }
+        for (index, area) in self.ranges().enumerate() {
+            if area.head(area.bytes()).is_err()
+                || self.ranges().take(index).any(|other| area.overlaps(other))
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+
+    fn same_ranges(self, other: SlotStorage<'_>) -> bool {
+        self.extra.len() == other.extra.len()
+            && self
+                .ranges()
+                .zip(other.ranges())
+                .all(|(a, b)| a.same_bytes(b))
+    }
+
+    pub fn bytes(self) -> u64 {
+        // Each range is bounded by the GPU address space and was charged
+        // by the caller. This is metadata for the existing resource plan.
+        self.ranges()
+            .fold(0, |total, area| total.saturating_add(area.bytes()))
+    }
+}
+
+struct SlotCell<'a> {
+    storage: SlotStorage<'a>,
+    held: Cell<bool>,
+}
+
+impl<'a> SlotCell<'a> {
+    fn new(storage: SlotStorage<'a>) -> Self {
+        Self {
+            storage,
+            held: Cell::new(false),
+        }
+    }
+}
+
+/// One Instance's existing charged staging. With one admitted slot, the
+/// same interface runs serially. Reserving it changes only slot metadata.
+pub struct BindingSlots<'a> {
+    owner: u64,
+    slots: [Option<SlotCell<'a>>; 2],
+}
+
+impl<'a> BindingSlots<'a> {
+    pub fn new(
+        owner: u64,
+        first: SlotStorage<'a>,
+        second: Option<SlotStorage<'a>>,
+    ) -> Result<Self> {
+        if owner == 0 {
+            return Err(Error::Invalid);
+        }
+        first.validate()?;
+        if let Some(second) = second {
+            second.validate()?;
+            if first
+                .ranges()
+                .any(|a| second.ranges().any(|b| a.overlaps(b)))
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(Self {
+            owner,
+            slots: [Some(SlotCell::new(first)), second.map(SlotCell::new)],
+        })
+    }
+
+    pub fn reserve(&self) -> Result<Option<SlotLease<'_, 'a>>> {
+        for (index, slot) in self.slots.iter().enumerate() {
+            let Some(slot) = slot else { continue };
+            if slot.held.get() {
+                continue;
+            }
+            let identity = BindingSlot::new(self.owner, index as u8, next_id()?)?;
+            slot.held.set(true);
+            return Ok(Some(SlotLease { slot, identity }));
+        }
+        Ok(None)
+    }
+}
+
+/// Unique ownership of the writable slot. PreparedStep and StepTicket hold
+/// this value with their other owners for every accepted reader and writer.
+#[must_use]
+pub struct SlotLease<'s, 'a> {
+    slot: &'s SlotCell<'a>,
+    identity: BindingSlot,
+}
+
+impl<'a> SlotLease<'_, 'a> {
+    pub fn identity(&self) -> BindingSlot {
+        self.identity
+    }
+
+    pub fn storage(&self) -> SlotStorage<'a> {
+        self.slot.storage
+    }
+}
+
+impl Drop for SlotLease<'_, '_> {
+    fn drop(&mut self) {
+        self.slot.held.set(false);
+    }
+}
+
+/// A handle to an installed Image template. A recycled cache entry gets a
+/// new identity even when the shape key is unchanged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramRef(u64);
+
+pub struct InstalledProgram<'a> {
+    reference: ProgramRef,
+    template: ProgramTemplate<'a>,
+    recorded_for: BindingKey<'a>,
+    recorded_slot: SlotStorage<'a>,
+}
+
+/// Entries are supplied by the owner. Template bytes and their retained
+/// Mapping owners remain outside this metadata array.
+pub struct ProgramCache<'a, 'slots> {
+    entries: &'slots mut [Option<InstalledProgram<'a>>],
+}
+
+impl<'a, 'slots> ProgramCache<'a, 'slots> {
+    pub fn new(entries: &'slots mut [Option<InstalledProgram<'a>>]) -> Self {
+        Self { entries }
+    }
+
+    /// # Safety
+    /// `recorded_for` names the exact actual mappings and object generations
+    /// that the recorder used. `recorded_slot` is its original writable
+    /// placement. These owners and the template's private CPU
+    /// buffers stay retained through every use.
+    pub unsafe fn install(
+        &mut self,
+        key: TemplateKey,
+        template: ProgramTemplate<'a>,
+        recorded_for: BindingKey<'a>,
+        recorded_slot: SlotStorage<'a>,
+    ) -> Result<ProgramRef> {
+        if key != template.key() || key.image.generation == 0 {
+            return Err(Error::Invalid);
+        }
+        if self.find(key).is_some() {
+            return Err(Error::State);
+        }
+        let empty = self
+            .entries
+            .iter_mut()
+            .find(|e| e.is_none())
+            .ok_or(Error::Capacity)?;
+        recorded_slot.validate()?;
+        let reference = ProgramRef(next_id()?);
+        *empty = Some(InstalledProgram {
+            reference,
+            template,
+            recorded_for,
+            recorded_slot,
+        });
+        Ok(reference)
+    }
+
+    pub fn find(&self, key: TemplateKey) -> Option<ProgramRef> {
+        self.entries
+            .iter()
+            .flatten()
+            .find(|p| p.template.key() == key)
+            .map(|p| p.reference)
+    }
+
+    pub fn remove(&mut self, program: ProgramRef) -> Result<ProgramTemplate<'a>> {
+        let entry = self
+            .entries
+            .iter_mut()
+            .find(|p| p.as_ref().is_some_and(|p| p.reference == program))
+            .ok_or(Error::Stale)?;
+        Ok(entry.take().unwrap().template)
+    }
+
+    /// Replay the fixed-layout form emitted by the recorder. A different
+    /// Mapping lifetime or Space/Context/Channel generation requires a new
+    /// binding compile. Only recorded CopySlot data and independent tables
+    /// can change here.
+    /// # Safety
+    /// The Storage CPU aliases are the actual exclusive CPU views of these
+    /// mapped regions. The immutable template's CPU buffers are independent
+    /// of every writable binding slot and every device-writable QMD.
+    pub unsafe fn bind<'s, 'd>(
+        &'s self,
+        program: ProgramRef,
+        key: BindingKey<'_>,
+        slot: SlotLease<'s, 'a>,
+        mut storage: Storage<'d>,
+        copies: &[CopyOperands],
+    ) -> Result<BoundProgram<'s, 'a, 'd>> {
+        let record = self
+            .entries
+            .iter()
+            .flatten()
+            .find(|p| p.reference == program)
+            .ok_or(Error::Stale)?;
+        if record.recorded_for != key || slot.identity().owner() != key.domain.instance.id {
+            return Err(Error::Stale);
+        }
+        let areas = slot.storage();
+        if !areas.same_ranges(record.recorded_slot) {
+            return Err(Error::Stale);
+        }
+        if !areas.descriptors.same_bytes(storage.descriptors)
+            || !storage
+                .descriptor_source
+                .is_some_and(|s| areas.descriptor_source.same_bytes(s))
+            || !areas.push.same_bytes(storage.push)
+            || !areas.signal.same_bytes(storage.signal)
+            || storage
+                .timing
+                .is_some_and(|t| !areas.extra.iter().any(|a| a.same_bytes(t.range())))
+        {
+            return Err(Error::Invalid);
+        }
+        let operand = |address: u64, bytes: u32| {
+            key.operands
+                .iter()
+                .copied()
+                .chain(areas.ranges())
+                .find_map(|range| {
+                    let offset = address.checked_sub(range.address())?;
+                    range.sub(offset, u64::from(bytes)).ok()
+                })
+        };
+        for copy in copies {
+            let src = operand(copy.source, copy.bytes).ok_or(Error::Invalid)?;
+            let dst = operand(copy.destination, copy.bytes).ok_or(Error::Invalid)?;
+            if src.overlaps(dst) {
+                return Err(Error::Invalid);
+            }
+        }
+
+        let recording = record
+            .template
+            .prepare_fixed(&mut storage, copies)
+            .map_err(|_| Error::Invalid)?;
+        let bindings = slot.identity().generation();
+        Ok(BoundProgram {
+            record,
+            slot,
+            storage,
+            recording,
+            key: Key {
+                program: program.0,
+                segment: 0,
+                bindings,
+            },
+        })
+    }
+}
+
+/// Materialized bytes and their unique slot. This borrows the installed
+/// template throughout the next actual Flight.
+#[must_use]
+pub struct BoundProgram<'s, 'a, 'd> {
+    record: &'s InstalledProgram<'a>,
+    slot: SlotLease<'s, 'a>,
+    storage: Storage<'d>,
+    recording: Recording,
+    key: Key,
+}
+
+impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+    pub fn key(&self) -> Key {
+        self.key
+    }
+
+    pub fn recording(&self) -> Recording {
+        self.recording
+    }
+
+    /// # Safety
+    /// The original GPU/CPU aliases and dependency ordering meet
+    /// `Submission::new` for this binding. Keep the whole BoundProgram
+    /// until the matching Step is drained and its submission cleared.
+    pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
+        if self.recording.kernels == 0 && self.recording.packets == 0
+            || !self
+                .slot
+                .storage()
+                .ranges()
+                .chain(self.record.recorded_for.operands.iter().copied())
+                .all(|r| r.is_retained_by(mappings))
+        {
+            return Err(Error::Invalid);
+        }
+        let words = u32::try_from(self.recording.words).map_err(|_| Error::Capacity)?;
+        let mut submission = Submission::new(
+            self.key,
+            self.storage.push.address(),
+            words,
+            self.storage.signal_cpu,
+            self.storage.value,
+            mappings,
+        )?;
+        if let Some(timing) = self.storage.timing {
+            submission = submission.with_timing(timing)?;
+        }
+        Ok(submission)
+    }
+
+    /// Seal the recorded dependency list with exactly one registered compute
+    /// submission. Separately declared GPU dependencies must be copy-only.
+    /// # Safety
+    /// `gpu_ports` corresponds to the actual launch device table, including
+    /// wrappers that preserve the underlying GPU submission key and role.
+    /// `resources` and `output` meet the `PreparedStep::new` owner contract.
+    pub unsafe fn prepare_step<R, const N: usize>(
+        self,
+        id: StepId,
+        nodes: &[Node<'d>],
+        batch: &'d [Work],
+        gpu_ports: &[Option<&GpuDevice<'_, '_>>],
+        deps: StepDeps<'d, R>,
+    ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, StepDeps<'d, R>)>
+    {
+        let validated = (|| {
+            let mut compute = false;
+            for node in nodes {
+                if let crate::step::Op::Gpu {
+                    program,
+                    segment,
+                    bindings,
+                } = node.op
+                {
+                    let key = Key {
+                        program,
+                        segment,
+                        bindings,
+                    };
+                    let role = gpu_ports
+                        .get(node.device)
+                        .and_then(|device| *device)
+                        .and_then(|device| device.requires_compute(key))
+                        .ok_or(Error::Stale)?;
+                    if role {
+                        if compute || key != self.key {
+                            return Err(Error::Invalid);
+                        }
+                        compute = true;
+                    }
+                }
+            }
+            if !compute {
+                return Err(Error::Invalid);
+            }
+            Step::new(id.0, nodes, batch)
+        })();
+        match validated {
+            Ok(step) => Ok(PreparedStep {
+                step,
+                slot: self.slot.identity(),
+                deps: StepDeps {
+                    resources: (self, deps.resources),
+                    output: deps.output,
+                },
+            }),
+            Err(error) => Err((error, id, self, deps)),
+        }
+    }
+}
+
+fn next_id() -> Result<u64> {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
+        .map_err(|_| Error::Capacity)
+}
+
 /// A serial reserved before claiming the Step's state writers. Sealing
 /// consumes the serial so two prepared Steps cannot share it.
 pub struct StepId(u64);
 
 impl StepId {
     pub fn reserve() -> Result<Self> {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1))
-            .map(Self)
-            .map_err(|_| Error::Capacity)
+        next_id().map(Self)
     }
 
     pub fn get(&self) -> u64 {
@@ -313,6 +781,10 @@ impl DrainedProof<'_> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/support/gpu_program.rs"]
+mod test_support;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::step::{Completion, Op, Posted, Ticket};
@@ -443,5 +915,294 @@ mod tests {
         drop(flight.retire().err().unwrap());
         assert!(!released.get());
         assert_eq!(queue.accepts, 1);
+    }
+    #[test]
+    fn fixed_template_reuses_private_bytes_and_flights_hold_their_charged_slot() {
+        use crate::{
+            gpu::{
+                channel::{Aliases, Channel, Pending, Table},
+                entry::{DriverWindows, Prepared},
+                execution::Flight,
+                launch::{ConstantBank, LocalStorage},
+                program::Sequence,
+            },
+            memory::Tier,
+            model::graph::ShapeClassId,
+        };
+        use core::cell::UnsafeCell;
+
+        fn areas(map: &Mapping) -> SlotStorage<'_> {
+            let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+            SlotStorage {
+                rows: range(0, 4096),
+                descriptor_source: range(4096, 8192),
+                descriptors: range(12288, 8192),
+                push: range(20480, 4096),
+                readback: range(24576, 4),
+                signal: range(24580, 4),
+                extra: &[],
+            }
+        }
+        let mut owner = super::test_support::Owner::new();
+        let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
+        let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
+        let alias = owner.alias(&a, 0x700000000);
+        assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
+        let slots = BindingSlots::new(1, areas(&a), Some(areas(&b))).unwrap();
+        let area = areas(&a);
+        let generation = BindingGeneration::new(1, 1).unwrap();
+        let domain = BindingDomain {
+            instance: generation,
+            space: generation,
+            context: generation,
+            channel: generation,
+        };
+        let operands = [area.rows, area.readback];
+        let binding = BindingKey {
+            domain,
+            operands: &operands,
+        };
+        let wrong_operands = [areas(&b).rows, area.readback];
+        let other_binding = BindingKey {
+            domain,
+            operands: &wrong_operands,
+        };
+        assert!(binding != other_binding);
+        assert!(
+            binding
+                != BindingKey {
+                    domain: BindingDomain {
+                        channel: BindingGeneration::new(1, 2).unwrap(),
+                        ..domain
+                    },
+                    ..binding
+                }
+        );
+        let mut another_space = super::test_support::Owner::new();
+        let same_va = another_space.map_in(Tier::Ram, a.virtual_address(), a.bytes());
+        let remapped = [areas(&same_va).rows, area.readback];
+        assert!(
+            binding
+                != BindingKey {
+                    operands: &remapped,
+                    ..binding
+                }
+        );
+
+        let windows = || DriverWindows {
+            shared: 0x5000000000,
+            local: 0x6000000000,
+        };
+        let local = || LocalStorage {
+            address: 0x710000000,
+            bytes: LocalStorage::requirements(256, 512).unwrap().1,
+            bytes_per_thread: 256,
+            tpc_slots: 512,
+        };
+        #[repr(align(256))]
+        struct Descriptors([u8; 8192]);
+        let mut recorded_descriptors = Descriptors([0; 8192]);
+        let mut recorded_push = [0u32; 256];
+        let record_windows = windows();
+        let record_local = local();
+        let mut recorder = Sequence::new(
+            &mut recorded_descriptors.0,
+            area.descriptors.address(),
+            &mut recorded_push,
+            &record_windows,
+            &record_local,
+            area.signal.address(),
+            91,
+            false,
+        )
+        .unwrap();
+        recorder
+            .upload_descriptors(area.descriptor_source.address())
+            .unwrap();
+        let mut constants = [ConstantBank::default(); 8];
+        constants[0] = ConstantBank {
+            address: 64,
+            bytes: 0x390,
+        };
+        let kernel = Prepared {
+            program: 0x400008000,
+            image_bytes: 8192,
+            constant0_bytes: 0x390,
+            code_bytes: 8192,
+            registers: 32,
+            barriers: 1,
+            shared_section_bytes: 16384,
+            local_bytes: 0,
+            parameter_base: 0x380,
+            parameter_bytes: 16,
+            constants,
+        };
+        recorder
+            .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
+            .unwrap();
+        let recorded = recorder.finish_image().unwrap();
+        let key = TemplateKey {
+            image: a.object(),
+            graph_version: 1,
+            shape: ShapeClassId(1),
+            vocabulary_abi: 1,
+        };
+        let mut cpu_source = Descriptors([0; 8192]);
+        let mut cpu_push = [0; 256];
+        let template =
+            ProgramTemplate::retain(key, &recorded, &mut cpu_source.0, &mut cpu_push, &[]).unwrap();
+        let mut entries = [None];
+        let mut cache = ProgramCache::new(&mut entries);
+        let reference = unsafe { cache.install(key, template, binding, area) }.unwrap();
+        assert_eq!(cache.find(key), Some(reference));
+
+        let signal = UnsafeCell::new(0);
+        fn storage<'a>(
+            area: SlotStorage<'a>,
+            descriptor_bytes: &'a mut [u8],
+            push_words: &'a mut [u32],
+            signal: &'a UnsafeCell<u32>,
+            windows: DriverWindows,
+            local: LocalStorage,
+        ) -> Storage<'a> {
+            Storage {
+                timing: None,
+                descriptors: area.descriptors,
+                descriptor_source: Some(area.descriptor_source),
+                descriptor_bytes,
+                push: area.push,
+                push_words,
+                signal: area.signal,
+                signal_cpu: signal,
+                value: 91,
+                windows,
+                local,
+                initialize_context: false,
+            }
+        }
+        let mut staged = Descriptors([0xff; 8192]);
+        let mut push = [u32::MAX; 256];
+        let first = slots.reserve().unwrap().unwrap();
+        let first_id = first.identity();
+        assert!(matches!(
+            unsafe {
+                cache.bind(
+                    reference,
+                    other_binding,
+                    first,
+                    storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                    &[],
+                )
+            },
+            Err(Error::Stale)
+        ));
+        let mut fifo = [0u64; 2];
+        let mut userd = [0u32; 0x90 / 4];
+        let mut doorbell = [0u32; 0x94 / 4];
+        let mut pending = [Pending::FREE];
+        let channel = unsafe {
+            Channel::inherit_fenced(
+                Aliases {
+                    fifo: fifo.as_mut_ptr(),
+                    entries: 2,
+                    userd: userd.as_mut_ptr(),
+                    userd_bytes: 0x90,
+                    doorbell: doorbell.as_mut_ptr(),
+                    doorbell_bytes: 0x94,
+                    token: 7,
+                },
+                Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+            )
+        }
+        .unwrap();
+        let mut device_flights = [Flight::FREE];
+        let mut gpu = GpuDevice::new(channel, &[], &mut device_flights)
+            .ok()
+            .unwrap();
+
+        let old = slots.reserve().unwrap().unwrap();
+        assert!(old.identity().generation() > first_id.generation());
+        let bound = unsafe {
+            cache.bind(
+                reference,
+                binding,
+                old,
+                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                &[],
+            )
+        }
+        .unwrap();
+        let recording = bound.recording();
+        assert_eq!(
+            bound.storage.descriptor_bytes[..recording.bytes],
+            *recorded.descriptors()
+        );
+        let mappings = [&a];
+        gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap())
+            .unwrap();
+        let gpu_key = bound.key();
+        let node = Node {
+            device: 0,
+            op: Op::Gpu {
+                program: gpu_key.program,
+                segment: gpu_key.segment,
+                bindings: gpu_key.bindings,
+            },
+            after: &[],
+        };
+        let prepared = unsafe {
+            bound.prepare_step::<_, 1>(
+                StepId::reserve().unwrap(),
+                &[node],
+                &[],
+                &[Some(&gpu)],
+                StepDeps {
+                    resources: (),
+                    output: None,
+                },
+            )
+        }
+        .ok()
+        .unwrap();
+        let mut devices: [&mut dyn Device; 1] = [&mut gpu];
+        let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+            panic!("the bound compute Program must post");
+        };
+        let current = flight.slot();
+        let next = slots.reserve().unwrap().unwrap();
+        assert_eq!(next.identity().index(), 1);
+        assert_ne!(current, next.identity());
+        assert!(slots.reserve().unwrap().is_none());
+        assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+        unsafe { signal.get().write_volatile(91) };
+        assert!(matches!(flight.poll().unwrap(), StepProgress::Complete(_)));
+        let (bound, ()) = flight.retire().ok().unwrap();
+        assert_eq!(gpu.channel().put(), 1);
+        gpu.clear_prepared().unwrap();
+        drop(bound);
+
+        staged.0.fill(0xbe);
+        push.fill(u32::MAX);
+        let reused = slots.reserve().unwrap().unwrap();
+        assert_eq!(reused.identity().index(), current.index());
+        assert!(reused.identity().generation() > current.generation());
+        let bound = unsafe {
+            cache.bind(
+                reference,
+                binding,
+                reused,
+                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                &[],
+            )
+        }
+        .unwrap();
+        assert_eq!(bound.recording(), recording);
+        assert_eq!(
+            bound.storage.descriptor_bytes[..recording.bytes],
+            *recorded.descriptors()
+        );
+        drop(bound);
+        drop(cache.remove(reference).unwrap());
+        assert!(cache.find(key).is_none());
     }
 }

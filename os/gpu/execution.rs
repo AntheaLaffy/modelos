@@ -303,6 +303,13 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
     }
     /// The last actually fenced Op's device-clock interval, or None if no
     /// valid report exists. Not an idle indication or a host-clock duration.
+    /// Resolve a recorded Step node to the registered original engine role.
+    pub fn requires_compute(&self, key: Key) -> Option<bool> {
+        self.prepared.iter().chain(self.copy.iter()).chain(self.submissions)
+            .find(|submission| submission.key == key)
+            .map(Submission::requires_compute)
+    }
+
     pub fn last_duration(&self) -> Option<Duration> {
         self.last_duration
     }
