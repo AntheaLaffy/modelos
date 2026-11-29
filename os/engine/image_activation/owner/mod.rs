@@ -2817,10 +2817,26 @@ impl Owner {
                         }
                         return;
                     }
+                    let image_object = match self.native_image.as_ref() {
+                        Some(Ok(image)) => image.metadata_object(),
+                        _ => return,
+                    };
+                    let instance_object = match crate::engine::owner::registry::object(
+                        resources.instance(),
+                    ) {
+                        Ok(object) => object,
+                        Err(error) => {
+                            self.native_acceptance_started = true;
+                            self.native_acceptance = Some(Err((error, None)));
+                            return;
+                        }
+                    };
                     self.native_acceptance_started = true;
                     self.native_acceptance = Some(image::activation::acceptance::Acceptance::new(
                         resources,
                         space,
+                        image_object,
+                        instance_object,
                         envelope::role_now_ns(),
                     ));
                     // Mandatory argument/command storage is charged before a

@@ -94,6 +94,8 @@ pub struct Acceptance {
     mmu_error: Option<crate::memory::Error>,
     instance: u64,
     image_key: u64,
+    image_object: crate::memory::ObjectId,
+    instance_object: crate::memory::ObjectId,
     done: bool,
     started: u64,
     weights_done: bool,
@@ -175,6 +177,8 @@ impl Acceptance {
     pub unsafe fn new(
         resources: &Resources<'static>,
         space: &mut Space<'_>,
+        image_object: crate::memory::ObjectId,
+        instance_object: crate::memory::ObjectId,
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
@@ -209,6 +213,8 @@ impl Acceptance {
             mmu_error: None,
             instance: resources.instance(),
             image_key: resources.model().facts().key,
+            image_object,
+            instance_object,
             done: false,
             started: now,
             weights_done: false,
@@ -572,6 +578,14 @@ impl Acceptance {
     /// The actual Image identity bound to this same registered Instance.
     pub fn image_key(&self) -> u64 {
         self.image_key
+    }
+    /// Canonical Image capability retained by the live activation owner.
+    pub fn image_object(&self) -> crate::memory::ObjectId {
+        self.image_object
+    }
+    /// Canonical metadata capability of the registered logical Instance.
+    pub fn instance_object(&self) -> crate::memory::ObjectId {
+        self.instance_object
     }
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {

@@ -44,6 +44,16 @@ fn preparation_fixture(started: u64) -> Acceptance {
         mmu_error: None,
         instance: 1,
         image_key: 1,
+        image_object: crate::memory::ObjectId {
+            namespace: 11,
+            slot: 2,
+            generation: 3,
+        },
+        instance_object: crate::memory::ObjectId {
+            namespace: 12,
+            slot: 4,
+            generation: 5,
+        },
         done: false,
         started,
         weights_done: false,
@@ -349,6 +359,16 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         mmu_error: None,
         instance: 1,
         image_key: 1,
+        image_object: crate::memory::ObjectId {
+            namespace: 11,
+            slot: 2,
+            generation: 3,
+        },
+        instance_object: crate::memory::ObjectId {
+            namespace: 12,
+            slot: 4,
+            generation: 5,
+        },
         done: true,
         started: 0,
         weights_done: true,
@@ -361,6 +381,11 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         platform: 120,
         adapter: 0,
     };
+    assert_eq!(stage.image_key(), 1);
+    assert_eq!(stage.image_object().namespace, 11);
+    assert_eq!(stage.image_object().generation, 3);
+    assert_eq!(stage.instance_object().namespace, 12);
+    assert_eq!(stage.instance_object().generation, 5);
     let mut image = Image::candidate(
         identity,
         Envelope {
