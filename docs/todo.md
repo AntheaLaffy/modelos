@@ -103,7 +103,6 @@ commits.
 
 - 11-29: dcf1240d3 PLE lanes pass host regressions, but shared job1795921337346109067 still completes only1/9 requests; last visible input progress3325/7136, no phase transition. New rows previously waited another whole owner turn before their disk Move progressed. PLE now services the same reader for at most1ms per owner call, then yields with its original writers retained; cached-I/O/yield regressions keep readiness tied to actual completions. Shared coherent output remains unproved; a79206da8 restores freestanding zero warnings.
 - 11-29 short0.6B requests: the64-row input is intentionally split63+1 by dynamic-prefix publication, so a consumed reusable prefix remains shorter than its prompt; retain that cache contract. Existing native RAM-ring prepare/fenced records now include CPU prepare and commit/readback elapsed times, beside unchanged GPU time. Original short-requests-modelos64/1,512/1,1024/1/five repeats follows required checks; reuse existing SGLang receipts, do not rerun them. This is attribution before a targeted overhead fix, not a claimed gain.
-- 11-29 short0.6B requests: the64-row input is intentionally split63+1 by dynamic-prefix publication, so a consumed reusable prefix remains shorter than its prompt; retain that cache contract. Existing native RAM-ring prepare/fenced records now include CPU prepare and commit/readback elapsed times, beside unchanged GPU time. Original short-requests-modelos64/1,512/1,1024/1/five repeats follows required checks; reuse existing SGLang receipts, do not rerun them. This is attribution before a targeted overhead fix, not a claimed gain.
 - 11-29 cold-start routing: eval/cold.py passes cfg.http_endpoint to the existing measure adapter; the Flash scene selects /generate/2. Old receipt bench-cold-start-flash-modelos-sample20-1795914230282298253 measured Qwen3-0.6B through default instance0 (4.39s), not Flash; Flash registered as2 at6.4s. Dry run and host checks precede one original Flash cold run20. Compare only to the existing llama.cpp receipt1795904296590405891 (one sample: guest-resume-to-first46.646s, QEMU-start-to-first50.714s), never rerun it; the configured128/1 request and five fresh samples stay unchanged. f79a18edc routing run1795940616315131046/index9ba2a156b completed one of five configured samples before run20 interrupted sample2 after queue time; the parent has no scored segment. Raw cold-0/Flash composed retirement and completed token ID17/text2 confirm the corrected model path. That one sample is guest-resume-to-first63.281s and QEMU-start-to-first66.846s, versus existing llama.cpp single-sample46.646s/50.714s; it is slower, not a five-sample median. No rerun or README update follows.
 - 11-29 shared Flash first Step: 6bbc2fa8f bounds CPU sources beside kept blobs; 0119013be advances original expert reads. Owner interval traces c7d0273d1/e07654312 locate repeated activation work; 3758dae50 retains immutable template RAM geometry instead of reparsing CUBINs on room retries. Job1795938009556582055/indexf51ed9a19 completes2/9: both448-input/24-output streams are coherent Python continuations, and Flash serial1 plus decode rounds retire; seven longer requests timeout0, last Flash request not offered before cap. First source fill falls59.23s to about0.74s. This closes the first-Step stop and both-model short-text function requirement, not long-request completion; no five-of-five gate or baseline rerun.
 
@@ -268,26 +267,33 @@ against their floors) are in the lane log as input for this step.
   stages the composed walk posts. ~48 layers x a handful each is the count that
   makes sum/wall ~1. `join_declaration` re-runs a full `join::resolve` on every
   `join_policy` call but measures 7.7 us an entity on the real Image: ~2 ms a
-  round, not the 117 ms plan. first_us is fixed 125 ms a round independent of fill
-  spread -- the PLE input read for 1-2 decode rows from the offload pack, paid
-  before layer-0 routing. Next increment for 9b is therefore fewer steps a round
+  round, not the 117 ms plan. On those three receipts first_us was a fixed
+  125 ms a round independent of fill spread -- the PLE input read for 1-2 decode
+  rows from the offload pack, paid before layer-0 routing (the fresh `stages=`
+  receipt below splits this by round class). Next increment for 9b is fewer
+  steps a round
   (chain a layer's group stages into one Step's node list via `Node.after`), which
-  removes the per-stage fence; that is the design change, no timing claimed as
-  step-4 work yet.
+  removes the per-stage fence. Quote 425 ("现在先不做优化") keeps that a step-4
+  change, not taken now; the counts below are the step-3 measurement.
   The round's fenced-Stage count is now read into the retirement line as
   `stages=` (`round.sequence`, one per `prompt_program`). Measured on the
   `stages=` build (`bench-agentx-flash-modelos-sample20-1795940600804716210`,
-  2026-11-29): a decode round is **240-370 fenced Stages** (gpu 172-370 ms, at
-  ~0.7-0.9 ms a Stage), and a prefill/MTP round is 638-780; plan stays ~116 ms
-  and first 12-16 ms a round. So the round is 240-370 Steps of ~1 ms each where
-  the captured graph is 22 Steps / 24.6 ms -- the count, not the per-call cost,
-  is the lever. The group source and group gpu cannot chain into one Step
-  without moving `prompt_gpu_group`'s plan build (it reads the filled blobs on
-  the host via `prompt_blob`, so the fill must fence first; `claim_prompt_source`
-  needs `fills.complete`). The merge is therefore at the layer's `route`->`tail`
-  boundary the round posts, and `continue_round` adds a Step's nodes only at a
-  drained frontier (`os/engine/step.rs:301`), so one Stage per call is structural.
-  The `stages=` receipt is the before/after number for the 9b change.
+  2026-11-29), two round classes: **decode** (1-2 rows, `decode=1`) is 249-371
+  Stages, gpu 172-370 ms (0.7-0.9 ms a Stage), first 12-26 ms, plan ~116 ms; a
+  **prefill/MTP** round (`decode=0`, the whole prompt chunk in one round) is
+  752-783 Stages, gpu 5.5-6.0 s, first 1.4-1.9 s. So `first_us` is not fixed
+  at 125 ms a round (that figure came from an older receipt): it is 12-26 ms on
+  decode and 1.4-1.9 s on the big rounds, and the big prefill rounds are where
+  the wall time goes (a single prefill round is 5.5-6.0 s of gpu against 172-370 ms
+  of a decode round). The lever is the same in both: Stages of ~0.8-7 ms each,
+  where the captured graph is 22 Steps / 24.6 ms; the count, not the per-call
+  cost, sets the gap. The group source and
+  group gpu cannot chain into one Step without moving `prompt_gpu_group`'s plan
+  build (it reads the filled blobs on the host via `prompt_blob`, so the fill
+  must fence first; `claim_prompt_source` needs `fills.complete`). `continue_round`
+  adds a Step's nodes only at a drained frontier (`os/engine/step.rs:301`), so
+  one Stage per call is structural. The `stages=` receipt is the before/after
+  number for the 9b change.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
