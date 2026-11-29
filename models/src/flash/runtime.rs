@@ -717,6 +717,29 @@ impl<'a> FlashSlot<'a> {
     /// The owner polls this round's devices once a pass. A round that runs for
     /// many passes names how far its launches got.
     fn note_waiting(&mut self) {
+        if self.serial == 1 && self.program.is_none() && self.native.is_some() {
+            self.passes += 1;
+            if self.passes.is_power_of_two() {
+                if let Some(filler) = self.filler {
+                    let f = filler.prompt_input_state();
+                    note(
+                        b"ROLE_GRAPH_COMPOSED input_wait serial=",
+                        &[
+                            (b"", self.serial),
+                            (b" passes=", self.passes),
+                            (b" source=", f[0]),
+                            (b" ple_round=", f[1]),
+                            (b" ready=", f[2]),
+                            (b" quiet=", f[3]),
+                            (b" cursor=", f[4]),
+                            (b" count=", f[5]),
+                            (b" flight=", f[6]),
+                            (b" tier_ready=", f[7]),
+                        ],
+                    );
+                }
+            }
+        }
         if let Some(program) = self.program.as_ref() {
             self.passes += 1;
             if matches!(

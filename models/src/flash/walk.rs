@@ -1465,6 +1465,20 @@ impl Filler {
             failed,
         );
     }
+    /// Owner-side observation only; the accepted source and disk completions
+    /// still determine readiness. Values need not describe one atomic instant.
+    pub(crate) fn prompt_input_state(&self) -> [u64; 8] {
+        [
+            u64::from(self.fills.source.state()),
+            u64::from(self.fills.ple_round.load(Ordering::Acquire)),
+            u64::from(self.fills.ple_ready.load(Ordering::Acquire)),
+            u64::from(self.fills.ple_quiet.load(Ordering::Acquire)),
+            u64::from(self.ple_cursor.get()),
+            u64::from(self.ple_count.get()),
+            u64::from(self.inflight.get()),
+            u64::from(self.ready()),
+        ]
+    }
     pub fn state(&self) -> FillState {
         let f = &self.fills;
         #[cfg(feature = "kernel")]

@@ -55,6 +55,9 @@ impl Task {
             error: AtomicU32::new(0),
         }
     }
+    pub(super) fn state(&self) -> u32 {
+        self.state.load(Ordering::Acquire)
+    }
     pub fn idle(&self) -> bool {
         self.state.load(Ordering::Acquire) == IDLE
     }
