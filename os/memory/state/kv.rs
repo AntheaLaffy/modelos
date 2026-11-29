@@ -359,9 +359,6 @@ impl KvBacking {
     pub fn tokens(&self) -> u32 {
         self.tokens
     }
-    pub fn page_tokens(&self) -> u32 {
-        self.granule
-    }
     /// Explicitly return an unused, unmapped reservation; Busy retains the
     /// extents not yet freed.
     pub fn retire<const O: usize, const A: usize>(

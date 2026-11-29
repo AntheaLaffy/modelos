@@ -149,7 +149,8 @@ impl KvLayout {
 
 /// A room plan's actual or requested backing. The allocator chooses an
 /// unreserved split using live tier ranges; an existing reservation carries
-/// exact Object records in VA order.
+/// exact Object records in VA order. During incremental growth these are
+/// the additional extents, before adoption joins the original state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StateBacking {
     Requested(Tier),
@@ -175,17 +176,10 @@ impl KvLayout {
         held: Option<&KvBacking>,
     ) -> Result<StateRequirements> {
         let backing_bytes = self.backing()?;
-        let backed_tokens = self.backed_tokens();
         if generation == 0 {
             return Err(Error::Invalid);
         }
         let backing = if let Some(held) = held {
-            if held.bytes() != backing_bytes
-                || held.tokens() != backed_tokens
-                || held.page_tokens() != self.state.page_tokens
-            {
-                return Err(Error::Stale);
-            }
             let mut extents = [None; KV_EXTENTS];
             for (slot, extent) in extents.iter_mut().zip(held.extents()) {
                 *slot = Some(*extent);
@@ -203,5 +197,78 @@ impl KvLayout {
             alignment: ZERO_BYTES,
             backing,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        memory::{ObjectMemory, Range},
+        model::StateLayout,
+    };
+
+    fn memory() -> ObjectMemory<16, 32> {
+        let mut memory = ObjectMemory::new(222);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: ZERO_BYTES,
+                    bytes: 8 * ZERO_BYTES,
+                },
+            )
+            .unwrap();
+        memory
+    }
+
+    fn planes(tokens: u32) -> StateLayout {
+        let stride = (u64::from(tokens) + 1) * 256;
+        StateLayout {
+            kv_tokens: tokens,
+            kv_stride: stride,
+            kv_bytes: stride * 2,
+            input_bytes: 4096,
+            metadata_bytes: 4096,
+            page_tokens: 1,
+        }
+    }
+
+    #[test]
+    fn a_growth_records_the_held_delta_beside_the_whole_layout() {
+        let mut memory = memory();
+        let layout = KvLayout::from(planes(8191));
+        let delta = KvBacking::reserve_extension(&mut memory, Tier::Ram, ZERO_BYTES, ZERO_BYTES, 1)
+            .unwrap();
+        let requirements = layout.requirements(1, Tier::Vram, Some(&delta)).unwrap();
+        assert_eq!(requirements.tokens, 8191);
+        assert_eq!(requirements.backing_bytes, 2 * ZERO_BYTES);
+        let StateBacking::Held(extents) = requirements.backing else {
+            panic!("the actual growth extent is already held");
+        };
+        assert_eq!(extents[0].unwrap(), delta.extents()[0]);
+        assert!(extents[1..].iter().all(Option::is_none));
+        delta.retire(&mut memory).ok().unwrap();
+    }
+
+    #[cfg(feature = "demand-faults")]
+    #[test]
+    fn head_backing_retains_the_model_envelope_at_room_check() {
+        let mut memory = memory();
+        let layout = KvLayout::within(planes(63), planes(4095)).unwrap();
+        let backing = KvBacking::reserve(
+            &mut memory,
+            Tier::Ram,
+            layout.backing().unwrap(),
+            ZERO_BYTES,
+            layout.state.kv_tokens,
+            1,
+        )
+        .unwrap();
+        let requirements = layout.requirements(1, Tier::Vram, Some(&backing)).unwrap();
+        assert_eq!(requirements.tokens, 4095);
+        assert_eq!(layout.backed_tokens(), 63);
+        assert!(matches!(requirements.backing, StateBacking::Held(_)));
+        backing.retire(&mut memory).ok().unwrap();
     }
 }
