@@ -1558,11 +1558,18 @@ impl<'c> Resources<'c> {
     ) -> Result<Option<Tier>> {
         let (kv, _, local) = Self::device_layout(code, tokens, reserved)?;
         let ram = Self::ram_asks(code, tokens, reserved)?;
-        let asks = Requirements::new(RequirementIdentity::legacy(), ram, Self::device_bytes(
-            kv,
-            local,
-            reserved.is_some(),
-        )?);
+        let identity = RequirementIdentity::legacy();
+        let held = match reserved.as_ref() {
+            Some(reserved) => Some(reserved.backing.as_ref().ok_or(Error::State)?),
+            None => None,
+        };
+        let state = kv.requirements(identity.get(), Tier::Vram, held)?;
+        let asks = Requirements::new(
+            identity,
+            ram,
+            Self::device_bytes(kv, local, reserved.is_some())?,
+        )
+        .with_state(state)?;
         unsafe {
             objects::with_memory(|memory| Ok(RoomFacts::inspect(&asks, memory)?.short_tier()))
         }

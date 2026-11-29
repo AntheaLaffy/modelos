@@ -4,7 +4,7 @@
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
 use crate::{
-    memory::{self, Ask, Stats, Tier},
+    memory::{self, state::layout::StateRequirements, Ask, Stats, Tier},
     Error, Result,
 };
 
@@ -41,6 +41,7 @@ pub struct Requirements {
     identity: RequirementIdentity,
     ram: [Ask; RAM_ROLES],
     device: [Ask; DEVICE_ROLES],
+    state: Option<StateRequirements>,
 }
 
 impl Requirements {
@@ -49,7 +50,23 @@ impl Requirements {
         ram: [Ask; RAM_ROLES],
         device: [Ask; DEVICE_ROLES],
     ) -> Self {
-        Self { identity, ram, device }
+        Self {
+            identity,
+            ram,
+            device,
+            state: None,
+        }
+    }
+
+    /// Attach C5's state demand without acquiring its backing or lease.  One
+    /// requirements generation names the whole C7 plan and the C5 layout it
+    /// contains, so a later seal cannot mix generations.
+    pub fn with_state(mut self, state: StateRequirements) -> Result<Self> {
+        if state.generation != self.identity.get() {
+            return Err(Error::Stale);
+        }
+        self.state = Some(state);
+        Ok(self)
     }
 
     pub const fn identity(&self) -> RequirementIdentity {
@@ -62,6 +79,10 @@ impl Requirements {
 
     pub const fn device(&self) -> &[Ask; DEVICE_ROLES] {
         &self.device
+    }
+
+    pub const fn state(&self) -> Option<StateRequirements> {
+        self.state
     }
 
     fn bytes(&self, tier: Tier) -> Result<u64> {
@@ -292,7 +313,7 @@ impl ReadyFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::{Kind, Range};
+    use crate::memory::{state::layout::StateBacking, Kind, Range};
 
     const MIB: u64 = 1 << 20;
     const EMPTY: Ask = Ask {
@@ -378,6 +399,26 @@ mod tests {
 
         let changed = requirements(12, Ask::from((8 * MIB, 2 * MIB)));
         assert_eq!(resource_plan(&changed, &facts, &budget), Err(Error::Stale));
+    }
+
+    #[test]
+    fn c5_state_requirements_share_the_resource_plan_generation() {
+        let asks = requirements(13, Ask::from((8 * MIB, 2 * MIB)));
+        let state = StateRequirements {
+            generation: 13,
+            tokens: 8192,
+            page_tokens: 16,
+            va_bytes: 16 * MIB,
+            backing_bytes: 8 * MIB,
+            alignment: 2 * MIB,
+            backing: StateBacking::Requested(Tier::Vram),
+        };
+        let asks = asks.with_state(state).unwrap();
+        assert_eq!(asks.state(), Some(state));
+        assert_eq!(
+            requirements(14, Ask::from((8 * MIB, 2 * MIB))).with_state(state),
+            Err(Error::Stale)
+        );
     }
 
     #[test]
