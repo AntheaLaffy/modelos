@@ -134,6 +134,7 @@ struct Compiler<'a> {
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     preparation: Option<preparation::RetainedPreparation<'a>>,
     preparation_identity: Option<ProgramBindingIdentity>,
+    stable_preparation: Option<&'a preparation::ProgramPreparation<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -161,6 +162,7 @@ impl<'a> Binding<'a> {
     ) -> core::result::Result<Self, (Error, Self)> {
         debug_assert!(self.compiler.preparation.is_none());
         debug_assert!(self.compiler.preparation_identity.is_none());
+        debug_assert!(self.compiler.stable_preparation.is_none());
         self.compiler.preparation = match preparation {
             Some(preparation) => {
                 match preparation::RetainedPreparation::new(self.activation_id, preparation) {
@@ -170,6 +172,22 @@ impl<'a> Binding<'a> {
             }
             None => None,
         };
+        Ok(self)
+    }
+    /// Borrow the preparation from the activation Context's stable owner
+    /// frame.  The compiler can move between Binding and Native without moving
+    /// the slots or cache metadata that later Program leases borrow.
+    pub fn with_stable_preparation(
+        mut self,
+        preparation: &'a preparation::ProgramPreparation<'a>,
+    ) -> core::result::Result<Self, (Error, Self)> {
+        if self.compiler.preparation.is_some()
+            || self.compiler.preparation_identity.is_some()
+            || self.compiler.stable_preparation.is_some()
+        {
+            return Err((Error::State, self));
+        }
+        self.compiler.stable_preparation = Some(preparation);
         Ok(self)
     }
     /// Pair an already retained charged preparation with the exact owner
@@ -403,6 +421,7 @@ impl<'a> Binding<'a> {
                 hybrid: None,
                 preparation: None,
                 preparation_identity: None,
+                stable_preparation: None,
                 inputs,
             },
         })

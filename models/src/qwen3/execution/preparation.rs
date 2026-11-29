@@ -8,11 +8,55 @@ use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::program::RelocationSlot,
     model::{
-        program::{BindingSlots, SlotExtras, SlotStorage},
-        PreparationAlias, PreparationHandoff, PREPARATION_SLOTS,
+        program::{BindingSlots, InstalledProgram, SlotExtras, SlotStorage},
+        PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
+        PREPARATION_SLOTS,
     },
     Error, Result,
 };
+
+/// Stable owner frame for one charged fixed-Program preparation.
+///
+/// The activation Context owns this value outside the movable compiler.  A
+/// future `ProgramCache`, its `InstalledProgram`, `SlotLease` and
+/// `BoundProgram` may therefore borrow these fields without borrowing another
+/// field of the compiler that carries them.  This type does not install or
+/// submit a Program by itself.
+pub struct ProgramPreparation<'a> {
+    identity: ProgramBindingIdentity,
+    retained: RetainedPreparation<'a>,
+    entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
+}
+
+impl<'a> ProgramPreparation<'a> {
+    pub fn new(owner: u64, preparation: PreparationBinding<'a>) -> Result<Self> {
+        let (handoff, identity) = preparation.into_parts();
+        Ok(Self {
+            identity,
+            retained: RetainedPreparation::new(owner, handoff)?,
+            entries: UnsafeCell::new([None]),
+        })
+    }
+
+    pub fn identity(&self) -> ProgramBindingIdentity {
+        self.identity
+    }
+
+    pub fn slots(&self) -> &BindingSlots<'a> {
+        self.retained.slots()
+    }
+
+    /// Recover every owner only after all runtime borrows have drained.
+    pub fn into_parts(
+        self,
+    ) -> (
+        ProgramBindingIdentity,
+        RetainedPreparation<'a>,
+        [Option<InstalledProgram<'a>>; 1],
+    ) {
+        (self.identity, self.retained, self.entries.into_inner())
+    }
+}
 
 /// Immutable CPU sources retained for the first complete dense recording.
 pub struct TemplateAliases<'a> {

@@ -41,7 +41,12 @@ use support::{current, Owner};
 #[test]
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
-    use modelos_models::qwen3::execution::preparation::RetainedPreparation;
+    use modelos_core::memory::ObjectId;
+    use modelos_core::model::{
+        program::{BindingDomain, BindingGeneration},
+        PreparationBinding, ProgramBindingIdentity,
+    };
+    use modelos_models::qwen3::execution::preparation::ProgramPreparation;
 
     const ROWS: u64 = 64;
     const DESCRIPTORS: u64 = 256;
@@ -142,15 +147,33 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         ],
     )
     .unwrap();
-    let retained = RetainedPreparation::new(41, handoff).unwrap();
-    let first = retained.slots().reserve().unwrap().unwrap();
-    let second = retained.slots().reserve().unwrap().unwrap();
+    let image = ObjectId {
+        namespace: 7,
+        slot: 4,
+        generation: 3,
+    };
+    let live = BindingGeneration::from_object(ObjectId {
+        namespace: 8,
+        slot: 5,
+        generation: 2,
+    })
+    .unwrap();
+    let domain = BindingDomain::new(41, live, live, live, live).unwrap();
+    let identity = ProgramBindingIdentity::new(image, domain).unwrap();
+    let preparation =
+        ProgramPreparation::new(41, PreparationBinding::new(handoff, identity)).unwrap();
+    assert_eq!(preparation.identity(), identity);
+    let first = preparation.slots().reserve().unwrap().unwrap();
+    let second = preparation.slots().reserve().unwrap().unwrap();
     assert_eq!(first.identity().owner(), 41);
     assert_eq!(second.identity().owner(), 41);
     assert_ne!(first.identity().index(), second.identity().index());
-    assert!(retained.slots().reserve().unwrap().is_none());
+    assert!(preparation.slots().reserve().unwrap().is_none());
     drop((first, second));
-    assert!(retained.slots().reserve().unwrap().is_some());
+    assert!(preparation.slots().reserve().unwrap().is_some());
+    let (returned_identity, retained, entries) = preparation.into_parts();
+    assert_eq!(returned_identity, identity);
+    assert!(entries.into_iter().all(|entry| entry.is_none()));
     let (template, slots, mut aliases) = retained.into_parts();
     let (template_descriptors, template_push, template_relocations) = template.into_parts();
     assert_eq!(template_descriptors.len(), DESCRIPTORS as usize);

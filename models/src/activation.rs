@@ -46,6 +46,7 @@ struct Context<'a> {
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     output: UnsafeCell<Option<Output<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
+    preparation: UnsafeCell<Option<qwen::preparation::ProgramPreparation<'a>>>,
 }
 
 const fn dense_state_contract() -> modelos_core::model::StateContract {
@@ -1364,6 +1365,7 @@ impl modelos_core::model::Factory for Models {
             metadata: UnsafeCell::new(None),
             output: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
+            preparation: UnsafeCell::new(None),
         });
         (*context).architecture_bytes = qwen3::arch::dense_decode(
             facts.layers,
@@ -1530,6 +1532,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn retire(&self) {
         // Runtime::detach ended all compiler/round borrows. Clear these views
         // before any original CPU frame, Mapping or backing may be retired.
+        *self.preparation.get() = None;
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.metadata.get() = None;
@@ -1609,13 +1612,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
-        let (preparation, identity) = match preparation {
-            Some(preparation) => {
-                let (preparation, identity) = preparation.into_parts();
-                (Some(preparation), Some(identity))
-            }
-            None => (None, None),
-        };
         self.bind_execution_prepared(
             activation,
             channel,
@@ -1627,8 +1623,8 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             scratch,
             kv_slots,
             compute_units,
+            None,
             preparation,
-            identity,
         )
     }
 }
@@ -1648,7 +1644,7 @@ impl<'a> Context<'a> {
         kv_slots: u32,
         compute_units: u32,
         preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
-        identity: Option<modelos_core::model::ProgramBindingIdentity>,
+        program_preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
@@ -1686,25 +1682,48 @@ impl<'a> Context<'a> {
                 activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        let (binding, preparation_error) = match binding.with_preparation(preparation) {
+        let (binding, mut preparation_error) = match binding.with_preparation(preparation) {
             Ok(binding) => (binding, None),
             Err((error, binding)) => (binding, Some(error)),
         };
-        let (binding, identity_error) = match (preparation_error, identity) {
-            (None, Some(identity)) => match binding.with_preparation_identity(identity) {
-                Ok(binding) => (binding, None),
-                Err((error, binding)) => (binding, Some(error)),
-            },
-            (_, Some(_)) => (binding, Some(Error::State)),
-            (_, None) => (binding, None),
+        let binding = if let Some(program_preparation) = program_preparation {
+            if preparation_error.is_some() || (&*self.preparation.get()).is_some() {
+                preparation_error.get_or_insert(Error::State);
+                binding
+            } else {
+                match qwen::preparation::ProgramPreparation::new(
+                    activation.activation_id(),
+                    program_preparation,
+                ) {
+                    Ok(preparation) => {
+                        *self.preparation.get() = Some(preparation);
+                        let preparation = (&*self.preparation.get())
+                            .as_ref()
+                            .expect("a just-retained Program preparation");
+                        match binding.with_stable_preparation(preparation) {
+                            Ok(binding) => binding,
+                            Err((error, binding)) => {
+                                preparation_error = Some(error);
+                                binding
+                            }
+                        }
+                    }
+                    Err(error) => {
+                        preparation_error = Some(error);
+                        binding
+                    }
+                }
+            }
+        } else {
+            binding
         };
         match binding.with_automatic(rounds) {
-            Ok(binding) => match preparation_error.or(identity_error) {
+            Ok(binding) => match preparation_error {
                 Some(error) => Err(BindFailure::Binding(error, binding)),
                 None => Ok(binding),
             },
             Err((error, binding)) => Err(BindFailure::Binding(
-                preparation_error.or(identity_error).unwrap_or(error),
+                preparation_error.unwrap_or(error),
                 binding,
             )),
         }
