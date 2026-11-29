@@ -906,6 +906,24 @@ impl CompletedStep<'_> {
     }
 }
 
+impl super::runtime::DrainedStep for CompletedStep<'_> {
+    fn step_id(&self) -> u64 {
+        self.id
+    }
+
+    fn batch(&self) -> &[Work] {
+        self.batch
+    }
+
+    fn is_drained(&self) -> bool {
+        true
+    }
+
+    fn status(&self) -> Status {
+        Status::Complete
+    }
+}
+
 /// The failed or withdrawn Step has no outstanding device ownership.
 /// Drain does not prove restoration of state the Step could have changed.
 pub struct DrainedProof<'a> {
@@ -930,6 +948,24 @@ impl DrainedProof<'_> {
 
     pub fn was_accepted(&self) -> bool {
         self.accepted
+    }
+}
+
+impl super::runtime::DrainedStep for DrainedProof<'_> {
+    fn step_id(&self) -> u64 {
+        self.id
+    }
+
+    fn batch(&self) -> &[Work] {
+        self.batch
+    }
+
+    fn is_drained(&self) -> bool {
+        true
+    }
+
+    fn status(&self) -> Status {
+        self.status
     }
 }
 
@@ -1047,6 +1083,10 @@ mod tests {
                 assert_eq!(proof.id(), id);
                 assert_eq!(proof.status(), Status::Cancelled);
                 assert!(proof.was_accepted());
+                let legacy: &dyn super::super::runtime::DrainedStep = &proof;
+                assert!(legacy.is_drained());
+                assert_eq!(legacy.status(), Status::Cancelled);
+                assert_eq!(legacy.step_id(), id);
             }
             _ => panic!("cancellation must wait for the accepted ticket"),
         }
@@ -1518,11 +1558,17 @@ mod tests {
             unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
             StepProgress::Pending
         ));
+        let id_b = flight_b.id();
         unsafe { signal_b.get().write_volatile(91) };
-        assert!(matches!(
-            unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
-            StepProgress::Complete(_)
-        ));
+        let StepProgress::Complete(done) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap()
+        else {
+            panic!("the second slot's device release was visible");
+        };
+        let legacy: &dyn super::super::runtime::DrainedStep = &done;
+        assert!(legacy.is_drained());
+        assert_eq!(legacy.status(), Status::Complete);
+        assert_eq!(legacy.step_id(), id_b);
+        assert!(legacy.batch().is_empty());
         let (bound_b, ()) = flight_b.retire().ok().unwrap();
         assert_eq!(gpu.channel().put(), 0);
         gpu.clear_prepared().unwrap();
