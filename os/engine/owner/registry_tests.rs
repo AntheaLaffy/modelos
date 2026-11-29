@@ -66,6 +66,61 @@ fn image() -> Image {
     image
 }
 
+#[cfg(feature = "kernel")]
+#[test]
+fn resource_facts_follow_the_same_logical_instance_and_clear_without_state_change() {
+    unsafe {
+        use crate::image::activation::resources::{Dependencies, ReadyFacts};
+
+        let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+        provision();
+        let img = image();
+        let id = prepare(1, Policy::Deadline, move |engine| {
+            engine.load(&img)?;
+            Ok((1, img))
+        })
+        .unwrap();
+        let facts = ReadyFacts {
+            instance: id,
+            instance_generation: id,
+            activation_generation: 9,
+            grant: None,
+            unmet: Dependencies::ACTIVATION,
+        };
+        let before = get(id).unwrap().state();
+        assert_eq!(resource_facts(id), Ok(None));
+        assert_eq!(publish_resource_facts(id, Some(facts)), Ok(()));
+        assert_eq!(resource_facts(id), Ok(Some(facts)));
+        assert_eq!(get(id).unwrap().state(), before);
+
+        let wrong = ReadyFacts {
+            instance: id + 1,
+            ..facts
+        };
+        assert_eq!(publish_resource_facts(id, Some(wrong)), Err(Error::Stale));
+        assert_eq!(resource_facts(id), Ok(Some(facts)));
+        assert_eq!(publish_resource_facts(id, None), Ok(()));
+        assert_eq!(resource_facts(id), Ok(None));
+
+        struct Fenced;
+        impl crate::engine::objects::ActivationStep for Fenced {
+            fn activation_id(&self) -> u64 {
+                9
+            }
+            fn activation_batch_empty(&self) -> bool {
+                true
+            }
+            fn activation_state(&self) -> crate::ActivationState {
+                crate::ActivationState::Complete
+            }
+        }
+        get(id).unwrap().complete_activation(&Fenced).unwrap();
+        get(id).unwrap().quiesce().unwrap();
+        get(id).unwrap().retire().unwrap();
+        destroy(id).unwrap();
+    }
+}
+
 #[test]
 fn activation_uses_the_model_owner_pass_and_preserves_its_ready_instances() {
     unsafe {

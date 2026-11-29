@@ -41,6 +41,11 @@ struct Entry {
     /// Whether the operator set `vram_share`, through creation or the
     /// control route: then the policy (`write_policy_vram_share`) leaves it.
     vram_share_set: bool,
+    /// C7's current borrowed readiness facts, copied only while their unique
+    /// Resources owner remains live. The activation owner clears this before
+    /// changing or retiring that grant; this registry does not advance it.
+    #[cfg(feature = "kernel")]
+    resource_facts: Option<crate::image::activation::resources::ReadyFacts>,
     next: *mut Entry,
     ready: bool,
     // Public model identity belongs to the logical Instance, including its
@@ -173,6 +178,32 @@ pub unsafe fn write_policy_vram_share(id: u64, bytes: u64) -> Result<bool> {
     (*p).vram_share = bytes;
     Ok(true)
 }
+/// Publish or clear C7's current resource facts for one logical Instance.
+///
+/// This is a metadata slot only. It neither makes an Instance ready nor
+/// retains the Resources owner named by the facts. The serialized owner must
+/// clear it before that owner changes grant, parks, restores or retires.
+#[cfg(feature = "kernel")]
+pub unsafe fn publish_resource_facts(
+    id: u64,
+    facts: Option<crate::image::activation::resources::ReadyFacts>,
+) -> Result<()> {
+    let p = find(id)?;
+    if let Some(facts) = facts {
+        if facts.instance != id || facts.instance_generation != id {
+            return Err(Error::Stale);
+        }
+    }
+    (*p).resource_facts = facts;
+    Ok(())
+}
+/// Read the resource facts most recently published by C7's live owner.
+#[cfg(feature = "kernel")]
+pub unsafe fn resource_facts(
+    id: u64,
+) -> Result<Option<crate::image::activation::resources::ReadyFacts>> {
+    Ok((*find(id)?).resource_facts)
+}
 unsafe fn workspace(entry: *mut Entry, image: &Image) -> Result<InstanceWorkspace> {
     let layout = InstanceWorkspaceLayout::for_image(image)?;
     let id = allocate(layout.bytes as u64, 8)?;
@@ -237,6 +268,8 @@ unsafe fn prepare_flagged(
     addr_of_mut!((*p).class).write(crate::engine::policy::schedule::Class::default());
     addr_of_mut!((*p).vram_share).write(0);
     addr_of_mut!((*p).vram_share_set).write(false);
+    #[cfg(feature = "kernel")]
+    addr_of_mut!((*p).resource_facts).write(None);
     addr_of_mut!((*p).ready).write(false);
     addr_of_mut!(NEXT).write(id);
     let mut engine = Gpu::new();
