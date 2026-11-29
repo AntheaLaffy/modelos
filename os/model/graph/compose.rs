@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Walk the architecture graph over an Instance's bound operands.
 
-use super::schema::{Graph, Operand, PassShape, ShapeClassId, MAX_BUFFERS, OPERANDS};
+use super::schema::{Graph, Operand, PassShape, ShapeClassId, StageSpec, MAX_BUFFERS, OPERANDS};
 use crate::{
     gpu::{
         self,
@@ -80,44 +80,90 @@ fn walk<E>(
     }
     let mut offsets = [0u64; MAX_BUFFERS];
     graph.layout(rows, &mut offsets).map_err(&graph_error)?;
-    let mut emitted = 0usize;
+    visit_stages(graph, layers, segments, &graph_error, |layer, s| {
+        let mut resolved = [Resolved::default(); OPERANDS];
+        for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
+            let (value, bytes) = match o.kind {
+                Operand::BUFFER => (
+                    arena
+                        .checked_add(offsets[o.index as usize])
+                        .ok_or_else(|| graph_error(Error::Capacity))?,
+                    graph.buffer_bytes(o.index, rows).map_err(&graph_error)?,
+                ),
+                Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
+                Operand::STATE => places.state(o.index).map_err(&graph_error)?,
+                Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
+                Operand::CONSTANT => (u64::from(o.index), 0),
+                _ => (u64::from(graph.fact(o.index).map_err(&graph_error)?), 0),
+            };
+            *r = Resolved {
+                kind: o.kind,
+                value,
+                bytes,
+            };
+        }
+        emit(
+            graph.name(s.op).map_err(&graph_error)?,
+            layer,
+            rows,
+            &resolved[..s.count as usize],
+        )?;
+        Ok(())
+    })
+}
+
+fn visit_stages<E>(
+    graph: &Graph<'_>,
+    layers: core::ops::Range<u32>,
+    segments: u32,
+    graph_error: impl Fn(Error) -> E,
+    mut visit: impl FnMut(u32, StageSpec) -> core::result::Result<(), E>,
+) -> core::result::Result<usize, E> {
+    let mut selected = 0;
     for layer in layers {
         for i in 0..graph.stages() {
-            let s = graph.stage(i).map_err(&graph_error)?;
-            if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
-                continue;
+            let stage = graph.stage(i).map_err(&graph_error)?;
+            if stage.applies(layer) && (segments >> stage.segment) & 1 != 0 {
+                visit(layer, stage)?;
+                selected += 1;
             }
-            let mut resolved = [Resolved::default(); OPERANDS];
-            for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
-                let (value, bytes) = match o.kind {
-                    Operand::BUFFER => (
-                        arena
-                            .checked_add(offsets[o.index as usize])
-                            .ok_or_else(|| graph_error(Error::Capacity))?,
-                        graph.buffer_bytes(o.index, rows).map_err(&graph_error)?,
-                    ),
-                    Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
-                    Operand::STATE => places.state(o.index).map_err(&graph_error)?,
-                    Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
-                    Operand::CONSTANT => (u64::from(o.index), 0),
-                    _ => (u64::from(graph.fact(o.index).map_err(&graph_error)?), 0),
-                };
-                *r = Resolved {
-                    kind: o.kind,
-                    value,
-                    bytes,
-                };
-            }
-            emit(
-                graph.name(s.op).map_err(&graph_error)?,
-                layer,
-                rows,
-                &resolved[..s.count as usize],
-            )?;
-            emitted += 1;
         }
     }
-    Ok(emitted)
+    Ok(selected)
+}
+
+/// Inspect the weight, state and Live roles required by a declared pass.
+/// The declaration supplies roles in graph order, including repetitions.
+/// The caller supplies actual mappings and may consolidate shared roles.
+pub fn visit_declared_ports(
+    graph: &Graph<'_>,
+    class: ShapeClassId,
+    pass: u16,
+    layers: core::ops::Range<u32>,
+    mut port: impl FnMut(u32, Operand) -> Result<()>,
+) -> Result<()> {
+    let pass = declared_pass(graph, class, pass)?;
+    if layers.is_empty() {
+        return Err(Error::Invalid);
+    }
+    visit_stages(
+        graph,
+        layers,
+        pass.segments,
+        core::convert::identity,
+        |layer, stage| {
+            for &operand in &stage.operands[..stage.count as usize] {
+                if matches!(
+                    operand.kind,
+                    Operand::WEIGHT | Operand::STATE | Operand::LIVE
+                ) {
+                    port(layer, operand)?;
+                }
+            }
+            Ok(())
+        },
+    )?;
+    Ok(())
 }
 
 /// Compose the fixed geometry of a predeclared shape pass. The caller

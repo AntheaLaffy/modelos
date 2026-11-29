@@ -614,3 +614,57 @@ fn graph_composition_returns_the_original_recorders_complete_program() {
         Err(gpu::Error::Unsupported)
     ));
 }
+
+#[test]
+fn declared_ports_follow_the_same_shape_layer_and_segment_selection() {
+    let mut writer = Builder::default();
+    writer.stage("fixed", 0, 1, 1, 1, &[weight(9)]);
+    writer.stage(
+        "joined",
+        0,
+        1,
+        1,
+        1,
+        &[
+            live(4),
+            Operand {
+                kind: Operand::STATE,
+                index: 7,
+            },
+        ],
+    );
+    writer.stages.last_mut().unwrap().segment = 1;
+    let bytes = writer.finish();
+    let class = ShapeClassId(12);
+    let declarations = [ShapeClass {
+        id: class,
+        passes: &[PassShape {
+            id: 6,
+            rows: 4,
+            segments: 1 << 1,
+        }],
+    }];
+    let graph = Graph::parse(&bytes)
+        .unwrap()
+        .with_shape_classes(&declarations)
+        .unwrap();
+    let mut ports = Vec::new();
+    visit_declared_ports(&graph, class, 6, 1..2, |layer, role| {
+        ports.push((layer, role));
+        Ok(())
+    })
+    .unwrap();
+    assert_eq!(
+        ports,
+        [
+            (1, live(4)),
+            (
+                1,
+                Operand {
+                    kind: Operand::STATE,
+                    index: 7
+                }
+            ),
+        ]
+    );
+}
