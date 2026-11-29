@@ -145,7 +145,9 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
 /// slot into its first word. `wire` must be word-aligned, which is why it is
 /// a `&mut [u32]`.
 pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
-    #[cfg(all(feature = "kernel", target_os = "none"))]
+    // Detailed input/serial attribution belongs to the existing opt-in trace.
+    // Ordinary serving keeps its original completion and failure records.
+    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
     let started = crate::platform::envelope::now_ns();
     let mut bytes = wire.len() * 4;
     // Safety: `body` is readable for its length and `wire` is writable for
@@ -159,7 +161,7 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
             binding,
         )
     };
-    #[cfg(all(feature = "kernel", target_os = "none"))]
+    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
     let prepared_at = crate::platform::envelope::now_ns();
     if prepared < 0 {
         return Err(status_of(prepared));
@@ -175,7 +177,7 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     if bytes < 20 {
         return Err(Error::Invalid);
     }
-    #[cfg(all(feature = "kernel", target_os = "none"))]
+    #[cfg(all(feature = "kernel", target_os = "none", feature = "trace"))]
     {
         let ready = crate::platform::envelope::now_ns();
         use crate::log::{put, put_hex, ring};

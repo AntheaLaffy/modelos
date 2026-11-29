@@ -170,11 +170,11 @@ unsafe fn stamp() {
 /// A decode round's serial line costs about 225 bytes on COM1, two port exits
 /// each, and a round happens per token, so printing every one puts the port
 /// in the token's path. `record` keeps the bytes in RAM instead; `flush`
-/// writes them to the serial line once, when a request ends or fails, so the
-/// evidence survives without the port being in the hot loop.
+/// writes them at retirement or failure. The same owner can also transmit
+/// one ready FIFO batch while a compute/copy fence is pending.
 ///
-/// One writer (the owner core) and no reader until the flush, so the ring
-/// needs no lock: `HEAD` is the writer's own index.
+/// The same serialized owner appends and transmits, so the ring needs no
+/// lock: HEAD/TAIL retain exactly the bytes not yet sent.
 pub mod ring {
     use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
