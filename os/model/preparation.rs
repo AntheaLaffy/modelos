@@ -5,14 +5,40 @@
 use super::activation::{
     PreparationLayout, PreparationRegion, PreparationSlotLayout, PREPARATION_SLOTS,
 };
+use super::program::{BindingDomain, BindingGeneration};
 use crate::{
     gpu::program::{overlap, RelocationSlot},
-    memory::state::transfer::MappedRange,
+    memory::{state::transfer::MappedRange, ObjectId},
     Error, Result,
 };
 use core::{cell::UnsafeCell, mem::size_of};
 
 const PREPARATION_RANGES: usize = 3 + PREPARATION_SLOTS * 8;
+
+/// Complete owner-issued identities for installing and binding one Program.
+///
+/// The Image capability forms the template key. The domain invalidates a
+/// binding when any live Instance, Space, Context or Channel owner changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ProgramBindingIdentity {
+    image: ObjectId,
+    domain: BindingDomain,
+}
+
+impl ProgramBindingIdentity {
+    pub fn new(image: ObjectId, domain: BindingDomain) -> Result<Self> {
+        BindingGeneration::from_object(image)?;
+        Ok(Self { image, domain })
+    }
+
+    pub fn image(self) -> ObjectId {
+        self.image
+    }
+
+    pub fn domain(self) -> BindingDomain {
+        self.domain
+    }
+}
 
 /// One typed CPU alias beside its exact retained GPU mapping. `None` is only
 /// the representation of a declared zero-byte optional region.
@@ -208,6 +234,25 @@ pub struct PreparationHandoff<'a> {
     slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
 }
 
+/// Retained preparation storage paired with the capabilities that own it.
+///
+/// Keeping these values inseparable prevents a model adapter from installing
+/// charged bytes under a guessed Image key or a stale live binding domain.
+pub struct PreparationBinding<'a> {
+    handoff: PreparationHandoff<'a>,
+    identity: ProgramBindingIdentity,
+}
+
+impl<'a> PreparationBinding<'a> {
+    pub fn new(handoff: PreparationHandoff<'a>, identity: ProgramBindingIdentity) -> Self {
+        Self { handoff, identity }
+    }
+
+    pub fn into_parts(self) -> (PreparationHandoff<'a>, ProgramBindingIdentity) {
+        (self.handoff, self.identity)
+    }
+}
+
 impl<'a> PreparationHandoff<'a> {
     pub fn new(
         layout: PreparationLayout,
@@ -296,5 +341,32 @@ mod tests {
         let (range, cpu) = alias.into_parts();
         assert!(range.is_none());
         assert!(cpu.is_empty());
+    }
+
+    #[test]
+    fn program_identity_keeps_the_complete_image_capability() {
+        let image = ObjectId {
+            namespace: 7,
+            slot: 4,
+            generation: 3,
+        };
+        let owner = BindingGeneration::from_object(ObjectId {
+            namespace: 8,
+            slot: 5,
+            generation: 2,
+        })
+        .unwrap();
+        let domain = BindingDomain::new(11, owner, owner, owner, owner).unwrap();
+        let identity = ProgramBindingIdentity::new(image, domain).unwrap();
+        assert_eq!(identity.image(), image);
+        assert_eq!(identity.domain(), domain);
+        assert!(ProgramBindingIdentity::new(
+            ObjectId {
+                generation: 0,
+                ..image
+            },
+            domain,
+        )
+        .is_err());
     }
 }

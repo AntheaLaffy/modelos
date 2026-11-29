@@ -529,6 +529,44 @@ pub trait Model<'a> {
             compute_units,
         )
     }
+    /// Transfer a fixed preparation together with every live capability used
+    /// by the shared Program cache. Existing callers retain the preceding
+    /// storage-only entry until their owner can supply this complete value.
+    /// # Safety
+    /// The same resource, fence and exclusion contract applies. Every identity
+    /// belongs to this activation and remains live through the returned Binding.
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn bind_execution_with_program_preparation(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+        preparation: Option<crate::model::PreparationBinding<'a>>,
+    ) -> core::result::Result<Binding<'a>, BindFailure<'a>> {
+        if preparation.is_some() {
+            return Err(BindFailure::Channel(Error::Invalid, channel));
+        }
+        self.bind_execution_with_preparation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            registry,
+            storage,
+            mappings,
+            scratch,
+            kv_slots,
+            compute_units,
+            None,
+        )
+    }
     /// Transfer the same compiler without fixed preparation storage. New
     /// callers use `bind_execution_with_preparation`; this method preserves
     /// every existing model implementation and compatibility fixture.

@@ -1579,6 +1579,78 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
+        self.bind_execution_prepared(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            registry,
+            storage,
+            mappings,
+            scratch,
+            kv_slots,
+            compute_units,
+            preparation,
+            None,
+        )
+    }
+    unsafe fn bind_execution_with_program_preparation(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+        preparation: Option<modelos_core::model::PreparationBinding<'a>>,
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
+        let (preparation, identity) = match preparation {
+            Some(preparation) => {
+                let (preparation, identity) = preparation.into_parts();
+                (Some(preparation), Some(identity))
+            }
+            None => (None, None),
+        };
+        self.bind_execution_prepared(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            registry,
+            storage,
+            mappings,
+            scratch,
+            kv_slots,
+            compute_units,
+            preparation,
+            identity,
+        )
+    }
+}
+
+impl<'a> Context<'a> {
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn bind_execution_prepared(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        scratch: MappedRange<'a>,
+        kv_slots: u32,
+        compute_units: u32,
+        preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
+        identity: Option<modelos_core::model::ProgramBindingIdentity>,
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
         use modelos_core::model::BindFailure;
         let qwen = match self.live() {
             Ok(q) => q,
@@ -1618,13 +1690,21 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             Ok(binding) => (binding, None),
             Err((error, binding)) => (binding, Some(error)),
         };
+        let (binding, identity_error) = match (preparation_error, identity) {
+            (None, Some(identity)) => match binding.with_preparation_identity(identity) {
+                Ok(binding) => (binding, None),
+                Err((error, binding)) => (binding, Some(error)),
+            },
+            (_, Some(_)) => (binding, Some(Error::State)),
+            (_, None) => (binding, None),
+        };
         match binding.with_automatic(rounds) {
-            Ok(binding) => match preparation_error {
+            Ok(binding) => match preparation_error.or(identity_error) {
                 Some(error) => Err(BindFailure::Binding(error, binding)),
                 None => Ok(binding),
             },
             Err((error, binding)) => Err(BindFailure::Binding(
-                preparation_error.unwrap_or(error),
+                preparation_error.or(identity_error).unwrap_or(error),
                 binding,
             )),
         }

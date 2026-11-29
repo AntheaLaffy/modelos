@@ -8,7 +8,7 @@ use crate::qwen3::{
 };
 use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::{PreparationHandoff, ProgramInfo};
+use modelos_core::model::{PreparationHandoff, ProgramBindingIdentity, ProgramInfo};
 use modelos_core::{
     gpu::{
         channel::Channel,
@@ -133,6 +133,7 @@ struct Compiler<'a> {
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     preparation: Option<preparation::RetainedPreparation<'a>>,
+    preparation_identity: Option<ProgramBindingIdentity>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -159,6 +160,7 @@ impl<'a> Binding<'a> {
         preparation: Option<PreparationHandoff<'a>>,
     ) -> core::result::Result<Self, (Error, Self)> {
         debug_assert!(self.compiler.preparation.is_none());
+        debug_assert!(self.compiler.preparation_identity.is_none());
         self.compiler.preparation = match preparation {
             Some(preparation) => {
                 match preparation::RetainedPreparation::new(self.activation_id, preparation) {
@@ -168,6 +170,18 @@ impl<'a> Binding<'a> {
             }
             None => None,
         };
+        Ok(self)
+    }
+    /// Pair an already retained charged preparation with the exact owner
+    /// capabilities required by TemplateKey and BindingDomain.
+    pub fn with_preparation_identity(
+        mut self,
+        identity: ProgramBindingIdentity,
+    ) -> core::result::Result<Self, (Error, Self)> {
+        if self.compiler.preparation.is_none() || self.compiler.preparation_identity.is_some() {
+            return Err((Error::State, self));
+        }
+        self.compiler.preparation_identity = Some(identity);
         Ok(self)
     }
     /// Attach only hybrid argument data to the same compiler, before load.
@@ -388,6 +402,7 @@ impl<'a> Binding<'a> {
                 automatic: None,
                 hybrid: None,
                 preparation: None,
+                preparation_identity: None,
                 inputs,
             },
         })
