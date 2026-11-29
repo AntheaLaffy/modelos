@@ -2421,7 +2421,9 @@ pub mod prefix;
 
 pub mod state;
 pub use state::abi as state_abi;
-pub use state::kv::{KvBacking, KvPool, KvReservation, PoolSource, ReservationSource};
+pub use state::kv::{
+    KvBacking, KvDemand, KvLease, KvPool, KvReservation, KvView, PoolSource, ReservationSource,
+};
 /// The state layer's names, at the root a model reads them by: a model
 /// speaks of Banks, Regions and Versions, not of the module that holds them.
 pub use state::{

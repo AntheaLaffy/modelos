@@ -5,6 +5,13 @@ pub mod abi;
 mod banks;
 mod checked;
 mod commit;
+pub mod layout;
+mod writes;
+
+pub use writes::{
+    abort, commit, AbortState, CommittedInputs, CommittedState, KeptRows, StepWrites, WriteIntent,
+    WriteKind,
+};
 pub use abi::{Region, SchemaWorkspace};
 pub use banks::{Bank, BankError, BankRange};
 pub use commit::{commit_batch, copy_version, initialize, Commit, Version};

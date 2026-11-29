@@ -110,6 +110,50 @@ impl<'a> MappedRange<'a> {
     pub fn more(&self) -> &'a [&'a Mapping] {
         self.more
     }
+    /// A backed subrange. Narrow the retained Mapping list to the extents
+    /// actually crossed, in VA order. A sparse hole cannot satisfy a view.
+    pub fn sub(self, offset: u64, bytes: u64) -> Result<Self> {
+        if bytes == 0 || offset > self.bytes || bytes > self.bytes - offset {
+            return Err(Error::Bounds);
+        }
+        let start = self.address() + offset;
+        let mut mappings = self.more;
+        let mut first = self.mapping;
+        while !contains(first, start) {
+            let (&next, tail) = mappings.split_first().ok_or(Error::Bounds)?;
+            (first, mappings) = (next, tail);
+        }
+        let inside = start - first.virtual_address();
+        let mut covered = first.bytes() - inside;
+        let mut count = 0;
+        while covered < bytes {
+            let next = mappings.get(count).ok_or(Error::Bounds)?;
+            covered = covered.checked_add(next.bytes()).ok_or(Error::Bounds)?;
+            count += 1;
+        }
+        Self::over(first, &mappings[..count], inside, bytes)
+    }
+    pub fn head(self, bytes: u64) -> Result<Self> {
+        self.sub(0, bytes)
+    }
+    /// The first Mapping and the rest of this view's retained Mapping list.
+    pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + 'a {
+        core::iter::once(self.mapping).chain(self.more.iter().copied())
+    }
+    pub fn is_retained_by(self, owners: &[&Mapping]) -> bool {
+        self.mappings()
+            .all(|m| owners.iter().any(|owner| core::ptr::eq(m, *owner)))
+    }
+    /// Check actual Mapping owners as well as the VA range.
+    pub fn same_bytes(self, other: MappedRange<'_>) -> bool {
+        let (Ok(a), Ok(b)) = (self.head(self.bytes), other.head(other.bytes)) else {
+            return false;
+        };
+        a.address() == b.address()
+            && a.bytes == b.bytes
+            && a.more.len() == b.more.len()
+            && a.mappings().zip(b.mappings()).all(|(x, y)| core::ptr::eq(x, y))
+    }
     /// The whole KV range of `reservation`'s pool as `live` holds its
     /// extents' Mappings: the first extent's anywhere, the others one after
     /// another in VA order (`Resources::mappings`). Two Mappings of one
@@ -144,7 +188,9 @@ impl<'a> MappedRange<'a> {
             }
             more = &live[start..stop];
         }
-        let bytes = more.iter().fold(first.bytes(), |sum, m| sum + m.bytes());
+        let bytes = more.iter().try_fold(first.bytes(), |sum, m| {
+            sum.checked_add(m.bytes()).ok_or(Error::Bounds)
+        })?;
         Self::over(first, more, 0, bytes)
     }
     fn pieces(&self) -> Result<Pieces> {

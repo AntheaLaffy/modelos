@@ -6,6 +6,7 @@ pub mod activation;
 /// A model's architecture as data, and the one composer (design.md §5).
 pub mod graph;
 pub mod join;
+pub mod program;
 pub mod runtime;
 
 /// The architecture adapter presented by an Image's typed factory.

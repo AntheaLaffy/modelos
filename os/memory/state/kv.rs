@@ -664,10 +664,22 @@ impl<const R: usize> KvPool<R> {
             handle,
             request,
             demand,
+            granule: self.granule,
             version: UnsafeCell::new(Version::default()),
             writer: Cell::new(None),
         })
     }
+    /// Admit a private paged or contiguous view using the same reservation
+    /// path as the original native ABI.
+    pub fn reserve_lease<const O: usize, const A: usize>(
+        &mut self,
+        memory: &mut ObjectMemory<O, A>,
+        handle: Handle,
+        demand: KvDemand,
+    ) -> Result<KvLease> {
+        self.reserve(memory, handle, demand.request, demand.prompt, demand.output)
+    }
+
     /// Return a drained Request reservation. Pending writers retain the exact
     /// owner on error; a timeout supplies neither drain proof nor reusable KV.
     pub fn release<const O: usize, const A: usize>(
@@ -734,10 +746,56 @@ pub struct KvReservation {
     handle: Handle,
     request: u32,
     demand: u32,
+    granule: u32,
     version: UnsafeCell<Version>,
     writer: Cell<Option<Writer>>,
 }
+/// A lease is the original exclusive reservation and its exact extent pins.
+pub type KvLease = KvReservation;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KvDemand {
+    pub request: u32,
+    pub prompt: u32,
+    pub output: u32,
+}
+
+/// Request token slots and the original contiguous VA over the held
+/// allocations. Physical extent boundaries do not renumber kernel slots.
+pub struct KvView<'a> {
+    lease: &'a KvLease,
+    range: super::transfer::MappedRange<'a>,
+}
+
+impl<'a> KvView<'a> {
+    pub fn range(&self) -> super::transfer::MappedRange<'a> {
+        self.range
+    }
+
+    pub fn slot(&self, position: u32) -> Result<u32> {
+        self.lease.slot(position)
+    }
+
+    pub fn page_tokens(&self) -> u32 {
+        self.lease.granule
+    }
+
+    pub fn capacity(&self) -> u32 {
+        self.lease.capacity()
+    }
+}
+
 impl KvReservation {
+    pub fn view<'a>(
+        &'a self,
+        mappings: &'a [&'a crate::gpu::page_tables::Mapping],
+    ) -> crate::gpu::Result<KvView<'a>> {
+        Ok(KvView {
+            lease: self,
+            range: super::transfer::MappedRange::of_kv(mappings, self)?,
+        })
+    }
+
     /// The pool's first extent, which names it; every extent is pinned.
     pub fn object(&self) -> ObjectId {
         self.object
