@@ -1989,7 +1989,7 @@ mod encoding_tests {
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{ShapeClassId, TemplateKey},
         };
-        use core::cell::UnsafeCell;
+        use core::{cell::UnsafeCell, mem::MaybeUninit};
 
         #[repr(align(16))]
         struct Reports([UnsafeCell<u64>; 4]);
@@ -2123,12 +2123,13 @@ mod encoding_tests {
         }
         .relocation_slots()
         .unwrap();
-        let mut sites = [RelocationSlot::EMPTY; 64];
-        let (recording, manifest, copy, arg) =
-            record(&mut storage, &mut sites[..capacity], old_copy, [0; 8]);
+        let mut sites = [MaybeUninit::uninit(); 64];
+        let sites = RelocationSlot::initialize(&mut sites[..capacity]);
+        let (recording, manifest, copy, arg) = record(&mut storage, sites, old_copy, [0; 8]);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
-        let mut retained = [RelocationSlot::EMPTY; 64];
+        let mut retained = [MaybeUninit::uninit(); 64];
+        let retained = RelocationSlot::initialize(&mut retained[..capacity]);
         let copy_slots = [copy];
         let arguments = [arg];
         let key = TemplateKey {
@@ -2142,7 +2143,7 @@ mod encoding_tests {
                 .unwrap()
                 .with_arguments(&arguments)
                 .unwrap()
-                .with_relocations(manifest, &mut retained[..capacity])
+                .with_relocations(manifest, retained)
                 .unwrap();
 
         let mut second = Slot::new();

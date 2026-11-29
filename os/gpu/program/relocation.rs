@@ -4,6 +4,7 @@ use super::{
     CopyOperands, CopySlot, KernelArguments, KernelLayout, RecordedProgram, Recording, Storage,
 };
 use crate::gpu::{dma, launch, Error, Result};
+use core::mem::MaybeUninit;
 
 #[derive(Clone, Copy)]
 pub enum RelocationSite {
@@ -22,6 +23,15 @@ pub struct RelocationSlot(Option<RelocationSite>);
 
 impl RelocationSlot {
     pub const EMPTY: Self = Self(None);
+
+    /// Initialize a newly leased table in caller-owned storage before
+    /// borrowing the entries for recording or retaining a manifest.
+    pub fn initialize(storage: &mut [MaybeUninit<Self>]) -> &mut [Self] {
+        storage.fill(MaybeUninit::new(Self::EMPTY));
+        // Every element has just been initialized, and MaybeUninit has
+        // the same layout as Self. The exclusive borrow covers the table.
+        unsafe { core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast(), storage.len()) }
+    }
 }
 
 /// Sites from an original, fully sealed Program in the supported dense form.
