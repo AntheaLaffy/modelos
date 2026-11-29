@@ -349,12 +349,25 @@ impl<'a> CommittedInputs<'a> {
     /// Actual Version and optional next token. A no-output predecessor can
     /// advance state for the next known prompt chunk without sampling.
     pub fn for_request(&self, handle: Handle) -> Result<(Version, Option<u32>)> {
+        self.lookup(handle, None)
+    }
+
+    /// Resolve the row only if its Handle generation and Request number are
+    /// both the ones the planner observed.
+    pub fn for_work(&self, handle: Handle, request: u32) -> Result<(Version, Option<u32>)> {
+        self.lookup(handle, Some(request))
+    }
+
+    fn lookup(&self, handle: Handle, request: Option<u32>) -> Result<(Version, Option<u32>)> {
+        let matches = |work: &Work| {
+            work.handle == handle && request.is_none_or(|request| work.request == request)
+        };
         match self.0 {
             InputSource::Previous { output, state } => {
                 let row = output
                     .batch()
                     .iter()
-                    .position(|work| work.handle == handle)
+                    .position(matches)
                     .ok_or(Error::Stale)?;
                 Ok((state.version(handle)?, output.token(row)))
             }
@@ -362,7 +375,7 @@ impl<'a> CommittedInputs<'a> {
                 let intent = writes
                     .intents
                     .iter()
-                    .find(|intent| intent.work.handle == handle)
+                    .find(|intent| matches(&intent.work))
                     .ok_or(Error::Stale)?;
                 let version = intent.lease.version();
                 if intent.lease.writer() != Some(writes.step)
@@ -469,6 +482,9 @@ mod tests {
                 .1,
             Some(7)
         );
+        let known = CommittedInputs::from_known(&writes).unwrap();
+        assert_eq!(known.for_work(handle, 1).unwrap().1, Some(7));
+        assert_eq!(known.for_work(handle, 2), Err(Error::Stale));
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 id,
@@ -501,6 +517,8 @@ mod tests {
         assert_eq!(input.for_request(handle).unwrap().0.position, 2);
         assert_eq!(input.for_request(handle).unwrap().0.history, [7, 8]);
         assert_eq!(input.for_request(handle).unwrap().1, Some(31));
+        assert_eq!(input.for_work(handle, 1).unwrap().1, Some(31));
+        assert_eq!(input.for_work(handle, 2), Err(Error::Stale));
         assert_eq!(
             input.for_request(Handle {
                 generation: 2,

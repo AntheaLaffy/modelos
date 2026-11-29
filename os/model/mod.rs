@@ -16,6 +16,6 @@ pub use activation::{
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{
-    Binding, CheckpointLayout, DrainedStep, ProgramInfo, Round, RoundSchema, RoundStage, RoundStep,
-    Runtime, StateCopy,
+    Binding, CheckpointLayout, DrainedStep, HistoryWrites, ModelGraphBinding, ProgramInfo, Round,
+    RoundSchema, RoundStage, RoundStep, Runtime, StateContract, StateCopy,
 };
