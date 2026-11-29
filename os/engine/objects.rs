@@ -2915,7 +2915,13 @@ impl<E: Engine> Instance<E> {
         let n = flight.count;
         if !flight.complete {
             match self.engine.poll_batch(&mut self.output[..n]) {
-                Ok(false) => return Ok(None),
+                Ok(false) => {
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                    unsafe {
+                        crate::log::ring::poll_serial()
+                    };
+                    return Ok(None);
+                }
                 Ok(true) => {}
                 Err(_error) => {
                     #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
@@ -2974,7 +2980,15 @@ impl<E: Engine> Instance<E> {
         }
         match self.poll_prefix_publications() {
             Ok(true) => {}
-            Ok(false) => return Ok((answered_now && emitted != 0).then_some(emitted)),
+            Ok(false) => {
+                if !answered_now || emitted == 0 {
+                    #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+                    unsafe {
+                        crate::log::ring::poll_serial()
+                    };
+                }
+                return Ok((answered_now && emitted != 0).then_some(emitted));
+            }
             Err(error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {

@@ -65,17 +65,47 @@ unsafe fn inb(port: u16) -> u8 {
 /// # Safety
 /// The serial port is the boot's own; one core writes it.
 pub unsafe fn write_bytes(bytes: &[u8]) {
-    if bytes.is_empty() {
-        return;
-    }
-    let capacity = match serial_batch_capacity() {
+    ring::finish_partial();
+    write_serial_raw(bytes);
+}
+
+unsafe fn uart_capacity() -> usize {
+    match serial_batch_capacity() {
         0 => {
             let capacity = fifo_capacity(inb(FIFO_STATUS));
             FIFO_BYTES.store(capacity as u8, Ordering::Relaxed);
             capacity
         }
         capacity => capacity,
-    };
+    }
+}
+
+unsafe fn write_serial_chunk(chunk: &[u8]) {
+    core::arch::asm!(
+        "rep outsb",
+        inout("rsi") chunk.as_ptr() => _,
+        inout("rcx") chunk.len() => _,
+        in("dx") COM1,
+        options(nostack, preserves_flags),
+    );
+}
+
+// One ready indication, no waiting. Original FIFO credit bounds the slice.
+unsafe fn try_write_serial_raw(bytes: &[u8]) -> usize {
+    if bytes.is_empty() || inb(LINE_STATUS) & TRANSMIT_EMPTY == 0 {
+        return 0;
+    }
+    let bytes = &bytes[..bytes.len().min(uart_capacity())];
+    write_serial_chunk(bytes);
+    AT_LINE_START.store(u8::from(bytes.last() == Some(&b'\n')), Ordering::Relaxed);
+    bytes.len()
+}
+
+unsafe fn write_serial_raw(bytes: &[u8]) {
+    if bytes.is_empty() {
+        return;
+    }
+    let capacity = uart_capacity();
     // THRE means this existing FIFO is empty. Write no more than its
     // observed credit before checking again. REP OUTSB retains byte-width,
     // same-port ordered I/O while allowing one exit for the bounded batch.
@@ -83,20 +113,13 @@ pub unsafe fn write_bytes(bytes: &[u8]) {
         bytes,
         capacity,
         || inb(LINE_STATUS) & TRANSMIT_EMPTY != 0,
-        |chunk| {
-            core::arch::asm!(
-                "rep outsb",
-                inout("rsi") chunk.as_ptr() => _,
-                inout("rcx") chunk.len() => _,
-                in("dx") COM1,
-                options(nostack, preserves_flags),
-            );
-        },
+        |chunk| write_serial_chunk(chunk),
     );
     AT_LINE_START.store(u8::from(bytes.last() == Some(&b'\n')), Ordering::Relaxed);
 }
 
 pub unsafe fn write_byte(byte: u8) {
+    ring::finish_partial();
     while inb(LINE_STATUS) & TRANSMIT_EMPTY == 0 {
         core::arch::asm!("pause", options(nomem, nostack, preserves_flags));
     }
@@ -114,6 +137,7 @@ static AT_LINE_START: AtomicU8 = AtomicU8::new(1);
 /// # Safety
 /// `text` must be NUL-terminated and readable.
 pub unsafe fn write_str(text: *const u8) {
+    ring::finish_partial();
     let bytes = core::ffi::CStr::from_ptr(text.cast()).to_bytes();
     for line in bytes.split_inclusive(|byte| *byte == b'\n') {
         if AT_LINE_START.load(Ordering::Relaxed) != 0 {
@@ -152,7 +176,7 @@ unsafe fn stamp() {
 /// One writer (the owner core) and no reader until the flush, so the ring
 /// needs no lock: `HEAD` is the writer's own index.
 pub mod ring {
-    use core::sync::atomic::{AtomicU64, Ordering};
+    use core::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
     /// Room for the longest run of rounds a request keeps before a flush:
     /// 8 KiB holds roughly 36 lines of 225 bytes, and a decode round that
@@ -161,10 +185,74 @@ pub mod ring {
 
     static mut DATA: [u8; BYTES] = [0; BYTES];
     static HEAD: AtomicU64 = AtomicU64::new(0);
+    static TAIL: AtomicU64 = AtomicU64::new(0);
+    static PARTIAL: AtomicBool = AtomicBool::new(false);
     /// Lines dropped because the ring was full between flushes.
     static DROPPED: AtomicU64 = AtomicU64::new(0);
     static FLUSHES: AtomicU64 = AtomicU64::new(0);
     static FLUSH_CPU_NS: AtomicU64 = AtomicU64::new(0);
+    static POLLS: AtomicU64 = AtomicU64::new(0);
+    static POLL_CPU_NS: AtomicU64 = AtomicU64::new(0);
+
+    /// Bounded serial service while the same owner waits on a device fence.
+    pub fn poll_cost() -> (u64, u64) {
+        (
+            POLLS.load(Ordering::Relaxed),
+            POLL_CPU_NS.load(Ordering::Relaxed),
+        )
+    }
+
+    pub(super) fn drain_chunk(limit: usize, mut write: impl FnMut(&[u8]) -> usize) -> usize {
+        let tail = TAIL.load(Ordering::Relaxed) as usize;
+        let head = HEAD.load(Ordering::Acquire) as usize;
+        let bytes = (head - tail).min(limit);
+        if bytes == 0 {
+            return 0;
+        }
+        // The original single owner holds this storage through the write.
+        let data = unsafe {
+            core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>().add(tail), bytes)
+        };
+        let sent = write(data).min(bytes);
+        if sent != 0 {
+            PARTIAL.store(data[sent - 1] != b'\n', Ordering::Relaxed);
+            if tail + sent == head {
+                HEAD.store(0, Ordering::Release);
+                TAIL.store(0, Ordering::Release);
+            } else {
+                TAIL.store((tail + sent) as u64, Ordering::Release);
+            }
+        }
+        sent
+    }
+
+    pub(super) fn finish_partial_with(mut flush: impl FnMut()) {
+        if PARTIAL.load(Ordering::Relaxed)
+            && TAIL.load(Ordering::Relaxed) < HEAD.load(Ordering::Acquire)
+        {
+            flush();
+        }
+    }
+
+    pub(super) unsafe fn finish_partial() {
+        finish_partial_with(|| flush());
+    }
+
+    /// At most one FIFO batch, without spinning, while compute/copy is pending.
+    /// # Safety
+    /// The existing serialized owner retains the UART and ring storage.
+    pub unsafe fn poll_serial() {
+        if TAIL.load(Ordering::Relaxed) == HEAD.load(Ordering::Acquire) {
+            return;
+        }
+        let started = crate::platform::envelope::now_ns();
+        drain_chunk(16, |bytes| super::try_write_serial_raw(bytes));
+        POLLS.fetch_add(1, Ordering::Relaxed);
+        POLL_CPU_NS.fetch_add(
+            crate::platform::envelope::now_ns().saturating_sub(started),
+            Ordering::Relaxed,
+        );
+    }
 
     /// Cumulative nonempty serial flushes and their owner CPU wall time.
     /// Reading these counters neither writes the port nor empties evidence.
@@ -177,7 +265,18 @@ pub mod ring {
 
     /// Append bytes; a line that does not fit is dropped whole.
     pub fn record(bytes: &[u8]) {
-        let used = HEAD.load(Ordering::Relaxed) as usize;
+        let mut used = HEAD.load(Ordering::Relaxed) as usize;
+        let tail = TAIL.load(Ordering::Relaxed) as usize;
+        if used + bytes.len() > BYTES && tail != 0 {
+            // Reuse only already-transmitted storage, preserving pending bytes.
+            unsafe {
+                let data = core::ptr::addr_of_mut!(DATA).cast::<u8>();
+                core::ptr::copy(data.add(tail), data, used - tail);
+            }
+            used -= tail;
+            TAIL.store(0, Ordering::Release);
+            HEAD.store(used as u64, Ordering::Release);
+        }
         if used + bytes.len() > BYTES {
             DROPPED.fetch_add(1, Ordering::Relaxed);
             return;
@@ -195,7 +294,13 @@ pub mod ring {
     pub fn recorded() -> &'static [u8] {
         let used = HEAD.load(Ordering::Acquire) as usize;
         // Safety: one writer, and the tests are its only writer here.
-        unsafe { core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used) }
+        let tail = TAIL.load(Ordering::Relaxed) as usize;
+        unsafe {
+            core::slice::from_raw_parts(
+                core::ptr::addr_of!(DATA).cast::<u8>().add(tail),
+                used - tail,
+            )
+        }
     }
 
     /// Lines dropped since the last flush, for a host test.
@@ -211,6 +316,8 @@ pub mod ring {
     /// One writer, as `record` requires.
     #[cfg(test)]
     pub unsafe fn flush_port_free() {
+        TAIL.store(0, Ordering::Release);
+        PARTIAL.store(false, Ordering::Release);
         HEAD.store(0, Ordering::Release);
         DROPPED.store(0, Ordering::Release);
     }
@@ -221,15 +328,21 @@ pub mod ring {
     /// Called on the owner core, as `write_str` is.
     pub unsafe fn flush() {
         let used = HEAD.load(Ordering::Acquire) as usize;
+        let tail = TAIL.load(Ordering::Relaxed) as usize;
         let dropped = DROPPED.swap(0, Ordering::Relaxed);
-        if used == 0 && dropped == 0 {
+        if used == tail && dropped == 0 {
             return;
         }
         let started = crate::platform::envelope::now_ns();
         // Safety: one writer, so the recorded range is stable across the read.
-        let data = core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used);
-        super::write_bytes(data);
+        let data = core::slice::from_raw_parts(
+            core::ptr::addr_of!(DATA).cast::<u8>().add(tail),
+            used - tail,
+        );
+        super::write_serial_raw(data);
         HEAD.store(0, Ordering::Release);
+        TAIL.store(0, Ordering::Release);
+        PARTIAL.store(false, Ordering::Release);
         if dropped > 0 {
             super::write_str(c"ROLE_NATIVE_RING dropped=".as_ptr().cast());
             super::role_hex(dropped);

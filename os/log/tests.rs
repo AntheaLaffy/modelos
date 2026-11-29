@@ -183,3 +183,61 @@ fn serial_batches_wait_for_empty_credit_and_preserve_every_byte_in_order() {
         }
     }
 }
+
+#[test]
+fn partial_serial_drain_compacts_only_sent_storage_and_keeps_later_records() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    empty();
+    let first = alloc::vec![b'a'; ring::BYTES];
+    let appended = alloc::vec![b'b'; 32];
+    ring::record(&first);
+    let mut received = alloc::vec::Vec::new();
+    assert_eq!(ring::drain_chunk(16, |_| 0), 0); // UART not ready.
+    assert_eq!(ring::recorded(), first.as_slice());
+    for _ in 0..2 {
+        assert_eq!(
+            ring::drain_chunk(16, |bytes| {
+                received.extend_from_slice(bytes);
+                bytes.len()
+            }),
+            16
+        );
+    }
+    ring::record(&appended); // Compacts the remaining original bytes.
+    assert_eq!(ring::dropped(), 0);
+    assert_eq!(&ring::recorded()[..ring::BYTES - 32], &first[32..]);
+    ring::finish_partial_with(|| {
+        ring::drain_chunk(usize::MAX, |bytes| {
+            received.extend_from_slice(bytes);
+            bytes.len()
+        });
+    });
+    assert!(ring::recorded().is_empty());
+    assert_eq!(received, [first, appended].concat());
+    empty();
+}
+
+#[test]
+fn direct_output_finishes_a_partial_ring_line_before_its_own_bytes() {
+    let _guard = RING_TEST.lock().unwrap_or_else(|e| e.into_inner());
+    empty();
+    ring::record(b"original-long-record\nnext-record\n");
+    let mut received = alloc::vec::Vec::new();
+    ring::drain_chunk(16, |bytes| {
+        received.extend_from_slice(bytes);
+        bytes.len()
+    });
+    ring::finish_partial_with(|| {
+        ring::drain_chunk(usize::MAX, |bytes| {
+            received.extend_from_slice(bytes);
+            bytes.len()
+        });
+    });
+    received.extend_from_slice(b"urgent-record\n");
+    assert_eq!(
+        received,
+        b"original-long-record\nnext-record\nurgent-record\n"
+    );
+    assert!(ring::recorded().is_empty());
+    empty();
+}
