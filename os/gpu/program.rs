@@ -15,6 +15,9 @@ pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence}
 mod template;
 pub use template::ProgramTemplate;
 
+mod arguments;
+pub use arguments::{ArgumentSlot, KernelArguments};
+
 use super::{launch, Result};
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.

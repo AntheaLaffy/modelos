@@ -4,7 +4,7 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 #[cfg(test)]
 use super::root;
-use super::CoherentFlag;
+use super::{CoherentFlag, KernelArguments};
 use crate::gpu::{
     cubin::align,
     dma::{self, DmaCopy},
@@ -74,7 +74,7 @@ fn encode_kernel(
     template: &[u8],
     parameters: &[u8],
     op: &Invocation,
-) -> Result<()> {
+) -> Result<KernelArguments> {
     if device_va == 0
         || device_va & 255 != 0
         || stage.as_ptr() as usize & 3 != 0
@@ -173,7 +173,13 @@ fn encode_kernel(
     }
     list.count = count;
     list.last = Some(qmd as u64);
-    Ok(())
+    Ok(KernelArguments {
+        start: bank + prototype.parameter_base as usize,
+        bytes: prototype.parameter_bytes as usize,
+        qmd,
+        entry: [words[32], words[33]],
+        constant0: [words[42], words[43]],
+    })
 }
 
 /// Place one captured QMD in the run, chained after the previous one exactly
@@ -710,6 +716,21 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
     ) -> Result<()> {
+        self.kernel_with_arguments(entry, template, parameters, grid, block, shared)
+            .map(|_| ())
+    }
+
+    /// Record an original non-cluster launch and return its declared
+    /// argument bank in the same private descriptor storage.
+    pub fn kernel_with_arguments(
+        &mut self,
+        entry: &Prepared,
+        template: &[u8],
+        parameters: &[u8],
+        grid: [u32; 3],
+        block: [u32; 3],
+        shared: u32,
+    ) -> Result<KernelArguments> {
         self.kernel_configured(entry, template, parameters, grid, block, shared, None)
     }
     /// Append an original kernel with CUDA's explicit GPC cluster geometry.
@@ -732,6 +753,7 @@ impl<'a> Sequence<'a> {
             shared,
             Some(cluster),
         )
+        .map(|_| ())
     }
     fn kernel_configured(
         &mut self,
@@ -742,7 +764,7 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
         cluster: Option<launch::Cluster>,
-    ) -> Result<()> {
+    ) -> Result<KernelArguments> {
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -761,14 +783,14 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
         cluster: Option<launch::Cluster>,
-    ) -> Result<()> {
+    ) -> Result<KernelArguments> {
         self.start_timing()?;
         if self.run_value == 0 {
             self.run_value = self.value()?;
         }
         let count = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
         let used = u32::try_from(parameters.len()).map_err(|_| Error::Bounds)?;
-        encode_kernel(
+        let arguments = encode_kernel(
             &mut self.list,
             self.stage,
             self.base,
@@ -800,7 +822,7 @@ impl<'a> Sequence<'a> {
             write_qmd(tail, &words);
         }
         self.kernels = count;
-        Ok(())
+        Ok(arguments)
     }
     /// Append one captured QMD (an Image's own launch) to the current
     /// dependent run. Its code, constants and geometry are the Image's; only
@@ -1515,6 +1537,70 @@ mod encoding_tests {
         assert_eq!(&push[..3], &before[..3]);
         assert_eq!(push[7], before[7]);
         assert_eq!(&push[9..], &before[9..]);
+    }
+
+    #[test]
+    fn a_recorded_argument_slot_updates_only_the_declared_parameter() {
+        use crate::gpu::Parameter;
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            0x500000000,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        let arguments = sequence
+            .kernel_with_arguments(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0x44; 1144],
+                op.grid,
+                op.block,
+                0,
+            )
+            .unwrap();
+        let parameter = arguments
+            .declare(Parameter {
+                ordinal: 1,
+                offset: 8,
+                bytes: 8,
+            })
+            .unwrap();
+        assert!(matches!(
+            arguments.declare(Parameter {
+                ordinal: 2,
+                offset: 1140,
+                bytes: 8
+            }),
+            Err(Error::Arguments)
+        ));
+        let done = sequence.finish().unwrap();
+        let before = stage.0;
+        let data = 17_u64.to_le_bytes();
+        assert_eq!(
+            parameter.patch(&data[..7], &mut stage.0[..done.bytes]),
+            Err(Error::Arguments)
+        );
+        assert_eq!(stage.0, before);
+        parameter.patch(&data, &mut stage.0[..done.bytes]).unwrap();
+        assert_eq!(&stage.0[0x388..0x390], &data);
+        assert_eq!(&stage.0[..0x388], &before[..0x388]);
+        assert_eq!(&stage.0[0x390..], &before[0x390..]);
+        // A stage from a different entry is not the recorded argument bank.
+        stage.0[2048 + 32 * 4] ^= 1;
+        let other_entry = stage.0;
+        assert_eq!(
+            parameter.patch(&data, &mut stage.0[..done.bytes]),
+            Err(Error::Invalid)
+        );
+        assert_eq!(stage.0, other_entry);
     }
 
     #[test]
