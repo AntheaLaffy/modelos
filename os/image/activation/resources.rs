@@ -47,9 +47,10 @@ mod prepare;
 mod retained;
 pub use plan::{
     relocation_region, resource_plan, ActivationProgress, ActivationStage, AdmissionReservation,
-    BackingRequirement, BudgetTable, Dependencies, PlanState, PrepareRequirements, ReadyFacts,
-    RegionRequirement, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
-    ResourcePlanIdentity, RoomFacts, SlotRequirements, PREPARE_BACKINGS, PREPARE_SLOTS,
+    BackingRequirement, BudgetTable, Dependencies, ExpertCapacity, PlanState,
+    PrepareRequirements, ReadyFacts, RegionRequirement, RequirementIdentity, Requirements,
+    ResourceGrant, ResourcePlan, ResourcePlanIdentity, RoomFacts, SlotRequirements,
+    PREPARE_BACKINGS, PREPARE_SLOTS,
 };
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;

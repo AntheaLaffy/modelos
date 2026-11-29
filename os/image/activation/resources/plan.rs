@@ -10,7 +10,10 @@ use crate::{
         state::layout::{StateBacking, StateRequirements},
         Ask, Stats, Tier,
     },
-    model::{PreparationLayout, PreparationRegion},
+    model::{
+        experts::ExpertRequirements as ModelExpertRequirements, PreparationLayout,
+        PreparationRegion,
+    },
     Error, Result,
 };
 
@@ -436,6 +439,24 @@ impl RequirementIdentity {
     }
 }
 
+/// C6's retained expert declaration together with the exact bytes C7 charges
+/// after validating every already-held Object/version. The declaration's
+/// slices remain owned by the activation/model context for the grant's life.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct ExpertCharge {
+    requirements: ModelExpertRequirements<'static>,
+    bytes: [u64; memory::TIERS],
+}
+
+/// Expert pool and staging capacity admitted with this resource generation.
+/// C6 still owns current free slots, assignment, victims, I/O and release.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpertCapacity {
+    pub generation: u64,
+    pub pool_slots: u32,
+    pub staging_slots: u32,
+}
+
 /// Exact ordered geometry consumed by the existing Resources stage.  RAM
 /// roles are checked first, then device roles, just as construction allocates
 /// them.  A zero-byte role remains absent and consumes no Object record.
@@ -446,6 +467,7 @@ pub struct Requirements {
     device: [Ask; DEVICE_ROLES],
     state: Option<StateRequirements>,
     prepare: Option<PrepareRequirements>,
+    expert: Option<ExpertCharge>,
 }
 
 impl Requirements {
@@ -460,6 +482,7 @@ impl Requirements {
             device,
             state: None,
             prepare: None,
+            expert: None,
         }
     }
 
@@ -499,6 +522,60 @@ impl Requirements {
         self.prepare
     }
 
+    /// Attach C6's retained expert geometry after checking its generation and
+    /// every held Object against the canonical table. Requested backings stay
+    /// allocation-free values; held backings are charged at their actual size.
+    pub fn with_experts_in<const O: usize, const R: usize>(
+        mut self,
+        expert: ModelExpertRequirements<'static>,
+        memory: &memory::ObjectMemory<O, R>,
+    ) -> Result<Self> {
+        if expert.generation != self.identity.get() {
+            return Err(Error::Stale);
+        }
+        expert.check()?;
+        let mut bytes = [0u64; memory::TIERS];
+        for (index, backing) in expert.backings.iter().enumerate() {
+            let charged = match backing.object {
+                Some(id) => {
+                    let object = memory.get(id).map_err(|_| Error::Stale)?;
+                    if object.version != backing.version {
+                        return Err(Error::Stale);
+                    }
+                    if object.location.tier != backing.tier
+                        || object.bytes < backing.bytes
+                        || object.location.address & (backing.alignment - 1) != 0
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    if expert.backings[..index]
+                        .iter()
+                        .any(|prior| prior.object == Some(id))
+                    {
+                        0
+                    } else {
+                        object.bytes
+                    }
+                }
+                None => backing.bytes,
+            };
+            let total = &mut bytes[backing.tier as usize];
+            *total = total.checked_add(charged).ok_or(Error::Capacity)?;
+        }
+        self.expert = Some(ExpertCharge {
+            requirements: expert,
+            bytes,
+        });
+        Ok(self)
+    }
+
+    pub const fn experts(&self) -> Option<ModelExpertRequirements<'static>> {
+        match self.expert {
+            Some(expert) => Some(expert.requirements),
+            None => None,
+        }
+    }
+
     fn bytes(&self, tier: Tier) -> Result<u64> {
         let asks = match tier {
             Tier::Ram => &self.ram[..],
@@ -522,14 +599,17 @@ impl Requirements {
                 })?,
             Some(StateBacking::Requested(_)) | None => base,
         };
-        self.prepare
+        let base = self
+            .prepare
             .iter()
             .flat_map(|prepare| prepare.backings.iter().flatten())
             .filter(|backing| backing.tier == tier)
             .try_fold(base, |sum, backing| {
                 sum.checked_add(backing.budget_bytes())
                     .ok_or(Error::Capacity)
-            })
+            })?;
+        base.checked_add(self.expert.map_or(0, |expert| expert.bytes[tier as usize]))
+            .ok_or(Error::Capacity)
     }
 
     fn ram_records(&self) -> usize {
@@ -543,6 +623,12 @@ impl Requirements {
                         && backing.held.is_none()
                         && backing.ask.bytes != 0
                 })
+                .count()
+            + self
+                .expert
+                .iter()
+                .flat_map(|expert| expert.requirements.backings.iter())
+                .filter(|backing| backing.tier == Tier::Ram && backing.object.is_none())
                 .count()
     }
 }
@@ -578,6 +664,20 @@ impl RoomFacts {
                             .filter_map(|backing| backing.room_ask())
                             .filter(|(tier, _)| *tier == Tier::Ram)
                             .map(Ok),
+                    )
+                    .chain(
+                        asks.expert
+                            .iter()
+                            .flat_map(|expert| expert.requirements.backings.iter())
+                            .filter(|backing| {
+                                backing.tier == Tier::Ram && backing.object.is_none()
+                            })
+                            .map(|backing| {
+                                Ok((
+                                    Tier::Ram,
+                                    Ask::kv(backing.bytes, backing.alignment),
+                                ))
+                            }),
                     ),
             )
             .map_err(|_| Error::Capacity)?;
@@ -598,6 +698,20 @@ impl RoomFacts {
                                 .filter_map(|backing| backing.room_ask())
                                 .filter(|(tier, _)| *tier == Tier::Vram)
                                 .map(Ok),
+                        )
+                        .chain(
+                            asks.expert
+                                .iter()
+                                .flat_map(|expert| expert.requirements.backings.iter())
+                                .filter(|backing| {
+                                    backing.tier == Tier::Vram && backing.object.is_none()
+                                })
+                                .map(|backing| {
+                                    Ok((
+                                        Tier::Vram,
+                                        Ask::kv(backing.bytes, backing.alignment),
+                                    ))
+                                }),
                         ),
                 )
                 .map_err(|_| Error::Capacity)?
@@ -836,6 +950,25 @@ pub struct ResourceGrant {
     pub requirements: Option<Requirements>,
 }
 
+impl ResourceGrant {
+    /// Static capacity sealed by this activation grant. Current free slots
+    /// remain C6 state and are never inferred from this value.
+    pub const fn expert_capacity(&self) -> Option<ExpertCapacity> {
+        let requirements = match self.requirements {
+            Some(requirements) => requirements,
+            None => return None,
+        };
+        match requirements.experts() {
+            Some(expert) => Some(ExpertCapacity {
+                generation: expert.generation,
+                pool_slots: expert.slots,
+                staging_slots: expert.staging,
+            }),
+            None => None,
+        }
+    }
+}
+
 /// Progress of the real Resources owner for one sealed plan.  `Reserved`
 /// means only that admission was rechecked; only that owner may change it to
 /// `Ready` after retaining every Object/Map/Move proof, or to `Released` once
@@ -965,12 +1098,26 @@ impl ReadyFacts {
         self.covers(requirements.identity)
             && matches!(self.grant, Some(grant) if matches!(grant.requirements, Some(held) if held == *requirements))
     }
+
+    /// Expert capacity from the exact ready grant. This is deliberately not
+    /// named `free`: C6 alone tracks leases and current availability.
+    pub const fn expert_capacity(&self) -> Option<ExpertCapacity> {
+        if !self.unmet.is_empty() {
+            return None;
+        }
+        match self.grant {
+            Some(grant) => grant.expert_capacity(),
+            None => None,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::boxed::Box;
     use crate::memory::{Kind, Range, state::layout::StateBacking};
+    use crate::model::experts::Backing as ExpertBacking;
     use crate::model::PreparationSlotLayout;
 
     const MIB: u64 = 1 << 20;
@@ -988,6 +1135,112 @@ mod tests {
             asks,
             [EMPTY; DEVICE_ROLES],
         )
+    }
+
+    #[test]
+    fn expert_backings_share_the_resource_grant_and_charge_held_objects_once() {
+        let mut memory = memory::ObjectMemory::<16, 32>::new(98);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 * MIB,
+                        bytes: 16 * MIB,
+                    },
+                )
+                .unwrap();
+        }
+        let held = memory
+            .allocate(Kind::Expert, Tier::Ram, 16 * MIB, 2 * MIB)
+            .unwrap();
+        let object = memory.get(held).unwrap();
+        let backings: &'static [ExpertBacking] = Box::leak(Box::new([
+            ExpertBacking {
+                tier: Tier::Ram,
+                bytes: 12 * MIB,
+                alignment: 2 * MIB,
+                object: Some(held),
+                version: object.version,
+            },
+            // A repeated physical backing is still one budget charge.
+            ExpertBacking {
+                tier: Tier::Ram,
+                bytes: 8 * MIB,
+                alignment: 2 * MIB,
+                object: Some(held),
+                version: object.version,
+            },
+            ExpertBacking {
+                tier: Tier::Vram,
+                bytes: 8 * MIB,
+                alignment: 2 * MIB,
+                object: None,
+                version: 0,
+            },
+        ]));
+        let expert = ModelExpertRequirements {
+            generation: 9,
+            staging: 4,
+            slots: 8,
+            backings,
+            regions: &[],
+        };
+        let asks = requirements(9, EMPTY)
+            .with_experts_in(expert, &memory)
+            .unwrap();
+        assert_eq!(asks.experts(), Some(expert));
+        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+        assert_eq!(facts.short_tier(), None, "held RAM asks no second room");
+        let budget = BudgetTable {
+            generation: 7,
+            ram_bytes: Some(16 * MIB),
+            vram_bytes: Some(8 * MIB),
+        };
+        let plan = resource_plan(&asks, &facts, &budget).unwrap();
+        assert_eq!(plan.state(), PlanState::Ready);
+        let mut progress = plan
+            .reserve(&memory, &budget)
+            .unwrap()
+            .activate(11)
+            .unwrap();
+        progress.mark_ready().unwrap();
+        assert_eq!(
+            progress.ready_facts(3, 3).expert_capacity(),
+            Some(ExpertCapacity {
+                generation: 9,
+                pool_slots: 8,
+                staging_slots: 4,
+            })
+        );
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    ram_bytes: Some(16 * MIB - 1),
+                    ..budget
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+
+        let stale: &'static [ExpertBacking] = Box::leak(Box::new([ExpertBacking {
+            version: object.version + 1,
+            ..backings[0]
+        }]));
+        assert_eq!(
+            requirements(9, EMPTY).with_experts_in(
+                ModelExpertRequirements {
+                    backings: stale,
+                    ..expert
+                },
+                &memory,
+            ),
+            Err(Error::Stale)
+        );
     }
 
     #[test]
