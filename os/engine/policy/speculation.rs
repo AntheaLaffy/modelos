@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: MIT
-//! Capacity-only speculative advice for the unified batch planner.
+//! Load-sensitive speculative advice for the unified batch planner.
 //!
-//! This module does not post model work. It only divides capacity left after
-//! target rows. A target-only round therefore remains valid when advice is
-//! disabled or no verifier row remains.
+//! This module does not post model work. It divides capacity left after target
+//! rows only when measured draft plus verify work is cheaper than expected
+//! target work. A target-only round therefore remains valid when measurements
+//! are unknown, advice is disabled or no verifier row remains.
+
+use super::batch::SpecCosts;
 
 /// Capacity available to speculative rows in one physical pass.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -22,6 +25,7 @@ pub struct Load {
     pub physical_rows: u32,
     pub query_work: u64,
     pub query_per_proposal: u64,
+    pub costs: SpecCosts,
     pub enabled: bool,
 }
 
@@ -34,14 +38,16 @@ pub struct ProposalAdvice {
 
 /// Divide spare physical rows and query work across Requests.
 ///
-/// Unknown query cost (`query_per_proposal == 0`) produces no advice. The
-/// caller still runs its already-charged target rows.
+/// Unknown or unprofitable measured cost and unknown query cost
+/// (`query_per_proposal == 0`) produce no advice. The caller still runs its
+/// already-charged target rows.
 pub fn speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice]) {
     out.fill(ProposalAdvice::default());
     if !load.enabled
         || load.requests == 0
         || cap.max_per_request == 0
         || load.query_per_proposal == 0
+        || !load.costs.profitable()
     {
         return;
     }
@@ -70,6 +76,15 @@ pub fn speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice]) {
 mod tests {
     use super::*;
 
+    fn profitable() -> SpecCosts {
+        SpecCosts {
+            target_ns_per_row: 100,
+            draft_ns_per_row: 10,
+            verify_ns_per_query: 10,
+            accept_rate_ppm: 1_000_000,
+        }
+    }
+
     #[test]
     fn sixteen_target_rows_leave_no_spare_verifier_row() {
         let mut advice = [ProposalAdvice::default(); 16];
@@ -84,6 +99,7 @@ mod tests {
                 physical_rows: 16,
                 query_work: 16,
                 query_per_proposal: 1,
+                costs: profitable(),
                 enabled: true,
             },
             &mut advice,
@@ -105,6 +121,7 @@ mod tests {
                 physical_rows: 3,
                 query_work: 10,
                 query_per_proposal: 2,
+                costs: profitable(),
                 enabled: true,
             },
             &mut advice,
@@ -120,6 +137,7 @@ mod tests {
                 physical_rows: 2,
                 query_work: 2,
                 query_per_proposal: 1,
+                costs: profitable(),
                 enabled: false,
             },
             Load {
@@ -127,6 +145,7 @@ mod tests {
                 physical_rows: 2,
                 query_work: 2,
                 query_per_proposal: 0,
+                costs: profitable(),
                 enabled: true,
             },
         ] {
@@ -158,10 +177,49 @@ mod tests {
                 physical_rows: 3,
                 query_work: 8,
                 query_per_proposal: 3,
+                costs: profitable(),
                 enabled: true,
             },
             &mut advice,
         );
         assert_eq!(advice, [ProposalAdvice { proposals: 1 }; 3]);
+    }
+
+    #[test]
+    fn unknown_or_unprofitable_measurements_keep_the_target_only() {
+        for costs in [
+            SpecCosts::default(),
+            SpecCosts {
+                target_ns_per_row: 100,
+                draft_ns_per_row: 70,
+                verify_ns_per_query: 40,
+                accept_rate_ppm: 1_000_000,
+            },
+            SpecCosts {
+                target_ns_per_row: 100,
+                draft_ns_per_row: 10,
+                verify_ns_per_query: 10,
+                accept_rate_ppm: 1_000_001,
+            },
+        ] {
+            let mut advice = [ProposalAdvice { proposals: 7 }; 2];
+            speculate(
+                SpecCapacity {
+                    max_per_request: 2,
+                    physical_rows: 8,
+                    query_work: 32,
+                },
+                Load {
+                    requests: 2,
+                    physical_rows: 2,
+                    query_work: 2,
+                    query_per_proposal: 1,
+                    costs,
+                    enabled: true,
+                },
+                &mut advice,
+            );
+            assert_eq!(advice, [ProposalAdvice::default(); 2]);
+        }
     }
 }

@@ -144,6 +144,25 @@ pub struct SpecCosts {
     pub accept_rate_ppm: u32,
 }
 
+impl SpecCosts {
+    /// Whether one accepted proposal is cheaper than one target row under the
+    /// same measured cost model.  Zero is unknown, never free.
+    pub(super) fn profitable(&self) -> bool {
+        if self.target_ns_per_row == 0
+            || self.draft_ns_per_row == 0
+            || self.verify_ns_per_query == 0
+            || self.accept_rate_ppm == 0
+            || self.accept_rate_ppm > 1_000_000
+        {
+            return false;
+        }
+        let gain = u128::from(self.target_ns_per_row) * u128::from(self.accept_rate_ppm);
+        let spend =
+            (u128::from(self.draft_ns_per_row) + u128::from(self.verify_ns_per_query)) * 1_000_000;
+        spend < gain
+    }
+}
+
 /// One selected Request in a batch intent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
@@ -402,7 +421,7 @@ impl Planner {
             }
             useful_left -= useful;
         }
-        if speculation_profitable(costs) {
+        if costs.profitable() {
             let max = self
                 .entries
                 .iter()
@@ -586,20 +605,6 @@ fn ready_request<'a, A, S>(
         .ready_requests
         .iter()
         .find(|request| request.key == key)
-}
-
-fn speculation_profitable(costs: &SpecCosts) -> bool {
-    if costs.target_ns_per_row == 0
-        || costs.draft_ns_per_row == 0
-        || costs.verify_ns_per_query == 0
-        || costs.accept_rate_ppm == 0
-    {
-        return false;
-    }
-    let gain = u128::from(costs.target_ns_per_row) * u128::from(costs.accept_rate_ppm);
-    let spend =
-        (u128::from(costs.draft_ns_per_row) + u128::from(costs.verify_ns_per_query)) * 1_000_000;
-    spend < gain
 }
 
 fn validate_intent(intent: &BatchIntent<'_>) -> Result<()> {
