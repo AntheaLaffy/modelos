@@ -417,7 +417,7 @@ impl CopySlot {
         self.at
     }
 
-    pub(super) fn check_recorded(&self, push: &[u32]) -> Result<()> {
+    pub(super) fn recorded_operands(&self, push: &[u32]) -> Result<CopyOperands> {
         let out = self.packet(push)?;
         let operands = CopyOperands {
             source: (u64::from(out[3]) << 32) | u64::from(out[4]),
@@ -425,7 +425,8 @@ impl CopySlot {
             bytes: out[8],
         };
         let (copy, wait) = self.encode(operands)?;
-        Self::check_dependency(out, &copy, &wait)
+        Self::check_dependency(out, &copy, &wait)?;
+        Ok(operands)
     }
 
     fn check_dependency(out: &[u32], copy: &[u32; 17], wait: &[u32; 6]) -> Result<()> {
@@ -1707,6 +1708,16 @@ mod encoding_tests {
             .prepare_fixed_with_arguments(&mut storage, &operands, &[&arg_value])
             .unwrap();
         assert_eq!(template.key(), key);
+        let mut recorded_copies = template.recorded_copies();
+        assert_eq!(recorded_copies.len(), 1);
+        assert_eq!(
+            recorded_copies.next(),
+            Some(Ok(CopyOperands {
+                source: 0x400000000,
+                destination: 0x710000000,
+                bytes: 4096,
+            }))
+        );
         assert_eq!(&storage.descriptor_bytes[..0x380], &before[..0x380]);
         assert_eq!(&storage.descriptor_bytes[0x380..0x388], &arg_value);
         assert_eq!(

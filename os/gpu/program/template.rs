@@ -34,7 +34,7 @@ impl<'a> ProgramTemplate<'a> {
             {
                 return Err(Error::Invalid);
             }
-            slot.check_recorded(recorded.push_words())?;
+            slot.recorded_operands(recorded.push_words())?;
         }
         Ok(Self {
             key,
@@ -62,6 +62,14 @@ impl<'a> ProgramTemplate<'a> {
 
     pub fn key(&self) -> TemplateKey {
         self.key
+    }
+
+    /// Original copy data in declaration order. The binder uses it to match
+    /// live values to each port's retained owners before writing a slot.
+    pub fn recorded_copies(&self) -> impl ExactSizeIterator<Item = Result<CopyOperands>> + '_ {
+        self.copy_slots
+            .iter()
+            .map(|slot| slot.recorded_operands(self.original.push_words()))
     }
 
     pub fn recording(&self) -> Recording {
