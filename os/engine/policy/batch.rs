@@ -7,7 +7,7 @@
 //! not confuse an output-token allowance with a device-row shape.
 
 use super::{Placement, Plan, Queue, Request, Shape, StepPlan, StepRound};
-use crate::{memory::state::Version, Error, Result};
+use crate::{memory::state::Version, model::program::BindingSlot, Error, Result};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -176,6 +176,47 @@ pub struct BatchIntent<'a> {
     pub physical_rows: u64,
     pub query_work: u64,
     pub proposals: u64,
+}
+
+/// A batch whose exact rows are frozen for one charged binding-slot identity.
+///
+/// This value owns no writer, Mapping or device preparation.  It only keeps
+/// the immutable planner view alive until C5 proves the committed inputs and
+/// C3 turns the matching unique slot lease into a PreparedStep.
+#[must_use]
+pub struct PendingStep<'a> {
+    intent: BatchIntent<'a>,
+    slot: BindingSlot,
+}
+
+impl<'a> PendingStep<'a> {
+    pub fn intent(&self) -> BatchIntent<'a> {
+        self.intent
+    }
+
+    pub fn slot(&self) -> BindingSlot {
+        self.slot
+    }
+
+    /// A later seal must still observe both identities.  This check grants no
+    /// state or launch ownership by itself.
+    pub fn is_current(&self, epoch: PlannerEpoch, slot: BindingSlot) -> bool {
+        self.intent.epoch == epoch && self.slot == slot
+    }
+}
+
+/// Freeze a planned batch against an already charged slot identity.
+///
+/// No descriptor, table, writer or device state is touched here.  In
+/// particular this does not manufacture committed inputs for a new Request or
+/// consume a predecessor completion.  Those are checked by `seal` once C5's
+/// request-identity query is available.
+pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<PendingStep<'a>> {
+    validate_intent(&intent)?;
+    if slot.owner() != intent.epoch.instance {
+        return Err(Error::Stale);
+    }
+    Ok(PendingStep { intent, slot })
 }
 
 /// Reusable storage for batch intents.
@@ -559,6 +600,59 @@ fn speculation_profitable(costs: &SpecCosts) -> bool {
     let spend =
         (u128::from(costs.draft_ns_per_row) + u128::from(costs.verify_ns_per_query)) * 1_000_000;
     spend < gain
+}
+
+fn validate_intent(intent: &BatchIntent<'_>) -> Result<()> {
+    if intent.epoch.instance == 0
+        || intent.entries.is_empty()
+        || intent.entries.iter().enumerate().any(|(index, entry)| {
+            entry.request.generation == 0
+                || entry.useful_tokens == 0
+                || intent.entries[..index]
+                    .iter()
+                    .any(|prior| prior.request == entry.request)
+                || !intent
+                    .passes
+                    .iter()
+                    .any(|allocation| allocation.request == entry.request)
+        })
+        || intent.passes.iter().enumerate().any(|(index, allocation)| {
+            allocation.target_rows == 0
+                || !intent
+                    .entries
+                    .iter()
+                    .any(|entry| entry.request == allocation.request)
+                || intent.passes[..index].iter().any(|prior| {
+                    prior.request == allocation.request && prior.pass == allocation.pass
+                })
+        })
+    {
+        return Err(Error::Invalid);
+    }
+    let useful_tokens = checked_sum(intent.entries, |entry| u64::from(entry.useful_tokens))?;
+    let physical_rows = checked_sum(intent.passes, |allocation| {
+        u64::from(allocation.target_rows) + u64::from(allocation.proposal_rows)
+    })?;
+    let query_work = intent
+        .passes
+        .iter()
+        .try_fold(0u64, |sum, allocation| {
+            sum.checked_add(allocation.target_query_work)?
+                .checked_add(allocation.proposal_query_work)
+        })
+        .ok_or(Error::Capacity)?;
+    let proposals = checked_sum(intent.entries, |entry| u64::from(entry.proposals))?;
+    if (useful_tokens, physical_rows, query_work, proposals)
+        != (
+            intent.useful_tokens,
+            intent.physical_rows,
+            intent.query_work,
+            intent.proposals,
+        )
+    {
+        return Err(Error::Invalid);
+    }
+    Ok(())
 }
 
 fn checked_sum<T>(entries: &[T], value: impl Fn(&T) -> u64) -> Result<u64> {
@@ -1155,5 +1249,124 @@ mod tests {
         assert_eq!(intent.entries.len(), 1);
         assert_eq!(intent.passes.len(), 2);
         assert_eq!(intent.entries[0].request, requests[0].key);
+    }
+
+    #[test]
+    fn prepare_known_freezes_the_existing_intent_for_its_instance_slot() {
+        let epoch = PlannerEpoch {
+            instance: 17,
+            instance_generation: 2,
+            activation_generation: 3,
+            policy_epoch: 4,
+        };
+        let request = RequestKey {
+            session: 5,
+            request: 6,
+            slot: 0,
+            generation: 7,
+        };
+        let mut planner = Planner::new(1, 1).unwrap();
+        planner.begin(epoch, StepRound::Slots);
+        planner
+            .push(PlanEntry {
+                request,
+                useful_tokens: 1,
+                proposals: 0,
+            })
+            .unwrap();
+        planner
+            .push_pass(PassAllocation {
+                request,
+                pass: 9,
+                target_rows: 1,
+                target_query_work: 11,
+                ..PassAllocation::default()
+            })
+            .unwrap();
+        let intent = planner.intent().unwrap();
+        let entries = intent.entries.as_ptr();
+        let slot = BindingSlot::new(epoch.instance, 1, 8).unwrap();
+        let pending = prepare_known(intent, slot).unwrap();
+        assert_eq!(pending.intent().entries.as_ptr(), entries);
+        assert_eq!(pending.intent().passes[0].pass, 9);
+        assert_eq!(pending.slot(), slot);
+        assert!(pending.is_current(epoch, slot));
+        assert!(!pending.is_current(
+            PlannerEpoch {
+                policy_epoch: 5,
+                ..epoch
+            },
+            slot
+        ));
+        assert!(!pending.is_current(epoch, BindingSlot::new(epoch.instance, 0, 8).unwrap()));
+    }
+
+    #[test]
+    fn prepare_known_refuses_foreign_or_inconsistent_values_without_a_state_proof() {
+        let epoch = PlannerEpoch {
+            instance: 17,
+            instance_generation: 2,
+            activation_generation: 3,
+            policy_epoch: 4,
+        };
+        let request = RequestKey {
+            session: 5,
+            request: 6,
+            slot: 0,
+            generation: 7,
+        };
+        let entries = [PlanEntry {
+            request,
+            useful_tokens: 1,
+            proposals: 0,
+        }];
+        let passes = [PassAllocation {
+            request,
+            pass: 9,
+            target_rows: 1,
+            target_query_work: 11,
+            ..PassAllocation::default()
+        }];
+        let intent = BatchIntent {
+            epoch,
+            round: StepRound::Slots,
+            entries: &entries,
+            passes: &passes,
+            useful_tokens: 1,
+            physical_rows: 1,
+            query_work: 11,
+            proposals: 0,
+        };
+        assert_eq!(
+            prepare_known(intent, BindingSlot::new(18, 0, 1).unwrap()).err(),
+            Some(Error::Stale)
+        );
+        assert_eq!(
+            prepare_known(
+                BatchIntent {
+                    physical_rows: 2,
+                    ..intent
+                },
+                BindingSlot::new(epoch.instance, 0, 1).unwrap()
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
+        assert_eq!(
+            prepare_known(
+                BatchIntent {
+                    entries: &[],
+                    passes: &[],
+                    useful_tokens: 0,
+                    physical_rows: 0,
+                    query_work: 0,
+                    proposals: 0,
+                    ..intent
+                },
+                BindingSlot::new(epoch.instance, 0, 1).unwrap()
+            )
+            .err(),
+            Some(Error::Invalid)
+        );
     }
 }
