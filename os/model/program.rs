@@ -114,26 +114,49 @@ impl BindingDomain {
     }
 }
 
-/// The exact Mapping slices used for the template's address operands, in
-/// patch-port order, and the domain that can interpret those addresses.
+/// Exact Mapping ranges in patch-port order.
+#[derive(Clone, Copy)]
+pub enum BindingOperands<'a> {
+    /// The fixed rows, metadata destination and readback ports can move with
+    /// a cache entry. Absent ports are skipped without changing their order.
+    Inline([Option<MappedRange<'a>>; 3]),
+    /// Variable-size lists remain borrowed from their retained owner.
+    Borrowed(&'a [MappedRange<'a>]),
+}
+
+impl<'a> BindingOperands<'a> {
+    fn iter(&self) -> impl Iterator<Item = MappedRange<'a>> + '_ {
+        let (inline, borrowed): (&[_], &[_]) = match self {
+            Self::Inline(ports) => (ports, &[]),
+            Self::Borrowed(ports) => (&[], ports),
+        };
+        inline.iter().flatten().chain(borrowed).copied()
+    }
+}
+
+/// The exact Mapping ranges used for the template's address operands and
+/// the domain that can interpret those addresses.
 #[derive(Clone, Copy)]
 pub struct BindingKey<'a> {
     pub domain: BindingDomain,
-    pub operands: &'a [MappedRange<'a>],
+    pub operands: BindingOperands<'a>,
 }
 
 impl PartialEq for BindingKey<'_> {
     fn eq(&self, other: &Self) -> bool {
+        let mut other_ports = other.operands.iter();
         self.domain == other.domain
-            && self.operands.len() == other.operands.len()
-            && self.operands.iter().zip(other.operands).all(|(&a, &b)| {
-                a.address() == b.address()
-                    && a.bytes() == b.bytes()
-                    && a.more().len() == b.more().len()
-                    && a.mappings()
-                        .zip(b.mappings())
-                        .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
+            && self.operands.iter().all(|a| {
+                other_ports.next().is_some_and(|b| {
+                    a.address() == b.address()
+                        && a.bytes() == b.bytes()
+                        && a.more().len() == b.more().len()
+                        && a.mappings()
+                            .zip(b.mappings())
+                            .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
+                })
             })
+            && other_ports.next().is_none()
     }
 }
 impl Eq for BindingKey<'_> {}
@@ -348,7 +371,6 @@ impl InstalledProgram<'_> {
                 .recorded_for
                 .operands
                 .iter()
-                .copied()
                 .find(|&range| Self::copy_range(range, address, bytes).is_some())?;
             if relocated {
                 for (from, to) in original.data_ports().into_iter().zip(areas.data_ports()) {
@@ -618,7 +640,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             .recorded_for
             .operands
             .iter()
-            .copied()
             .filter(|&range| {
                 !self.relocated
                     || original_data
@@ -1317,12 +1338,41 @@ mod tests {
         let operands = [area.rows, metadata_port, area.readback];
         let binding = BindingKey {
             domain,
-            operands: &operands,
+            operands: BindingOperands::Inline(operands.map(Some)),
         };
+        let borrowed_key = BindingKey {
+            domain,
+            operands: BindingOperands::Borrowed(&operands),
+        };
+        assert!(binding == borrowed_key);
+        let partial_key = BindingKey {
+            operands: BindingOperands::Inline([Some(area.rows), None, Some(area.readback)]),
+            ..binding
+        };
+        assert!(partial_key != borrowed_key);
+        assert!(borrowed_key != partial_key);
+        assert!(
+            partial_key
+                == BindingKey {
+                    operands: BindingOperands::Borrowed(&[area.rows, area.readback]),
+                    ..binding
+                }
+        );
+        assert!(
+            binding
+                != BindingKey {
+                    operands: BindingOperands::Inline([
+                        Some(metadata_port),
+                        Some(area.rows),
+                        Some(area.readback),
+                    ]),
+                    ..binding
+                }
+        );
         let wrong_operands = [areas(&b).rows, metadata_port, area.readback];
         let other_binding = BindingKey {
             domain,
-            operands: &wrong_operands,
+            operands: BindingOperands::Borrowed(&wrong_operands),
         };
         assert!(binding != other_binding);
         assert!(
@@ -1341,7 +1391,7 @@ mod tests {
         assert!(
             binding
                 != BindingKey {
-                    operands: &remapped,
+                    operands: BindingOperands::Inline(remapped.map(Some)),
                     ..binding
                 }
         );
@@ -1641,7 +1691,7 @@ mod tests {
         let bound_b = unsafe {
             cache.bind_with_arguments(
                 reference,
-                binding,
+                borrowed_key,
                 next,
                 storage(
                     area_b,
