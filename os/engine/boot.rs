@@ -79,10 +79,26 @@ impl Owner {
     /// 209 ms, against 38 ms for its 1.2 GB upload
     /// (`bench-activation-modelos-qwen-head-r1`).
     pub unsafe fn poll(&mut self) -> bool {
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let mut timing = [0u64; 16];
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let mut mark = envelope::role_now_ns();
         let before = self.progress();
         let requested = super::image_activation::service_creation(&mut self.images);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let now = envelope::role_now_ns();
+            timing[0] = now.saturating_sub(mark);
+            mark = now;
+        }
         for stage in STAGES {
             stage(self);
+        }
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let now = envelope::role_now_ns();
+            timing[1] = now.saturating_sub(mark);
+            mark = now;
         }
         let settled = match self.restore.as_ref() {
             Some(Ok(owner)) => owner.ready(),
@@ -91,10 +107,34 @@ impl Owner {
         };
         for index in 0..crate::engine::image_activation::owner::Owner::STAGE_COUNT {
             self.images.poll_stage(index, settled);
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            {
+                let now = envelope::role_now_ns();
+                timing[index + 2] = now.saturating_sub(mark);
+                mark = now;
+            }
         }
         let publication = super::image_activation::consume(&mut self.images);
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let now = envelope::role_now_ns();
+            timing[13] = now.saturating_sub(mark);
+            mark = now;
+        }
         self.prefix.poll(self.images.prefix_medium());
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let now = envelope::role_now_ns();
+            timing[14] = now.saturating_sub(mark);
+            mark = now;
+        }
         let placed = self.images.finish_pass();
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        {
+            let now = envelope::role_now_ns();
+            timing[15] = now.saturating_sub(mark);
+            note_activation_timing(now, timing);
+        }
         moved(placed || requested || publication, before, self.progress())
     }
     /// Schedule observed from this same completed bootstrap's live replies.
@@ -388,4 +428,53 @@ mod progress_tests {
         assert!(moved(true, settled, settled), "serving is movement");
         assert!(!moved(false, settled, settled), "nothing at all is not");
     }
+}
+
+/// Serialized owner observations. Phases: creation0, bootstrap1, the eleven
+/// Image stages2..12 (Resources start9), publication13, prefix14, finish15.
+/// Report the two largest aggregate components of slow passes once a second.
+#[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+fn note_activation_timing(end: u64, parts: [u64; 16]) {
+    use core::sync::atomic::{AtomicU64, Ordering::Relaxed};
+    static LAST: AtomicU64 = AtomicU64::new(0);
+    static CALLS: AtomicU64 = AtomicU64::new(0);
+    static TOTALS: [AtomicU64; 16] = [const { AtomicU64::new(0) }; 16];
+    if parts.iter().copied().fold(0u64, u64::saturating_add) < 1_000_000 {
+        return;
+    }
+    CALLS.fetch_add(1, Relaxed);
+    for (sum, value) in TOTALS.iter().zip(parts) {
+        sum.fetch_add(value, Relaxed);
+    }
+    let last = LAST.load(Relaxed);
+    if last != 0 && end.saturating_sub(last) < 1_000_000_000 {
+        return;
+    }
+    LAST.store(end, Relaxed);
+    let values: [u64; 16] = core::array::from_fn(|i| TOTALS[i].swap(0, Relaxed));
+    let first = values
+        .iter()
+        .enumerate()
+        .max_by_key(|(_, value)| *value)
+        .unwrap();
+    let second = values
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| *i != first.0)
+        .max_by_key(|(_, value)| *value)
+        .unwrap();
+    crate::log::note(
+        b"ROLE_ACTIVATION_OWNER_TIMING calls=",
+        &[
+            (b"", CALLS.swap(0, Relaxed)),
+            (
+                b" total_ns=",
+                values.iter().copied().fold(0u64, u64::saturating_add),
+            ),
+            (b" max_phase=", first.0 as u64),
+            (b" max_ns=", *first.1),
+            (b" next_phase=", second.0 as u64),
+            (b" next_ns=", *second.1),
+        ],
+    );
 }

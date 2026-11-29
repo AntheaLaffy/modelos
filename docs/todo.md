@@ -102,7 +102,7 @@ commits.
 ### 4c. Flash deploys without a capture (quote 408). Lane `dev`.
 
 - 11-29: dcf1240d3 PLE lanes pass host regressions, but shared job1795921337346109067 still completes only1/9 requests; last visible input progress3325/7136, no phase transition. New rows previously waited another whole owner turn before their disk Move progressed. PLE now services the same reader for at most1ms per owner call, then yields with its original writers retained; cached-I/O/yield regressions keep readiness tied to actual completions. Shared coherent output remains unproved; a79206da8 restores freestanding zero warnings.
-- 11-29: 6bbc2fa8f removes CPU-source capacity State beside kept blobs; 0119013be pumps original expert reads. Job1795927463883403632/index466c90076 still completes1/9 (27B short24 tokens only), no Flash output/retirement; serial1 reaches layer23 versus layer7 previously. The same346-blob/752896000B first fill falls120.183s to60.013s (copy0.387s), next87 blobs take15.199s. Existing fill timing now also records actual owner service time, gaps between services and service calls to distinguish device work from delayed owner revisits; no timing field changes scheduling or completion. Both-model coherent completion remains open. The a1c76dc3b service-gap job1795930153415734605 was interrupted: guest log ends05:33:20, container PID1 restarted05:33:50, worker/QEMU gone, no done/client receipts or first-fill line. It yields no gap/completion measurement; preserve raw data and repeat only this original scene after resource checks. Recovery job1795933043869411532 first fill measures wall59.232s, actual service0.574s, owner gaps58.658s across259 calls; the delay is between services. Diagnostic owner phase totals now distinguish capacity/network/engine/drain and activation/registry/instances, without changing work ordering or admission. Both-model coherent output remains required.
+- 11-29: 6bbc2fa8f removes CPU-source capacity State beside kept blobs; 0119013be pumps original expert reads. Job1795927463883403632/index466c90076 still completes1/9 (27B short24 tokens only), no Flash output/retirement; serial1 reaches layer23 versus layer7 previously. The same346-blob/752896000B first fill falls120.183s to60.013s (copy0.387s), next87 blobs take15.199s. Existing fill timing now also records actual owner service time, gaps between services and service calls to distinguish device work from delayed owner revisits; no timing field changes scheduling or completion. Both-model coherent completion remains open. The a1c76dc3b service-gap job1795930153415734605 was interrupted: guest log ends05:33:20, container PID1 restarted05:33:50, worker/QEMU gone, no done/client receipts or first-fill line. It yields no gap/completion measurement; preserve raw data and repeat only this original scene after resource checks. Recovery job1795933043869411532 first fill measures wall59.232s, actual service0.574s, owner gaps58.658s across259 calls; the delay is between services. Diagnostic owner phase totals now distinguish capacity/network/engine/drain and activation/registry/instances, without changing work ordering or admission. Both-model coherent output remains required. c7d0273d1 owner receipts in job1795934494609722739 attribute about1.15s per5 calls to activation versus about6ms to model service. Nested activation totals now identify creation/bootstrap, each original Image stage, publication/prefix/finalization, reporting the two largest components; no work order or admission change.
 
 - R14c trace (coordinator, 11-25 04:50 UTC), raw r14c/g/guest/eval-boot.log, decoded with the Qwen tokenizer: Flash's accepted text stays coherent Python through `def formatargspec(..., annotations={}):`; the window at 0x8411 takes `    ` then the target model itself predicts ` from` and, at absolute position 33,810, `0` (ID 15) after ` from`, kept as the window's bonus row; every later window builds hex from it. So the first bad token is the target model's own prediction, not an accepted draft; acceptance (target[i] against input[i+1]) checks out by hand on the windows 0x8400-0x842a. Strata on the identical input stays coherent (flash-r13-strata-coherence-20261125-r1). Suspect: the recurrent (GDN) state promoted at Commit for a window's accepted prefix. No ROLE_GRAPH_NATIVE_COMMIT line printed in r14c (the accessor dev found hides the retained bank), so the next run needs dev's r2 accessor patch (`native-commit-trace-confirmed-pending-r2.patch`, host checks passed) to print committed versions, then a solo Flash run on the same input to 200 outputs.
 - r13-boundary-r4 (coordinator, 11-25 11:57 UTC), solo Flash on R13's identical input, built from clean 5978b0193 with the Commit trace (8854d30f0): all 200 outputs read as coherent Python (a stat-result wrapper: st_mtime, st_size, st_mode, st_blocks, st_nlink, st_uid, st_gid) well past output 167; every ROLE_GRAPH_NATIVE_COMMIT advances by its window's keep (0x840b to 0x8411 to 0x8417); exit 0. R14c (the 27B beside Flash, same input) differs from the first output line and drifts at 33,810. No commit between them touches Flash arithmetic, so the drift belongs to the shared placement: with the 27B resident, some of Flash's dense groups, cache chunks or experts sit in another tier, and a source placed there is filled or read wrongly (as 3f65101f3 was for VRAM groups). Next: diff the r4 and r14c placement lines (ROLE_GRAPH_VRAM, CACHE_VRAM, RAM_TIER, RAM_SEED, CACHE_UPLOAD) and check that tier's fill and read path.
@@ -253,17 +253,24 @@ against their floors) are in the lane log as input for this step.
   Against the 11-22 captured-graph round (8804 `ROLE_GRAPH_ROUND checks`, one Step:
   plan 1.5, fill 83.6, compute 30.6, gpu 24.6, first 0.0 ms), the composed path is
   ~120x on plan, ~13x on gpu and adds a 125 ms first-time the graph path never had.
-  Cause is stage count, not per-call cost: the graph compiles 22 stages once and
-  fences once; the composed round fences per (layer, phase). At 256 Experts and
-  GROUP 16, a layer is 16 group stages plus route/tail/attention, so ~470-740
-  fenced stages a round, each paid serially (sum/wall ~1). `join_declaration`
-  re-runs a full `join::resolve` on every `join_policy` call but measures 7.7 us an
-  entity on the real Image: ~2 ms a round, not the 117 ms plan. first_us is fixed
-  125 ms per round independent of fill spread -- the PLE input read for 1-2 decode
-  rows from the offload pack, paid before layer-0 routing. Next increment for 9b is
-  therefore fewer steps per round (chain a layer's group stages into one Step's
-  node list via `Node.after`), which removes the per-stage first-time and per-stage
-  fence; that is the design change, no timing claimed as step-4 work yet.
+  Cause is stage count, not per-call cost: the graph compiles its stages once and
+  fences once; the composed round fences per (layer, phase). Geometry read from the
+  real Image (`/local-nvme/model-disks/flash-parts.raw`, Prompt part's weights
+  header at geometry+0): 48 layers, 512 selectable Experts, top_k 10, ff 640,
+  attention_interval 4. `Summary.experts` is the *distinct Experts this round
+  routed to* (`routing()`'s count, not 512), so a decode round over 1-2 rows with
+  top_k 10 routes to <= 20 distinct Experts and `div_ceil(<=20, GROUP 16)` is 1-2
+  Expert groups a layer, not 16. The round's fenced stages are still tens a layer:
+  route, (group source, group gpu) x 1-2, tail, and the per-layer attention/conv
+  stages the composed walk posts. ~48 layers x a handful each is the count that
+  makes sum/wall ~1. `join_declaration` re-runs a full `join::resolve` on every
+  `join_policy` call but measures 7.7 us an entity on the real Image: ~2 ms a
+  round, not the 117 ms plan. first_us is fixed 125 ms a round independent of fill
+  spread -- the PLE input read for 1-2 decode rows from the offload pack, paid
+  before layer-0 routing. Next increment for 9b is therefore fewer steps a round
+  (chain a layer's group stages into one Step's node list via `Node.after`), which
+  removes the per-stage fence; that is the design change, no timing claimed as
+  step-4 work yet.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
