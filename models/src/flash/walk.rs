@@ -1774,6 +1774,35 @@ impl Filler {
         served.published = true;
         Ok(served)
     }
+    /// Progress the accepted Expert source through the original reader's
+    /// posts and completions within one bounded owner service quantum.
+    /// A yielded request retains every accepted writer and assignment.
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn pump_request(
+        &self,
+        model: &super::Model<'_>,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+        mut clock: impl FnMut() -> u64,
+    ) -> Result<Served> {
+        const SERVICE_NS: u64 = 1_000_000;
+        let start = clock();
+        let mut result = Served::default();
+        loop {
+            self.land(reader)?;
+            let served = self.serve_request(model, reader)?;
+            if served.begun.is_some() {
+                result.begun = served.begun;
+            }
+            result.published = served.published;
+            if result.published
+                || self.serving.get() == 0
+                || clock().saturating_sub(start) >= SERVICE_NS
+            {
+                return Ok(result);
+            }
+            core::hint::spin_loop();
+        }
+    }
     /// # Safety
     /// Owner core.
     #[cfg(feature = "kernel")]
@@ -1802,7 +1831,7 @@ impl Filler {
             }
             // The Expert request: its blobs together on every free lane.
             let (reads, disk) = (reader.reads(), reader.timing());
-            let served = unsafe { self.serve_request(model, &mut *reader) }?;
+            let served = unsafe { self.pump_request(model, &mut *reader, round_clock) }?;
             if let Some(begun) = served.begun {
                 let report = if begun.replacing {
                     !self.replacement_timing_reported.get()

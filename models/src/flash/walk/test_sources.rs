@@ -537,3 +537,75 @@ fn cpu_source_prefix_preserves_kept_other_layer_blobs_when_the_full_share_cannot
         .join()
         .unwrap();
 }
+
+#[test]
+fn expert_service_pumps_cached_reads_and_yields_without_releasing_pending_sources() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            let input =
+                crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+            let model = super::super::Model::parse(&input).unwrap();
+            for (quantum, blocked) in [(1u64, false), (600_000, false), (600_000, true)] {
+                let filler = Filler::new();
+                let _pool = filler.test_source_pool(&model);
+                let request = filler.fills.begin(1, &[9, 2, 31, 4, 17]).unwrap();
+                let mut disk = Lanes {
+                    pending: Vec::new(),
+                    posted: Vec::new(),
+                    ready: if blocked { 0 } else { usize::MAX },
+                    most: 0,
+                };
+                let mut time = 0u64;
+                let mut clock = || {
+                    time += quantum;
+                    time
+                };
+                let first = filler.pump_request(&model, &mut disk, &mut clock).unwrap();
+                assert!(
+                    first.begun.is_some(),
+                    "retain the assignment receipt across the pump"
+                );
+                if quantum == 1 {
+                    assert!(
+                        first.published,
+                        "cached parts need no global owner turn between batches"
+                    );
+                } else {
+                    assert!(!first.published);
+                    assert!(!filler.fills.complete(request).unwrap());
+                    assert!(disk.busy());
+                    assert_eq!(filler.tier.retire(), Err(Error::State));
+                    if blocked {
+                        assert_eq!(filler.landed.get(), 0);
+                        assert_eq!(disk.pending.len(), DEPTH);
+                        assert_eq!(disk.posted.len(), DEPTH);
+                    }
+                    // Only actual landed writes can finish this yielded source.
+                    disk.ready = usize::MAX;
+                    let next = filler.pump_request(&model, &mut disk, || 0).unwrap();
+                    assert!(next.begun.is_none());
+                    assert!(next.published);
+                }
+                assert!(filler.fills.complete(request).unwrap());
+                assert!(!disk.busy());
+                assert_eq!(
+                    disk.posted.len(),
+                    15,
+                    "each original part is issued exactly once"
+                );
+                assert_eq!(disk.most, DEPTH);
+                assert_eq!(filler.landed.get(), 15);
+                assert_eq!(
+                    filler.fills.quiet.load(Ordering::Acquire),
+                    0,
+                    "the owner's original final drain still publishes quiet"
+                );
+                let idle = filler.pump_request(&model, &mut disk, || 0).unwrap();
+                assert!(!idle.published && idle.begun.is_none());
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}
