@@ -359,6 +359,9 @@ impl KvBacking {
     pub fn tokens(&self) -> u32 {
         self.tokens
     }
+    pub fn page_tokens(&self) -> u32 {
+        self.granule
+    }
     /// Explicitly return an unused, unmapped reservation; Busy retains the
     /// extents not yet freed.
     pub fn retire<const O: usize, const A: usize>(
@@ -783,6 +786,38 @@ impl<'a> KvView<'a> {
     pub fn capacity(&self) -> u32 {
         self.lease.capacity()
     }
+
+    /// One logical page as the original kernel's slot table addresses it.
+    /// Its borrowed reservation keeps every backing extent pinned.
+    pub fn page(&self, index: u32) -> Result<KvPage<'a>> {
+        let first = index.checked_mul(self.page_tokens()).ok_or(Error::Capacity)?;
+        let first_slot = self.slot(first)?;
+        Ok(KvPage {
+            lease: self.lease,
+            first_slot,
+            tokens: (self.capacity() - first).min(self.page_tokens()),
+        })
+    }
+}
+
+pub struct KvPage<'a> {
+    lease: &'a KvLease,
+    first_slot: u32,
+    tokens: u32,
+}
+
+impl KvPage<'_> {
+    pub fn first_slot(&self) -> u32 {
+        self.first_slot
+    }
+
+    pub fn tokens(&self) -> u32 {
+        self.tokens
+    }
+
+    pub fn handle(&self) -> Handle {
+        self.lease.handle()
+    }
 }
 
 impl KvReservation {
@@ -991,7 +1026,8 @@ impl KvReservation {
         self.finish_commit(step)
     }
     /// Cancel only after ALL accepted users have drained or actual reset proves
-    /// ownership ended. Append-only writes never touched committed prefix rows.
+    /// ownership ended. Append-only writes never touched committed prefix rows;
+    /// a live-state writer additionally requires actual restoration of its bytes.
     /// # Safety
     /// Same complete drain/visibility/exclusive-owner proof as commit_after_fence.
     pub unsafe fn abort_after_fence(&self, step: u64) -> Result<()> {

@@ -9,8 +9,8 @@ pub mod layout;
 mod writes;
 
 pub use writes::{
-    abort, commit, AbortState, CommittedInputs, CommittedState, KeptRows, StepWrites, WriteIntent,
-    WriteKind,
+    abort, commit, AbortState, CommittedInputs, CommittedState, KeptRows, RecoverySource,
+    StateRecovery, StepWrites, WriteIntent, WriteKind,
 };
 pub use abi::{Region, SchemaWorkspace};
 pub use banks::{Bank, BankError, BankRange};

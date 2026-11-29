@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Fenced state publication over the existing private KV writer and Version ABI.
-use super::{commit_batch, kv::KvLease, Commit, Version};
+use super::{commit_batch, kv::KvLease, transfer::CopyPlan, Commit, Version};
 use crate::{
-    memory::{Error, Result},
+    memory::{prefix::snapshot::Snapshot, Error, Result},
     model::program::{CompletedStep, DrainedProof, StepId},
     Handle, Work,
 };
@@ -30,7 +30,14 @@ pub struct WriteIntent<'a> {
 pub struct StepWrites<'a> {
     step: u64,
     intents: &'a [WriteIntent<'a>],
-    active: bool,
+    status: WriteStatus,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WriteStatus {
+    Writing,
+    Unknown,
+    Settled,
 }
 
 impl<'a> StepWrites<'a> {
@@ -47,6 +54,7 @@ impl<'a> StepWrites<'a> {
                 || intent.lease.handle() != work.handle
                 || intent.lease.request() != work.request
                 || intent.tokens.len() != work.count as usize
+                || intent.tokens.iter().any(|&token| token < 0)
             {
                 return Err(Error::Invalid);
             }
@@ -61,12 +69,19 @@ impl<'a> StepWrites<'a> {
         Ok(Self {
             step,
             intents,
-            active: true,
+            status: WriteStatus::Writing,
         })
     }
 
+    fn release_writers(&mut self) {
+        for intent in self.intents {
+            unsafe { intent.lease.abort_after_fence(self.step) }.expect("proved exclusive writer");
+        }
+        self.status = WriteStatus::Settled;
+    }
+
     fn check(&self, step: u64, batch: &[Work]) -> Result<()> {
-        if !self.active
+        if self.status != WriteStatus::Writing
             || self.step != step
             || self.intents.len() != batch.len()
             || self
@@ -165,7 +180,7 @@ pub fn commit<'a>(
             version: intent.lease.version(),
         });
     }
-    writes.active = false;
+    writes.status = WriteStatus::Settled;
     Ok(CommittedState {
         step: done.id(),
         rows,
@@ -176,6 +191,8 @@ pub fn commit<'a>(
 pub enum AbortState {
     /// The writer was never posted or only had access to uncommitted rows.
     Unchanged,
+    /// The exact restore Step fenced all affected state before release.
+    Restored,
     /// A recurrent or draft writer may have modified the live Version's
     /// backing. Keep its writer and pins until actual recovery proves it safe.
     RetainedUnknown,
@@ -183,17 +200,107 @@ pub enum AbortState {
 
 pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<AbortState> {
     writes.check(drained.id(), drained.batch())?;
-    let mut result = AbortState::Unchanged;
-    for intent in writes.intents {
-        if drained.was_accepted() && intent.kind != WriteKind::AppendOnly {
-            result = AbortState::RetainedUnknown;
-        } else {
-            unsafe { intent.lease.abort_after_fence(drained.id()) }
-                .expect("proved exclusive writer");
-        }
+    if drained.was_accepted()
+        && writes
+            .intents
+            .iter()
+            .any(|intent| intent.kind != WriteKind::AppendOnly)
+    {
+        writes.status = WriteStatus::Unknown;
+        return Ok(AbortState::RetainedUnknown);
     }
-    writes.active = false;
-    Ok(result)
+    writes.release_writers();
+    Ok(AbortState::Unchanged)
+}
+
+/// An existing fenced Snapshot and checked original restore copies for one
+/// Request whose recurrent or draft state is still isolated.
+pub struct RecoverySource<'a> {
+    pub handle: Handle,
+    pub snapshot: &'a Snapshot,
+    pub copies: &'a CopyPlan<'a>,
+}
+
+/// Binds actual recovery inputs to a fresh Step. The failed writer stays
+/// held until collection of that exact successful restore Step.
+#[must_use]
+pub struct StateRecovery<'a> {
+    failed: u64,
+    restore: u64,
+    writes: &'a [WriteIntent<'a>],
+    sources: &'a [RecoverySource<'a>],
+}
+
+impl<'a> StateRecovery<'a> {
+    /// # Safety
+    /// The binder schedules these exact plans in the restore Step, retaining
+    /// them and their Mapping owners until all accepted work drains. Each
+    /// Snapshot is from this Request and covers every affected live byte
+    /// (including recurrent/history and draft regions). The plans target its
+    /// actual canonical storage, including any required mirrors.
+    pub unsafe fn prepare(
+        id: &StepId,
+        writes: &StepWrites<'a>,
+        sources: &'a [RecoverySource<'a>],
+    ) -> Result<Self> {
+        if writes.status != WriteStatus::Unknown || id.get() == writes.step {
+            return Err(Error::Stale);
+        }
+        let proof = Self {
+            failed: writes.step,
+            restore: id.get(),
+            writes: writes.intents,
+            sources,
+        };
+        proof.check_sources()?;
+        Ok(proof)
+    }
+
+    fn check_sources(&self) -> Result<()> {
+        let mut sources = self.sources.iter();
+        for intent in self.writes {
+            if intent.lease.writer() != Some(self.failed) {
+                return Err(Error::Stale);
+            }
+            if intent.kind == WriteKind::AppendOnly {
+                continue;
+            }
+            let source = sources.next().ok_or(Error::Invalid)?;
+            let snapshot = source.snapshot;
+            let frame = snapshot.frame();
+            if source.handle != intent.work.handle
+                || snapshot.version() != intent.lease.version()
+                || !source.copies.restores(
+                    snapshot.object(),
+                    frame.payload,
+                    frame.space.payload_bytes,
+                )
+            {
+                return Err(Error::Stale);
+            }
+        }
+        if sources.next().is_some() {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
+    pub fn finish(
+        self,
+        done: &CompletedStep<'_>,
+        writes: &mut StepWrites<'a>,
+    ) -> Result<AbortState> {
+        if done.id() != self.restore
+            || writes.status != WriteStatus::Unknown
+            || writes.step != self.failed
+            || !core::ptr::eq(writes.intents, self.writes)
+        {
+            return Err(Error::Stale);
+        }
+        self.check_sources()?;
+        writes.release_writers();
+        Ok(AbortState::Restored)
+    }
 }
 
 /// Inputs a scheduler can use to seal a dependent Step.
@@ -218,8 +325,10 @@ impl<'a> CommittedInputs<'a> {
             return Err(Error::Stale);
         }
         for (work, row) in output.batch().iter().zip(&state.rows) {
-            let version = state.version(work.handle)?;
-            if row.lease.handle() != work.handle
+            let version = row.lease.version();
+            if row.lease.writer().is_some()
+                || row.version != version
+                || row.lease.handle() != work.handle
                 || row.lease.request() != work.request
                 || version.position != u64::from(work.position) + u64::from(row.kept)
                 || version.checkpoint().is_err()
@@ -231,7 +340,7 @@ impl<'a> CommittedInputs<'a> {
     }
 
     pub fn from_known(writes: &'a StepWrites<'_>) -> Result<Self> {
-        if !writes.active {
+        if writes.status != WriteStatus::Writing {
             return Err(Error::Stale);
         }
         Ok(Self(InputSource::Known { writes }))

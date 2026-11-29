@@ -234,7 +234,7 @@ impl<'a> MappedRange<'a> {
             let start = only(second)?;
             let mut stop = start + 1;
             for id in extents {
-                if live.get(stop).map(|m| m.object()) != Some(id) {
+                if only(id)? != stop {
                     return Err(Error::Missing);
                 }
                 stop += 1;
@@ -454,6 +454,23 @@ impl<'a> CopyPlan<'a> {
             chunk,
         })
     }
+    pub(super) fn restores(&self, object: ObjectId, offset: u64, bytes: u64) -> bool {
+        if self.direction != Direction::Restore || self.payload != bytes {
+            return false;
+        }
+        let Ok(source) = self.snapshot.head(bytes) else {
+            return false;
+        };
+        let mut next = offset;
+        for piece in source.backing_pieces() {
+            if piece.object != object || piece.offset != next {
+                return false;
+            }
+            next += piece.bytes;
+        }
+        next - offset == bytes
+    }
+
     pub fn copy_count(&self) -> usize {
         self.copies
     }

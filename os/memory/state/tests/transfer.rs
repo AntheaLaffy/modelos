@@ -58,6 +58,10 @@ impl World {
             .memory
             .allocate(Kind::Tensor, tier, bytes, 4096)
             .unwrap();
+        self.map_object_at(va, id)
+    }
+
+    fn map_object_at(&mut self, va: u64, id: ObjectId) -> Mapping {
         let quiet = unsafe { Quiescent::after_work_fence() };
         self.tables
             .map(
@@ -615,4 +619,276 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
     assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
     assert!(sparse.sub(12288, 16).unwrap().same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
+}
+#[test]
+fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
+    use crate::{
+        memory::{KvBacking, KvDemand, KvPool},
+        Handle,
+    };
+
+    let mut world = World::new();
+    let backing =
+        KvBacking::reserve_split(&mut world.memory, &[Tier::Ram; 2], &[4096; 2], 4096, 32, 4)
+            .unwrap();
+    let base = 4 << 30;
+    let first = world.map_object_at(base, backing.extents()[0].id);
+    let second = world.map_object_at(base + 4096, backing.extents()[1].id);
+    let mut pool = KvPool::<8>::from_backing(&world.memory, backing).unwrap();
+    let handle = Handle {
+        slot: 0,
+        generation: 1,
+    };
+    let lease = pool
+        .reserve_lease(
+            &mut world.memory,
+            handle,
+            KvDemand {
+                request: 1,
+                prompt: 5,
+                output: 2,
+            },
+        )
+        .unwrap();
+    let mappings = [&first, &second];
+    let view = lease.view(&mappings).unwrap();
+    assert_eq!(view.range().bytes(), 8192);
+    assert_eq!(view.range().sub(4088, 16).unwrap().mappings().count(), 2);
+    assert_eq!(lease.reserved_tokens(), 8);
+    let full = view.page(0).unwrap();
+    let tail = view.page(1).unwrap();
+    assert_eq!(
+        (full.handle(), full.first_slot(), full.tokens()),
+        (handle, 1, 4)
+    );
+    assert_eq!(
+        (tail.handle(), tail.first_slot(), tail.tokens()),
+        (handle, 5, 3)
+    );
+    assert!(view.page(2).is_err());
+
+    pool.release(&mut world.memory, lease).ok().unwrap();
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    for mapping in [first, second] {
+        world
+            .tables
+            .unmap(&mut world.memory, &mut world.hw, mapping, &quiet)
+            .ok()
+            .unwrap()
+            .finish(&mut world.memory, &mut world.tables, &mut world.hw)
+            .ok()
+            .unwrap();
+    }
+    pool.retire(&mut world.memory).ok().unwrap();
+}
+
+#[test]
+fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
+    use crate::{
+        memory::{
+            prefix::snapshot::Snapshot,
+            state::{
+                abort, AbortState, RecoverySource, SchemaWorkspace, StateRecovery, StepWrites,
+                WriteIntent, WriteKind,
+            },
+            KvPool,
+        },
+        model::program::{
+            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepId, StepProgress,
+        },
+        Handle, Work,
+    };
+
+    let mut world = World::new();
+    let mut pool = KvPool::<8>::allocate(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let live = world.map_object_at(4 << 30, pool.object());
+    let handle = Handle {
+        slot: 0,
+        generation: 2,
+    };
+    let lease = pool.reserve(&mut world.memory, handle, 1, 4, 4).unwrap();
+    unsafe { lease.initialize_after_fence() }.unwrap();
+    let saved = lease.version();
+
+    let frame_layout = frame_layout(SchemaWorkspace {
+        records: 8,
+        regions: 16,
+        bytes: 16 + core::mem::size_of::<Region>() as u64,
+        region_capacity: 1,
+        map_capacity: 0,
+        map_bytes: 0,
+        payload_bytes: 4096,
+    })
+    .unwrap();
+    let frame = world.map(1, frame_layout.bytes, Tier::Ram);
+    let signal = world.map(2, 4096, Tier::Ram);
+    let mut bytes = [
+        (live.virtual_address(), vec![12; 4096]),
+        (
+            frame.virtual_address(),
+            vec![0; frame_layout.bytes as usize],
+        ),
+    ];
+    let save_ticket = Ticket { step: 3, op: 0 };
+    let save = unsafe {
+        Snapshot::prepare_save(
+            &mut world.memory,
+            frame.object(),
+            live.object(),
+            saved,
+            &[1],
+            frame_layout,
+            &mut bytes[1].1,
+            save_ticket,
+        )
+    }
+    .unwrap();
+    let payload = MappedRange::new(&frame, frame_layout.payload, 4096).unwrap();
+    let regions = [Region {
+        address: live.virtual_address(),
+        bytes: 4096,
+        ..Region::default()
+    }];
+    let mappings = [&live];
+    let release = MappedRange::new(&signal, 0, 4).unwrap();
+    let node = Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    };
+    let ready = Cell::new(true);
+    let mut descriptors = [DmaCopy {
+        source: 0,
+        destination: 0,
+        bytes: 0,
+        release: 0,
+        value: 0,
+    }];
+    let save_plan = CopyPlan::new(&regions, &mappings, payload, Direction::Save).unwrap();
+    save_plan.descriptors(&mut descriptors, release, 1).unwrap();
+    let mut save_queue = CopyFence {
+        copies: &descriptors,
+        memory: &mut bytes,
+        ready: &ready,
+        ticket: None,
+    };
+    save_queue.post(save_ticket, &node.op, &[]).unwrap();
+    let copied = save_queue.poll().unwrap().unwrap();
+    let snapshot = save
+        .finish(&mut world.memory, copied, saved, saved)
+        .ok()
+        .unwrap();
+    bytes[0].1.fill(99);
+
+    struct FailedWriter(Option<Ticket>);
+    impl Device for FailedWriter {
+        fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> crate::Result<Posted> {
+            self.0 = Some(ticket);
+            Ok(Posted::Accepted)
+        }
+        fn poll(&mut self) -> crate::Result<Option<Completion>> {
+            Ok(self.0.take().map(|ticket| Completion {
+                ticket,
+                result: Err(crate::Error::Engine),
+                busy_ns: 0,
+            }))
+        }
+    }
+
+    let failed_id = StepId::reserve().unwrap();
+    let failed_serial = failed_id.get();
+    let batch = [Work {
+        handle,
+        request: 1,
+        position: 0,
+        token: 17,
+        count: 1,
+    }];
+    let intents = [WriteIntent {
+        work: batch[0],
+        lease: &lease,
+        tokens: &[17],
+        kind: WriteKind::DraftHistory,
+    }];
+    let mut writes = StepWrites::begin(&failed_id, &intents).unwrap();
+    let slot = BindingSlot::new(1, 0, 1).unwrap();
+    let prepared = unsafe {
+        PreparedStep::<_, 1>::new(
+            failed_id,
+            slot,
+            &[node],
+            &batch,
+            StepDeps {
+                resources: (),
+                output: None,
+            },
+        )
+    }
+    .unwrap();
+    let mut failed = FailedWriter(None);
+    let mut devices: [&mut dyn Device; 1] = [&mut failed];
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+        panic!("the writer was accepted before failing");
+    };
+    let StepProgress::Drained(failed) = flight.poll().unwrap() else {
+        panic!("the failed writer returned its fence");
+    };
+    assert_eq!(abort(&failed, &mut writes), Ok(AbortState::RetainedUnknown));
+    flight.retire().ok().unwrap();
+
+    let restore_plan = CopyPlan::new(&regions, &mappings, payload, Direction::Restore).unwrap();
+    assert!(!save_plan.restores(snapshot.object(), frame_layout.payload, 4096));
+    assert!(!restore_plan.restores(snapshot.object(), frame_layout.payload + 4, 4096));
+    restore_plan
+        .descriptors(&mut descriptors, release, 2)
+        .unwrap();
+    let restore_id = StepId::reserve().unwrap();
+    let sources = [RecoverySource {
+        handle,
+        snapshot: &snapshot,
+        copies: &restore_plan,
+    }];
+    let recovery = unsafe { StateRecovery::prepare(&restore_id, &writes, &sources) }.unwrap();
+    let prepared = unsafe {
+        PreparedStep::<_, 1>::new(
+            restore_id,
+            slot,
+            &[node],
+            &[],
+            StepDeps {
+                resources: &restore_plan,
+                output: None,
+            },
+        )
+    }
+    .unwrap();
+    ready.set(false);
+    let mut copy = CopyFence {
+        copies: &descriptors,
+        memory: &mut bytes,
+        ready: &ready,
+        ticket: None,
+    };
+    let mut devices: [&mut dyn Device; 1] = [&mut copy];
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+        panic!("the original state copy should be accepted");
+    };
+    assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+    assert_eq!(lease.writer(), Some(failed_serial));
+    ready.set(true);
+    let StepProgress::Complete(done) = flight.poll().unwrap() else {
+        panic!("the exact restore copy fenced");
+    };
+    assert_eq!(
+        recovery.finish(&done, &mut writes),
+        Ok(AbortState::Restored)
+    );
+    flight.retire().ok().unwrap();
+    assert_eq!(lease.version(), saved);
+    assert_eq!(lease.writer(), None);
+    assert!(bytes[0].1.iter().all(|&byte| byte == 12));
 }

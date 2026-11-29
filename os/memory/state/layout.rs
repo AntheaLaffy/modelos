@@ -175,12 +175,15 @@ impl KvLayout {
         held: Option<&KvBacking>,
     ) -> Result<StateRequirements> {
         let backing_bytes = self.backing()?;
-        let tokens = self.backed_tokens();
+        let backed_tokens = self.backed_tokens();
         if generation == 0 {
             return Err(Error::Invalid);
         }
         let backing = if let Some(held) = held {
-            if held.bytes() != backing_bytes || held.tokens() != tokens {
+            if held.bytes() != backing_bytes
+                || held.tokens() != backed_tokens
+                || held.page_tokens() != self.state.page_tokens
+            {
                 return Err(Error::Stale);
             }
             let mut extents = [None; KV_EXTENTS];
@@ -193,7 +196,7 @@ impl KvLayout {
         };
         Ok(StateRequirements {
             generation,
-            tokens,
+            tokens: self.state.kv_tokens,
             page_tokens: self.state.page_tokens,
             va_bytes: self.va_bytes()?,
             backing_bytes,

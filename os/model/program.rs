@@ -87,7 +87,9 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     /// `deps.resources`, including allocations named by borrowed or raw
     /// node metadata. Those owners must pin their storage independently of
     /// this value's lifetime when ownership is uncertain. `output` may read
-    /// only this Step's actual completed readback, in batch order.
+    /// only this Step's actual completed readback, in batch order. State writes
+    /// must use the same Work and consumed tokens, affect only the reserved
+    /// state described by their writer, and fence every required promotion.
     pub unsafe fn new(
         id: StepId,
         slot: BindingSlot,
