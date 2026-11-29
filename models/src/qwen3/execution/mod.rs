@@ -422,11 +422,11 @@ fn covered(spans: impl Iterator<Item = (u64, u64)> + Clone, address: u64, bytes:
     }
 }
 fn retained_alone(mappings: &[&Mapping], range: MappedRange<'_>) -> Result<()> {
-    if !crate::flash::program::retained(mappings, range) {
+    if !range.is_retained_by(mappings) {
         return Err(Error::Invalid);
     }
     for &m in mappings {
-        if !crate::flash::program::mappings(range).any(|own| core::ptr::eq(own, m))
+        if !range.mappings().any(|own| core::ptr::eq(own, m))
             && overlap(
                 range,
                 MappedRange::new(m, 0, m.bytes()).map_err(|_| Error::Invalid)?,

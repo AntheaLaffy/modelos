@@ -2,7 +2,6 @@
 //! Original native Qwen token/causal metadata from known prompts and reserved
 //! KV token assignments. No allocator, slot policy, transfer or owner loop.
 use super::{Error, Result};
-use crate::flash::program;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{Handle, Work};
 
@@ -28,7 +27,7 @@ impl<'a> KvAssignment<'a> {
         kv: MappedRange<'a>,
     ) -> Result<Self> {
         let mut extents = reservation.extents();
-        let mut mapped = program::mappings(kv);
+        let mut mapped = kv.mappings();
         let held = loop {
             match (extents.next(), mapped.next()) {
                 (None, None) => break true,
@@ -129,12 +128,12 @@ impl<'a> KvAssignment<'a> {
         self.kv
     }
     /// Verify each layer's K/V full logical pool lies in this SAME KV, over
-    /// every extent it crosses (`program::sub`).
+    /// every extent it crosses (`MappedRange::sub`).
     pub fn contains(&self, address: u64, bytes: u64) -> Result<MappedRange<'a>> {
         let offset = address
             .checked_sub(self.kv.address())
             .ok_or(Error::Invalid)?;
-        program::sub(self.kv, offset, bytes)
+        self.kv.sub(offset, bytes)
     }
 }
 

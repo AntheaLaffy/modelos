@@ -82,11 +82,11 @@ impl<'a> NativeInputs<'a> {
             // Every extent of the one KV: apart from the input arena, the
             // same for each Request and retained by this Program's operands.
             let kv = a.kv();
-            if crate::flash::program::mappings(kv).any(|m| {
+            if kv.mappings().any(|m| {
                 m.object() == self.range.mapping().object()
                     || m.object() == self.source.mapping().object()
-            }) || !crate::flash::program::same(kv, assignments[0].kv())
-                || !crate::flash::program::retained(c.mappings, kv)
+            }) || !kv.same_bytes(assignments[0].kv())
+                || !kv.is_retained_by(c.mappings)
             {
                 return Err(Error::Invalid);
             }

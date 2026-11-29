@@ -91,7 +91,7 @@ fn view<'a>(range: MappedRange<'a>, first: u64, bytes: u64) -> Result<MappedRang
     {
         return Err(Error::Capacity);
     }
-    crate::flash::program::sub(range, first, bytes).map_err(|_| Error::Invalid)
+    range.sub(first, bytes).map_err(|_| Error::Invalid)
 }
 fn node(key: Key) -> Node<'static> {
     Node {
