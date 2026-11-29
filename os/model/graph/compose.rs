@@ -35,6 +35,46 @@ pub trait Places {
     fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
     fn state(&self, group: u32) -> Result<(u64, u64)>;
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
+
+    /// Resolve an explicitly selected binding of a Live role. Places with a
+    /// single shared binding for the role use the same range at every index.
+    fn live_nth(&self, layer: u32, role: u32, _index: u32) -> Result<(u64, u64)> {
+        self.live(layer, role)
+    }
+}
+
+/// Compose a region with one caller-selected Live binding index. All of its
+/// stages use that index. A caller can append several regions in order to
+/// the same recorder and seal it once, with shared stages recorded as their
+/// own region. Weights, state and buffer layout have the ordinary meanings.
+#[allow(clippy::too_many_arguments)]
+pub fn compose_at(
+    graph: &Graph<'_>,
+    vocabulary: &dyn Vocabulary,
+    places: &dyn Places,
+    index: u32,
+    layers: core::ops::Range<u32>,
+    segments: u32,
+    rows: u32,
+    arena: u64,
+) -> Result<usize> {
+    struct Indexed<'a> {
+        places: &'a dyn Places,
+        index: u32,
+    }
+    impl Places for Indexed<'_> {
+        fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+            self.places.weight(layer, role)
+        }
+        fn state(&self, group: u32) -> Result<(u64, u64)> {
+            self.places.state(group)
+        }
+        fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+            self.places.live_nth(layer, role, self.index)
+        }
+    }
+    let indexed = Indexed { places, index };
+    compose(graph, vocabulary, &indexed, layers, segments, rows, arena)
 }
 
 /// Compose one round: for each layer in `layers` (a whole pass, or the layers

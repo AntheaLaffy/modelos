@@ -14,8 +14,8 @@ mod compose;
 mod schema;
 
 pub use compose::{
-    compose, compose_pass, compose_recorded_pass, visit_declared_ports, Places, Resolved,
-    Vocabulary,
+    compose, compose_at, compose_pass, compose_recorded_pass, visit_declared_ports, Places,
+    Resolved, Vocabulary,
 };
 pub use schema::{
     BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,

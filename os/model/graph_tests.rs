@@ -173,6 +173,52 @@ impl Places for Fixed {
 }
 
 #[test]
+fn an_explicit_live_binding_index_applies_to_every_stage_in_a_region() {
+    struct Groups;
+    impl Places for Groups {
+        fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+            Fixed.weight(layer, role)
+        }
+        fn state(&self, group: u32) -> Result<(u64, u64)> {
+            Fixed.state(group)
+        }
+        fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+            Fixed.live(layer, role)
+        }
+        fn live_nth(&self, layer: u32, role: u32, index: u32) -> Result<(u64, u64)> {
+            let (base, bytes) = self.live(layer, role)?;
+            Ok((base + 16 * u64::from(index), bytes))
+        }
+    }
+
+    let mut writer = Builder::default();
+    writer.stage("begin", 0, 0, 0, 0, &[live(4), live(12), weight(9)]);
+    writer.stage("end", 0, 0, 0, 0, &[live(4)]);
+    let bytes = writer.finish();
+    let graph = Graph::parse(&bytes).unwrap();
+    let record = Record(RefCell::new(Vec::new()));
+    for index in 0..3 {
+        assert_eq!(
+            compose_at(&graph, &record, &Groups, index, 0..1, 1, 8, 0),
+            Ok(2),
+        );
+    }
+    let recorded = record.0.borrow();
+    for (index, pair) in recorded.chunks_exact(2).enumerate() {
+        let offset = 16 * index as u64;
+        assert_eq!(pair[0].0, "begin");
+        assert_eq!(pair[1].0, "end");
+        assert_eq!(pair[0].2[0].value, 0x2000_0004 + offset);
+        assert_eq!(pair[0].2[1].value, 0x2000_000c + offset);
+        assert_eq!(pair[0].2[2].value, 0x1000_0009);
+        assert_eq!(pair[1].2[0], pair[0].2[0]);
+    }
+    let ordinary = Record(RefCell::new(Vec::new()));
+    compose_at(&graph, &ordinary, &Fixed, 2, 0..1, 1, 8, 0).unwrap();
+    assert_eq!(&ordinary.0.into_inner()[..], &recorded[..2]);
+}
+
+#[test]
 fn the_layout_sizes_every_buffer_by_the_rounds_rows() {
     let data = toy();
     let g = Graph::parse(&data).unwrap();
