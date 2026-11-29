@@ -433,20 +433,41 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
         recorded_for: BindingKey<'a>,
         recorded_slot: SlotStorage<'a>,
     ) -> Result<ProgramRef> {
-        if key != template.key() || key.image.generation == 0 {
-            return Err(Error::Invalid);
-        }
-        if self.find(key).is_some() {
-            return Err(Error::State);
-        }
-        let empty = self
-            .entries
-            .iter_mut()
-            .find(|e| e.is_none())
-            .ok_or(Error::Capacity)?;
-        recorded_slot.validate()?;
-        let reference = ProgramRef(next_id()?);
-        *empty = Some(InstalledProgram {
+        self.try_install(key, template, recorded_for, recorded_slot)
+            .map_err(|(error, _)| error)
+    }
+
+    /// Install into the caller's stable entries. Any refusal returns the same
+    /// retained template for retry or retirement and leaves the cache intact.
+    /// # Safety
+    /// As for `install`.
+    pub unsafe fn try_install(
+        &mut self,
+        key: TemplateKey,
+        template: ProgramTemplate<'a>,
+        recorded_for: BindingKey<'a>,
+        recorded_slot: SlotStorage<'a>,
+    ) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
+        let validated = (|| {
+            if key != template.key() || key.image.generation == 0 {
+                return Err(Error::Invalid);
+            }
+            if self.find(key).is_some() {
+                return Err(Error::State);
+            }
+            let empty = self
+                .entries
+                .iter()
+                .position(Option::is_none)
+                .ok_or(Error::Capacity)?;
+            recorded_slot.validate()?;
+            Ok((empty, ProgramRef(next_id()?)))
+        })();
+        let (empty, reference) = match validated {
+            Ok(ready) => ready,
+            Err(error) => return Err((error, template)),
+        };
+        self.entries[empty] = Some(InstalledProgram {
             reference,
             template,
             recorded_for,
@@ -1337,6 +1358,115 @@ mod tests {
         assert_eq!(BindingDomain::new(0, live, live, live, live), Err(Error::Invalid));
     }
 
+    fn areas(map: &Mapping) -> SlotStorage<'_> {
+        let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+        SlotStorage {
+            rows: range(0, 4096),
+            descriptor_source: range(4096, 8192),
+            descriptors: range(12288, 8192),
+            push: range(20480, 4096),
+            readback: range(24576, 4),
+            signal: range(24580, 4),
+            extra: SlotExtras::Inline(Some(range(25088, 32))),
+        }
+    }
+
+    #[test]
+    fn cache_install_refusal_returns_the_template_for_retry() {
+        use crate::{
+            gpu::{entry::DriverWindows, launch::LocalStorage, program::Sequence},
+            memory::Tier,
+            model::graph::ShapeClassId,
+        };
+
+        let mut owner = super::test_support::Owner::new();
+        let map = owner.map_in(Tier::Ram, 0x500000000, 32768);
+        let area = areas(&map);
+        let capability = BindingGeneration::from_object(map.object()).unwrap();
+        let binding = BindingKey {
+            domain: BindingDomain::new(1, capability, capability, capability, capability).unwrap(),
+            operands: BindingOperands::Inline([Some(area.rows), Some(area.readback), None]),
+        };
+        let windows = DriverWindows {
+            shared: 0x5000000000,
+            local: 0x6000000000,
+        };
+        let local = LocalStorage {
+            address: 0x710000000,
+            bytes: LocalStorage::requirements(256, 512).unwrap().1,
+            bytes_per_thread: 256,
+            tpc_slots: 512,
+        };
+        let mut descriptors = [0u8; 512];
+        let mut words = [0u32; 64];
+        let mut recorder = Sequence::new(
+            &mut descriptors,
+            area.descriptors.address(),
+            &mut words,
+            &windows,
+            &local,
+            area.signal.address(),
+            91,
+            false,
+        )
+        .unwrap();
+        let copy = recorder
+            .copy_slot(area.rows.address(), area.readback.address(), 4)
+            .unwrap();
+        let recorded = recorder.finish_image().unwrap();
+        let key = TemplateKey {
+            image: map.object(),
+            graph_version: 1,
+            shape: ShapeClassId(1),
+            vocabulary_abi: 1,
+        };
+        let mut cpu_source = [0u8; 512];
+        let mut cpu_push = [0u32; 64];
+        let template = ProgramTemplate::retain_with_copy_slot(
+            key,
+            &recorded,
+            &mut cpu_source,
+            &mut cpu_push,
+            Some(copy),
+        )
+        .unwrap();
+        let (error, template) = unsafe {
+            ProgramCache::new(&mut []).try_install(key, template, binding, area)
+        }
+        .err()
+        .unwrap();
+        assert_eq!(error, Error::Capacity);
+
+        let mut entries = [None];
+        let mut cache = ProgramCache::new(&mut entries);
+        let stale = TemplateKey {
+            graph_version: key.graph_version + 1,
+            ..key
+        };
+        let (error, template) = unsafe { cache.try_install(stale, template, binding, area) }
+            .err()
+            .unwrap();
+        assert_eq!(error, Error::Invalid);
+        assert_eq!(cache.find(stale), None);
+        assert_eq!(cache.find(key), None);
+        let overlapping = SlotStorage {
+            rows: area.push,
+            ..area
+        };
+        let (error, template) = unsafe { cache.try_install(key, template, binding, overlapping) }
+            .err()
+            .unwrap();
+        assert_eq!(error, Error::Invalid);
+        assert_eq!(cache.find(key), None);
+        assert_eq!(template.key(), key);
+        assert_eq!(template.recording(), recorded.recording());
+        assert_eq!(template.recorded_copies().next().unwrap().unwrap().bytes, 4);
+        let reference = unsafe { cache.try_install(key, template, binding, area) }
+            .ok()
+            .unwrap();
+        assert_eq!(cache.find(key), Some(reference));
+    }
+
     #[test]
     fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() {
         use crate::{
@@ -1352,18 +1482,6 @@ mod tests {
         };
         use core::cell::UnsafeCell;
 
-        fn areas(map: &Mapping) -> SlotStorage<'_> {
-            let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
-            SlotStorage {
-                rows: range(0, 4096),
-                descriptor_source: range(4096, 8192),
-                descriptors: range(12288, 8192),
-                push: range(20480, 4096),
-                readback: range(24576, 4),
-                signal: range(24580, 4),
-                extra: SlotExtras::Inline(Some(range(25088, 32))),
-            }
-        }
         let mut owner = super::test_support::Owner::new();
         let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
         let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
