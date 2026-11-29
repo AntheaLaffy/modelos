@@ -295,6 +295,17 @@ against their floors) are in the lane log as input for this step.
   adds a Step's nodes only at a drained frontier (`os/engine/step.rs:301`), so
   one Stage per call is structural. The `stages=` receipt is the before/after
   number for the 9b change.
+- Composed-path coherence on the function scene (2026-11-29, `flash` lane):
+  `flash-sharegpt-1client-function` built and run on clean `0abf7b946`
+  (job `bench-flash-sharegpt-1client-function-1795948944506396681`, GPU free
+  at launch so run20's 1080 s clock excluded queue time) passes: 5/5 requests,
+  128 output tokens each, tpot 151-229 ms, 0 `ROLE_GPU_BOOTSTRAP_ERROR`, 5
+  `ROLE_REQUEST_RETIRED`, 227 `ROLE_GRAPH_COMPOSED retired` rounds -- the
+  composed path serves and the captured-graph restore is intact. An earlier
+  same-scene run on a tree carrying other lanes' in-flight edits refused the
+  graph restore (`GPU_BOOTSTRAP_ERROR tape_offset 0x743a8ca op=5`, 0 requests);
+  it did not reproduce on a clean tree, so it was that build's tree, not a
+  regression.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
