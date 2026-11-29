@@ -147,6 +147,16 @@ commits.
   `89f639a2`). On 11-14 the stages overlapped, as Strata's streamed walk does.
 - Done when: step k+1's fill overlaps step k's device work, as in Strata, and
   a GPU check shows the overlap with coherent text (no timing before step 3).
+- GPU check of the current tree (2026-11-29, `flash` lane; r3
+  `bench-flash-sharegpt-1client-function-1795948944506396681` on `0abf7b946`,
+  coherent 5/5): the posting half of the done-when is present -- one
+  `ROLE_COPY_OVERLAP posted ... compute_release_pending=1` (a copy posted while
+  the compute release is still pending). The round-level half is not yet: on
+  211 consecutive decode rounds the stage sum over wall is 0.99 (p10 0.95, p90
+  1.10), so a round's fill still does not overlap the previous round's device
+  work at the boundary; every fenced stage is fully paid. So the copy
+  mechanism overlaps inside a Step, but the next Step's fill still waits --
+  the gap `walk_round`'s flag ordering describes. Function check only.
 - `63f74555` stages Probe weights into the fenced VRAM ring; `5aa927f3` overlaps first fill with SHARED, and `ed5c7a05` checks CPU-only cancellation in both completion orders. The final GPU group now also prefetches the first remaining CPU Expert; its completed source is claimed once into the original compute path. Real mixed-source/claim/cancel hosts pass, including the old-code missing-node regression; required169models/binding4/OS605+559/access+demand/Program9 and freestanding0warnings pass. The submission-only native GPU receipt is below; execution overlap with coherent text remains open, with no timing or token matching.
 
 - Quote424: `9efd46e9`/`9cc69e80` retain original COPY4/COPY5 contexts; `5fc284da` keeps independent compute/copy tickets and the ablation fallback; `beb1afe5` exposes collected sources; `3ac3c3b2` charges a separate copy-command bank. The native Group/Scan caller now emits a transfer after its actual CPU source ticket is collected, stages the unused of two original GROUP intervals, and retains both source and compute readers through their fences/cancellation. The real original-Context/pool/Step fixtures cover both completion orders, COPY4/COPY5 selection, accepted-loan table flips and compute-FIFO fallback. E-9 and captured staging keep their original single-interval scratch envelope. The original pool now records at most one accepted-copy and one completed-copy receipt while the compute SYS release is still pending; real-channel fixtures distinguish both completion orders and emit none for the ablation fallback. `ec49e5166` observes original releases. `copy-overlap-r1` (clean Role16524dc32, original2957/75) completes HTTP200/DONE with coherent text and one COPY4 posted record while compute SYS release is pending. No copy-collected-while-compute-pending record exists in that run: submission overlap shown; execution overlap with coherent text remains open. R13 has a collected record but its text degenerates after166 outputs, so it cannot close9b. The earlier012104be8 done claim was overstated. Required645kernel/589plain/access+demand/boot8/bootstrap13/nativehandoff2/gpu_execution9/Program9/freestanding0warnings and identical shared176models/binding4 passed; these host checks do not prove GPU execution overlap. Localize4c long-output corruption first; no tuning, timing or token-reference matching (425).
