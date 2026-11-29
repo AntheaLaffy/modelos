@@ -51,10 +51,10 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
 
     const ROWS: u64 = 64;
     const DESCRIPTORS: u64 = 256;
-    const PUSH: u64 = 64;
+    const PUSH: u64 = 512;
     const READBACK: u64 = 16;
     const SIGNAL: u64 = 4;
-    const EXTRA: u64 = 16;
+    const EXTRA: u64 = 32;
     const RELOCATIONS: u64 = (2 * core::mem::size_of::<RelocationSlot>()) as u64;
     let region = |bytes, alignment| PreparationRegion { bytes, alignment };
     let slot_layout = PreparationSlotLayout {
@@ -65,7 +65,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         readback: region(READBACK, 8),
         signal: region(SIGNAL, 4),
         relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
-        extra: region(EXTRA, 8),
+        extra: region(EXTRA, 16),
     };
     let layout = PreparationLayout {
         template_descriptors: region(DESCRIPTORS, 1),
@@ -106,12 +106,12 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
                 .unwrap(),
                 Some(range(512, DESCRIPTORS)),
                 PreparationAlias::from_parts(Some(range(768, PUSH)), &mut self.push).unwrap(),
-                PreparationAlias::from_parts(Some(range(832, READBACK)), &mut self.readback)
+                PreparationAlias::from_parts(Some(range(1280, READBACK)), &mut self.readback)
                     .unwrap(),
-                PreparationAlias::from_parts(Some(range(848, SIGNAL)), &mut self.signal).unwrap(),
-                PreparationAlias::from_parts(Some(range(864, RELOCATIONS)), &mut self.relocations)
+                PreparationAlias::from_parts(Some(range(1296, SIGNAL)), &mut self.signal).unwrap(),
+                PreparationAlias::from_parts(Some(range(1312, RELOCATIONS)), &mut self.relocations)
                     .unwrap(),
-                PreparationAlias::from_parts(Some(range(1024, EXTRA)), &mut self.extra).unwrap(),
+                PreparationAlias::from_parts(Some(range(1536, EXTRA)), &mut self.extra).unwrap(),
             )
         }
     }
@@ -133,7 +133,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             PreparationAlias::from_parts(Some(range(256, PUSH)), &mut template_push).unwrap()
         },
         unsafe {
-            PreparationAlias::from_parts(Some(range(320, RELOCATIONS)), &mut template_relocations)
+            PreparationAlias::from_parts(Some(range(768, RELOCATIONS)), &mut template_relocations)
                 .unwrap()
         },
     );
@@ -203,6 +203,38 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     drop((first, second));
     let first = preparation.slots().reserve().unwrap().unwrap();
     assert!(unsafe { preparation.slot_aliases(&first) }.is_ok());
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x5800000000,
+    };
+    let local = LocalStorage {
+        address: 0x6000000000,
+        bytes: 1 << 20,
+        bytes_per_thread: 16,
+        tpc_slots: 512,
+    };
+    {
+        let (storage, relocations) =
+            unsafe { preparation.slot_recording_storage(&first, windows, local) }.unwrap();
+        assert!(storage.descriptors.same_bytes(first.storage().descriptors));
+        assert!(storage
+            .descriptor_source
+            .unwrap()
+            .same_bytes(first.storage().descriptor_source));
+        assert!(storage.push.same_bytes(first.storage().push));
+        assert!(storage.signal.same_bytes(first.storage().signal));
+        assert!(storage
+            .timing
+            .unwrap()
+            .range()
+            .same_bytes(match first.storage().extra {
+                modelos_core::model::program::SlotExtras::Inline(Some(range)) => range,
+                _ => panic!("expected one inline timing range"),
+            }));
+        assert_eq!(storage.value, 1);
+        assert!(!storage.initialize_context);
+        assert_eq!(relocations.len(), 2);
+    }
     let (rows_range, rows) = unsafe { preparation.slot_rows(&first) }.unwrap();
     assert!(rows_range.same_bytes(first.storage().rows));
     assert_eq!(rows.len(), ROWS as usize);

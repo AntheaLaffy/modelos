@@ -8,9 +8,11 @@ use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
         self,
+        entry::DriverWindows,
+        launch::LocalStorage,
         program::{
             CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations, RelocationSlot,
-            TemplateStorage,
+            Storage, TemplateStorage, Timing,
         },
     },
     memory::state::transfer::MappedRange,
@@ -155,6 +157,59 @@ impl<'a> ProgramPreparation<'a> {
             return Err(Error::Invalid);
         }
         Ok((range, aliases.rows))
+    }
+
+    /// Materialize the original recorder's private storage from one charged
+    /// slot.  The relocation trace is returned beside the storage so the same
+    /// lease owns every mutable byte used by `Sequence`.
+    ///
+    /// # Safety
+    /// The caller holds `slot`, is the exclusive idle owner and retains the
+    /// supplied context windows/local allocation through recording and every
+    /// later use of the retained template. No inherited context may use this
+    /// recorder; those shapes keep the original initialization path.
+    pub unsafe fn slot_recording_storage<'s>(
+        &'s self,
+        slot: &SlotLease<'s, 'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
+    ) -> Result<(Storage<'s>, &'s mut [RelocationSlot])>
+    where
+        'a: 's,
+    {
+        let areas = slot.storage();
+        let aliases = self.slot_aliases(slot)?;
+        if aliases.descriptor_source.len() as u64 != areas.descriptor_source.bytes()
+            || aliases.push.len() as u64 * 4 != areas.push.bytes()
+            || aliases.signal.len() != 1
+            || aliases.extra.len() != 4
+        {
+            return Err(Error::Invalid);
+        }
+        let timing_range = match areas.extra {
+            SlotExtras::Inline(Some(range)) => range,
+            SlotExtras::Inline(None) | SlotExtras::Borrowed(_) => return Err(Error::Invalid),
+        };
+        let timing_cpu: &[UnsafeCell<u64>; 4] =
+            (&*aliases.extra).try_into().map_err(|_| Error::Invalid)?;
+        let timing = Timing::after_mapping(timing_range, timing_cpu).map_err(retention_error)?;
+        let signal_cpu = aliases.signal.first().ok_or(Error::Invalid)?;
+        let storage = Storage {
+            timing: Some(timing),
+            descriptors: areas.descriptors,
+            descriptor_source: Some(areas.descriptor_source),
+            descriptor_bytes: aliases.descriptor_source,
+            push: areas.push,
+            push_words: aliases.push,
+            signal: areas.signal,
+            signal_cpu,
+            value: 1,
+            windows,
+            local,
+            initialize_context: false,
+        };
+        storage.validate().map_err(retention_error)?;
+        Ok((storage, aliases.relocations))
     }
 
     /// Borrow the stable cache metadata without moving this frame.
