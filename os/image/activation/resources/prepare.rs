@@ -7,9 +7,11 @@ use crate::{
     gpu::{device::space::Space, program::RelocationSlot},
     image::activation::retirement::{Allocation, Retirement},
     memory::{Kind, Object, Tier},
+    model::{PreparationAlias, PreparationHandoff, PreparationSlot, PreparationTemplate},
     platform::objects::{self, RamBuffer},
     Error, Result,
 };
+use core::{mem, ptr};
 
 #[must_use = "Retain every preparation Object and Mapping through its last user"]
 pub(super) struct PrepareBackings {
@@ -155,6 +157,49 @@ impl PrepareBackings {
         Ok(())
     }
 
+    /// Borrow the exact fenced regions represented by this realized grant.
+    /// The mutable borrow keeps the owner and every other CPU writer excluded
+    /// for the complete lifetime of the returned model-facing handoff.
+    pub(super) unsafe fn handoff(&mut self) -> Result<PreparationHandoff<'_>> {
+        if self.mapped != PREPARE_BACKINGS || !self.relocations_initialized {
+            return Err(Error::State);
+        }
+        let ram = core::array::from_fn(|index| {
+            self.ram[index]
+                .as_ref()
+                .map_or(ptr::null_mut(), RamBuffer::pointer)
+        });
+        let mappings = core::array::from_fn(|index| {
+            self.allocations[index]
+                .mapped
+                .as_ref()
+                .map_or(ptr::null(), |mapped| mapped.mapping() as *const _)
+        });
+        let requirements = self.requirements;
+        let template = PreparationTemplate::new(
+            alias(requirements.template_descriptors, &ram, &mappings)?,
+            alias(requirements.template_push, &ram, &mappings)?,
+            alias(requirements.template_relocations, &ram, &mappings)?,
+        );
+        let mut slots = [None, None];
+        for (out, declared) in slots.iter_mut().zip(requirements.slots) {
+            let Some(declared) = declared else {
+                continue;
+            };
+            *out = Some(PreparationSlot::new(
+                alias(declared.rows, &ram, &mappings)?,
+                alias(declared.descriptor_source, &ram, &mappings)?,
+                mapped_range(declared.descriptors, &mappings)?,
+                alias(declared.push, &ram, &mappings)?,
+                alias(declared.readback, &ram, &mappings)?,
+                alias(declared.signal, &ram, &mappings)?,
+                alias(declared.relocations, &ram, &mappings)?,
+                alias(declared.extra, &ram, &mappings)?,
+            ));
+        }
+        PreparationHandoff::new(requirements.layout(), template, slots)
+    }
+
     /// Retire actual mappings before RAM pins or direct VRAM grants. Every
     /// refusal leaves the original owner in this same slot for retry.
     pub(super) unsafe fn retire(
@@ -175,4 +220,52 @@ impl PrepareBackings {
         self.relocations_initialized = false;
         Ok(true)
     }
+}
+
+unsafe fn mapped_range<'a>(
+    region: RegionRequirement,
+    mappings: &[*const crate::gpu::page_tables::Mapping; PREPARE_BACKINGS],
+) -> Result<Option<crate::memory::state::transfer::MappedRange<'a>>> {
+    if region.bytes == 0 {
+        return Ok(None);
+    }
+    let mapping = *mappings
+        .get(region.backing as usize)
+        .ok_or(Error::Invalid)?;
+    if mapping.is_null() {
+        return Err(Error::State);
+    }
+    crate::memory::state::transfer::MappedRange::new(&*mapping, region.offset, region.bytes)
+        .map(Some)
+        .map_err(|_| Error::Invalid)
+}
+
+unsafe fn alias<'a, T>(
+    region: RegionRequirement,
+    ram: &[*mut u8; PREPARE_BACKINGS],
+    mappings: &[*const crate::gpu::page_tables::Mapping; PREPARE_BACKINGS],
+) -> Result<PreparationAlias<'a, T>> {
+    if region.bytes == 0 {
+        return PreparationAlias::from_parts(
+            None,
+            core::slice::from_raw_parts_mut(ptr::NonNull::<T>::dangling().as_ptr(), 0),
+        );
+    }
+    if mem::size_of::<T>() == 0 || region.bytes % mem::size_of::<T>() as u64 != 0 {
+        return Err(Error::Invalid);
+    }
+    let base = *ram.get(region.backing as usize).ok_or(Error::Invalid)?;
+    if base.is_null() {
+        return Err(Error::State);
+    }
+    let offset = usize::try_from(region.offset).map_err(|_| Error::Capacity)?;
+    let bytes = usize::try_from(region.bytes).map_err(|_| Error::Capacity)?;
+    let pointer = base.add(offset).cast::<T>();
+    if pointer as usize & (mem::align_of::<T>() - 1) != 0 {
+        return Err(Error::Invalid);
+    }
+    PreparationAlias::from_parts(
+        mapped_range(region, mappings)?,
+        core::slice::from_raw_parts_mut(pointer, bytes / mem::size_of::<T>()),
+    )
 }

@@ -3590,6 +3590,23 @@ impl<'c> Resources<'c> {
         self.resource_progress
             .ready_facts(self.instance, self.instance)
     }
+    /// Borrow the fixed preparation storage after every actual Mapping and
+    /// initialization fence. Legacy activations return `None`.
+    ///
+    /// # Safety
+    /// The caller retains this owner and excludes device/CPU writers until
+    /// every consumer of the returned aliases drains.
+    pub unsafe fn preparation_handoff(
+        &mut self,
+    ) -> Result<Option<crate::model::PreparationHandoff<'_>>> {
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        self.prepare_backings
+            .as_mut()
+            .map(|owner| owner.handoff())
+            .transpose()
+    }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a

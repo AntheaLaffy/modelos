@@ -178,6 +178,31 @@ pub struct PrepareRequirements {
 }
 
 impl PrepareRequirements {
+    /// Recover the architecture geometry represented by these charged
+    /// regions. Realization changes only backing identity, never this layout.
+    pub(super) fn layout(&self) -> PreparationLayout {
+        let region = |value: RegionRequirement| PreparationRegion {
+            bytes: value.bytes,
+            alignment: value.alignment,
+        };
+        let slot = |value: SlotRequirements| crate::model::PreparationSlotLayout {
+            rows: region(value.rows),
+            descriptor_source: region(value.descriptor_source),
+            descriptors: region(value.descriptors),
+            push: region(value.push),
+            readback: region(value.readback),
+            signal: region(value.signal),
+            relocations: region(value.relocations),
+            extra: region(value.extra),
+        };
+        PreparationLayout {
+            template_descriptors: region(self.template_descriptors),
+            template_push: region(self.template_push),
+            template_relocations: region(self.template_relocations),
+            slots: self.slots.map(|value| value.map(slot)),
+        }
+    }
+
     /// Coallocate architecture-declared preparation geometry into one RAM
     /// backing and one device backing. Immutable sources, CPU-writable slot
     /// regions and relocation tables stay in RAM; device descriptor targets
@@ -985,6 +1010,7 @@ mod tests {
             slots: [Some(slot), Some(slot)],
         };
         let prepare = PrepareRequirements::from_layout(declared).unwrap();
+        assert_eq!(prepare.layout(), declared);
         let ram = prepare.backings[0].unwrap();
         let vram = prepare.backings[1].unwrap();
         assert_eq!(ram.tier, Tier::Ram);
