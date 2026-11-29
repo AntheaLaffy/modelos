@@ -1549,6 +1549,41 @@ impl<'c> Resources<'c> {
         Self::device_bytes(kv, local, reserved.is_some())
     }
 
+    /// Fixed-shape preparation geometry derived only from facts already
+    /// retained by this Code. The ordinary room query and constructor both
+    /// call this before either one translates the layout into charged C7
+    /// backings, so neither path can silently omit a declared preparation.
+    fn preparation_layout(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+    ) -> Result<Option<PreparationLayout>> {
+        let model = code.model()?;
+        let Some(shape) = model.eager_preparation_shape() else {
+            return Ok(None);
+        };
+        let state = Self::device_layout(code, tokens, reserved)?.0.state;
+        let uploaded = code.uploaded()?;
+        let mut bank = 0usize;
+        for index in 0..uploaded.layout().modules {
+            bank = bank.max(
+                uploaded
+                    .module(index)
+                    .map_err(|_| Error::Invalid)?
+                    .template_bytes,
+            );
+        }
+        if bank == 0 {
+            return Err(Error::Invalid);
+        }
+        let compute_units = code
+            .channel_facts()
+            .2
+            .ok_or(Error::State)?
+            .units();
+        model.preparation_layout_before_code(shape, state, bank, compute_units)
+    }
+
     /// The one ordered resource demand used by both the room check and the
     /// constructor's admission seal.
     fn requirements(
@@ -1610,7 +1645,8 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
-        Self::short_tier_with_prepare(code, tokens, reserved, None)
+        let prepare = Self::preparation_layout(code, tokens, reserved)?;
+        Self::short_tier_with_prepare(code, tokens, reserved, prepare)
     }
 
     /// Use the same architecture-declared preparation geometry for the room
@@ -1802,7 +1838,9 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        Self::new_for_tokens_with_layout(code, space, now, tokens, reserved, None)
+        let prepare = Self::preparation_layout(code, tokens, reserved)
+            .map_err(|error| (error, None))?;
+        Self::new_for_tokens_with_layout(code, space, now, tokens, reserved, prepare)
     }
 
     /// Start the same activation with the architecture geometry used by its
