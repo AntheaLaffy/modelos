@@ -25,7 +25,7 @@ use crate::{
         state::kv::{KvBacking, KvPool, PoolSource, KV_EXTENTS},
         Ask, Kind, Tier,
     },
-    model::activation::Model,
+    model::activation::{Model, PreparationLayout},
     platform::objects::{self, RamBuffer},
     Error, Result,
 };
@@ -1607,14 +1607,26 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
+        Self::short_tier_with_prepare(code, tokens, reserved, None)
+    }
+
+    /// Use the same architecture-declared preparation geometry for the room
+    /// query that the constructor later consumes. `None` is the legacy path.
+    pub(crate) fn short_tier_with_prepare(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+    ) -> Result<Option<Tier>> {
         let identity = RequirementIdentity::legacy();
+        let prepare = prepare.map(PrepareRequirements::from_layout).transpose()?;
         match Self::resource_plan(
             code,
             tokens,
             reserved,
             identity,
             &BudgetTable::default(),
-            None,
+            prepare,
         )?
             .state()
         {
@@ -1771,12 +1783,28 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, None)
+        Self::new_for_tokens_with_layout(code, space, now, tokens, reserved, None)
     }
 
-    /// Start the same activation with caller-supplied, already validated
-    /// preparation geometry. The legacy entry passes None and is unchanged.
-    pub(crate) unsafe fn new_for_tokens_with_prepare(
+    /// Start the same activation with the architecture geometry used by its
+    /// room query. Translation into charged C7 backings happens exactly once
+    /// here; the legacy entry passes None and is unchanged.
+    pub(crate) unsafe fn new_for_tokens_with_layout(
+        code: &mut Code<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        tokens: u32,
+        reserved: &mut Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        let prepare = prepare
+            .map(PrepareRequirements::from_layout)
+            .transpose()
+            .map_err(|error| (error, None))?;
+        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, prepare)
+    }
+
+    unsafe fn new_for_tokens_with_prepare(
         code: &mut Code<'c>,
         space: &mut Space<'_>,
         now: u64,
