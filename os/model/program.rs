@@ -101,7 +101,7 @@ impl Eq for BindingKey<'_> {}
 
 /// Small writable regions separately reserved for each known preparation.
 /// Descriptor source lives in an independent CPU-written staging range.
-/// Extra retained release/timing/worker regions may be part of the same slot.
+/// Optional private dependency flags and timing reports share the same slot.
 #[derive(Clone, Copy)]
 pub struct SlotStorage<'a> {
     pub rows: MappedRange<'a>,
@@ -257,6 +257,53 @@ pub struct InstalledProgram<'a> {
     recorded_slot: SlotStorage<'a>,
 }
 
+impl InstalledProgram<'_> {
+    fn copy_range(range: MappedRange<'_>, address: u64, bytes: u32) -> Option<MappedRange<'_>> {
+        let offset = address.checked_sub(range.address())?;
+        range.sub(offset, u64::from(bytes)).ok()
+    }
+
+    fn validate_copies(&self, copies: &[CopyOperands]) -> Result<()> {
+        let areas = self.recorded_slot;
+        let recorded_copies = self.template.recorded_copies();
+        if recorded_copies.len() != copies.len() {
+            return Err(Error::Invalid);
+        }
+        let port = |address: u64, bytes: u32| {
+            self.recorded_for
+                .operands
+                .iter()
+                .copied()
+                .find(|&range| Self::copy_range(range, address, bytes).is_some())
+        };
+        let private = [
+            areas.descriptor_source,
+            areas.descriptors,
+            areas.push,
+            areas.signal,
+        ];
+        let touches_private = |range: MappedRange<'_>| {
+            private
+                .iter()
+                .chain(areas.extra)
+                .any(|&other| range.overlaps(other))
+        };
+        for (original, copy) in recorded_copies.zip(copies) {
+            let original = original.map_err(|_| Error::Invalid)?;
+            let src = port(original.source, original.bytes)
+                .and_then(|range| Self::copy_range(range, copy.source, copy.bytes))
+                .ok_or(Error::Invalid)?;
+            let dst = port(original.destination, original.bytes)
+                .and_then(|range| Self::copy_range(range, copy.destination, copy.bytes))
+                .ok_or(Error::Invalid)?;
+            if src.overlaps(dst) || touches_private(src) || touches_private(dst) {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Entries are supplied by the owner. Template bytes and their retained
 /// Mapping owners remain outside this metadata array.
 pub struct ProgramCache<'a, 'slots> {
@@ -376,23 +423,7 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
         {
             return Err(Error::Invalid);
         }
-        let operand = |address: u64, bytes: u32| {
-            key.operands
-                .iter()
-                .copied()
-                .chain(areas.ranges())
-                .find_map(|range| {
-                    let offset = address.checked_sub(range.address())?;
-                    range.sub(offset, u64::from(bytes)).ok()
-                })
-        };
-        for copy in copies {
-            let src = operand(copy.source, copy.bytes).ok_or(Error::Invalid)?;
-            let dst = operand(copy.destination, copy.bytes).ok_or(Error::Invalid)?;
-            if src.overlaps(dst) {
-                return Err(Error::Invalid);
-            }
-        }
+        record.validate_copies(copies)?;
 
         let recording = record
             .template
@@ -431,6 +462,36 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 
     pub fn recording(&self) -> Recording {
         self.recording
+    }
+
+    pub fn slot(&self) -> BindingSlot {
+        self.slot.identity()
+    }
+
+    /// Reuse the same drained command slot, updating only declared data.
+    /// # Safety
+    /// The original adapter has cleared this submission after actual drain.
+    /// No other producer wrote the private CPU command or descriptor source.
+    /// The current key and arguments meet the same owner and retained operand
+    /// requirements as `ProgramCache::bind_with_arguments`.
+    pub unsafe fn refresh(
+        mut self,
+        current: BindingKey<'_>,
+        copies: &[CopyOperands],
+        arguments: &[&[u8]],
+    ) -> Result<Self> {
+        if self.record.recorded_for != current {
+            return Err(Error::Stale);
+        }
+        self.record.validate_copies(copies)?;
+        let generation = next_id()?;
+        self.record
+            .template
+            .refresh_fixed_slot(&mut self.storage, copies, arguments)
+            .map_err(|_| Error::Invalid)?;
+        self.slot.identity.generation = generation;
+        self.key.bindings = generation;
+        Ok(self)
     }
 
     /// # Safety
@@ -1016,12 +1077,13 @@ mod tests {
             context: generation,
             channel: generation,
         };
-        let operands = [area.rows, area.readback];
+        let metadata_port = MappedRange::new(&alias, 24580, 256).unwrap();
+        let operands = [area.rows, metadata_port, area.readback];
         let binding = BindingKey {
             domain,
             operands: &operands,
         };
-        let wrong_operands = [areas(&b).rows, area.readback];
+        let wrong_operands = [areas(&b).rows, metadata_port, area.readback];
         let other_binding = BindingKey {
             domain,
             operands: &wrong_operands,
@@ -1039,7 +1101,7 @@ mod tests {
         );
         let mut another_space = super::test_support::Owner::new();
         let same_va = another_space.map_in(Tier::Ram, a.virtual_address(), a.bytes());
-        let remapped = [areas(&same_va).rows, area.readback];
+        let remapped = [areas(&same_va).rows, metadata_port, area.readback];
         assert!(
             binding
                 != BindingKey {
@@ -1078,6 +1140,14 @@ mod tests {
         recorder
             .upload_descriptors(area.descriptor_source.address())
             .unwrap();
+        let copy_slots = [recorder
+            .copy_slot(area.rows.address(), metadata_port.address() + 4, 4)
+            .unwrap()];
+        let copy = CopyOperands {
+            source: area.rows.address() + 4,
+            destination: metadata_port.address() + 16,
+            bytes: 4,
+        };
         let mut constants = [ConstantBank::default(); 8];
         constants[0] = ConstantBank {
             address: 64,
@@ -1114,11 +1184,16 @@ mod tests {
         };
         let mut cpu_source = Descriptors([0; 8192]);
         let mut cpu_push = [0; 256];
-        let template =
-            ProgramTemplate::retain(key, &recorded, &mut cpu_source.0, &mut cpu_push, &[])
-                .unwrap()
-                .with_arguments(&arguments)
-                .unwrap();
+        let template = ProgramTemplate::retain(
+            key,
+            &recorded,
+            &mut cpu_source.0,
+            &mut cpu_push,
+            &copy_slots,
+        )
+        .unwrap()
+        .with_arguments(&arguments)
+        .unwrap();
         let mut entries = [None];
         let mut cache = ProgramCache::new(&mut entries);
         let reference = unsafe { cache.install(key, template, binding, area) }.unwrap();
@@ -1164,6 +1239,34 @@ mod tests {
             },
             Err(Error::Stale)
         ));
+        let protected = CopyOperands {
+            destination: area.signal.address(),
+            ..copy
+        };
+        let protected_alias = CopyOperands {
+            destination: metadata_port.address(),
+            ..copy
+        };
+        let wrong_port = CopyOperands {
+            destination: area.readback.address(),
+            ..copy
+        };
+        for copy in [protected, protected_alias, wrong_port] {
+            let slot = slots.reserve().unwrap().unwrap();
+            let bind = unsafe {
+                cache.bind_with_arguments(
+                    reference,
+                    binding,
+                    slot,
+                    storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                    &[copy],
+                    &[&[39; 16]],
+                )
+            };
+            assert!(matches!(bind, Err(Error::Invalid)));
+        }
+        assert!(staged.0.iter().all(|&byte| byte == 0xff));
+        assert!(push.iter().all(|&word| word == u32::MAX));
         let mut fifo = [0u64; 2];
         let mut userd = [0u32; 0x90 / 4];
         let mut doorbell = [0u32; 0x94 / 4];
@@ -1196,7 +1299,7 @@ mod tests {
                 binding,
                 old,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-                &[],
+                &[copy],
                 &[&[39; 16]],
             )
         }
@@ -1211,7 +1314,7 @@ mod tests {
             &bound.storage.descriptor_bytes[0x390..recording.bytes],
             &recorded.descriptors()[0x390..]
         );
-        let mappings = [&a];
+        let mappings = [&a, &alias];
         gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap())
             .unwrap();
         let gpu_key = bound.key();
@@ -1224,20 +1327,19 @@ mod tests {
             },
             after: &[],
         };
-        let prepared = unsafe {
-            bound.prepare_step::<_, 1>(
-                StepId::reserve().unwrap(),
-                &[node],
-                &[],
-                &[Some(&gpu)],
-                StepDeps {
-                    resources: (),
-                    output: None,
-                },
-            )
-        }
-        .ok()
-        .unwrap();
+        let id = StepId::reserve().unwrap();
+        let deps = StepDeps {
+            resources: (),
+            output: None,
+        };
+        let doubled =
+            unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], deps) };
+        let (error, id, bound, deps) = doubled.err().unwrap();
+        assert_eq!(error, Error::Invalid);
+        assert_eq!(gpu.channel().put(), 0);
+        let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], deps) }
+            .ok()
+            .unwrap();
         let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut gpu];
         let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
@@ -1261,7 +1363,15 @@ mod tests {
         let (bound, ()) = flight.retire().ok().unwrap();
         assert_eq!(gpu.channel().put(), 1);
         gpu.clear_prepared().unwrap();
-        drop(bound);
+        let warm = unsafe { bound.refresh(binding, &[copy], &[&[49; 16]]) }.unwrap();
+        assert_eq!(warm.slot().index(), current.index());
+        assert!(warm.slot().generation() > current.generation());
+        assert_eq!(warm.storage.descriptor_bytes[0x380..0x390], [49; 16]);
+        assert_eq!(
+            &warm.storage.descriptor_bytes[0x390..recording.bytes],
+            &recorded.descriptors()[0x390..]
+        );
+        drop(warm);
 
         staged.0.fill(0xbe);
         push.fill(u32::MAX);
@@ -1274,7 +1384,7 @@ mod tests {
                 binding,
                 reused,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-                &[],
+                &[copy],
                 &[&[57; 16]],
             )
         }
