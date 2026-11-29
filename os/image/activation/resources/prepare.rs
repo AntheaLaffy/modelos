@@ -55,6 +55,10 @@ impl PrepareBackings {
             let alignment = backing.ask.alignment.max(4096);
             let id = match backing.tier {
                 Tier::Ram => {
+                    let bytes = match usize::try_from(backing.ask.bytes) {
+                        Ok(bytes) => bytes,
+                        Err(_) => return Err((Error::Capacity, this)),
+                    };
                     let buffer = match RamBuffer::allocate(
                         Kind::Program as u32,
                         backing.ask.bytes,
@@ -63,6 +67,10 @@ impl PrepareBackings {
                         Ok(buffer) => buffer,
                         Err(_) => return Err((Error::Capacity, this)),
                     };
+                    // This newly allocated backing has no prior reader. Give
+                    // every later typed alias initialized storage exactly
+                    // once, before any MMU mapping can expose it to a device.
+                    ptr::write_bytes(buffer.pointer(), 0, bytes);
                     let id = buffer.object();
                     this.ram[index] = Some(buffer);
                     this.allocations[index].id = Some(id);
