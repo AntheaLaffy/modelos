@@ -1319,6 +1319,21 @@ pub(crate) const BODY_NODES: usize = 1 << 16;
 /// The body's one activation Step.
 pub(crate) type BodyStep = Step<'static, BODY_NODES, 0>;
 
+/// The cache's immutable layout survives a pre-I/O RAM admission wait.
+/// Retry only the unadmitted suffix; replaying chunk zero into Resident's
+/// consecutive-slot cursor is a malformed layout, not memory pressure.
+fn graph_cache_layout(
+    resident: &mut crate::memory::tier::resident::Resident,
+    slots: u32,
+    mut chunk: impl FnMut(usize) -> Result<Option<crate::memory::tier::resident::CacheChunk>>,
+) -> Result<()> {
+    for index in resident.wanted_chunks()..MAX_CACHE_CHUNKS {
+        let Some(next) = chunk(index)? else { break };
+        resident.admit(next, slots)?;
+    }
+    Ok(())
+}
+
 fn graph_ram_requests(arenas: [u64; 3], reads: usize) -> Result<[(u64, u64); 4]> {
     const LARGE: u64 = 2 << 20;
     let mut requests = [(0, LARGE); 4];
@@ -1791,12 +1806,9 @@ impl Body {
             return Ok(());
         };
         if let Some(cache) = model.cache() {
-            for c in 0..MAX_CACHE_CHUNKS {
-                let Some(chunk) = model.cache_chunk(c)? else {
-                    break;
-                };
-                self.resident.admit(chunk, cache.slots)?;
-            }
+            graph_cache_layout(&mut self.resident, cache.slots, |index| {
+                model.cache_chunk(index)
+            })?;
         }
         // Mandatory arenas precede the optional cache. Ask the original RAM
         // allocator about their actual ordered extents before opening the
@@ -3195,6 +3207,117 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn graph_cache_layout_survives_fragmented_ram_admission_retries() {
+        use crate::memory::tier::resident::{CacheChunk, Resident};
+        use crate::memory::{Kind, ObjectMemory, Range, Tier};
+        const L: u64 = 2 << 20;
+        const GAP: u64 = 0xe0000000;
+        const FREE: u64 = 0x2a693ad00;
+        let mut memory = ObjectMemory::<32, 64>::new(75);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: L,
+                    bytes: 2 * GAP + L,
+                },
+            )
+            .unwrap();
+        let left = memory.allocate(Kind::Program, Tier::Ram, GAP, L).unwrap();
+        let barrier = memory.allocate(Kind::Program, Tier::Ram, L, L).unwrap();
+        memory.free(left).unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 32 << 30,
+                    bytes: GAP,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 48 << 30,
+                    bytes: FREE - 3 * GAP,
+                },
+            )
+            .unwrap();
+        let requests = super::graph_ram_requests([0, 0x149c00000, 0], 1083).unwrap();
+        assert_eq!(
+            requests.iter().map(|(bytes, _)| *bytes).sum::<u64>(),
+            0x149d50528
+        );
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE);
+        assert_eq!(memory.largest_free_aligned(Tier::Ram, L).unwrap(), GAP);
+        let mut resident = Resident::new();
+        let chunk = |index: usize| -> crate::Result<Option<CacheChunk>> {
+            Ok((index < 50).then_some(CacheChunk {
+                first: index as u32,
+                slots: 1,
+                offset: index as u64 * L,
+                bytes: L,
+            }))
+        };
+        let before = memory.stats(Tier::Ram);
+        for _ in 0..3 {
+            // These are the two original pre-I/O parts of Body::prepare:
+            // keep the same cache declaration, then ask for the same RAM arenas.
+            super::graph_cache_layout(&mut resident, 50, chunk)
+                .expect("a RAM retry keeps the original admitted cache layout");
+            assert_eq!(resident.wanted_chunks(), 50);
+            let order = super::graph_arena_order(&requests);
+            assert!(memory
+                .needs_room_for(
+                    Tier::Ram,
+                    order
+                        .into_iter()
+                        .chain(core::iter::once(3))
+                        .map(|i| Ok(requests[i]))
+                )
+                .unwrap());
+            assert_eq!(
+                memory.stats(Tier::Ram),
+                before,
+                "a wait allocates no partial targets"
+            );
+            for i in 0..50 {
+                assert_eq!(resident.target(i), Some((L, i as u64 * L)));
+            }
+        }
+        // Reclaim the original neighbour: coalescing creates the arena's extent.
+        memory.free(barrier).unwrap();
+        super::graph_cache_layout(&mut resident, 50, chunk).unwrap();
+        let order = super::graph_arena_order(&requests);
+        assert!(!memory
+            .needs_room_for(
+                Tier::Ram,
+                order
+                    .into_iter()
+                    .chain(core::iter::once(3))
+                    .map(|i| Ok(requests[i]))
+            )
+            .unwrap());
+        let mut targets = alloc::vec::Vec::new();
+        for i in order.into_iter().chain(core::iter::once(3)) {
+            let (bytes, alignment) = requests[i];
+            if bytes != 0 {
+                targets.push(
+                    memory
+                        .allocate(Kind::Program, Tier::Ram, bytes, alignment)
+                        .unwrap(),
+                );
+            }
+        }
+        assert_eq!(resident.wanted_chunks(), 50);
+        for target in targets {
+            memory.free(target).unwrap();
+        }
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, FREE + L);
     }
 
     #[test]
