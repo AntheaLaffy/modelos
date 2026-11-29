@@ -1414,3 +1414,25 @@ fn actual_image_06b_checkpoint_uses_the_bound_runtime_state_codec() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn actual_image_06b_full64_prompt_keeps_a_shorter_prefix_after_one_round() {
+    std::thread::Builder::new()
+        .stack_size(32 << 20)
+        .spawn(|| {
+            actual_image_projection(
+                &paths::present(paths::native_image("0.6b")),
+                &[64],
+                false,
+                true,
+                true,
+                1,
+                false,
+                None,
+                true,
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

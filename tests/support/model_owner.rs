@@ -381,6 +381,41 @@ fn drive_observe<'a>(
                         bytes += region.bytes;
                     }
                     assert_eq!(bytes, layout.space.payload_bytes);
+                    // The full prompt sampled in one real native Program.
+                    // A shorter reusable KV prefix is projected afterwards,
+                    // without a second inference round or an earlier Commit.
+                    let cut = (committed.position - 1) as u32;
+                    assert_eq!(gpu.preferred_prefix_tokens(w.position, cut), Ok(None));
+                    let prefix = gpu
+                        .request_checkpoint_layout(*w, StateCopy::SavePrefix(cut))
+                        .unwrap()
+                        .unwrap();
+                    assert_eq!(prefix.version.position, u64::from(cut));
+                    assert_eq!(prefix.version.epoch, committed.epoch);
+                    assert_eq!(
+                        prefix.version.history,
+                        [
+                            prompt[cut as usize - 2] as i32,
+                            prompt[cut as usize - 1] as i32
+                        ]
+                    );
+                    assert!(prefix.space.payload_bytes < layout.space.payload_bytes);
+                    let mut prefix_schema = vec![0; prefix.schema_bytes];
+                    let mut prefix_regions =
+                        vec![Region::default(); prefix.space.region_capacity as usize];
+                    assert_eq!(
+                        gpu.encode_request_checkpoint(
+                            *w,
+                            StateCopy::SavePrefix(cut),
+                            &mut prefix_schema,
+                            &mut prefix_regions
+                        ),
+                        Ok(prefix)
+                    );
+                    assert_eq!(
+                        prefix_regions.iter().map(|r| r.bytes).sum::<u64>(),
+                        prefix.space.payload_bytes
+                    );
                     assert_eq!(gpu.request_version(*w).unwrap(), committed);
                     assert_eq!(
                         gpu.request_checkpoint_layout(*w, StateCopy::Restore(committed)),

@@ -647,7 +647,10 @@ impl<'a> Native<'a> {
             crate::qwen3_5::prefill::preferred_prefix_tokens(position, maximum, chunk)
                 .map_err(|_| Error::Invalid)
         } else {
-            Ok(Some(maximum))
+            // Append-only KV can project an earlier committed prefix with
+            // SavePrefix. Finish this prompt in its ordinary row budget;
+            // the Store still saves prompt_len - 1 for identical-prompt hits.
+            Ok(None)
         }
     }
     /// # Safety
