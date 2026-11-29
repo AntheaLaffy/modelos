@@ -1443,6 +1443,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             modelos_core::model::Model::execution_layout_for_device(self, registry, compute_units)?;
         qwen::activation::dense_preparation_layout(layout.staging, state.metadata_bytes).map(Some)
     }
+    fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
+        Some(qwen3::arch::DENSE_DECODE_CLASS)
+    }
     unsafe fn initialize_inputs(
         &self,
         range: MappedRange<'a>,

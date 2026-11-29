@@ -256,6 +256,15 @@ pub trait Model<'a> {
     ) -> Result<Option<PreparationLayout>> {
         Ok(None)
     }
+    /// One fixed shape this admitted model chooses to prepare before its first
+    /// binding becomes Ready. This is a model/graph declaration, not a C7
+    /// inference from a name or from the scheduler's unrelated capacity
+    /// summary. `None` keeps activation on the established path. Selecting
+    /// among several shapes from queued work requires a later pre-activation
+    /// C4 intent rather than reusing the post-Ready Step plan.
+    fn eager_preparation_shape(&self) -> Option<crate::model::graph::ShapeClassId> {
+        None
+    }
     /// # Safety
     /// `words` is the exact exclusive coherent alias of the fenced `range`;
     /// retain it and the original reservation source through every reader.
