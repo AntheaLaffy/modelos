@@ -110,6 +110,17 @@ pub mod ring {
     static HEAD: AtomicU64 = AtomicU64::new(0);
     /// Lines dropped because the ring was full between flushes.
     static DROPPED: AtomicU64 = AtomicU64::new(0);
+    static FLUSHES: AtomicU64 = AtomicU64::new(0);
+    static FLUSH_CPU_NS: AtomicU64 = AtomicU64::new(0);
+
+    /// Cumulative nonempty serial flushes and their owner CPU wall time.
+    /// Reading these counters neither writes the port nor empties evidence.
+    pub fn flush_cost() -> (u64, u64) {
+        (
+            FLUSHES.load(Ordering::Relaxed),
+            FLUSH_CPU_NS.load(Ordering::Relaxed),
+        )
+    }
 
     /// Append bytes; a line that does not fit is dropped whole.
     pub fn record(bytes: &[u8]) {
@@ -158,6 +169,10 @@ pub mod ring {
     pub unsafe fn flush() {
         let used = HEAD.load(Ordering::Acquire) as usize;
         let dropped = DROPPED.swap(0, Ordering::Relaxed);
+        if used == 0 && dropped == 0 {
+            return;
+        }
+        let started = crate::platform::envelope::now_ns();
         // Safety: one writer, so the recorded range is stable across the read.
         let data = core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used);
         for byte in data {
@@ -169,6 +184,11 @@ pub mod ring {
             super::role_hex(dropped);
             super::write_str(c";\n".as_ptr().cast());
         }
+        FLUSHES.fetch_add(1, Ordering::Relaxed);
+        FLUSH_CPU_NS.fetch_add(
+            crate::platform::envelope::now_ns().saturating_sub(started),
+            Ordering::Relaxed,
+        );
     }
 }
 

@@ -179,6 +179,7 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     {
         let ready = crate::platform::envelope::now_ns();
         use crate::log::{put, put_hex, ring};
+        let (serial_flushes, serial_ns) = ring::flush_cost();
         let mut line = [0u8; 256];
         let mut at = put(&mut line, 0, b"ROLE_TEXT_INPUT prepared");
         for (name, value) in [
@@ -188,6 +189,8 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
             (b" prepare_ns=", prepared_at.saturating_sub(started)),
             (b" adopt_ns=", ready.saturating_sub(prepared_at)),
             (b" ready_ns=", ready),
+            (b" serial_ns=", serial_ns),
+            (b" serial_flushes=", serial_flushes),
         ] {
             at = put(&mut line, at, name);
             at = put_hex(&mut line, at, value);
