@@ -64,13 +64,7 @@ impl World {
     fn map_object_at(&mut self, va: u64, id: ObjectId) -> Mapping {
         let quiet = unsafe { Quiescent::after_work_fence() };
         self.tables
-            .map(
-                &mut self.memory,
-                &mut self.hw,
-                id,
-                va,
-                &quiet,
-            )
+            .map(&mut self.memory, &mut self.hw, id, va, &quiet)
             .unwrap()
             .finish(&mut self.tables, &mut self.hw)
             .ok()
@@ -618,7 +612,10 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
     let sparse = MappedRange::sparse(&first, &sparse_more, 16384).unwrap();
     assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
     assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
-    assert!(sparse.sub(12288, 16).unwrap().same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
+    assert!(sparse
+        .sub(12288, 16)
+        .unwrap()
+        .same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
 }
 #[test]
 fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
@@ -678,8 +675,20 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
     assert_eq!(reader_a.version(), lease.version());
     assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
 
-    let private = pool.reserve_lease(&mut world.memory, Handle { slot: 1, generation: 1 },
-        KvDemand { request: 2, prompt: 5, output: 2 }).unwrap();
+    let private = pool
+        .reserve_lease(
+            &mut world.memory,
+            Handle {
+                slot: 1,
+                generation: 1,
+            },
+            KvDemand {
+                request: 2,
+                prompt: 5,
+                output: 2,
+            },
+        )
+        .unwrap();
     assert!(private.slot(0).unwrap() > reader_a.page().first_slot());
     unsafe { private.initialize_after_fence() }.unwrap();
     assert!(private.check_begin(13, 0, 5).is_ok());
@@ -715,7 +724,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             KvPool,
         },
         model::program::{
-            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepId, StepProgress,
+            BindingSlot, LaunchOutcome, PreparedStep, StepDeps, StepDeviceSet, StepId, StepProgress,
         },
         Handle, Work,
     };
@@ -851,11 +860,13 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     }
     .unwrap();
     let mut failed = FailedWriter(None);
+    let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut failed];
-    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
+    else {
         panic!("the writer was accepted before failing");
     };
-    let StepProgress::Drained(failed) = flight.poll().unwrap() else {
+    let StepProgress::Drained(failed) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
         panic!("the failed writer returned its fence");
     };
     assert_eq!(abort(&failed, &mut writes), Ok(AbortState::RetainedUnknown));
@@ -894,14 +905,19 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         ready: &ready,
         ticket: None,
     };
+    let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut copy];
-    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
+    else {
         panic!("the original state copy should be accepted");
     };
-    assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Pending
+    ));
     assert_eq!(lease.writer(), Some(failed_serial));
     ready.set(true);
-    let StepProgress::Complete(done) = flight.poll().unwrap() else {
+    let StepProgress::Complete(done) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
         panic!("the exact restore copy fenced");
     };
     assert_eq!(

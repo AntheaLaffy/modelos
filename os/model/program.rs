@@ -557,6 +557,17 @@ pub struct StepDeps<'a, R> {
     pub output: Option<&'a dyn StepOutput>,
 }
 
+/// Identifies the original adapters of one live execution binding. Keep
+/// this value across owner passes, and use a new set when replacing the
+/// Space/Context/Channel. Device wrappers may be reconstructed per pass.
+pub struct StepDeviceSet(u64);
+
+impl StepDeviceSet {
+    pub fn new() -> Result<Self> {
+        next_id().map(Self)
+    }
+}
+
 /// Sealed once over immutable Work and a complete dependency list.
 #[must_use]
 pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
@@ -607,13 +618,14 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     }
 
     /// # Safety
-    /// These are the actual, exclusively held device adapters for this
-    /// Program's nodes. Their queues contain no unrelated flight. They must
-    /// honor the Device fence contract including after cancel and error.
-    pub unsafe fn launch<'q, 'd>(
+    /// The set names these actual, exclusively held adapters in device-index
+    /// order. Their queues contain no unrelated flight. They honor the Device
+    /// fence contract including after cancel and error.
+    pub unsafe fn launch(
         mut self,
-        devices: &'q mut [&'d mut dyn Device],
-    ) -> LaunchOutcome<'a, 'q, 'd, R, N> {
+        set: &StepDeviceSet,
+        devices: &mut [&mut dyn Device],
+    ) -> LaunchOutcome<'a, R, N> {
         let posted = self.step.post_ready(devices);
         match posted {
             Ok(0) => LaunchOutcome::Busy(self),
@@ -624,7 +636,8 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
                 let uncertain = posted.is_err();
                 let ticket = StepTicket {
                     flight: ManuallyDrop::new(self),
-                    devices,
+                    device_set: set.0,
+                    device_count: devices.len(),
                 };
                 if uncertain {
                     LaunchOutcome::Quarantined(ticket)
@@ -655,22 +668,24 @@ impl<R, const N: usize> WithdrawnStep<'_, R, N> {
 }
 
 #[must_use]
-pub enum LaunchOutcome<'a, 'q, 'd, R, const N: usize> {
+pub enum LaunchOutcome<'a, R, const N: usize> {
     Busy(PreparedStep<'a, R, N>),
     Rejected(Error, PreparedStep<'a, R, N>),
-    Accepted(StepTicket<'a, 'q, 'd, R, N>),
-    Quarantined(StepTicket<'a, 'q, 'd, R, N>),
+    Accepted(StepTicket<'a, R, N>),
+    Quarantined(StepTicket<'a, R, N>),
 }
 
-/// Owns the same preparation after the first accepted Op. The device table
-/// stays exclusively borrowed so subsequent collection uses those same rings.
+/// Owns the same preparation after the first accepted Op. The owner
+/// reborrows its device adapters on each pass while this ticket retains the
+/// accepted storage and the set identity.
 #[must_use]
-pub struct StepTicket<'a, 'q, 'd, R, const N: usize = { crate::step::ROUND_NODES }> {
+pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     flight: ManuallyDrop<PreparedStep<'a, R, N>>,
-    devices: &'q mut [&'d mut dyn Device],
+    device_set: u64,
+    device_count: usize,
 }
 
-impl<R, const N: usize> StepTicket<'_, '_, '_, R, N> {
+impl<R, const N: usize> StepTicket<'_, R, N> {
     pub fn id(&self) -> u64 {
         self.flight.id()
     }
@@ -685,11 +700,22 @@ impl<R, const N: usize> StepTicket<'_, '_, '_, R, N> {
         }
     }
 
-    pub fn poll(&mut self) -> Result<StepProgress<'_>> {
+    /// # Safety
+    /// These are the same underlying adapters, in the same index order,
+    /// that accepted the Step. The set has remained exclusive to their
+    /// original queues; the caller collects no completions outside this poll.
+    pub unsafe fn poll(
+        &mut self,
+        set: &StepDeviceSet,
+        devices: &mut [&mut dyn Device],
+    ) -> Result<StepProgress<'_>> {
+        if set.0 != self.device_set || devices.len() != self.device_count {
+            return Err(Error::Stale);
+        }
         let flight = &mut *self.flight;
         if !flight.step.is_drained() {
-            flight.step.post_ready(self.devices)?;
-            for (index, device) in self.devices.iter_mut().enumerate() {
+            flight.step.post_ready(devices)?;
+            for (index, device) in devices.iter_mut().enumerate() {
                 let collected = device.poll().and_then(|completion| match completion {
                     Some(completion) => flight.step.complete(index, completion),
                     None => Ok(()),
@@ -730,7 +756,7 @@ impl<R, const N: usize> StepTicket<'_, '_, '_, R, N> {
     }
 }
 
-impl<R, const N: usize> Drop for StepTicket<'_, '_, '_, R, N> {
+impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
     fn drop(&mut self) {
         if self.flight.step.is_drained() {
             // An abandoned unknown flight retains its owners. Returning its
@@ -872,27 +898,40 @@ mod tests {
             unknown: false,
             ticket: None,
         };
+        let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut queue];
         let held = Rc::new(());
         let prepared = prepare(Rc::clone(&held));
         let id = prepared.id();
-        let prepared = match unsafe { prepared.launch(&mut devices) } {
+        let prepared = match unsafe { prepared.launch(&set, &mut devices) } {
             LaunchOutcome::Busy(prepared) => prepared,
             _ => panic!("Busy must return the preparation"),
         };
         assert_eq!(prepared.id(), id);
-        let mut flight = match unsafe { prepared.launch(&mut devices) } {
+        let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("the same Program should accept on retry"),
         };
         let next = BindingSlot::new(1, 1, 1).unwrap();
         assert_ne!(next, flight.slot());
-        assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+            StepProgress::Pending
+        ));
         flight.cancel();
-        assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+            StepProgress::Pending
+        ));
         assert_eq!(Rc::strong_count(&held), 2);
         ready.set(true);
-        match flight.poll().unwrap() {
+        let stale_set = StepDeviceSet::new().unwrap();
+        assert!(matches!(
+            unsafe { flight.poll(&stale_set, &mut devices) },
+            Err(Error::Stale)
+        ));
+        let mut devices: [&mut dyn Device; 1] = [&mut queue];
+        match unsafe { flight.poll(&set, &mut devices) }.unwrap() {
             StepProgress::Drained(proof) => {
                 assert_eq!(proof.id(), id);
                 assert_eq!(proof.status(), Status::Cancelled);
@@ -922,12 +961,16 @@ mod tests {
             }
         }
         let released = Cell::new(false);
+        let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut queue];
-        let mut flight = match unsafe { prepare(Pin(&released)).launch(&mut devices) } {
+        let mut flight = match unsafe { prepare(Pin(&released)).launch(&set, &mut devices) } {
             LaunchOutcome::Accepted(flight) => flight,
             _ => panic!("the device accepted before its fence became uncertain"),
         };
-        assert!(matches!(flight.poll(), Err(Error::Quarantined)));
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) },
+            Err(Error::Quarantined)
+        ));
         drop(flight.retire().err().unwrap());
         assert!(!released.get());
         assert_eq!(queue.accepts, 1);
@@ -1195,8 +1238,10 @@ mod tests {
         }
         .ok()
         .unwrap();
+        let set = StepDeviceSet::new().unwrap();
         let mut devices: [&mut dyn Device; 1] = [&mut gpu];
-        let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&mut devices) }) else {
+        let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
+        else {
             panic!("the bound compute Program must post");
         };
         let current = flight.slot();
@@ -1204,9 +1249,15 @@ mod tests {
         assert_eq!(next.identity().index(), 1);
         assert_ne!(current, next.identity());
         assert!(slots.reserve().unwrap().is_none());
-        assert!(matches!(flight.poll().unwrap(), StepProgress::Pending));
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+            StepProgress::Pending
+        ));
         unsafe { signal.get().write_volatile(91) };
-        assert!(matches!(flight.poll().unwrap(), StepProgress::Complete(_)));
+        assert!(matches!(
+            unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+            StepProgress::Complete(_)
+        ));
         let (bound, ()) = flight.retire().ok().unwrap();
         assert_eq!(gpu.channel().put(), 1);
         gpu.clear_prepared().unwrap();
