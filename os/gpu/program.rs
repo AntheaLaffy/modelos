@@ -70,6 +70,17 @@ impl StagingLayout {
             kernels,
         })
     }
+
+    /// Bound the caller-owned relocation sites for recording and retaining
+    /// this layout. Each native kernel adds one site in its descriptors.
+    /// Every other site occupies a distinct span of at least six push words
+    /// (the shortest is a semaphore acquire). Unsupported commands can still
+    /// produce a fixed-binding Program even with sufficient storage.
+    pub fn relocation_slots(self) -> Result<usize> {
+        self.kernels
+            .checked_add(self.push_words / 6)
+            .ok_or(super::Error::Bounds)
+    }
 }
 
 /// Publish a root for already uploaded immutable descriptors. The first root

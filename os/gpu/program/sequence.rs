@@ -1983,7 +1983,7 @@ mod encoding_tests {
         use crate::{
             gpu::{
                 page_tables::Mapping,
-                program::{ArgumentSlot, ProgramTemplate, Storage, Timing},
+                program::{ArgumentSlot, ProgramTemplate, StagingLayout, Storage, Timing},
                 Parameter,
             },
             memory::{state::transfer::MappedRange, Tier},
@@ -2116,11 +2116,19 @@ mod encoding_tests {
 
         let mut first = Slot::new();
         let mut storage = first.storage(&from);
-        let mut sites = [RelocationSlot::EMPTY; 20];
-        let (recording, manifest, copy, arg) = record(&mut storage, &mut sites, old_copy, [0; 8]);
+        let capacity = StagingLayout {
+            descriptors: storage.descriptor_bytes.len(),
+            push_words: storage.push_words.len(),
+            kernels: 3,
+        }
+        .relocation_slots()
+        .unwrap();
+        let mut sites = [RelocationSlot::EMPTY; 64];
+        let (recording, manifest, copy, arg) =
+            record(&mut storage, &mut sites[..capacity], old_copy, [0; 8]);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
-        let mut retained = [RelocationSlot::EMPTY; 20];
+        let mut retained = [RelocationSlot::EMPTY; 64];
         let copy_slots = [copy];
         let arguments = [arg];
         let key = TemplateKey {
@@ -2134,7 +2142,7 @@ mod encoding_tests {
                 .unwrap()
                 .with_arguments(&arguments)
                 .unwrap()
-                .with_relocations(manifest, &mut retained)
+                .with_relocations(manifest, &mut retained[..capacity])
                 .unwrap();
 
         let mut second = Slot::new();
