@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: MIT
 //! Walk the architecture graph over an Instance's bound operands.
 
-use super::schema::{Graph, Operand, ShapeClassId, MAX_BUFFERS, OPERANDS};
-use crate::{Error, Result};
+use super::schema::{Graph, Operand, PassShape, ShapeClassId, MAX_BUFFERS, OPERANDS};
+use crate::{
+    gpu::{
+        self,
+        program::{RecordedProgram, RecordedRelocations, Sequence},
+    },
+    Error, Result,
+};
 
 /// An operand as the composer resolved it for one layer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,15 +53,37 @@ pub fn compose(
     rows: u32,
     arena: u64,
 ) -> Result<usize> {
+    walk(
+        graph,
+        places,
+        layers,
+        segments,
+        rows,
+        arena,
+        core::convert::identity,
+        |op, layer, rows, operands| vocabulary.emit(op, layer, rows, operands),
+    )
+}
+
+fn walk<E>(
+    graph: &Graph<'_>,
+    places: &dyn Places,
+    layers: core::ops::Range<u32>,
+    segments: u32,
+    rows: u32,
+    arena: u64,
+    graph_error: impl Fn(Error) -> E,
+    mut emit: impl FnMut(&str, u32, u32, &[Resolved]) -> core::result::Result<(), E>,
+) -> core::result::Result<usize, E> {
     if rows == 0 || layers.is_empty() {
-        return Err(Error::Invalid);
+        return Err(graph_error(Error::Invalid));
     }
     let mut offsets = [0u64; MAX_BUFFERS];
-    graph.layout(rows, &mut offsets)?;
+    graph.layout(rows, &mut offsets).map_err(&graph_error)?;
     let mut emitted = 0usize;
     for layer in layers {
         for i in 0..graph.stages() {
-            let s = graph.stage(i)?;
+            let s = graph.stage(i).map_err(&graph_error)?;
             if !s.applies(layer) || (segments >> s.segment) & 1 == 0 {
                 continue;
             }
@@ -65,14 +93,14 @@ pub fn compose(
                     Operand::BUFFER => (
                         arena
                             .checked_add(offsets[o.index as usize])
-                            .ok_or(Error::Capacity)?,
-                        graph.buffer_bytes(o.index, rows)?,
+                            .ok_or_else(|| graph_error(Error::Capacity))?,
+                        graph.buffer_bytes(o.index, rows).map_err(&graph_error)?,
                     ),
-                    Operand::WEIGHT => places.weight(layer, o.index)?,
-                    Operand::STATE => places.state(o.index)?,
-                    Operand::LIVE => places.live(layer, o.index)?,
+                    Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
+                    Operand::STATE => places.state(o.index).map_err(&graph_error)?,
+                    Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,
                     Operand::CONSTANT => (u64::from(o.index), 0),
-                    _ => (u64::from(graph.fact(o.index)?), 0),
+                    _ => (u64::from(graph.fact(o.index).map_err(&graph_error)?), 0),
                 };
                 *r = Resolved {
                     kind: o.kind,
@@ -80,8 +108,8 @@ pub fn compose(
                     bytes,
                 };
             }
-            vocabulary.emit(
-                graph.name(s.op)?,
+            emit(
+                graph.name(s.op).map_err(&graph_error)?,
                 layer,
                 rows,
                 &resolved[..s.count as usize],
@@ -103,12 +131,7 @@ pub fn compose_pass(
     layers: core::ops::Range<u32>,
     arena: u64,
 ) -> Result<usize> {
-    let shape = graph.shape_class(class)?;
-    let pass = shape
-        .passes
-        .iter()
-        .find(|shape_pass| shape_pass.id == pass)
-        .ok_or(Error::Invalid)?;
+    let pass = declared_pass(graph, class, pass)?;
     compose(
         graph,
         vocabulary,
@@ -118,4 +141,45 @@ pub fn compose_pass(
         pass.rows,
         arena,
     )
+}
+
+fn declared_pass(graph: &Graph<'_>, class: ShapeClassId, pass: u16) -> Result<PassShape> {
+    graph
+        .shape_class(class)?
+        .passes
+        .iter()
+        .copied()
+        .find(|shape| shape.id == pass)
+        .ok_or(Error::Invalid)
+}
+
+/// Compose one declared pass into the same encoder used by captured work.
+/// The vocabulary registers the original operations and writes their command
+/// data to this Sequence. Failures leave no finished Program to publish.
+pub fn compose_recorded_pass<'a>(
+    graph: &Graph<'_>,
+    class: ShapeClassId,
+    pass: u16,
+    places: &dyn Places,
+    layers: core::ops::Range<u32>,
+    arena: u64,
+    mut sequence: Sequence<'a>,
+    mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
+) -> gpu::Result<(RecordedProgram<'a>, Option<RecordedRelocations<'a>>)> {
+    let graph_error = |error| match error {
+        Error::Capacity => gpu::Error::Bounds,
+        _ => gpu::Error::Invalid,
+    };
+    let pass = declared_pass(graph, class, pass).map_err(graph_error)?;
+    walk(
+        graph,
+        places,
+        layers,
+        pass.segments,
+        pass.rows,
+        arena,
+        graph_error,
+        |op, layer, rows, operands| emit(&mut sequence, op, layer, rows, operands),
+    )?;
+    sequence.finish_relocatable()
 }

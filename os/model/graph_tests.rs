@@ -515,3 +515,102 @@ fn a_declared_pass_controls_the_composers_rows_and_segments() {
     assert_eq!(emitted[0].0, op);
     assert_eq!(emitted[0].2[0].bytes, 4 * 4);
 }
+
+#[test]
+fn graph_composition_returns_the_original_recorders_complete_program() {
+    use crate::gpu::{
+        self, dma::DmaCopy, entry::DriverWindows, launch::LocalStorage, program::Sequence,
+    };
+
+    let mut writer = Builder::default();
+    let bytes = writer.buffer(
+        "rows",
+        4,
+        [Term::rows(), Term::constant(1), Term::constant(1)],
+    );
+    writer.stage("copy", 0, 0, 0, 0, &[buffer(bytes)]);
+    let data = writer.finish();
+    let class = ShapeClassId(11);
+    let classes = [ShapeClass {
+        id: class,
+        passes: &[PassShape {
+            id: 4,
+            rows: 8,
+            segments: 1,
+        }],
+    }];
+    let graph = Graph::parse(&data)
+        .unwrap()
+        .with_shape_classes(&classes)
+        .unwrap();
+    let windows = DriverWindows {
+        local: 0x5000000000,
+        shared: 0x6000000000,
+    };
+    let local = LocalStorage {
+        address: 0x700000000,
+        bytes: LocalStorage::requirements(256, 512).unwrap().1,
+        bytes_per_thread: 256,
+        tpc_slots: 512,
+    };
+    let arena = 0x400000000;
+    let descriptor = 0x500000000;
+    let release = 0x60000a000;
+    let sink = 0x710000000;
+    let mut desc = [0; 256];
+    let mut push = [0; 128];
+    let sequence = Sequence::new(
+        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
+    )
+    .unwrap();
+    let (program, relocation) = compose_recorded_pass(
+        &graph,
+        class,
+        4,
+        &Fixed,
+        0..1,
+        arena,
+        sequence,
+        |sequence, op, _, _, resolved| {
+            assert_eq!(op, "copy");
+            sequence.copy(resolved[0].value, sink, resolved[0].bytes as u32)
+        },
+    )
+    .unwrap();
+    assert!(relocation.is_none());
+    let first = DmaCopy {
+        source: arena,
+        destination: sink,
+        release,
+        bytes: 32,
+        value: 1,
+    }
+    .build()
+    .unwrap();
+    assert_eq!(&program.push_words()[..first.len()], &first);
+    assert_eq!(
+        (program.recording().copies, program.recording().words),
+        (1, 31)
+    );
+
+    let sequence = Sequence::new(
+        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
+    )
+    .unwrap();
+    assert!(matches!(
+        compose_recorded_pass(
+            &graph,
+            class,
+            4,
+            &Fixed,
+            0..1,
+            arena,
+            sequence,
+            |sequence, _, _, _, _| {
+                sequence.copy(arena, sink, 32)?;
+                Err(gpu::Error::Unsupported)
+            },
+        ),
+        Err(gpu::Error::Unsupported)
+    ));
+}

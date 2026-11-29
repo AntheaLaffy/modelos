@@ -13,7 +13,7 @@
 mod compose;
 mod schema;
 
-pub use compose::{compose, compose_pass, Places, Resolved, Vocabulary};
+pub use compose::{compose, compose_pass, compose_recorded_pass, Places, Resolved, Vocabulary};
 pub use schema::{
     BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,
