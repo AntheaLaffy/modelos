@@ -1,20 +1,24 @@
 // SPDX-License-Identifier: MIT
-//! Immutable command sources for replay in the original binding layout.
-use super::{ArgumentSlot, CopyOperands, CopySlot, RecordedProgram, Recording, Storage};
+//! Immutable command sources and declared relocation for dense bindings.
+use super::{
+    relocation, ArgumentSlot, CopyOperands, CopySlot, RecordedProgram, RecordedRelocations,
+    Recording, RelocationSlot, Storage,
+};
 use crate::{
     gpu::{Error, Result},
     model::graph::TemplateKey,
 };
 
 /// A shape's finished command bytes retained in independent CPU storage.
-/// Addresses embedded in this first template form still require the original
-/// binding. The Step owner validates identities, excludes live readers and
+/// Embedded addresses require either the original binding or a relocation
+/// manifest. The Step owner validates identities, excludes live readers and
 /// holds all Mapping and producer leases when it publishes a preparation.
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_slots: &'a [CopySlot],
     arguments: &'a [ArgumentSlot],
+    relocations: Option<&'a [RelocationSlot]>,
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -41,6 +45,7 @@ impl<'a> ProgramTemplate<'a> {
             original: recorded.retain(descriptors, push_words)?,
             copy_slots,
             arguments: &[],
+            relocations: None,
         })
     }
 
@@ -58,6 +63,21 @@ impl<'a> ProgramTemplate<'a> {
         }
         self.arguments = slots;
         Ok(self)
+    }
+
+    /// Retain the original encoder's relocation points alongside its bytes.
+    /// The trace must describe this exact completed command image.
+    pub fn with_relocations(
+        mut self,
+        recorded: RecordedRelocations<'_>,
+        retained: &'a mut [RelocationSlot],
+    ) -> Result<Self> {
+        self.relocations = Some(recorded.retain(&self.original, retained)?);
+        Ok(self)
+    }
+
+    pub fn is_relocatable(&self) -> bool {
+        self.relocations.is_some()
     }
 
     pub fn key(&self) -> TemplateKey {
@@ -99,6 +119,26 @@ impl<'a> ProgramTemplate<'a> {
         self.check_patch_count(copies, arguments)?;
         self.original.restore(storage)?;
         self.patch(storage, copies, arguments)
+    }
+
+    /// Prepare the same command topology in a different charged slot.
+    /// The owner verifies the same Image, code, context and non-slot Mapping
+    /// lifetimes. Slot-related operands inside CB0 or a CopySlot must be
+    /// supplied through their declared data ports. Errors leave the slot
+    /// unpublished and retry always starts from the retained CPU source.
+    pub fn prepare_relocated(
+        &self,
+        storage: &mut Storage<'_>,
+        copies: &[CopyOperands],
+        arguments: &[&[u8]],
+    ) -> Result<Recording> {
+        let relocations = self.relocations.ok_or(Error::Unsupported)?;
+        self.check_patch_count(copies, arguments)?;
+        self.original.restore_relocated(storage)?;
+        // Match data ports to their original command before replacing its
+        // CB0 and release addresses with those of the new slot.
+        self.patch(storage, copies, arguments)?;
+        relocation::apply(relocations, &self.original, storage)
     }
 
     /// Reuse a populated CPU slot whose original Program uploads descriptors

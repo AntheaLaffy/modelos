@@ -51,14 +51,14 @@ struct Invocation {
     first_root: u32,
 }
 
-fn read_qmd(bytes: &[u8]) -> [u32; 96] {
+pub(super) fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     let mut q = [0; 96];
     for (word, raw) in q.iter_mut().zip(bytes.chunks_exact(4)) {
         *word = u32::from_le_bytes(raw.try_into().unwrap());
     }
     q
 }
-fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
+pub(super) fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
     for (raw, word) in bytes.chunks_exact_mut(4).zip(qmd) {
         raw.copy_from_slice(&word.to_le_bytes());
     }
@@ -288,6 +288,7 @@ pub struct Recording {
 /// The private host bytes of a finished recording. Address operands still
 /// name this recording's binding. A consumer installing a reusable template
 /// must preserve that binding or patch the declared locations before use.
+#[derive(Clone, Copy)]
 pub struct RecordedProgram<'a> {
     layout: RecordedLayout,
     recording: Recording,
@@ -295,7 +296,7 @@ pub struct RecordedProgram<'a> {
     push_words: &'a [u32],
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 struct RecordedLayout {
     descriptor_va: u64,
     descriptor_source: Option<u64>,
@@ -337,6 +338,39 @@ impl RecordedProgram<'_> {
             self.layout.descriptor_va,
             self.layout.signal,
         )
+    }
+
+    pub(super) fn same_recording(&self, other: &RecordedProgram<'_>) -> bool {
+        self.layout == other.layout
+            && self.recording == other.recording
+            && self.descriptors == other.descriptors
+            && self.push_words == other.push_words
+    }
+
+    pub(super) fn slot_addresses(&self) -> super::relocation::SlotAddresses {
+        super::relocation::SlotAddresses {
+            descriptors: self.layout.descriptor_va,
+            descriptor_source: self.layout.descriptor_source,
+            signal: self.layout.signal,
+            reports: self.layout.timing,
+        }
+    }
+
+    pub(super) fn restore_relocated(&self, storage: &mut super::Storage<'_>) -> Result<()> {
+        storage.validate()?;
+        let layout = self.layout;
+        if layout.initialize
+            || storage.initialize_context
+            || layout.release_value != storage.value
+            || layout.windows != (storage.windows.local, storage.windows.shared)
+            || layout.local != local_layout(&storage.local)
+            || layout.descriptor_source.is_some() != storage.descriptor_source.is_some()
+            || layout.timing.is_some() != storage.timing.is_some()
+        {
+            return Err(Error::Invalid);
+        }
+        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        Ok(())
     }
 
     pub(super) fn retain<'a>(
@@ -491,6 +525,18 @@ impl CopySlot {
     fn words<'a>(&self, push: &'a mut [u32]) -> Result<&'a mut [u32]> {
         let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
         push.get_mut(self.at..end).ok_or(Error::Bounds)
+    }
+
+    pub(super) fn relocate_signal(
+        self,
+        release: u64,
+        operands: CopyOperands,
+        push: &mut [u32],
+    ) -> Result<()> {
+        if self.external {
+            return Err(Error::Unsupported);
+        }
+        Self { release, ..self }.write(operands, push)
     }
 
     fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
@@ -1879,6 +1925,195 @@ mod encoding_tests {
         );
         assert_eq!(storage.push_words[23 + 8], 2048);
         assert_eq!(&storage.push_words[..23], &original_push[..23]);
+    }
+
+    #[test]
+    fn relocating_a_dense_program_matches_direct_recording_in_the_second_slot() {
+        use crate::{
+            gpu::{
+                page_tables::Mapping,
+                program::{ArgumentSlot, ProgramTemplate, Storage, Timing},
+                Parameter,
+            },
+            memory::{state::transfer::MappedRange, Tier},
+            model::graph::{ShapeClassId, TemplateKey},
+        };
+        use core::cell::UnsafeCell;
+
+        #[repr(align(16))]
+        struct Reports([UnsafeCell<u64>; 4]);
+
+        struct Slot {
+            descriptor: Stage,
+            commands: [u32; 256],
+            signal: UnsafeCell<u32>,
+            reports: Reports,
+        }
+        impl Slot {
+            fn new() -> Self {
+                Self {
+                    descriptor: Stage([0; 8192]),
+                    commands: [0; 256],
+                    signal: UnsafeCell::new(0),
+                    reports: Reports(core::array::from_fn(|_| UnsafeCell::new(0))),
+                }
+            }
+
+            fn storage<'a>(&'a mut self, maps: &'a [Mapping; 3]) -> Storage<'a> {
+                let op = op();
+                let [descriptor, source, commands] = maps;
+                let reports = MappedRange::new(commands, 1040, 32).unwrap();
+                let timing = unsafe { Timing::after_mapping(reports, &self.reports.0) }.unwrap();
+                Storage {
+                    timing: Some(timing),
+                    descriptors: MappedRange::new(descriptor, 0, 8192).unwrap(),
+                    descriptor_source: Some(MappedRange::new(source, 0, 8192).unwrap()),
+                    descriptor_bytes: &mut self.descriptor.0,
+                    push: MappedRange::new(commands, 0, 1024).unwrap(),
+                    push_words: &mut self.commands,
+                    signal: MappedRange::new(commands, 1024, 4).unwrap(),
+                    signal_cpu: &self.signal,
+                    value: 91,
+                    windows: op.windows,
+                    local: op.local,
+                    initialize_context: false,
+                }
+            }
+        }
+
+        fn record<'a>(
+            storage: &'a mut Storage<'_>,
+            trace: &'a mut [RelocationSlot],
+            copy: CopyOperands,
+            argument: [u8; 8],
+        ) -> (
+            RecordedProgram<'a>,
+            RecordedRelocations<'a>,
+            CopySlot,
+            ArgumentSlot,
+        ) {
+            let mut sequence = Sequence::new(
+                storage.descriptor_bytes,
+                storage.descriptors.address(),
+                storage.push_words,
+                &storage.windows,
+                &storage.local,
+                storage.signal.address(),
+                storage.value,
+                false,
+            )
+            .unwrap()
+            .with_relocations(trace);
+            sequence
+                .upload_descriptors(storage.descriptor_source.unwrap().address())
+                .unwrap();
+            sequence
+                .time_interval(storage.timing.unwrap().range().address())
+                .unwrap();
+            let op = op();
+            let prepared = prototype();
+            let constant = [0; 0x380 + 1144];
+            let mut params = [0x44; 1144];
+            params[..8].copy_from_slice(&argument);
+            let abi = sequence
+                .kernel_with_arguments(&prepared, &constant, &params, op.grid, op.block, 0)
+                .unwrap();
+            sequence
+                .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0)
+                .unwrap();
+            let copy = sequence
+                .copy_slot(copy.source, copy.destination, copy.bytes)
+                .unwrap();
+            sequence
+                .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)
+                .unwrap();
+            let (image, sites) = sequence.finish_relocatable().unwrap();
+            let arg = abi
+                .declare(Parameter {
+                    ordinal: 0,
+                    offset: 0,
+                    bytes: 8,
+                })
+                .unwrap();
+            (image, sites.unwrap(), copy, arg)
+        }
+
+        let mut owner = test_support::Owner::new();
+        let from = [
+            owner.map(0x500000000, 8192),
+            owner.map_in(Tier::Ram, 0x410000000, 8192),
+            owner.map_in(Tier::Ram, 0x600000000, 4096),
+        ];
+        let to = [
+            owner.map(0x520000000, 8192),
+            owner.map_in(Tier::Ram, 0x430000000, 8192),
+            owner.map_in(Tier::Ram, 0x620000000, 4096),
+        ];
+        let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
+        let destination = owner.map(0x710000000, 8192);
+        let old_copy = CopyOperands {
+            source: input.virtual_address(),
+            destination: destination.virtual_address(),
+            bytes: 8192,
+        };
+        let new_copy = CopyOperands {
+            source: old_copy.source + 4096,
+            bytes: 4096,
+            ..old_copy
+        };
+        let new_argument = 0x1567_u64.to_le_bytes();
+
+        let mut first = Slot::new();
+        let mut storage = first.storage(&from);
+        let mut sites = [RelocationSlot::EMPTY; 20];
+        let (recording, manifest, copy, arg) = record(&mut storage, &mut sites, old_copy, [0; 8]);
+        let mut source = [0; 8192];
+        let mut commands = [0; 256];
+        let mut retained = [RelocationSlot::EMPTY; 20];
+        let copy_slots = [copy];
+        let arguments = [arg];
+        let key = TemplateKey {
+            image: input.object(),
+            graph_version: 1,
+            shape: ShapeClassId(3),
+            vocabulary_abi: 1,
+        };
+        let template =
+            ProgramTemplate::retain(key, &recording, &mut source, &mut commands, &copy_slots)
+                .unwrap()
+                .with_arguments(&arguments)
+                .unwrap()
+                .with_relocations(manifest, &mut retained)
+                .unwrap();
+
+        let mut second = Slot::new();
+        let mut target = second.storage(&to);
+        assert_eq!(
+            template.prepare_fixed_with_arguments(&mut target, &[new_copy], &[&new_argument]),
+            Err(Error::Invalid),
+        );
+        target.value = 92;
+        assert_eq!(
+            template.prepare_relocated(&mut target, &[new_copy], &[&new_argument]),
+            Err(Error::Invalid),
+        );
+        assert_eq!(target.push_words[0], 0);
+        target.value = 91;
+        let rebound = template
+            .prepare_relocated(&mut target, &[new_copy], &[&new_argument])
+            .unwrap();
+
+        let mut fresh = Slot::new();
+        let mut fresh_storage = fresh.storage(&to);
+        let mut fresh_sites = [RelocationSlot::EMPTY; 20];
+        let (fresh, _, _, _) = record(&mut fresh_storage, &mut fresh_sites, new_copy, new_argument);
+        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 2));
+        assert_eq!(rebound, fresh.recording());
+        assert_eq!(
+            &target.descriptor_bytes[..rebound.bytes],
+            fresh.descriptors()
+        );
+        assert_eq!(&target.push_words[..rebound.words], fresh.push_words());
     }
 
     #[test]
