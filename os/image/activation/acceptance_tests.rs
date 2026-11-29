@@ -62,6 +62,59 @@ fn preparation_fixture(started: u64) -> Acceptance {
 }
 
 #[test]
+fn program_binding_identity_keeps_every_owner_capability() {
+    use crate::model::program::{BindingDomain, BindingGeneration};
+
+    let stage = preparation_fixture(7);
+    let space = crate::memory::ObjectId {
+        namespace: 21,
+        slot: 6,
+        generation: 7,
+    };
+    let context = crate::memory::ObjectId {
+        namespace: 22,
+        slot: 8,
+        generation: 9,
+    };
+    let channel = crate::memory::ObjectId {
+        namespace: 23,
+        slot: 10,
+        generation: 11,
+    };
+    let identity = stage
+        .program_binding_identity(13, space, context, channel)
+        .unwrap();
+    assert_eq!(identity.image(), stage.image_object());
+    assert_eq!(
+        identity.domain(),
+        BindingDomain::new(
+            13,
+            BindingGeneration::from_object(stage.instance_object()).unwrap(),
+            BindingGeneration::from_object(space).unwrap(),
+            BindingGeneration::from_object(context).unwrap(),
+            BindingGeneration::from_object(channel).unwrap(),
+        )
+        .unwrap()
+    );
+    assert_eq!(
+        stage.program_binding_identity(0, space, context, channel),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        stage.program_binding_identity(
+            13,
+            space,
+            crate::memory::ObjectId {
+                generation: 0,
+                ..context
+            },
+            channel,
+        ),
+        Err(Error::Invalid)
+    );
+}
+
+#[test]
 fn weight_preparation_fences_precede_acceptance_and_do_not_extend_an_active_watchdog() {
     let mut stage = preparation_fixture(7);
     let now = 240_000_000_000;

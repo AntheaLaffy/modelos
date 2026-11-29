@@ -587,6 +587,28 @@ impl Acceptance {
     pub fn instance_object(&self) -> crate::memory::ObjectId {
         self.instance_object
     }
+    /// Assemble the complete Program identity only from capabilities issued
+    /// by the owners that remain live through this Acceptance. The caller
+    /// obtains the Space/Context/Channel objects from those GPU owners; this
+    /// stage supplies the Image and Instance objects it retained at creation.
+    pub fn program_binding_identity(
+        &self,
+        slot_owner: u64,
+        space_object: crate::memory::ObjectId,
+        context_object: crate::memory::ObjectId,
+        channel_object: crate::memory::ObjectId,
+    ) -> Result<crate::model::ProgramBindingIdentity> {
+        use crate::model::program::{BindingDomain, BindingGeneration};
+
+        let domain = BindingDomain::new(
+            slot_owner,
+            BindingGeneration::from_object(self.instance_object)?,
+            BindingGeneration::from_object(space_object)?,
+            BindingGeneration::from_object(context_object)?,
+            BindingGeneration::from_object(channel_object)?,
+        )?;
+        crate::model::ProgramBindingIdentity::new(self.image_object, domain)
+    }
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {
         self.layout
