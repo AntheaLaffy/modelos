@@ -353,22 +353,24 @@ impl RoomFacts {
     }
 }
 
-/// Replaceable policy values.  Zero is the existing uncapped behavior.  The
-/// tier totals include preparation buffers and object backing together; the
-/// table never changes the physical fitting result in RoomFacts.
+/// Replaceable policy values.  `None` preserves the existing uncapped
+/// behavior; `Some(0)` is a real policy refusal rather than another spelling
+/// of uncapped.  The tier totals include preparation buffers and object
+/// backing together; the table never changes the physical fitting result in
+/// RoomFacts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct BudgetTable {
     pub generation: u64,
-    pub ram_bytes: u64,
-    pub vram_bytes: u64,
+    pub ram_bytes: Option<u64>,
+    pub vram_bytes: Option<u64>,
 }
 
 impl BudgetTable {
     fn allows(&self, asks: &Requirements) -> Result<bool> {
         let ram = asks.bytes(Tier::Ram)?;
         let vram = asks.bytes(Tier::Vram)?;
-        Ok((self.ram_bytes == 0 || ram <= self.ram_bytes)
-            && (self.vram_bytes == 0 || vram <= self.vram_bytes))
+        Ok(self.ram_bytes.is_none_or(|limit| ram <= limit)
+            && self.vram_bytes.is_none_or(|limit| vram <= limit))
     }
 }
 
@@ -725,12 +727,40 @@ mod tests {
         assert_eq!(facts.short_tier(), None);
         let budget = BudgetTable {
             generation: 9,
-            ram_bytes: 4 * MIB,
-            vram_bytes: 0,
+            ram_bytes: Some(4 * MIB),
+            vram_bytes: None,
         };
         let plan = resource_plan(&asks, &facts, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::DeferredByBudget);
         assert_eq!(plan.identity().budget_generation, 9);
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 10,
+                    ram_bytes: Some(0),
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 11,
+                    ram_bytes: None,
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::Ready
+        );
 
         let changed = requirements(12, Ask::from((8 * MIB, 2 * MIB)));
         assert_eq!(resource_plan(&changed, &facts, &budget), Err(Error::Stale));
@@ -873,8 +903,8 @@ mod tests {
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let table = BudgetTable {
             generation: 7,
-            ram_bytes: 20 * 1024,
-            vram_bytes: 0,
+            ram_bytes: Some(20 * 1024),
+            vram_bytes: None,
         };
         let plan = resource_plan(&asks, &facts, &table).unwrap();
         let mut progress = plan.reserve(&memory, &table).unwrap().activate(41).unwrap();
@@ -889,7 +919,7 @@ mod tests {
                 &asks,
                 &facts,
                 &BudgetTable {
-                    ram_bytes: 20 * 1024 - 1,
+                    ram_bytes: Some(20 * 1024 - 1),
                     ..table
                 }
             )
