@@ -1445,6 +1445,9 @@ pub struct Resources<'c> {
     depth: usize,
     id: u64,
     resource_progress: ActivationProgress,
+    /// The exact policy generation and limits that admitted this progress.
+    /// Actual prepare Objects are rechecked against this same table.
+    resource_budget: BudgetTable,
     /// Optional fixed compiler preparation storage. Legacy models keep this
     /// absent and follow their unchanged Acceptance path.
     prepare_backings: Option<prepare::PrepareBackings>,
@@ -1618,6 +1621,22 @@ impl<'c> Resources<'c> {
         reserved: &Option<ReservedState>,
         prepare: Option<PreparationLayout>,
     ) -> Result<Option<Tier>> {
+        Self::short_tier_with_plan(
+            code,
+            tokens,
+            reserved,
+            prepare,
+            BudgetTable::default(),
+        )
+    }
+
+    pub(crate) fn short_tier_with_plan(
+        code: &Code<'c>,
+        tokens: u32,
+        reserved: &Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+        budget: BudgetTable,
+    ) -> Result<Option<Tier>> {
         let identity = RequirementIdentity::legacy();
         let prepare = prepare.map(PrepareRequirements::from_layout).transpose()?;
         match Self::resource_plan(
@@ -1625,7 +1644,7 @@ impl<'c> Resources<'c> {
             tokens,
             reserved,
             identity,
-            &BudgetTable::default(),
+            &budget,
             prepare,
         )?
             .state()
@@ -1797,11 +1816,31 @@ impl<'c> Resources<'c> {
         reserved: &mut Option<ReservedState>,
         prepare: Option<PreparationLayout>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
+        Self::new_for_tokens_with_plan(
+            code,
+            space,
+            now,
+            tokens,
+            reserved,
+            prepare,
+            BudgetTable::default(),
+        )
+    }
+
+    pub(crate) unsafe fn new_for_tokens_with_plan(
+        code: &mut Code<'c>,
+        space: &mut Space<'_>,
+        now: u64,
+        tokens: u32,
+        reserved: &mut Option<ReservedState>,
+        prepare: Option<PreparationLayout>,
+        budget: BudgetTable,
+    ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let prepare = prepare
             .map(PrepareRequirements::from_layout)
             .transpose()
             .map_err(|error| (error, None))?;
-        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, prepare)
+        Self::new_for_tokens_with_prepare(code, space, now, tokens, reserved, prepare, budget)
     }
 
     unsafe fn new_for_tokens_with_prepare(
@@ -1811,6 +1850,7 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &mut Option<ReservedState>,
         prepare: Option<PrepareRequirements>,
+        budget: BudgetTable,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let model = code.model().map_err(|e| (e, None))?;
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
@@ -1863,7 +1903,6 @@ impl<'c> Resources<'c> {
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
         let identity = RequirementIdentity::new(id).ok_or((Error::Invalid, None))?;
-        let budget = BudgetTable::default();
         let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare)
             .map_err(|e| (e, None))?;
         let admission = objects::with_memory(|memory| plan.reserve(memory, &budget))
@@ -1956,6 +1995,7 @@ impl<'c> Resources<'c> {
             depth,
             id,
             resource_progress,
+            resource_budget: budget,
             prepare_backings: None,
             instance,
             queue,
@@ -2256,7 +2296,7 @@ impl<'c> Resources<'c> {
                 Ok((owner, objects)) => {
                     self.prepare_backings = Some(owner);
                     self.resource_progress
-                        .realize_prepare(objects, &BudgetTable::default())?;
+                        .realize_prepare(objects, &self.resource_budget)?;
                 }
                 Err((error, owner)) => {
                     self.prepare_backings = Some(owner);
