@@ -43,6 +43,23 @@ pub trait Places {
     }
 }
 
+struct IndexedPlaces<'a> {
+    places: &'a dyn Places,
+    index: u32,
+}
+
+impl Places for IndexedPlaces<'_> {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.places.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        self.places.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        self.places.live_nth(layer, role, self.index)
+    }
+}
+
 /// Compose a region with one caller-selected Live binding index. All of its
 /// stages use that index. A caller can append several regions in order to
 /// the same recorder and seal it once, with shared stages recorded as their
@@ -58,22 +75,7 @@ pub fn compose_at(
     rows: u32,
     arena: u64,
 ) -> Result<usize> {
-    struct Indexed<'a> {
-        places: &'a dyn Places,
-        index: u32,
-    }
-    impl Places for Indexed<'_> {
-        fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-            self.places.weight(layer, role)
-        }
-        fn state(&self, group: u32) -> Result<(u64, u64)> {
-            self.places.state(group)
-        }
-        fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-            self.places.live_nth(layer, role, self.index)
-        }
-    }
-    let indexed = Indexed { places, index };
+    let indexed = IndexedPlaces { places, index };
     compose(graph, vocabulary, &indexed, layers, segments, rows, arena)
 }
 
@@ -239,6 +241,48 @@ fn declared_pass(graph: &Graph<'_>, class: ShapeClassId, pass: u16) -> Result<Pa
         .ok_or(Error::Invalid)
 }
 
+fn recording_error(error: Error) -> gpu::Error {
+    match error {
+        Error::Capacity => gpu::Error::Bounds,
+        _ => gpu::Error::Invalid,
+    }
+}
+
+/// Append ordered stages to an existing Program recording. An explicit index
+/// selects the same Live binding for every stage in the region. With no index,
+/// the region uses its ordinary shared Live bindings. The caller may append
+/// other regions and encode established dependencies before sealing once.
+/// A resolution or emission error prevents the Sequence from being sealed.
+#[allow(clippy::too_many_arguments)]
+pub fn append_recorded_region<'a>(
+    sequence: &mut Sequence<'a>,
+    graph: &Graph<'_>,
+    places: &dyn Places,
+    live_index: Option<u32>,
+    layers: core::ops::Range<u32>,
+    segments: u32,
+    rows: u32,
+    arena: u64,
+    mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
+) -> gpu::Result<usize> {
+    let indexed = live_index.map(|index| IndexedPlaces { places, index });
+    let places = indexed
+        .as_ref()
+        .map_or(places, |places| places as &dyn Places);
+    sequence.append(|sequence| {
+        walk(
+            graph,
+            places,
+            layers,
+            segments,
+            rows,
+            arena,
+            recording_error,
+            |op, layer, rows, operands| emit(sequence, op, layer, rows, operands),
+        )
+    })
+}
+
 /// Compose one declared pass into the same encoder used by captured work.
 /// The vocabulary registers the original operations and writes their command
 /// data to this Sequence. Failures leave no finished Program to publish.
@@ -250,23 +294,20 @@ pub fn compose_recorded_pass<'a>(
     layers: core::ops::Range<u32>,
     arena: u64,
     mut sequence: Sequence<'a>,
-    mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
+    emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
 ) -> gpu::Result<(RecordedProgram<'a>, Option<RecordedRelocations<'a>>)> {
-    let graph_error = |error| match error {
-        Error::Capacity => gpu::Error::Bounds,
-        _ => gpu::Error::Invalid,
-    };
-    let pass = declared_pass(graph, class, pass).map_err(graph_error)?;
+    let pass = declared_pass(graph, class, pass).map_err(recording_error)?;
     let before = sequence.operations();
-    walk(
+    append_recorded_region(
+        &mut sequence,
         graph,
         places,
+        None,
         layers,
         pass.segments,
         pass.rows,
         arena,
-        graph_error,
-        |op, layer, rows, operands| emit(&mut sequence, op, layer, rows, operands),
+        emit,
     )?;
     if sequence.operations() == before {
         return Err(gpu::Error::Missing);

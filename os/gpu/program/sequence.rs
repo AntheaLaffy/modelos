@@ -668,6 +668,19 @@ impl<'a> Sequence<'a> {
         u64::from(self.kernels) + u64::from(self.copies)
     }
 
+    /// Extend this recording with an operation that can fail outside the GPU
+    /// encoder, such as resolving a later graph operand.
+    pub(crate) fn append<T>(&mut self, record: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
+        if self.failed {
+            return Err(Error::Invalid);
+        }
+        let result = record(self);
+        if result.is_err() {
+            self.failed = true;
+        }
+        result
+    }
+
     /// Collect typed relocation sites while the original Sequence records.
     /// An unsupported operation or insufficient trace storage leaves the
     /// fixed-binding Program available without a relocation manifest.

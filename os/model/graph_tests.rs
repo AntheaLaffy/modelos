@@ -172,25 +172,25 @@ impl Places for Fixed {
     }
 }
 
+struct Groups;
+impl Places for Groups {
+    fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        Fixed.weight(layer, role)
+    }
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        Fixed.state(group)
+    }
+    fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
+        Fixed.live(layer, role)
+    }
+    fn live_nth(&self, layer: u32, role: u32, index: u32) -> Result<(u64, u64)> {
+        let (base, bytes) = self.live(layer, role)?;
+        Ok((base + 16 * u64::from(index), bytes))
+    }
+}
+
 #[test]
 fn an_explicit_live_binding_index_applies_to_every_stage_in_a_region() {
-    struct Groups;
-    impl Places for Groups {
-        fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-            Fixed.weight(layer, role)
-        }
-        fn state(&self, group: u32) -> Result<(u64, u64)> {
-            Fixed.state(group)
-        }
-        fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
-            Fixed.live(layer, role)
-        }
-        fn live_nth(&self, layer: u32, role: u32, index: u32) -> Result<(u64, u64)> {
-            let (base, bytes) = self.live(layer, role)?;
-            Ok((base + 16 * u64::from(index), bytes))
-        }
-    }
-
     let mut writer = Builder::default();
     writer.stage("begin", 0, 0, 0, 0, &[live(4), live(12), weight(9)]);
     writer.stage("end", 0, 0, 0, 0, &[live(4)]);
@@ -757,6 +757,98 @@ fn graph_composition_returns_the_original_recorders_complete_program() {
         Err(gpu::Error::Missing)
     ));
     assert!(visited);
+}
+
+#[test]
+fn indexed_regions_append_to_one_program_and_a_failed_region_cannot_seal() {
+    use crate::gpu::{self, entry::DriverWindows, launch::LocalStorage, program::Sequence};
+
+    let mut writer = Builder::default();
+    writer.stage("group", 0, 0, 0, 0, &[live(4)]);
+    writer.stage("tail", 0, 0, 0, 0, &[live(12)]);
+    writer.stages.last_mut().unwrap().segment = 1;
+    let bytes = writer.finish();
+    let graph = Graph::parse(&bytes).unwrap();
+    let windows = DriverWindows {
+        local: 0x5000000000,
+        shared: 0x6000000000,
+    };
+    let local = LocalStorage {
+        address: 0x700000000,
+        bytes: LocalStorage::requirements(256, 512).unwrap().1,
+        bytes_per_thread: 256,
+        tpc_slots: 512,
+    };
+    let start = |desc, push| {
+        Sequence::new(
+            desc,
+            0x500000000,
+            push,
+            &windows,
+            &local,
+            0x60000a000,
+            91,
+            false,
+        )
+        .unwrap()
+    };
+    let mut desc = [0; 256];
+    let mut push = [0; 128];
+    let mut sequence = start(&mut desc, &mut push);
+    let mut direct_desc = [0; 256];
+    let mut direct_push = [0; 128];
+    let mut direct = start(&mut direct_desc, &mut direct_push);
+    let sink = 0x710000000;
+    let emit = |sequence: &mut Sequence<'_>, _op: &str, _, _, operands: &[Resolved]| {
+        let operand = operands[0];
+        sequence.copy(operand.value, sink, operand.bytes as u32)
+    };
+    for (index, segment) in [(Some(0), 1), (Some(2), 1), (None, 2)] {
+        assert_eq!(
+            append_recorded_region(
+                &mut sequence,
+                &graph,
+                &Groups,
+                index,
+                0..1,
+                segment,
+                8,
+                0,
+                emit
+            ),
+            Ok(1)
+        );
+    }
+    for source in [0x2000_0004, 0x2000_0024, 0x2000_000c] {
+        direct.copy(source, sink, 4).unwrap();
+    }
+    let program = sequence.finish_image().unwrap();
+    let original = direct.finish_image().unwrap();
+    assert_eq!(program.recording().copies, 3);
+    assert_eq!(program.push_words(), original.push_words());
+
+    let mut failed_desc = [0; 256];
+    let mut failed_push = [0; 128];
+    let mut sequence = start(&mut failed_desc, &mut failed_push);
+    sequence.copy(0x2000_0004, sink, 4).unwrap();
+    assert_eq!(
+        append_recorded_region(
+            &mut sequence,
+            &graph,
+            &Groups,
+            Some(2),
+            0..1,
+            1,
+            8,
+            0,
+            |sequence, _, _, _, operands| {
+                sequence.copy(operands[0].value, sink, 4)?;
+                Err(gpu::Error::Unsupported)
+            },
+        ),
+        Err(gpu::Error::Unsupported)
+    );
+    assert!(matches!(sequence.finish_image(), Err(gpu::Error::Invalid)));
 }
 
 #[test]
