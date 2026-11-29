@@ -689,7 +689,11 @@ impl<'a> Native<'a> {
         batch: &'a [Work],
         serial: u64,
     ) -> Result<modelos_core::step::Node<'static>> {
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        let cpu_started = modelos_core::platform::envelope::now_ns();
         let result = self.prepare_inner(phase, batch, serial);
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);
         #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             // A round happens per token, and a serial line costs about 225
@@ -740,6 +744,8 @@ impl<'a> Native<'a> {
                 at = put(&mut line, at, b" code=");
                 at = put_hex(&mut line, at, e as u64);
             }
+            at = put(&mut line, at, b" cpu_ns=");
+            at = put_hex(&mut line, at, cpu_elapsed);
             at = put(&mut line, at, b"; completion_pending\n");
             ring::record(&line[..at]);
             // A refused prepare cannot reach normal Request retirement. Keep
@@ -952,6 +958,8 @@ impl<'a> Native<'a> {
         out: &mut [u32],
         publish: bool,
     ) -> Result<()> {
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        let cpu_started = modelos_core::platform::envelope::now_ns();
         if !step.is_drained() || self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
@@ -1028,6 +1036,8 @@ impl<'a> Native<'a> {
         self.compiler.idle = Some(idle);
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
+        let cpu_elapsed = modelos_core::platform::envelope::now_ns().saturating_sub(cpu_started);
+        #[cfg(all(feature = "kernel", target_os = "none"))]
         {
             use modelos_core::log::{put, put_hex, ring};
             // Keep the device-clock field and original readback suffix intact
@@ -1044,6 +1054,8 @@ impl<'a> Native<'a> {
                 at,
                 self.device.last_duration().map_or(0, |d| d.elapsed_ns()),
             );
+            at = put(&mut line, at, b" cpu_ns=");
+            at = put_hex(&mut line, at, cpu_elapsed);
             at = put(&mut line, at, b"; original_commit_and_readback\n");
             ring::record(&line[..at]);
             // No flush here: a round happens per token, and the line waits in
