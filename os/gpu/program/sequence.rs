@@ -4,7 +4,10 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 #[cfg(test)]
 use super::root;
-use super::{CoherentFlag, KernelArguments, KernelLayout};
+use super::{
+    relocation::Trace as RelocationTrace, CoherentFlag, KernelArguments, KernelLayout,
+    RecordedRelocations, RelocationSite, RelocationSlot,
+};
 use crate::gpu::{
     cubin::align,
     dma::{self, DmaCopy},
@@ -521,6 +524,7 @@ pub struct Sequence<'a> {
     copies: u32,
     failed: bool,
     descriptor_upload: Option<(u64, u32)>,
+    relocations: Option<RelocationTrace<'a>>,
     /// Shift applied to every replayed QMD's constant-bank base: the
     /// difference between the base a capture used and the base this Image
     /// places the same ports at.
@@ -577,9 +581,34 @@ impl<'a> Sequence<'a> {
             copies: 0,
             failed: false,
             descriptor_upload: None,
+            relocations: None,
             captured_base: 0,
         })
     }
+    /// Collect typed relocation sites while the original Sequence records.
+    /// An unsupported operation or insufficient trace storage leaves the
+    /// fixed-binding Program available without a relocation manifest.
+    pub fn with_relocations(mut self, slots: &'a mut [RelocationSlot]) -> Self {
+        let mut trace = RelocationTrace::new(slots);
+        if self.initialize || self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
+            trace.unsupported();
+        }
+        self.relocations = Some(trace);
+        self
+    }
+
+    fn note_relocation(&mut self, site: RelocationSite) {
+        if let Some(trace) = &mut self.relocations {
+            trace.note(site);
+        }
+    }
+
+    fn fixed_only(&mut self) {
+        if let Some(trace) = &mut self.relocations {
+            trace.unsupported();
+        }
+    }
+
     /// Record timestamps around device execution. The publisher validates the
     /// retained32-byte coherent range against every command/data alias.
     pub fn time_interval(&mut self, address: u64) -> Result<()> {
@@ -624,6 +653,7 @@ impl<'a> Sequence<'a> {
         {
             return Err(Error::Invalid);
         }
+        self.fixed_only();
         self.progress = Some(address);
         Ok(())
     }
@@ -631,11 +661,11 @@ impl<'a> Sequence<'a> {
         if self.kernels == 0 {
             if let Some(address) = self.timing {
                 let value = self.value()?;
-                self.words(&dma::semaphore(address, 0, true)?)?;
+                self.report(address, false)?;
                 // Timestamp payload is NOT a completion. The ordered CE SYS
                 // release/acquire establishes its report before compute.
-                self.words(&dma::semaphore(self.signal, value, false)?)?;
-                self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
+                self.release(value)?;
+                self.acquire(value)?;
             }
         }
         Ok(())
@@ -690,6 +720,27 @@ impl<'a> Sequence<'a> {
         self.words = end;
         Ok(())
     }
+    fn report(&mut self, address: u64, end: bool) -> Result<()> {
+        let words = self.words;
+        self.words(&dma::semaphore(address, 0, true)?)?;
+        self.note_relocation(RelocationSite::Report { words, end });
+        Ok(())
+    }
+
+    fn release(&mut self, value: u32) -> Result<()> {
+        let words = self.words;
+        self.words(&dma::semaphore(self.signal, value, false)?)?;
+        self.note_relocation(RelocationSite::Release { words, value });
+        Ok(())
+    }
+
+    fn acquire(&mut self, value: u32) -> Result<()> {
+        let words = self.words;
+        self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
+        self.note_relocation(RelocationSite::Acquire { words, value });
+        Ok(())
+    }
+
     fn flush(&mut self, wait: bool) -> Result<()> {
         if self.list.count == 0 {
             return Ok(());
@@ -703,10 +754,19 @@ impl<'a> Sequence<'a> {
                 self.windows.shared,
             )?)?;
         } else {
+            let words = self.words;
             self.words(&super::root(root, true)?)?;
+            if let Some(descriptor) = root
+                .checked_sub(self.base)
+                .and_then(|n| usize::try_from(n).ok())
+            {
+                self.note_relocation(RelocationSite::Root { words, descriptor });
+            } else {
+                self.fixed_only();
+            }
         }
         if wait {
-            self.words(&launch::acquire_pushbuffer(self.signal, self.run_value)?)?;
+            self.acquire(self.run_value)?;
         }
         if self.roots == 0 {
             self.first_root = root;
@@ -845,6 +905,7 @@ impl<'a> Sequence<'a> {
             write_qmd(tail, &words);
         }
         self.kernels = count;
+        self.note_relocation(RelocationSite::Kernel(arguments));
         Ok(arguments)
     }
     /// Append one captured QMD (an Image's own launch) to the current
@@ -880,6 +941,7 @@ impl<'a> Sequence<'a> {
         constant0: Option<&[u8]>,
         rebind: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
+        self.fixed_only();
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -926,6 +988,7 @@ impl<'a> Sequence<'a> {
     /// recorded, which name their own sources and lengths. The recorder only
     /// bounds them against this Program's push storage.
     pub fn packet(&mut self, words: &mut [u32]) -> Result<()> {
+        self.fixed_only();
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -1151,6 +1214,11 @@ impl<'a> Sequence<'a> {
         )?;
         self.words = self.words.checked_add(23).ok_or(Error::Bounds)?;
         self.copies = count;
+        if external {
+            self.fixed_only();
+        } else {
+            self.note_relocation(RelocationSite::Copy(slot));
+        }
         Ok(slot)
     }
     fn flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
@@ -1170,6 +1238,7 @@ impl<'a> Sequence<'a> {
     /// past its intended producer. Only finish() can release the Step ticket.
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
+        self.fixed_only();
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -1193,6 +1262,7 @@ impl<'a> Sequence<'a> {
     /// barrier and data invalidations; a semaphore packet alone is insufficient.
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
+        self.fixed_only();
         if self.failed {
             return Err(Error::Invalid);
         }
@@ -1248,9 +1318,15 @@ impl<'a> Sequence<'a> {
     /// Finish either producer's Sequence and borrow exactly its command
     /// spans. Keep this CPU source private while it is borrowed. A GPU
     /// submission still needs its own binding and retained destination.
-    pub fn finish_image(mut self) -> Result<RecordedProgram<'a>> {
+    pub fn finish_image(self) -> Result<RecordedProgram<'a>> {
+        self.finish_relocatable().map(|(image, _)| image)
+    }
+
+    pub fn finish_relocatable(
+        mut self,
+    ) -> Result<(RecordedProgram<'a>, Option<RecordedRelocations<'a>>)> {
         let recording = self.finish_recording()?;
-        Ok(RecordedProgram {
+        let image = RecordedProgram {
             layout: RecordedLayout {
                 descriptor_va: self.base,
                 descriptor_source: self.descriptor_upload.map(|(source, _)| source),
@@ -1264,7 +1340,13 @@ impl<'a> Sequence<'a> {
             recording,
             descriptors: &self.stage[..recording.bytes],
             push_words: &self.push[..recording.words],
-        })
+        };
+        let relocations = self
+            .relocations
+            .map(|trace| trace.finish(&image))
+            .transpose()?
+            .flatten();
+        Ok((image, relocations))
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
@@ -1272,13 +1354,13 @@ impl<'a> Sequence<'a> {
             return Err(Error::Invalid);
         }
         if let Some((source, value)) = self.descriptor_upload {
-            CopySlot {
+            let slot = CopySlot {
                 at: 0,
                 release: self.signal,
                 value,
                 external: false,
-            }
-            .write(
+            };
+            slot.write(
                 CopyOperands {
                     source,
                     destination: self.base,
@@ -1286,6 +1368,7 @@ impl<'a> Sequence<'a> {
                 },
                 self.push,
             )?;
+            self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
         // Replayed packets carry their own QMD releases. A final copy also
         // closes its preceding compute run; its acquire now orders the
@@ -1295,9 +1378,9 @@ impl<'a> Sequence<'a> {
             // A final copy's acquire precedes this SYS release; the Channel
             // observes completion only after the copied data is visible.
             if let Some(address) = self.timing {
-                self.words(&dma::semaphore(address + 16, 0, true)?)?;
+                self.report(address + 16, true)?;
             }
-            self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
+            self.release(self.final_value)?;
             return Ok(self.recording());
         }
         let at =
@@ -1315,8 +1398,8 @@ impl<'a> Sequence<'a> {
             // Exact last-QMD dependency, never a global wait-for-idle. The
             // final CE SYS release drains both reports before ticket reuse.
             self.flush(true)?;
-            self.words(&dma::semaphore(address + 16, 0, true)?)?;
-            self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
+            self.report(address + 16, true)?;
+            self.release(self.final_value)?;
         } else {
             self.flush(false)?;
         }
@@ -1799,6 +1882,103 @@ mod encoding_tests {
     }
 
     #[test]
+    fn dense_relocations_are_emitted_with_the_original_commands() {
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 256];
+        let mut patches = [RelocationSlot::EMPTY; 16];
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            0x500000000,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap()
+        .with_relocations(&mut patches);
+        sequence.upload_descriptors(0x410000000).unwrap();
+        sequence.time_interval(0x600030000).unwrap();
+        sequence
+            .kernel(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                op.grid,
+                op.block,
+                0,
+            )
+            .unwrap();
+        sequence.copy(0x420000000, 0x710000000, 4096).unwrap();
+        sequence
+            .kernel(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                op.grid,
+                op.block,
+                0,
+            )
+            .unwrap();
+        let (image, relocations) = sequence.finish_relocatable().unwrap();
+        let manifest = relocations.unwrap();
+        let rec = image.recording();
+        assert_eq!((rec.roots, rec.kernels, rec.copies), (2, 2, 2));
+        assert_eq!(
+            manifest
+                .sites()
+                .filter(|site| matches!(site, RelocationSite::Kernel(_)))
+                .count(),
+            2
+        );
+        assert_eq!(
+            manifest
+                .sites()
+                .filter(|site| matches!(site, RelocationSite::Root { .. }))
+                .count(),
+            2
+        );
+        assert_eq!(
+            manifest
+                .sites()
+                .filter(|site| matches!(site, RelocationSite::Copy(_)))
+                .count(),
+            1
+        );
+        assert_eq!(
+            manifest
+                .sites()
+                .filter(|site| matches!(site, RelocationSite::DescriptorUpload(_)))
+                .count(),
+            1
+        );
+        let last = manifest.sites().last().unwrap();
+        assert!(
+            matches!(last, RelocationSite::Release { words, value: 91 } if words + 8 == rec.words)
+        );
+        for site in manifest.sites() {
+            match site {
+                RelocationSite::Root { words, descriptor } => {
+                    assert_eq!(
+                        &image.push_words()[words..words + 10],
+                        &super::super::root(0x500000000 + descriptor as u64, true).unwrap()
+                    );
+                }
+                RelocationSite::Report { words, end } => {
+                    let address = if end { 0x600030010 } else { 0x600030000 };
+                    assert_eq!(
+                        &image.push_words()[words..words + 8],
+                        &dma::semaphore(address, 0, true).unwrap()
+                    );
+                }
+                _ => {}
+            }
+        }
+    }
+
+    #[test]
     fn a_run_of_packets_roots_its_first_launch_and_releases_after_it() {
         // A captured prefill packet, roomy for one launch: `0x2b4` at QMD
         // `0x2400`, its schedule, then the four-word work-completion wait.
@@ -1810,6 +1990,7 @@ mod encoding_tests {
         let mut push = [0u32; 128];
         let op = op();
         let base = 0x500000000;
+        let mut patches = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(
             &mut stage.0,
             base,
@@ -1820,9 +2001,12 @@ mod encoding_tests {
             91,
             true,
         )
-        .unwrap();
+        .unwrap()
+        .with_relocations(&mut patches);
         sequence.packet(&mut packet).unwrap();
-        let done = sequence.finish().unwrap();
+        let (image, relocations) = sequence.finish_relocatable().unwrap();
+        assert!(relocations.is_none());
+        let done = image.recording();
         assert_eq!((done.packets, done.roots, done.kernels), (1, 1, 1));
         // The root names the packet's own first launch, then the Program's
         // release follows the packet's words: without the root nothing rings

@@ -17,6 +17,8 @@ pub use template::ProgramTemplate;
 
 mod arguments;
 pub use arguments::{ArgumentSlot, KernelArguments, KernelLayout};
+mod relocation;
+pub use relocation::{RecordedRelocations, RelocationSite, RelocationSlot};
 
 use super::{launch, Result};
 
