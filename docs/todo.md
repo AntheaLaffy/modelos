@@ -325,6 +325,16 @@ against their floors) are in the lane log as input for this step.
   prefill Stage costs ~4 ms against decode's 0.77 ms (the 8-row window rounds),
   and that is where a request's first-token time goes: the same owner-serial
   lever, larger on the big rounds.
+  The three rounds a request opens with are five requests x three in r3
+  (serials 1-3, 131-133, 261-263, 391-393, 521-523, each request 130 apart;
+  reads ~14k, 28k, 42k, 55k, 72k). The first round of a request carries the
+  whole cold `first` -- 518, 399, 545, 900, 187 ms, i.e. 13-36 us a read -- and
+  the 2nd and 3rd rounds on the same request fall to 28-56 and 11-17 ms
+  (0.2-1.0 us a read): `first` is a first-touch cost (the round's inputs and
+  PLE span mapped once), not a per-round inherent one. So a request's time to
+  its first token is its first prefill round's `first` plus that round's
+  gpu/fill/compute, and the later rounds of the same prompt only add the
+  ~340-Stage walking cost.
   The group source and
   group gpu cannot chain into one Step without moving `prompt_gpu_group`'s plan
   build (it reads the filled blobs on the host via `prompt_blob`, so the fill
