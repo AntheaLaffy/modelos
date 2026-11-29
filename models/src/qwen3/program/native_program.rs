@@ -6,7 +6,12 @@ use super::{
     Product, Registry, Result, Source, Storage,
 };
 use modelos_core::{
-    gpu::{self, execution::Key, page_tables::Mapping, program::Sequence},
+    gpu::{
+        self,
+        execution::Key,
+        page_tables::Mapping,
+        program::{CopySlot, RelocationSlot, Sequence},
+    },
     Work,
 };
 
@@ -238,44 +243,49 @@ impl<'image> Model<'image> {
         }
         Ok(())
     }
+
     #[allow(clippy::too_many_arguments)]
-    fn compile_native_mode<'a>(
-        &'a self,
+    fn encode_native_sequence<'s, T>(
+        &self,
         plan: &native::model::Forward<'_>,
         last_rows: &[u32],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
+        registry: Registry<'_>,
+        storage: &'s mut Storage<'_>,
+        batch: &[Work],
+        operands: &[&Mapping],
         sample: bool,
-        upload: Option<InputUpload<'a>>,
-        fixed_prefill: bool,
-    ) -> Result<Compiled<'a, 'image>> {
+        upload: Option<InputUpload<'_>>,
+        relocations: Option<&'s mut [RelocationSlot]>,
+        finish: impl FnOnce(Sequence<'s>) -> Result<T>,
+    ) -> Result<(T, Option<CopySlot>)> {
         self.validate_native_plan(plan, last_rows, batch)?;
-        let f = &plan.config;
         self.validate_registry(registry)?;
         storage.validate()?;
         if let Some(input) = &upload {
-            input.validate(&storage, operands)?;
+            input.validate(storage, operands)?;
         }
         let descriptors = storage.descriptors;
         let push = storage.push;
         let signal = storage.signal;
+        let descriptor_source = storage.descriptor_source;
+        let timing = storage.timing;
         let mut sequence = Sequence::new(
-            storage.descriptor_bytes,
+            &mut *storage.descriptor_bytes,
             descriptors.address(),
-            storage.push_words,
+            &mut *storage.push_words,
             &storage.windows,
             &storage.local,
             signal.address(),
             storage.value,
             storage.initialize_context,
         )?;
-        if let Some(source) = storage.descriptor_source {
+        if let Some(relocations) = relocations {
+            sequence = sequence.with_relocations(relocations);
+        }
+        if let Some(source) = descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
-        if let Some(timing) = storage.timing {
+        if let Some(timing) = timing {
             sequence.time_interval(timing.range().address())?;
         }
         let input = upload
@@ -329,8 +339,8 @@ impl<'image> Model<'image> {
                 if overlap(a, b)
                     || [descriptors, push, signal]
                         .into_iter()
-                        .chain(storage.timing.map(|t| t.range()))
-                        .chain(storage.descriptor_source)
+                        .chain(timing.map(|t| t.range()))
+                        .chain(descriptor_source)
                         .any(|private| overlap(a, private) || overlap(b, private))
                 {
                     return Err(gpu::Error::Invalid);
@@ -346,7 +356,37 @@ impl<'image> Model<'image> {
         } else {
             plan.build_hidden(last_rows, &mut sink)?;
         }
-        let done = sequence.finish()?;
+        Ok((finish(sequence)?, input))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn compile_native_mode<'a>(
+        &'a self,
+        plan: &native::model::Forward<'_>,
+        last_rows: &[u32],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        key: Key,
+        batch: &'a [Work],
+        operands: &'a [&'a Mapping],
+        sample: bool,
+        upload: Option<InputUpload<'a>>,
+        fixed_prefill: bool,
+    ) -> Result<Compiled<'a, 'image>> {
+        let f = &plan.config;
+        let mut storage = storage;
+        let (done, input) = self.encode_native_sequence(
+            plan,
+            last_rows,
+            registry,
+            &mut storage,
+            batch,
+            operands,
+            sample,
+            upload,
+            None,
+            Sequence::finish,
+        )?;
         // A separate immutable CPU source is essential: hardware may write
         // its destination QMD. Every reuse still restores that destination by
         // the original CE prefix, so no device-immutability premise is needed.
