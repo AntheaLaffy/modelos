@@ -5,7 +5,10 @@
 //! that can reserve and release them.
 use crate::{
     Error, Result,
-    memory::{self, Ask, Stats, Tier, state::layout::StateRequirements},
+    memory::{
+        self, Ask, Stats, Tier,
+        state::layout::{StateBacking, StateRequirements},
+    },
 };
 
 pub const RAM_ROLES: usize = 7;
@@ -248,6 +251,20 @@ impl Requirements {
         let base = asks.iter().try_fold(0u64, |sum, ask| {
             sum.checked_add(ask.bytes).ok_or(Error::Capacity)
         })?;
+        // A reserved wake/growth asks for no second KV allocation, but its
+        // actual Objects still consume the same policy budget. Count each
+        // held extent in its real tier; `backing_bytes` remains the complete
+        // logical layout and may be larger than an incremental reservation.
+        let base = match self.state.map(|state| state.backing) {
+            Some(StateBacking::Held(extents)) => extents
+                .iter()
+                .flatten()
+                .filter(|object| object.location.tier == tier)
+                .try_fold(base, |sum, object| {
+                    sum.checked_add(object.bytes).ok_or(Error::Capacity)
+                })?,
+            Some(StateBacking::Requested(_)) | None => base,
+        };
         self.prepare
             .iter()
             .flat_map(|prepare| prepare.backings.iter().flatten())
@@ -784,6 +801,68 @@ mod tests {
             requirements(14, Ask::from((8 * MIB, 2 * MIB))).with_state(state),
             Err(Error::Stale)
         );
+    }
+
+    #[test]
+    fn held_state_objects_keep_their_actual_tier_budget_without_a_second_room_ask() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(45);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 4 * MIB,
+                },
+            )
+            .unwrap();
+        let held_id = memory
+            .allocate(Kind::KvBlock, Tier::Ram, 2 * MIB, 2 * MIB)
+            .unwrap();
+        let held = memory.get(held_id).unwrap();
+        let mut extents = [None; crate::memory::state::kv::KV_EXTENTS];
+        extents[0] = Some(held);
+        let asks = requirements(15, EMPTY)
+            .with_state(StateRequirements {
+                generation: 15,
+                tokens: 8192,
+                page_tokens: 16,
+                va_bytes: 8 * MIB,
+                backing_bytes: 8 * MIB,
+                alignment: 2 * MIB,
+                backing: StateBacking::Held(extents),
+            })
+            .unwrap();
+        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+        assert_eq!(facts.short_tier(), None);
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 3,
+                    ram_bytes: Some(2 * MIB),
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::Ready
+        );
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 4,
+                    ram_bytes: Some(2 * MIB - 1),
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+        memory.free(held_id).unwrap();
     }
 
     #[test]
