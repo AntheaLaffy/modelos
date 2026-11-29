@@ -37,6 +37,22 @@ impl BackingRequirement {
     fn budget_bytes(self) -> u64 {
         self.held.map_or(self.ask.bytes, |object| object.bytes)
     }
+
+    fn realize(mut self, object: memory::Object) -> Result<Self> {
+        if object.location.tier != self.tier
+            || object.bytes < self.ask.bytes
+            || self.ask.alignment == 0
+            || !self.ask.alignment.is_power_of_two()
+            || object.location.address & (self.ask.alignment - 1) != 0
+        {
+            return Err(Error::Invalid);
+        }
+        if self.held.is_some_and(|held| held != object) {
+            return Err(Error::Stale);
+        }
+        self.held = Some(object);
+        Ok(self)
+    }
 }
 
 /// One logical region inside a charged backing.  The offset makes
@@ -121,6 +137,26 @@ impl PrepareRequirements {
             }
         }
         regions
+    }
+
+    /// Replace every requested backing with the exact Object/version that the
+    /// C7 owner actually retained. Existing held entries must name that same
+    /// Object; empty backing slots accept no uncharged Object.
+    pub(crate) fn realize(
+        mut self,
+        objects: [Option<memory::Object>; PREPARE_BACKINGS],
+    ) -> Result<Self> {
+        for (backing, object) in self.backings.iter_mut().zip(objects) {
+            match (*backing, object) {
+                (Some(requirement), Some(object)) => {
+                    *backing = Some(requirement.realize(object)?);
+                }
+                (None, None) => {}
+                (Some(_), None) | (None, Some(_)) => return Err(Error::Invalid),
+            }
+        }
+        self.validate()?;
+        Ok(self)
     }
 
     fn validate(&self) -> Result<()> {
@@ -506,6 +542,25 @@ impl AdmissionReservation {
 
     pub const fn requirements(&self) -> &Requirements {
         &self.requirements
+    }
+
+    /// Bind requested preparation geometry to the actual retained Objects
+    /// before this seal becomes activation progress. The plan generation is
+    /// unchanged; its exact Requirements now carry every Object/version.
+    pub(crate) fn realize_prepare(
+        mut self,
+        objects: [Option<memory::Object>; PREPARE_BACKINGS],
+        table: &BudgetTable,
+    ) -> Result<Self> {
+        if table.generation != self.plan.budget_generation {
+            return Err(Error::Stale);
+        }
+        let prepare = self.requirements.prepare.ok_or(Error::State)?;
+        self.requirements.prepare = Some(prepare.realize(objects)?);
+        if !table.allows(&self.requirements)? {
+            return Err(Error::Capacity);
+        }
+        Ok(self)
     }
 
     pub(crate) fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
@@ -1133,5 +1188,95 @@ mod tests {
             Err(Error::Invalid)
         );
         memory.free(held_id).unwrap();
+    }
+
+    #[test]
+    fn admission_realizes_prepare_requests_to_exact_object_versions() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(53);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 32 * 1024,
+                },
+            )
+            .unwrap();
+        let region = |backing, offset, bytes, alignment| RegionRequirement {
+            backing,
+            offset,
+            bytes,
+            alignment,
+        };
+        let slot = SlotRequirements {
+            rows: region(0, 8192, 1024, 4),
+            ..SlotRequirements::default()
+        };
+        let mut backings = [None; PREPARE_BACKINGS];
+        backings[0] = Some(BackingRequirement {
+            tier: Tier::Ram,
+            ask: Ask::from((12 * 1024, 4096)),
+            held: None,
+        });
+        let prepare = PrepareRequirements::new(
+            4096,
+            128,
+            region(0, 0, 4096, 1),
+            region(0, 4096, 512, 4),
+            [Some(slot), None],
+            backings,
+        )
+        .unwrap();
+        let requested = requirements(29, EMPTY).with_prepare(prepare);
+        let table = BudgetTable {
+            generation: 10,
+            ram_bytes: Some(16 * 1024),
+            vram_bytes: None,
+        };
+        let facts = RoomFacts::inspect(&requested, &memory).unwrap();
+        let reservation = resource_plan(&requested, &facts, &table)
+            .unwrap()
+            .reserve(&memory, &table)
+            .unwrap();
+        let tight = BudgetTable {
+            generation: 11,
+            ram_bytes: Some(12 * 1024),
+            vram_bytes: None,
+        };
+        let tight_reservation = resource_plan(&requested, &facts, &tight)
+            .unwrap()
+            .reserve(&memory, &tight)
+            .unwrap();
+        let object_id = memory
+            .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
+            .unwrap();
+        let object = memory.get(object_id).unwrap();
+        let mut objects = [None; PREPARE_BACKINGS];
+        objects[0] = Some(object);
+        assert!(matches!(
+            tight_reservation.realize_prepare(objects, &tight),
+            Err(Error::Capacity)
+        ));
+        let realized = reservation.realize_prepare(objects, &table).unwrap();
+        assert_eq!(
+            realized.requirements().prepare().unwrap().backings[0]
+                .unwrap()
+                .held,
+            Some(object)
+        );
+        let exact = *realized.requirements();
+        let mut progress = realized.activate(43).unwrap();
+        progress.mark_ready().unwrap();
+        let ready = progress.ready_facts(13, 13);
+        assert!(ready.covers_requirements(&exact));
+        assert!(!ready.covers_requirements(&requested));
+
+        let mut stale = object;
+        stale.version += 1;
+        let mut stale_objects = [None; PREPARE_BACKINGS];
+        stale_objects[0] = Some(stale);
+        let held_prepare = prepare.realize(objects).unwrap();
+        assert_eq!(held_prepare.realize(stale_objects), Err(Error::Stale));
+        memory.free(object_id).unwrap();
     }
 }
