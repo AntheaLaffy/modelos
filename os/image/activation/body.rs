@@ -445,12 +445,17 @@ impl Body {
         })
     }
     pub(crate) fn staging_room_asks(&self) -> Result<alloc::vec::Vec<(Tier, crate::memory::Ask)>> {
-        if !self.is_native()
-            || self.prepared != 0
-            || self.step.is_some()
-            || !self.reserved_ram.is_empty()
-        {
+        if self.prepared != 0 || self.step.is_some() || !self.reserved_ram.is_empty() {
             return Err(Error::State);
+        }
+        if !self.is_native() {
+            let requests = self.graph_ram_asks()?;
+            let mut asks = alloc::vec::Vec::new();
+            asks.try_reserve(4).map_err(|_| Error::Capacity)?;
+            for index in graph_arena_order(&requests).into_iter().chain(core::iter::once(3)) {
+                asks.push((Tier::Ram, requests[index].into()));
+            }
+            return Ok(asks);
         }
         let mut asks = alloc::vec::Vec::new();
         asks.try_reserve(self.count + usize::from(self.metadata.is_none()))
@@ -468,6 +473,36 @@ impl Body {
         }
         Ok(asks)
     }
+    /// Mandatory graph arenas and the read table, before any target or I/O.
+    fn graph_ram_asks(&self) -> Result<[(u64, u64); 4]> {
+        if self.is_native()
+            || self.waiting_ram.is_none()
+            || self.metadata.is_some()
+            || self.step.is_some()
+            || self.prepared != 0
+            || self.arenas.iter().any(|a| a.buffer.is_some())
+        {
+            return Err(Error::State);
+        }
+        graph_ram_requests(self.arenas.each_ref().map(|a| a.bytes), self.count)
+    }
+    /// Same ordered preflight the constructor uses, without accepting I/O.
+    pub(crate) fn graph_ram_needs_room(&self) -> Result<bool> {
+        let asks = self.graph_ram_asks()?;
+        unsafe {
+            objects::with_memory(|memory| {
+                memory.needs_room_for(
+                    Tier::Ram,
+                    graph_arena_order(&asks)
+                        .into_iter()
+                        .chain(core::iter::once(3))
+                        .map(|i| Ok(asks[i])),
+                )
+            })
+        }
+        .map_err(|_| Error::Capacity)
+    }
+
     unsafe fn reserve_pieces(
         held: &mut alloc::vec::Vec<Option<RamBuffer>>,
         waiting: &mut Option<core::alloc::Layout>,
@@ -695,6 +730,29 @@ impl Body {
         }
         Ok(bytes)
     }
+    /// Quiet graph RAM admission for owner protocol tests. The source lease,
+    /// arena asks and wait cursor are real; no graph parser, DMA or GPU is simulated.
+    #[cfg(test)]
+    pub(crate) fn graph_ram_fixture(parts: Parts, arenas: [u64; 3], reads: usize) -> Self {
+        let mut body = Self::without_handoff(parts, 0);
+        body.failed = None;
+        body.count = reads;
+        for (arena, bytes) in body.arenas.iter_mut().zip(arenas) {
+            arena.bytes = bytes;
+        }
+        let asks = graph_ram_requests(arenas, reads).unwrap();
+        body.waiting_ram = Some(
+            core::alloc::Layout::from_size_align(asks.iter().map(|a| a.0 as usize).sum(), 2 << 20)
+                .unwrap(),
+        );
+        body
+    }
+
+    #[cfg(test)]
+    pub(crate) fn source_object_fixture(&self) -> ObjectId {
+        self.source.object()
+    }
+
     /// A drained native staging piece; only disk completion is simulated.
     #[cfg(test)]
     pub(crate) unsafe fn parked_piece_fixture(parts: Parts) -> Self {
@@ -1741,6 +1799,7 @@ impl Body {
             self.site = 6;
             return Err(Error::Invalid);
         }
+        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         // A deferred admission has not allocated any arena or posted I/O.
         // Recompute this original plan after another idle body releases RAM;
         // never accumulate load counts or weight reads across those retries.
@@ -1895,7 +1954,6 @@ impl Body {
         }
         // One `Read` per load: every one is either posted to a device or
         // written here.
-        self.count = usize::try_from(planned).map_err(|_| Error::Capacity)?;
         if self.count == 0 {
             self.site = 8;
             return Err(Error::Invalid);

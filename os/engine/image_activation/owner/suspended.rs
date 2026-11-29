@@ -175,6 +175,7 @@ pub(crate) struct Suspension {
     pub(crate) operation: Option<u64>,
     pub(crate) flags: u32,
     resident_graph: bool,
+    graph_body: bool,
     pub(crate) timing: crate::image::activation::timing::Timing,
     pub(crate) room: Room,
 }
@@ -264,7 +265,12 @@ impl Owner {
         // A graph past residency owns the same quiet Code/Resources waits
         // as a native Image. Keep its original mappings and program frame
         // while the common pipeline wakes the neighbour holding its room.
-        if self.graph_body
+        let graph_body_ram = self.graph_body && site == Site::BodyRam
+            && !self.graph_residency_done && self.graph_residency.is_none()
+            && self.graph_programs.is_none() && self.graph_vram.iter().all(Option::is_none)
+            && self.graph_cache_vram.iter().all(Option::is_none)
+            && self.graph_program_vram.is_none() && self.graph_pool.is_none();
+        if self.graph_body && !graph_body_ram
             && (!self.graph_residency_done
                 || !matches!(self.graph_residency, Some(Ok(_)))
                 || self.graph_programs.is_none())
@@ -288,6 +294,7 @@ impl Owner {
             operation: self.runtime_operation.take(),
             flags: self.progress(),
             resident_graph: self.resident_graph,
+            graph_body: self.graph_body,
             timing: core::mem::take(&mut self.timing),
             room,
         };
@@ -310,7 +317,7 @@ impl Owner {
             upload: self.native_upload.take().and_then(|r| r.ok()),
             code: self.native_code.take().and_then(|r| r.ok()),
             resources: self.native_resources.take().and_then(|r| r.ok()),
-            graph: if self.graph_body {
+            graph: if self.graph_body && !graph_body_ram {
                 Some(crate::engine::image_activation::lifecycle::WakeGraph {
                     residency: self.graph_residency.take().unwrap().ok().unwrap(),
                     programs: self.graph_programs.take().unwrap(),
@@ -384,6 +391,8 @@ impl Owner {
         self.native_code = wake.code.map(Ok);
         self.native_resources = wake.resources.map(Ok);
         self.reset_image_stages();
+        self.graph_body = pause.graph_body;
+        self.resident_graph = pause.resident_graph;
         let f = |n| pause.flags & (1u32 << n) != 0u32;
         self.native_image_done = f(0);
         self.body_done = f(1);

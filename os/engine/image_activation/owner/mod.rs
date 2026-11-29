@@ -1608,11 +1608,45 @@ impl Owner {
         }
     }
 
+    /// Pre-I/O graph RAM pressure uses the same retained room queue as Code
+    /// and Resources. A room wait never runs the device watchdog or accepts I/O.
+    unsafe fn graph_body_ram_wait(&mut self, now: u64) -> bool {
+        if !self.graph_body {
+            return false;
+        }
+        let Some(Ok(body)) = self.body.as_ref() else {
+            return false;
+        };
+        if body.failed_error().is_some() || body.ram_demand().is_none() {
+            return false;
+        }
+        let short = match body.graph_ram_needs_room() {
+            Ok(short) => short,
+            Err(crate::Error::Capacity) => true,
+            // Malformed geometry still reaches Body's original error receipt.
+            Err(_) => return false,
+        };
+        if !short {
+            if let Some(Ok(body)) = self.body.as_mut() {
+                body.admitted(now);
+            }
+            return false;
+        }
+        let instance = body.instance();
+        if !self.request_room_ram(instance) {
+            self.pending_room = Some((suspended::Site::BodyRam, crate::memory::Tier::Ram));
+        }
+        true
+    }
+
     /// One Body stage for every source projection. Alias placement waits
     /// before the same read lifecycle; allocation pressure and failures are
     /// handled once and retain the original Body and any accepted Step.
     unsafe fn body_step(&mut self) {
         if self.body_done {
+            return;
+        }
+        if self.graph_body_ram_wait(envelope::role_now_ns()) {
             return;
         }
         if let Some(Ok(body)) = self.body.as_ref() {
@@ -3440,6 +3474,155 @@ mod cold_tests {
             backing.retire().ok().unwrap();
             crate::platform::objects::with_memory(|m| m.free(bank)).unwrap();
             drop(entries);
+        }
+    }
+
+    #[test]
+    fn a_graph_body_ram_wait_yields_before_io_and_resumes_the_same_ticket_after_the_watchdog_interval()
+    {
+        use crate::engine::owner::registry;
+        use crate::image::{
+            activation::{body::Body, ParsedParts, Parts},
+            NativeHeader,
+        };
+        use crate::platform::objects::{self, RamBuffer};
+        use std::io::{Read, Seek, SeekFrom};
+        mod paths {
+            extern crate std;
+            include!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../tests/support/paths.rs"
+            ));
+        }
+        unsafe {
+            let _pool = objects::HostPool::new(128 << 20);
+            let mut entries = Entries(vec![]);
+            let graph = wake(2981, 8192, &mut entries);
+            let small = wake(2982, 8192, &mut entries);
+            let id = graph.image.instance().unwrap();
+            let small_id = small.image.instance().unwrap();
+            let ticket = graph.request;
+            let mut file = std::fs::File::open(paths::present(paths::native_image("8b"))).unwrap();
+            let bytes = file.metadata().unwrap().len();
+            let mut page = [0; 4096];
+            file.read_exact(&mut page).unwrap();
+            let header = NativeHeader::parse(&page, bytes).unwrap();
+            let mut directory = vec![0; header.directory().bytes as usize];
+            file.seek(SeekFrom::Start(header.directory().offset))
+                .unwrap();
+            file.read_exact(&mut directory).unwrap();
+            let directory = header
+                .bind(Box::leak(directory.into_boxed_slice()))
+                .unwrap();
+            let source = RamBuffer::allocate(4, 4096, 4096).unwrap();
+            let source_id = source.object();
+            let pin = Box::into_raw(Box::new(
+                objects::with_memory(|m| m.pin(source_id)).unwrap(),
+            ));
+            let body = Body::graph_ram_fixture(
+                Parts {
+                    disk: crate::disk::weights::SourceDisk::without_io_fixture(bytes),
+                    source: &*pin,
+                    directory: ParsedParts::Native(header, directory),
+                    graph: None,
+                    next_step: graph.next,
+                    instance: id,
+                },
+                [0, 48 << 20, 0],
+                16,
+            );
+            let expected = body.staging_room_asks().unwrap();
+            let mut owner = Owner::new(core::ptr::null_mut(), &FACTORY);
+            owner.native_catalogue_done = true;
+            owner.current_source = Some(graph.source);
+            owner.native_image = Some(Ok(graph.image));
+            owner.restore_channel = graph.channel;
+            owner.restoring = Some(ticket);
+            owner.next_activation_step = graph.next;
+            owner.restore_tokens = graph.state_tokens;
+            owner.native_image_done = true;
+            owner.graph_body = true;
+            owner.body = Some(Ok(body));
+            owner.retained_activations = Some(super::super::Retained::evicted_fixture(vec![small]));
+            let held = RamBuffer::allocate(4, 80 << 20, 4096).unwrap();
+            let later = 130_000_000_000;
+            assert!(
+                owner.graph_body_ram_wait(later),
+                "unstarted graph admission must wait past the device watchdog interval"
+            );
+            assert_eq!(
+                owner.pending_room,
+                Some((suspended::Site::BodyRam, crate::memory::Tier::Ram))
+            );
+            assert!(
+                owner.yield_room().unwrap(),
+                "graph RAM wait gives the pipeline back before residency exists"
+            );
+            assert!(owner.body.is_none() && owner.native_image.is_none());
+            assert!(
+                objects::with_memory(|m| m.get(source_id)).is_ok(),
+                "the original source remains retained"
+            );
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert_eq!(
+                owner
+                    .native_image
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .instance(),
+                Some(small_id)
+            );
+            let other = owner.native_image.take();
+            let other_channel = owner.restore_channel.take();
+            owner.restoring = None;
+            owner.current_source = None;
+            owner.reset_image_stages();
+            held.retire().ok().unwrap();
+            assert!(crate::engine::image_activation::service_creation(
+                &mut owner
+            ));
+            assert!(
+                owner.graph_body,
+                "the same pre-residency graph kind survives suspension"
+            );
+            assert!(!owner.body_done && !owner.body_admitted);
+            assert_eq!(owner.restoring, Some(ticket));
+            assert_eq!(
+                owner
+                    .body
+                    .as_ref()
+                    .unwrap()
+                    .as_ref()
+                    .ok()
+                    .unwrap()
+                    .staging_room_asks()
+                    .unwrap(),
+                expected
+            );
+            assert!(!owner.graph_body_ram_wait(later));
+            let body = owner.body.as_mut().unwrap().as_mut().ok().unwrap();
+            assert_eq!(
+                body.poll(later),
+                Ok(false),
+                "room returns before the original device watchdog starts"
+            );
+            assert!(body.failed_error().is_none());
+            assert_eq!(body.source_object_fixture(), source_id);
+            assert_eq!(
+                registry::get(id).unwrap().state(),
+                crate::InstanceState::Restoring
+            );
+            drop(owner);
+            drop(other);
+            drop(other_channel);
+            drop(entries);
+            objects::with_memory(|m| m.unpin(*Box::from_raw(pin))).unwrap();
+            source.retire().ok().unwrap();
         }
     }
 
