@@ -13,8 +13,8 @@ use modelos_core::{
         launch::LocalStorage,
         page_tables::Mapping,
         program::{
-            CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations, RelocationSlot,
-            Storage, TemplateStorage, Timing,
+            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations,
+            RelocationSlot, Storage, TemplateStorage, Timing,
         },
     },
     image::modules::Registry,
@@ -22,8 +22,8 @@ use modelos_core::{
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
-            BindingKey, BindingOperands, BindingSlots, InstalledProgram, ProgramCache,
-            ProgramCacheView, ProgramRef, SlotExtras, SlotLease, SlotStorage,
+            BindingKey, BindingOperands, BindingSlots, BoundProgram, InstalledProgram,
+            ProgramCache, ProgramCacheView, ProgramRef, SlotExtras, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
@@ -379,6 +379,38 @@ impl<'a> ProgramPreparation<'a> {
             slot,
             metadata_destination,
         )
+    }
+
+    /// Materialize one retained dense Program in the caller's unique slot.
+    /// Metadata remains a declared COPY dependency; the returned ticket owns
+    /// the slot until its real Step drains or the caller abandons it.
+    ///
+    /// # Safety
+    /// `program` was installed by this frame, the current domain is unchanged,
+    /// and every Mapping remains retained through the returned BoundProgram.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn bind_dense<'s>(
+        &'s self,
+        program: ProgramRef,
+        slot: SlotLease<'s, 'a>,
+        metadata_destination: MappedRange<'a>,
+        metadata_bytes: u32,
+        windows: DriverWindows,
+        local: LocalStorage,
+    ) -> Result<BoundProgram<'s, 'a, 's>>
+    where
+        'a: 's,
+    {
+        let binding = self.binding_key(&slot, metadata_destination)?;
+        let source = slot.storage().rows;
+        let (storage, _) = self.slot_recording_storage(&slot, windows, local)?;
+        let copy = CopyOperands {
+            source: source.address(),
+            destination: metadata_destination.address(),
+            bytes: metadata_bytes,
+        };
+        self.cache_view()
+            .bind(program, binding, slot, storage, &[copy])
     }
 
     /// Recover every owner only after all runtime borrows have drained.
