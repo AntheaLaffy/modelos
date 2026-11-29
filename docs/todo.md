@@ -295,7 +295,17 @@ against their floors) are in the lane log as input for this step.
   the wall time goes (a single prefill round is 5.5-6.0 s of gpu against 172-370 ms
   of a decode round). The lever is the same in both: Stages of ~0.8-7 ms each,
   where the captured graph is 22 Steps / 24.6 ms; the count, not the per-call
-  cost, sets the gap. The group source and
+  cost, sets the gap. The r3 function-scene run repeats this split per round
+  class (0abf7b946, 15 prefill rounds, 212 decode): prefill round-sum medians
+  plan 88.3 (11%), fill 173.5 (22%), compute 95.9 (12%), gpu 383.1 (**49%**),
+  first 36.6 (4.7%) ms over 333 Stages (1.15 ms a Stage); decode is gpu 47%
+  (above). Each request opens with 2-3 prefill rounds whose first round is the
+  cost (e.g. serial 1: 485 Stages, gpu 2.02 s, first 0.52 s; the next two drop
+  to 331/224 Stages), then ~340-Stage decode rounds at 0.77 ms. So the first
+  prefill Stage costs ~4 ms against decode's 0.77 ms (the 8-row window rounds),
+  and that is where a request's first-token time goes: the same owner-serial
+  lever, larger on the big rounds.
+  The group source and
   group gpu cannot chain into one Step without moving `prompt_gpu_group`'s plan
   build (it reads the filled blobs on the host via `prompt_blob`, so the fill
   must fence first; `claim_prompt_source` needs `fills.complete`). `continue_round`
