@@ -414,3 +414,65 @@ fn ple_rows_share_the_original_reader_depth_and_keep_their_output_indices() {
         .join()
         .unwrap();
 }
+
+#[test]
+fn ple_service_progresses_cached_io_and_yields_with_original_writers_retained() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            for quantum in [1u64, 600_000] {
+                let filler = Filler::new();
+                filler.ple_base.set(4096);
+                let rows: Vec<u32> = (0..80).collect();
+                let mut output = std::vec![12345.;rows.len()*crate::flash::ple::HEAD_DIM];
+                filler
+                    .start_ple(rows.as_ptr(), rows.len(), output.as_mut_ptr())
+                    .unwrap();
+                let mut disk = Lanes {
+                    pending: Vec::new(),
+                    posted: Vec::new(),
+                    ready: usize::MAX,
+                    most: 0,
+                };
+                let mut time = 0u64;
+                let mut clock = || {
+                    time += quantum;
+                    time
+                };
+                let waiting = filler.pump_ple(&mut disk, &mut clock).unwrap();
+                if quantum == 1 {
+                    assert!(
+                        !waiting,
+                        "cached reads can progress without another global owner turn"
+                    );
+                    assert_eq!(filler.ple_cursor.get(), 80);
+                } else {
+                    assert!(
+                        waiting,
+                        "the service quantum yields before reading the whole request"
+                    );
+                    assert!(filler.ple_cursor.get() > 0 && filler.ple_cursor.get() < 80);
+                    assert!(
+                        disk.busy(),
+                        "accepted writes and their row indices survive the yield"
+                    );
+                    assert!(filler.ple_pending.iter().any(|row| row.get().is_some()));
+                    assert_eq!(filler.inflight.get(), 1);
+                    assert_eq!(filler.fills.ple_quiet.load(Ordering::Acquire), 0);
+                    while filler.pump_ple(&mut disk, &mut clock).unwrap() {}
+                }
+                assert!(!disk.busy());
+                assert_eq!(filler.ple_cursor.get(), 80);
+                assert_eq!(disk.posted.len(), 80, "every original row is issued once");
+                assert_eq!(filler.fills.ple_ready.load(Ordering::Acquire), 0);
+                assert_eq!(
+                    filler.fills.ple_quiet.load(Ordering::Acquire),
+                    0,
+                    "the production reader-drain path, not the quantum, publishes quiet"
+                );
+            }
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

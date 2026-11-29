@@ -1656,6 +1656,28 @@ impl Filler {
         }
         Ok(self.ple_cursor.get() < self.ple_count.get())
     }
+    /// Make progress on the accepted input source without one full owner
+    /// turn between each disk post and collection. A short service quantum
+    /// bounds time borrowed from other Instances; it never completes a read.
+    #[cfg(any(feature = "kernel", test))]
+    unsafe fn pump_ple(
+        &self,
+        reader: &mut impl modelos_core::memory::tier::resident::SlotReads,
+        mut clock: impl FnMut() -> u64,
+    ) -> Result<bool> {
+        const SERVICE_NS: u64 = 1_000_000;
+        let start = clock();
+        loop {
+            self.land(reader)?;
+            if !self.serve_ple(reader)? {
+                return Ok(false);
+            }
+            if clock().saturating_sub(start) >= SERVICE_NS {
+                return Ok(true);
+            }
+            core::hint::spin_loop();
+        }
+    }
     /// The Expert request's half of the owner's pass, the one path every
     /// missed blob is read by (the walk's step and a composed round's
     /// source Op both ask through `Fills::fill`). A new request takes its
@@ -1757,7 +1779,7 @@ impl Filler {
             // Every read that landed since the last pass.
             unsafe { self.land(&mut *reader) }?;
             // The PLE rows first: layer 0's walk waits on them.
-            if self.serve_ple(&mut *reader)? {
+            if self.pump_ple(&mut *reader, round_clock)? {
                 return Ok(());
             }
             if self.inflight.get() != 0 {
