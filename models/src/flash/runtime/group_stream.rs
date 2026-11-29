@@ -170,7 +170,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
-            join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
+            join: Some(self.layer_policy(round)?),
         };
         round.phase = Phase::GroupStage;
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
@@ -189,8 +189,8 @@ impl<'a> FlashSlot<'a> {
         let mut misses = [0; EXPERTS];
         let mut missing = 0;
         if round.group + 1 < round.summary.groups() {
+            let policy = self.layer_policy(round)?;
             let c = self.composition.as_mut().ok_or(Error::State)?;
-            let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let next = round.summary.group(&tables, round.group + 1)?;
             for &expert in &tables.order[next.first..next.first + next.experts] {
@@ -252,7 +252,7 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?
             .bytes;
         let rows = round.group_rows.ok_or(Error::State)?;
-        let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
+        let policy = self.layer_policy(round)?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let mut targets = [Target::Resident; GROUP];

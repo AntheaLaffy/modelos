@@ -7,7 +7,7 @@ use crate::flash::{
     arch::segment as S,
     expert::{ExpertBlob, GroupInput, MixedGroup, StreamInput},
     mmq,
-    vocabulary::{ExpertOp, GroupPlan, MtpRows},
+    vocabulary::{ExpertOp, GroupPlan, JoinPolicy, MtpRows},
     walk::{
         prompt::{GroupRows, Summary, GROUP},
         PromptCompute, PromptFill, PromptRows, PromptSource,
@@ -102,6 +102,10 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     scan_first: u32,
     scan_quantized: bool,
+    /// The layer's published policy view, set on first use. It borrows the
+    /// same fenced table for every group of the layer; `layer` names the
+    /// layer it belongs to so a stale view is never used.
+    policy: Option<(u32, JoinPolicy<'a>)>,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
     mtp: u32,
@@ -373,6 +377,7 @@ impl<'a> FlashSlot<'a> {
             conversation_saves: [const { None }; MAX_REQUESTS],
             conversation_next: 0,
             after_save: None,
+            policy: None,
         });
         self.serial = serial;
         note(
@@ -805,6 +810,15 @@ impl<'a> FlashSlot<'a> {
         }
         node(nodes, 0, op)
     }
+    /// The layer's published policy view. `publish_join` fenced it for this
+    /// layer, so every group in the layer records the same table; a new layer
+    /// takes a fresh view in `prompt_plan` (and `Tail` drops the old one).
+    fn layer_policy(&self, round: &PromptRound<'a>) -> Result<JoinPolicy<'a>> {
+        match round.policy {
+            Some((layer, policy)) if layer == round.layer => Ok(policy),
+            _ => Err(Error::State),
+        }
+    }
     fn prompt_plan(
         &mut self,
         round: &mut PromptRound<'a>,
@@ -867,6 +881,7 @@ impl<'a> FlashSlot<'a> {
         }?;
         round.group = 0;
         round.cpu = 0;
+        round.policy = Some((round.layer, policy));
         match policy.table.strategy {
             Strategy::Resident => return Ok(Strategy::Resident),
             Strategy::Probe | Strategy::Scan => {}
@@ -903,8 +918,8 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?;
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
+            let policy = self.layer_policy(round)?;
             let c = self.composition.as_mut().ok_or(Error::State)?;
-            let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let rows = round.summary.group(&tables, round.group)?;
             round.members[..rows.experts]
@@ -1078,6 +1093,7 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
+        let policy = self.layer_policy(round)?;
         let c = self.composition.as_ref().ok_or(Error::State)?;
         round.phase = Phase::Tail;
         let plan = GroupPlan {
@@ -1091,7 +1107,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops: &[],
             exchange: None,
-            join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
+            join: Some(policy),
         };
         let segments = (1 << S::EXPERTS)
             | if round.window.is_some() && !round.shared_issued {
@@ -1113,7 +1129,7 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
         let rows = round.group_rows.ok_or(Error::State)?;
-        let policy = unsafe { c.join_policy(round.layer, round.rows, self.serial) }?;
+        let policy = self.layer_policy(round)?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         for (i, &expert) in round.members[..rows.experts].iter().enumerate() {
@@ -1350,8 +1366,8 @@ impl<'a> FlashSlot<'a> {
                     }
                 }
                 Phase::JoinRows => {
+                    let policy = self.layer_policy(&r)?;
                     let c = self.composition.as_mut().ok_or(Error::State)?;
-                    let policy = unsafe { c.join_policy(r.layer, r.rows, self.serial) }?;
                     let (summary, order) = unsafe { c.device_routing(r.rows) }?;
                     r.summary = summary;
                     // Resident requires the device's entire routed set to be
@@ -1422,6 +1438,7 @@ impl<'a> FlashSlot<'a> {
                         .layers;
                     if r.layer + 1 < layers {
                         r.layer += 1;
+                        r.policy = None;
                         if r.layer == 1 && r.window.is_some() {
                             r.phase = Phase::Ple;
                             return self.prompt_program(&mut r, 1 << S::ATTENTION, &[], nodes);

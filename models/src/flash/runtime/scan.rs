@@ -72,7 +72,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops: &ops,
             exchange: None,
-            join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
+            join: Some(self.layer_policy(round)?),
         }];
         round.phase = Phase::ScanStage;
         self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)
@@ -209,7 +209,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
-            join: Some(unsafe { c.join_policy(round.layer, round.rows, self.serial) }?),
+            join: Some(self.layer_policy(round)?),
         }];
         round.phase = Phase::ScanCompute;
         let mut stage = self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)?;
