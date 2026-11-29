@@ -9,7 +9,8 @@ use modelos_core::{
     gpu::program::RelocationSlot,
     model::{
         program::{
-            BindingSlots, InstalledProgram, ProgramCache, SlotExtras, SlotLease, SlotStorage,
+            BindingSlots, InstalledProgram, ProgramCache, ProgramCacheView, SlotExtras, SlotLease,
+            SlotStorage,
         },
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
@@ -104,6 +105,15 @@ impl<'a> ProgramPreparation<'a> {
     /// borrow remains live.
     pub unsafe fn cache(&self) -> ProgramCache<'a, '_> {
         ProgramCache::new(&mut *self.entries.get())
+    }
+
+    /// Borrow installed Programs without taking mutable ownership of entries.
+    ///
+    /// A live bound Program borrows the stable entry directly. The owner may
+    /// recreate this view on later passes while the Flight remains live, but
+    /// must not call `cache` until every such borrow has drained.
+    pub fn cache_view(&self) -> ProgramCacheView<'a, '_> {
+        unsafe { ProgramCacheView::new(&*self.entries.get()) }
     }
 
     /// Recover every owner only after all runtime borrows have drained.
