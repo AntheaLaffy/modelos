@@ -1472,6 +1472,19 @@ impl<'a> FlashSlot<'a> {
             }
             other => other,
         };
+        if self.serial == 1 && phase != r.phase {
+            note(
+                b"ROLE_GRAPH_COMPOSED phase serial=",
+                &[
+                    (b"", self.serial),
+                    (b" from=", phase as u64),
+                    (b" to=", r.phase as u64),
+                    (b" layer=", u64::from(r.layer)),
+                    (b" group=", r.group as u64),
+                    (b" cpu=", r.cpu as u64),
+                ],
+            );
+        }
         if let Err(error) = result {
             note(
                 b"ROLE_GRAPH_COMPOSED continue_error serial=",

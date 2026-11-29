@@ -145,7 +145,9 @@ fn mapped_native_ple_preserves_original_projections_history_order_and_all_operan
             maps.extend(learned.iter());
             maps.push(&arena);
             let source: serde_json::Value = serde_json::from_slice(
-                &std::fs::read(catalogue::source_path("/workspaces/.agent-state/lanes/ws/dev/flash-compose/native-ple-source.json"))
+                &std::fs::read(catalogue::source_path(
+                    "/workspaces/.agent-state/lanes/ws/dev/flash-compose/native-ple-source.json",
+                ))
                 .unwrap(),
             )
             .unwrap();

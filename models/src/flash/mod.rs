@@ -464,10 +464,7 @@ impl<'a> Model<'a> {
     /// # Safety
     /// Exclusive activation before any state/Program reader. Retain all of
     /// frame's original Objects through retirement; binding grants no Version.
-    pub unsafe fn bind_native_state(
-        &self,
-        frame: state::allocation::StateFrame<'a>,
-    ) -> Result<()> {
+    pub unsafe fn bind_native_state(&self, frame: state::allocation::StateFrame<'a>) -> Result<()> {
         if !self.native_state.get().is_null()
             || self.image.graphs.count() != 0
             || frame.layout().context as u64 != self.image.description().context
