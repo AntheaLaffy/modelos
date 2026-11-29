@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Exclusive handoff of an initialized compute channel; post/poll never sleeps.
-use crate::gpu::{Error, Result};
+use crate::{
+    gpu::{Error, Result},
+    memory::ObjectId,
+};
 pub use crate::resources::table::Table;
 use core::{
     ptr::{read_volatile, write_volatile},
@@ -71,6 +74,7 @@ pub struct Channel<'a> {
     pending: Table<Pending>,
     /// The channel's share record, or null for a channel no view shares.
     share: *mut Share,
+    binding_objects: Option<(ObjectId, ObjectId)>,
     _resources: core::marker::PhantomData<&'a ()>,
 }
 impl<'a> Channel<'a> {
@@ -121,6 +125,7 @@ impl<'a> Channel<'a> {
             next: 1,
             pending,
             share: core::ptr::null_mut(),
+            binding_objects: None,
             _resources: core::marker::PhantomData,
         })
     }
@@ -133,8 +138,21 @@ impl<'a> Channel<'a> {
     ///
     /// # Safety
     /// `share` lives as long as every view, and only the owner core posts.
-    pub(crate) unsafe fn attach(&mut self, share: *mut Share) {
+    /// When supplied, `binding_objects` names the retained Context and this
+    /// view's own pending table. Their owner keeps them live through drainage.
+    pub(crate) unsafe fn attach(
+        &mut self,
+        share: *mut Share,
+        binding_objects: Option<(ObjectId, ObjectId)>,
+    ) {
         self.share = share;
+        self.binding_objects = binding_objects;
+    }
+
+    /// The retained Context and this view's pending-table Object identities.
+    /// Compatibility constructors without these retained owners report `None`.
+    pub fn binding_objects(&self) -> Option<(ObjectId, ObjectId)> {
+        self.binding_objects
     }
     /// How many views post to this channel (1 for an unshared one). A view's
     /// Program re-establishes the context state (local memory, windows)
@@ -404,10 +422,12 @@ mod overlap_tests {
         }
         .unwrap();
         unsafe {
-            first.attach(&mut share);
-            second.attach(&mut share);
+            first.attach(&mut share, None);
+            second.attach(&mut share, None);
         }
         assert_eq!((first.views(), second.views()), (2, 2));
+        assert_eq!(first.binding_objects(), None);
+        assert_eq!(second.binding_objects(), None);
         let (mut a, mut b) = (0u32, 0u32);
         let ta = unsafe { first.post(0x1000, 4, &mut a, 1) }.unwrap();
         // The second view appends after the first view's entry, from the

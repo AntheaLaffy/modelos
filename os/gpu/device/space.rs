@@ -945,6 +945,11 @@ impl<'a> Space<'a> {
     pub fn managed(&self) -> memory::Result<Range> {
         Ok(self.live()?.domain.extent())
     }
+    /// The retained metadata Object that scopes this Space's reservations.
+    pub fn metadata_object(&self) -> ObjectId {
+        self.metadata.object()
+    }
+
     pub fn domain(&self) -> memory::Result<Domain> {
         Ok(self.live()?.domain)
     }
