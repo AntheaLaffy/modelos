@@ -10,6 +10,38 @@ pub const COM1: u16 = 0x3f8;
 /// Line status, bit 5: transmit holding register empty.
 const LINE_STATUS: u16 = COM1 + 5;
 const TRANSMIT_EMPTY: u8 = 1 << 5;
+const FIFO_STATUS: u16 = COM1 + 2;
+static FIFO_BYTES: AtomicU8 = AtomicU8::new(0);
+
+// The existing 8250 ABI: IIR 0xc0 identifies an enabled, usable 16550A
+// FIFO; 0x80 is the original broken 16550 FIFO. Even a larger FIFO uses
+// only the conservative 16-byte credit. Never enable/reset the UART here.
+fn fifo_capacity(iir: u8) -> usize {
+    if iir & 0xc0 == 0xc0 {
+        16
+    } else {
+        1
+    }
+}
+
+/// Observed hardware batch capacity, zero before the first bulk write.
+pub fn serial_batch_capacity() -> usize {
+    FIFO_BYTES.load(Ordering::Relaxed) as usize
+}
+
+fn serial_batches(
+    bytes: &[u8],
+    capacity: usize,
+    mut ready: impl FnMut() -> bool,
+    mut write: impl FnMut(&[u8]),
+) {
+    for chunk in bytes.chunks(capacity) {
+        while !ready() {
+            core::hint::spin_loop();
+        }
+        write(chunk);
+    }
+}
 
 #[inline]
 unsafe fn outb(port: u16, value: u8) {
@@ -33,9 +65,35 @@ unsafe fn inb(port: u16) -> u8 {
 /// # Safety
 /// The serial port is the boot's own; one core writes it.
 pub unsafe fn write_bytes(bytes: &[u8]) {
-    for byte in bytes {
-        write_byte(*byte);
+    if bytes.is_empty() {
+        return;
     }
+    let capacity = match serial_batch_capacity() {
+        0 => {
+            let capacity = fifo_capacity(inb(FIFO_STATUS));
+            FIFO_BYTES.store(capacity as u8, Ordering::Relaxed);
+            capacity
+        }
+        capacity => capacity,
+    };
+    // THRE means this existing FIFO is empty. Write no more than its
+    // observed credit before checking again. REP OUTSB retains byte-width,
+    // same-port ordered I/O while allowing one exit for the bounded batch.
+    serial_batches(
+        bytes,
+        capacity,
+        || inb(LINE_STATUS) & TRANSMIT_EMPTY != 0,
+        |chunk| {
+            core::arch::asm!(
+                "rep outsb",
+                inout("rsi") chunk.as_ptr() => _,
+                inout("rcx") chunk.len() => _,
+                in("dx") COM1,
+                options(nostack, preserves_flags),
+            );
+        },
+    );
+    AT_LINE_START.store(u8::from(bytes.last() == Some(&b'\n')), Ordering::Relaxed);
 }
 
 pub unsafe fn write_byte(byte: u8) {
@@ -56,13 +114,12 @@ static AT_LINE_START: AtomicU8 = AtomicU8::new(1);
 /// # Safety
 /// `text` must be NUL-terminated and readable.
 pub unsafe fn write_str(text: *const u8) {
-    let mut at = text;
-    while *at != 0 {
+    let bytes = core::ffi::CStr::from_ptr(text.cast()).to_bytes();
+    for line in bytes.split_inclusive(|byte| *byte == b'\n') {
         if AT_LINE_START.load(Ordering::Relaxed) != 0 {
             stamp();
         }
-        write_byte(*at);
-        at = at.add(1);
+        write_bytes(line);
     }
 }
 
@@ -75,17 +132,13 @@ pub unsafe fn write_str(text: *const u8) {
 unsafe fn stamp() {
     // Not `write_str`: that would stamp this prefix's own first byte.
     AT_LINE_START.store(0, Ordering::Relaxed);
-    for byte in b"t=" {
-        outb(COM1, *byte);
-    }
+    write_bytes(b"t=");
     let now = crate::platform::envelope::role_now_ns();
     let mut text = [0u8; 16];
     if hex::encode_to_slice(now.to_be_bytes(), &mut text).is_ok() {
-        for byte in text {
-            outb(COM1, byte);
-        }
+        write_bytes(&text);
     }
-    outb(COM1, b' ');
+    write_byte(b' ');
 }
 
 /// A memory ring for lines the production path would otherwise print.
@@ -175,9 +228,7 @@ pub mod ring {
         let started = crate::platform::envelope::now_ns();
         // Safety: one writer, so the recorded range is stable across the read.
         let data = core::slice::from_raw_parts(core::ptr::addr_of!(DATA).cast::<u8>(), used);
-        for byte in data {
-            super::write_byte(*byte);
-        }
+        super::write_bytes(data);
         HEAD.store(0, Ordering::Release);
         if dropped > 0 {
             super::write_str(c"ROLE_NATIVE_RING dropped=".as_ptr().cast());

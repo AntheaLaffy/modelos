@@ -141,3 +141,45 @@ fn a_rare_event_survives_a_full_round_ring_in_original_order() {
     assert_eq!(super::ring::dropped(), 0);
     assert!(super::ring::recorded().is_empty());
 }
+
+#[test]
+fn only_an_enabled_usable_uart_fifo_grants_a_conservative_batch() {
+    for status in [0x00, 0x40, 0x80, 0xc0, 0xe0] {
+        for interrupt in 0..16 {
+            let capacity = fifo_capacity(status | interrupt);
+            assert_eq!(capacity, if status >= 0xc0 { 16 } else { 1 });
+        }
+    }
+}
+
+#[test]
+fn serial_batches_wait_for_empty_credit_and_preserve_every_byte_in_order() {
+    use core::cell::{Cell, RefCell};
+    for capacity in [1, 16] {
+        for bytes in [0, 1, 15, 16, 17, 31, 32, 33, ring::BYTES] {
+            let source: alloc::vec::Vec<u8> = (0..bytes).map(|n| (n % 251) as u8).collect();
+            let polls = Cell::new(0usize);
+            let writes = Cell::new(0usize);
+            let received = RefCell::new(alloc::vec::Vec::new());
+            serial_batches(
+                &source,
+                capacity,
+                || {
+                    let count = polls.get() + 1;
+                    polls.set(count);
+                    count % 3 == 0
+                },
+                |chunk| {
+                    let count = writes.get() + 1;
+                    assert_eq!(polls.get(), count * 3, "wait for actual empty credit");
+                    assert!(!chunk.is_empty() && chunk.len() <= capacity);
+                    writes.set(count);
+                    received.borrow_mut().extend_from_slice(chunk);
+                },
+            );
+            assert_eq!(*received.borrow(), source);
+            assert_eq!(writes.get(), bytes.div_ceil(capacity));
+            assert_eq!(polls.get(), writes.get() * 3);
+        }
+    }
+}
