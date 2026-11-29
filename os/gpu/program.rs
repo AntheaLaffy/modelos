@@ -16,7 +16,7 @@ mod template;
 pub use template::ProgramTemplate;
 
 mod arguments;
-pub use arguments::{ArgumentSlot, KernelArguments};
+pub use arguments::{ArgumentSlot, KernelArguments, KernelLayout};
 
 use super::{launch, Result};
 

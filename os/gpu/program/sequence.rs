@@ -4,7 +4,7 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 #[cfg(test)]
 use super::root;
-use super::{CoherentFlag, KernelArguments};
+use super::{CoherentFlag, KernelArguments, KernelLayout};
 use crate::gpu::{
     cubin::align,
     dma::{self, DmaCopy},
@@ -174,6 +174,8 @@ fn encode_kernel(
     list.count = count;
     list.last = Some(qmd as u64);
     Ok(KernelArguments {
+        bank,
+        bank_bytes: prototype.constant0_bytes,
         start: bank + prototype.parameter_base as usize,
         bytes: prototype.parameter_bytes as usize,
         qmd,
@@ -322,6 +324,16 @@ impl RecordedProgram<'_> {
 
     pub fn push_words(&self) -> &[u32] {
         self.push_words
+    }
+
+    /// Locate a native kernel from the recorder's typed handle in the
+    /// finished image. Raw captured packets do not produce this handle.
+    pub fn kernel_layout(&self, arguments: KernelArguments) -> Result<KernelLayout> {
+        arguments.layout(
+            self.descriptors,
+            self.layout.descriptor_va,
+            self.layout.signal,
+        )
     }
 
     pub(super) fn retain<'a>(
@@ -1592,7 +1604,26 @@ mod encoding_tests {
             }),
             Err(Error::Arguments)
         ));
-        let done = sequence.finish().unwrap();
+        let second = sequence
+            .kernel_with_arguments(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0x55; 1144],
+                op.grid,
+                op.block,
+                0,
+            )
+            .unwrap();
+        let image = sequence.finish_image().unwrap();
+        let first_layout = image.kernel_layout(arguments).unwrap();
+        let second_layout = image.kernel_layout(second).unwrap();
+        assert_eq!(first_layout.qmd, 2048);
+        assert_eq!(first_layout.constant0, 0..0x380 + 1144);
+        assert_eq!(first_layout.parameters, 0x380..0x380 + 1144);
+        assert_eq!(first_layout.next, Some(second_layout.qmd));
+        assert_eq!(second_layout.qmd, 4608);
+        assert_eq!(second_layout.next, None);
+        let done = image.recording();
         let before = stage.0;
         let data = 17_u64.to_le_bytes();
         assert_eq!(

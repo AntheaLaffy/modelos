@@ -7,11 +7,27 @@ use core::ops::Range;
 /// individual parameters from the original entry's CUBIN metadata.
 #[derive(Clone, Copy)]
 pub struct KernelArguments {
+    pub(super) bank: usize,
+    pub(super) bank_bytes: usize,
     pub(super) start: usize,
     pub(super) bytes: usize,
     pub(super) qmd: usize,
     pub(super) entry: [u32; 2],
     pub(super) constant0: [u32; 2],
+}
+
+/// Actual locations in the original encoder's finished descriptor image.
+/// Each offset is relative to the descriptor arena, independent of GPU VA.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct KernelLayout {
+    pub qmd: usize,
+    pub constant0: Range<usize>,
+    pub parameters: Range<usize>,
+    pub next: Option<usize>,
+}
+
+fn qmd_word(qmd: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(qmd[at * 4..at * 4 + 4].try_into().unwrap())
 }
 
 impl KernelArguments {
@@ -25,6 +41,82 @@ impl KernelArguments {
             bank: self,
             offset,
             bytes,
+        })
+    }
+
+    fn checked_qmd(self, descriptors: &[u8]) -> Result<&[u8]> {
+        let qmd = descriptors
+            .get(self.qmd..self.qmd + 384)
+            .ok_or(Error::Bounds)?;
+        if [qmd_word(qmd, 32), qmd_word(qmd, 33)] != self.entry
+            || [qmd_word(qmd, 42), qmd_word(qmd, 43)] != self.constant0
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(qmd)
+    }
+
+    pub(super) fn layout(self, descriptors: &[u8], base: u64, signal: u64) -> Result<KernelLayout> {
+        let qmd = self.checked_qmd(descriptors)?;
+        let word = |at| qmd_word(qmd, at);
+        let constant0 = (u64::from(word(42)) << 6) | (u64::from(word(43) & 0x7ffff) << 38);
+        let release = u64::from(word(15)) | (u64::from(word(16) & 0x1ffffff) << 32);
+        if (word(14) >> 20) & 15 != 5
+            || word(10) & (1 << 24) != 0
+            || constant0 != base.checked_add(self.bank as u64).ok_or(Error::Bounds)?
+            || release != signal
+        {
+            return Err(Error::Invalid);
+        }
+        let read_pointer = |at| {
+            u64::from_le_bytes(
+                descriptors[self.bank + at..self.bank + at + 8]
+                    .try_into()
+                    .unwrap(),
+            )
+        };
+        let arguments = self.start..self.start + self.bytes;
+        let bank = self.bank..self.bank + self.bank_bytes;
+        if bank.end > self.qmd
+            || bank.len() < 0x380
+            || arguments.start < bank.start + 0x380
+            || arguments.end > bank.end
+            || read_pointer(0x110) != constant0
+            || read_pointer(0x348)
+                != base
+                    .checked_add(arguments.start as u64)
+                    .ok_or(Error::Bounds)?
+            || read_pointer(0x350)
+                != base
+                    .checked_add(arguments.end as u64)
+                    .ok_or(Error::Bounds)?
+        {
+            return Err(Error::Invalid);
+        }
+        let next = if word(10) & (1 << 16) == 0 {
+            if word(9) & 1 == 0 {
+                return Err(Error::Invalid);
+            }
+            None
+        } else {
+            let next = (u64::from(word(12)) << 8)
+                .checked_sub(base)
+                .and_then(|offset| usize::try_from(offset).ok())
+                .ok_or(Error::Bounds)?;
+            if next <= self.qmd
+                || next
+                    .checked_add(384)
+                    .is_none_or(|end| end > descriptors.len())
+            {
+                return Err(Error::Invalid);
+            }
+            Some(next)
+        };
+        Ok(KernelLayout {
+            qmd: self.qmd,
+            constant0: bank,
+            parameters: arguments,
+            next,
         })
     }
 }
@@ -49,15 +141,7 @@ impl ArgumentSlot {
     }
 
     pub(super) fn check(self, descriptors: &[u8]) -> Result<Range<usize>> {
-        let qmd = descriptors
-            .get(self.bank.qmd..self.bank.qmd + 384)
-            .ok_or(Error::Bounds)?;
-        // These fixed words name the entry and its CB0. Scheduling and tail
-        // fence fields can differ after the original chain has been sealed.
-        let word = |at: usize| u32::from_le_bytes(qmd[at * 4..at * 4 + 4].try_into().unwrap());
-        if [word(32), word(33)] != self.bank.entry || [word(42), word(43)] != self.bank.constant0 {
-            return Err(Error::Invalid);
-        }
+        self.bank.checked_qmd(descriptors)?;
         let start = self.bank.start + self.offset;
         let end = start + self.bytes;
         if end > self.bank.qmd {
