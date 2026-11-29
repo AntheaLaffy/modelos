@@ -667,6 +667,8 @@ pub trait Engine {
 struct Request {
     cacheable: bool,
     restoring: Option<u64>,
+    /// The transport is done, but this Flight's snapshot still reads state.
+    retire_after_publish: Option<u64>,
     admission: Admission,
     handle: Handle,
     state: RequestState,
@@ -2190,6 +2192,7 @@ impl<E: Engine> Instance<E> {
         let mut r = Request {
             cacheable,
             restoring: None,
+            retire_after_publish: None,
             admission: a,
             handle,
             state: RequestState::Admitted,
@@ -2395,6 +2398,23 @@ impl<E: Engine> Instance<E> {
         }
         if !matches!(r.state, RequestState::Done | RequestState::Cancelled) {
             return Err(Error::State);
+        }
+        if r.retire_after_publish.is_some() {
+            return Err(Error::Stale);
+        }
+        if self.flight.is_some_and(|flight| {
+            self.batch[..flight.count]
+                .iter()
+                .any(|work| work.handle == h)
+        }) {
+            // A terminal output may leave at its compute fence. Its transport
+            // reference is acknowledged exactly once; the retained Flight
+            // keeps the original buffers, slot and accounting through copying.
+            self.requests[h.slot as usize]
+                .as_mut()
+                .unwrap()
+                .retire_after_publish = Some(now);
+            return Ok(());
         }
         if self.engine.release(r.work()).is_err() {
             self.requests[h.slot as usize].as_mut().unwrap().state = RequestState::Quarantined;
@@ -2747,8 +2767,8 @@ impl<E: Engine> Instance<E> {
         Ok(true)
     }
     // Snapshot publication is part of this Flight's lifetime. No next Step
-    // may mutate its producing bank, and transport sees no output until all
-    // selected publications have retired. Providers own storage/key matching.
+    // may mutate its producing bank; terminal transport retirement also waits
+    // for the selected publications. Providers own storage/key matching.
     fn poll_prefix_publications(&mut self) -> Result<bool> {
         let mut flight = self.flight.ok_or(Error::State)?;
         while flight.publish_cursor < flight.count {
@@ -2917,9 +2937,10 @@ impl<E: Engine> Instance<E> {
         // state that only this Instance's next Step writes, so the flight,
         // not the answer, waits for them: 27B's first tokens at B16 waited
         // for 16 serial checkpoints (`bench-qwen38-27b-nvfp4-modelos-fixed-r1`,
-        // 2,790 to 2,851 ms). A Step with a row being cancelled, or a row
-        // its answer ends, answers after them: acknowledging such a row
-        // releases the buffers a copy reads.
+        // 2,790 to 2,851 ms). A Step with a row being cancelled answers
+        // after them. Terminal answers can leave
+        // at this fence too: acknowledge records their transport release while
+        // the Flight retains every buffer read by the snapshot copy.
         let answered_now = !flight.answered && self.answers_before_publishing(&flight);
         let mut emitted = 0;
         if answered_now {
@@ -2947,31 +2968,32 @@ impl<E: Engine> Instance<E> {
         self.flight = None;
         // A Step that answered early still owes its rows cancelled since.
         emitted += self.answer(&flight, &mut events[emitted..], flight.answered);
+        // Both source/copy fences drained. A transport already acknowledged
+        // its terminal output owes no further callback to release this state.
+        for row in 0..n {
+            let slot = self.batch[row].handle.slot as usize;
+            let release = self.requests[slot].as_mut().and_then(|request| {
+                request
+                    .retire_after_publish
+                    .take()
+                    .map(|at| (request.admission.session, request.handle, at))
+            });
+            if let Some((session, handle, acknowledged)) = release {
+                let now = crate::platform::envelope::now_ns().max(acknowledged);
+                self.acknowledge(session, handle, now)?;
+            }
+        }
         self.last_phase = Some(flight.phase);
         self.cursor = (flight.first + 1) % self.request_slots;
         self.accounting.steps += n as u64;
         Ok(Some(emitted))
     }
-    /// Whether every row of `flight` may be answered before its prompt
-    /// checkpoints land: no row is being cancelled and no row's answer
-    /// ends its Request.
+    /// Answers may leave at the compute fence unless cancellation needs a
+    /// drained snapshot. Transport release retains the same Flight's state.
     fn answers_before_publishing(&self, flight: &Flight) -> bool {
-        self.batch[..flight.count].iter().all(|w| {
-            let Some(r) = self.requests[w.handle.slot as usize].as_ref() else {
-                return false;
-            };
-            if r.state == RequestState::Cancelling {
-                return false;
-            }
-            let prefill = flight.phase == Phase::Prefill && w.position < w.count;
-            let position = if prefill {
-                r.position
-                    .saturating_add(flight.prefill_quantum)
-                    .min(r.prompt)
-            } else {
-                r.position + 1
-            };
-            position < r.prompt || r.sequence + 1 != r.admission.output
+        self.batch[..flight.count].iter().all(|work| {
+            self.requests[work.handle.slot as usize]
+                .is_some_and(|request| request.state != RequestState::Cancelling)
         })
     }
     /// Advance each row of `flight` past its Step and write its events;

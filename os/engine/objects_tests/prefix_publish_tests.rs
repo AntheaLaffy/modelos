@@ -163,23 +163,40 @@ fn a_step_answers_at_its_compute_fence_and_its_flight_waits_for_the_checkpoint()
     assert_eq!(c.engine.compute_polls, 1);
 }
 #[test]
-fn a_step_whose_answer_ends_a_request_answers_after_its_checkpoint() {
+fn a_terminal_answer_keeps_its_acknowledged_transport_state_until_copy_drains() {
     let mut c = owner();
     let mut a = admission(1, 1);
     a.output = 1;
     let h = c.admit(a, &[1, 2, 3, 4]).unwrap();
     assert!(c.submit_step().unwrap());
     let mut events = [None; TEST_ROWS];
-    assert_eq!(c.poll_step(&mut events), Ok(None));
-    assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
-    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
-    c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().terminal);
+    c.acknowledge(1, h, 10).unwrap();
+    c.acknowledge(1, h, 11).unwrap();
+    assert_eq!(c.request_state(1, h), Ok(RequestState::Done));
+    assert_eq!(c.acknowledge(1, h, 12), Err(Error::Stale));
+    c.cancel(1, h).unwrap(); // A delivered terminal is settled, still retained.
+    c.quiesce().unwrap();
+    for _ in 0..3 {
+        assert_eq!(c.poll_step(&mut events), Ok(None));
+        assert!(events.iter().all(Option::is_none));
+        assert!(c.step_in_flight());
+        assert_eq!(c.engine.released, 0);
+        assert_eq!(c.accounting().live, 1);
+        assert_eq!(c.park(), Err(Error::State));
+    }
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert!(events.iter().all(Option::is_none));
     assert!(!c.step_in_flight());
+    assert_eq!(c.engine.released, 1);
+    assert_eq!(c.accounting().live, 0);
+    assert_eq!(c.state(), InstanceState::Drained);
+    assert_eq!(c.request_state(1, h), Err(Error::Stale));
 }
 #[test]
-fn final_decode_saves_before_its_answer_can_release_the_request() {
+fn final_decode_answers_before_snapshot_and_releases_after_its_transport_and_copy() {
     let mut c = owner();
     let old = c.prefix.take().unwrap();
     c.accounting.host -= old.host;
@@ -197,18 +214,63 @@ fn final_decode_saves_before_its_answer_can_release_the_request() {
     c.acknowledge(1, h, 0).unwrap();
     c.engine.start = Ok(PrefixPublish::Pending(7));
     c.submit_step().unwrap();
-    assert_eq!(c.poll_step(&mut events), Ok(None));
-    assert_eq!(c.engine.starts.len(), 2);
-    assert_eq!(c.engine.starts[1].position, 4);
-    assert_eq!(c.acknowledge(1, h, 0), Err(Error::State));
-    assert_eq!(c.engine.released, 0);
-    c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().terminal);
+    assert_eq!(c.engine.starts.len(), 2);
+    assert_eq!(c.engine.starts[1].position, 4);
+    c.acknowledge(1, h, 0).unwrap();
+    c.acknowledge(1, h, 0).unwrap();
     assert_eq!(c.engine.released, 0);
-    c.acknowledge(1, h, 0).unwrap();
-    c.acknowledge(1, h, 0).unwrap();
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
     assert_eq!(c.engine.released, 1);
+}
+#[test]
+fn batch_terminal_transport_references_retire_once_after_the_last_snapshot() {
+    let mut c = owner();
+    let mut a = admission(1, 1);
+    a.output = 1;
+    let h1 = c.admit(a, &[1, 2, 3, 4]).unwrap();
+    let mut a = admission(2, 1);
+    a.output = 1;
+    a.session = 2;
+    let h2 = c.admit(a, &[5, 6, 7, 8]).unwrap();
+    c.submit_step().unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(2)));
+    assert!(events[..2].iter().all(|e| e.unwrap().terminal));
+    c.acknowledge(1, h1, 0).unwrap();
+    c.acknowledge(1, h1, 0).unwrap();
+    c.acknowledge(2, h2, 0).unwrap();
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events), Ok(None));
+    assert_eq!(c.engine.released, 0);
+    assert_eq!(c.engine.starts.len(), 2);
+    c.engine.replies.push_back(Ok(PrefixPublish::Published));
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert_eq!(c.engine.released, 1);
+    assert_eq!(c.request_state(1, h1), Err(Error::Stale));
+    assert_eq!(c.request_state(2, h2), Ok(RequestState::Done));
+    c.acknowledge(2, h2, 0).unwrap();
+    assert_eq!(c.engine.released, 2);
+}
+#[test]
+fn an_uncertain_copy_keeps_terminal_state_even_after_transport_acknowledgement() {
+    let mut c = owner();
+    let mut a = admission(1, 1);
+    a.output = 1;
+    let h = c.admit(a, &[1, 2, 3, 4]).unwrap();
+    c.submit_step().unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    c.acknowledge(1, h, 0).unwrap();
+    c.acknowledge(1, h, 0).unwrap();
+    c.engine.replies.push_back(Err(Error::Stale));
+    assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
+    assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
+    assert_eq!(c.engine.released, 0);
+    assert_eq!(c.accounting().live, 1);
+    assert!(c.step_in_flight());
 }
 #[test]
 fn cancellation_drains_save_before_terminal_event_and_transport_release() {
