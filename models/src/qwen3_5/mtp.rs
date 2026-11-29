@@ -557,6 +557,20 @@ impl Draft<'_, '_> {
     /// Original MTP block and shared lm_head. Result tokens are proposals;
     /// only later target verification can authorize an accepted prefix.
     pub fn build(&self, sink: &mut impl FnMut(Command<'_>) -> Result<()>) -> Result<()> {
+        self.build_mode(true, sink)
+    }
+    /// Keep the same causal MTP KV/hidden work when the next input is known.
+    pub(crate) fn build_hidden(
+        &self,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
+        self.build_mode(false, sink)
+    }
+    fn build_mode(
+        &self,
+        sample: bool,
+        sink: &mut impl FnMut(Command<'_>) -> Result<()>,
+    ) -> Result<()> {
         use super::{norm, tensor, transform, workspace::Buffer as B};
         let wave = &self.wave;
         let m = wave.model;
@@ -700,6 +714,9 @@ impl Draft<'_, '_> {
             )?,
             sink,
         )?;
+        if !sample {
+            return Ok(());
+        }
         if s.layout().is_prompt() {
             // Only the last known-input row proposes a token. Keep all of
             // its causal KV writes, then gather that row into the original

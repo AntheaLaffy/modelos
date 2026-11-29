@@ -554,6 +554,7 @@ fn drive_mtp_case_with_kv(
             }
             assert_eq!(gpu.submit_batch(phase, &work, &mut out), Ok(false));
             let mut passes = 0;
+            let mut known_prime = None;
             loop {
                 assert_eq!(
                     gpu.poll_batch(&mut out),
@@ -563,8 +564,29 @@ fn drive_mtp_case_with_kv(
                 for (index, w) in work.iter().enumerate() {
                     assert_eq!(gpu.request_version(*w).unwrap().position, frozen[index]);
                 }
+                let known_fragment = tiled_prefill && position == 0 && passes == 1;
                 for cell in &token_cells {
-                    unsafe { core::ptr::write_volatile(cell.get(), 17) };
+                    // The first fragment has not reached either prompt's
+                    // end: its prime must not read a sampled token at all.
+                    unsafe {
+                        core::ptr::write_volatile(cell.get(), if known_fragment { -1 } else { 17 })
+                    };
+                }
+                if tiled_prefill && position == 0 {
+                    let info = gpu.current_program().unwrap();
+                    if passes == 1 {
+                        known_prime = Some((info.kernels, info.copies));
+                    } else if passes == 3 {
+                        let (kernels, copies) = known_prime.unwrap();
+                        assert!(
+                            info.kernels > kernels,
+                            "only the final fragment samples its proposal"
+                        );
+                        assert!(
+                            info.copies > copies,
+                            "only the sampled prime gathers its head row"
+                        );
+                    }
                 }
                 if passes == 0 && position >= prompt_len && accepted < 3 && !short {
                     unsafe {

@@ -207,6 +207,7 @@ impl<'image> Model<'image> {
         upload: Option<InputUpload<'a>>,
         promote: &[(u32, u32)],
         gather: modelos_core::memory::state::transfer::MappedRange<'a>,
+        sample: bool,
     ) -> Result<Compiled<'a, 'image>> {
         self.compile_mode(
             Recipe::Draft(draft, promote, Some(gather)),
@@ -216,7 +217,7 @@ impl<'image> Model<'image> {
             batch,
             batch,
             operands,
-            true,
+            sample,
             upload,
         )
     }
@@ -490,7 +491,11 @@ impl<'image> Model<'image> {
                     })?;
                 }
             }
-            d.build(&mut sink)?;
+            if sample {
+                d.build(&mut sink)?;
+            } else {
+                d.build_hidden(&mut sink)?;
+            }
         } else if let Some(p) = prompt {
             if sample {
                 p.build(&mut sink)?;

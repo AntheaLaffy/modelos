@@ -552,6 +552,20 @@ impl<'a> Native<'a> {
         }
         Ok(())
     }
+    fn prime_proposes(
+        &self,
+        round: &MtpRound<'a>,
+        request: usize,
+        first: u32,
+        count: u32,
+    ) -> Result<bool> {
+        let work = round.work[request];
+        let keep = round.keep[request];
+        let end = work.position + keep;
+        Ok(first + count == keep
+            && end as usize >= self.compiler.inputs.prompt(work)?.len()
+            && self.compiler.inputs.reservation(work)?.capacity() - end >= 2)
+    }
     fn finish_prime(
         &self,
         round: &mut MtpRound<'a>,
@@ -559,9 +573,6 @@ impl<'a> Native<'a> {
         first: u32,
         count: u32,
     ) -> Result<()> {
-        let mut samples = [0; 16];
-        let (sampled, last) = prime_sample(count);
-        self.read_mtp_pass(sampled, &mut samples)?;
         if first + count < round.keep[request] {
             round.pass = Pass::Prime {
                 request,
@@ -572,9 +583,11 @@ impl<'a> Native<'a> {
         }
         let w = round.work[request];
         let end = w.position + round.keep[request];
-        let prompt = self.compiler.inputs.prompt(w)?;
         let remaining = self.compiler.inputs.reservation(w)?.capacity() - end;
-        if end as usize >= prompt.len() && remaining >= 2 {
+        if self.prime_proposes(round, request, first, count)? {
+            let mut samples = [0; 16];
+            let (sampled, last) = prime_sample(count);
+            self.read_mtp_pass(sampled, &mut samples)?;
             round.first_draft = samples[last];
             if remaining >= 3 {
                 round.pass = Pass::Second { request };
@@ -739,6 +752,17 @@ impl<'a> Native<'a> {
             } else {
                 &[]
             };
+            // Known prompt fragments still fill every MTP KV row. Only a
+            // terminal fragment with room for a proposal needs the lm_head.
+            let sample = match round.pass {
+                Pass::Prime {
+                    request,
+                    first,
+                    count,
+                } => self.prime_proposes(&round, request, first, count)?,
+                Pass::Second { .. } => true,
+                _ => return Err(Error::State),
+            };
             let key = round.key(rounds.model.facts().key);
             let c = &self.compiler;
             let compiled = rounds
@@ -753,6 +777,7 @@ impl<'a> Native<'a> {
                     upload,
                     promote,
                     source,
+                    sample,
                 )
                 .map_err(|_| Error::Invalid)?;
             let submission = unsafe { compiled.owner_submission(c.mappings) }?;
