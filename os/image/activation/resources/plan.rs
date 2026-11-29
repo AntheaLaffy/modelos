@@ -368,6 +368,23 @@ impl PrepareRequirements {
                 return Err(Error::Invalid);
             }
         }
+        let relocations = [
+            self.template_relocations,
+            self.slots[0].map_or(RegionRequirement::default(), |slot| slot.relocations),
+            self.slots[1].map_or(RegionRequirement::default(), |slot| slot.relocations),
+        ];
+        for region in relocations {
+            if region.bytes == 0 {
+                continue;
+            }
+            let backing = self.backings[region.backing as usize].ok_or(Error::Invalid)?;
+            if backing.tier != Tier::Ram
+                || region.alignment < core::mem::align_of::<RelocationSlot>() as u64
+                || region.bytes % core::mem::size_of::<RelocationSlot>() as u64 != 0
+            {
+                return Err(Error::Invalid);
+            }
+        }
         Ok(())
     }
 }
@@ -990,6 +1007,9 @@ mod tests {
 
         let mut invalid = declared;
         invalid.template_push.bytes = 3;
+        assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Invalid));
+        let mut invalid = declared;
+        invalid.template_relocations = region(1, 1);
         assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Invalid));
     }
 

@@ -2,9 +2,9 @@
 //! Actual backing and Mapping owner for fixed program preparation storage.
 //! The model supplies only geometry; this owner retains every accepted
 //! Object/VA/MMU capability through completion, refusal, or real retirement.
-use super::plan::{PrepareRequirements, PREPARE_BACKINGS};
+use super::plan::{PrepareRequirements, RegionRequirement, PREPARE_BACKINGS};
 use crate::{
-    gpu::device::space::Space,
+    gpu::{device::space::Space, program::RelocationSlot},
     image::activation::retirement::{Allocation, Retirement},
     memory::{Kind, Object, Tier},
     platform::objects::{self, RamBuffer},
@@ -17,6 +17,7 @@ pub(super) struct PrepareBackings {
     ram: [Option<RamBuffer>; PREPARE_BACKINGS],
     allocations: [Allocation; PREPARE_BACKINGS],
     mapped: usize,
+    relocations_initialized: bool,
 }
 
 impl PrepareBackings {
@@ -26,6 +27,7 @@ impl PrepareBackings {
             ram: [const { None }; PREPARE_BACKINGS],
             allocations: core::array::from_fn(|_| Allocation::new()),
             mapped: 0,
+            relocations_initialized: false,
         }
     }
 
@@ -112,7 +114,45 @@ impl PrepareBackings {
                 Err(_) => return Err(Error::Engine),
             }
         }
+        if !self.relocations_initialized {
+            let regions = [
+                self.requirements.template_relocations,
+                self.requirements.slots[0]
+                    .map_or(RegionRequirement::default(), |slot| slot.relocations),
+                self.requirements.slots[1]
+                    .map_or(RegionRequirement::default(), |slot| slot.relocations),
+            ];
+            for region in regions {
+                self.initialize_relocations(region)?;
+            }
+            self.relocations_initialized = true;
+        }
         Ok(true)
+    }
+
+    unsafe fn initialize_relocations(&mut self, region: RegionRequirement) -> Result<()> {
+        if region.bytes == 0 {
+            return Ok(());
+        }
+        let buffer = self
+            .ram
+            .get(region.backing as usize)
+            .and_then(Option::as_ref)
+            .ok_or(Error::State)?;
+        let offset = usize::try_from(region.offset).map_err(|_| Error::Capacity)?;
+        let bytes = usize::try_from(region.bytes).map_err(|_| Error::Capacity)?;
+        let count = bytes
+            .checked_div(core::mem::size_of::<RelocationSlot>())
+            .ok_or(Error::Invalid)?;
+        let pointer = buffer.pointer().add(offset);
+        if pointer as usize & (core::mem::align_of::<RelocationSlot>() - 1) != 0
+            || count.checked_mul(core::mem::size_of::<RelocationSlot>()) != Some(bytes)
+        {
+            return Err(Error::Invalid);
+        }
+        let storage = core::slice::from_raw_parts_mut(pointer.cast(), count);
+        RelocationSlot::initialize(storage);
+        Ok(())
     }
 
     /// Retire actual mappings before RAM pins or direct VRAM grants. Every
@@ -132,6 +172,7 @@ impl PrepareBackings {
             super::super::retirement::buffer(buffer)?;
         }
         self.mapped = 0;
+        self.relocations_initialized = false;
         Ok(true)
     }
 }
