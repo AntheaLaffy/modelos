@@ -3584,6 +3584,12 @@ impl<'c> Resources<'c> {
     pub fn activation_progress(&self) -> &ActivationProgress {
         &self.resource_progress
     }
+    /// Snapshot readiness from this still-live owner. The returned value is
+    /// not an owner; a later seal must call this owner again and compare it.
+    pub fn ready_facts(&self) -> ReadyFacts {
+        self.resource_progress
+            .ready_facts(self.instance, self.instance)
+    }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a
