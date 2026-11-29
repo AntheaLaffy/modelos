@@ -271,6 +271,9 @@ against their floors) are in the lane log as input for this step.
   (chain a layer's group stages into one Step's node list via `Node.after`), which
   removes the per-stage fence; that is the design change, no timing claimed as
   step-4 work yet.
+  The round's fenced-Stage count is now read into the retirement line as
+  `stages=` (`round.sequence`, one per `prompt_program`); the 9b work drives that
+  number down, and a receipt shows it before and after.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each

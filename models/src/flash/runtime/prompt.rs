@@ -1642,6 +1642,9 @@ impl<'a> FlashSlot<'a> {
             || r.native_tail.as_ref().is_some_and(|t| !t.known),
             |p| p.groups[..p.count].iter().flatten().any(|g| !g.known),
         );
+        // Every `prompt_program` call is one fenced Step; `sequence` counts
+        // them, so the round's stage count is the number to drive down.
+        let stages = u64::from(r.sequence);
         self.retire_conversation_save(step, publish)?;
         self.native = None;
         // The round's walk time beside its retirement, as the graph path's
@@ -1661,6 +1664,7 @@ impl<'a> FlashSlot<'a> {
                 (b" gpu_us=", f.spent_gpu / 1000),
                 (b" first_us=", f.spent_first / 1000),
                 (b" reads=", f.reads),
+                (b" stages=", stages),
             ],
         );
         if let Some(filler) = self.filler {
