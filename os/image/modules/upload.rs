@@ -36,6 +36,9 @@ pub struct Layout {
     pub modules: usize,
     /// Number of dispatchable original kernel entries.
     pub entries: usize,
+    /// Kernel templates in entry order, each starting at its original 256-byte
+    /// alignment. Immutable once these exact source modules are admitted.
+    pub template_bytes: usize,
     /// Number of callable-only original device functions.
     pub functions: usize,
     /// DMA fragments in the one existing CAB5 batch.
@@ -111,6 +114,7 @@ impl Layout {
             staging_bytes: 0,
             modules: 0,
             entries: 0,
+            template_bytes: 0,
             functions: 0,
             copies: 0,
             push_words: 0,
@@ -126,6 +130,9 @@ impl Layout {
                 layout.functions += 1;
             } else {
                 layout.entries += 1;
+                layout.template_bytes = aligned(layout.template_bytes, 256)?
+                    .checked_add(info.template_bytes)
+                    .ok_or(gpu::Error::Bounds)?;
                 let module =
                     Cubin::parse(payload.module(source).map_err(|_| gpu::Error::Invalid)?)?;
                 let local = gpu::entry::requirements(

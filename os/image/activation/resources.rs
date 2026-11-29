@@ -1717,13 +1717,9 @@ impl<'c> Resources<'c> {
         let model = code.model()?;
         let uploaded = code.uploaded()?;
         let layout = uploaded.layout();
-        let mut templates_bytes = 0;
-        for i in 0..layout.modules {
-            let info = uploaded.module(i).map_err(|_| Error::Invalid)?;
-            if !info.source.function_only {
-                templates_bytes = region(templates_bytes, 1, info.template_bytes, 256)?.1;
-            }
-        }
+        // Layout already inspected these exact immutable modules. A suspended
+        // room check must not reparse this and all preceding CUBINs per entry.
+        let templates_bytes = layout.template_bytes;
         let (kv, _, local_bytes) = Self::device_layout(code, tokens, reserved)?;
         let state = kv.state;
         let copy_capacity = local_bytes
@@ -1859,15 +1855,7 @@ impl<'c> Resources<'c> {
         let uploaded = code.uploaded().map_err(|e| (e, None))?;
         let upstream = code.mappings().map_err(|e| (e, None))?;
         let layout = uploaded.layout();
-        let mut templates_bytes = 0;
-        for i in 0..layout.modules {
-            let info = uploaded.module(i).map_err(|_| (Error::Invalid, None))?;
-            if !info.source.function_only {
-                templates_bytes = region(templates_bytes, 1, info.template_bytes, 256)
-                    .map_err(|e| (e, None))?
-                    .1;
-            }
-        }
+        let templates_bytes = layout.template_bytes;
         let (kv, local_thread, local_bytes) =
             Self::device_layout(code, tokens, reserved).map_err(|e| (e, None))?;
         let state = kv.state;

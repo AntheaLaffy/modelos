@@ -160,6 +160,28 @@ pub fn upload<'a, 'image>(owner: &mut Owner, modules: Modules<'a, 'image>) -> Up
     let (error, upload) = upload.finish(&completed, 1, 0).err().unwrap();
     assert_eq!(error, Error::State);
     let (uploaded, storage) = upload.finish(&completed, 0, 0).ok().unwrap();
+    // Actual original CUBIN/entry inspection, including shared modules and
+    // callable-only entries, must agree with the one-time charged RAM total.
+    let inspected_at = std::time::Instant::now();
+    let mut templates = 0usize;
+    for i in 0..layout.modules {
+        let info = uploaded.module(i).unwrap();
+        if !info.source.function_only {
+            templates = (templates.checked_add(255).unwrap() & !255)
+                .checked_add(info.template_bytes)
+                .unwrap();
+        }
+    }
+    let inspect_ns = inspected_at.elapsed().as_nanos();
+    let cached_at = std::time::Instant::now();
+    let cached = std::hint::black_box(&uploaded).layout().template_bytes;
+    let cached_ns = cached_at.elapsed().as_nanos();
+    assert_eq!(
+        cached, templates,
+        "original per-entry template alignment, including shared CUBINs"
+    );
+    assert_eq!(cached, layout.template_bytes);
+    println!("module template RAM bytes={cached} original_inspect_ns={inspect_ns} cached_layout_ns={cached_ns}; host durations are observations, not timing gates");
     drop(storage);
     println!("module activation CPU: {} modules/{} kernels/{} functions, {} charged staging bytes/{} words/{} copies; one original CE post, simulated tail",layout.modules,layout.entries,layout.functions,layout.staging_bytes,layout.push_words,layout.copies);
     drop(retained);
