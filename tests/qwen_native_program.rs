@@ -216,9 +216,15 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
             vocabulary_abi: 1,
         })
         .is_none());
-    let (returned_identity, template, slots, mut aliases, entries) = preparation.into_parts();
+    assert!(matches!(
+        unsafe { preparation.retry_install() },
+        Err(modelos_core::Error::State)
+    ));
+    let (returned_identity, template, slots, mut aliases, entries, pending) =
+        preparation.into_parts();
     assert_eq!(returned_identity, identity);
     assert!(entries.into_iter().all(|entry| entry.is_none()));
+    assert!(pending.is_none());
     let template = template.unwrap();
     let (template_descriptors, template_push, template_relocations) = template.into_parts();
     assert_eq!(template_descriptors.len(), DESCRIPTORS as usize);

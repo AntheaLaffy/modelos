@@ -6,13 +6,19 @@
 //! moving this adapter does not create a self-reference.
 use core::cell::UnsafeCell;
 use modelos_core::{
-    gpu::program::RelocationSlot,
+    gpu::{
+        self,
+        program::{
+            CopySlot, ProgramTemplate, RecordedProgram, RecordedRelocations, RelocationSlot,
+            TemplateStorage,
+        },
+    },
     memory::state::transfer::MappedRange,
     model::{
         graph::{Graph, ShapeClassId, TemplateKey},
         program::{
             BindingKey, BindingOperands, BindingSlots, InstalledProgram, ProgramCache,
-            ProgramCacheView, SlotExtras, SlotLease, SlotStorage,
+            ProgramCacheView, ProgramRef, SlotExtras, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
@@ -34,6 +40,13 @@ pub struct ProgramPreparation<'a> {
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
+    pending: UnsafeCell<Option<PendingInstall<'a>>>,
+}
+
+struct PendingInstall<'a> {
+    template: ProgramTemplate<'a>,
+    binding: BindingKey<'a>,
+    slot: SlotStorage<'a>,
 }
 
 impl<'a> ProgramPreparation<'a> {
@@ -47,6 +60,7 @@ impl<'a> ProgramPreparation<'a> {
             slots,
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             entries: UnsafeCell::new([None]),
+            pending: UnsafeCell::new(None),
         })
     }
 
@@ -143,6 +157,90 @@ impl<'a> ProgramPreparation<'a> {
         unsafe { ProgramCacheView::new(&*self.entries.get()) }
     }
 
+    /// Retain one complete recording and publish it in the stable cache.
+    ///
+    /// A retain refusal restores all three charged template aliases. An
+    /// install refusal keeps the complete retained template in this frame so
+    /// the idle owner can retry without recording or copying it again. Only a
+    /// successful install publishes an entry.
+    ///
+    /// # Safety
+    /// The caller is the exclusive idle owner. `recorded`, `relocations`, the
+    /// optional COPY port, `slot` and `metadata_destination` describe the same
+    /// completed recording. No cache entry, pending template or template-alias
+    /// borrow from this frame is live.
+    #[allow(clippy::too_many_arguments)]
+    pub unsafe fn retain_and_install(
+        &self,
+        graph: &Graph<'_>,
+        shape: ShapeClassId,
+        recorded: &RecordedProgram<'_>,
+        relocations: &RecordedRelocations<'_>,
+        copy_slot: Option<CopySlot>,
+        slot: &SlotLease<'_, 'a>,
+        metadata_destination: MappedRange<'a>,
+    ) -> Result<ProgramRef> {
+        if (&*self.pending.get()).is_some() {
+            return Err(Error::State);
+        }
+        let key = self.template_key(graph, shape).ok_or(Error::Invalid)?;
+        let binding = self.binding_key(slot, metadata_destination)?;
+        let recorded_slot = slot.storage();
+        let aliases = self.take_template_aliases()?;
+        let template = match ProgramTemplate::retain_relocatable(
+            key,
+            recorded,
+            relocations,
+            copy_slot,
+            aliases.into_storage(),
+        ) {
+            Ok(template) => template,
+            Err((error, storage)) => {
+                self.restore_template_aliases(TemplateAliases::from_storage(storage))?;
+                return Err(retention_error(error));
+            }
+        };
+        match self
+            .cache()
+            .try_install(key, template, binding, recorded_slot)
+        {
+            Ok(reference) => Ok(reference),
+            Err((error, template)) => {
+                *self.pending.get() = Some(PendingInstall {
+                    template,
+                    binding,
+                    slot: recorded_slot,
+                });
+                Err(error)
+            }
+        }
+    }
+
+    /// Retry only the cache publication of a fully retained template.
+    ///
+    /// # Safety
+    /// The caller is the exclusive idle owner and no mutable or read-only
+    /// cache borrow remains live. On refusal the complete pending value is
+    /// restored before this method returns.
+    pub unsafe fn retry_install(&self) -> Result<ProgramRef> {
+        let pending = (&mut *self.pending.get()).take().ok_or(Error::State)?;
+        let key = pending.template.key();
+        match self
+            .cache()
+            .try_install(key, pending.template, pending.binding, pending.slot)
+        {
+            Ok(reference) => Ok(reference),
+            Err((error, template)) => {
+                *self.pending.get() = Some(PendingInstall {
+                    template,
+                    binding: pending.binding,
+                    slot: pending.slot,
+                });
+                Err(error)
+            }
+        }
+    }
+
     /// Recover every owner only after all runtime borrows have drained.
     pub fn into_parts(
         self,
@@ -152,13 +250,19 @@ impl<'a> ProgramPreparation<'a> {
         BindingSlots<'a>,
         [Option<SlotAliases<'a>>; PREPARATION_SLOTS],
         [Option<InstalledProgram<'a>>; 1],
+        Option<(ProgramTemplate<'a>, BindingKey<'a>, SlotStorage<'a>)>,
     ) {
+        let pending = self
+            .pending
+            .into_inner()
+            .map(|pending| (pending.template, pending.binding, pending.slot));
         (
             self.identity,
             self.template.into_inner(),
             self.slots,
             self.aliases.map(UnsafeCell::into_inner),
             self.entries.into_inner(),
+            pending,
         )
     }
 }
@@ -173,6 +277,22 @@ pub struct TemplateAliases<'a> {
 impl<'a> TemplateAliases<'a> {
     pub fn into_parts(self) -> (&'a mut [u8], &'a mut [u32], &'a mut [RelocationSlot]) {
         (self.descriptors, self.push, self.relocations)
+    }
+
+    fn into_storage(self) -> TemplateStorage<'a> {
+        TemplateStorage {
+            descriptors: self.descriptors,
+            push_words: self.push,
+            relocations: self.relocations,
+        }
+    }
+
+    fn from_storage(storage: TemplateStorage<'a>) -> Self {
+        Self {
+            descriptors: storage.descriptors,
+            push: storage.push_words,
+            relocations: storage.relocations,
+        }
     }
 }
 
@@ -301,4 +421,15 @@ fn required<'a, T>(
 )> {
     let (range, cpu) = alias.into_parts();
     range.map(|range| (range, cpu)).ok_or(Error::Invalid)
+}
+
+fn retention_error(error: gpu::Error) -> Error {
+    match error {
+        gpu::Error::Bounds => Error::Capacity,
+        gpu::Error::Busy => Error::State,
+        gpu::Error::Invalid
+        | gpu::Error::Unsupported
+        | gpu::Error::Missing
+        | gpu::Error::Arguments => Error::Invalid,
+    }
 }
