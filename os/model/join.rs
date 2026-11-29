@@ -6,9 +6,10 @@ use crate::{Error, Result};
 use core::cell::{RefCell, UnsafeCell};
 
 pub const OPERATION: &str = "join";
-mod experts;
-pub use experts::{
-    Counters, ExpertCompletion, ExpertPlan, ReadyDependency, SourceLeases, MAX_EXPERTS,
+mod plan;
+pub use plan::{
+    Backing, Counters, ExpertCompletion, ExpertPlan, ExpertRequirements, ReadyDependency, Region,
+    RegionRole, SourceLeases, MAX_EXPERTS,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

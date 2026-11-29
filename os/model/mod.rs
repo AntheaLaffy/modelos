@@ -3,6 +3,8 @@
 //! scheduling and Image resource owners depend only on this contract.
 /// Image-owned initialization and executable-supplied model factory.
 pub mod activation;
+/// The C6 expert seam: placement, source leases and C7's requirement value.
+pub mod experts;
 /// A model's architecture as data, and the one composer (design.md §5).
 pub mod graph;
 pub mod join;

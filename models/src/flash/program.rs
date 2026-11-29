@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Original Flash invocations -> same retained device Program and Engine Op.
-//! Architecture stages share this recorder; full forward composition remains
-//! unfinished. No owner loop, allocator, transport, GPU arithmetic or Commit.
+//! Architecture stages share this recorder; the composed path completes a
+//! whole forward through it (`runtime/prompt.rs`). No owner loop, allocator,
+//! transport, GPU arithmetic or Commit.
 use super::{
     decision::{self, ChoiceInput, ChoiceOp, RowsInput},
     Model,
