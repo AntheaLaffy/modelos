@@ -274,6 +274,29 @@ pub struct Recording {
     pub packets: u32,
 }
 
+/// The private host bytes of a finished recording. Address operands still
+/// name this recording's binding. A consumer installing a reusable template
+/// must preserve that binding or patch the declared locations before use.
+pub struct RecordedProgram<'a> {
+    recording: Recording,
+    descriptors: &'a [u8],
+    push_words: &'a [u32],
+}
+
+impl RecordedProgram<'_> {
+    pub fn recording(&self) -> Recording {
+        self.recording
+    }
+
+    pub fn descriptors(&self) -> &[u8] {
+        self.descriptors
+    }
+
+    pub fn push_words(&self) -> &[u32] {
+        self.push_words
+    }
+}
+
 /// One encoded CE copy/acquire in an unpublished Program. Refresh changes
 /// only its data operands, retaining the original release/acquire dependency.
 /// It is command metadata, never a completion or permission to reuse storage.
@@ -1036,6 +1059,22 @@ impl<'a> Sequence<'a> {
     /// is returned even if a caller ignored the earlier error. Unused private
     /// staging may be dirty; it is never a ready Program.
     pub fn finish(mut self) -> Result<Recording> {
+        self.finish_recording()
+    }
+
+    /// Finish either producer's Sequence and borrow exactly its command
+    /// spans. Keep this CPU source private while it is borrowed. A GPU
+    /// submission still needs its own binding and retained destination.
+    pub fn finish_image(mut self) -> Result<RecordedProgram<'a>> {
+        let recording = self.finish_recording()?;
+        Ok(RecordedProgram {
+            recording,
+            descriptors: &self.stage[..recording.bytes],
+            push_words: &self.push[..recording.words],
+        })
+    }
+
+    fn finish_recording(&mut self) -> Result<Recording> {
         if self.failed || (self.kernels == 0 && self.packets == 0 && self.copies == 0) {
             return Err(Error::Invalid);
         }
@@ -1064,15 +1103,7 @@ impl<'a> Sequence<'a> {
                 self.words(&dma::semaphore(address + 16, 0, true)?)?;
             }
             self.words(&dma::semaphore(self.signal, self.final_value, false)?)?;
-            return Ok(Recording {
-                first_root: self.first_root,
-                bytes: self.list.used as usize,
-                words: self.words,
-                kernels: self.kernels,
-                roots: self.roots,
-                copies: self.copies,
-                packets: self.packets,
-            });
+            return Ok(self.recording());
         }
         let at =
             usize::try_from(self.list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Bounds)?;
@@ -1094,7 +1125,11 @@ impl<'a> Sequence<'a> {
         } else {
             self.flush(false)?;
         }
-        Ok(Recording {
+        Ok(self.recording())
+    }
+
+    fn recording(&self) -> Recording {
+        Recording {
             first_root: self.first_root,
             bytes: self.list.used as usize,
             words: self.words,
@@ -1102,7 +1137,7 @@ impl<'a> Sequence<'a> {
             roots: self.roots,
             copies: self.copies,
             packets: self.packets,
-        })
+        }
     }
 }
 
@@ -1273,10 +1308,13 @@ mod encoding_tests {
         sequence
             .kernel(&p, &template, &parameters, op.grid, op.block, 0)
             .unwrap();
-        let done = sequence.finish().unwrap();
+        let image = sequence.finish_image().unwrap();
+        let done = image.recording();
         assert_eq!((done.kernels, done.roots, done.copies), (3, 2, 1));
+        assert_eq!(image.push_words().len(), done.words);
+        assert_eq!(image.descriptors().len(), done.bytes);
         for (i, offset) in [2048, 4608, 7168].into_iter().enumerate() {
-            let q = read_qmd(&stage.0[offset..offset + 384]);
+            let q = read_qmd(&image.descriptors()[offset..offset + 384]);
             assert_eq!(
                 &q[24..28],
                 &[flag as u32, (flag >> 32) as u32, i as u32 + 1, 0]
@@ -1518,10 +1556,13 @@ mod encoding_tests {
         .unwrap();
         sequence.captured(&cfg, None).unwrap();
         sequence.captured(&cfg, Some((0x600040000, 2))).unwrap();
-        let done = sequence.finish().unwrap();
+        let image = sequence.finish_image().unwrap();
+        let done = image.recording();
         assert_eq!((done.kernels, done.roots), (2, 1));
-        let first = read_qmd(&stage.0[0..384]);
-        let second = read_qmd(&stage.0[512..896]);
+        assert_eq!(image.push_words().len(), done.words);
+        assert_eq!(image.descriptors().len(), 896);
+        let first = read_qmd(&image.descriptors()[0..384]);
+        let second = read_qmd(&image.descriptors()[512..896]);
         // Code, constants and geometry are the captured ones.
         for i in [32, 33, 34, 35, 39, 40, 41, 42, 43] {
             assert_eq!(first[i], cfg[i]);
