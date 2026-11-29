@@ -35,6 +35,18 @@ summary. Their execution and deployment gaps below remain real work.
   the committed clean tree; one existing bounded GPU function scene only
   for the changed end-to-end fact host fixtures cannot prove. No new
   completion-rate gate. No C1 job is submitted by this review.
+- **First execution refactor host checkpoint (11-29, `373c2ca3b`).**
+  The clean main tree ran all five checks under one tree lock. Plain OS
+  passed 813 tests (1 ignored), and models lib and integration passed 353
+  (90 ignored). Freestanding passed with six warnings. OS `kernel` and
+  `kernel,demand-faults` compiled and both exited 101. The test
+  `a_first_activation_wait_preserves_its_original_no_ticket_binding_path`
+  overflowed its thread stack and aborted the test process, leaving the
+  remainder of both suites unverified. Logs and both core dumps are in the
+  `c1-host-retry` receipt. The activation component owns the focused follow-up.
+  Device function checks follow the native dense handoff on main, using the
+  existing short 0.6B, 8B B1, short 27B and Flash function workloads with
+  the existing 20-minute cap per scene.
 - **C2, batched bottleneck checkpoint:** one smallest existing floor/session
   after the general fixes for that mechanism are batched. Reuse opponent
   receipts; retain cold outliers/misses. Existing run20 caps each performance
