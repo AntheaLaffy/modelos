@@ -1608,10 +1608,20 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
                 activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        binding
-            .with_preparation(preparation)
-            .with_automatic(rounds)
-            .map_err(|(e, b)| BindFailure::Binding(e, b))
+        let (binding, preparation_error) = match binding.with_preparation(preparation) {
+            Ok(binding) => (binding, None),
+            Err((error, binding)) => (binding, Some(error)),
+        };
+        match binding.with_automatic(rounds) {
+            Ok(binding) => match preparation_error {
+                Some(error) => Err(BindFailure::Binding(error, binding)),
+                None => Ok(binding),
+            },
+            Err((error, binding)) => Err(BindFailure::Binding(
+                preparation_error.unwrap_or(error),
+                binding,
+            )),
+        }
     }
 }
 

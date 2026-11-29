@@ -13,6 +13,10 @@ use modelos_core::{
     },
     image::{modules::Registry, MappedPart, NativeBinding, ProgramPayload},
     memory,
+    model::{
+        PreparationAlias, PreparationHandoff, PreparationLayout, PreparationRegion,
+        PreparationSlot, PreparationSlotLayout, PreparationTemplate,
+    },
     step::{Device, Status},
     Handle, Work,
 };
@@ -33,6 +37,136 @@ mod paths;
 #[path = "support/gpu_program.rs"]
 mod support;
 use support::{current, Owner};
+
+#[test]
+fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
+    use modelos_core::gpu::program::RelocationSlot;
+    use modelos_models::qwen3::execution::preparation::RetainedPreparation;
+
+    const ROWS: u64 = 64;
+    const DESCRIPTORS: u64 = 256;
+    const PUSH: u64 = 64;
+    const READBACK: u64 = 16;
+    const SIGNAL: u64 = 4;
+    const EXTRA: u64 = 16;
+    const RELOCATIONS: u64 = (2 * core::mem::size_of::<RelocationSlot>()) as u64;
+    let region = |bytes, alignment| PreparationRegion { bytes, alignment };
+    let slot_layout = PreparationSlotLayout {
+        rows: region(ROWS, 1),
+        descriptor_source: region(DESCRIPTORS, 1),
+        descriptors: region(DESCRIPTORS, 256),
+        push: region(PUSH, 4),
+        readback: region(READBACK, 8),
+        signal: region(SIGNAL, 4),
+        relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
+        extra: region(EXTRA, 8),
+    };
+    let layout = PreparationLayout {
+        template_descriptors: region(DESCRIPTORS, 1),
+        template_push: region(PUSH, 4),
+        template_relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
+        slots: [Some(slot_layout), Some(slot_layout)],
+    };
+
+    struct SlotCpu {
+        rows: Vec<UnsafeCell<u8>>,
+        descriptor_source: Vec<u8>,
+        push: Vec<u32>,
+        readback: Vec<UnsafeCell<i64>>,
+        signal: Vec<UnsafeCell<u32>>,
+        relocations: Vec<RelocationSlot>,
+        extra: Vec<UnsafeCell<u64>>,
+    }
+    impl SlotCpu {
+        fn new() -> Self {
+            Self {
+                rows: (0..ROWS).map(|_| UnsafeCell::new(0)).collect(),
+                descriptor_source: vec![0; DESCRIPTORS as usize],
+                push: vec![0; (PUSH / 4) as usize],
+                readback: (0..READBACK / 8).map(|_| UnsafeCell::new(0)).collect(),
+                signal: (0..SIGNAL / 4).map(|_| UnsafeCell::new(0)).collect(),
+                relocations: vec![RelocationSlot::EMPTY; 2],
+                extra: (0..EXTRA / 8).map(|_| UnsafeCell::new(0)).collect(),
+            }
+        }
+        unsafe fn bind<'a>(&'a mut self, map: &'a Mapping) -> PreparationSlot<'a> {
+            let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+            PreparationSlot::new(
+                PreparationAlias::from_parts(Some(range(0, ROWS)), &mut self.rows).unwrap(),
+                PreparationAlias::from_parts(
+                    Some(range(64, DESCRIPTORS)),
+                    &mut self.descriptor_source,
+                )
+                .unwrap(),
+                Some(range(512, DESCRIPTORS)),
+                PreparationAlias::from_parts(Some(range(768, PUSH)), &mut self.push).unwrap(),
+                PreparationAlias::from_parts(Some(range(832, READBACK)), &mut self.readback)
+                    .unwrap(),
+                PreparationAlias::from_parts(Some(range(848, SIGNAL)), &mut self.signal).unwrap(),
+                PreparationAlias::from_parts(Some(range(864, RELOCATIONS)), &mut self.relocations)
+                    .unwrap(),
+                PreparationAlias::from_parts(Some(range(1024, EXTRA)), &mut self.extra).unwrap(),
+            )
+        }
+    }
+
+    let mut owner = Owner::new();
+    let template_map = owner.map_in(memory::Tier::Ram, 0xe000000000, 4096);
+    let slot_a_map = owner.map_in(memory::Tier::Ram, 0xe000200000, 4096);
+    let slot_b_map = owner.map_in(memory::Tier::Ram, 0xe000400000, 4096);
+    let mut template_descriptors = vec![0; DESCRIPTORS as usize];
+    let mut template_push = vec![0u32; (PUSH / 4) as usize];
+    let mut template_relocations = vec![RelocationSlot::EMPTY; 2];
+    let range = |offset, bytes| MappedRange::new(&template_map, offset, bytes).unwrap();
+    let template = PreparationTemplate::new(
+        unsafe {
+            PreparationAlias::from_parts(Some(range(0, DESCRIPTORS)), &mut template_descriptors)
+                .unwrap()
+        },
+        unsafe {
+            PreparationAlias::from_parts(Some(range(256, PUSH)), &mut template_push).unwrap()
+        },
+        unsafe {
+            PreparationAlias::from_parts(Some(range(320, RELOCATIONS)), &mut template_relocations)
+                .unwrap()
+        },
+    );
+    let mut slot_a = SlotCpu::new();
+    let mut slot_b = SlotCpu::new();
+    let handoff = PreparationHandoff::new(
+        layout,
+        template,
+        [
+            Some(unsafe { slot_a.bind(&slot_a_map) }),
+            Some(unsafe { slot_b.bind(&slot_b_map) }),
+        ],
+    )
+    .unwrap();
+    let retained = RetainedPreparation::new(41, handoff).unwrap();
+    let first = retained.slots().reserve().unwrap().unwrap();
+    let second = retained.slots().reserve().unwrap().unwrap();
+    assert_eq!(first.identity().owner(), 41);
+    assert_eq!(second.identity().owner(), 41);
+    assert_ne!(first.identity().index(), second.identity().index());
+    assert!(retained.slots().reserve().unwrap().is_none());
+    drop((first, second));
+    assert!(retained.slots().reserve().unwrap().is_some());
+    let (template, slots, mut aliases) = retained.into_parts();
+    let (template_descriptors, template_push, template_relocations) = template.into_parts();
+    assert_eq!(template_descriptors.len(), DESCRIPTORS as usize);
+    assert_eq!(template_push.len(), (PUSH / 4) as usize);
+    assert_eq!(template_relocations.len(), 2);
+    let (rows, descriptor_source, push, readback, signal, relocations, extra) =
+        aliases[1].take().unwrap().into_parts();
+    assert_eq!(rows.len(), ROWS as usize);
+    assert_eq!(descriptor_source.len(), DESCRIPTORS as usize);
+    assert_eq!(push.len(), (PUSH / 4) as usize);
+    assert_eq!(readback.len(), (READBACK / 8) as usize);
+    assert_eq!(signal.len(), (SIGNAL / 4) as usize);
+    assert_eq!(relocations.len(), 2);
+    assert_eq!(extra.len(), (EXTRA / 8) as usize);
+    drop(slots);
+}
 struct Scratch {
     base: u64,
     used: u64,

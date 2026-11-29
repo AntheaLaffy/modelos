@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+//! Qwen ownership adapter for the activation owner's charged preparation.
+//!
+//! The CPU aliases point into C7-owned retained RAM. `BindingSlots` keeps the
+//! corresponding Mapping values, not references to these wrapper values, so
+//! moving this adapter does not create a self-reference.
+use core::cell::UnsafeCell;
+use modelos_core::{
+    gpu::program::RelocationSlot,
+    model::{
+        program::{BindingSlots, SlotExtras, SlotStorage},
+        PreparationAlias, PreparationHandoff, PREPARATION_SLOTS,
+    },
+    Error, Result,
+};
+
+/// Immutable CPU sources retained for the first complete dense recording.
+pub struct TemplateAliases<'a> {
+    descriptors: &'a mut [u8],
+    push: &'a mut [u32],
+    relocations: &'a mut [RelocationSlot],
+}
+
+impl<'a> TemplateAliases<'a> {
+    pub fn into_parts(self) -> (&'a mut [u8], &'a mut [u32], &'a mut [RelocationSlot]) {
+        (self.descriptors, self.push, self.relocations)
+    }
+}
+
+/// CPU aliases paired with one writable C3 binding slot.
+pub struct SlotAliases<'a> {
+    rows: &'a mut [UnsafeCell<u8>],
+    descriptor_source: &'a mut [u8],
+    push: &'a mut [u32],
+    readback: &'a mut [UnsafeCell<i64>],
+    signal: &'a mut [UnsafeCell<u32>],
+    relocations: &'a mut [RelocationSlot],
+    extra: &'a mut [UnsafeCell<u64>],
+}
+
+impl<'a> SlotAliases<'a> {
+    #[allow(clippy::type_complexity)]
+    pub fn into_parts(
+        self,
+    ) -> (
+        &'a mut [UnsafeCell<u8>],
+        &'a mut [u8],
+        &'a mut [u32],
+        &'a mut [UnsafeCell<i64>],
+        &'a mut [UnsafeCell<u32>],
+        &'a mut [RelocationSlot],
+        &'a mut [UnsafeCell<u64>],
+    ) {
+        (
+            self.rows,
+            self.descriptor_source,
+            self.push,
+            self.readback,
+            self.signal,
+            self.relocations,
+            self.extra,
+        )
+    }
+}
+
+/// Allocation-free C8 view of the charged preparation handoff.
+///
+/// `owner` is the actual activation owner retained by this binding. It scopes
+/// C3 slot leases only; TemplateKey and BindingDomain still require the C7
+/// Image and live Instance/Space/Context/Channel identities.
+pub struct RetainedPreparation<'a> {
+    template: TemplateAliases<'a>,
+    slots: BindingSlots<'a>,
+    aliases: [Option<SlotAliases<'a>>; PREPARATION_SLOTS],
+}
+
+impl<'a> RetainedPreparation<'a> {
+    pub fn new(owner: u64, handoff: PreparationHandoff<'a>) -> Result<Self> {
+        let (template, slots) = handoff.into_parts();
+        let (descriptors, push, relocations) = template.into_parts();
+        let (_, descriptors) = required(descriptors)?;
+        let (_, push) = required(push)?;
+        let (_, relocations) = required(relocations)?;
+        let template = TemplateAliases {
+            descriptors,
+            push,
+            relocations,
+        };
+
+        let mut storage = [None, None];
+        let mut aliases = [None, None];
+        for (index, slot) in slots.into_iter().enumerate() {
+            let Some(slot) = slot else { continue };
+            let (rows, descriptor_source, descriptors, push, readback, signal, relocations, extra) =
+                slot.into_parts();
+            let (rows_range, rows) = required(rows)?;
+            let (descriptor_source_range, descriptor_source) = required(descriptor_source)?;
+            let descriptors = descriptors.ok_or(Error::Invalid)?;
+            let (push_range, push) = required(push)?;
+            let (readback_range, readback) = required(readback)?;
+            let (signal_range, signal) = required(signal)?;
+            let (_, relocations) = required(relocations)?;
+            let (extra_range, extra) = extra.into_parts();
+            storage[index] = Some(SlotStorage {
+                rows: rows_range,
+                descriptor_source: descriptor_source_range,
+                descriptors,
+                push: push_range,
+                readback: readback_range,
+                signal: signal_range,
+                extra: SlotExtras::Inline(extra_range),
+            });
+            aliases[index] = Some(SlotAliases {
+                rows,
+                descriptor_source,
+                push,
+                readback,
+                signal,
+                relocations,
+                extra,
+            });
+        }
+        let first = storage[0].ok_or(Error::Invalid)?;
+        let slots = BindingSlots::new(owner, first, storage[1])?;
+        Ok(Self {
+            template,
+            slots,
+            aliases,
+        })
+    }
+
+    pub fn slots(&self) -> &BindingSlots<'a> {
+        &self.slots
+    }
+
+    pub fn into_parts(
+        self,
+    ) -> (
+        TemplateAliases<'a>,
+        BindingSlots<'a>,
+        [Option<SlotAliases<'a>>; PREPARATION_SLOTS],
+    ) {
+        (self.template, self.slots, self.aliases)
+    }
+}
+
+fn required<'a, T>(
+    alias: PreparationAlias<'a, T>,
+) -> Result<(
+    modelos_core::memory::state::transfer::MappedRange<'a>,
+    &'a mut [T],
+)> {
+    let (range, cpu) = alias.into_parts();
+    range.map(|range| (range, cpu)).ok_or(Error::Invalid)
+}

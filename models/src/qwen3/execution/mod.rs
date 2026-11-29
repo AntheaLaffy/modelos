@@ -20,6 +20,7 @@ use modelos_core::{
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
 mod mtp;
+pub mod preparation;
 mod runtime;
 pub use runtime::RuntimeSlot;
 /// Model requirements and argument initialization for the single Image activation.
@@ -131,7 +132,7 @@ struct Compiler<'a> {
     queued: Option<Round<'a>>,
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
-    preparation: Option<PreparationHandoff<'a>>,
+    preparation: Option<preparation::RetainedPreparation<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -150,13 +151,24 @@ pub(crate) struct Native<'a> {
 }
 impl<'a> Binding<'a> {
     /// Retain the activation owner's exclusive preparation borrow beside the
-    /// compiler until the returned runtime Binding detaches. Conversion to a
-    /// cached Program is a later compiler action; this method never drops the
-    /// handoff after inspecting it or stores it in the long-lived model.
-    pub fn with_preparation(mut self, preparation: Option<PreparationHandoff<'a>>) -> Self {
+    /// compiler until the returned runtime Binding detaches. This converts its
+    /// ranges into movable C3 slot storage, but installation as a cached Program
+    /// waits for the authoritative Image key and live binding domain.
+    pub fn with_preparation(
+        mut self,
+        preparation: Option<PreparationHandoff<'a>>,
+    ) -> core::result::Result<Self, (Error, Self)> {
         debug_assert!(self.compiler.preparation.is_none());
-        self.compiler.preparation = preparation;
-        self
+        self.compiler.preparation = match preparation {
+            Some(preparation) => {
+                match preparation::RetainedPreparation::new(self.activation_id, preparation) {
+                    Ok(preparation) => Some(preparation),
+                    Err(error) => return Err((error, self)),
+                }
+            }
+            None => None,
+        };
+        Ok(self)
     }
     /// Attach only hybrid argument data to the same compiler, before load.
     /// Refusal preserves the original Binding and Channel for recovery.
