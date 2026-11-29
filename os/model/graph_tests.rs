@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
+use crate::{Error, Result};
 use core::cell::RefCell;
+use core::mem::size_of;
 use std::string::{String, ToString};
 use std::vec::Vec;
 
