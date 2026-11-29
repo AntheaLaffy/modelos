@@ -6,6 +6,7 @@ pub mod activation;
 /// A model's architecture as data, and the one composer (design.md §5).
 pub mod graph;
 pub mod join;
+mod preparation;
 pub mod program;
 pub mod runtime;
 
@@ -13,6 +14,10 @@ pub mod runtime;
 pub use activation::{
     BindFailure, Cache, CacheChunk, CachePart, ExecutionLayout, Factory, Model, PreparationLayout,
     PreparationRegion, PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,
+};
+pub use preparation::{
+    PreparationAlias, PreparationHandoff, PreparationSlot, PreparationSlotParts,
+    PreparationTemplate,
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{
