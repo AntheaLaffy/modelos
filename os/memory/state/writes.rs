@@ -55,21 +55,17 @@ impl<'a> StepWrites<'a> {
     /// Holding the unconsumed StepId ensures this happens before preparation.
     /// The final order follows the Step's batch, even if known rows moved.
     pub fn extend(&mut self, step: &StepId, intents: &'a [WriteIntent<'a>]) -> Result<()> {
-        if self.step != step.get() || self.status != WriteStatus::Writing {
-            return Err(Error::Stale);
-        }
+        self.check_pending(step)?;
         if intents.is_empty() {
             return Err(Error::Invalid);
         }
         for known in self.intents {
-            if known.lease.writer() != Some(self.step)
-                || !intents.iter().any(|intent| {
-                    intent.work == known.work
-                        && core::ptr::eq(intent.lease, known.lease)
-                        && intent.tokens == known.tokens
-                        && intent.kind == known.kind
-                })
-            {
+            if !intents.iter().any(|intent| {
+                intent.work == known.work
+                    && core::ptr::eq(intent.lease, known.lease)
+                    && intent.tokens == known.tokens
+                    && intent.kind == known.kind
+            }) {
                 return Err(Error::Stale);
             }
         }
@@ -102,6 +98,27 @@ impl<'a> StepWrites<'a> {
                 .expect("all writers were validated before claiming any");
         }
         self.intents = intents;
+        Ok(())
+    }
+
+    /// Give back writers for a candidate discarded before preparation.
+    /// The matching StepId is still unconsumed, so no writer reached a device.
+    pub fn withdraw(&mut self, step: &StepId) -> Result<()> {
+        self.check_pending(step)?;
+        self.release_writers();
+        Ok(())
+    }
+
+    fn check_pending(&self, step: &StepId) -> Result<()> {
+        if self.step != step.get()
+            || self.status != WriteStatus::Writing
+            || self
+                .intents
+                .iter()
+                .any(|intent| intent.lease.writer() != Some(self.step))
+        {
+            return Err(Error::Stale);
+        }
         Ok(())
     }
 
@@ -626,6 +643,17 @@ mod tests {
             tokens: &[45],
             kind: WriteKind::AppendOnly,
         }];
+        let abandoned_id = StepId::reserve().unwrap();
+        let mut abandoned = StepWrites::begin(&abandoned_id, &new_intents).unwrap();
+        assert_eq!(
+            abandoned.withdraw(&StepId::reserve().unwrap()),
+            Err(Error::Stale)
+        );
+        assert_eq!(new_lease.writer(), Some(abandoned_id.get()));
+        abandoned.withdraw(&abandoned_id).unwrap();
+        assert_eq!(new_lease.writer(), None);
+        assert_eq!(new_lease.version().position, 0);
+        assert!(CommittedInputs::from_known(&abandoned).is_err());
         let next_id = StepId::reserve().unwrap();
         let mut mixed_writes = StepWrites::begin(&next_id, &new_intents).unwrap();
         let continued = Work {
