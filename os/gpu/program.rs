@@ -13,7 +13,7 @@ pub use flag::CoherentFlag;
 mod sequence;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 mod template;
-pub use template::ProgramTemplate;
+pub use template::{ProgramTemplate, TemplateStorage};
 
 mod arguments;
 pub use arguments::{ArgumentSlot, KernelArguments, KernelLayout};

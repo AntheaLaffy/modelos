@@ -23,6 +23,13 @@ impl CopySlots<'_> {
     }
 }
 
+/// The owner's separate CPU destinations for a retained Program.
+pub struct TemplateStorage<'a> {
+    pub descriptors: &'a mut [u8],
+    pub push_words: &'a mut [u32],
+    pub relocations: &'a mut [RelocationSlot],
+}
+
 /// A shape's finished command bytes retained in independent CPU storage.
 /// Embedded addresses require either the original binding or a relocation
 /// manifest. The Step owner validates identities, excludes live readers and
@@ -79,22 +86,40 @@ impl<'a> ProgramTemplate<'a> {
         push_words: &'a mut [u32],
         copy_slots: CopySlots<'a>,
     ) -> Result<Self> {
-        let slots = copy_slots.as_slice();
-        for (i, slot) in slots.iter().enumerate() {
-            if slots[..i]
-                .iter()
-                .any(|prior| prior.position() == slot.position())
-            {
-                return Err(Error::Invalid);
-            }
-            slot.recorded_operands(recorded.push_words())?;
-        }
+        check_copy_slots(copy_slots.as_slice(), recorded)?;
         Ok(Self {
             key,
             original: recorded.retain(descriptors, push_words)?,
             copy_slots,
             arguments: &[],
             relocations: None,
+        })
+    }
+
+    /// Retain the recording, optional COPY port and its relocation manifest
+    /// together. On refusal all three exclusive slices return unwritten.
+    pub fn retain_relocatable(
+        key: TemplateKey,
+        recorded: &RecordedProgram<'_>,
+        manifest: &RecordedRelocations<'_>,
+        copy_slot: Option<CopySlot>,
+        storage: TemplateStorage<'a>,
+    ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
+        let validated = (|| {
+            check_copy_slots(copy_slot.as_slice(), recorded)?;
+            recorded
+                .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())?;
+            manifest.check_retained_source(recorded, storage.relocations.len())
+        })();
+        if let Err(error) = validated {
+            return Err((error, storage));
+        }
+        Ok(Self {
+            key,
+            original: recorded.copy_into(storage.descriptors, storage.push_words),
+            copy_slots: CopySlots::Inline(copy_slot),
+            arguments: &[],
+            relocations: Some(manifest.copy_into(storage.relocations)),
         })
     }
 
@@ -270,4 +295,17 @@ impl<'a> ProgramTemplate<'a> {
         }
         Ok(self.recording())
     }
+}
+
+fn check_copy_slots(slots: &[CopySlot], recorded: &RecordedProgram<'_>) -> Result<()> {
+    for (index, slot) in slots.iter().enumerate() {
+        if slots[..index]
+            .iter()
+            .any(|prior| prior.position() == slot.position())
+        {
+            return Err(Error::Invalid);
+        }
+        slot.recorded_operands(recorded.push_words())?;
+    }
+    Ok(())
 }

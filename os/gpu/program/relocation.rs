@@ -46,12 +46,29 @@ impl RecordedRelocations<'_> {
         source: &RecordedProgram<'_>,
         slots: &'a mut [RelocationSlot],
     ) -> Result<&'a [RelocationSlot]> {
+        self.check_retained_source(source, slots.len())?;
+        Ok(self.copy_into(slots))
+    }
+
+    pub(super) fn check_retained_source(
+        &self,
+        source: &RecordedProgram<'_>,
+        capacity: usize,
+    ) -> Result<()> {
         if !self.original.same_recording(source) {
             return Err(Error::Invalid);
         }
-        let target = slots.get_mut(..self.slots.len()).ok_or(Error::Bounds)?;
+        if capacity < self.slots.len() {
+            return Err(Error::Bounds);
+        }
+        Ok(())
+    }
+
+    /// Copy the manifest after its provenance and target length are validated.
+    pub(super) fn copy_into<'a>(&self, slots: &'a mut [RelocationSlot]) -> &'a [RelocationSlot] {
+        let target = &mut slots[..self.slots.len()];
         target.copy_from_slice(self.slots);
-        Ok(target)
+        target
     }
 
     pub fn sites(&self) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {

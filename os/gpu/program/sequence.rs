@@ -388,20 +388,37 @@ impl RecordedProgram<'_> {
         descriptors: &'a mut [u8],
         push_words: &'a mut [u32],
     ) -> Result<RecordedProgram<'a>> {
-        let descriptors = descriptors
-            .get_mut(..self.recording.bytes)
-            .ok_or(Error::Bounds)?;
-        let push_words = push_words
-            .get_mut(..self.recording.words)
-            .ok_or(Error::Bounds)?;
+        self.check_retained_capacity(descriptors.len(), push_words.len())?;
+        Ok(self.copy_into(descriptors, push_words))
+    }
+
+    pub(super) fn check_retained_capacity(
+        &self,
+        descriptors: usize,
+        push_words: usize,
+    ) -> Result<()> {
+        if descriptors < self.recording.bytes || push_words < self.recording.words {
+            return Err(Error::Bounds);
+        }
+        Ok(())
+    }
+
+    /// Copy into storage whose lengths were validated before the transaction.
+    pub(super) fn copy_into<'a>(
+        &self,
+        descriptors: &'a mut [u8],
+        push_words: &'a mut [u32],
+    ) -> RecordedProgram<'a> {
+        let descriptors = &mut descriptors[..self.recording.bytes];
+        let push_words = &mut push_words[..self.recording.words];
         descriptors.copy_from_slice(self.descriptors);
         push_words.copy_from_slice(self.push_words);
-        Ok(RecordedProgram {
+        RecordedProgram {
             layout: self.layout,
             recording: self.recording,
             descriptors,
             push_words,
-        })
+        }
     }
 
     pub(super) fn restore(&self, storage: &mut super::Storage<'_>) -> Result<()> {
@@ -1983,7 +2000,9 @@ mod encoding_tests {
         use crate::{
             gpu::{
                 page_tables::Mapping,
-                program::{ArgumentSlot, ProgramTemplate, StagingLayout, Storage, Timing},
+                program::{
+                    ArgumentSlot, ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
+                },
                 Parameter,
             },
             memory::{state::transfer::MappedRange, Tier},
@@ -2137,18 +2156,51 @@ mod encoding_tests {
             shape: ShapeClassId(3),
             vocabulary_abi: 1,
         };
-        let template = ProgramTemplate::retain_with_copy_slot(
+        let (short_trace, remaining) = retained.split_at_mut(manifest.sites().len() - 1);
+        let storage = TemplateStorage {
+            descriptors: &mut source,
+            push_words: &mut commands,
+            relocations: short_trace,
+        };
+        let (descriptors, push, trace) = (
+            storage.descriptors.as_ptr(),
+            storage.push_words.as_ptr(),
+            storage.relocations.as_ptr(),
+        );
+        let refused = match ProgramTemplate::retain_relocatable(
             key,
             &recording,
-            &mut source,
-            &mut commands,
+            &manifest,
             Some(copy),
-        )
-        .unwrap()
-        .with_arguments(&arguments)
-        .unwrap()
-        .with_relocations(manifest, retained)
-        .unwrap();
+            storage,
+        ) {
+            Err((Error::Bounds, storage)) => storage,
+            _ => panic!("a short trace must return the unpublished storage"),
+        };
+        assert_eq!(refused.descriptors.as_ptr(), descriptors);
+        assert_eq!(refused.push_words.as_ptr(), push);
+        assert_eq!(refused.relocations.as_ptr(), trace);
+        assert_eq!(refused.descriptors.len(), 8192);
+        assert_eq!(refused.push_words.len(), 256);
+        assert_eq!(refused.relocations.len(), manifest.sites().len() - 1);
+        assert!(refused.descriptors.iter().all(|&byte| byte == 0));
+        assert!(refused.push_words.iter().all(|&word| word == 0));
+
+        let storage = TemplateStorage {
+            descriptors: refused.descriptors,
+            push_words: refused.push_words,
+            relocations: remaining,
+        };
+        let template = match ProgramTemplate::retain_relocatable(
+            key,
+            &recording,
+            &manifest,
+            Some(copy),
+            storage,
+        ) {
+            Ok(template) => template.with_arguments(&arguments).unwrap(),
+            Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
+        };
         assert_eq!(template.recorded_copies().next(), Some(Ok(old_copy)));
         assert_eq!(template.recorded_copies().len(), 1);
 
