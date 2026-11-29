@@ -172,6 +172,8 @@ fn a_terminal_answer_keeps_its_acknowledged_transport_state_until_copy_drains() 
     let mut events = [None; TEST_ROWS];
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().terminal);
+    // The transport gets its event before even the copy-start hook runs.
+    assert!(c.engine.starts.is_empty());
     c.acknowledge(1, h, 10).unwrap();
     c.acknowledge(1, h, 11).unwrap();
     assert_eq!(c.request_state(1, h), Ok(RequestState::Done));
@@ -216,6 +218,8 @@ fn final_decode_answers_before_snapshot_and_releases_after_its_transport_and_cop
     c.submit_step().unwrap();
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     assert!(events[0].unwrap().terminal);
+    assert_eq!(c.engine.starts.len(), 1);
+    assert_eq!(c.poll_step(&mut events), Ok(None));
     assert_eq!(c.engine.starts.len(), 2);
     assert_eq!(c.engine.starts[1].position, 4);
     c.acknowledge(1, h, 0).unwrap();
@@ -242,6 +246,9 @@ fn batch_terminal_transport_references_retire_once_after_the_last_snapshot() {
     c.acknowledge(1, h1, 0).unwrap();
     c.acknowledge(1, h1, 0).unwrap();
     c.acknowledge(2, h2, 0).unwrap();
+    assert!(c.engine.starts.is_empty());
+    assert_eq!(c.poll_step(&mut events), Ok(None));
+    assert_eq!(c.engine.starts.len(), 1);
     c.engine.replies.push_back(Ok(PrefixPublish::Published));
     assert_eq!(c.poll_step(&mut events), Ok(None));
     assert_eq!(c.engine.released, 0);
@@ -265,6 +272,7 @@ fn an_uncertain_copy_keeps_terminal_state_even_after_transport_acknowledgement()
     assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
     c.acknowledge(1, h, 0).unwrap();
     c.acknowledge(1, h, 0).unwrap();
+    assert_eq!(c.poll_step(&mut events), Ok(None));
     c.engine.replies.push_back(Err(Error::Stale));
     assert_eq!(c.poll_step(&mut events), Err(Error::Quarantined));
     assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
@@ -530,4 +538,46 @@ fn dynamic_cache_split_uses_the_provider_preference_and_can_leave_a_remainder_un
         assert_eq!(c.submit_step(), Err(Error::Invalid));
         assert!(c.engine.quanta.is_empty());
     }
+}
+
+#[test]
+fn flushing_between_a_terminal_event_and_snapshot_start_skips_the_old_publication() {
+    let mut c = owner();
+    let mut a = admission(1, 1);
+    a.output = 1;
+    let h = c.admit(a, &[1, 2, 3, 4]).unwrap();
+    c.submit_step().unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().terminal);
+    assert!(c.engine.starts.is_empty());
+    c.acknowledge(1, h, 0).unwrap();
+    c.acknowledge(1, h, 0).unwrap();
+    assert_eq!(c.engine.released, 0);
+    c.flush_prefix().unwrap();
+    assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+    assert!(c.engine.starts.is_empty());
+    assert!(c.engine.pending.is_none());
+    assert_eq!(c.prefix_stats().publishes, 0);
+    assert_eq!(c.engine.released, 1);
+    assert!(!c.step_in_flight());
+    assert_eq!(c.accounting().live, 0);
+}
+
+#[test]
+fn a_terminal_without_a_due_snapshot_retires_in_the_original_poll() {
+    let mut c = owner();
+    let mut a = admission(1, 1);
+    a.output = 1;
+    a.sharing_scope = 0;
+    let h = c.admit(a, &[1, 2, 3, 4]).unwrap();
+    c.submit_step().unwrap();
+    let mut events = [None; TEST_ROWS];
+    assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+    assert!(events[0].unwrap().terminal);
+    assert!(c.engine.starts.is_empty());
+    assert!(!c.step_in_flight());
+    c.acknowledge(1, h, 0).unwrap();
+    c.acknowledge(1, h, 0).unwrap();
+    assert_eq!(c.engine.released, 1);
 }

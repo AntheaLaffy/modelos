@@ -1219,6 +1219,14 @@ impl<E: Engine> Instance<E> {
         }
         if self.prefix.is_some() || self.engine.dynamic_prefix() {
             self.engine.invalidate_prefix()?;
+            if let Some(flight) = self.flight.as_mut() {
+                if flight.answered && flight.publish_ticket.is_none() {
+                    // A terminal event may have left before its snapshot was
+                    // started. A flush must not let that old Flight repopulate
+                    // lookup afterward. Accepted copies keep their old drain.
+                    flight.publish_cursor = flight.count;
+                }
+            }
         }
         Ok(())
     }
@@ -2769,37 +2777,40 @@ impl<E: Engine> Instance<E> {
     // Snapshot publication is part of this Flight's lifetime. No next Step
     // may mutate its producing bank; terminal transport retirement also waits
     // for the selected publications. Providers own storage/key matching.
+    /// Whether this row still owes its original snapshot publication.
+    fn prefix_publication_due(&self, flight: &Flight, w: Work) -> bool {
+        let r = self.requests[w.handle.slot as usize].unwrap();
+        // Once the Step has answered, the Request's position is already
+        // past this Step's rows.
+        let prefill = flight.phase == Phase::Prefill && w.position < w.count;
+        let position = if flight.answered {
+            r.position
+        } else if prefill {
+            r.position
+                .saturating_add(flight.prefill_quantum)
+                .min(r.prompt)
+        } else {
+            r.position + 1
+        };
+        // A final generated answer still owns its committed input state.
+        // Publish that consumed sequence before transport can release it,
+        // using the same Flight/ticket/fence as prompt checkpoints.
+        let finished =
+            position >= r.prompt && r.sequence + u32::from(!flight.answered) == r.admission.output;
+        let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
+            && r.cacheable
+            && match self.prefix.as_ref() {
+                Some(c) => prefill && c.enabled && w.position < c.tokens && position >= c.tokens,
+                None => self.engine.dynamic_prefix() && (prefill || finished),
+            };
+        eligible
+    }
     fn poll_prefix_publications(&mut self) -> Result<bool> {
         let mut flight = self.flight.ok_or(Error::State)?;
         while flight.publish_cursor < flight.count {
             let w = self.batch[flight.publish_cursor];
             let r = self.requests[w.handle.slot as usize].unwrap();
-            // Once the Step has answered, the Request's position is already
-            // past this Step's rows.
-            let prefill = flight.phase == Phase::Prefill && w.position < w.count;
-            let position = if flight.answered {
-                r.position
-            } else if prefill {
-                r.position
-                    .saturating_add(flight.prefill_quantum)
-                    .min(r.prompt)
-            } else {
-                r.position + 1
-            };
-            // A final generated answer still owns its committed input state.
-            // Publish that consumed sequence before transport can release it,
-            // using the same Flight/ticket/fence as prompt checkpoints.
-            let finished = position >= r.prompt
-                && r.sequence + u32::from(!flight.answered) == r.admission.output;
-            let eligible = !matches!(r.state, RequestState::Cancelling | RequestState::Cancelled)
-                && r.cacheable
-                && match self.prefix.as_ref() {
-                    Some(c) => {
-                        prefill && c.enabled && w.position < c.tokens && position >= c.tokens
-                    }
-                    None => self.engine.dynamic_prefix() && (prefill || finished),
-                };
-            if flight.publish_ticket.is_none() && !eligible {
+            if flight.publish_ticket.is_none() && !self.prefix_publication_due(&flight, w) {
                 flight.publish_cursor += 1;
                 continue;
             }
@@ -2947,6 +2958,19 @@ impl<E: Engine> Instance<E> {
             emitted = self.answer(&flight, events, false);
             flight.answered = true;
             self.flight = Some(flight);
+            if events[..emitted]
+                .iter()
+                .flatten()
+                .any(|event| event.terminal)
+                && self.batch[..n]
+                    .iter()
+                    .any(|work| self.prefix_publication_due(&flight, *work))
+            {
+                // Let the owner drain the already-fenced terminal event before
+                // starting a snapshot's CPU mapping/preparation. The next poll
+                // starts that same copy; this Flight still owns every source.
+                return Ok(Some(emitted));
+            }
         }
         match self.poll_prefix_publications() {
             Ok(true) => {}
