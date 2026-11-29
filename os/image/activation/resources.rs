@@ -45,10 +45,10 @@ use crate::memory::state::layout::ZERO_BYTES;
 mod plan;
 mod retained;
 pub use plan::{
-    resource_plan, ActivationProgress, ActivationStage, BackingRequirement, BudgetTable,
-    Dependencies, PlanState, PrepareRequirements, ReadyFacts, RegionRequirement,
-    RequirementIdentity, Requirements, ResourceGrant, ResourcePlan, ResourcePlanIdentity,
-    RoomFacts, SlotRequirements, PREPARE_BACKINGS, PREPARE_SLOTS,
+    resource_plan, ActivationProgress, ActivationStage, AdmissionReservation,
+    BackingRequirement, BudgetTable, Dependencies, PlanState, PrepareRequirements, ReadyFacts,
+    RegionRequirement, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
+    ResourcePlanIdentity, RoomFacts, SlotRequirements, PREPARE_BACKINGS, PREPARE_SLOTS,
 };
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
@@ -1808,8 +1808,9 @@ impl<'c> Resources<'c> {
         let budget = BudgetTable::default();
         let plan = Self::resource_plan(code, tokens, reserved, identity, &budget)
             .map_err(|e| (e, None))?;
-        let resource_progress = objects::with_memory(|memory| plan.reserve(memory, &budget, id))
+        let admission = objects::with_memory(|memory| plan.reserve(memory, &budget))
             .map_err(|e| (e, None))?;
+        let resource_progress = admission.activate(id).map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv.zero_copies().map_err(|e| (e, None))?)

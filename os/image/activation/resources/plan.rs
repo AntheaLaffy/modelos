@@ -412,17 +412,15 @@ impl ResourcePlan {
         self.state
     }
 
-    /// Seal this plan for one activation after rechecking its exact ordered
-    /// geometry against the same budget generation.  This reserves no Object
-    /// by itself: the Resources owner keeps the progress in `Reserved` until
-    /// it owns every allocation, mapping and initialization fence.
+    /// Seal this plan after rechecking its exact ordered geometry against the
+    /// same budget generation. This reserves no Object by itself: the real
+    /// Resources owner consumes the seal when it starts one activation.
     pub(crate) fn reserve<const O: usize, const R: usize>(
         &self,
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
-        activation_generation: u64,
-    ) -> Result<ActivationProgress> {
-        if activation_generation == 0 || table.generation != self.identity.budget_generation {
+    ) -> Result<AdmissionReservation> {
+        if table.generation != self.identity.budget_generation {
             return Err(Error::Stale);
         }
         let facts = RoomFacts::inspect(&self.requirements, memory)?;
@@ -431,14 +429,43 @@ impl ResourcePlan {
             return Err(Error::Stale);
         }
         match current.state {
-            PlanState::Ready => Ok(ActivationProgress {
-                activation_generation,
+            PlanState::Ready => Ok(AdmissionReservation {
                 plan: current.identity,
                 requirements: current.requirements,
-                stage: ActivationStage::Reserved,
             }),
             PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
         }
+    }
+}
+
+/// A rechecked, allocation-free admission seal. It owns no Object, Mapping,
+/// lease or fence. Only the activation owner consumes it, once, beside the
+/// original activation generation.
+#[must_use]
+pub struct AdmissionReservation {
+    plan: ResourcePlanIdentity,
+    requirements: Requirements,
+}
+
+impl AdmissionReservation {
+    pub const fn plan(&self) -> ResourcePlanIdentity {
+        self.plan
+    }
+
+    pub const fn requirements(&self) -> &Requirements {
+        &self.requirements
+    }
+
+    pub(crate) fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
+        if activation_generation == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(ActivationProgress {
+            activation_generation,
+            plan: self.plan,
+            requirements: self.requirements,
+            stage: ActivationStage::Reserved,
+        })
     }
 }
 
@@ -773,7 +800,9 @@ mod tests {
         };
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.reserve(&memory, &table, 33).unwrap();
+        let reservation = plan.reserve(&memory, &table).unwrap();
+        assert_eq!(reservation.plan(), plan.identity());
+        let mut progress = reservation.activate(33).unwrap();
         assert_eq!(progress.stage(), ActivationStage::Reserved);
         assert!(!progress.ready_facts(9, 9).covers(asks.identity()));
         progress.mark_ready().unwrap();
@@ -785,11 +814,11 @@ mod tests {
             generation: 6,
             ..table
         };
-        assert_eq!(plan.reserve(&memory, &changed, 34), Err(Error::Stale));
+        assert!(matches!(plan.reserve(&memory, &changed), Err(Error::Stale)));
         let held = memory
             .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, 2 * MIB)
             .unwrap();
-        assert_eq!(plan.reserve(&memory, &table, 35), Err(Error::Capacity));
+        assert!(matches!(plan.reserve(&memory, &table), Err(Error::Capacity)));
         memory.free(held).unwrap();
     }
 
@@ -848,7 +877,7 @@ mod tests {
             vram_bytes: 0,
         };
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.reserve(&memory, &table, 41).unwrap();
+        let mut progress = plan.reserve(&memory, &table).unwrap().activate(41).unwrap();
         progress.mark_ready().unwrap();
         let ready = progress.ready_facts(11, 11);
         assert!(ready.covers_requirements(&asks));
