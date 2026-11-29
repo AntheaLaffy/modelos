@@ -11,7 +11,7 @@ pub use storage::Storage;
 mod flag;
 pub use flag::CoherentFlag;
 mod sequence;
-pub use sequence::{CopySlot, RecordedProgram, Recording, Sequence};
+pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 
 use super::{launch, Result};
 

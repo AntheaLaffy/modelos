@@ -297,9 +297,16 @@ impl RecordedProgram<'_> {
     }
 }
 
-/// One encoded CE copy/acquire in an unpublished Program. Refresh changes
-/// only its data operands, retaining the original release/acquire dependency.
-/// It is command metadata, never a completion or permission to reuse storage.
+/// Data that can change between uses of one recorded copy dependency.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CopyOperands {
+    pub source: u64,
+    pub destination: u64,
+    pub bytes: u32,
+}
+
+/// One encoded CE copy/acquire in an unpublished Program. It is command
+/// metadata, never a completion or permission to reuse storage.
 #[derive(Clone, Copy, Debug)]
 pub struct CopySlot {
     at: usize,
@@ -308,9 +315,9 @@ pub struct CopySlot {
     external: bool,
 }
 impl CopySlot {
-    /// The owner supplies the SAME private pushbuffer after all accepted
-    /// readers drain. Its actual Mapping/physical-alias checks still apply.
-    /// Validation finishes before any command bytes change.
+    /// Update an existing copy in the same private pushbuffer after all
+    /// accepted readers drain. The caller retains the actual Mapping owners
+    /// and excludes physical aliases.
     pub fn refresh(
         &self,
         source: u64,
@@ -318,10 +325,40 @@ impl CopySlot {
         bytes: u32,
         push: &mut [u32],
     ) -> Result<()> {
+        self.patch(
+            CopyOperands {
+                source,
+                destination,
+                bytes,
+            },
+            push,
+        )
+    }
+
+    /// Patch only source, destination and transfer size. Validate the
+    /// recorded commands and their release/acquire before writing any data.
+    pub fn patch(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
+        let (copy, wait) = self.encode(operands)?;
+        let out = self.words(push)?;
+        // CAB5 encodes the addresses at words 3–6 and the transfer size at
+        // word 8. Preserve every method word and the original fence.
+        if out[..3] != copy[..3]
+            || out[7] != copy[7]
+            || out[9..17] != copy[9..]
+            || out[17..] != wait
+        {
+            return Err(Error::Invalid);
+        }
+        out[3..7].copy_from_slice(&copy[3..7]);
+        out[8] = copy[8];
+        Ok(())
+    }
+
+    fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
         let copy = DmaCopy {
-            source,
-            destination,
-            bytes,
+            source: operands.source,
+            destination: operands.destination,
+            bytes: operands.bytes,
             release: self.release,
             value: self.value,
         }
@@ -331,8 +368,17 @@ impl CopySlot {
         } else {
             launch::acquire_pushbuffer(self.release, self.value)?
         };
+        Ok((copy, wait))
+    }
+
+    fn words<'a>(&self, push: &'a mut [u32]) -> Result<&'a mut [u32]> {
         let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
-        let out = push.get_mut(self.at..end).ok_or(Error::Bounds)?;
+        push.get_mut(self.at..end).ok_or(Error::Bounds)
+    }
+
+    fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
+        let (copy, wait) = self.encode(operands)?;
+        let out = self.words(push)?;
         out[..17].copy_from_slice(&copy);
         out[17..].copy_from_slice(&wait);
         Ok(())
@@ -965,7 +1011,14 @@ impl<'a> Sequence<'a> {
             value,
             external,
         };
-        slot.refresh(source, destination, bytes, self.push)?;
+        slot.write(
+            CopyOperands {
+                source,
+                destination,
+                bytes,
+            },
+            self.push,
+        )?;
         self.words = self.words.checked_add(23).ok_or(Error::Bounds)?;
         self.copies = count;
         Ok(slot)
@@ -1085,10 +1138,12 @@ impl<'a> Sequence<'a> {
                 value,
                 external: false,
             }
-            .refresh(
-                source,
-                self.base,
-                u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
+            .write(
+                CopyOperands {
+                    source,
+                    destination: self.base,
+                    bytes: u32::try_from(self.list.used).map_err(|_| Error::Bounds)?,
+                },
                 self.push,
             )?;
         }
@@ -1326,6 +1381,43 @@ mod encoding_tests {
             }
         }
     }
+    #[test]
+    fn copy_patch_cannot_rebind_a_different_dependency() {
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            0x500000000,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        let slot = sequence.copy_slot(0x400000000, 0x700000000, 4096).unwrap();
+        sequence.finish().unwrap();
+        let operands = CopyOperands {
+            source: 0x400010000,
+            destination: 0x700010000,
+            bytes: 8192,
+        };
+        let another_slot = CopySlot {
+            value: slot.value + 1,
+            ..slot
+        };
+        let before = push;
+        assert_eq!(another_slot.patch(operands, &mut push), Err(Error::Invalid));
+        assert_eq!(push, before);
+        slot.patch(operands, &mut push).unwrap();
+        assert_ne!(&push[3..9], &before[3..9]);
+        assert_eq!(&push[..3], &before[..3]);
+        assert_eq!(push[7], before[7]);
+        assert_eq!(&push[9..], &before[9..]);
+    }
+
     #[test]
     fn a_run_of_packets_roots_its_first_launch_and_releases_after_it() {
         // A captured prefill packet, roomy for one launch: `0x2b4` at QMD
