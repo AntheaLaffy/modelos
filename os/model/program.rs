@@ -6,7 +6,10 @@ use crate::{
         page_tables::Mapping,
         program::{CopyOperands, ProgramTemplate, Recording, Storage},
     },
-    memory::state::transfer::{MappedRange, MappingIdentity},
+    memory::{
+        state::transfer::{MappedRange, MappingIdentity},
+        ObjectId,
+    },
     model::graph::TemplateKey,
     step::{Node, Status, Step},
     Device, Error, Result, Work,
@@ -51,19 +54,31 @@ impl BindingSlot {
     }
 }
 
-/// Owner generations are scoped by the identities of their live objects.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BindingGeneration {
-    id: u64,
-    generation: u64,
+enum BindingIdentity {
+    Scoped { id: u64, generation: u64 },
+    Object(ObjectId),
 }
 
+/// Owner generations are scoped by the identities of their live objects.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BindingGeneration(BindingIdentity);
+
 impl BindingGeneration {
+    /// Retain an existing owner-issued identity and generation pair.
     pub fn new(id: u64, generation: u64) -> Result<Self> {
         if id == 0 || generation == 0 {
             return Err(Error::Invalid);
         }
-        Ok(Self { id, generation })
+        Ok(Self(BindingIdentity::Scoped { id, generation }))
+    }
+
+    /// Retain the actual owner's complete generation-checked capability.
+    pub fn from_object(object: ObjectId) -> Result<Self> {
+        if object.generation == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self(BindingIdentity::Object(object)))
     }
 }
 
@@ -73,6 +88,30 @@ pub struct BindingDomain {
     pub space: BindingGeneration,
     pub context: BindingGeneration,
     pub channel: BindingGeneration,
+    slot_owner: u64,
+}
+
+impl BindingDomain {
+    /// `slot_owner` is the activation that charged the slots. Use the same
+    /// owner value for the matching `BindingSlots`.
+    pub fn new(
+        slot_owner: u64,
+        instance: BindingGeneration,
+        space: BindingGeneration,
+        context: BindingGeneration,
+        channel: BindingGeneration,
+    ) -> Result<Self> {
+        if slot_owner == 0 {
+            return Err(Error::Invalid);
+        }
+        Ok(Self {
+            instance,
+            space,
+            context,
+            channel,
+            slot_owner,
+        })
+    }
 }
 
 /// The exact Mapping slices used for the template's address operands, in
@@ -452,7 +491,7 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
             .flatten()
             .find(|p| p.reference == program)
             .ok_or(Error::Stale)?;
-        if record.recorded_for != key || slot.identity().owner() != key.domain.instance.id {
+        if record.recorded_for != key || slot.identity().owner() != key.domain.slot_owner {
             return Err(Error::Stale);
         }
         let areas = slot.storage();
@@ -1164,6 +1203,61 @@ mod tests {
         assert_eq!(queue.accepts, 1);
     }
     #[test]
+    fn binding_domain_preserves_each_capability_component_and_slot_owner() {
+        let object = ObjectId {
+            namespace: 7,
+            slot: 3,
+            generation: 2,
+        };
+        let live = BindingGeneration::from_object(object).unwrap();
+        let domain = BindingDomain::new(11, live, live, live, live).unwrap();
+        for replacement in [
+            ObjectId {
+                namespace: 8,
+                ..object
+            },
+            ObjectId { slot: 4, ..object },
+            ObjectId {
+                generation: 3,
+                ..object
+            },
+        ] {
+            let changed = BindingGeneration::from_object(replacement).unwrap();
+            for changed_domain in [
+                BindingDomain {
+                    instance: changed,
+                    ..domain
+                },
+                BindingDomain {
+                    space: changed,
+                    ..domain
+                },
+                BindingDomain {
+                    context: changed,
+                    ..domain
+                },
+                BindingDomain {
+                    channel: changed,
+                    ..domain
+                },
+            ] {
+                assert_ne!(domain, changed_domain);
+            }
+        }
+        assert_ne!(domain, BindingDomain::new(12, live, live, live, live).unwrap());
+        let legacy = BindingGeneration::new(object.namespace, u64::from(object.generation)).unwrap();
+        assert_ne!(live, legacy);
+        assert_eq!(
+            BindingGeneration::from_object(ObjectId {
+                generation: 0,
+                ..object
+            }),
+            Err(Error::Invalid)
+        );
+        assert_eq!(BindingDomain::new(0, live, live, live, live), Err(Error::Invalid));
+    }
+
+    #[test]
     fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() {
         use crate::{
             gpu::{
@@ -1216,13 +1310,9 @@ mod tests {
         };
         assert!(BindingSlots::new(1, area, Some(aliased_reports)).is_err());
         let slots = BindingSlots::new(1, area, Some(area_b)).unwrap();
-        let generation = BindingGeneration::new(1, 1).unwrap();
-        let domain = BindingDomain {
-            instance: generation,
-            space: generation,
-            context: generation,
-            channel: generation,
-        };
+        let instance = BindingGeneration::from_object(a.object()).unwrap();
+        let device = BindingGeneration::from_object(b.object()).unwrap();
+        let domain = BindingDomain::new(1, instance, device, device, device).unwrap();
         let metadata_port = MappedRange::new(&alias, 24580, 256).unwrap();
         let operands = [area.rows, metadata_port, area.readback];
         let binding = BindingKey {
@@ -1386,6 +1476,21 @@ mod tests {
                     first,
                     storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                     &[],
+                )
+            },
+            Err(Error::Stale)
+        ));
+        let other_activation = BindingSlots::new(2, area, None).unwrap();
+        let stale_slot = other_activation.reserve().unwrap().unwrap();
+        assert!(matches!(
+            unsafe {
+                cache.bind_with_arguments(
+                    reference,
+                    binding,
+                    stale_slot,
+                    storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                    &[copy],
+                    &[&[39; 16]],
                 )
             },
             Err(Error::Stale)
