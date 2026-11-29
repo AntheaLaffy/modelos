@@ -357,6 +357,12 @@ impl RecordedProgram<'_> {
     }
 
     pub(super) fn restore_relocated(&self, storage: &mut super::Storage<'_>) -> Result<()> {
+        self.check_relocation_storage(storage)?;
+        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        Ok(())
+    }
+
+    pub(super) fn check_relocation_storage(&self, storage: &super::Storage<'_>) -> Result<()> {
         storage.validate()?;
         let layout = self.layout;
         if layout.initialize
@@ -369,7 +375,11 @@ impl RecordedProgram<'_> {
         {
             return Err(Error::Invalid);
         }
-        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        if self.recording.bytes > storage.descriptor_bytes.len()
+            || self.recording.words > storage.push_words.len()
+        {
+            return Err(Error::Bounds);
+        }
         Ok(())
     }
 
@@ -533,10 +543,14 @@ impl CopySlot {
         operands: CopyOperands,
         push: &mut [u32],
     ) -> Result<()> {
+        self.on_signal(release)?.write(operands, push)
+    }
+
+    pub(super) fn on_signal(self, release: u64) -> Result<Self> {
         if self.external {
             return Err(Error::Unsupported);
         }
-        Self { release, ..self }.write(operands, push)
+        Ok(Self { release, ..self })
     }
 
     fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
@@ -2114,6 +2128,33 @@ mod encoding_tests {
             fresh.descriptors()
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words());
+
+        let next_argument = 0x2478_u64.to_le_bytes();
+        let next_copy = CopyOperands {
+            bytes: 2048,
+            ..new_copy
+        };
+        // This fixture never submitted the slot. Its CPU command source
+        // still holds this template's exact relocation binding.
+        let refreshed = unsafe {
+            template.refresh_relocated_slot(&mut target, &[next_copy], &[&next_argument])
+        }
+        .unwrap();
+        let mut third = Slot::new();
+        let mut fresh_storage = third.storage(&to);
+        let mut third_sites = [RelocationSlot::EMPTY; 20];
+        let (third, _, _, _) = record(
+            &mut fresh_storage,
+            &mut third_sites,
+            next_copy,
+            next_argument,
+        );
+        assert_eq!(refreshed, third.recording());
+        assert_eq!(
+            &target.descriptor_bytes[..refreshed.bytes],
+            third.descriptors()
+        );
+        assert_eq!(&target.push_words[..refreshed.words], third.push_words());
     }
 
     #[test]
