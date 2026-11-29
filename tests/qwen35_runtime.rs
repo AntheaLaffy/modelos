@@ -579,7 +579,7 @@ fn drive_mtp_case_with_kv(
                 assert!(
                     passes
                         <= (rows * prompt_len).div_ceil(2048)
-                            + rows * (prompt_len.div_ceil(128) + 2),
+                            + rows * (prompt_len.div_ceil(2048) + 2),
                     "a bounded target/prime/draft round must finish"
                 );
                 assert!(out.iter().all(|&token| token == u32::MAX));
@@ -593,7 +593,7 @@ fn drive_mtp_case_with_kv(
                             .rows
                             .min(modelos_models::qwen3_5::workspace::PROMPT_WAVE_ROWS);
                         count.div_ceil(wave)
-                            + count.div_ceil(128)
+                            + count.div_ceil(2048)
                             + u32::from(position + count == prompt_len)
                     } else {
                         3
@@ -611,7 +611,7 @@ fn drive_mtp_case_with_kv(
                                 targets += 1;
                             }
                             let count = remaining.min(capacity);
-                            primes += count.div_ceil(128);
+                            primes += count.div_ceil(2048);
                             remaining -= count;
                             capacity -= count;
                             if capacity == 0 {
@@ -629,7 +629,7 @@ fn drive_mtp_case_with_kv(
                 } else {
                     1 + (if cached { 1 } else { rows })
                         * ((if position == 0 {
-                            prompt_len.div_ceil(128)
+                            prompt_len.div_ceil(2048)
                         } else {
                             1
                         }) + u32::from(!(short && position >= prompt_len)))
@@ -1280,7 +1280,7 @@ fn mtp_prompt_budget_spans_original_waves_and_commits_once() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
         .spawn(|| {
-            // Four original target waves plus 64 prime groups exceed the
+            // Four original target waves plus four prime groups reuse the
             // Step's resident descriptor capacity and exercise fenced reuse.
             drive_mtp_case(2, false, false, Some((4096, 4096)), Some(8));
             // A tile boundary runs through one Request and the next one's

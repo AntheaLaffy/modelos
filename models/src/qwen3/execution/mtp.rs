@@ -63,7 +63,7 @@ pub(super) struct MtpRound<'a> {
 const ROUND_ROWS: usize = 16;
 // The Image already carries the large-row tensor projections. Prime uses
 // those over known shifted inputs; verification still has sixteen rows.
-const PRIME_ROWS: u32 = 128;
+const PRIME_ROWS: u32 = qwen3_5::workspace::PROMPT_WAVE_ROWS;
 fn prime_rows(remaining: u32) -> u32 {
     remaining.min(PRIME_ROWS)
 }
@@ -852,7 +852,7 @@ mod round_rows_tests {
     }
     #[test]
     fn prime_covers_shifted_prompt_rows_in_large_waves_and_reads_only_the_tail() {
-        for keep in [1, 2, 16, 17, 127, 128, 129, 2048] {
+        for keep in [1, 2, 16, 17, 127, 128, 129, 2048, 2049, 4096] {
             let mut first = 0;
             let mut passes = 0;
             let mut shifted = 0;
@@ -872,7 +872,8 @@ mod round_rows_tests {
             assert_eq!(shifted, keep);
             assert_eq!(passes, keep.div_ceil(PRIME_ROWS));
         }
-        assert_eq!(prime_rows(2048), 128);
+        assert_eq!(prime_rows(2048), 2048);
+        assert_eq!(prime_rows(2049), 2048);
         assert_eq!(prime_sample(128), (1, 0));
     }
 }
