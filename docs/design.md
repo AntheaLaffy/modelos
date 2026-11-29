@@ -270,12 +270,30 @@ boundary and use the existing error, object and Mapping types.
 | C3 Program binding and launch | `os/model/{mod,runtime,program}.rs`, `os/engine/{step,step_tests}.rs`, `os/gpu/{mod,execution}.rs` | `install(key: TemplateKey, template: ProgramTemplate) -> Result<ProgramRef>`. `bind(program: ProgramRef, key: BindingKey, slot: BindingSlot, deps: StepDeps<'_>) -> Result<PreparedStep>`; `launch(step: PreparedStep) -> Result<LaunchOutcome>`; `poll(ticket: &mut StepTicket) -> Result<StepProgress<'_>>`. Uses the recording contract. | One accepted compute launch, same template with multiple bindings, descriptor isolation, true ticket drainage, cancellation and invalidation. |
 | C4 Overlap and unified row policy | `os/engine/{mod,objects,owner_loop,policy}.rs`, `os/engine/owner/registry*.rs`, `os/engine/policy/{admission,batch,draft,loaded,schedule,speculation}.rs` | `plan_next(ready: &ReadySnapshot, budget: TokenBudget, costs: &SpecCosts) -> Result<BatchIntent>`; `prepare_known(intent: BatchIntent, slot: BindingSlot) -> Result<PendingStep>`; `seal(pending: PendingStep, input: &CommittedInputs<'_>) -> Result<PreparedStep>`. `speculate(cap: SpecCapacity, load: Load, out: &mut [ProposalAdvice])` provides advice. Consumes launch, state and resource facts. | N+1 preparation while N is pending, slot and writer separation, invalidated generation, per-pass capacity, and no-spare speculation. |
 | C5 KV, prefix and state | `os/memory/state/`, `os/memory/prefix/`, `os/memory/tier/prefix.rs` and its leaves, `os/memory/mod.rs` and the state layout leaf | `reserve(request: Handle, demand: KvDemand) -> Result<KvLease>`; `view(lease: &KvLease) -> Result<KvView>`. `acquire_prefix(tokens: &[u32], validity: StateValidity) -> Result<Option<PrefixLease>>`; `commit(done: &CompletedStep<'_>, writes: StepWrites<'_>, keep: &[KeptRows]) -> Result<CommittedState>`; `abort(drained: &DrainedProof<'_>, writes: StepWrites<'_>) -> Result<AbortState>`. Uses architecture state declarations and actual Flight proofs. | Original extent growth and contiguous VA, page and radix lifetime, private writes, real-fence Commit, restored or quarantined failure. |
-| C6 Expert objects and Flash binding. Interfaces pending the Flash analysis, to be settled before R3 | `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs`, `os/engine/policy/{pcie,adapt}.rs`, `models/src/flash/`, Flash fixtures | `resolve(decl: JoinDeclaration, table: &JoinTable, keys: ExpertKeys<'_>) -> Result<ExpertPlan>`; `prepare_sources(plan: &ExpertPlan, leases: &mut SourceLeases) -> Result<ReadyDependency>`. `observe(done: &ExpertCompletion) -> Counters`. Uses C1 declarations, C2 recording, C3 launch, C7 resources and the C8 Factory adapter. | Real expert sources, copy and worker completion in either order, source retained across cancellation, complete and compatibility shapes. |
-| C7 Resource and activation lifecycle | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 expert demands as values in `Requirements`, alongside C7 room facts and the budget table. | Check/reserve/release the same geometry, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
+| C6 Expert objects and Flash binding | `os/memory/tier.rs` and non-prefix tier leaves, `os/model/{join,experts}.rs`, `os/engine/policy/{pcie,adapt,join}.rs`, `models/src/flash/` including `walk.rs` and its leaves, and Flash fixtures | `resolve(decl: JoinDeclaration, table: &JoinTable, keys: ExpertKeys<'_>) -> Result<ExpertPlan>`; `prepare_sources(plan: &ExpertPlan, leases: &mut SourceLeases) -> Result<ReadyDependency>`; `observe(done: &ExpertCompletion) -> Counters`. Publishes `ExpertRequirements` for C7 and a fixed table layout for C2. Uses C1 declarations, C3 launch and the C8 Factory adapter. | Fixed table offsets and layer order, real source leases and declared producer/consumer dependencies, CPU and COPY completion in either order, retained sources through cancel and drain, existing captured and composed paths. |
+| C7 Resource and activation lifecycle | `os/engine/image_activation/`, `os/image/activation/`, `os/engine/owner/{mod,loading,budget_tests}.rs` and owner README, `os/engine/policy/budget.rs` | `resource_plan(asks: &Requirements, facts: &RoomFacts, table: &BudgetTable) -> Result<ResourcePlan>`; `reserve(plan: &ResourcePlan) -> Result<AdmissionReservation>`. `activate(ticket: ActivationTicket, reserve: AdmissionReservation) -> Result<ActivationProgress>`. `ready_facts() -> ReadyFacts`. Consumes C5 state and C6 `ExpertRequirements` as values in `Requirements`, alongside C7 room facts and the budget table. Returns granted expert pool and staging capacity with the matching grant generation. | Check/reserve/release the same geometry, charge each held expert backing once, preserve suspended ticket and source, let a fitting Image proceed, drain accepted I/O and Move. |
 | C8 Native model binding and shared registration | `models/src/{lib,activation,verify}.rs`, `models/src/{qwen3,qwen3_5}/`, `models/Cargo.toml`, native model fixtures | Existing Factory and Model ports supply `execution_graph(class: ShapeClassId) -> Result<ModelGraphBinding<'_>>` and `state_contract() -> StateContract`. Uses the preceding contracts. Flash registers through this shared adapter. | Actual Image and original ABI binding, generated operand roles, output and Version contract, old working paths and per-shape availability. |
 
 Architecture data and composition share one owner. Program binding and state
 share one owner. Overlap policy and native model binding share one owner.
+C6 describes actual expert pool and staging geometry before activation.
+`ExpertRequirements` carries the requirement generation, the admitted shape's
+staging slot count and the existing allocation asks by tier. Each backing
+includes bytes, alignment and any already charged Object identity and
+Version. Logical regions that share a backing identify their respective
+ranges. C7 uses those facts for room, reserve and budget accounting in the
+same grant, including attach and wake. Revalidation checks the grant and
+requirement generations. Accepted source work remains with its existing
+owner until the actual completion or release is collected.
+
+During a Step, `SourceLeases` takes slots from the granted pool or staging
+capacity. C6 owns assignment, current free slots, victims, I/O progress and
+release. C7 publishes granted capacity so per-layer preparation uses existing
+slots. It does not acquire room for each group or infer source readiness from
+the grant. `ReadyDependency` identifies the declared producer, release and
+retained row scope. A completion must carry the source and worker outcome
+before `observe` credits an adaptive replacement.
+
 The expert and resource components each have an independent owner. C7 publishes `ReadyFacts` with the Instance and activation generation,
 granted resource plan and waiting dependencies. C4 builds
 `ReadySnapshot { admission: ReadyFacts, ready_requests, in_flight }` from those
@@ -311,14 +329,36 @@ pins and cannot supply seal inputs.
    paths at the corresponding checkpoint. Record target/verify/draft counts,
    actual kept rows, prefill position, state restore or quarantine and tier
    bytes. Advance an answer separately from a future draft after Commit.
-4. **R3, expert dependencies.** Settle the C6 interfaces after the Flash
-   analysis and before starting this stage. R0–R2 proceed independently.
-   Connect expert ready and release to the common Program dependencies. Join
-   static regions before moving outcome-dependent routing and source work.
-   Keep both existing Flash serving paths through that handoff. Use the
-   existing Flash function and shared lifecycle cases for coherence, fences,
-   source retention, fill overlap, activation and charged memory. Record
-   both acceptance standards for each supported shape.
+4. **R3, expert dependencies.** Use the C6/C7 interfaces above. R0–R2
+   proceed independently. C6 can first delegate its duplicate range helpers
+   to the existing `MappedRange` operations and declare the expert values
+   without changing serving behavior. The policy root stays with C4. If
+   `join_split` moves into the C6 leaf, C4 retains its existing export.
+   C8 retains the shared Factory registration.
+
+   Consolidate resident-only Route/JoinRows/Tail first using the existing
+   device-written tables. Next cover Probe regions whose sources are known
+   before launch. Then handle dynamic Probe routing. Keep the route output,
+   group table and staging at fixed slots in the recorded Program. Its
+   declared CPU worker reads routed IDs, applies the Join table and writes the
+   order, bounds and counts. The worker drives source preparation and COPY,
+   then publishes readiness only when data and table writes are visible to
+   the consumer. Use the existing `Producer` and `Release` protocol and pair
+   each CPU alias with its actual GPU Mapping. The captured Walk provides the
+   worker protocol. C3 retains the source, staging and flag leases through
+   actual COPY, worker and compute drainage, including refusal and
+   cancellation. Owner continuations stay available for other shapes.
+
+   A group of 16 experts may remain a unit of staging. Consolidating to one
+   Program per layer is an intermediate result. B requires one compute
+   submission for the complete serving Step. Track F4's second PCIe table,
+   F5's tail skip and F2's landed replacement counters separately. A tested
+   layout using one table may meet A and B while F4 is still absent. Retain
+   original routed order, kernel results and commit semantics in each
+   migrated shape. Keep both existing Flash producers. At the existing Flash
+   function and shared lifecycle checkpoints, record coherence, owner round
+   trips, compute submits, COPY/worker drainage, source retention, fill
+   overlap, activation and charged bytes for each supported shape.
 5. **R4, consolidation.** Retire duplicate phase construction, source
    lifecycle helpers, private caches and duplicate resource calculations as
    their replacements cover the same supported cases. Keep both producers

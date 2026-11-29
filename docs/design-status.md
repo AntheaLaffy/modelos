@@ -51,8 +51,18 @@ their original source and receipt boundaries.
 | §5.1 Shared token budget | `step_plan` and `prefill_quantum` already mix work. Native MTP reports distinct logical chunk, physical wave and verifier capacities. | C4 allocates known and proposal rows once and C8 binds the resulting per-pass plan. R1 covers dense frames. R2 tests mixed prefill, decode and MTP row geometry. |
 | §5.5–6 State, KV pages and radix | Same-tier extents, delta growth, stable virtual ranges and prefix objects are present. Mixed-tier native serving and recovery from in-place hybrid writes remain open. | C5 delivers page, prefix and state writer contracts. C7 uses the resulting layout facts. R2 checks accepted-prefix Commit, real restoration or retained quarantine and actual tier occupancy. |
 | §5.7 Load-sensitive speculation | Existing target/draft/verify and acceptance paths work. A full verifier already suppresses proposals without rows. Some promotion operands are chosen from host-read results. | C4 writes per-Request advice and row allocations. C8 binds original production operators. R2 separates current answer completion from future drafts where the state contract permits and retains the original MTP path for shapes still missing B. A declared worker-driven promotion Move can meet B within the same fence cycle. |
-| §5.4–6 Expert tier, split and prefetch | Current resident slots, source tickets, expert split and COPY/CPU execution use the owner. Flash still reads routed keys and advances groups from the host for parts of the composed path. | C6 and C7 share source and resource facts with C2/C3. R3 verifies the declared worker route/source-ready chain and original release lifetimes. C6 interfaces await the Flash analysis before R3. C7 starts with expert demands in the shared `Requirements` value. R0–R2 proceed independently. |
+| §5.4–6 Expert tier, split and prefetch | Existing tier slots and the captured Walk supply the source-worker protocol. The composed path still reads routes and rebuilds each expert group after its source has fenced. Its resident-only branch can already consume device-written tables. | R3 combines resident regions first, then covers known-source Probe and dynamic Probe with declared worker/COPY dependencies. C6 supplies `ExpertRequirements` for the C7 grant and leases the granted slots for each Step. Test actual source and consumer drainage. Record the PCIe table, tail-skip and landed replacement mechanisms separately from A and B. R0–R2 proceed independently. |
 | §4 Lifecycle and global budget | Room deferral, original activation tickets, extent-aware placement and shared memory accounting are in use. Code, upload and resource preparation still have separate stage contracts. | C7 folds duplicate demand calculation into one resource plan through the original pipeline. R0 checks compatible room/activation facts. Later batches retain established wake and shared-serving behavior. |
+
+The C6 audit distinguishes the composed function receipt
+`bench-flash-sharegpt-1client-function-1795948944506396681`
+(`0abf7b946`, 227 composed retirements) from the captured receipt
+`bench-flash-sharegpt-1client-1795321136837267736`
+(`df97fc5c`, 265 captured checks). The captured receipt exercises the
+existing Walk and tail skip. The composed receipt records a PCIe placement
+setting and still uses group staging. It does not establish use of the
+captured second table or landed replacement on that path. Standard B remains
+to be demonstrated for the complete composed Step.
 
 The design's sequence governs consolidation. Remove duplicate frame, phase,
 state and source handling only after each supported path uses an equivalent
