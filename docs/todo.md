@@ -253,6 +253,12 @@ against their floors) are in the lane log as input for this step.
   fence. Per round (median of the sample run; round = 2 tokens by MTP): wall 801.6,
   gpu 325.5 (41%), fill 157.6 (20%), compute 126.3 (16%), plan 116.5 (15%), first
   125.5 (16%). The two 11-27 runs repeat this: gpu 40-41%, plan 19%, first 19%.
+  On the later 11-29 passing tree the profile shifted while the conclusion holds:
+  the round-sum medians are gpu 274.5 (47%), plan 119.6 (21%), fill 93.2 (16%),
+  compute 82.4 (14%), first 14.7 (2.5%) ms, with 355 Stages and 0.77 ms a Stage,
+  so the per-fence gpu wait is now the clear majority (fill and first shrank vs
+  the sample run). Fewer Stages remains the lever, and the gpu share is where
+  they cost.
   Against the 11-22 captured-graph round (8804 `ROLE_GRAPH_ROUND checks`, one Step:
   plan 1.5, fill 83.6, compute 30.6, gpu 24.6, first 0.0 ms), the composed path is
   ~120x on plan, ~13x on gpu and adds a 125 ms first-time the graph path never had.
