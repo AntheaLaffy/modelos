@@ -37,6 +37,17 @@ struct Context<'a> {
     output: UnsafeCell<Option<Readback<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
 }
+
+const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
+    port::StateContract::Versioned {
+        recurrent: port::HistoryWrites::InPlace,
+        draft: if has_mtp {
+            port::HistoryWrites::Shadowed
+        } else {
+            port::HistoryWrites::Absent
+        },
+    }
+}
 impl port::Factory for Factory {
     fn native_layout(&self, d: &NativeDirectory<'_>) -> Result<Layout> {
         let bytes = d
@@ -170,6 +181,15 @@ impl<'a> Context<'a> {
 impl<'a> port::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
+    }
+    fn state_contract(&self) -> port::StateContract {
+        let Ok(model) = self.live() else {
+            return port::StateContract::Legacy;
+        };
+        match model.schema().mtp() {
+            Ok(mtp) => hybrid_state_contract(mtp.is_some()),
+            Err(_) => port::StateContract::Legacy,
+        }
     }
     fn validate_registry(&self, r: Registry<'_>) -> modelos_core::gpu::Result<()> {
         self.live()
@@ -367,5 +387,28 @@ impl<'a> port::Model<'a> for Context<'a> {
             None => Ok(retained),
             Some(e) => Err(BindFailure::Binding(e, retained)),
         }
+    }
+}
+
+#[cfg(test)]
+mod state_contract_tests {
+    use modelos_core::model::{HistoryWrites, StateContract};
+
+    #[test]
+    fn hybrid_qwen_separates_in_place_recurrence_from_shadowed_drafts() {
+        assert_eq!(
+            super::hybrid_state_contract(false),
+            StateContract::Versioned {
+                recurrent: HistoryWrites::InPlace,
+                draft: HistoryWrites::Absent,
+            }
+        );
+        assert_eq!(
+            super::hybrid_state_contract(true),
+            StateContract::Versioned {
+                recurrent: HistoryWrites::InPlace,
+                draft: HistoryWrites::Shadowed,
+            }
+        );
     }
 }

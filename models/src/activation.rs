@@ -45,6 +45,13 @@ struct Context<'a> {
     output: UnsafeCell<Option<Output<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
 }
+
+const fn dense_state_contract() -> modelos_core::model::StateContract {
+    modelos_core::model::StateContract::Versioned {
+        recurrent: modelos_core::model::HistoryWrites::Absent,
+        draft: modelos_core::model::HistoryWrites::Absent,
+    }
+}
 impl<'a> Qwen<'a> {
     pub fn validate_native(directory: &NativeDirectory<'_>) -> Result<()> {
         if directory.metadata().family != 0 {
@@ -1366,6 +1373,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
     }
+    fn state_contract(&self) -> modelos_core::model::StateContract {
+        dense_state_contract()
+    }
     fn validate_registry(&self, registry: Registry<'_>) -> modelos_core::gpu::Result<()> {
         self.live()
             .map_err(|_| modelos_core::gpu::Error::Invalid)?
@@ -1515,5 +1525,19 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         binding
             .with_automatic(rounds)
             .map_err(|(e, b)| BindFailure::Binding(e, b))
+    }
+}
+
+#[cfg(test)]
+mod state_contract_tests {
+    #[test]
+    fn dense_qwen_declares_only_versioned_kv() {
+        assert_eq!(
+            super::dense_state_contract(),
+            modelos_core::model::StateContract::Versioned {
+                recurrent: modelos_core::model::HistoryWrites::Absent,
+                draft: modelos_core::model::HistoryWrites::Absent,
+            }
+        );
     }
 }
