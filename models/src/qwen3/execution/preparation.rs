@@ -8,9 +8,10 @@ use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::program::RelocationSlot,
     model::{
+        graph::{Graph, ShapeClassId, TemplateKey},
         program::{
-            BindingSlots, InstalledProgram, ProgramCache, ProgramCacheView, SlotExtras, SlotLease,
-            SlotStorage,
+            BindingKey, BindingOperands, BindingSlots, InstalledProgram, ProgramCache,
+            ProgramCacheView, SlotExtras, SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, PreparationHandoff, ProgramBindingIdentity,
         PREPARATION_SLOTS,
@@ -50,6 +51,19 @@ impl<'a> ProgramPreparation<'a> {
 
     pub fn identity(&self) -> ProgramBindingIdentity {
         self.identity
+    }
+
+    /// Name one declared shape from this preparation's canonical Image.
+    pub fn template_key(&self, graph: &Graph<'_>, shape: ShapeClassId) -> Option<TemplateKey> {
+        graph.template_key(self.identity.image(), shape)
+    }
+
+    /// Bind current operand ranges only inside this preparation's live domain.
+    pub fn binding_key<'b>(&self, operands: BindingOperands<'b>) -> BindingKey<'b> {
+        BindingKey {
+            domain: self.identity.domain(),
+            operands,
+        }
     }
 
     pub fn slots(&self) -> &BindingSlots<'a> {
