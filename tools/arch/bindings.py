@@ -8,6 +8,46 @@ their original builder actually constructs a checked frame at the source cut.
 """
 import argparse, ast, collections, csv, json, struct
 from pathlib import Path
+def declared_ports(plan, manifest):
+    """Report external roles from the production replay, without mapping them."""
+    groups = {1: "weights", 2: "state", 3: "live"}
+    names = {
+        kind: {role["index"]: role.get("key") for role in manifest["roles"].get(group, [])}
+        for kind, group in groups.items()
+    }
+    stages = plan["graph"]["stages"]
+    calls = plan["calls"]
+    ports = {}
+    unpaired = 0
+    for stage, call in zip(stages, calls):
+        operands = stage["operands"]
+        if (
+            stage["op"] != call["op"]
+            or not stage["first"] <= call["layer"] <= stage["last"]
+            or [kind for kind, _ in operands] != [r[0] for r in call["operands"]]
+        ):
+            unpaired += 1
+            continue
+        for kind, index in operands:
+            if kind not in groups:
+                continue
+            # Weight and Live resolve by layer, whereas STATE uses a group.
+            layer = None if kind == 2 else call["layer"]
+            key = kind, layer, index
+            port = ports.setdefault(key, {
+                "kind": groups[kind], "layer": layer, "index": index,
+                "source_key": names[kind].get(index), "uses": 0,
+            })
+            port["uses"] += 1
+    return {
+        "rows": sorted({call["rows"] for call in calls}),
+        "unpaired": {"stages": unpaired + max(len(stages) - len(calls), 0),
+                     "calls": unpaired + max(len(calls) - len(stages), 0)},
+        "ports": list(ports.values()),
+        "scope": "Original graph operand declarations only; no native Mapping, readiness or execution.",
+    }
+
+
 parser=argparse.ArgumentParser(description=__doc__)
 for family in ('q27','flash'):
  for part in ('plan','manifest','comparison'):parser.add_argument('--'+family+'-'+part, required=True,type=Path)
@@ -102,7 +142,7 @@ for family,(plan,manifest,comparison) in families.items():
   row["differs"]="pending whole native call-frame/interface comparison; builder association alone is not binding"
   rows.append(row)
  for row in macros.values():row["weight_roles"]=list(row["weight_roles"].values())
- result["models"][family]=dict(instances=len(p["calls"]),operation_kinds=len(rows),native_comparison=c["alignment"],kinds=rows,macros=macros,weight_roles=list(all_weights.values()),instance_bindings=instances)
+ result["models"][family]=dict(instances=len(p["calls"]),operation_kinds=len(rows),native_comparison=c["alignment"],declared_ports=declared_ports(p,m),kinds=rows,macros=macros,weight_roles=list(all_weights.values()),instance_bindings=instances)
 c=result
 root=args.model
 index=json.loads((root/'model.safetensors.index.json').read_text())['weight_map'];headers={}
