@@ -46,7 +46,7 @@ mod plan;
 mod prepare;
 mod retained;
 pub use plan::{
-    resource_plan, ActivationProgress, ActivationStage, AdmissionReservation,
+    relocation_region, resource_plan, ActivationProgress, ActivationStage, AdmissionReservation,
     BackingRequirement, BudgetTable, Dependencies, PlanState, PrepareRequirements, ReadyFacts,
     RegionRequirement, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
     ResourcePlanIdentity, RoomFacts, SlotRequirements, PREPARE_BACKINGS, PREPARE_SLOTS,

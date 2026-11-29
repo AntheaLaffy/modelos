@@ -4,18 +4,20 @@
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
 use crate::{
-    Error, Result,
+    gpu::program::{RelocationSlot, StagingLayout},
     memory::{
-        self, Ask, Stats, Tier,
+        self,
         state::layout::{StateBacking, StateRequirements},
+        Ask, Stats, Tier,
     },
+    Error, Result,
 };
 
 pub const RAM_ROLES: usize = 7;
 pub const DEVICE_ROLES: usize = 3;
 pub const PREPARE_SLOTS: usize = 2;
 pub const PREPARE_BACKINGS: usize = 16;
-pub const SLOT_REGIONS: usize = 7;
+pub const SLOT_REGIONS: usize = 8;
 
 /// One physical backing charged once even when several disjoint logical
 /// regions share it.  C8 supplies this from its actual shape layout.
@@ -66,6 +68,25 @@ pub struct RegionRequirement {
     pub alignment: u64,
 }
 
+/// One caller-charged relocation table using the encoder's actual ABI and
+/// capacity rule. Template retention and slot recording call this separately;
+/// sharing a returned region is rejected by PrepareRequirements overlap checks.
+pub fn relocation_region(
+    backing: u8,
+    offset: u64,
+    staging: StagingLayout,
+) -> Result<RegionRequirement> {
+    let slots = staging.relocation_slots().map_err(|_| Error::Capacity)?;
+    let layout =
+        core::alloc::Layout::array::<RelocationSlot>(slots).map_err(|_| Error::Capacity)?;
+    Ok(RegionRequirement {
+        backing,
+        offset,
+        bytes: u64::try_from(layout.size()).map_err(|_| Error::Capacity)?,
+        alignment: u64::try_from(layout.align()).map_err(|_| Error::Capacity)?,
+    })
+}
+
 /// C3's writable regions for one known preparation slot.  `extra` covers the
 /// optional retained dependency/timing/worker region; zero bytes means absent.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,6 +97,8 @@ pub struct SlotRequirements {
     pub push: RegionRequirement,
     pub readback: RegionRequirement,
     pub signal: RegionRequirement,
+    /// Reusable recording table, distinct from the template's retained table.
+    pub relocations: RegionRequirement,
     pub extra: RegionRequirement,
 }
 
@@ -88,6 +111,7 @@ impl SlotRequirements {
             self.push,
             self.readback,
             self.signal,
+            self.relocations,
             self.extra,
         ]
     }
@@ -101,6 +125,8 @@ pub struct PrepareRequirements {
     pub template_push_words: u64,
     pub template_descriptors: RegionRequirement,
     pub template_push: RegionRequirement,
+    /// Retained sites of the sealed template, never reused as recording scratch.
+    pub template_relocations: RegionRequirement,
     pub slots: [Option<SlotRequirements>; PREPARE_SLOTS],
     pub backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
 }
@@ -111,6 +137,7 @@ impl PrepareRequirements {
         template_push_words: u64,
         template_descriptors: RegionRequirement,
         template_push: RegionRequirement,
+        template_relocations: RegionRequirement,
         slots: [Option<SlotRequirements>; PREPARE_SLOTS],
         backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
     ) -> Result<Self> {
@@ -119,6 +146,7 @@ impl PrepareRequirements {
             template_push_words,
             template_descriptors,
             template_push,
+            template_relocations,
             slots,
             backings,
         };
@@ -126,13 +154,14 @@ impl PrepareRequirements {
         Ok(value)
     }
 
-    fn regions(&self) -> [RegionRequirement; 2 + PREPARE_SLOTS * SLOT_REGIONS] {
-        let mut regions = [RegionRequirement::default(); 2 + PREPARE_SLOTS * SLOT_REGIONS];
+    fn regions(&self) -> [RegionRequirement; 3 + PREPARE_SLOTS * SLOT_REGIONS] {
+        let mut regions = [RegionRequirement::default(); 3 + PREPARE_SLOTS * SLOT_REGIONS];
         regions[0] = self.template_descriptors;
         regions[1] = self.template_push;
+        regions[2] = self.template_relocations;
         for (slot, requirements) in self.slots.iter().enumerate() {
             if let Some(requirements) = requirements {
-                let start = 2 + slot * SLOT_REGIONS;
+                let start = 3 + slot * SLOT_REGIONS;
                 regions[start..start + SLOT_REGIONS].copy_from_slice(&requirements.regions());
             }
         }
@@ -1027,6 +1056,13 @@ mod tests {
             bytes,
             alignment,
         };
+        let staging = StagingLayout {
+            descriptors: 4096,
+            push_words: 128,
+            kernels: 4,
+        };
+        let template_relocations = relocation_region(0, 4608, staging).unwrap();
+        let slot_relocations = relocation_region(1, 10240, staging).unwrap();
         let slot = SlotRequirements {
             rows: region(1, 0, 1024, 4),
             descriptor_source: region(1, 1024, 4096, 256),
@@ -1034,6 +1070,7 @@ mod tests {
             push: region(1, 9216, 512, 4),
             readback: region(1, 9728, 64, 4),
             signal: region(1, 9792, 4, 4),
+            relocations: slot_relocations,
             extra: region(1, 9796, 256, 4),
         };
         let mut backings = [None; PREPARE_BACKINGS];
@@ -1052,10 +1089,20 @@ mod tests {
             128,
             region(0, 0, 4096, 1),
             region(0, 4096, 512, 4),
+            template_relocations,
             [Some(slot), None],
             backings,
         )
         .unwrap();
+        let relocation_layout =
+            core::alloc::Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
+                .unwrap();
+        assert_eq!(template_relocations.bytes, relocation_layout.size() as u64);
+        assert_eq!(
+            template_relocations.alignment,
+            relocation_layout.align() as u64
+        );
+        assert_ne!(template_relocations, slot_relocations);
         let asks = requirements(25, EMPTY).with_prepare(prepare);
         assert_eq!(asks.bytes(Tier::Ram), Ok(20 * 1024));
 
@@ -1137,6 +1184,7 @@ mod tests {
             128,
             region(0, 0, 4096, 1),
             region(0, 4096, 512, 4),
+            RegionRequirement::default(),
             [Some(slot), None],
             backings,
         )
@@ -1182,6 +1230,7 @@ mod tests {
                 128,
                 region(0, 0, 4096, 1),
                 region(0, 4096, 512, 4),
+                RegionRequirement::default(),
                 [Some(slot), None],
                 wrong_tier,
             ),
@@ -1223,6 +1272,7 @@ mod tests {
             128,
             region(0, 0, 4096, 1),
             region(0, 4096, 512, 4),
+            RegionRequirement::default(),
             [Some(slot), None],
             backings,
         )
