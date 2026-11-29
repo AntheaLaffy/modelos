@@ -36,6 +36,30 @@ and readable short outputs do not establish general design completion.
 | §6 Key models and global scope | Solo Flash, 27B full-context progression and mixed-model short coherent outputs exist. Dynamic versus fixed budgets and scheduling controls have raw results, including failures. | Long requests and model-copy activation still miss deadlines; large count-8 never leaves setup. These receipts do not prove the full multi-model SLO thesis. General activation, tier placement and execution fixes come before further workload-specific attainment tuning; items 18/19 and frozen RQ1. |
 | §7 Engineering and order | One checkout/build, original raw receipts, per-increment commits. | Historical “all gaps closed” and per-change full-suite/GPU loops obscured the open execution gaps and repeatedly exercised the same failure. Quotes 508–510 replace that practice: review first, focused tests, then batch checkpoints. No new optimization patch accompanies this review. |
 
+### Correspondence with the serving execution design
+
+The serving migration in `docs/design.md` §5 retains the existing OS object,
+activation, budget and device ownership contracts. The table lists what can
+already be used and what the migration must still establish. R0–R4 are
+implementation stages. The observations in the rest of this file retain
+their original source and receipt boundaries.
+
+| Design contract | Existing path and gap | Where to close it |
+|---|---|---|
+| §5.2 Prebuilt Program and one compute launch per serving Step | Capture and composition are both wired. The dense native paths have a complete forward Program, and `e4048e537` extends drained encoding reuse. Flash and hybrid MTP still need owner continuation for some data-dependent stages. | C1 architecture, C2 recording and C3 launch define a common retained artifact. R1 starts with dense paths. R2 and R3 retain unsupported MTP and Flash paths while the original operation capability is established. Record A (no owner rebuild, rerecord or resubmit) and B (one compute submission with declared dependencies) separately per shape, with actual owner round trips and compute submissions. |
+| §5.3 Prepare N+1 during N | The execution owner holds the working descriptor and state writer until drainage. Existing Copy and worker Ops already have distinct fences. | C3 and C4 separate known preparation from seal. At R1 prove that N+1 can prepare its charged slot while N retains the actual reader, scratch and writer. Check overlap on an existing batch scenario only at the main checkpoint. |
+| §5.1 Shared token budget | `step_plan` and `prefill_quantum` already mix work. Native MTP reports distinct logical chunk, physical wave and verifier capacities. | C4 allocates known and proposal rows once and C8 binds the resulting per-pass plan. R1 covers dense frames. R2 tests mixed prefill, decode and MTP row geometry. |
+| §5.5–6 State, KV pages and radix | Same-tier extents, delta growth, stable virtual ranges and prefix objects are present. Mixed-tier native serving and recovery from in-place hybrid writes remain open. | C5 delivers page, prefix and state writer contracts. C7 uses the resulting layout facts. R2 checks accepted-prefix Commit, real restoration or retained quarantine and actual tier occupancy. |
+| §5.7 Load-sensitive speculation | Existing target/draft/verify and acceptance paths work. A full verifier already suppresses proposals without rows. Some promotion operands are chosen from host-read results. | C4 writes per-Request advice and row allocations. C8 binds original production operators. R2 separates current answer completion from future drafts where the state contract permits and retains the original MTP path for shapes still missing B. A declared worker-driven promotion Move can meet B within the same fence cycle. |
+| §5.4–6 Expert tier, split and prefetch | Current resident slots, source tickets, expert split and COPY/CPU execution use the owner. Flash still reads routed keys and advances groups from the host for parts of the composed path. | C6 and C7 share source and resource facts with C2/C3. R3 verifies the declared worker route/source-ready chain and original release lifetimes. C6 interfaces await the Flash analysis before R3. C7 starts with expert demands in the shared `Requirements` value. R0–R2 proceed independently. |
+| §4 Lifecycle and global budget | Room deferral, original activation tickets, extent-aware placement and shared memory accounting are in use. Code, upload and resource preparation still have separate stage contracts. | C7 folds duplicate demand calculation into one resource plan through the original pipeline. R0 checks compatible room/activation facts. Later batches retain established wake and shared-serving behavior. |
+
+The design's sequence governs consolidation. Remove duplicate frame, phase,
+state and source handling only after each supported path uses an equivalent
+shared mechanism. The current misses, setup failures and partial receipts
+remain measured at their original source. The design revision supplies no
+new measurements.
+
 ### Hardware: implemented is different from exercised
 
 | Mechanism | Source and actual status | Evidence limit / next general checkpoint |
