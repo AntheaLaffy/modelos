@@ -145,6 +145,8 @@ pub fn init(part: &[u8], slots: usize, binding: usize, name: &[u8]) -> Result<()
 /// slot into its first word. `wire` must be word-aligned, which is why it is
 /// a `&mut [u32]`.
 pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    let started = crate::platform::envelope::now_ns();
     let mut bytes = wire.len() * 4;
     // Safety: `body` is readable for its length and `wire` is writable for
     // `bytes`, which is what both entries state.
@@ -157,6 +159,8 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
             binding,
         )
     };
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    let prepared_at = crate::platform::envelope::now_ns();
     if prepared < 0 {
         return Err(status_of(prepared));
     }
@@ -170,6 +174,28 @@ pub fn open(body: &[u8], wire: &mut [u32], binding: usize) -> Result<u32> {
     // row begins with the slot adoption wrote.
     if bytes < 20 {
         return Err(Error::Invalid);
+    }
+    #[cfg(all(feature = "kernel", target_os = "none"))]
+    {
+        let ready = crate::platform::envelope::now_ns();
+        use crate::log::{put, put_hex, ring};
+        let mut line = [0u8; 256];
+        let mut at = put(&mut line, 0, b"ROLE_TEXT_INPUT prepared");
+        for (name, value) in [
+            (b" binding=" as &[u8], binding as u64),
+            (b" body_bytes=", body.len() as u64),
+            (b" wire_bytes=", bytes as u64),
+            (b" prepare_ns=", prepared_at.saturating_sub(started)),
+            (b" adopt_ns=", ready.saturating_sub(prepared_at)),
+            (b" ready_ns=", ready),
+        ] {
+            at = put(&mut line, at, name);
+            at = put_hex(&mut line, at, value);
+        }
+        at = put(&mut line, at, b"\n");
+        // One input record waits with the native round records for the normal
+        // transport retirement flush; no serial I/O is added to preparation.
+        ring::record(&line[..at]);
     }
     Ok(wire[4])
 }
