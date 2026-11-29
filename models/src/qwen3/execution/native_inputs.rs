@@ -69,8 +69,36 @@ impl<'a> NativeInputs<'a> {
         batch: &[Work],
         assignments: &[KvAssignment<'a>],
     ) -> Result<PreparedInputs<'a>> {
+        self.prepare_in(c, forward, batch, assignments, self.source, self.cpu)
+    }
+
+    /// Serialize the same metadata into an independently charged coherent
+    /// source. The Program still copies into this binding's original device
+    /// destination, so every kernel operand and metadata ABI stays unchanged.
+    pub(super) fn prepare_in<'s>(
+        &self,
+        c: &Compiler<'a>,
+        forward: &model::Forward<'_>,
+        batch: &[Work],
+        assignments: &[KvAssignment<'a>],
+        source: MappedRange<'s>,
+        cpu: &'s [UnsafeCell<u8>],
+    ) -> Result<PreparedInputs<'s>>
+    where
+        'a: 's,
+    {
         c.validate_input_range(self.range)?;
-        c.validate_input_range(self.source)?;
+        c.validate_input_range(source)?;
+        let coherent = core::ptr::eq(source.mapping(), self.range.mapping())
+            && source.address() == self.range.address();
+        if cpu.is_empty()
+            || cpu.len() as u64 > source.bytes()
+            || cpu.len() as u64 > self.range.bytes()
+            || source.address() & 15 != 0
+            || !coherent && overlap(source, self.range)
+        {
+            return Err(Error::Invalid);
+        }
         let f = &forward.config;
         let kv_bytes = f
             .kv_slots
@@ -84,7 +112,7 @@ impl<'a> NativeInputs<'a> {
             let kv = a.kv();
             if kv.mappings().any(|m| {
                 m.object() == self.range.mapping().object()
-                    || m.object() == self.source.mapping().object()
+                    || m.object() == source.mapping().object()
             }) || !kv.same_bytes(assignments[0].kv())
                 || !kv.is_retained_by(c.mappings)
             {
@@ -112,10 +140,7 @@ impl<'a> NativeInputs<'a> {
         // NativeInputs' unsafe admission and Native.current exclude every other
         // writer; no shared reference to these bytes is live while this writes.
         let out = unsafe {
-            core::slice::from_raw_parts_mut(
-                self.cpu.as_ptr().cast::<u8>().cast_mut(),
-                self.cpu.len(),
-            )
+            core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len())
         };
         let layout = metadata.write(out).map_err(|_| Error::Invalid)?;
         if layout.bytes > self.range.bytes() || layout.rows != f.rows {
@@ -137,13 +162,11 @@ impl<'a> NativeInputs<'a> {
         bound.qo = address(layout.qo)?;
         bound.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let upload = if core::ptr::eq(self.source.mapping(), self.range.mapping())
-            && self.source.address() == self.range.address()
-        {
+        let upload = if coherent {
             None
         } else {
             Some(InputUpload {
-                source: self.source,
+                source,
                 destination: self.range,
                 bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
             })

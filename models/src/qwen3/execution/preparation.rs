@@ -139,6 +139,24 @@ impl<'a> ProgramPreparation<'a> {
             .ok_or(Error::State)
     }
 
+    /// Borrow the coherent metadata source paired with one charged slot.
+    ///
+    /// # Safety
+    /// The caller holds `slot`, excludes every other CPU/device writer and
+    /// keeps the alias inside the lease's lifetime. The returned range remains
+    /// owned and mapped by the activation preparation.
+    pub unsafe fn slot_rows<'s>(
+        &'s self,
+        slot: &SlotLease<'s, 'a>,
+    ) -> Result<(MappedRange<'a>, &'s mut [UnsafeCell<u8>])> {
+        let range = slot.storage().rows;
+        let aliases = self.slot_aliases(slot)?;
+        if aliases.rows.len() as u64 != range.bytes() {
+            return Err(Error::Invalid);
+        }
+        Ok((range, aliases.rows))
+    }
+
     /// Borrow the stable cache metadata without moving this frame.
     ///
     /// # Safety

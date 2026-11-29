@@ -203,6 +203,9 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     drop((first, second));
     let first = preparation.slots().reserve().unwrap().unwrap();
     assert!(unsafe { preparation.slot_aliases(&first) }.is_ok());
+    let (rows_range, rows) = unsafe { preparation.slot_rows(&first) }.unwrap();
+    assert!(rows_range.same_bytes(first.storage().rows));
+    assert_eq!(rows.len(), ROWS as usize);
     drop(first);
     let template_aliases = unsafe { preparation.take_template_aliases() }.unwrap();
     assert!(unsafe { preparation.take_template_aliases() }.is_err());
