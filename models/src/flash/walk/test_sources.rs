@@ -476,3 +476,64 @@ fn ple_service_progresses_cached_io_and_yields_with_original_writers_retained() 
         .join()
         .unwrap();
 }
+
+#[test]
+fn cpu_source_prefix_preserves_kept_other_layer_blobs_when_the_full_share_cannot_fit() {
+    std::thread::Builder::new()
+        .stack_size(16 << 20)
+        .spawn(|| unsafe {
+            let input =
+                crate::flash::runtime::tests::physical_parts().expect("Workspace Flash parts");
+            let model = super::super::Model::parse(&input).unwrap();
+            let filler = Filler::new();
+            let _pool = filler.test_seed_pool(&model);
+            let mut slots = [0u32; 3];
+            let mut need = [0usize; 3];
+            filler
+                .tier
+                .assign(0, &[0], &mut slots[..1], &mut need)
+                .unwrap();
+            let hot = slots[0];
+            filler.tier.release(&slots[..1], &[], false);
+            filler.tier.keep(hot).unwrap();
+            let entries = [0u32, 1, 2];
+            assert_eq!(filler.prompt_source_prefix(1, &entries), Ok(2));
+            assert_eq!(filler.tier.slot_of(0, 0), Some(hot));
+            assert!(filler.tier.kept(hot));
+            // Former whole-share request fits total slot count but cannot
+            // replace the kept alias. Retain its real partial assignment pins.
+            assert_eq!(
+                filler.tier.assign(1, &entries, &mut slots, &mut need),
+                Err(Error::Capacity)
+            );
+            filler.tier.release(&slots[..2], &need[..2], true);
+            let mut at = 0;
+            let mut seen = Vec::new();
+            while at < entries.len() {
+                let count = filler.prompt_source_prefix(1, &entries[at..]).unwrap();
+                assert!(count > 0);
+                let selected = &entries[at..at + count];
+                let reads = filler
+                    .tier
+                    .assign(1, selected, &mut slots[..count], &mut need)
+                    .unwrap();
+                // The source stays pinned until this batch's real consumers
+                // finish; only then can the following batch reuse its slots.
+                assert_eq!(filler.tier.retire(), Err(Error::State));
+                seen.extend_from_slice(selected);
+                filler.tier.release(&slots[..count], &need[..reads], false);
+                at += count;
+            }
+            assert_eq!(seen, entries);
+            assert!(filler.tier.kept(hot));
+            assert_eq!(filler.tier.slot_of(0, 0), Some(hot));
+            assert_eq!(
+                filler.prompt_source_prefix(0, &[1, 0, 2]),
+                Ok(3),
+                "a requested kept hit consumes no transient slot"
+            );
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+}

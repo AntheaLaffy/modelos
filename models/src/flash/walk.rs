@@ -263,6 +263,11 @@ pub struct PromptFill {
     layer: u32,
     count: u32,
 }
+impl PromptFill {
+    pub(crate) fn count(self) -> usize {
+        self.count as usize
+    }
+}
 /// The exact initialized pool blob, with its existing coherent CPU view.
 pub struct PromptBlob<'a, 'image> {
     pub weights: super::expert::ExpertBlob<'a, 'image>,
@@ -1333,6 +1338,11 @@ impl Filler {
                 .is_ok()
         })
     }
+    /// Bound a composed CPU source by the same pool metadata assign() uses.
+    /// Kept aliases remain retained and the query claims no source or fence.
+    pub(crate) fn prompt_source_prefix(&self, layer: u32, experts: &[u32]) -> Result<usize> {
+        self.tier.claimable_prefix(layer, experts)
+    }
     /// Execute the accepted source Op on its provisioned CPU worker.
     /// # Safety
     /// Called for this retained Filler's staged descriptor in the same Step;
@@ -1858,7 +1868,23 @@ impl Filler {
             }
             Ok(())
         })();
-        if result.is_err() {
+        if let Err(error) = result {
+            super::runtime::note(
+                b"ROLE_GRAPH_SOURCE_ERROR code=",
+                &[
+                    (b"", error as u64),
+                    (
+                        b" requested=",
+                        u64::from(fills.requested.load(Ordering::Acquire)),
+                    ),
+                    (b" layer=", u64::from(fills.layer.load(Ordering::Relaxed))),
+                    (b" count=", u64::from(fills.count.load(Ordering::Relaxed))),
+                    (b" slots=", u64::from(self.tier.slots())),
+                    (b" need=", u64::from(self.need_count.get())),
+                    (b" cursor=", u64::from(self.cursor.get())),
+                    (b" reader_site=", u64::from(reader.site())),
+                ],
+            );
             self.timing.set(None);
             if self.serving.get() != 0 {
                 self.release(fills.count.load(Ordering::Relaxed), true);

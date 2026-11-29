@@ -45,6 +45,19 @@ enum Phase {
     Done,
     NativeReset,
 }
+/// Resume after exactly the Experts held by a prefetched CPU source.
+/// Route tables stay immutable until the same Step's canonical Commit.
+fn cpu_source_end(start: usize, on_cpu: &[bool], counts: &[u32], claimed: usize) -> Result<usize> {
+    if claimed == 0 || counts.len() < on_cpu.len() {
+        return Err(Error::Invalid);
+    }
+    (start..on_cpu.len())
+        .filter(|&e| on_cpu[e] && counts[e] != 0)
+        .nth(claimed - 1)
+        .map(|e| e + 1)
+        .ok_or(Error::State)
+}
+
 #[derive(Clone, Copy)]
 struct Transfer {
     ring: usize,
@@ -934,13 +947,25 @@ impl<'a> FlashSlot<'a> {
         // group already prefetched (`next_native_source`) is that request.
         if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
-                round.cpu = g.experts as usize;
-                round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
+                let fill = unsafe { filler.claim_prompt_source(source) }?;
+                let c = self.composition.as_mut().ok_or(Error::State)?;
+                let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+                round.cpu = cpu_source_end(
+                    round.cpu,
+                    &round.on_cpu[..g.experts as usize],
+                    tables.counts,
+                    fill.count(),
+                )?;
+                round.fill = Some(fill);
                 round.source = None;
                 return self.prompt_cpu_compute(round, nodes);
             }
             let (share, count) = self.cpu_share(round)?;
-            round.cpu = g.experts as usize;
+            round.cpu = if count == 0 {
+                g.experts as usize
+            } else {
+                share[count - 1] as usize + 1
+            };
             if count != 0 {
                 let source = unsafe {
                     filler.prepare_prompt_source(model, round.layer, &share[..count], round.rows)
@@ -973,7 +998,18 @@ impl<'a> FlashSlot<'a> {
                 count += 1;
             }
         }
-        Ok((share, count))
+        // A layer with no CPU work owns no RAM source or pool lease.
+        if count == 0 {
+            return Ok((share, 0));
+        }
+        let limit = self
+            .filler
+            .ok_or(Error::State)?
+            .prompt_source_prefix(round.layer, &share[..count])?;
+        if limit == 0 {
+            return Err(Error::Capacity);
+        }
+        Ok((share, limit))
     }
     fn prompt_cpu_compute(
         &mut self,
@@ -1654,3 +1690,17 @@ mod checkpoint_round;
 pub(super) mod native_batch;
 #[path = "native_state.rs"]
 mod native_state;
+
+#[cfg(test)]
+mod cpu_source_cursor_tests {
+    use super::*;
+    #[test]
+    fn prefetched_cpu_sources_resume_after_their_last_expert_without_skipping_rows() {
+        let on_cpu = [true, false, true, true, true, true, false, true];
+        let counts = [2, 9, 0, 3, 4, 5, 8, 6];
+        assert_eq!(cpu_source_end(0, &on_cpu, &counts, 2), Ok(4));
+        assert_eq!(cpu_source_end(4, &on_cpu, &counts, 2), Ok(6));
+        assert_eq!(cpu_source_end(6, &on_cpu, &counts, 1), Ok(8));
+        assert_eq!(cpu_source_end(6, &on_cpu, &counts, 2), Err(Error::State));
+    }
+}

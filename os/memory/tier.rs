@@ -656,6 +656,34 @@ impl RamTier {
     pub fn reshuffle(&self, request: u32) {
         self.hand.set(request.wrapping_mul(2_654_435_761) | 1);
     }
+    /// Largest ordered source prefix that can be held without replacing a
+    /// profile-kept blob or another assignment's live pin. This reads only
+    /// metadata; assign() still claims the slots and provides no I/O fence.
+    pub fn claimable_prefix(&self, layer: u32, entries: &[u32]) -> Result<usize, crate::Error> {
+        let (map, _, clock) = self.tier().ok_or(crate::Error::State)?;
+        let mut room = clock[..self.pool_slots.get() as usize]
+            .iter()
+            .filter(|&&state| state & KEPT == 0 && state & CLASS < 2)
+            .count();
+        for (at, &expert) in entries.iter().enumerate() {
+            if expert >= self.experts.get() {
+                return Err(crate::Error::Invalid);
+            }
+            let key = (layer as usize)
+                .checked_mul(self.experts.get() as usize)
+                .and_then(|key| key.checked_add(expert as usize))
+                .ok_or(crate::Error::Capacity)?;
+            let slot = *map.get(key).ok_or(crate::Error::Invalid)?;
+            let kept = slot != 0 && clock[slot as usize - 1] & KEPT != 0;
+            if !kept && !entries[..at].contains(&expert) {
+                if room == 0 {
+                    return Ok(at);
+                }
+                room -= 1;
+            }
+        }
+        Ok(entries.len())
+    }
     /// Give each entry of a request its slot: the one that holds its blob
     /// already, or one the clock frees, which then needs a read. `entries`
     /// is the request's missed Experts and `slots` receives their slots.
