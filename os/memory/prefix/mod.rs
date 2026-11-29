@@ -358,6 +358,68 @@ pub struct Lease {
     pub entry: *mut Entry,
     pub epoch: u64,
 }
+/// The complete scope, model, layout and storage identity of a valid prefix.
+pub type StateValidity = Identity;
+
+/// A reader of one published radix entry. The stable entry and its actual
+/// state backing stay held until an explicit release.
+#[must_use]
+pub struct PrefixLease {
+    raw: Lease,
+}
+
+impl PrefixLease {
+    pub(crate) fn entry(&self) -> *mut Entry {
+        self.raw.entry
+    }
+
+    pub fn epoch(&self) -> u64 {
+        self.raw.epoch
+    }
+
+    pub(crate) fn into_raw(self) -> Lease {
+        self.raw
+    }
+
+    /// # Safety
+    /// The disk Move returned the exact reader transferred into it.
+    pub(crate) unsafe fn from_raw(raw: Lease) -> Self {
+        Self { raw }
+    }
+
+    /// # Safety
+    /// The cache arena is live. All users of this prefix have fenced or were
+    /// never posted. Releasing too early permits eviction of their state.
+    pub unsafe fn release_after_fence(&mut self) -> super::Result<()> {
+        if mos_prefix_release(&mut self.raw) == 0 {
+            Ok(())
+        } else {
+            Err(super::Error::Stale)
+        }
+    }
+}
+
+/// Acquire the existing longest valid radix prefix for this state identity.
+/// # Safety
+/// The caller owns and serializes this cache. Its nodes, entries, keys and
+/// backing storage stay live through every outstanding PrefixLease.
+pub unsafe fn acquire_prefix(
+    cache: *mut Cache,
+    tokens: &[u32],
+    validity: StateValidity,
+) -> super::Result<Option<PrefixLease>> {
+    let mut raw = Lease {
+        entry: ptr::null_mut(),
+        epoch: 0,
+    };
+    match mos_prefix_acquire(cache, &validity, tokens.as_ptr(), tokens.len() as u64, &mut raw) {
+        0 => Ok(None),
+        1 => Ok(Some(PrefixLease { raw })),
+        STALE => Err(super::Error::Stale),
+        OVERFLOW => Err(super::Error::Capacity),
+        _ => Err(super::Error::Invalid),
+    }
+}
 fn fits(c: &Cache, tier: usize, bytes: u64) -> bool {
     tier < TIERS
         && c.capacity[tier]

@@ -121,13 +121,7 @@ impl Store {
             return Err(Error::State);
         }
         let object = f.snapshot.as_ref().ok_or(Error::State)?.object();
-        let mut reader = Some(core::mem::replace(
-            &mut op.lease,
-            index::Lease {
-                entry: ptr::null_mut(),
-                epoch: 0,
-            },
-        ));
+        let mut reader = Some(op.lease.take().ok_or(Error::State)?.into_raw());
         let result = io.as_mut().begin_for_read(
             memory,
             f.snapshot.as_ref().unwrap(),
@@ -138,7 +132,7 @@ impl Store {
             step,
         );
         if let Some(reader) = reader {
-            op.lease = reader;
+            op.lease = Some(index::PrefixLease::from_raw(reader));
         } else {
             f.planned = true;
             self.moving = Some(Moving {
@@ -177,11 +171,11 @@ impl Store {
                 .as_mut()
                 .filter(|op| op.slot == slot)
                 .ok_or(Error::State)?;
-            if !op.lease.entry.is_null() {
+            if op.lease.is_some() {
                 return Err(Error::State);
             }
             let reader = io.as_mut().take_reader()?.ok_or(Error::State)?;
-            op.lease = reader;
+            op.lease = Some(index::PrefixLease::from_raw(reader));
             if status != MoveStatus::Committed {
                 op.cancelled = true;
             }
@@ -389,11 +383,11 @@ mod tests {
                 store.start_restore(work, &[9, 10, 11], 7, 81),
                 Ok(PrefixRestore::Pending(81))
             );
-            let epoch = store.pending.as_ref().unwrap().lease.epoch;
+            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             store
                 .begin_readback(io.as_mut(), &mut memory, None, 82)
                 .unwrap();
-            assert!(store.pending.as_ref().unwrap().lease.entry.is_null());
+            assert!(store.pending.as_ref().unwrap().lease.is_none());
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             loop {
                 if store.poll_migration(io.as_mut(), &mut memory).unwrap() == MoveStatus::Committed
@@ -405,8 +399,8 @@ mod tests {
             assert_eq!(current.location.tier, Tier::Ram);
             assert_ne!(current.location.address, original.location.address);
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(op.lease.entry, entry);
-            assert!(op.lease.epoch > epoch);
+            assert_eq!(op.lease.as_ref().unwrap().entry(), entry);
+            assert!(op.lease.as_ref().unwrap().epoch() > epoch);
             assert_eq!((*entry).readers, 1);
             assert_eq!(op.source, Tier::Disk);
             assert!(
@@ -417,7 +411,7 @@ mod tests {
             // above must not publish a Request Version or complete this operation.
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(
                 store.poll_restore(81),
@@ -476,8 +470,8 @@ mod tests {
                 token: 0,
             };
             store.start_restore(work, &[9, 10, 11], 7, 81).unwrap();
-            let entry = store.pending.as_ref().unwrap().lease.entry;
-            let epoch = store.pending.as_ref().unwrap().lease.epoch;
+            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry();
+            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             assert_eq!(
                 store.begin_readback(
                     io.as_mut(),
@@ -491,12 +485,12 @@ mod tests {
                 Err(Error::Capacity)
             );
             assert!(store.moving.is_none());
-            assert_eq!(store.pending.as_ref().unwrap().lease.entry, entry);
-            assert_eq!(store.pending.as_ref().unwrap().lease.epoch, epoch);
+            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry(), entry);
+            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch(), epoch);
             assert_eq!((*entry).readers, 1);
             store.cancel(81).unwrap();
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Miss));
             store.invalidate().unwrap();

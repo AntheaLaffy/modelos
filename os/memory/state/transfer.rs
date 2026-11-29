@@ -10,6 +10,38 @@ use crate::gpu::{
 pub use crate::memory::state::abi::FrameLayout;
 use crate::memory::{state::Region, ObjectId};
 
+/// An exact, still-borrowed MMU mapping and the Object placement version its
+/// pin holds. A binding keeps this borrow for every patched Mapping.
+#[derive(Clone, Copy)]
+pub struct MappingIdentity<'a> {
+    mapping: &'a Mapping,
+    version: u64,
+}
+
+impl<'a> MappingIdentity<'a> {
+    pub fn of(mapping: &'a Mapping) -> Self {
+        Self {
+            mapping,
+            version: mapping.owner().version,
+        }
+    }
+
+    pub fn object(self) -> ObjectId {
+        self.mapping.object()
+    }
+
+    pub fn version(self) -> u64 {
+        self.version
+    }
+}
+
+impl PartialEq for MappingIdentity<'_> {
+    fn eq(&self, other: &Self) -> bool {
+        core::ptr::eq(self.mapping, other.mapping) && self.version == other.version
+    }
+}
+impl Eq for MappingIdentity<'_> {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Save,
@@ -153,6 +185,27 @@ impl<'a> MappedRange<'a> {
             && a.bytes == b.bytes
             && a.more.len() == b.more.len()
             && a.mappings().zip(b.mappings()).all(|(x, y)| core::ptr::eq(x, y))
+    }
+    /// Intersect VA or actual Object bytes, including two VAs that alias
+    /// the same Object. The VA check also covers sparse ranges.
+    pub fn overlaps(self, other: MappedRange<'_>) -> bool {
+        let va = self.address() < other.address() + other.bytes
+            && other.address() < self.address() + self.bytes;
+        va || self.backing_pieces().any(|a| other.backing_pieces().any(|b| aliases(a, b)))
+    }
+
+    fn backing_pieces(self) -> impl Iterator<Item = Backing> + 'a {
+        let start = self.address();
+        let end = start + self.bytes;
+        self.mappings().filter_map(move |mapping| {
+            let low = start.max(mapping.virtual_address());
+            let high = end.min(mapping.virtual_address() + mapping.bytes());
+            (low < high).then(|| Backing {
+                object: mapping.object(),
+                offset: mapping.object_offset() + (low - mapping.virtual_address()),
+                bytes: high - low,
+            })
+        })
     }
     /// The whole KV range of `reservation`'s pool as `live` holds its
     /// extents' Mappings: the first extent's anywhere, the others one after

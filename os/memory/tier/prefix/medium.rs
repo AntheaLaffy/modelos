@@ -385,10 +385,10 @@ mod tests {
                 !medium.can_lend(&store),
                 "the exact pending disk reader owns readback"
             );
-            let entry = store.pending.as_ref().unwrap().lease.entry;
-            let epoch = store.pending.as_ref().unwrap().lease.epoch;
+            let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry();
+            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             medium.readback(&mut store, &mut memory, None, 82).unwrap();
-            assert!(store.pending.as_ref().unwrap().lease.entry.is_null());
+            assert!(store.pending.as_ref().unwrap().lease.is_none());
             assert!(
                 store.frames[slot].planned,
                 "accepted readback destination is charged before its fence"
@@ -415,12 +415,12 @@ mod tests {
                 version
             );
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(op.lease.entry, entry);
-            assert!(op.lease.epoch > epoch);
+            assert_eq!(op.lease.as_ref().unwrap().entry(), entry);
+            assert!(op.lease.as_ref().unwrap().epoch() > epoch);
             assert_eq!(op.source, Tier::Disk);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.release_prefix().unwrap();
             op.done = true;
             assert!(matches!(
                 store.poll_restore(81),
@@ -506,7 +506,7 @@ mod tests {
                 );
                 assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
                 let pending = store.pending.as_mut().unwrap();
-                assert_eq!(index::mos_prefix_release(&mut pending.lease), 0);
+                pending.release_prefix().unwrap();
                 pending.done = true;
                 let PrefixRestore::Restored(receipt) = store.poll_restore(81).unwrap() else {
                     panic!("missing original restore")

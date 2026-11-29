@@ -2418,6 +2418,7 @@ mod tests {
 }
 
 pub mod prefix;
+pub use prefix::{acquire_prefix, PrefixLease, StateValidity};
 
 pub mod state;
 pub use state::abi as state_abi;

@@ -451,7 +451,7 @@ struct Pending {
     mapped: u64,
     copied: u64,
     device_ns: u64,
-    lease: index::Lease,
+    lease: Option<index::PrefixLease>,
     transfer: Option<Transfer>,
     step: Option<Step<'static, 1>>,
     completion: Option<Completion>,
@@ -468,6 +468,17 @@ struct Pending {
     mover: Option<crate::gpu::device::mover::Mover<'static, 'static>>,
     #[cfg(feature = "kernel")]
     lent: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
+}
+impl Pending {
+    unsafe fn release_prefix(&mut self) -> Result<()> {
+        self.lease
+            .as_mut()
+            .ok_or(Error::State)?
+            .release_after_fence()
+            .map_err(|_| Error::Engine)?;
+        self.lease = None;
+        Ok(())
+    }
 }
 /// The copy engine a committed checkpoint's shadow moves to RAM on: one
 /// copy channel the activation owner lends each Store in turn. `Absent`
@@ -875,10 +886,7 @@ impl Store {
                     mapped: 0,
                     copied: 0,
                     device_ns: 0,
-                    lease: index::Lease {
-                        entry: ptr::null_mut(),
-                        epoch: 0,
-                    },
+                    lease: None,
                     transfer: None,
                     step: None,
                     completion: None,
@@ -918,31 +926,17 @@ impl Store {
             return Ok(PrefixRestore::Miss);
         };
         let c = &mut *self.scopes[scope].cache;
-        let mut lease = index::Lease {
-            entry: ptr::null_mut(),
-            epoch: 0,
-        };
-        let rc = unsafe {
-            index::mos_prefix_acquire(
-                c,
-                &c.identity,
-                prompt.as_ptr(),
-                prompt.len() as u64,
-                &mut lease,
-            )
-        };
-        if rc == 0 {
+        let Some(mut lease) =
+            (unsafe { index::acquire_prefix(c, prompt, c.identity) }).map_err(|_| Error::Engine)?
+        else {
             return Ok(PrefixRestore::Miss);
-        }
-        if rc < 0 {
-            return Err(Error::Engine);
-        }
+        };
         let Some(slot) = self
             .frames
             .iter_mut()
-            .position(|f| f.entry() == lease.entry && f.valid && f.snapshot.is_some())
+            .position(|f| f.entry() == lease.entry() && f.valid && f.snapshot.is_some())
         else {
-            unsafe { index::mos_prefix_release(&mut lease) };
+            unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
             return Ok(PrefixRestore::Miss);
         };
         // A shadow save publishes its Snapshot before retiring the RAM
@@ -951,9 +945,7 @@ impl Store {
         // while the older save unmaps; use the ordinary optional miss until
         // the draining record leaves, without accepting a restore ticket.
         if self.draining.iter().any(|save| save.slot == slot) {
-            if unsafe { index::mos_prefix_release(&mut lease) } != 0 {
-                return Err(Error::Engine);
-            }
+            unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
             return Ok(PrefixRestore::Miss);
         }
         let source = if self.frames[slot].entry.backing.tier == Tier::Disk as u32 {
@@ -974,7 +966,7 @@ impl Store {
             mapped: 0,
             copied: 0,
             device_ns: 0,
-            lease,
+            lease: Some(lease),
             transfer: None,
             step: None,
             completion: None,
@@ -1256,9 +1248,7 @@ impl Store {
                     && op.completion.is_none() =>
             {
                 if op.kind == Kind::Restore {
-                    if unsafe { index::mos_prefix_release(&mut op.lease) } != 0 {
-                        return Err(Error::Engine);
-                    }
+                    unsafe { op.release_prefix() }?;
                     op.cancelled = true;
                 }
                 f.planned = false;
@@ -1286,9 +1276,7 @@ impl Store {
             }
             if op.cancelled {
                 if op.kind == Kind::Restore {
-                    if index::mos_prefix_release(&mut op.lease) != 0 {
-                        return Err(Error::Engine);
-                    }
+                    op.release_prefix()?;
                 }
                 f.planned = false;
                 op.done = true;
@@ -1303,9 +1291,7 @@ impl Store {
                 .is_some_and(|n| n <= self.limit);
             if !can_reserve || f.refs.try_reserve_exact(live.len() + 2).is_err() {
                 if op.kind == Kind::Restore {
-                    if index::mos_prefix_release(&mut op.lease) != 0 {
-                        return Err(Error::Engine);
-                    }
+                    op.release_prefix()?;
                     op.cancelled = true;
                 } else {
                     f.planned = false;
@@ -1592,9 +1578,7 @@ impl Store {
                     } else {
                         op.cancelled = true;
                     }
-                    if index::mos_prefix_release(&mut op.lease) != 0 {
-                        return Err(Error::Engine);
-                    }
+                    op.release_prefix()?;
                     if !f.valid && !f.entry.cache.is_null() {
                         if index::mos_prefix_remove(f.entry()) != 0 {
                             return Err(Error::State);
@@ -2481,7 +2465,7 @@ mod tests {
             assert!(!s.is_idle(), "cancellation is not a transfer fence");
             // Emulate the external transfer's drainage, not a real Device fence.
             let p = s.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut p.lease), 0);
+            p.release_prefix().unwrap();
             p.done = true;
             assert_eq!(s.poll_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
@@ -2514,7 +2498,7 @@ mod tests {
             assert!(!s.frames[slot].valid);
             assert!(s.frames[slot].snapshot.is_some());
             let p = s.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut p.lease), 0);
+            p.release_prefix().unwrap();
             p.done = true;
             assert_eq!(
                 s.poll_restore(21),
@@ -2624,7 +2608,7 @@ mod admission_tests {
                 Ok(PrefixRestore::Pending(40))
             );
             let mut save = store.pending.take().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut save.lease), 0);
+            save.release_prefix().unwrap();
             save.kind = Kind::Save;
             save.done = true;
             save.published = true;
@@ -2676,7 +2660,7 @@ mod admission_tests {
             );
             store.cancel(43).unwrap();
             let op = store.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.release_prefix().unwrap();
             op.done = true;
             assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
             store.invalidate().unwrap();
@@ -2824,10 +2808,7 @@ mod admission_tests {
                 mapped: 0,
                 copied: 0,
                 device_ns: 0,
-                lease: index::Lease {
-                    entry: ptr::null_mut(),
-                    epoch: 0,
-                },
+                lease: None,
                 transfer: None,
                 step: None,
                 completion: None,
@@ -2864,7 +2845,7 @@ mod admission_tests {
                 Err(Error::Engine)
             );
             let op = reader.pending.as_mut().unwrap();
-            assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+            op.release_prefix().unwrap();
             op.done = true;
             op.cancelled = true;
             assert_eq!(reader.poll_restore(91), Ok(PrefixRestore::Miss));
@@ -2946,10 +2927,7 @@ mod admission_tests {
                         mapped: 0,
                         copied: 0,
                         device_ns: 0,
-                        lease: index::Lease {
-                            entry: ptr::null_mut(),
-                            epoch: 0,
-                        },
+                        lease: None,
                         transfer: None,
                         step: None,
                         completion: None,
@@ -2991,7 +2969,7 @@ mod admission_tests {
                         "a fresh lookup still owns the original Snapshot"
                     );
                     let op = store.pending.as_mut().unwrap();
-                    assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                    op.release_prefix().unwrap();
                     op.done = true;
                     op.cancelled = true;
                     assert_eq!(store.poll_restore(32), Ok(PrefixRestore::Miss));
@@ -3013,10 +2991,7 @@ mod admission_tests {
                     mapped: 0,
                     copied: 0,
                     device_ns: 0,
-                    lease: index::Lease {
-                        entry: ptr::null_mut(),
-                        epoch: 0,
-                    },
+                    lease: None,
                     transfer: None,
                     step: None,
                     completion: None,
@@ -3068,7 +3043,7 @@ mod mapping_lifetime_tests {
                         Ok(PrefixRestore::Pending(41))
                     );
                     let op = store.pending.as_mut().unwrap();
-                    assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                    op.release_prefix().unwrap();
                     op.done = true;
                     assert_eq!(store.poll_restore(41), Ok(PrefixRestore::Pending(41)));
                 } else {
@@ -3085,10 +3060,7 @@ mod mapping_lifetime_tests {
                         mapped: 0,
                         copied: 0,
                         device_ns: 0,
-                        lease: index::Lease {
-                            entry: ptr::null_mut(),
-                            epoch: 0,
-                        },
+                        lease: None,
                         transfer: None,
                         step: None,
                         completion: None,
@@ -3135,7 +3107,7 @@ mod mapping_lifetime_tests {
                 );
                 assert_eq!(store.frames[slot].entry.readers, 1);
                 let op = store.pending.as_mut().unwrap();
-                assert_eq!(index::mos_prefix_release(&mut op.lease), 0);
+                op.release_prefix().unwrap();
                 op.done = true;
                 op.cancelled = true;
                 assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));

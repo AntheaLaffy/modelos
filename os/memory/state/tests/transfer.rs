@@ -50,6 +50,10 @@ impl World {
         }
     }
     fn map(&mut self, index: u64, bytes: u64, tier: Tier) -> Mapping {
+        self.map_at((4 << 30) + index * (16 << 20), bytes, tier)
+    }
+
+    fn map_at(&mut self, va: u64, bytes: u64, tier: Tier) -> Mapping {
         let id = self
             .memory
             .allocate(Kind::Tensor, tier, bytes, 4096)
@@ -60,7 +64,7 @@ impl World {
                 &mut self.memory,
                 &mut self.hw,
                 id,
-                (4 << 30) + index * (16 << 20),
+                va,
                 &quiet,
             )
             .unwrap()
@@ -586,4 +590,29 @@ fn mixed_tier_range_copy_keeps_each_extent_aperture() {
         CopyPlan::new(&regions, &live, inside, Direction::Save),
         Err(Error::Invalid)
     ));
+}
+
+#[test]
+fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
+    let mut world = World::new();
+    let start = 4 << 30;
+    let first = world.map_at(start, 4096, Tier::Ram);
+    let second = world.map_at(start + 4096, 4096, Tier::Ram);
+    let far = world.map_at(start + 12288, 4096, Tier::Ram);
+    let more = [&second];
+    let full = MappedRange::over(&first, &more, 0, 8192).unwrap();
+    let cross = full.sub(4088, 16).unwrap();
+    assert_eq!(cross.address(), start + 4088);
+    assert!(cross.is_retained_by(&[&first, &second]));
+    assert!(!cross.is_retained_by(&[&first]));
+    let tail = full.sub(4096, 16).unwrap();
+    assert!(tail.same_bytes(MappedRange::new(&second, 0, 16).unwrap()));
+    assert!(cross.overlaps(tail));
+    assert!(!full.head(16).unwrap().overlaps(tail));
+
+    let sparse_more = [&far];
+    let sparse = MappedRange::sparse(&first, &sparse_more, 16384).unwrap();
+    assert_eq!(sparse.sub(4096, 16).err(), Some(Error::Bounds));
+    assert_eq!(sparse.sub(4088, 16).err(), Some(Error::Bounds));
+    assert!(sparse.sub(12288, 16).unwrap().same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
 }
