@@ -278,9 +278,31 @@ pub struct Recording {
 /// name this recording's binding. A consumer installing a reusable template
 /// must preserve that binding or patch the declared locations before use.
 pub struct RecordedProgram<'a> {
+    layout: RecordedLayout,
     recording: Recording,
     descriptors: &'a [u8],
     push_words: &'a [u32],
+}
+
+#[derive(Clone, Copy)]
+struct RecordedLayout {
+    descriptor_va: u64,
+    descriptor_source: Option<u64>,
+    signal: u64,
+    release_value: u32,
+    windows: (u64, u64),
+    local: (u64, u64, u32, u32),
+    timing: Option<u64>,
+    initialize: bool,
+}
+
+fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
+    (
+        local.address,
+        local.bytes,
+        local.bytes_per_thread,
+        local.tpc_slots,
+    )
 }
 
 impl RecordedProgram<'_> {
@@ -294,6 +316,45 @@ impl RecordedProgram<'_> {
 
     pub fn push_words(&self) -> &[u32] {
         self.push_words
+    }
+
+    pub(super) fn retain<'a>(
+        &self,
+        descriptors: &'a mut [u8],
+        push_words: &'a mut [u32],
+    ) -> Result<RecordedProgram<'a>> {
+        let descriptors = descriptors
+            .get_mut(..self.recording.bytes)
+            .ok_or(Error::Bounds)?;
+        let push_words = push_words
+            .get_mut(..self.recording.words)
+            .ok_or(Error::Bounds)?;
+        descriptors.copy_from_slice(self.descriptors);
+        push_words.copy_from_slice(self.push_words);
+        Ok(RecordedProgram {
+            layout: self.layout,
+            recording: self.recording,
+            descriptors,
+            push_words,
+        })
+    }
+
+    pub(super) fn restore(&self, storage: &mut super::Storage<'_>) -> Result<()> {
+        storage.validate()?;
+        let layout = self.layout;
+        if layout.descriptor_va != storage.descriptors.address()
+            || layout.descriptor_source != storage.descriptor_source.map(|source| source.address())
+            || layout.signal != storage.signal.address()
+            || layout.release_value != storage.value
+            || layout.windows != (storage.windows.local, storage.windows.shared)
+            || layout.local != local_layout(&storage.local)
+            || layout.timing != storage.timing.map(|timing| timing.range().address())
+            || layout.initialize != storage.initialize_context
+        {
+            return Err(Error::Invalid);
+        }
+        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        Ok(())
     }
 }
 
@@ -340,18 +401,42 @@ impl CopySlot {
     pub fn patch(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
         let out = self.words(push)?;
-        // CAB5 encodes the addresses at words 3–6 and the transfer size at
-        // word 8. Preserve every method word and the original fence.
-        if out[..3] != copy[..3]
-            || out[7] != copy[7]
-            || out[9..17] != copy[9..]
-            || out[17..] != wait
-        {
-            return Err(Error::Invalid);
-        }
+        Self::check_dependency(out, &copy, &wait)?;
         out[3..7].copy_from_slice(&copy[3..7]);
         out[8] = copy[8];
         Ok(())
+    }
+
+    pub(super) fn position(&self) -> usize {
+        self.at
+    }
+
+    pub(super) fn check_recorded(&self, push: &[u32]) -> Result<()> {
+        let out = self.packet(push)?;
+        let operands = CopyOperands {
+            source: (u64::from(out[3]) << 32) | u64::from(out[4]),
+            destination: (u64::from(out[5]) << 32) | u64::from(out[6]),
+            bytes: out[8],
+        };
+        let (copy, wait) = self.encode(operands)?;
+        Self::check_dependency(out, &copy, &wait)
+    }
+
+    fn check_dependency(out: &[u32], copy: &[u32; 17], wait: &[u32; 6]) -> Result<()> {
+        // CAB5 addresses at words 3–6 and transfer size at word 8 are data.
+        if out[..3] != copy[..3]
+            || out[7] != copy[7]
+            || out[9..17] != copy[9..]
+            || out[17..] != *wait
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
+    fn packet<'a>(&self, push: &'a [u32]) -> Result<&'a [u32]> {
+        let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
+        push.get(self.at..end).ok_or(Error::Bounds)
     }
 
     fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
@@ -1121,6 +1206,16 @@ impl<'a> Sequence<'a> {
     pub fn finish_image(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
         Ok(RecordedProgram {
+            layout: RecordedLayout {
+                descriptor_va: self.base,
+                descriptor_source: self.descriptor_upload.map(|(source, _)| source),
+                signal: self.signal,
+                release_value: self.final_value,
+                windows: (self.windows.local, self.windows.shared),
+                local: local_layout(self.local),
+                timing: self.timing,
+                initialize: self.initialize,
+            },
             recording,
             descriptors: &self.stage[..recording.bytes],
             push_words: &self.push[..recording.words],
@@ -1195,6 +1290,10 @@ impl<'a> Sequence<'a> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "../../../tests/support/gpu_program.rs"]
+mod test_support;
 
 #[cfg(test)]
 mod encoding_tests {
@@ -1416,6 +1515,102 @@ mod encoding_tests {
         assert_eq!(&push[..3], &before[..3]);
         assert_eq!(push[7], before[7]);
         assert_eq!(&push[9..], &before[9..]);
+    }
+
+    #[test]
+    fn retained_template_restores_descriptors_and_patches_its_declared_copy() {
+        use crate::{
+            gpu::program::{ProgramTemplate, Storage},
+            memory::{state::transfer::MappedRange, Tier},
+            model::graph::{ShapeClassId, TemplateKey},
+        };
+        use core::cell::UnsafeCell;
+        let mut owner = test_support::Owner::new();
+        let target = owner.map(0x500000000, 8192);
+        let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
+        let signal = MappedRange::new(&commands, 512, 4).unwrap();
+        let signal_cpu = UnsafeCell::new(0);
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 128];
+        let op = op();
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            target.virtual_address(),
+            &mut push,
+            &op.windows,
+            &op.local,
+            signal.address(),
+            91,
+            false,
+        )
+        .unwrap();
+        let copy = sequence.copy_slot(0x400000000, 0x710000000, 4096).unwrap();
+        sequence
+            .kernel(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                op.grid,
+                op.block,
+                0,
+            )
+            .unwrap();
+        let recorded = sequence.finish_image().unwrap();
+        let mut saved_stage = [0; 8192];
+        let mut saved_push = [0; 128];
+        let slots = [copy];
+        let key = TemplateKey {
+            image: target.object(),
+            graph_version: 1,
+            shape: ShapeClassId(1),
+            vocabulary_abi: 1,
+        };
+        let template =
+            ProgramTemplate::retain(key, &recorded, &mut saved_stage, &mut saved_push, &slots)
+                .unwrap();
+        let before = stage.0;
+        let original_push = push;
+
+        // Simulate a device QMD modification and stale writable commands.
+        stage.0.fill(0xff);
+        push.fill(0xffffffff);
+        let mut storage = Storage {
+            descriptors: MappedRange::new(&target, 0, 8192).unwrap(),
+            descriptor_source: None,
+            descriptor_bytes: &mut stage.0,
+            push: MappedRange::new(&commands, 0, 512).unwrap(),
+            push_words: &mut push,
+            signal,
+            signal_cpu: &signal_cpu,
+            value: 92,
+            windows: op.windows,
+            local: op.local,
+            timing: None,
+            initialize_context: false,
+        };
+        let operands = [CopyOperands {
+            source: 0x400002000,
+            destination: 0x710000000,
+            bytes: 8192,
+        }];
+        assert_eq!(
+            template.prepare_fixed(&mut storage, &operands),
+            Err(Error::Invalid)
+        );
+        assert_eq!(storage.push_words[0], 0xffffffff);
+        storage.value = 91;
+        let done = template.prepare_fixed(&mut storage, &operands).unwrap();
+        assert_eq!(template.key(), key);
+        assert_eq!(
+            &storage.descriptor_bytes[..done.bytes],
+            &before[..done.bytes]
+        );
+        assert_eq!(storage.push_words[4], operands[0].source as u32);
+        assert_eq!(storage.push_words[8], operands[0].bytes);
+        assert_eq!(
+            &storage.push_words[9..done.words],
+            &original_push[9..done.words]
+        );
     }
 
     #[test]

@@ -12,6 +12,8 @@ mod flag;
 pub use flag::CoherentFlag;
 mod sequence;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
+mod template;
+pub use template::ProgramTemplate;
 
 use super::{launch, Result};
 
