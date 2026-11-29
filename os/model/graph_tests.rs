@@ -459,6 +459,57 @@ fn shape_classes_keep_the_pass_geometry_separate_from_legacy_graph_bytes() {
     assert_eq!(bound.shape_class(ShapeClassId(8)), Err(Error::Invalid));
     assert_eq!(graph.shape_class(shape.id), Err(Error::Invalid));
     assert_eq!(bound.buffer_bytes(0, 3), graph.buffer_bytes(0, 3));
+
+    let image = crate::resources::ObjectId {
+        namespace: 17,
+        slot: 6,
+        generation: 3,
+    };
+    assert_eq!(bound.template_key(image, shape.id), None);
+    assert!(matches!(
+        bound.with_template_revision(0, 9),
+        Err(Error::Invalid)
+    ));
+    assert!(matches!(
+        bound.with_template_revision(5, 0),
+        Err(Error::Invalid)
+    ));
+    let versioned = bound.with_template_revision(5, 9).unwrap();
+    let key = versioned.template_key(image, shape.id).unwrap();
+    assert_eq!(
+        key,
+        TemplateKey {
+            image,
+            graph_version: 5,
+            shape: shape.id,
+            vocabulary_abi: 9
+        }
+    );
+    assert_eq!(versioned.template_key(image, ShapeClassId(8)), None);
+    assert_ne!(
+        versioned.template_key(
+            crate::resources::ObjectId {
+                generation: 4,
+                ..image
+            },
+            shape.id
+        ),
+        Some(key),
+    );
+    assert_ne!(
+        bound
+            .with_template_revision(6, 9)
+            .unwrap()
+            .template_key(image, shape.id),
+        Some(key)
+    );
+    assert_ne!(
+        bound
+            .with_template_revision(5, 10)
+            .unwrap()
+            .template_key(image, shape.id),
+        Some(key)
+    );
     assert!(matches!(
         graph.with_shape_classes(&ambiguous),
         Err(Error::Invalid)

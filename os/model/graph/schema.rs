@@ -342,6 +342,7 @@ pub struct Graph<'a> {
     stages_at: usize,
     names_at: usize,
     shapes: &'a [ShapeClass<'a>],
+    template_revision: Option<(u64, u32)>,
 }
 
 fn read<T: Copy>(data: &[u8], at: usize) -> Result<T> {
@@ -376,6 +377,7 @@ impl<'a> Graph<'a> {
             stages_at,
             names_at,
             shapes: &[],
+            template_revision: None,
         };
         // Every name, term and operand is checked once here, so a walk over
         // the graph meets no malformed record.
@@ -436,6 +438,34 @@ impl<'a> Graph<'a> {
         }
         self.shapes = shapes;
         Ok(self)
+    }
+
+    /// Attach the producer's revision of this graph and its registered
+    /// vocabulary. They identify the lowered program contract independently
+    /// of the wire version used to parse the graph bytes.
+    pub fn with_template_revision(
+        mut self,
+        graph_version: u64,
+        vocabulary_abi: u32,
+    ) -> Result<Self> {
+        if graph_version == 0 || vocabulary_abi == 0 {
+            return Err(Error::Invalid);
+        }
+        self.template_revision = Some((graph_version, vocabulary_abi));
+        Ok(self)
+    }
+
+    /// Key a supported shape with the Image owner's actual ObjectId.
+    /// A legacy graph or an undeclared shape has no template key.
+    pub fn template_key(&self, image: ObjectId, shape: ShapeClassId) -> Option<TemplateKey> {
+        let (graph_version, vocabulary_abi) = self.template_revision?;
+        self.shape_class(shape).ok()?;
+        Some(TemplateKey {
+            image,
+            graph_version,
+            shape,
+            vocabulary_abi,
+        })
     }
 
     pub fn shape_class(&self, id: ShapeClassId) -> Result<ShapeClass<'a>> {
