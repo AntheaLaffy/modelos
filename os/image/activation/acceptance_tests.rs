@@ -30,6 +30,7 @@ fn preparation_fixture(started: u64) -> Acceptance {
         depth: 0,
         compute_units: 0,
         mapped: 0,
+        prepare_mappings: 0,
         upstream: &[],
         layout,
         execution: ExecutionLayout {
@@ -398,6 +399,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         depth: 0,
         compute_units: 0,
         mapped: 0,
+        prepare_mappings: 0,
         upstream: &[],
         layout,
         execution: ExecutionLayout {
@@ -706,6 +708,7 @@ fn prefill_descriptor_backing_maps_without_one_table_object_per_two_mib() {
             workspace_bytes: 2 << 20,
         },
         55,
+        0,
         128,
     )
     .unwrap();

@@ -3699,6 +3699,22 @@ impl<'c> Resources<'c> {
             .map(|owner| owner.handoff())
             .transpose()
     }
+    /// Number of actual fixed-preparation backing Mappings retained by this
+    /// owner. Coallocated logical regions count their backing only once.
+    pub(crate) fn preparation_mapping_count(&self) -> usize {
+        self.prepare_backings
+            .as_ref()
+            .map_or(0, prepare::PrepareBackings::mapping_count)
+    }
+    /// Exact fenced preparation backing Mappings in canonical backing order.
+    pub(crate) unsafe fn preparation_mappings(
+        &self,
+    ) -> Result<[Option<&'static crate::gpu::page_tables::Mapping>; PREPARE_BACKINGS]> {
+        self.prepare_backings
+            .as_ref()
+            .map(|owner| owner.mappings())
+            .unwrap_or(Ok([None; PREPARE_BACKINGS]))
+    }
     /// The activation's proof, which the Instance's binding names: this
     /// owner's own initialization or restore Step, or the activation Step a
     /// joined native Resources took from the body once it fenced. Never a

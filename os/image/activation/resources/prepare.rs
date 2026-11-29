@@ -208,6 +208,37 @@ impl PrepareBackings {
         PreparationHandoff::new(requirements.layout(), template, slots)
     }
 
+    /// One retained Mapping per charged backing, independent of how many
+    /// logical preparation regions borrow it. These are the exact mappings a
+    /// retained Program submission must keep alongside its other resources.
+    pub(super) fn mapping_count(&self) -> usize {
+        self.requirements.backings.iter().flatten().count()
+    }
+
+    /// Borrow every actual fenced backing Mapping once, in backing order.
+    /// Empty backing slots remain empty so the caller can preserve the grant's
+    /// canonical indices without duplicating coallocated logical regions.
+    pub(super) unsafe fn mappings(
+        &self,
+    ) -> Result<[Option<&'static crate::gpu::page_tables::Mapping>; PREPARE_BACKINGS]> {
+        if self.mapped != PREPARE_BACKINGS || !self.relocations_initialized {
+            return Err(Error::State);
+        }
+        let mut mappings = [None; PREPARE_BACKINGS];
+        for (index, backing) in self.requirements.backings.iter().enumerate() {
+            if backing.is_none() {
+                continue;
+            }
+            let mapping = self.allocations[index]
+                .mapped
+                .as_ref()
+                .ok_or(Error::State)?
+                .mapping() as *const crate::gpu::page_tables::Mapping;
+            mappings[index] = Some(&*mapping);
+        }
+        Ok(mappings)
+    }
+
     /// Retire actual mappings before RAM pins or direct VRAM grants. Every
     /// refusal leaves the original owner in this same slot for retry.
     pub(super) unsafe fn retire(

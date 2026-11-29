@@ -84,6 +84,7 @@ pub struct Acceptance {
     depth: usize,
     compute_units: u32,
     mapped: usize,
+    prepare_mappings: usize,
     upstream: &'static [&'static Mapping],
     layout: StagingLayout,
     execution: ExecutionLayout,
@@ -105,12 +106,16 @@ impl Acceptance {
     fn metadata_layout(
         execution: ExecutionLayout,
         upstream: usize,
+        prepare_mappings: usize,
         depth: usize,
     ) -> Result<MetadataLayout> {
         let (slots, end) = place(0, MAPS, size_of::<Allocation>(), align_of::<Allocation>())?;
         let (refs, end) = place(
             end,
-            upstream.checked_add(MAPS).ok_or(Error::Capacity)?,
+            upstream
+                .checked_add(MAPS)
+                .and_then(|count| count.checked_add(prepare_mappings))
+                .ok_or(Error::Capacity)?,
             size_of::<&Mapping>(),
             align_of::<&Mapping>(),
         )?;
@@ -193,6 +198,7 @@ impl Acceptance {
         let layout = execution.staging();
         let depth = resources.channel_depth();
         let compute_units = resources.compute_units().map_err(|e| (e, None))?;
+        let prepare_mappings = resources.preparation_mapping_count();
         let mut this = Self {
             metadata: None,
             arguments: 0,
@@ -203,6 +209,7 @@ impl Acceptance {
             depth,
             compute_units,
             mapped: 0,
+            prepare_mappings,
             upstream,
             layout,
             execution,
@@ -233,7 +240,12 @@ impl Acceptance {
         resources: &Resources<'static>,
         space: &mut Space<'_>,
     ) -> Result<()> {
-        let backing = Self::metadata_layout(self.execution, self.upstream.len(), self.depth)?;
+        let backing = Self::metadata_layout(
+            self.execution,
+            self.upstream.len(),
+            self.prepare_mappings,
+            self.depth,
+        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
@@ -438,7 +450,16 @@ impl Acceptance {
                 .add(self.upstream.len() + i)
                 .write(self.mapping(i)?);
         }
-        let maps = core::slice::from_raw_parts(self.refs, self.upstream.len() + self.map_count());
+        let mut map_count = self.upstream.len() + self.map_count();
+        let preparation_mappings = resources.preparation_mappings()?;
+        for mapping in preparation_mappings.into_iter().flatten() {
+            self.refs.add(map_count).write(mapping);
+            map_count += 1;
+        }
+        if map_count != self.upstream.len() + self.map_count() + self.prepare_mappings {
+            return Err(Error::State);
+        }
+        let maps = core::slice::from_raw_parts(self.refs, map_count);
         self.bind_step = c"argument_mapping";
         if self.execution.frame().size() != 0 {
             resources.model().bind_argument_mapping(
@@ -507,6 +528,8 @@ impl Acceptance {
         let registry = resources.registry()?;
         let model = resources.model();
         let kv_slots = resources.kv_slots();
+        let activation_id = crate::ActivationStep::activation_id(resources.completed_step()?);
+        let space_object = space.metadata_object();
         self.bind_step = c"preparation_handoff";
         let preparation = resources.preparation_handoff()?;
         self.bind_step = c"take_channel";
@@ -516,8 +539,43 @@ impl Acceptance {
             compute,
             channel,
         } = resources.take_channel()?;
+        let preparation = match preparation {
+            None => None,
+            Some(handoff) => {
+                let (context_object, channel_object) = match channel.binding_objects() {
+                    Some(objects) => objects,
+                    None => {
+                        self.refused_channel = Some(Taken {
+                            id,
+                            rm_handle,
+                            compute,
+                            channel,
+                        });
+                        return Err(Error::State);
+                    }
+                };
+                let identity = match self.program_binding_identity(
+                    activation_id,
+                    space_object,
+                    context_object,
+                    channel_object,
+                ) {
+                    Ok(identity) => identity,
+                    Err(error) => {
+                        self.refused_channel = Some(Taken {
+                            id,
+                            rm_handle,
+                            compute,
+                            channel,
+                        });
+                        return Err(error);
+                    }
+                };
+                Some(crate::model::PreparationBinding::new(handoff, identity))
+            }
+        };
         self.bind_step = c"model_bind";
-        let binding = match model.bind_execution_with_preparation(
+        let binding = match model.bind_execution_with_program_preparation(
             resources.completed_step()?,
             channel,
             id,
