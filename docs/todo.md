@@ -102,7 +102,7 @@ commits.
 ### 4c. Flash deploys without a capture (quote 408). Lane `dev`.
 
 - 11-29: dcf1240d3 PLE lanes pass host regressions, but shared job1795921337346109067 still completes only1/9 requests; last visible input progress3325/7136, no phase transition. New rows previously waited another whole owner turn before their disk Move progressed. PLE now services the same reader for at most1ms per owner call, then yields with its original writers retained; cached-I/O/yield regressions keep readiness tied to actual completions. Shared coherent output remains unproved; a79206da8 restores freestanding zero warnings.
-- 11-29 cold-start routing: eval/cold.py passes cfg.http_endpoint to the existing measure adapter; the Flash scene selects /generate/2. Old receipt bench-cold-start-flash-modelos-sample20-1795914230282298253 measured Qwen3-0.6B through default instance0 (4.39s), not Flash; Flash registered as2 at6.4s. Dry run and host checks precede one original Flash cold run20. Compare only to the existing llama.cpp receipt1795904296590405891 (one sample: guest-resume-to-first46.646s, QEMU-start-to-first50.714s), never rerun it; the configured128/1 request and five fresh samples stay unchanged.
+- 11-29 cold-start routing: eval/cold.py passes cfg.http_endpoint to the existing measure adapter; the Flash scene selects /generate/2. Old receipt bench-cold-start-flash-modelos-sample20-1795914230282298253 measured Qwen3-0.6B through default instance0 (4.39s), not Flash; Flash registered as2 at6.4s. Dry run and host checks precede one original Flash cold run20. Compare only to the existing llama.cpp receipt1795904296590405891 (one sample: guest-resume-to-first46.646s, QEMU-start-to-first50.714s), never rerun it; the configured128/1 request and five fresh samples stay unchanged. f79a18edc routing run1795940616315131046/index9ba2a156b completed one of five configured samples before run20 interrupted sample2 after queue time; the parent has no scored segment. Raw cold-0/Flash composed retirement and completed token ID17/text2 confirm the corrected model path. That one sample is guest-resume-to-first63.281s and QEMU-start-to-first66.846s, versus existing llama.cpp single-sample46.646s/50.714s; it is slower, not a five-sample median. No rerun or README update follows.
 - 11-29 shared Flash first Step: 6bbc2fa8f bounds CPU sources beside kept blobs; 0119013be advances original expert reads. Owner interval traces c7d0273d1/e07654312 locate repeated activation work; 3758dae50 retains immutable template RAM geometry instead of reparsing CUBINs on room retries. Job1795938009556582055/indexf51ed9a19 completes2/9: both448-input/24-output streams are coherent Python continuations, and Flash serial1 plus decode rounds retire; seven longer requests timeout0, last Flash request not offered before cap. First source fill falls59.23s to about0.74s. This closes the first-Step stop and both-model short-text function requirement, not long-request completion; no five-of-five gate or baseline rerun.
 
 - R14c trace (coordinator, 11-25 04:50 UTC), raw r14c/g/guest/eval-boot.log, decoded with the Qwen tokenizer: Flash's accepted text stays coherent Python through `def formatargspec(..., annotations={}):`; the window at 0x8411 takes `    ` then the target model itself predicts ` from` and, at absolute position 33,810, `0` (ID 15) after ` from`, kept as the window's bonus row; every later window builds hex from it. So the first bad token is the target model's own prediction, not an accepted draft; acceptance (target[i] against input[i+1]) checks out by hand on the windows 0x8400-0x842a. Strata on the identical input stays coherent (flash-r13-strata-coherence-20261125-r1). Suspect: the recurrent (GDN) state promoted at Commit for a window's accepted prefix. No ROLE_GRAPH_NATIVE_COMMIT line printed in r14c (the accessor dev found hides the retained bank), so the next run needs dev's r2 accessor patch (`native-commit-trace-confirmed-pending-r2.patch`, host checks passed) to print committed versions, then a solo Flash run on the same input to 200 outputs.
@@ -273,8 +273,19 @@ against their floors) are in the lane log as input for this step.
   removes the per-stage fence; that is the design change, no timing claimed as
   step-4 work yet.
   The round's fenced-Stage count is now read into the retirement line as
-  `stages=` (`round.sequence`, one per `prompt_program`); the 9b work drives that
-  number down, and a receipt shows it before and after.
+  `stages=` (`round.sequence`, one per `prompt_program`). Measured on the
+  `stages=` build (`bench-agentx-flash-modelos-sample20-1795940600804716210`,
+  2026-11-29): a decode round is **240-370 fenced Stages** (gpu 172-370 ms, at
+  ~0.7-0.9 ms a Stage), and a prefill/MTP round is 638-780; plan stays ~116 ms
+  and first 12-16 ms a round. So the round is 240-370 Steps of ~1 ms each where
+  the captured graph is 22 Steps / 24.6 ms -- the count, not the per-call cost,
+  is the lever. The group source and group gpu cannot chain into one Step
+  without moving `prompt_gpu_group`'s plan build (it reads the filled blobs on
+  the host via `prompt_blob`, so the fill must fence first; `claim_prompt_source`
+  needs `fills.complete`). The merge is therefore at the layer's `route`->`tail`
+  boundary the round posts, and `continue_round` adds a Step's nodes only at a
+  drained frontier (`os/engine/step.rs:301`), so one Stage per call is structural.
+  The `stages=` receipt is the before/after number for the 9b change.
 - `join_declaration` memo (`models/src/flash/runtime/composition.rs`, 2026-11-29):
   a one-entry `Cell<Option<(layer, rows, Declaration)>>` on `Composition` stops the
   full `join::resolve` re-running on every `publish_join`/`join_policy` (route, each
