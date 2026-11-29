@@ -40,6 +40,8 @@ pub struct Qwen<'a> {
 struct Context<'a> {
     qwen: UnsafeCell<Option<Qwen<'a>>>,
     facts: Header,
+    architecture: [u8; qwen3::arch::GRAPH_BYTES],
+    architecture_bytes: usize,
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     output: UnsafeCell<Option<Output<'a>>>,
@@ -1356,11 +1358,22 @@ impl modelos_core::model::Factory for Models {
         context.write(Context {
             qwen: UnsafeCell::new(Some(qwen)),
             facts,
+            architecture: [0; qwen3::arch::GRAPH_BYTES],
+            architecture_bytes: 0,
             inputs: UnsafeCell::new(None),
             metadata: UnsafeCell::new(None),
             output: UnsafeCell::new(None),
             arguments: UnsafeCell::new(None),
         });
+        (*context).architecture_bytes = qwen3::arch::dense_decode(
+            facts.layers,
+            facts.hidden,
+            facts.intermediate,
+            facts.query_heads,
+            facts.kv_heads,
+            facts.head_dim,
+            &mut (*context).architecture,
+        )?;
         Ok(&*context)
     }
 }
@@ -1372,6 +1385,16 @@ impl<'a> Context<'a> {
 impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     fn facts(&self) -> Header {
         self.facts
+    }
+    fn execution_graph(
+        &self,
+        shape: modelos_core::model::graph::ShapeClassId,
+    ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
+        let graph =
+            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
+                .and_then(|graph| graph.with_shape_classes(qwen3::arch::dense_shapes()))
+                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+        modelos_core::model::ModelGraphBinding::new(graph, shape)
     }
     fn state_contract(&self) -> modelos_core::model::StateContract {
         dense_state_contract()

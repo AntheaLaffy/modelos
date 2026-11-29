@@ -2,11 +2,29 @@
 //! Dense Qwen architecture data over the owner's existing Tensor ports.
 use super::{forward::Op, native::model::ForwardConfig};
 use modelos_core::{
-    model::graph::{Operand, Writer},
+    model::graph::{Operand, PassShape, ShapeClass, ShapeClassId, Writer},
     Error, Result,
 };
 
 pub const GRAPH_BYTES: usize = 8 << 10;
+/// The complete one-row dense decode and sampling pass already implemented by
+/// the original native Program. Wider and prompt geometries stay on their
+/// compatibility path until their fixed binding is installed as well.
+pub const DENSE_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
+const DENSE_DECODE_PASSES: [PassShape; 1] = [PassShape {
+    id: 0,
+    rows: 1,
+    // Segment zero is the transformer and segment one is select/head/sample.
+    segments: 0b11,
+}];
+const DENSE_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
+    id: DENSE_DECODE_CLASS,
+    passes: &DENSE_DECODE_PASSES,
+}];
+
+pub fn dense_shapes() -> &'static [ShapeClass<'static>] {
+    &DENSE_SHAPES
+}
 pub(super) mod live {
     pub const IDS: u32 = 0;
     pub const POSITIONS: u32 = 1;
@@ -104,20 +122,30 @@ pub(super) fn arguments(op: Op) -> &'static [Operand] {
 /// No new arena: NativeRounds already charges and binds these workspace/KV
 /// Tensors. The graph declares their edges as LIVE ports, and layer weights
 /// as WEIGHT roles. It changes neither placement nor original factory ABIs.
-pub fn forward(config: &ForwardConfig, outputs: u32, out: &mut [u8]) -> Result<usize> {
-    let layers = config.layer_count;
-    if layers == 0 || config.rows == 0 || outputs == 0 {
+fn write_forward(
+    layers: u32,
+    rows: u32,
+    hidden: u32,
+    intermediate: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    head_dim: u32,
+    requests: u32,
+    outputs: u32,
+    out: &mut [u8],
+) -> Result<usize> {
+    if layers == 0 || rows == 0 || requests == 0 || outputs == 0 {
         return Err(Error::Invalid);
     }
     let mut writer = Writer::<9, 0, 15, 256>::new([
         layers,
-        config.rows,
-        config.hidden_size,
-        config.intermediate_size,
-        config.query_heads,
-        config.kv_heads,
-        config.head_dim,
-        config.outputs,
+        rows,
+        hidden,
+        intermediate,
+        query_heads,
+        kv_heads,
+        head_dim,
+        requests,
         outputs,
     ]);
     for op in [Op::Embedding, Op::Metadata] {
@@ -149,4 +177,72 @@ pub fn forward(config: &ForwardConfig, outputs: u32, out: &mut [u8]) -> Result<u
         writer.stage(op.name(), layers, layers, 0, 0, 1, arguments(op))?;
     }
     writer.finish(out)
+}
+
+pub fn forward(config: &ForwardConfig, outputs: u32, out: &mut [u8]) -> Result<usize> {
+    write_forward(
+        config.layer_count,
+        config.rows,
+        config.hidden_size,
+        config.intermediate_size,
+        config.query_heads,
+        config.kv_heads,
+        config.head_dim,
+        config.outputs,
+        outputs,
+        out,
+    )
+}
+
+/// Emit the fixed graph declaration for the dense B1 decode shape. Addresses,
+/// mappings and writable slots remain runtime operands; these bytes contain
+/// only Image geometry and external role declarations.
+pub fn dense_decode(
+    layers: u32,
+    hidden: u32,
+    intermediate: u32,
+    query_heads: u32,
+    kv_heads: u32,
+    head_dim: u32,
+    out: &mut [u8],
+) -> Result<usize> {
+    write_forward(
+        layers,
+        1,
+        hidden,
+        intermediate,
+        query_heads,
+        kv_heads,
+        head_dim,
+        1,
+        1,
+        out,
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use modelos_core::model::graph::{visit_declared_ports, Graph};
+
+    #[test]
+    fn dense_decode_declares_the_complete_one_row_native_pass() {
+        let mut bytes = [0; GRAPH_BYTES];
+        let used = dense_decode(32, 4096, 11_008, 32, 8, 128, &mut bytes).unwrap();
+        let graph = Graph::parse(&bytes[..used])
+            .unwrap()
+            .with_shape_classes(dense_shapes())
+            .unwrap();
+        let shape = graph.shape_class(DENSE_DECODE_CLASS).unwrap();
+        assert_eq!(shape.passes, &DENSE_DECODE_PASSES);
+        assert_eq!(graph.stages(), Op::ALL.len() as u32);
+
+        let mut ports = 0;
+        visit_declared_ports(&graph, DENSE_DECODE_CLASS, 0, 0..33, |_, _| {
+            ports += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert!(ports > graph.stages() as usize);
+    }
 }
