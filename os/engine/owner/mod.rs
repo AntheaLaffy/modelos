@@ -325,14 +325,15 @@ pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
 
 #[cfg(feature = "kernel")]
 impl ModelGpu<'_> {
-    /// Compatibility readiness over the existing activation binding.  The
-    /// registry's logical Instance numbers are monotonic and never reused,
-    /// so the logical id is also this R0 Instance identity epoch.  A wake
+    /// Prefer the exact fact published by the live Resources owner.  The
+    /// compatibility path below covers old bindings that have no C7 grant:
+    /// registry Instance numbers are monotonic and never reused, while a wake
     /// changes the separately recorded activation/grant generation.
     fn resource_ready_facts(
         &self,
         instance: u64,
         state: InstanceState,
+        published: Option<crate::image::activation::resources::ReadyFacts>,
     ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
         use crate::image::activation::resources::{
             Dependencies, ReadyFacts, RequirementIdentity, ResourceGrant,
@@ -340,6 +341,11 @@ impl ModelGpu<'_> {
         };
         if instance == 0 {
             return Err(Error::Invalid);
+        }
+        if state == InstanceState::Ready {
+            if let Some(facts) = published {
+                return Ok(facts);
+            }
         }
         let activation_generation = self.native.as_ref().map_or(0, |native| native.activation_id());
         let requirement = RequirementIdentity::new(activation_generation);
@@ -380,10 +386,16 @@ impl ModelGpu<'_> {
 pub unsafe fn ready_facts(
     instance: u64,
 ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
+    let state = registry::get(instance)?.state();
+    let published = if state == InstanceState::Ready {
+        registry::resource_facts(instance)?
+    } else {
+        None
+    };
     let registered = registry::get(instance)?;
     registered
         .engine
-        .resource_ready_facts(instance, registered.state())
+        .resource_ready_facts(instance, state, published)
 }
 
 /// Sum the free host/device request memory of every live Instance.
@@ -527,6 +539,7 @@ pub unsafe fn stop_for(instance: u64) -> Result<()> {
     if s.state() == InstanceState::Ready {
         s.quiesce()?;
     }
+    registry::publish_resource_facts(instance, None)?;
     s.retire()
 }
 /// Flush every registered Instance's cached prefixes, which is what the
@@ -612,8 +625,12 @@ pub fn manage(id: u64, action: Management) -> Result<registry::Info> {
                     if !instance.park_idle()? {
                         return Err(Error::State);
                     }
+                    registry::publish_resource_facts(id, None)?;
                 }
-                InstanceState::Drained => instance.park()?,
+                InstanceState::Drained => {
+                    registry::publish_resource_facts(id, None)?;
+                    instance.park()?;
+                }
                 InstanceState::Parking | InstanceState::Retained => (),
                 _ => return Err(Error::State),
             },

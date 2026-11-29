@@ -271,17 +271,24 @@ unsafe fn bind(
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
     let id = prepared.acceptance.instance();
+    let resource_facts = prepared.ready_facts();
     let instance = super::owner::registry::get(id)?;
     bind_to(instance, prepared)?;
     // Publish prefixes at the real binding handoff, before first admission.
     // Graph running-state banks do not publish native KV prefixes.
     if instance.engine.publishes_prefix {
         let owner = super::owner::registry::object(id)?;
-        instance.engine.prefix.enable(
+        if let Err(error) = instance.engine.prefix.enable(
             owner,
             instance.engine.image_key,
             instance.image().identity(),
-        )?;
+        ) {
+            let _ = super::owner::registry::publish_resource_facts(id, None);
+            return Err(error);
+        }
+    }
+    if let Some(facts) = resource_facts {
+        super::owner::registry::publish_resource_facts(id, Some(facts))?;
     }
     Ok(())
 }
