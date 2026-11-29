@@ -23,6 +23,20 @@ pub const SLOT_REGIONS: usize = 7;
 pub struct BackingRequirement {
     pub tier: Tier,
     pub ask: Ask,
+    /// Existing charged backing retained by the activation owner.  `None`
+    /// asks RoomFacts for a new Object; `Some` keeps the exact Object/version
+    /// in the grant and only charges its actual bytes to the policy budget.
+    pub held: Option<memory::Object>,
+}
+
+impl BackingRequirement {
+    fn room_ask(self) -> Option<(Tier, Ask)> {
+        self.held.is_none().then_some((self.tier, self.ask))
+    }
+
+    fn budget_bytes(self) -> u64 {
+        self.held.map_or(self.ask.bytes, |object| object.bytes)
+    }
 }
 
 /// One logical region inside a charged backing.  The offset makes
@@ -121,6 +135,18 @@ impl PrepareRequirements {
             || self.template_push.bytes != push_bytes
         {
             return Err(Error::Invalid);
+        }
+        for backing in self.backings.iter().flatten() {
+            if let Some(object) = backing.held {
+                if backing.ask.alignment == 0
+                    || !backing.ask.alignment.is_power_of_two()
+                    || object.location.tier != backing.tier
+                    || object.bytes < backing.ask.bytes
+                    || object.location.address & (backing.ask.alignment - 1) != 0
+                {
+                    return Err(Error::Invalid);
+                }
+            }
         }
         let regions = self.regions();
         for (index, region) in regions.iter().copied().enumerate() {
@@ -270,7 +296,8 @@ impl Requirements {
             .flat_map(|prepare| prepare.backings.iter().flatten())
             .filter(|backing| backing.tier == tier)
             .try_fold(base, |sum, backing| {
-                sum.checked_add(backing.ask.bytes).ok_or(Error::Capacity)
+                sum.checked_add(backing.budget_bytes())
+                    .ok_or(Error::Capacity)
             })
     }
 
@@ -280,7 +307,11 @@ impl Requirements {
                 .prepare
                 .iter()
                 .flat_map(|prepare| prepare.backings.iter().flatten())
-                .filter(|backing| backing.tier == Tier::Ram && backing.ask.bytes != 0)
+                .filter(|backing| {
+                    backing.tier == Tier::Ram
+                        && backing.held.is_none()
+                        && backing.ask.bytes != 0
+                })
                 .count()
     }
 }
@@ -313,8 +344,9 @@ impl RoomFacts {
                         asks.prepare
                             .iter()
                             .flat_map(|prepare| prepare.backings.iter().flatten())
-                            .filter(|backing| backing.tier == Tier::Ram)
-                            .map(|backing| Ok((backing.tier, backing.ask))),
+                            .filter_map(|backing| backing.room_ask())
+                            .filter(|(tier, _)| *tier == Tier::Ram)
+                            .map(Ok),
                     ),
             )
             .map_err(|_| Error::Capacity)?;
@@ -332,8 +364,9 @@ impl RoomFacts {
                             asks.prepare
                                 .iter()
                                 .flat_map(|prepare| prepare.backings.iter().flatten())
-                                .filter(|backing| backing.tier == Tier::Vram)
-                                .map(|backing| Ok((backing.tier, backing.ask))),
+                                .filter_map(|backing| backing.room_ask())
+                                .filter(|(tier, _)| *tier == Tier::Vram)
+                                .map(Ok),
                         ),
                 )
                 .map_err(|_| Error::Capacity)?
@@ -952,10 +985,12 @@ mod tests {
         backings[0] = Some(BackingRequirement {
             tier: Tier::Ram,
             ask: Ask::from((8192, 4096)),
+            held: None,
         });
         backings[1] = Some(BackingRequirement {
             tier: Tier::Ram,
             ask: Ask::from((12 * 1024, 4096)),
+            held: None,
         });
         let prepare = PrepareRequirements::new(
             4096,
@@ -1006,5 +1041,97 @@ mod tests {
             .state(),
             PlanState::DeferredByBudget
         );
+    }
+
+    #[test]
+    fn held_prepare_backing_skips_room_but_charges_its_complete_object() {
+        let mut memory = memory::ObjectMemory::<8, 8>::new(51);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 16 * 1024,
+                },
+            )
+            .unwrap();
+        let held_id = memory
+            .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
+            .unwrap();
+        let held = memory.get(held_id).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 0);
+
+        let region = |backing, offset, bytes, alignment| RegionRequirement {
+            backing,
+            offset,
+            bytes,
+            alignment,
+        };
+        let slot = SlotRequirements {
+            rows: region(0, 8192, 1024, 4),
+            ..SlotRequirements::default()
+        };
+        let mut backings = [None; PREPARE_BACKINGS];
+        backings[0] = Some(BackingRequirement {
+            tier: Tier::Ram,
+            ask: Ask::from((12 * 1024, 4096)),
+            held: Some(held),
+        });
+        let prepare = PrepareRequirements::new(
+            4096,
+            128,
+            region(0, 0, 4096, 1),
+            region(0, 4096, 512, 4),
+            [Some(slot), None],
+            backings,
+        )
+        .unwrap();
+        let asks = requirements(27, EMPTY).with_prepare(prepare);
+        assert_eq!(asks.bytes(Tier::Ram), Ok(16 * 1024));
+        let facts = RoomFacts::inspect(&asks, &memory).unwrap();
+        assert_eq!(facts.short_tier(), None);
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 8,
+                    ram_bytes: Some(16 * 1024),
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::Ready
+        );
+        assert_eq!(
+            resource_plan(
+                &asks,
+                &facts,
+                &BudgetTable {
+                    generation: 9,
+                    ram_bytes: Some(16 * 1024 - 1),
+                    vram_bytes: None,
+                },
+            )
+            .unwrap()
+            .state(),
+            PlanState::DeferredByBudget
+        );
+
+        let mut wrong_tier = backings;
+        wrong_tier[0].as_mut().unwrap().tier = Tier::Vram;
+        assert_eq!(
+            PrepareRequirements::new(
+                4096,
+                128,
+                region(0, 0, 4096, 1),
+                region(0, 4096, 512, 4),
+                [Some(slot), None],
+                wrong_tier,
+            ),
+            Err(Error::Invalid)
+        );
+        memory.free(held_id).unwrap();
     }
 }
