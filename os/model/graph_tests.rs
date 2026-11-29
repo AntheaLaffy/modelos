@@ -634,6 +634,32 @@ fn graph_composition_returns_the_original_recorders_complete_program() {
         ),
         Err(gpu::Error::Missing)
     ));
+
+    let mut sequence = Sequence::new(
+        &mut desc, descriptor, &mut push, &windows, &local, release, 91, false,
+    )
+    .unwrap();
+    sequence.copy(arena, sink, 32).unwrap();
+    // A selected stage can legitimately be a no-op when fused into another
+    // operation. A pass containing only such a stage still emits no work.
+    let mut visited = false;
+    assert!(matches!(
+        compose_recorded_pass(
+            &graph,
+            class,
+            4,
+            &Fixed,
+            0..1,
+            arena,
+            sequence,
+            |_, _, _, _, _| {
+                visited = true;
+                Ok(())
+            },
+        ),
+        Err(gpu::Error::Missing)
+    ));
+    assert!(visited);
 }
 
 #[test]

@@ -217,7 +217,8 @@ pub fn compose_recorded_pass<'a>(
         _ => gpu::Error::Invalid,
     };
     let pass = declared_pass(graph, class, pass).map_err(graph_error)?;
-    let emitted = walk(
+    let before = sequence.operations();
+    walk(
         graph,
         places,
         layers,
@@ -227,7 +228,7 @@ pub fn compose_recorded_pass<'a>(
         graph_error,
         |op, layer, rows, operands| emit(&mut sequence, op, layer, rows, operands),
     )?;
-    if emitted == 0 {
+    if sequence.operations() == before {
         return Err(gpu::Error::Missing);
     }
     sequence.finish_relocatable()

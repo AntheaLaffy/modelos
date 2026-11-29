@@ -645,6 +645,12 @@ impl<'a> Sequence<'a> {
             captured_base: 0,
         })
     }
+    /// Count actual launches (including captured packets) and copies already
+    /// recorded, including launches whose run has not been flushed yet.
+    pub(crate) fn operations(&self) -> u64 {
+        u64::from(self.kernels) + u64::from(self.copies)
+    }
+
     /// Collect typed relocation sites while the original Sequence records.
     /// An unsupported operation or insufficient trace storage leaves the
     /// fixed-binding Program available without a relocation manifest.
