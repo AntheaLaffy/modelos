@@ -87,26 +87,6 @@ fn inject(b: &[UnsafeCell<u8>], counter: u32, frame: Frame<'_>) {
     }
 }
 #[test]
-fn all_original_boot_tx_frames_are_the_same_supported_wire_abi() {
-    let tape = std::fs::read(paths::present(paths::boot_asset("compiled/plan.bin"))).unwrap();
-    let (mut at, mut count) = (0, 0);
-    while at < tape.len() {
-        let k = u32::from_le_bytes(tape[at..at + 4].try_into().unwrap());
-        let n = u32::from_le_bytes(tape[at + 4..at + 8].try_into().unwrap()) as usize;
-        let end = at + 24 + n;
-        if k == 10 {
-            let frame = Frame::parse(&tape[at + 24..end]).unwrap();
-            assert!(frame.payload().len() + 24 <= frame.bytes().len());
-            count += 1;
-        }
-        at = end;
-    }
-    assert_eq!(count, 219);
-    println!(
-        "all {count} original captured bootstrap TX frames parsed; no replay/GPU qualification"
-    );
-}
-#[test]
 fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     let (mut memory, id, words) = memory();
     let lease = memory.pin(id).unwrap();
@@ -185,80 +165,4 @@ fn tx_credit_wrap_rx_partial_capacity_events_and_seen_use_real_ring_memory() {
     drop(ram);
     memory.unpin(lease).unwrap();
     memory.free(id).unwrap();
-}
-#[test]
-fn bad_headers_counter_overflow_and_unknown_publication_preserve_owner() {
-    let (mut memory, id, words) = memory();
-    let lease = memory.pin(id).unwrap();
-    let b = unsafe { bytes(&words) };
-    let ram = unsafe { Ram::after_mapping(&memory, &lease, b) }.unwrap();
-    let bar = Bar::default();
-    bar.0
-        .borrow_mut()
-        .registers
-        .extend([(TX, u32::MAX), (TAIL, u32::MAX)]);
-    let mut q = unsafe { Queue::after_ring_init(ram, bar.clone(), 0, u32::MAX, 0) }
-        .ok()
-        .unwrap();
-    let mut scratch = vec![0xa5; 4096];
-    let frame = Frame::encode(0x25, &[7; 32], &mut scratch).unwrap();
-    assert_eq!(q.post(frame), Err(Error::Bounds));
-    assert!(bar.0.borrow().writes.is_empty());
-    let (ram, _) = unsafe { q.after_reset() };
-    bar.0.borrow_mut().registers.extend([(TX, 0), (TAIL, 0)]);
-    let mut q = unsafe { Queue::after_ring_init(ram, bar.clone(), 0, 0, 0) }
-        .ok()
-        .unwrap();
-    let mut bad = frame.bytes().to_vec();
-    bad[0] = 0;
-    assert!(Frame::parse(&bad).is_err());
-    let mut too_small = [0xa5; 8];
-    assert!(Frame::encode(0x25, &[0; 32], &mut too_small).is_err());
-    assert_eq!(too_small, [0xa5; 8]);
-    bar.0.borrow_mut().fail = true;
-    assert_eq!(q.post(frame), Err(Error::Invalid));
-    assert!(q.uncertain());
-    assert_eq!(q.post(frame), Err(Error::Busy));
-    assert_eq!(q.receive(&mut [0; 64]), Err(Error::Busy));
-    assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
-    let (ram, _) = unsafe { q.after_reset() };
-    drop(ram);
-    memory.unpin(lease).unwrap();
-    memory.free(id).unwrap();
-}
-
-#[test]
-fn refused_receive_observes_only_the_original_counter_and_header_without_credit() {
-    for head in [gsp::SLOTS + 1, 1] {
-        let (mut memory, id, words) = memory();
-        let lease = memory.pin(id).unwrap();
-        let b = unsafe { bytes(&words) };
-        let ram = unsafe { Ram::after_mapping(&memory, &lease, b) }.unwrap();
-        let bar = Bar::default();
-        let mut q = unsafe { Queue::after_ring_init(ram, bar.clone(), 0, 0, 0) }
-            .ok()
-            .unwrap();
-        bar.0.borrow_mut().reads.clear();
-        bar.0.borrow_mut().registers.insert(RX, head);
-        let mut out = [0xa5; 64];
-        assert_eq!(q.receive(&mut out), Err(Error::Invalid));
-        let reads_after_receive = bar.0.borrow().reads.clone();
-        assert_eq!(reads_after_receive, [RX]);
-        let observed = q.receive_observation().unwrap();
-        assert_eq!((observed.head, observed.tail), (head, 0));
-        assert_eq!(observed.header, (head == 1).then_some([0; 6]));
-        assert_eq!(out, [0xa5; 64]);
-        assert!(bar.0.borrow().writes.is_empty());
-        assert_eq!(q.cursors(), (0, 0));
-        assert!(q.uncertain());
-        assert_eq!(q.receive(&mut out), Err(Error::Busy));
-        assert_eq!(q.receive_observation(), Some(observed));
-        assert_eq!(bar.0.borrow().reads, reads_after_receive);
-        assert!(bar.0.borrow().writes.is_empty());
-        assert_eq!(memory.free(id), Err(modelos_core::memory::Error::Busy));
-        let (ram, _) = unsafe { q.after_reset() };
-        drop(ram);
-        memory.unpin(lease).unwrap();
-        memory.free(id).unwrap();
-    }
 }

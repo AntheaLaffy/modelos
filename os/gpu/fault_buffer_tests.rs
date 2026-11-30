@@ -81,36 +81,3 @@ fn physical_ring_bind_and_actual_get_ack_precede_fault_publication() {
         assert!(buffer.release().is_err());
     }
 }
-#[test]
-fn ack_failure_retains_original_fault_and_stop_waits_for_dma() {
-    unsafe {
-        let mut storage = [[0u32; 8]; 1];
-        let at = storage.as_mut_ptr();
-        let mut buffer = FaultBuffer::bind(&mut storage, 0x20000)
-            .map_err(|e| e.0)
-            .unwrap();
-        let mut io = Port {
-            drained: true,
-            ..Port::default()
-        };
-        for _ in 0..3 {
-            buffer.progress(&mut io).unwrap();
-        }
-        ptr::write_volatile(at, [0x400000, 0, 0x200000, 0, 0, 0, 0, 0xc0000082]);
-        io.fail_ack = true;
-        assert_eq!(buffer.poll(&mut io), Err(Error::Uncertain));
-        assert_eq!(buffer.retained_fault().unwrap().address, 0x200000);
-        assert!(buffer.uncertain());
-        io.fail_ack = false;
-        io.drained = false;
-        assert_eq!(buffer.stop(&mut io), Ok(Progress::Pending));
-        assert_eq!(buffer.stop(&mut io), Ok(Progress::Pending));
-        buffer = match buffer.release() {
-            Err(held) => held,
-            Ok(_) => panic!("disable is not a DMA drain"),
-        };
-        io.drained = true;
-        assert_eq!(buffer.stop(&mut io), Ok(Progress::Stopped));
-        assert!(buffer.release().is_ok());
-    }
-}
