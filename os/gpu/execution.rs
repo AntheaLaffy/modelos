@@ -4,7 +4,7 @@
 //! publish Versions, wait, allocate, or turn several host posts into one post.
 use super::program::{CoherentFlag, Timing};
 use super::{
-    channel::{Channel, Engine},
+    channel::{Channel, Engine, PUSH_WORD_LIMIT},
     page_tables::Mapping,
 };
 use crate::resources::{
@@ -59,7 +59,7 @@ impl<'a> Submission<'a> {
         let end = push.checked_add(words as u64 * 4).ok_or(Error::Invalid)?;
         if push & 3 != 0
             || words == 0
-            || words >= 1 << 21
+            || words >= PUSH_WORD_LIMIT
             || end > 1 << 40
             || !mappings.iter().any(|m| {
                 push >= m.virtual_address() && end <= m.virtual_address().saturating_add(m.bytes())

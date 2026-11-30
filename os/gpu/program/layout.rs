@@ -1,6 +1,12 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
-use crate::gpu::{cubin::align, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
+use crate::gpu::{
+    channel::PUSH_WORD_LIMIT,
+    cubin::align,
+    entry::DriverWindows,
+    launch::{self, LocalStorage},
+    Error, Result,
+};
 
 /// The CB0 placement of a launch in a complete composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -82,7 +88,7 @@ impl StagingLayout {
             .and_then(|n| n.checked_mul(CopySlot::WORDS))
             .and_then(|n| round.checked_mul(14).and_then(|k| n.checked_add(k)))
             .and_then(|n| n.checked_add(13 + Timing::PUSH_WORDS))
-            .filter(|n| *n < (1 << 21))
+            .filter(|&words| words < PUSH_WORD_LIMIT as usize)
             .ok_or(Error::Bounds)?;
         if descriptors > isize::MAX as usize {
             return Err(Error::Bounds);

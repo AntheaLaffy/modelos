@@ -227,7 +227,7 @@ pub fn packet_run(template: &Template<'_>, budget: usize) -> Result<u32> {
         // spends a frame a packet as well as the packet's words. Counting
         // only the words made a run that fitted the budget overflow the
         // submission by 181,899 words once its 5,144 frames were added.
-        let frames = super::runtime::packet_frame().saturating_mul(p as usize + 1);
+        let frames = super::runtime::PACKET_FRAME.saturating_mul(p as usize + 1);
         match total.checked_add(bytes).and_then(|n| n.checked_add(frames)) {
             Some(next) if next <= budget => {
                 total = total.checked_add(bytes).ok_or(gpu::Error::Bounds)?

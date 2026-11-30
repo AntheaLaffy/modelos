@@ -12,7 +12,7 @@ use core::{alloc::Layout, cell::UnsafeCell};
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
     gpu::{
-        channel::Channel,
+        channel::{Channel, PUSH_WORD_LIMIT},
         execution::Flight,
         page_tables::Mapping,
         program::{StagingLayout, Storage},
@@ -21,15 +21,6 @@ use modelos_core::{
     memory::ReservationSource,
     ActivationState, ActivationStep, Error, Result,
 };
-
-/// The words a round's push stream spends besides its own packets: the local
-/// pushbuffer and first context setup, one gather copy a bank (17 CAB5 words
-/// and 6 acquire words, the same 23 `StagingLayout::for_launches` allows), one
-/// root, and the device timer. A prefill round carries far more packet words
-/// than a window does launches, so it adds these to its replay instead.
-fn push_tail_words(max_copies: usize) -> usize {
-    (max_copies + 2) * 23 + 13 + 4096
-}
 
 struct Context<'a> {
     qwen: UnsafeCell<Option<qwen3::Model<'a>>>,
@@ -588,7 +579,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 // (context setup, root, root acquire, release) outside the
                 // packets, and an arena sized by a wider run refuses the
                 // narrower one with `Bounds`.
-                let run = flash::program::packet_run(&template, flash::runtime::packet_budget())
+                let run = flash::program::packet_run(&template, flash::runtime::PACKET_BUDGET)
                     .map_err(|_| Error::Capacity)?;
                 replay = replay.max(
                     flash::program::replay_words(&template, (0, run))
@@ -630,13 +621,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                     // overflowed the arena at packet 4,968
                     // (`PACKET_REFUSE step=packet code=2`).
                     replay
-                        .checked_add(push_tail_words(flash::runtime::MAX_COPIES))
+                        .checked_add(flash::runtime::PACKET_TAIL)
                         .and_then(|n| {
-                            n.checked_add(flash::runtime::packet_frame().checked_mul(packets)?)
+                            n.checked_add(flash::runtime::PACKET_FRAME.checked_mul(packets)?)
                         })
                         .ok_or(Error::Capacity)?,
                 )
-                .min((1 << 21) - 1),
+                .min(PUSH_WORD_LIMIT as usize - 1),
             ..staging
         };
         flash::runtime::layout_note(

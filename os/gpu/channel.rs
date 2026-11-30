@@ -10,7 +10,8 @@ use core::{
     sync::atomic::{fence, Ordering},
 };
 
-pub(super) const PUSH_WORD_LIMIT: u32 = 1 << 21;
+/// Exclusive word limit of a GPFIFO entry.
+pub const PUSH_WORD_LIMIT: u32 = 1 << 21;
 
 /// Actual inherited engine capability; it is not a scheduling priority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
