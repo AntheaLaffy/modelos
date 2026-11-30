@@ -547,7 +547,6 @@ pub(crate) struct Store {
     owner: ObjectId,
     image: u64,
     identity: Option<Identity>,
-    enabled: bool,
     limit: u64,
     /// What its Instance's RAM share leaves this Store (`share`).
     share: u64,
@@ -584,7 +583,6 @@ impl Store {
             },
             image: 0,
             identity: None,
-            enabled: false,
             limit: 0,
             share: u64::MAX,
             disk_limit: 0,
@@ -617,7 +615,7 @@ impl Store {
     }
     /// Whether Image installed this logical Instance owner.
     pub fn enabled(&self) -> bool {
-        self.enabled
+        self.identity.is_some()
     }
     /// No accepted prefix transfer, disk move or reader handoff owns this
     /// Instance. Pressure must not detach its model while these still drain.
@@ -635,13 +633,12 @@ impl Store {
     }
     /// Bind the original logical owner, retained across physical reactivation.
     pub fn enable(&mut self, owner: ObjectId, image: u64, identity: Identity) -> Result<()> {
-        if self.enabled && self.owner != owner {
+        if self.enabled() && self.owner != owner {
             return Err(Error::Stale);
         }
         self.owner = owner;
         self.image = image;
         self.identity = Some(identity);
-        self.enabled = true;
         Ok(())
     }
     /// Update total provider headroom after active Request charges.
@@ -701,7 +698,7 @@ impl Store {
     /// Returns the bytes freed. This is the RAM reclaim `request_room`
     /// takes first and what a smaller RAM share asks of the Store.
     pub fn shed(&mut self, target: u64) -> Result<u64> {
-        if !self.enabled || self.disk_busy() {
+        if !self.enabled() || self.disk_busy() {
             return Ok(0);
         }
         let mut held = self.ram_bytes();
@@ -815,7 +812,7 @@ impl Store {
         scope: u64,
         ticket: u64,
     ) -> Result<PrefixPublish> {
-        if !self.enabled || scope == 0 || self.pending.is_some() || self.disk_busy() {
+        if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
             self.decision(b"busy_or_disabled", work, 0, 0);
             return Ok(PrefixPublish::Skipped);
         }
@@ -949,7 +946,7 @@ impl Store {
         scope: u64,
         ticket: u64,
     ) -> Result<PrefixRestore> {
-        if !self.enabled || scope == 0 || self.pending.is_some() || self.disk_busy() {
+        if !self.enabled() || scope == 0 || self.pending.is_some() || self.disk_busy() {
             return Ok(PrefixRestore::Miss);
         }
         let validity = self.state_validity(scope)?;
@@ -1260,7 +1257,7 @@ impl Store {
             }
             self.scopes.clear();
             self.frames.clear();
-            self.enabled = false;
+            self.identity = None;
         }
         Ok(disk.progress || drained)
     }
@@ -2143,7 +2140,7 @@ impl Store {
         key: u32,
         payload: u64,
     ) -> Result<u64> {
-        if !self.enabled {
+        if !self.enabled() {
             self.enable(
                 ObjectId {
                     namespace: 0,

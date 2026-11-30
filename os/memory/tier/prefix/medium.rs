@@ -600,7 +600,7 @@ impl Store {
         mut medium: Medium<crate::disk::virtio_blk::ModelDisk>,
         instance: u64,
     ) -> core::result::Result<(), (Error, Medium<crate::disk::virtio_blk::ModelDisk>)> {
-        if !self.enabled
+        if !self.enabled()
             || self.cache.is_some()
             || medium.available().is_err()
             || medium.returned.is_some()
@@ -623,7 +623,7 @@ impl Store {
         self.cache.take()
     }
     pub(crate) fn needs_cache(&self) -> bool {
-        self.enabled
+        self.enabled()
             && self.cache.is_none()
             && (self.detaching.is_some()
                 || Medium::<crate::disk::virtio_blk::ModelDisk>::restore_object(self).is_some()
