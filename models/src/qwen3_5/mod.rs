@@ -35,7 +35,7 @@ pub mod prefill;
 pub mod prefill_qkv;
 pub mod prompt;
 pub mod prompt_tables;
-pub mod rounds;
+pub(crate) mod rounds;
 pub mod sampling;
 pub mod specialization;
 pub(crate) mod speculation;
