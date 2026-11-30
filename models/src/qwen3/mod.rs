@@ -11,7 +11,7 @@ pub mod execution;
 
 pub mod arch;
 /// One transformer Op order over admitted original kernel factories.
-pub mod forward;
+pub(crate) mod forward;
 mod vocabulary;
 
 /// Exact private KV snapshot projection; transfers remain Engine-owned.
