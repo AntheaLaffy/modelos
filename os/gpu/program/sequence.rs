@@ -416,6 +416,8 @@ pub struct CopySlot {
     external: bool,
 }
 impl CopySlot {
+    pub(super) const WORDS: usize = 17 + 6;
+
     /// Patch only source, destination and transfer size. Validate the
     /// recorded commands and their release/acquire before writing any data.
     /// The owner drains accepted readers and retains disjoint Mapping ranges.
@@ -453,7 +455,7 @@ impl CopySlot {
     }
 
     fn packet_range(&self) -> Result<core::ops::Range<usize>> {
-        let end = self.at.checked_add(23).ok_or(Error::Bounds)?;
+        let end = self.at.checked_add(Self::WORDS).ok_or(Error::Bounds)?;
         Ok(self.at..end)
     }
 
@@ -654,7 +656,7 @@ impl<'a> Sequence<'a> {
                 return Err(Error::Invalid);
             }
             let value = sequence.value()?;
-            sequence.words(&[0; 23])?;
+            sequence.words(&[0; CopySlot::WORDS])?;
             sequence.descriptor_upload = Some((source, value));
             sequence.copies = 1;
             Ok(())
@@ -1057,7 +1059,8 @@ impl<'a> Sequence<'a> {
             },
             self.push,
         )?;
-        self.words = self.words.checked_add(23).ok_or(Error::Bounds)?;
+        // The slot write checked the full copy and acquire extent.
+        self.words += CopySlot::WORDS;
         self.copies = count;
         if external {
             self.fixed_only();

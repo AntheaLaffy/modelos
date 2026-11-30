@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-use super::Timing;
+use super::{CopySlot, Timing};
 use crate::gpu::{Error, Result};
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
@@ -35,7 +35,7 @@ impl StagingLayout {
         let descriptors = kernels.checked_mul(stride).ok_or(Error::Bounds)?;
         let push_words = copies
             .checked_add(2)
-            .and_then(|n| n.checked_mul(23))
+            .and_then(|n| n.checked_mul(CopySlot::WORDS))
             .and_then(|n| round.checked_mul(14).and_then(|k| n.checked_add(k)))
             .and_then(|n| n.checked_add(13 + Timing::PUSH_WORDS))
             .filter(|n| *n < (1 << 21))

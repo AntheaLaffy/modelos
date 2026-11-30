@@ -64,7 +64,7 @@ impl Storage<'_> {
         let words = if self.initialize_context { 21 } else { 8 };
         let words = words
             + if self.descriptor_source.is_some() {
-                23
+                super::CopySlot::WORDS
             } else {
                 0
             }
