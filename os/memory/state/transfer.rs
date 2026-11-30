@@ -283,7 +283,6 @@ pub struct CopyPlan<'a> {
     snapshot: MappedRange<'a>,
     direction: Direction,
     payload: u64,
-    transferred: u64,
     copies: usize,
     words: usize,
 }
@@ -300,7 +299,6 @@ impl<'a> CopyPlan<'a> {
             return Err(Error::Invalid);
         }
         let mut payload = 0u64;
-        let mut transferred = 0u64;
         let mut copies = 0usize;
         let frame = snapshot.pieces()?;
         for (i, r) in regions.iter().enumerate() {
@@ -341,9 +339,6 @@ impl<'a> CopyPlan<'a> {
                 .checked_add(usize::try_from(parts * mult).map_err(|_| Error::Bounds)?)
                 .ok_or(Error::Bounds)?;
             payload = payload.checked_add(r.bytes).ok_or(Error::Bounds)?;
-            transferred = transferred
-                .checked_add(r.bytes.checked_mul(mult).ok_or(Error::Bounds)?)
-                .ok_or(Error::Bounds)?;
         }
         if snapshot.bytes < payload {
             return Err(Error::Bounds);
@@ -355,7 +350,6 @@ impl<'a> CopyPlan<'a> {
             snapshot,
             direction,
             payload,
-            transferred,
             copies,
             words,
         })
@@ -370,7 +364,10 @@ impl<'a> CopyPlan<'a> {
         self.payload
     }
     pub fn transfer_bytes(&self) -> u64 {
-        self.transferred
+        self.payload + self.regions.iter()
+            .filter(|r| self.direction == Direction::Restore && r.mirror != 0)
+            .map(|r| r.bytes)
+            .sum::<u64>()
     }
     fn each(
         &self,
