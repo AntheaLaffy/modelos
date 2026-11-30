@@ -46,3 +46,12 @@ C6 的 `claimable_prefix` 失败报 `Capacity`（2），该收据与池无关。
 `RamTier::available() -> u32`：只读 clock（`KEPT == 0 && CLASS < 2`），即未用与已释放的 slot，
 不含 profile-kept 和本轮 pin。Step 期 C6 按 `ReadyFacts::expert_capacity()` 的 generation/capacity
 核对后从此发布当前可用数；C7 不必也不应推断 free。`claimable_prefix` 已改用同一个函数计算，两处不会分歧。
+
+## 09:4x 需求值带真实 Object（`1e2a61127`）
+
+- `RamTier::held_objects() -> [Option<Object>; POOL_CHUNKS + 1]`：池已持有的每个 chunk Object 与 tables
+  Object，各带其 placement version。未 adopt 时全 `None`。
+- `PoolGeometry::naming(&held)`：把 identity/version 填到对应 backing；尺寸/tier/version 不符返回 `Stale`
+  （说明池与 geometry 不同代），未持有的位置保持 unnamed。
+- 顺序与 `chunks_at(room)` 一致：N 个 chunk backing 后跟 tables backing。C7 据此只对 `object == Some` 的
+  backing 计已计费，其余照常 charge。
