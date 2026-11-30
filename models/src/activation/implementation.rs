@@ -1126,16 +1126,17 @@ impl modelos_core::model::Factory for Models {
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         let state_contract = flash_state_contract(model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
-        // The floor of the pool this Image's Expert grid sizes, stated before
-        // activation so C7's room query names the same slots and bytes
-        // `Filler::adopt` never goes below; adoption may fill free room above
-        // that floor inside the Instance's own share. A captured Image that
-        // names no residency grid keeps the empty value.
+        // The pool this Image's Expert grid sizes, at the floor `adopt` never
+        // goes below: one RAM chunk Object per `POOL_CHUNK` slots and the
+        // tables' own Object, the shape adoption holds. Room above the floor
+        // comes from the Instance's own share; C7 charges this floor. A
+        // captured Image that names no residency grid keeps the empty value.
         let pool_geometry = match model.pool_sizing() {
             Ok(sizing) => modelos_core::model::experts::PoolGeometry::new(
                 1,
                 model.live().plan.staging_cap,
                 &sizing,
+                0,
             )?,
             Err(_) => modelos_core::model::experts::PoolGeometry::NONE,
         };

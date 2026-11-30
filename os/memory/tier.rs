@@ -187,42 +187,69 @@ impl Sizing {
             _ => pool_slots(room, stride, self.slots() as usize) as u32,
         }
     }
-    /// The one RAM backing and the two logical ranges on it that a pool at
-    /// this sizing takes, for publication in an expert requirement: the
-    /// slots' blobs, then their tables. Each chunk is 2 MiB aligned and the
-    /// tables are page aligned inside the same backing, so nothing is
-    /// charged twice and no Object exists until activation adopts them.
-    pub fn backing_and_regions(
+    /// The chunks `adopt` allocates at this sizing and `room`: each a
+    /// 2 MiB-aligned Object of `stride × slots`, never past `POOL_CHUNK`
+    /// slots, plus one page-aligned Object for the key/clock/usage tables.
+    /// This is the shape adoption actually holds, so a room check that charges
+    /// it sees the same Objects rather than one merged extent.
+    pub fn chunks_at(
         &self,
+        room: u64,
     ) -> crate::Result<(
-        crate::model::experts::Backing,
-        [crate::model::experts::Region; 2],
+        [crate::model::experts::Backing; POOL_CHUNKS + 1],
+        usize,
+        [crate::model::experts::Region; POOL_CHUNKS + 1],
+        usize,
     )> {
         use crate::model::experts::{Backing, Region};
-        let blobs = self.blobs()?;
-        let tables = self.tables()?;
-        let backing = Backing {
+        let stride = self
+            .stride
+            .checked_add(4095)
+            .ok_or(crate::Error::Capacity)?
+            & !4095;
+        let keys = (self.layers as usize)
+            .checked_mul(self.experts as usize)
+            .ok_or(crate::Error::Capacity)?;
+        if stride == 0 || keys == 0 || self.minimum_slots == 0 {
+            return Err(crate::Error::Invalid);
+        }
+        let layout = Tables::new(keys).ok_or(crate::Error::Capacity)?;
+        let want = self.slots_at(room) as usize;
+        let blobs = Backing {
             tier: crate::resources::Tier::Ram,
-            bytes: blobs.checked_add(tables).ok_or(crate::Error::Capacity)?,
+            bytes: 0,
             alignment: 2 << 20,
             object: None,
             version: 0,
         };
-        Ok((
-            backing,
-            [
-                Region {
-                    backing: 0,
-                    offset: 0,
-                    bytes: blobs,
-                },
-                Region {
-                    backing: 0,
-                    offset: blobs,
-                    bytes: tables,
-                },
-            ],
-        ))
+        let mut backings = [blobs; POOL_CHUNKS + 1];
+        let mut regions = [Region {
+            backing: 0,
+            offset: 0,
+            bytes: 0,
+        }; POOL_CHUNKS + 1];
+        let mut have = 0usize;
+        let mut count = 0usize;
+        while have < want && count < POOL_CHUNKS {
+            let slots = (want - have).min(POOL_CHUNK);
+            let bytes = stride
+                .checked_mul(slots as u64)
+                .ok_or(crate::Error::Capacity)?;
+            backings[count].bytes = bytes;
+            regions[count].bytes = bytes;
+            have += slots;
+            count += 1;
+        }
+        // The tables the pool names its slots in, in their own page-aligned
+        // Object exactly as adoption allocates them.
+        let mut tables = blobs;
+        tables.bytes = layout.bytes as u64;
+        tables.alignment = 4096;
+        backings[count] = tables;
+        regions[count].backing = count as u32;
+        regions[count].bytes = layout.bytes as u64;
+        let used = count + 1;
+        Ok((backings, used, regions, used))
     }
 }
 struct Tables {

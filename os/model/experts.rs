@@ -139,19 +139,24 @@ impl<'a> ExpertRequirements<'a> {
 /// One pool's published geometry, owned so an admitted Model can keep it in
 /// its charged frame and lend the requirement out for the grant's life.
 ///
-/// The pool is one RAM backing: the slot blobs, then the key/clock/usage
-/// tables. Both ranges name that backing, so C7 charges it once and still
-/// sees each range.
+/// The shape is the one adoption holds: each RAM chunk the pool takes (one
+/// 2 MiB-aligned Object of whole slots) and the tables' own page-aligned
+/// Object. One region names each backing's whole extent, so a reader that
+/// wants a slot's range reads the same geometry the allocator used.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PoolGeometry {
     generation: u64,
     staging: u32,
     slots: u32,
-    /// `backing[0]` when `pooled`, the empty value otherwise.
-    backing: Backing,
-    regions: [Region; 2],
+    backings: [Backing; POOL_BACKINGS],
+    backings_len: usize,
+    regions: [Region; POOL_BACKINGS],
+    regions_len: usize,
     pooled: bool,
 }
+
+/// One RAM chunk per pool chunk, plus the tables' own backing.
+pub const POOL_BACKINGS: usize = crate::memory::tier::POOL_CHUNKS + 1;
 
 impl Default for PoolGeometry {
     fn default() -> Self {
@@ -165,41 +170,38 @@ impl PoolGeometry {
         generation: 0,
         staging: 0,
         slots: 0,
-        backing: Backing {
+        backings: [Backing {
             tier: Tier::Ram,
             bytes: 0,
             alignment: 0,
             object: None,
             version: 0,
-        },
-        regions: [
-            Region {
-                backing: 0,
-                offset: 0,
-                bytes: 0,
-            },
-            Region {
-                backing: 0,
-                offset: 0,
-                bytes: 0,
-            },
-        ],
+        }; POOL_BACKINGS],
+        backings_len: 0,
+        regions: [Region {
+            backing: 0,
+            offset: 0,
+            bytes: 0,
+        }; POOL_BACKINGS],
+        regions_len: 0,
         pooled: false,
     };
-    /// Describe the pool `sizing` adopts at `generation`: its slot blobs and
-    /// its tables, one backing, two ranges. Nothing is allocated; the value
-    /// states what the activation will take.
-    pub fn new(generation: u64, staging: u32, sizing: &Sizing) -> Result<Self> {
+    /// Describe the pool `sizing` adopts from `room`: the chunks it takes and
+    /// its tables, as separate Objects. Nothing is allocated; the value
+    /// states the shape the activation will hold.
+    pub fn new(generation: u64, staging: u32, sizing: &Sizing, room: u64) -> Result<Self> {
         if generation == 0 {
             return Err(Error::Invalid);
         }
-        let (backing, regions) = sizing.backing_and_regions()?;
+        let (backings, backings_len, regions, regions_len) = sizing.chunks_at(room)?;
         let pool = Self {
             generation,
             staging,
-            slots: sizing.slots(),
-            backing,
+            slots: sizing.slots_at(room),
+            backings,
+            backings_len,
             regions,
+            regions_len,
             pooled: true,
         };
         pool.requirements().check()?;
@@ -207,7 +209,7 @@ impl PoolGeometry {
     }
     /// The requirement this geometry publishes. Its slices borrow this
     /// value, which the Model keeps charged for the grant's life.
-    pub const fn requirements(&self) -> ExpertRequirements<'_> {
+    pub fn requirements(&self) -> ExpertRequirements<'_> {
         if !self.pooled {
             return ExpertRequirements {
                 generation: self.generation,
@@ -221,8 +223,8 @@ impl PoolGeometry {
             generation: self.generation,
             staging: self.staging,
             slots: self.slots,
-            backings: core::slice::from_ref(&self.backing),
-            regions: &self.regions,
+            backings: &self.backings[..self.backings_len],
+            regions: &self.regions[..self.regions_len],
         }
     }
     /// Whether this geometry describes a pool at all.
@@ -237,27 +239,59 @@ mod tests {
     use crate::memory::tier::Sizing;
 
     #[test]
-    fn a_pool_geometry_publishes_one_backing_and_its_two_ranges() {
+    fn a_pool_geometry_publishes_the_chunks_and_tables_it_allocates() {
         let sizing = Sizing {
             stride: 4096,
             layers: 4,
             experts: 8,
             minimum_slots: 16,
         };
-        let pool = PoolGeometry::new(7, 6, &sizing).unwrap();
+        // Room for exactly the floor: one chunk of 16 slots, no second.
+        let pool = PoolGeometry::new(7, 6, &sizing, 16 * 4096).unwrap();
         let requirements = pool.requirements();
         assert_eq!((requirements.generation, requirements.slots), (7, 16));
         assert_eq!(requirements.staging, 6);
-        assert_eq!(requirements.backings.len(), 1);
+        assert_eq!(requirements.backings.len(), 2, "one chunk and the tables");
         assert_eq!(requirements.regions.len(), 2);
-        // Each range sits inside the one backing and they meet, not overlap.
-        let backing = requirements.backings[0];
-        let (blobs, tables) = (requirements.regions[0], requirements.regions[1]);
-        assert_eq!((blobs.offset, tables.offset), (0, blobs.bytes));
-        assert_eq!(blobs.bytes + tables.bytes, backing.bytes);
-        assert_eq!(requirements.check().unwrap(), backing.bytes);
-        assert_eq!(requirements.bytes(Tier::Ram), backing.bytes);
+        let (chunk, tables) = (requirements.backings[0], requirements.backings[1]);
+        assert_eq!(chunk.tier, Tier::Ram);
+        assert_eq!(chunk.bytes, 16 * 4096);
+        assert_eq!(chunk.alignment, 2 << 20);
+        assert!(tables.bytes > 0 && tables.bytes % 4096 == 0);
+        assert_eq!(tables.alignment, 4096);
+        // Each region names its own backing's whole extent.
+        for (index, region) in requirements.regions.iter().enumerate() {
+            assert_eq!(region.backing as usize, index);
+            assert_eq!(
+                (region.offset, region.bytes),
+                (0, requirements.backings[index].bytes)
+            );
+        }
+        assert_eq!(requirements.check().unwrap(), chunk.bytes + tables.bytes);
+        assert_eq!(requirements.bytes(Tier::Ram), chunk.bytes + tables.bytes);
         assert_eq!(requirements.bytes(Tier::Vram), 0);
+    }
+
+    #[test]
+    fn room_beyond_the_floor_adds_whole_chunks_to_the_geometry() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 4,
+            experts: 8,
+            minimum_slots: 1,
+        };
+        let pool = PoolGeometry::new(1, 1, &sizing, 600 * 4096).unwrap();
+        let requirements = pool.requirements();
+        assert_eq!(requirements.slots, 600);
+        assert_eq!(
+            requirements.backings.len(),
+            4,
+            "256 + 256 + 88, then tables"
+        );
+        assert_eq!(requirements.backings[0].bytes, 256 * 4096);
+        assert_eq!(requirements.backings[1].bytes, 256 * 4096);
+        assert_eq!(requirements.backings[2].bytes, 88 * 4096);
+        requirements.check().unwrap();
     }
 
     #[test]
@@ -285,13 +319,27 @@ mod tests {
             experts: 1,
             minimum_slots: 1,
         };
-        assert_eq!(PoolGeometry::new(1, 1, &sizing), Err(Error::Invalid));
+        assert_eq!(
+            PoolGeometry::new(1, 1, &sizing, 1 << 20),
+            Err(Error::Invalid)
+        );
         let sizing = Sizing {
             stride: 4096,
             layers: 1,
             experts: 1,
             minimum_slots: 1,
         };
-        assert_eq!(PoolGeometry::new(0, 1, &sizing), Err(Error::Invalid));
+        assert_eq!(
+            PoolGeometry::new(0, 1, &sizing, 1 << 20),
+            Err(Error::Invalid)
+        );
+        // No room still gives the one-slot floor, never an empty pool.
+        assert_eq!(
+            PoolGeometry::new(1, 1, &sizing, 0)
+                .unwrap()
+                .requirements()
+                .slots,
+            1
+        );
     }
 }
