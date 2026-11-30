@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
-use crate::gpu::{cubin::align, Error, Result};
+use crate::gpu::{cubin::align, launch::{self, LocalStorage}, Error, Result};
 
 /// The CB0 placement of a launch in a complete composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,6 +26,22 @@ impl DescriptorLayout {
             }
         }
     }
+}
+
+pub(super) const ROOT_WORDS: usize = 10;
+const CONTEXT_ROOT_WORDS: usize = 23;
+
+pub(super) fn context_root(
+    descriptor: u64,
+    windows: (u64, u64),
+    local: &LocalStorage,
+) -> Result<[u32; CONTEXT_ROOT_WORDS]> {
+    let local = launch::local_pushbuffer(local)?;
+    let root = launch::pushbuffer_with_windows(descriptor, windows.0, windows.1)?;
+    let mut words = [0; CONTEXT_ROOT_WORDS];
+    words[..local.len()].copy_from_slice(&local);
+    words[local.len()..].copy_from_slice(&root);
+    Ok(words)
 }
 
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
@@ -76,13 +92,14 @@ impl StagingLayout {
         })
     }
 
-    /// Exact inherited-context command geometry for a complete composition.
+    /// Exact command geometry for a complete composition.
     /// Give each launch's CB0 layout in recording order. A captured launch
     /// whose bank stays in the Image has zero recorded CB0 bytes. Count each
     /// emitted root, each separate native or worker acquire, every COPY
     /// including descriptor upload, and every standalone CE release or report.
     /// A worker publication occupies a QMD field and one relocation site.
-    /// The returned site count also covers retaining the same recording.
+    /// Include context setup when the first root programs local storage and
+    /// address-space windows. The returned site count also covers retention.
     pub fn for_composition(
         launches: impl IntoIterator<Item = DescriptorLayout>,
         roots: usize,
@@ -90,6 +107,7 @@ impl StagingLayout {
         copies: usize,
         semaphores: usize,
         worker_publications: usize,
+        initialize_context: bool,
     ) -> Result<(Self, usize)> {
         let mut descriptors = 0;
         let mut kernels = 0usize;
@@ -100,9 +118,14 @@ impl StagingLayout {
         if roots == 0 || roots > kernels || worker_publications > roots {
             return Err(Error::Invalid);
         }
-        let mut push_words = 0usize;
+        let mut push_words = if initialize_context { CONTEXT_ROOT_WORDS - ROOT_WORDS } else { 0 };
         let mut sites = kernels.checked_add(worker_publications).ok_or(Error::Bounds)?;
-        for (count, words) in [(roots, 10), (acquires, 6), (copies, CopySlot::WORDS), (semaphores, 8)] {
+        for (count, words) in [
+            (roots, ROOT_WORDS),
+            (acquires, 6),
+            (copies, CopySlot::WORDS),
+            (semaphores, 8),
+        ] {
             push_words = count.checked_mul(words)
                 .and_then(|extent| push_words.checked_add(extent))
                 .ok_or(Error::Bounds)?;

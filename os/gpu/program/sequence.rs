@@ -3,7 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    layout::{DescriptorLayout, StagingLayout},
+    layout::{context_root, DescriptorLayout, StagingLayout},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
@@ -274,7 +274,7 @@ pub struct Recording {
 /// name this recording's binding. A consumer installing a reusable template
 /// must preserve that binding or patch the declared locations before use.
 pub struct RecordedProgram<'a> {
-    layout: RecordedLayout,
+    pub(super) layout: RecordedLayout,
     pub(super) addresses: SlotAddresses,
     recording: Recording,
     descriptors: &'a [u8],
@@ -285,10 +285,11 @@ pub struct RecordedProgram<'a> {
 }
 
 #[derive(Clone, Copy)]
-struct RecordedLayout {
+pub(super) struct RecordedLayout {
     release_value: u32,
-    windows: (u64, u64),
-    local: (u64, u64, u32, u32),
+    pub(super) windows: (u64, u64),
+    pub(super) local: LocalStorage,
+    initialize_context: bool,
 }
 
 fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
@@ -389,11 +390,10 @@ impl RecordedProgram<'_> {
         if relocated && self.relocations.is_empty() {
             return Err(Error::Unsupported);
         }
-        // A retained recording cannot initialize the inherited context.
-        if storage.initialize_context
+        if storage.initialize_context != layout.initialize_context
             || layout.release_value != storage.value
             || layout.windows != (storage.windows.local, storage.windows.shared)
-            || layout.local != local_layout(&storage.local)
+            || local_layout(&layout.local) != local_layout(&storage.local)
         {
             return Err(Error::Invalid);
         }
@@ -609,7 +609,7 @@ impl<'a> Sequence<'a> {
     /// `finish_template` checks that every required site was recorded.
     pub fn with_relocations(mut self, slots: &'a mut [RelocationSlot]) -> Self {
         let mut trace = RelocationTrace::new(slots);
-        if self.initialize || self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
+        if self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
             trace.unsupported();
         }
         self.relocations = Some(trace);
@@ -746,24 +746,21 @@ impl<'a> Sequence<'a> {
             return Ok(());
         }
         let root = self.list.root;
-        if self.roots == 0 && self.initialize {
-            self.words(&launch::local_pushbuffer(self.local)?)?;
-            self.words(&launch::pushbuffer_with_windows(
-                root,
-                self.windows.local,
-                self.windows.shared,
-            )?)?;
+        let words = self.words;
+        let initialize = self.roots == 0 && self.initialize;
+        if initialize {
+            let windows = (self.windows.local, self.windows.shared);
+            self.words(&context_root(root, windows, self.local)?)?;
         } else {
-            let words = self.words;
             self.words(&launch::pushbuffer(root)?)?;
-            if let Some(descriptor) = root
-                .checked_sub(self.base)
-                .and_then(|n| usize::try_from(n).ok())
-            {
-                self.note_relocation(RelocationSite::Root { words, descriptor });
-            } else {
-                self.fixed_only();
-            }
+        }
+        if let Some(descriptor) = root
+            .checked_sub(self.base)
+            .and_then(|n| usize::try_from(n).ok())
+        {
+            self.note_relocation(RelocationSite::Root { words, descriptor, initialize });
+        } else {
+            self.fixed_only();
         }
         if wait {
             self.acquire(self.run_value)?;
@@ -1124,7 +1121,7 @@ impl<'a> Sequence<'a> {
     /// may only be rebound to the original slot. A requested trace must be complete.
     pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
-        if self.initialize || self.live_worker_flags || recording.kernels == 0 {
+        if self.live_worker_flags || recording.kernels == 0 {
             return Err(Error::Unsupported);
         }
         let addresses = SlotAddresses {
@@ -1135,17 +1132,21 @@ impl<'a> Sequence<'a> {
         };
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
+        let layout = RecordedLayout {
+            release_value: self.final_value,
+            windows: (self.windows.local, self.windows.shared),
+            local: *self.local,
+            initialize_context: self.initialize,
+        };
         let (relocations, worker_sites) = match self.relocations {
-            Some(trace) => trace.finish(descriptors, push_words, addresses, recording, self.workers)?,
+            Some(trace) => trace.finish(
+                descriptors, push_words, addresses, recording, self.workers, layout,
+            )?,
             None => (&[][..], 0),
         };
         Ok(RecordedProgram {
             addresses,
-            layout: RecordedLayout {
-                release_value: self.final_value,
-                windows: (self.windows.local, self.windows.shared),
-                local: local_layout(self.local),
-            },
+            layout,
             recording,
             descriptors,
             push_words,
@@ -1735,6 +1736,11 @@ mod encoding_tests {
 
     #[test]
     fn relocating_a_composed_program_with_workers_matches_direct_recording() {
+        verify_relocated_composition(false);
+        verify_relocated_composition(true);
+    }
+
+    fn verify_relocated_composition(initialize: bool) {
         use crate::{
             gpu::{
                 page_tables::Mapping,
@@ -1766,7 +1772,7 @@ mod encoding_tests {
                 }
             }
 
-            fn storage<'a>(&'a mut self, maps: &'a [Mapping; 3]) -> Storage<'a> {
+            fn storage<'a>(&'a mut self, maps: &'a [Mapping; 3], initialize: bool) -> Storage<'a> {
                 let op = op();
                 let [descriptor, source, commands] = maps;
                 let reports = MappedRange::new(commands, 1040, 32).unwrap();
@@ -1783,7 +1789,7 @@ mod encoding_tests {
                     value: 91,
                     windows: op.windows,
                     local: op.local,
-                    initialize_context: false,
+                    initialize_context: initialize,
                 }
             }
         }
@@ -1804,7 +1810,7 @@ mod encoding_tests {
                 &storage.local,
                 storage.signal.address(),
                 storage.value,
-                false,
+                storage.initialize_context,
             )
             .unwrap()
             .with_relocations(trace);
@@ -1937,7 +1943,7 @@ mod encoding_tests {
         let argument = 0x1567_u64.to_le_bytes();
 
         let mut first = Slot::new();
-        let mut storage = first.storage(&from);
+        let mut storage = first.storage(&from, initialize);
         let capacity = StagingLayout {
             descriptors: storage.descriptor_bytes.len(),
             push_words: storage.push_words.len(),
@@ -1960,6 +1966,7 @@ mod encoding_tests {
             3,
             4,
             1,
+            initialize,
         ).unwrap();
         assert_eq!(recording.command_extents(), planned);
         let mut source = [0; 8192];
@@ -2022,12 +2029,12 @@ mod encoding_tests {
         assert_eq!(template.recorded_copy(), Some(old_copy));
 
         let mut reused = Slot::new();
-        let mut original_slot = reused.storage(&from);
+        let mut original_slot = reused.storage(&from, initialize);
         let replayed = template
             .prepare(&mut original_slot, Some(new_copy), false, &workers)
             .unwrap();
         let mut direct = Slot::new();
-        let mut direct_slot = direct.storage(&from);
+        let mut direct_slot = direct.storage(&from, initialize);
         let mut direct_sites = [RelocationSlot::EMPTY; 20];
         let (direct, _) = record(
             &mut direct_slot,
@@ -2045,7 +2052,7 @@ mod encoding_tests {
         assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words());
 
         let mut second = Slot::new();
-        let mut target = second.storage(&to);
+        let mut target = second.storage(&to, initialize);
         assert_eq!(
             template.prepare(&mut target, Some(new_copy), false, &workers),
             Err(Error::Invalid),
@@ -2057,13 +2064,13 @@ mod encoding_tests {
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
-        target.initialize_context = true;
+        target.initialize_context = !initialize;
         assert_eq!(
             template.prepare(&mut target, Some(new_copy), true, &workers),
             Err(Error::Invalid)
         );
         assert_eq!(target.push_words[0], 0);
-        target.initialize_context = false;
+        target.initialize_context = initialize;
         let aliases_release = CopyOperands {
             source: target.signal.address(),
             bytes: 4,
@@ -2088,7 +2095,7 @@ mod encoding_tests {
             .unwrap();
 
         let mut fresh = Slot::new();
-        let mut fresh_storage = fresh.storage(&to);
+        let mut fresh_storage = fresh.storage(&to, initialize);
         let mut fresh_sites = [RelocationSlot::EMPTY; 20];
         let (fresh, _) = record(
             &mut fresh_storage,
@@ -2183,7 +2190,7 @@ mod encoding_tests {
         );
         for site in crate::gpu::program::relocation::sites(image.relocations) {
             match site {
-                RelocationSite::Root { words, descriptor } => {
+                RelocationSite::Root { words, descriptor, initialize: false } => {
                     assert_eq!(
                         &image.push_words()[words..words + 10],
                         &launch::pushbuffer(0x500000000 + descriptor as u64).unwrap()
@@ -2202,12 +2209,13 @@ mod encoding_tests {
     }
 
     #[test]
-    fn relocatable_finish_rejects_short_trace_fresh_context_and_changed_root() {
+    fn relocatable_finish_rejects_short_trace_and_changed_root() {
         let op = op();
         for (initialize, capacity, changed_root, expected) in [
             (false, 0, false, Error::Bounds),
-            (true, 0, false, Error::Unsupported),
+            (true, 0, false, Error::Bounds),
             (false, 8, true, Error::Invalid),
+            (true, 8, true, Error::Invalid),
         ] {
             let mut stage = Stage([0; 8192]);
             let mut push = [0; 128];
@@ -2237,9 +2245,17 @@ mod encoding_tests {
                 .unwrap();
             if changed_root {
                 sequence.flush(false).unwrap();
-                let root = launch::pushbuffer(sequence.first_root).unwrap();
-                assert_eq!(&sequence.push[..root.len()], &root);
-                sequence.push[7] ^= 1;
+                if initialize {
+                    let root = context_root(
+                        sequence.first_root, (op.windows.local, op.windows.shared), &op.local,
+                    ).unwrap();
+                    assert_eq!(&sequence.push[..root.len()], &root);
+                    sequence.push[0] ^= 1;
+                } else {
+                    let root = launch::pushbuffer(sequence.first_root).unwrap();
+                    assert_eq!(&sequence.push[..root.len()], &root);
+                    sequence.push[7] ^= 1;
+                }
             }
             assert!(matches!(sequence.finish_template(), Err(error) if error == expected));
         }

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
 use super::{
-    arguments::{constant0_address, seal_qmd}, CoherentFlag, CopyOperands, CopySlot, KernelSite,
-    RecordedProgram, Recording, Storage,
+    arguments::{constant0_address, seal_qmd}, layout::context_root, sequence::RecordedLayout,
+    CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
 };
 use crate::gpu::{dma, launch, Error, Result};
 use core::{mem::MaybeUninit, num::NonZeroUsize};
@@ -11,7 +11,7 @@ use core::{mem::MaybeUninit, num::NonZeroUsize};
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
     Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
-    Root { words: usize, descriptor: usize },
+    Root { words: usize, descriptor: usize, initialize: bool },
     Copy { slot: CopySlot, operands: CopyOperands },
     DescriptorUpload(CopySlot),
     Acquire { words: usize, value: u32 },
@@ -33,11 +33,17 @@ impl RelocationSite {
     fn push_command(
         self,
         addresses: SlotAddresses,
+        layout: RecordedLayout,
         emit: impl FnOnce(usize, &[u32]) -> Result<()>,
     ) -> Result<()> {
         match self {
-            Self::Root { words, descriptor } => {
-                emit(words, &launch::pushbuffer(addresses.descriptor(descriptor)?)?)
+            Self::Root { words, descriptor, initialize } => {
+                let qmd = addresses.descriptor(descriptor)?;
+                if initialize {
+                    emit(words, &context_root(qmd, layout.windows, &layout.local)?)
+                } else {
+                    emit(words, &launch::pushbuffer(qmd)?)
+                }
             }
             Self::Acquire { words, value } => {
                 emit(words, &launch::acquire_pushbuffer(addresses.signal, value)?)
@@ -112,6 +118,7 @@ impl<'a> Trace<'a> {
         addresses: SlotAddresses,
         recording: Recording,
         workers: &[&CoherentFlag<'_>],
+        layout: RecordedLayout,
     ) -> Result<(&'a [RelocationSlot], usize)> {
         if let Some(error) = self.error {
             return Err(error);
@@ -189,7 +196,7 @@ impl<'a> Trace<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                command => command.push_command(addresses, |at, expected| {
+                command => command.push_command(addresses, layout, |at, expected| {
                     let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
                     if push_words.get(at..end) != Some(expected) {
                         return Err(Error::Invalid);
@@ -346,7 +353,7 @@ pub(super) fn apply(
                     target.push_words,
                 )?;
             }
-            command => command.push_command(new, |at, words| {
+            command => command.push_command(new, source.layout, |at, words| {
                 target.push_words[at..at + words.len()].copy_from_slice(words);
                 Ok(())
             })?,
