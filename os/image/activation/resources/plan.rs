@@ -1136,8 +1136,8 @@ mod tests {
 
     #[test]
     fn adopted_experts_publish_only_after_exact_objects_and_budget_are_checked() {
-        use crate::model::experts::PoolGeometry;
-        use crate::memory::tier::{Sizing, POOL_BACKINGS, POOL_CHUNKS};
+        use crate::memory::tier::{Sizing, POOL_CHUNKS};
+        use crate::model::experts::{PoolGeometry, POOL_BACKINGS};
         let mut memory = memory::ObjectMemory::<8, 8>::new(97);
         memory.add_range(Tier::Ram, Range { address: 2 * MIB, bytes: 8 * MIB }).unwrap();
         let floor = Box::leak(Box::new(PoolGeometry::new(17, 2, &Sizing {
