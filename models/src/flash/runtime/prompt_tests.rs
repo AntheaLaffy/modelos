@@ -3469,7 +3469,6 @@ with patch.object(flash_image,'directory',configured):
                 None,
                 None,
                 None,
-                crate::flash::program::capture_delta(&model),
             )
             .unwrap()
             .with_bank(&bank);

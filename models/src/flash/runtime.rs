@@ -2087,7 +2087,6 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
-        let run_delta = crate::flash::program::capture_delta(self.model());
         let program = match model.compile_template(
             index,
             registry,
@@ -2104,7 +2103,6 @@ impl<'a> FlashSlot<'a> {
             } else {
                 None
             },
-            run_delta,
         ) {
             Ok(program) => program,
             Err(error) => {
