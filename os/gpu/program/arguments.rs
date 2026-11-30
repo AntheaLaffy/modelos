@@ -11,8 +11,6 @@ pub(super) struct KernelArguments {
     pub(super) start: usize,
     pub(super) bytes: usize,
     pub(super) qmd: usize,
-    pub(super) entry: [u32; 2],
-    pub(super) constant0: [u32; 2],
 }
 
 /// Actual locations in the original encoder's finished descriptor image.
@@ -34,11 +32,6 @@ impl KernelArguments {
         let qmd = descriptors
             .get(self.qmd..self.qmd + 384)
             .ok_or(Error::Bounds)?;
-        if [qmd_word(qmd, 32), qmd_word(qmd, 33)] != self.entry
-            || [qmd_word(qmd, 42), qmd_word(qmd, 43)] != self.constant0
-        {
-            return Err(Error::Invalid);
-        }
         let word = |at| qmd_word(qmd, at);
         let constant0 = (u64::from(word(42)) << 6) | (u64::from(word(43) & 0x7ffff) << 38);
         let release = u64::from(word(15)) | (u64::from(word(16) & 0x1ffffff) << 32);

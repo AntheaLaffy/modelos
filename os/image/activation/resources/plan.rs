@@ -1230,6 +1230,8 @@ mod tests {
     #[test]
     fn architecture_prepare_geometry_uses_two_charged_coallocations() {
         let region = |bytes, alignment| PreparationRegion { bytes, alignment };
+        let relocations = core::alloc::Layout::array::<RelocationSlot>(4).unwrap();
+        let relocations = region(relocations.size() as u64, relocations.align() as u64);
         let slot = PreparationSlotLayout {
             rows: region(1024, 16),
             descriptor_source: region(4096, 256),
@@ -1237,13 +1239,13 @@ mod tests {
             push: region(512, 4),
             readback: region(8, 8),
             signal: region(4, 4),
-            relocations: region(256, 16),
+            relocations,
             extra: region(16, 16),
         };
         let declared = PreparationLayout {
             template_descriptors: region(4096, 256),
             template_push: region(512, 4),
-            template_relocations: region(256, 16),
+            template_relocations: relocations,
             slots: [Some(slot), Some(slot)],
         };
         let prepare = PrepareRequirements::from_layout(declared).unwrap();

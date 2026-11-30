@@ -180,8 +180,6 @@ fn encode_kernel(
         start: bank + prototype.parameter_base as usize,
         bytes: prototype.parameter_bytes as usize,
         qmd,
-        entry: [words[32], words[33]],
-        constant0: [words[42], words[43]],
     })
 }
 
