@@ -102,22 +102,11 @@ impl PartialEq for BindingKey<'_> {
                 .iter()
                 .flatten()
                 .copied()
-                .all(|a| other_ports.next().is_some_and(|b| same_operand(a, b)))
+                .all(|a| other_ports.next().is_some_and(|b| a.same_view(b)))
             && other_ports.next().is_none()
     }
 }
 impl Eq for BindingKey<'_> {}
-
-// A live Mapping owns its immutable placement lease, so the Mapping itself
-// is the retained identity for a binding.
-fn same_operand(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
-    a.address() == b.address()
-        && a.bytes() == b.bytes()
-        && a.more().len() == b.more().len()
-        && a.mappings()
-            .zip(b.mappings())
-            .all(|(x, y)| core::ptr::eq(x, y))
-}
 
 /// Small writable regions separately reserved for each known preparation.
 /// A descriptor upload, when required, has independent CPU-written staging.
@@ -316,7 +305,7 @@ impl<'a> InstalledProgram<'a> {
                 .all(|original| {
                     self.in_slot(original, areas)
                         .zip(actual.next())
-                        .is_some_and(|(wanted, actual)| same_operand(wanted, actual))
+                        .is_some_and(|(wanted, actual)| wanted.same_view(actual))
                 })
             && actual.next().is_none()
     }

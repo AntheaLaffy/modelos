@@ -145,12 +145,15 @@ impl<'a> MappedRange<'a> {
         let (Ok(a), Ok(b)) = (self.head(self.bytes), other.head(other.bytes)) else {
             return false;
         };
-        a.address() == b.address()
-            && a.bytes == b.bytes
-            && a.more.len() == b.more.len()
-            && a.mappings()
-                .zip(b.mappings())
-                .all(|(x, y)| core::ptr::eq(x, y))
+        a.same_view(b)
+    }
+
+    /// Compare the complete retained view, including Mapping order for sparse ranges.
+    pub(crate) fn same_view(self, other: MappedRange<'_>) -> bool {
+        self.address() == other.address()
+            && self.bytes == other.bytes
+            && self.mappings().map(core::ptr::from_ref)
+                .eq(other.mappings().map(core::ptr::from_ref))
     }
     /// Intersect VA or actual Object bytes, including two VAs that alias
     /// the same Object. The VA check also covers sparse ranges.
