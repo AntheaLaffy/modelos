@@ -258,21 +258,6 @@ impl<'image> Model<'image> {
             expert_bytes,
         })
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_expert_product<'a>(
-        &'a self,
-        p: &Product<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.mmq_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn mmq_calls(
         &self,
         p: &Product<'_>,

@@ -957,21 +957,6 @@ impl<'image> Model<'image> {
             .map_err(|_| gpu::Error::Bounds)?;
         sink(a.call(48, [grid, n, 1]))
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_expert_hidden<'a>(
-        &'a self,
-        p: &Hidden<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hidden_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn hidden_calls(
         &self,
         p: &Hidden<'_>,
