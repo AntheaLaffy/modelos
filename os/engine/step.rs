@@ -1055,12 +1055,6 @@ impl<'a> Gpu<'a> {
         };
         let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
-        unsafe {
-            core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
-        }
-        let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        native.normalize(rows, self.quantum)?;
-        let batch: &'a [Work] = rows;
         let plan = match epoch {
             Some(epoch) => {
                 let slot = self.planned_slot.take().ok_or(Error::State)?;
@@ -1068,8 +1062,8 @@ impl<'a> Gpu<'a> {
                 let pending = prepare_known(planner.intent()?, slot.identity())?;
                 let intent = pending.intent();
                 if !pending.is_current(epoch, slot.identity())
-                    || intent.entries.len() != batch.len()
-                    || intent.entries.iter().zip(batch).any(|(entry, work)| {
+                    || intent.entries.len() != work.len()
+                    || intent.entries.iter().zip(work).any(|(entry, work)| {
                         entry.request.slot != work.handle.slot
                             || entry.request.generation != work.handle.generation
                             || entry.request.request != work.request
@@ -1084,6 +1078,23 @@ impl<'a> Gpu<'a> {
             None if self.planned_slot.is_none() => None,
             None => return Err(Error::State),
         };
+        unsafe {
+            core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
+        }
+        let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
+        native.normalize(rows, self.quantum)?;
+        let batch: &'a [Work] = rows;
+        if let Some((pending, _)) = &plan {
+            if pending
+                .intent()
+                .entries
+                .iter()
+                .zip(batch)
+                .any(|(entry, work)| entry.useful_tokens != work.count)
+            {
+                return Err(Error::Stale);
+            }
+        }
         let planned_slot = plan.as_ref().map(|(_, slot)| slot.identity());
         let id = StepId::reserve_after(previous_serial)?;
         let serial = id.get();

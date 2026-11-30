@@ -869,6 +869,7 @@ mod continuation {
         serial: u64,
         idle: bool,
         retained: Option<RetainedFixture>,
+        planned_round: Option<crate::engine::policy::StepRound>,
     }
 
     struct RetainedFixture {
@@ -1063,7 +1064,16 @@ mod continuation {
         fn release(&mut self, _: Work) -> Result<()> {
             Err(Error::State)
         }
+        fn plan_round(&mut self, round: crate::engine::policy::StepRound) {
+            self.planned_round = Some(round);
+        }
         fn normalize(&self, batch: &mut [Work], quantum: u32) -> Result<()> {
+            if self.planned_round == Some(crate::engine::policy::StepRound::Prefill) {
+                for row in batch {
+                    row.count = 1;
+                }
+                return Ok(());
+            }
             let cap = self.cpu.counts.normalized.get();
             if cap != 0 {
                 for work in batch {
@@ -1346,6 +1356,7 @@ mod continuation {
             serial: 0,
             idle: true,
             retained,
+            planned_round: None,
         }));
         let image = crate::Image::candidate(
             crate::Identity {
@@ -1394,11 +1405,12 @@ mod continuation {
         let slots = program.slots;
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, _) = fixture_with_retained(false, Some(program));
-        let row = work();
+        let row = Work { count: 2, ..work() };
         let mut version = crate::memory::Version::default();
         assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
         let mut request = ReadyRequest {
-            phase: ReadyPhase::Decode,
+            phase: ReadyPhase::Prefill,
+            remaining_prompt: 2,
             remaining_output: 2,
             ready_tokens: 1,
             committed_version: version,
@@ -1426,7 +1438,7 @@ mod continuation {
             in_flight: &[],
         };
         let budget = TokenBudget {
-            round: StepRound::Slots,
+            round: StepRound::Prefill,
             useful_tokens: 1,
             passes: &[PassLimit {
                 physical_rows: 1,
@@ -1450,7 +1462,7 @@ mod continuation {
             ..ready.epoch
         };
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Decode, &[row], stale),
+            gpu.post_planned_gpu(Phase::Prefill, &[row], stale),
             Err(Error::Stale)
         );
         assert!(slots.reserve().unwrap().is_some());
@@ -1460,7 +1472,7 @@ mod continuation {
             .unwrap();
         let slot = gpu.planned_slot.as_ref().unwrap().identity();
         assert_eq!(
-            gpu.post_planned_gpu(Phase::Decode, &[row], ready.epoch),
+            gpu.post_planned_gpu(Phase::Prefill, &[row], ready.epoch),
             Ok(false)
         );
         assert_eq!(gpu.in_flight_program(), Some((gpu.serial, slot)));
