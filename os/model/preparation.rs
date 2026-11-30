@@ -13,8 +13,6 @@ use crate::{
 };
 use core::{cell::UnsafeCell, mem::size_of};
 
-const PREPARATION_RANGES: usize = 3 + PREPARATION_SLOTS * 8;
-
 /// Complete owner-issued identities for installing and binding one Program.
 ///
 /// The Image capability forms the template key. The domain invalidates a
@@ -266,24 +264,18 @@ impl<'a> PreparationHandoff<'a> {
             return Err(Error::Invalid);
         }
 
-        let mut ranges = [None; PREPARATION_RANGES];
-        ranges[..3].copy_from_slice(&template.ranges());
-        for (index, slot) in slots.iter().enumerate() {
-            if let Some(slot) = slot {
-                let start = 3 + index * 8;
-                ranges[start..start + 8].copy_from_slice(&slot.ranges());
-            }
-        }
-        for (index, range) in ranges.iter().copied().enumerate() {
-            if let Some(range) = range {
-                if ranges[..index]
-                    .iter()
-                    .flatten()
-                    .copied()
-                    .any(|prior| prior.overlaps(range))
-                {
-                    return Err(Error::Invalid);
-                }
+        let ranges = template
+            .ranges()
+            .into_iter()
+            .chain(slots.iter().flatten().flat_map(PreparationSlot::ranges))
+            .flatten();
+        for (index, range) in ranges.clone().enumerate() {
+            if ranges
+                .clone()
+                .take(index)
+                .any(|prior| prior.overlaps(range))
+            {
+                return Err(Error::Invalid);
             }
         }
         Ok(Self { template, slots })
