@@ -170,10 +170,11 @@ mod tier {
         ) -> Result<crate::image::activation::residency::Part> {
             use crate::image::activation::residency::Part;
             if index == self.active && self.vram != 0 {
+                let staging = self.staging.as_ref().ok_or(Error::State)?;
                 return Ok(Part {
-                    object: self.staging().ok_or(Error::State)?,
+                    object: staging.object(),
                     offset: 0,
-                    bytes: self.staging_bytes().ok_or(Error::State)?,
+                    bytes: staging.physical().bytes,
                     va: 0,
                 });
             }
@@ -320,10 +321,6 @@ mod tier {
         /// The staging chunk VRAM chunks fill through.
         pub fn staging(&self) -> Option<crate::memory::ObjectId> {
             self.staging.as_ref().map(RamBuffer::object)
-        }
-        /// That staging chunk's extent.
-        pub fn staging_bytes(&self) -> Option<u64> {
-            self.staging.as_ref().map(|b| b.physical().bytes)
         }
         /// Every RAM buffer this tier holds.
         pub fn buffers(&self) -> impl Iterator<Item = &RamBuffer> {
