@@ -233,7 +233,8 @@ pub(super) fn apply(
             )?,
             RelocationSite::Copy(slot) => {
                 let operands = slot.recorded_operands(target.push_words)?;
-                slot.relocate_signal(new.signal, operands, target.push_words)?;
+                slot.on_signal(new.signal)?
+                    .write(operands, target.push_words)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let recorded = slot.recorded_operands(target.push_words)?;
@@ -247,8 +248,7 @@ pub(super) fn apply(
                 {
                     return Err(Error::Invalid);
                 }
-                slot.relocate_signal(
-                    new.signal,
+                slot.on_signal(new.signal)?.write(
                     CopyOperands {
                         source: new.descriptor_source.ok_or(Error::Invalid)?,
                         destination: new.descriptors,

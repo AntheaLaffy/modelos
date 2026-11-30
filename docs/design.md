@@ -406,6 +406,7 @@ in its own files.
 
 ## 7. Engineering form and how the work runs
 
+- No compatibility layers: callers move to the new interface in the same change and the old code is deleted.
 - Adding a model and optimizing performance are easy (162). No unnecessary
   gate, check or refusal (157). What does not fit the design, and old code that
   misleads, is removed at once (293, 304). The code is organized as the best

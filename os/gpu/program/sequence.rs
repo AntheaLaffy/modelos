@@ -533,15 +533,6 @@ impl CopySlot {
         push.get_mut(self.at..end).ok_or(Error::Bounds)
     }
 
-    pub(super) fn relocate_signal(
-        self,
-        release: u64,
-        operands: CopyOperands,
-        push: &mut [u32],
-    ) -> Result<()> {
-        self.on_signal(release)?.write(operands, push)
-    }
-
     pub(super) fn on_signal(self, release: u64) -> Result<Self> {
         if self.external {
             return Err(Error::Unsupported);
@@ -549,7 +540,7 @@ impl CopySlot {
         Ok(Self { release, ..self })
     }
 
-    fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
+    pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
         let (copy, wait) = self.encode(operands)?;
         let out = self.words(push)?;
         out[..17].copy_from_slice(&copy);
