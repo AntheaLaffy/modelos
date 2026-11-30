@@ -293,7 +293,6 @@ struct RecordedLayout {
     release_value: u32,
     windows: (u64, u64),
     local: (u64, u64, u32, u32),
-    initialize: bool,
 }
 
 fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
@@ -375,19 +374,19 @@ impl RecordedProgram<'_> {
         storage.validate()?;
         let layout = self.layout;
         let addresses = SlotAddresses::for_storage(storage);
-        if layout.release_value != storage.value
+        // A retained recording cannot initialize the inherited context.
+        if storage.initialize_context
+            || layout.release_value != storage.value
             || layout.windows != (storage.windows.local, storage.windows.shared)
             || layout.local != local_layout(&storage.local)
         {
             return Err(Error::Invalid);
         }
         let ports_match = if relocated {
-            !layout.initialize
-                && !storage.initialize_context
-                && self.addresses.descriptor_source.is_some() == addresses.descriptor_source.is_some()
+            self.addresses.descriptor_source.is_some() == addresses.descriptor_source.is_some()
                 && self.addresses.reports.is_some() == addresses.reports.is_some()
         } else {
-            self.addresses == addresses && layout.initialize == storage.initialize_context
+            self.addresses == addresses
         };
         if !ports_match {
             return Err(Error::Invalid);
@@ -1073,7 +1072,6 @@ impl<'a> Sequence<'a> {
                 release_value: self.final_value,
                 windows: (self.windows.local, self.windows.shared),
                 local: local_layout(self.local),
-                initialize: self.initialize,
             },
             recording,
             descriptors: &self.stage[..recording.bytes],
@@ -1498,6 +1496,13 @@ mod encoding_tests {
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
+        storage.initialize_context = true;
+        assert_eq!(
+            template.prepare(&mut storage, Some(operands), false),
+            Err(Error::Invalid)
+        );
+        assert_eq!(storage.push_words[0], 0xffffffff);
+        storage.initialize_context = false;
         assert_eq!(
             template.prepare(&mut storage, None, false),
             Err(Error::Invalid)
@@ -1729,6 +1734,13 @@ mod encoding_tests {
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
+        target.initialize_context = true;
+        assert_eq!(
+            template.prepare(&mut target, Some(new_copy), true),
+            Err(Error::Invalid)
+        );
+        assert_eq!(target.push_words[0], 0);
+        target.initialize_context = false;
         let aliases_release = CopyOperands {
             source: target.signal.address(),
             bytes: 4,
