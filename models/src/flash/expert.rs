@@ -671,21 +671,6 @@ impl<'image> Model<'image> {
     }
     /// The owner supplies frozen group membership and real source/ring leases.
     /// No CPU prefix sum, policy decision, host post or per-layer wait occurs.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_streamed_expert_group<'a>(
-        &'a self,
-        p: &StreamGroup<'_, 'a, 'image>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            self.streamed_group_sequence(p, registry, &private, batch, operands, sequence)
-        })
-    }
     pub(super) fn streamed_group_sequence(
         &self,
         p: &StreamGroup<'_, '_, 'image>,
