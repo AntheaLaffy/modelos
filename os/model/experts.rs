@@ -98,11 +98,17 @@ impl<'a> ExpertRequirements<'a> {
     /// The geometry check C6 makes before publishing: every region names a
     /// backing whose extent covers it, no backing is empty, and two backings
     /// that name one Object agree on its size, tier and version (one physical
-    /// backing is charged once).
+    /// backing is charged once), and an Object is stated with its version.
     pub fn check(&self) -> Result<u64> {
         let mut total = 0u64;
         for (index, backing) in self.backings.iter().enumerate() {
             if backing.bytes == 0 || !backing.alignment.is_power_of_two() {
+                return Err(Error::Invalid);
+            }
+            // An Object and its version are stated together: one names the
+            // other, and a version without an Object (or 0 with one) is a
+            // half-known placement C7 would charge wrongly.
+            if backing.object.is_some() != (backing.version != 0) {
                 return Err(Error::Invalid);
             }
             if let Some(object) = backing.object {
@@ -416,6 +422,47 @@ mod tests {
             pool.naming(&held).unwrap_err(),
             Error::Stale,
             "one Object cannot stand for two chunk extents"
+        );
+        // An Object without its version, or a version without an Object,
+        // is a half-known placement.
+        let one = [Backing {
+            tier: Tier::Ram,
+            bytes,
+            alignment: 4096,
+            object: Some(id),
+            version: 0,
+        }];
+        assert_eq!(
+            ExpertRequirements {
+                generation: 1,
+                staging: 1,
+                slots: 300,
+                backings: &one,
+                regions: &[],
+            }
+            .check()
+            .unwrap_err(),
+            Error::Invalid
+        );
+        let version_only = [Backing {
+            object: None,
+            version: 9,
+            ..one[0]
+        }];
+        assert_eq!(
+            ExpertRequirements {
+                backings: &version_only,
+                ..ExpertRequirements {
+                    generation: 1,
+                    staging: 1,
+                    slots: 300,
+                    backings: &one,
+                    regions: &[],
+                }
+            }
+            .check()
+            .unwrap_err(),
+            Error::Invalid
         );
         // And a hand-built requirement that states it twice is refused too.
         let two = [
