@@ -139,3 +139,33 @@ Keep using the same Model/Runtime/Assignment lifecycle; no new executor,
 poll loop or model callback is needed. C8 will store the mailbox and worker
 in the existing charged hybrid Context, expose its CpuDevice through
 Runtime::devices_mut, and stop that exact registration before Context retire.
+
+
+## C4 detach refusal preserved; C8 write-owner call constraints
+
+`439a274b0` now leaves Instance::retire in its original Drained/Retained
+state on Engine::unload State. Prefix reservations, accounting and Image
+state stay owned until unload succeeds; a later attempt retires the same
+runtime. Other unload errors still quarantine. The existing reload fixture
+now exercises refusal followed by successful retirement/reactivation.
+Core lib and fixture cargo check passed; no tests started.
+
+The remaining production StepWrites migration has two concrete constraints:
+
+- C8 Inputs::commit_work uses its charged Commit scratch for the whole batch.
+  C5 writes::commit allocates two Vec values for multiple Requests. Expose
+  the same atomic batch publication using caller-charged scratch/receipt
+  storage so the production B16 path does not acquire per-Step allocation.
+- An MTP Step retains the original scheduler Work (count 1 on decode), while
+  its actual writer consumes 1..3 input/candidate rows and Commit keeps their
+  accepted prefix. Current StepWrites::check requires intent.work == the
+  CompletedStep batch exactly, so C8 must retain that original Work and name
+  the expanded writer through intent.tokens. C5 begin already claims
+  tokens.len() rows and permits it to exceed work.count; C8 will use that
+  contract directly, without forging a larger scheduler batch.
+
+The retained dense/full-target prepare path has its actual unconsumed StepId
+available and can begin those writers before binding. The old MTP prepare
+port carries only a serial; do not fabricate a StepId from it. Its writers
+move with the retained multi-pass preparation, rather than through a serial
+adapter. No commit-only reconstruction of StepWrites is acceptable.
