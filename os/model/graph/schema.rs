@@ -7,7 +7,7 @@
 //!   `stages` `StageSpec`s, then the names: NUL-terminated UTF-8, which
 //!   `BufferSpec::name` and `StageSpec::op` index by byte offset.
 use crate::{resources::ObjectId, Error, Result};
-use core::mem::size_of;
+use core::mem::{size_of, size_of_val};
 
 pub const MAGIC: [u8; 8] = *b"MOSARC01";
 /// The most operands one stage names.
@@ -269,6 +269,7 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         }
         result
     }
+    /// Serialize the graph once the destination can hold all of its records.
     pub fn finish(&self, out: &mut [u8]) -> Result<usize> {
         let names = self.name_bytes.next_multiple_of(4);
         let header = Header {
@@ -280,27 +281,32 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             names_bytes: names as u32,
             reserved: 0,
         };
-        let mut at = 0usize;
-        let mut put = |bytes: &[u8]| -> Result<()> {
+        let buffers = &self.buffers[..self.buffer_count];
+        let stages = &self.stages[..self.stage_count];
+        let bytes = size_of::<Header>()
+            + size_of_val(&self.facts)
+            + size_of_val(buffers)
+            + size_of_val(stages)
+            + names;
+        let out = out.get_mut(..bytes).ok_or(Error::Capacity)?;
+        let mut at = 0;
+        let mut put = |bytes: &[u8]| {
             let end = at + bytes.len();
-            out.get_mut(at..end)
-                .ok_or(Error::Capacity)?
-                .copy_from_slice(bytes);
+            out[at..end].copy_from_slice(bytes);
             at = end;
-            Ok(())
         };
-        put(bytes_of(&header))?;
-        for f in self.facts {
-            put(&f.to_le_bytes())?;
+        put(bytes_of(&header));
+        for fact in &self.facts {
+            put(&fact.to_le_bytes());
         }
-        for b in &self.buffers[..self.buffer_count] {
-            put(bytes_of(b))?;
+        for buffer in buffers {
+            put(bytes_of(buffer));
         }
-        for s in &self.stages[..self.stage_count] {
-            put(bytes_of(s))?;
+        for stage in stages {
+            put(bytes_of(stage));
         }
-        put(&self.names[..self.name_bytes])?;
-        put(&[0; 3][..names - self.name_bytes])?;
+        put(&self.names[..self.name_bytes]);
+        put(&[0; 3][..names - self.name_bytes]);
         Ok(at)
     }
 }
