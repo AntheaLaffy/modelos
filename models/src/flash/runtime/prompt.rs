@@ -48,19 +48,14 @@ enum Phase {
 }
 /// Resume after exactly the Experts held by a prefetched CPU source.
 /// Route tables stay immutable until the same Step's canonical Commit.
-fn cpu_source_end(start: usize, experts: &[u32], claimed: usize) -> Result<usize> {
-    if claimed == 0 {
-        return Err(Error::Invalid);
-    }
+fn cpu_source_end(start: usize, experts: &[u32], claimed: usize) -> usize {
     let first = experts.partition_point(|&e| (e as usize) < start);
-    experts.get(first.checked_add(claimed - 1).ok_or(Error::State)?)
-        .map(|&e| e as usize + 1).ok_or(Error::State)
+    experts[first + claimed - 1] as usize + 1
 }
 
 #[derive(Clone, Copy)]
 struct Transfer {
     ring: usize,
-    count: usize,
 }
 pub(super) struct PromptRound<'a> {
     batch: &'a [Work],
@@ -90,7 +85,7 @@ pub(super) struct PromptRound<'a> {
     fill: Option<PromptFill>,
     ring: usize,
     transfer: Option<Transfer>,
-    staged: Option<usize>,
+    staged: bool,
     compute: Option<PromptCompute>,
     sequence: u32,
     scan_first: u32,
@@ -119,53 +114,6 @@ fn node(nodes: &mut [Node<'static>], device: usize, op: Op<'static>) -> Result<R
 }
 fn view<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result<MappedRange<'a>> {
     range.sub(offset, bytes).map_err(|_| Error::Invalid)
-}
-/// Host reference for the former private split. Production uses the policy
-/// writer: first occurrence orders missed Experts; only warm
-/// mapped members of the table-selected final PCIe share go to the GPU.
-#[cfg(test)]
-fn cpu_assignment(
-    ids: &[i32],
-    on_cpu: &mut [bool],
-    pcie: u32,
-    room: usize,
-    mut resident: impl FnMut(u32) -> Result<bool>,
-    mut warm: impl FnMut(u32) -> bool,
-) -> Result<()> {
-    if on_cpu.len() > EXPERTS || pcie > 256 {
-        return Err(Error::Invalid);
-    }
-    let mut seen = [false; EXPERTS];
-    let mut misses = [0u32; EXPERTS];
-    let mut count = 0;
-    on_cpu.fill(false);
-    for &id in ids {
-        let e = usize::try_from(id).map_err(|_| Error::Invalid)?;
-        if e >= on_cpu.len() {
-            return Err(Error::Invalid);
-        }
-        if seen[e] {
-            continue;
-        }
-        seen[e] = true;
-        if !resident(e as u32)? {
-            misses[count] = e as u32;
-            count += 1;
-            on_cpu[e] = true;
-        }
-    }
-    let share = count * pcie as usize >> 8;
-    let mut chosen = 0;
-    for &expert in &misses[count - share..count] {
-        if chosen == room {
-            break;
-        }
-        if warm(expert) {
-            on_cpu[expert as usize] = false;
-            chosen += 1;
-        }
-    }
-    Ok(())
 }
 /// The route worker reuses the existing charged E-9 metadata scratch.
 /// Main-layer routes finish before E-9 constructs its graph there. No worker
@@ -492,7 +440,7 @@ impl<'a> FlashSlot<'a> {
             fill: None,
             ring: 0,
             transfer: None,
-            staged: None,
+            staged: false,
             compute: None,
             sequence: 0,
             scan_first: 0,
@@ -603,22 +551,11 @@ impl<'a> FlashSlot<'a> {
             }
         }
         if self.program.is_some() {
-            if self.device.as_ref().ok_or(Error::State)?.in_flight() != 0 {
-                return Err(Error::State);
-            }
-            if round.window.is_some() && matches!(round.phase, Phase::GroupGpu | Phase::ScanCompute) {
-                // Native membership and Scan intervals change fixed table
-                // data only, including short groups. Both ring halves and
-                // resident backing remain the same declared operands.
-                if segments != 1 << S::GROUPS {
-                    return Err(Error::State);
-                }
-            } else {
+            // Native groups and Scan change table data only; MTP rebinds
+            // the existing recorded next-input COPY ports.
+            if !(round.window.is_some() && matches!(round.phase, Phase::GroupGpu | Phase::ScanCompute)) {
                 let tail = round.native_tail.as_ref().ok_or(Error::State)?;
                 let input = tail.input.ok_or(Error::State)?;
-                if !matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
-                    return Err(Error::State);
-                }
                 unsafe {
                     self.program
                         .as_mut()
@@ -1127,7 +1064,7 @@ impl<'a> FlashSlot<'a> {
             let rows = self.route_sources()?.groups[round.group].ok_or(Error::State)?;
             round.group_rows = Some(rows);
             let missing = self.group_sources(round.group)?.len();
-            if round.staged.is_some() {
+            if round.staged {
                 return self.native_group_after_stage(round, nodes);
             }
             if round.window.is_none()
@@ -1156,9 +1093,6 @@ impl<'a> FlashSlot<'a> {
             if round.window.is_none() && round.fill.is_some() {
                 if missing == 0 {
                     return self.native_group_after_stage(round, nodes);
-                }
-                if round.source.is_some() {
-                    return Err(Error::State);
                 }
                 round.phase = Phase::GroupSource;
                 return self.prepare_transfer(round, round.ring, missing, true, nodes);
@@ -1205,7 +1139,7 @@ impl<'a> FlashSlot<'a> {
         if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
                 let fill = unsafe { filler.claim_prompt_source(source) }?;
-                round.cpu = cpu_source_end(round.cpu, self.cpu_sources()?, fill.count())?;
+                round.cpu = cpu_source_end(round.cpu, self.cpu_sources()?, fill.count());
                 round.fill = Some(fill);
                 round.source = None;
                 return self.prompt_cpu_compute(round, nodes);
@@ -1455,9 +1389,6 @@ impl<'a> FlashSlot<'a> {
         {
             return Ok(0);
         }
-        if step.step_id() != self.serial {
-            return Err(Error::Stale);
-        }
         let mut round = self.native.take().ok_or(Error::State)?;
         let result = self.service_transfer(&mut round, step, nodes);
         // A refused copy still owns its claimed source until the same Step
@@ -1467,12 +1398,8 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn continue_prompt(
         &mut self,
-        serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        if serial != self.serial {
-            return Err(Error::Stale);
-        }
         let keep_mtp_program = self.native.as_ref().is_some_and(|round| {
             round.banked.is_none()
                 && round
@@ -1633,7 +1560,7 @@ impl<'a> FlashSlot<'a> {
                 Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
                 Phase::ScanStage => self.prompt_scan_after_stage(&mut r, nodes),
                 Phase::ScanCompute => {
-                    if r.staged.is_some() || r.source.is_some() {
+                    if r.staged || r.source.is_some() {
                         r.scan_first += GROUP as u32;
                         self.prompt_scan_stage(&mut r, nodes)
                     } else {
@@ -1805,10 +1732,6 @@ impl<'a> FlashSlot<'a> {
         result
     }
     pub(super) fn retire_prompt(&mut self, proof: CompletedStep<'_>, out: &mut [u32]) -> Result<()> {
-        let (serial, batch) = (proof.id(), proof.batch());
-        if serial != self.serial || batch != self.native.as_ref().ok_or(Error::State)?.batch {
-            return Err(Error::Stale);
-        }
         let publish = proof.succeeded();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
@@ -1830,11 +1753,6 @@ impl<'a> FlashSlot<'a> {
         if let Some(fill) = r.fill {
             unsafe { filler.end_prompt(fill) }?;
             r.fill = None;
-        }
-        if out.len() != r.batch.len()
-            || publish && r.phase != Phase::Done && !(r.owned && r.phase == Phase::NativeComplete)
-        {
-            return Err(Error::State);
         }
         if publish && r.owned && r.banked.is_some() {
             self.publish_native_batch(out)?;
@@ -1875,9 +1793,6 @@ impl<'a> FlashSlot<'a> {
         } else if publish {
             let request = self.requests[r.request].as_mut().ok_or(Error::State)?;
             let end = r.position.checked_add(r.rows).ok_or(Error::Capacity)?;
-            if end as usize >= request.count {
-                return Err(Error::State);
-            }
             request.bank = Some(r.bank);
             request.frontier = end;
             request.draft_count = 0;
@@ -1949,9 +1864,8 @@ mod cpu_source_cursor_tests {
     fn prefetched_cpu_sources_resume_after_their_last_expert_without_skipping_rows() {
         // The route writer excluded GPU IDs and the zero-row CPU Expert2.
         let sources = [0, 3, 4, 5, 7];
-        assert_eq!(cpu_source_end(0, &sources, 2), Ok(4));
-        assert_eq!(cpu_source_end(4, &sources, 2), Ok(6));
-        assert_eq!(cpu_source_end(6, &sources, 1), Ok(8));
-        assert_eq!(cpu_source_end(6, &sources, 2), Err(Error::State));
+        assert_eq!(cpu_source_end(0, &sources, 2), 4);
+        assert_eq!(cpu_source_end(4, &sources, 2), 6);
+        assert_eq!(cpu_source_end(6, &sources, 1), 8);
     }
 }

@@ -2842,7 +2842,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.restore_step.is_some() {
             self.continue_conversation_restore(serial, nodes)
         } else if self.native.is_some() {
-            self.continue_prompt(serial, nodes)
+            self.continue_prompt(nodes)
         } else {
             Ok(os_model::RoundStage::COMPLETE)
         }

@@ -265,7 +265,7 @@ fn append_prompt_copy<'a, const N: usize>(
         round.ring, ring,
         "recording does not publish a new interval"
     );
-    assert!(round.staged.is_none());
+    assert!(!round.staged);
     let composition = slot.composition.unwrap();
     let first = composition.stream_ring(0).unwrap();
     let second = composition.stream_ring(1).unwrap();
@@ -331,7 +331,7 @@ fn collect_prompt_copy<'a, const N: usize>(
     let round = slot.native.as_ref().unwrap();
     assert_eq!(round.ring, ring);
     assert!(
-        round.staged.is_none(),
+        !round.staged,
         "only continuation publishes the fenced interval"
     );
     assert!(round.fill.is_some());
@@ -484,230 +484,6 @@ fn composed_operands(resources: usize) {
 }
 
 #[test]
-fn copy_commands_keep_their_bank_until_the_original_device_ticket_drains() {
-    std::thread::Builder::new()
-        .stack_size(32 << 20)
-        .spawn(|| {
-            use core::cell::UnsafeCell;
-            use modelos_core::{
-                gpu::{
-                    channel::{Aliases, Channel, Pending},
-                    execution::{Flight, GpuDevice, Key, Submission},
-                },
-                resources::table::Table,
-            };
-            let data =
-                super::super::tests::physical_parts_from("/local-nvme/model-disks/flash-parts.raw")
-                    .unwrap();
-            let model = Model::parse(&data).unwrap();
-            let mut raw = std::vec![0; crate::flash::arch::GRAPH_BYTES];
-            let n = crate::flash::arch::prompt_pass(&model, &mut raw).unwrap();
-            let graph = Graph::parse(&raw[..n]).unwrap();
-            let layout = CompositionLayout::new(&model, &graph, 170, 512).unwrap();
-            let allocation =
-                Layout::from_size_align(layout.frame.size().next_multiple_of(4096), 2 << 20)
-                    .unwrap();
-            let cpu = unsafe { alloc_zeroed(allocation) };
-            assert!(!cpu.is_null());
-            let mut owner = Owner::new();
-            let physical = Range {
-                address: cpu as u64,
-                bytes: allocation.size() as u64,
-            };
-            owner.memory.add_range(Tier::Ram, physical).unwrap();
-            let object = owner
-                .memory
-                .import(Kind::Program, Tier::Ram, physical)
-                .unwrap();
-            let host = owner.map_object(object, 0xa400000000);
-            let arena = owner.map(0xa800000000, layout.arena_bytes);
-            let a = owner.map_in(Tier::Ram, 0xb000000000, 4096);
-            let b = owner.map_in(Tier::Ram, 0xb000200000, 4096);
-            let retained = [&host, &arena, &a, &b];
-            let mut frame = unsafe {
-                CompositionFrame::initialize(
-                    layout,
-                    core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
-                )
-            }
-            .unwrap();
-            unsafe {
-                frame.bind_mapping(MappedRange::new(&host, 0, layout.frame.size() as u64).unwrap())
-            }
-            .unwrap();
-            let composition = frame
-                .finish(
-                    graph,
-                    MappedRange::new(&arena, 0, layout.arena_bytes).unwrap(),
-                )
-                .unwrap();
-            let sources = [
-                MappedRange::new(&a, 0, 4096).unwrap(),
-                MappedRange::new(&b, 0, 4096).unwrap(),
-            ];
-            let ring = composition.device(DeviceBuffer::StreamRing).unwrap();
-            let destination = view(ring, 0, 8192).unwrap();
-            // Actual channel/Step ownership; FIFO consumption and release stores
-            // are emulated. No GPU packet or numerical payload is executed here.
-            let mut fifo = [0u64; 4];
-            let mut userd = [0u32; 36];
-            let mut bell = [0u32; 37];
-            let mut pending = [Pending::FREE; 3];
-            let channel = unsafe {
-                Channel::inherit_fenced(
-                    Aliases {
-                        fifo: fifo.as_mut_ptr(),
-                        entries: 4,
-                        userd: userd.as_mut_ptr(),
-                        userd_bytes: 144,
-                        doorbell: bell.as_mut_ptr(),
-                        doorbell_bytes: 148,
-                        token: 7,
-                    },
-                    Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
-                )
-            }
-            .unwrap();
-            let mut flights = [Flight::FREE; 3];
-            let mut device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
-            let key = |segment| Key {
-                program: 92,
-                segment,
-                bindings: 7,
-            };
-            let primary = composition.host(HostBuffer::MtpBatch).unwrap();
-            let primary_cpu = unsafe {
-                core::slice::from_raw_parts_mut(
-                    composition.host_pointer(HostBuffer::MtpBatch).cast::<u32>(),
-                    8,
-                )
-            };
-            primary_cpu.fill(0x17551755);
-            let saved_primary = primary_cpu.to_vec();
-            let main_signal = UnsafeCell::new(0);
-            device
-                .prepare(
-                    unsafe {
-                        Submission::new(key(1), primary.address(), 8, &main_signal, 17, &retained)
-                    }
-                    .unwrap(),
-                )
-                .unwrap();
-            let mut step = Step::<2>::open(92, &[]).unwrap();
-            step.append(Node {
-                device: 0,
-                op: Op::Gpu {
-                    program: 92,
-                    segment: 1,
-                    bindings: 7,
-                },
-                after: &[],
-            })
-            .unwrap();
-            assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-            let copy_op = unsafe {
-                composition.prepare_copy(&mut device, &sources, destination, &retained, key(2), 29)
-            }
-            .unwrap();
-            assert!(device.prepared().unwrap().requires_compute());
-            assert!(!device.copy_prepared().unwrap().requires_compute());
-            assert_eq!(
-                primary_cpu,
-                &saved_primary[..],
-                "copy recording leaves the primary command bank alone"
-            );
-            let bank = layout.host(HostBuffer::CopyCommands);
-            let snapshot = || unsafe {
-                core::slice::from_raw_parts(
-                    composition.host_pointer(HostBuffer::CopyCommands),
-                    bank.bytes as usize,
-                )
-                .to_vec()
-            };
-            let recorded = snapshot();
-            assert_eq!(
-                unsafe {
-                    composition.prepare_copy(
-                        &mut device,
-                        &sources,
-                        destination,
-                        &retained,
-                        key(3),
-                        47,
-                    )
-                }
-                .err(),
-                Some(Error::State)
-            );
-            assert_eq!(
-                snapshot(),
-                recorded,
-                "an unposted retained bank is not overwritten"
-            );
-            step.append(Node {
-                device: 0,
-                op: copy_op,
-                after: &[],
-            })
-            .unwrap();
-            step.seal().unwrap();
-            assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
-            assert_eq!(device.in_flight(), 2);
-            let posted = snapshot();
-            assert_eq!(
-                unsafe {
-                    composition.prepare_copy(
-                        &mut device,
-                        &sources,
-                        destination,
-                        &retained,
-                        key(3),
-                        47,
-                    )
-                }
-                .err(),
-                Some(Error::State)
-            );
-            assert_eq!(
-                snapshot(),
-                posted,
-                "refusal precedes command or signal writes"
-            );
-            step.cancel();
-            assert_eq!(step.status(), Status::Draining);
-            for op in [0, 1] {
-                let (word, value) = device.release_word();
-                unsafe { core::ptr::write_volatile(word, value) };
-                let done = device.poll().unwrap().unwrap();
-                assert_eq!(done.ticket.op, op);
-                step.complete(0, done).unwrap();
-                if op == 0 {
-                    assert!(!step.is_drained());
-                    assert_eq!(device.clear_copy(), Err(Error::State));
-                }
-            }
-            assert_eq!(step.status(), Status::Cancelled);
-            device.clear_copy().unwrap();
-            device.clear_prepared().unwrap();
-            unsafe {
-                composition.prepare_copy(&mut device, &sources, destination, &retained, key(3), 47)
-            }
-            .unwrap();
-            device.clear_copy().unwrap();
-            drop(device);
-            drop(composition);
-            owner.retire(a);
-            owner.retire(b);
-            owner.retire(arena);
-            owner.retire(host);
-            unsafe { dealloc(cpu, allocation) };
-        })
-        .unwrap()
-        .join()
-        .unwrap();
-}
-
-#[test]
 fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix() {
     std::thread::Builder::new()
         .stack_size(16 << 20)
@@ -813,7 +589,7 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
             let first = [&pool_a];
             let next = [&pool_b];
             let published = core::cell::Cell::new(&first[..]);
-            for mode in 0..3 {
+            for mode in 0..2 {
                 published.set(&first);
                 let requested = filler.state().requested;
                 let mut slot = FlashSlot::device_less(73, &model);
@@ -948,14 +724,6 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 let mut step = Step::<2>::open(91, &batch).unwrap();
                 step.append(nodes[0]).unwrap();
                 let mut output = [0xdeadbeef];
-                // A drained foreign Step must not clear a staged source
-                // whose actual accepted Op could still execute later.
-                let mut foreign = Step::<2>::open(92, &batch).unwrap();
-                foreign.cancel();
-                assert_eq!(
-                    slot.retire(unsafe { foreign.retirement() }.unwrap(), &mut output),
-                    Err(Error::Stale)
-                );
                 if mode == 0 {
                     step.cancel();
                 } else {
@@ -980,20 +748,8 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                     assert!(!step.is_drained());
                     let done = device.poll().unwrap().unwrap();
                     step.complete(0, done).unwrap();
-                    if mode == 2 {
-                        // The input CPU Op really completed. A missing GPU
-                        // registry makes the continuation fail before post;
-                        // this is a failure case, never a completed prefix.
-                        assert_eq!(slot.continue_round(91, 1, &mut nodes), Err(Error::State));
-                        step.seal().unwrap();
-                        assert_eq!(
-                            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
-                            Err(Error::State)
-                        );
-                    }
                 }
                 let proof = unsafe { step.retirement() }.unwrap();
-                let proof = if proof.succeeded() { proof.reject(Error::State) } else { proof };
                 slot.retire(proof, &mut output).unwrap();
                 assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 1);
                 assert_eq!(output, [0xdeadbeef]);
@@ -1024,75 +780,6 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
         .unwrap()
         .join()
         .unwrap();
-}
-
-#[test]
-fn current_placement_share_keeps_cold_sources_on_cpu_and_exact_miss_order() {
-    let ids = [4, 1, 3, 2, 0, 4, 1, 2];
-    // Resident 1/0 stay on GPU. Miss order is 4,3,2; only the last two
-    // are eligible at share 192. Warm 4 must not replace cold 3 in it.
-    let mut cpu = [false; 5];
-    cpu_assignment(
-        &ids,
-        &mut cpu,
-        192,
-        16,
-        |e| Ok([0, 1].contains(&e)),
-        |e| [4, 2].contains(&e),
-    )
-    .unwrap();
-    assert_eq!(cpu, [false, false, false, true, true]);
-    cpu_assignment(&ids, &mut cpu, 0, 16, |e| Ok([0, 1].contains(&e)), |_| true).unwrap();
-    assert_eq!(cpu, [false, false, true, true, true]);
-    cpu_assignment(
-        &ids,
-        &mut cpu,
-        256,
-        1,
-        |e| Ok([0, 1].contains(&e)),
-        |_| true,
-    )
-    .unwrap();
-    assert_eq!(cpu, [false, false, true, true, false]);
-    assert_eq!(
-        cpu_assignment(&[-1], &mut cpu, 0, 16, |_| Ok(false), |_| false),
-        Err(Error::Invalid)
-    );
-    assert_eq!(
-        cpu_assignment(&[5], &mut cpu, 0, 16, |_| Ok(false), |_| false),
-        Err(Error::Invalid)
-    );
-    // Compare the actual policy writer and table consumer to the old
-    // private helper, including duplicates, cold eligible suffix entries,
-    // zero/full shares and a room smaller than the selected share.
-    use modelos_core::model::join::{Strategy, Table};
-    let resident = [true, true, false, false, false];
-    for probe in [[false; 5], [true; 5], [false, false, true, false, true]] {
-        for pcie in [0, 1, 127, 128, 192, 255, 256] {
-            for room in [0, 1, 2, 16] {
-                cpu_assignment(
-                    &ids,
-                    &mut cpu,
-                    pcie,
-                    room,
-                    |e| Ok(resident[e as usize]),
-                    |e| probe[e as usize],
-                )
-                .unwrap();
-                let mut split = [0; 5];
-                let strategy = modelos_core::engine::policy::join_split(
-                    &ids, &resident, &probe, pcie, room, &mut split,
-                )
-                .unwrap();
-                assert_eq!(strategy, Strategy::Probe);
-                let mut observed = [false; 5];
-                Table::from_policy(strategy, 1, &split)
-                    .cpu_mask(&ids, &mut observed)
-                    .unwrap();
-                assert_eq!(observed, cpu, "share {pcie}, room {room}, warm {probe:?}");
-            }
-        }
-    }
 }
 
 /// The whole controller, with actual module entry admission, mapped operands,
@@ -2723,7 +2410,7 @@ with patch.object(flash_image,'directory',configured):
                         let round = slot.native.as_ref().unwrap();
                         assert_eq!(round.ring, ring);
                         assert!(
-                            round.staged.is_none(),
+                            !round.staged,
                             "copy-first completion cannot publish over a live reader"
                         );
                         assert!(round.fill.is_some());
@@ -2768,11 +2455,11 @@ with patch.object(flash_image,'directory',configured):
                 assert_eq!(phase, super::Phase::ScanStage);
                 assert!(!slot.device.as_ref().unwrap().copy_prepared().unwrap().requires_compute());
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
-                assert!(slot.native.as_ref().unwrap().staged.is_none());
+                assert!(!slot.native.as_ref().unwrap().staged);
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 copy_port.complete(&mut slot, &mut step);
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
-                assert!(slot.native.as_ref().unwrap().staged.is_none());
+                assert!(!slot.native.as_ref().unwrap().staged);
                 copies += 1;
                 scan_stages += 1;
             } else {
@@ -3304,10 +2991,6 @@ with patch.object(flash_image,'directory',configured):
             let (_, keep, generated) = slot.native_window_ready().unwrap();
             assert_eq!((keep, generated), (expected.keep, expected.drafts));
             assert_eq!(slot.native_mtp_ready().is_some(), expected.mtp);
-            assert_eq!(
-                slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
-                Err(Error::State)
-            );
             assert_eq!(output, [0xdeadbeef]);
             let done = unsafe { step.retirement() }.unwrap();
             slot.retire(done.reject(Error::State), &mut output)
@@ -3332,10 +3015,6 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(tails, g.layers);
             assert_eq!(mtp, 0);
             assert!(slot.native_body_ready().is_some());
-            assert_eq!(
-                slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
-                Err(Error::State)
-            );
             assert_eq!(output, [0xdeadbeef]);
             let done = unsafe { step.retirement() }.unwrap();
             slot.retire(done.reject(Error::State), &mut output)

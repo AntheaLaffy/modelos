@@ -77,9 +77,6 @@ impl<'a> FlashSlot<'a> {
         exact_group: bool,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        if round.transfer.is_some() || count == 0 {
-            return Err(Error::State);
-        }
         let model = self.model();
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
@@ -122,7 +119,7 @@ impl<'a> FlashSlot<'a> {
                 1,
             )
         }?;
-        round.transfer = Some(Transfer { ring, count });
+        round.transfer = Some(Transfer { ring });
         node(nodes, 0, op)
     }
 
@@ -146,7 +143,7 @@ impl<'a> FlashSlot<'a> {
         }
         round.transfer = None;
         round.ring = transfer.ring;
-        round.staged = Some(transfer.count);
+        round.staged = true;
         Ok(true)
     }
 
@@ -176,14 +173,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         // The copy Program drained, or this group has no RAM source at all.
         // Current compute reads only retained VRAM; RAM may fill the next group.
-        let missing = self.group_sources(round.group)?.len();
-        if let Some(count) = round.staged.take() {
-            if count != missing {
-                return Err(Error::State);
-            }
-        } else if missing != 0 {
-            return Err(Error::State);
-        } else if round.window.is_some() {
+        if !core::mem::take(&mut round.staged) && round.window.is_some() {
             if let Some(fill) = round.fill {
                 unsafe { self.filler.ok_or(Error::State)?.end_prompt(fill) }?;
                 round.fill = None;
@@ -239,9 +229,6 @@ impl<'a> FlashSlot<'a> {
         } else {
             None
         };
-        if round.source.is_some() && nodes.len() < 2 {
-            return Err(Error::Capacity);
-        }
         round.phase = Phase::GroupGpu;
         let mut stage = self.native_group(round, blobs, nodes)?;
         if let Some(source) = round.source {

@@ -207,7 +207,7 @@ impl<'a> FlashSlot<'a> {
             fill: None,
             ring: 0,
             transfer: None,
-            staged: None,
+            staged: false,
             compute: None,
             sequence: 0,
             scan_first: 0,

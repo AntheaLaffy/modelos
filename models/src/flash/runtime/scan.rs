@@ -8,9 +8,6 @@ impl<'a> FlashSlot<'a> {
     fn scan_source(&self, round: &PromptRound<'a>, first: u32) -> Result<PromptSource> {
         let model = self.model();
         let experts = model.experts().experts();
-        if first >= experts {
-            return Err(Error::Invalid);
-        }
         let count = (experts - first).min(GROUP as u32) as usize;
         let ids: [u32; GROUP] = core::array::from_fn(|i| first + i as u32);
         unsafe {
@@ -37,7 +34,7 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        if round.staged.is_some() {
+        if round.staged {
             return self.prompt_scan_after_stage(round, nodes);
         }
         let filler = self.filler.ok_or(Error::State)?;
@@ -61,11 +58,7 @@ impl<'a> FlashSlot<'a> {
         let count = (g.experts - round.scan_first).min(GROUP as u32);
         // Either the original copy Program or the independent transfer
         // fenced. No subsequent kernel reads this RAM source.
-        if let Some(staged) = round.staged.take() {
-            if staged != count as usize {
-                return Err(Error::State);
-            }
-        } else {
+        if !core::mem::take(&mut round.staged) {
             unsafe {
                 self.filler
                     .ok_or(Error::State)?
@@ -90,9 +83,6 @@ impl<'a> FlashSlot<'a> {
             self.reclaim_prompt_program()?;
             return self.prompt_tail(round, nodes);
         };
-        if round.source.is_some() && nodes.len() < 2 {
-            return Err(Error::Capacity);
-        }
         let model = self.model();
         let c = self.composition.ok_or(Error::State)?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
