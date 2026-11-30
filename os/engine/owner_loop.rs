@@ -820,14 +820,6 @@ pub fn post_ranked(
 /// The most Instances one ranked post visits.
 pub const MAX_CANDIDATES: usize = 64;
 
-/// The Instances whose Steps must be polled: every live one, and any with a
-/// Step still in flight even if it has gone quiet.
-pub fn poll_set<'a>(all: &'a [Candidate], live: &'a [u64]) -> impl Iterator<Item = u64> + 'a {
-    all.iter()
-        .filter(move |candidate| candidate.in_flight > 0 || live.contains(&candidate.id))
-        .map(|candidate| candidate.id)
-}
-
 #[cfg(test)]
 #[path = "owner_loop_tests.rs"]
 mod tests;

@@ -977,12 +977,6 @@ mod drive {
     }
 
     #[test]
-    fn every_live_instance_and_every_one_with_a_step_in_flight_is_polled() {
-        let all = [instance(1, 0, 2), instance(2, 1, 0), instance(3, 2, 0)];
-        let polled: std::vec::Vec<u64> = poll_set(&all, &[2]).collect();
-        assert_eq!(polled, [1, 2], "1 is in flight, 2 is live, 3 is idle");
-    }
-    #[test]
     fn a_ranked_post_takes_the_high_priority_channel_first() {
         // Two Instances on separate channels, both free. The rotation would visit
         // whichever comes first in the array; the ranking must visit the one on
