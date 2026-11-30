@@ -11,7 +11,7 @@ impl<'a> FlashSlot<'a> {
         Ok(match round.phase {
             Phase::GroupSource | Phase::ScanSource => Some(round.ring),
             Phase::GroupGpu
-                if round.window.is_some() && round.group + 1 < self.route_sources(round)?.summary.groups() =>
+                if round.window.is_some() && round.group + 1 < self.route_sources()?.summary.groups() =>
             {
                 Some(round.ring ^ 1)
             }
@@ -61,7 +61,7 @@ impl<'a> FlashSlot<'a> {
         round.fill = Some(fill);
         let exact_group = round.phase == Phase::GroupSource;
         let count = if exact_group {
-            self.group_sources(round, round.group)?.len()
+            self.group_sources(round.group)?.len()
         } else {
             fill.count()
         };
@@ -91,7 +91,7 @@ impl<'a> FlashSlot<'a> {
             let blob = if exact_group {
                 unsafe {
                     filler.prompt_blob_of(
-                        model, fill, self.group_sources(round, round.group)?[i], round.operands,
+                        model, fill, self.group_sources(round.group)?[i], round.operands,
                     )
                 }?
             } else {
@@ -154,8 +154,8 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &PromptRound<'a>,
     ) -> Result<Option<PromptSource>> {
-        let sources = if round.group + 1 < self.route_sources(round)?.summary.groups() {
-            self.group_sources(round, round.group + 1)?
+        let sources = if round.group + 1 < self.route_sources()?.summary.groups() {
+            self.group_sources(round.group + 1)?
         } else {
             self.cpu_share(round)?
         };
@@ -176,7 +176,7 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         // The copy Program drained, or this group has no RAM source at all.
         // Current compute reads only retained VRAM; RAM may fill the next group.
-        let missing = self.group_sources(round, round.group)?.len();
+        let missing = self.group_sources(round.group)?.len();
         if let Some(count) = round.staged.take() {
             if count != missing {
                 return Err(Error::State);
@@ -198,12 +198,12 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?
             .bytes;
         let rows = round.group_rows.ok_or(Error::State)?;
-        let policy = self.layer_policy(round)?;
+        let policy = self.layer_policy()?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
         let g = c.layout();
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        let misses = self.group_sources(round, round.group)?;
+        let misses = self.group_sources(round.group)?;
         for (i, &expert) in tables.order[rows.first..rows.first + rows.experts].iter().enumerate() {
             let blob = match policy.table.target(expert)? {
                 Target::Resident => unsafe {

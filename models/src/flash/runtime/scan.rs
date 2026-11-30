@@ -75,7 +75,7 @@ impl<'a> FlashSlot<'a> {
         }
         // The accepted route worker materialized all physical intervals and
         // their disjoint down bounds before any source or GPU reader starts.
-        let group = self.route_sources(round)?.groups[round.scan_first as usize / GROUP];
+        let group = self.route_sources()?.groups[round.scan_first as usize / GROUP];
         if round.scan_first + count < g.experts {
             round.source = Some(self.scan_source(round, round.scan_first + count)?);
         }
@@ -180,7 +180,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops,
             exchange: None,
-            join: Some(self.layer_policy(round)?),
+            join: Some(self.layer_policy()?),
         }];
         round.phase = Phase::ScanCompute;
         let mut stage = self.prompt_program(round, 1 << S::GROUPS, &plans, nodes)?;

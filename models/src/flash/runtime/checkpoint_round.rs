@@ -200,7 +200,6 @@ impl<'a> FlashSlot<'a> {
             },
             layer: 0,
             shared_issued: false,
-            policy: None,
             group: 0,
             cpu: 0,
             group_rows: None,

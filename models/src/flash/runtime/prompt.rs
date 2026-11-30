@@ -95,10 +95,6 @@ pub(super) struct PromptRound<'a> {
     sequence: u32,
     scan_first: u32,
     scan_quantized: bool,
-    /// The layer's published policy view, set on first use. It borrows the
-    /// same fenced table for every group of the layer; `layer` names the
-    /// layer it belongs to so a stale view is never used.
-    policy: Option<(u32, JoinPolicy<'a>)>,
     /// The next chunk row the MTP phase drafts, the end of the current MTP
     /// Program, and Strata's `first_needed` for this prompt.
     mtp: u32,
@@ -508,7 +504,6 @@ impl<'a> FlashSlot<'a> {
             conversation_saves: [const { None }; MAX_REQUESTS],
             conversation_next: 0,
             after_save: None,
-            policy: None,
         });
         self.serial = serial;
         note(
@@ -1049,14 +1044,11 @@ impl<'a> FlashSlot<'a> {
         }
         node(nodes, 0, op)
     }
-    /// The layer's published policy view. `publish_join` fenced it for this
-    /// layer, so every group in the layer records the same table; a new layer
-    /// takes a fresh view in `prompt_plan` (and `Tail` drops the old one).
-    fn layer_policy(&self, round: &PromptRound<'a>) -> Result<JoinPolicy<'a>> {
-        match round.policy {
-            Some((layer, policy)) if layer == round.layer => Ok(policy),
-            _ => Err(Error::State),
-        }
+    /// Borrow the actual worker publication after its CPU Step completed.
+    /// The Step retains this route context until all layer readers drain;
+    /// Tail may then reuse the scratch for E-9 or the next layer.
+    fn layer_policy(&self) -> Result<JoinPolicy<'a>> {
+        self.route_sources()?.policy.ok_or(Error::State)
     }
     fn prompt_plan(
         &mut self,
@@ -1130,11 +1122,11 @@ impl<'a> FlashSlot<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let filler = self.filler.ok_or(Error::State)?;
-        let summary = self.route_sources(round)?.summary;
+        let summary = self.route_sources()?.summary;
         if round.group < summary.groups() {
-            let rows = self.route_sources(round)?.groups[round.group].ok_or(Error::State)?;
+            let rows = self.route_sources()?.groups[round.group].ok_or(Error::State)?;
             round.group_rows = Some(rows);
-            let missing = self.group_sources(round, round.group)?.len();
+            let missing = self.group_sources(round.group)?.len();
             if round.staged.is_some() {
                 return self.native_group_after_stage(round, nodes);
             }
@@ -1142,14 +1134,14 @@ impl<'a> FlashSlot<'a> {
                 && round.group == 0
                 && summary.experts != 0
                 && summary.cpu_rows == 0
-                && self.route_sources(round)?.gpu_sources == 0
+                && self.route_sources()?.gpu_sources == 0
             {
                 return self.prompt_gpu_layer(round, nodes);
             }
             // No empty source Op or pool claim for a resident-only interval.
             // Keep the original shared Expert, even without a source peer.
             if missing == 0
-                && (round.window.is_some() || self.route_sources(round)?.gpu_sources == 0)
+                && (round.window.is_some() || self.route_sources()?.gpu_sources == 0)
             {
                 if round.window.is_some() && !round.shared_issued {
                     round.phase = Phase::GroupSource;
@@ -1181,7 +1173,7 @@ impl<'a> FlashSlot<'a> {
             // A resident layer has nothing to overlap, so one request covers
             // every miss of the layer on as many reader lanes as exist.
             let source = if round.group == 0 && round.window.is_none() {
-                let plan = self.route_sources(round)?;
+                let plan = self.route_sources()?;
                 unsafe {
                     filler.prepare_prompt_source(
                         model,
@@ -1195,7 +1187,7 @@ impl<'a> FlashSlot<'a> {
                     filler.prepare_prompt_source(
                         model,
                         round.layer,
-                        self.group_sources(round, round.group)?,
+                        self.group_sources(round.group)?,
                         round.rows,
                     )
                 }?
@@ -1213,7 +1205,7 @@ impl<'a> FlashSlot<'a> {
         if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
                 let fill = unsafe { filler.claim_prompt_source(source) }?;
-                round.cpu = cpu_source_end(round.cpu, self.cpu_sources(round)?, fill.count())?;
+                round.cpu = cpu_source_end(round.cpu, self.cpu_sources()?, fill.count())?;
                 round.fill = Some(fill);
                 round.source = None;
                 return self.prompt_cpu_compute(round, nodes);
@@ -1233,30 +1225,26 @@ impl<'a> FlashSlot<'a> {
     }
     /// The accepted route writer owns these immutable source lists until Tail
     /// constructs E-9 in the same scratch. No per-group owner regrouping.
-    fn route_sources(&self, round: &PromptRound<'a>) -> Result<&'a RoutePlan<'a>> {
+    fn route_sources(&self) -> Result<&'a RoutePlan<'a>> {
         let c = self.composition.ok_or(Error::State)?;
-        let plan = unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() };
-        if plan.layer != round.layer || plan.serial != self.serial || round.policy.is_none() {
-            return Err(Error::Stale);
-        }
-        Ok(plan)
+        Ok(unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() })
     }
-    fn group_sources(&self, round: &PromptRound<'a>, group: usize) -> Result<&'a [u32]> {
-        let plan = self.route_sources(round)?;
-        if self.layer_policy(round)?.table.strategy == modelos_core::model::join::Strategy::Resident {
+    fn group_sources(&self, group: usize) -> Result<&'a [u32]> {
+        let plan = self.route_sources()?;
+        if self.layer_policy()?.table.strategy == modelos_core::model::join::Strategy::Resident {
             return Ok(&[]);
         }
         let ends = plan.group_ends.get(group..group + 2).ok_or(Error::Invalid)?;
         Ok(&plan.source_ids[ends[0]..ends[1]])
     }
-    fn cpu_sources(&self, round: &PromptRound<'a>) -> Result<&'a [u32]> {
-        let plan = self.route_sources(round)?;
+    fn cpu_sources(&self) -> Result<&'a [u32]> {
+        let plan = self.route_sources()?;
         Ok(&plan.source_ids[plan.gpu_sources..plan.source_count])
     }
     /// Apply C6's actual pool prefix to the worker's ordered CPU tail. The
     /// admitted prefix can be one Expert; unrouted IDs never enter this list.
     pub(super) fn cpu_share(&self, round: &PromptRound<'a>) -> Result<&'a [u32]> {
-        let sources = self.cpu_sources(round)?;
+        let sources = self.cpu_sources()?;
         let first = sources.partition_point(|&e| (e as usize) < round.cpu);
         let sources = &sources[first..];
         if sources.is_empty() {
@@ -1336,7 +1324,7 @@ impl<'a> FlashSlot<'a> {
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let policy = self.layer_policy(round)?;
+        let policy = self.layer_policy()?;
         let c = self.composition.ok_or(Error::State)?;
         round.phase = Phase::Tail;
         let plan = GroupPlan {
@@ -1377,11 +1365,11 @@ impl<'a> FlashSlot<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let groups = self.route_sources(round)?.summary.groups();
+        let groups = self.route_sources()?.summary.groups();
         if groups == 0 || groups > GROUPS_MAX {
             return Err(Error::Invalid);
         }
-        let policy = self.layer_policy(round)?;
+        let policy = self.layer_policy()?;
         let c = self.composition.ok_or(Error::State)?;
         let gate_up = c.device(DeviceBuffer::GateUpWeights)?;
         let down = c.device(DeviceBuffer::DownWeights)?;
@@ -1397,7 +1385,7 @@ impl<'a> FlashSlot<'a> {
             let rows;
             {
                 let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                rows = self.route_sources(round)?.groups[group].ok_or(Error::State)?;
+                rows = self.route_sources()?.groups[group].ok_or(Error::State)?;
                 for (i, &expert) in tables.order[rows.first..rows.first + rows.experts]
                     .iter().enumerate()
                 {
@@ -1501,7 +1489,7 @@ impl<'a> FlashSlot<'a> {
         });
         let keep_group_program = if let Some(round) = self.native.as_ref().filter(|r| r.window.is_some()) {
             match round.phase {
-                Phase::GroupGpu => round.group + 1 < self.route_sources(round)?.summary.groups(),
+                Phase::GroupGpu => round.group + 1 < self.route_sources()?.summary.groups(),
                 Phase::ScanCompute => {
                     round.scan_first + (GROUP as u32) < self.model().experts().experts()
                 }
@@ -1615,7 +1603,6 @@ impl<'a> FlashSlot<'a> {
                     let policy = task.policy.ok_or(Error::State)?;
                     r.group = 0;
                     r.cpu = 0;
-                    r.policy = Some((r.layer, policy));
                     r.scan_first = 0;
                     r.scan_quantized = false;
                     r.group_rows = None;
@@ -1641,7 +1628,7 @@ impl<'a> FlashSlot<'a> {
                 }
                 Phase::JoinRows => {
                     r.phase = Phase::ResidentPlan;
-                    node(nodes, 1, self.route_sources(&r)?.op())
+                    node(nodes, 1, self.route_sources()?.op())
                 }
                 Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
                 Phase::ScanStage => self.prompt_scan_after_stage(&mut r, nodes),
@@ -1671,7 +1658,7 @@ impl<'a> FlashSlot<'a> {
                     // (`finish_transfer`), so this only meets a resident
                     // layer's fill, at its last GPU group.
                     if let Some(fill) = r.fill {
-                        if r.window.is_some() || r.group == self.route_sources(&r)?.summary.groups() {
+                        if r.window.is_some() || r.group == self.route_sources()?.summary.groups() {
                             unsafe { filler.end_prompt(fill) }?;
                             r.fill = None;
                         }
@@ -1701,7 +1688,6 @@ impl<'a> FlashSlot<'a> {
                         .layers;
                     if r.layer + 1 < layers {
                         r.layer += 1;
-                        r.policy = None;
                         if r.layer == 1 && r.window.is_some() {
                             r.phase = Phase::Ple;
                             return self.prompt_program(&mut r, 1 << S::ATTENTION, &[], nodes);

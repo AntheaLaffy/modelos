@@ -183,7 +183,6 @@ impl<'a> FlashSlot<'a> {
             conversation_saves: [const { None }; MAX_REQUESTS],
             conversation_next: 0,
             after_save: None,
-            policy: None,
         });
         self.serial = serial;
         node(nodes, 1, source.op())?;
@@ -447,7 +446,7 @@ impl<'a> FlashSlot<'a> {
             slots: c.host(HostBuffer::Slots)?,
             ops: &ops,
             exchange: None,
-            join: Some(self.layer_policy(round).inspect_err(|e| failed(9, e))?),
+            join: Some(self.layer_policy().inspect_err(|e| failed(9, e))?),
         };
         self.prompt_program(round, 1 << S::GROUPS, &[plan], nodes)
             .inspect_err(|e| failed(10, e))
