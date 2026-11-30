@@ -80,13 +80,8 @@ unsafe fn take(t: *mut Index) -> *mut Node {
     n
 }
 unsafe fn give(t: *mut Index, n: *mut Node) {
-    ptr::write(
-        n,
-        Node {
-            next: (*t).free,
-            ..Node::empty()
-        },
-    );
+    // Only the free-list link is read before insertion writes the whole node.
+    ptr::addr_of_mut!((*n).next).write((*t).free);
     (*t).free = n;
 }
 unsafe fn edge(n: *const Node, token: u32) -> *const *mut Node {
