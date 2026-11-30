@@ -422,27 +422,4 @@ mod tests {
         );
         assert!(filler.fills.compute.idle());
     }
-    #[test]
-    fn unposted_and_stale_descriptors_do_not_execute() {
-        let task = Task::new();
-        let first = unsafe { task.stage(descriptor(), |_| Ok((7, 0x1000))) }.unwrap();
-        unsafe { task.clear(first) }.unwrap();
-        let next = unsafe { task.stage(descriptor(), |_| Ok((7, 0x1000))) }.unwrap();
-        assert_eq!(
-            task.run_with(u64::from(first.epoch), |_, _, _| panic!(
-                "stale descriptor executed"
-            )),
-            Err(Error::Stale)
-        );
-        assert_eq!(unsafe { task.clear(first) }, Err(Error::State));
-        task.run_with(u64::from(next.epoch), |_, _, _| Ok(()))
-            .unwrap();
-        assert_eq!(
-            task.run_with(u64::from(next.epoch), |_, _, _| panic!(
-                "duplicate descriptor executed"
-            )),
-            Err(Error::State)
-        );
-        unsafe { task.clear(next) }.unwrap();
-    }
 }

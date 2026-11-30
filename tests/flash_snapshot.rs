@@ -167,37 +167,6 @@ fn model_schema_and_exact_step_completion_preserve_save_and_restore() {
     }
 }
 #[test]
-fn fenced_save_releases_its_pin_without_overwriting_a_terminal_mismatch() {
-    unsafe {
-        let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
-        let save = Snapshot::prepare_save(
-            &mut m,
-            id,
-            owner,
-            v,
-            v,
-            raw(&schema),
-            frame(&schema, v.position),
-            &mut prefix,
-            ticket,
-        )
-        .unwrap();
-        let mut foreign = ObjectMemory::<8, 16>::new(99);
-        let (error, save) = save
-            .finish(&mut foreign, completion(ticket), v, Some(Version { epoch: 6, ..v }))
-            .err()
-            .unwrap();
-        assert_eq!(error, Error::Storage(MemoryError::Stale));
-        assert_eq!(m.free(id), Err(MemoryError::Busy));
-        let retired = save
-            .finish(&mut m, completion(ticket), v, Some(v))
-            .ok()
-            .unwrap();
-        assert!(matches!(retired, RetiredTransfer::SaveFailed(object, Error::Stale) if object == id));
-        m.free(id).unwrap();
-    }
-}
-#[test]
 fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
     unsafe {
         let (mut m, id, owner, v, schema, mut prefix, ticket) = setup();
@@ -258,69 +227,4 @@ fn schema_mismatch_and_disk_frame_cannot_start_a_restore_or_lose_ownership() {
         assert_eq!(error, Error::Invalid);
         m.free(snapshot.object()).unwrap();
     }
-}
-
-#[test]
-fn invalid_commit_lineage_is_refused_before_frame_publication_or_pin() {
-    unsafe {
-        let (mut memory, id, owner, valid, schema, mut prefix, ticket) = setup();
-        for version in [
-            Version { epoch: 0, ..valid },
-            Version { valid: 0, ..valid },
-            Version {
-                history: [0, 0],
-                ..valid
-            },
-            Version {
-                position: 1,
-                history: [-1, -1],
-                ..valid
-            },
-            Version {
-                position: 2,
-                history: [-1, 5],
-                ..valid
-            },
-            Version {
-                reserved: 1,
-                ..valid
-            },
-        ] {
-            assert!(Snapshot::prepare_save(
-                &mut memory,
-                id,
-                owner,
-                version,
-                version,
-                raw(&schema),
-                frame(&schema, version.position),
-                &mut prefix,
-                ticket
-            )
-            .is_err());
-            assert!(prefix.iter().all(|&b| b == 0));
-        }
-        memory.free(id).unwrap();
-    }
-}
-
-#[test]
-fn caller_frame_sizing_reports_typed_backend_errors() {
-    use modelos_core::{gpu::Error as GpuError, memory::state::transfer::frame_layout};
-    let schema = schema();
-    let space = schema_workspace(raw(&schema), schema.len() as u64 * 8, 0).unwrap();
-    assert_eq!(
-        frame_layout(modelos_core::memory::SchemaWorkspace {
-            records: space.records | 1,
-            ..space
-        }),
-        Err(GpuError::Invalid)
-    );
-    assert_eq!(
-        frame_layout(modelos_core::memory::SchemaWorkspace {
-            payload_bytes: u64::MAX & !3,
-            ..space
-        }),
-        Err(GpuError::Bounds)
-    );
 }

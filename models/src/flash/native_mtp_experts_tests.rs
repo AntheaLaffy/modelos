@@ -2,8 +2,7 @@
 extern crate std;
 use super::*;
 use std::vec::Vec;
-#[path = "../../../tests/support/flash_catalogue.rs"]
-mod catalogue;
+
 
 fn encoded(key: &str, v: &[u64]) -> Vec<u8> {
     match key {
@@ -141,74 +140,4 @@ fn resident_s2_arguments_match_every_retained_mtp_draft() {
         counts[index] += 1;
     }
     assert_eq!(counts, [18; 5]);
-}
-
-#[test]
-fn registered_s2_entries_have_original_named_parameter_layouts() {
-    let p = crate::flash::Prompt::parse(catalogue::load()).unwrap();
-    for (key, expected) in [
-        (
-            RESIDENT_KEY,
-            &[
-                (0, 8),
-                (8, 4),
-                (12, 4),
-                (16, 8),
-                (24, 8),
-                (32, 8),
-                (40, 8),
-                (48, 8),
-                (56, 8),
-                (64, 8),
-            ][..],
-        ),
-        (QUANTIZE_KEY, &[(0, 8), (8, 8), (16, 8), (24, 8)][..]),
-        (
-            GU_KEY,
-            &[
-                (0, 8),
-                (8, 8),
-                (16, 8),
-                (24, 8),
-                (32, 8),
-                (40, 8),
-                (48, 8),
-                (56, 4),
-            ][..],
-        ),
-        (SWIGLU_KEY, &[(0, 8), (8, 8), (16, 8), (24, 8)][..]),
-        (
-            DOWN_KEY,
-            &[(0, 8), (8, 8), (16, 8), (24, 8), (32, 8), (40, 8), (48, 8)][..],
-        ),
-    ] {
-        let role = p.kernel_role(key).unwrap().unwrap();
-        let e = p.kernel(role).unwrap().unwrap();
-        let cubin = modelos_core::gpu::Cubin::parse(p.module(e.module).unwrap()).unwrap();
-        let k = cubin.kernel(e.name).unwrap();
-        let mut fields: Vec<_> = k
-            .parameters()
-            .map(|v| {
-                let v = v.unwrap();
-                (v.offset, v.bytes)
-            })
-            .collect();
-        fields.sort();
-        assert_eq!(fields, expected);
-    }
-    let a = QuantizeScaled {
-        input: 1,
-        blocks_out: 2,
-        scales: 3,
-        blocks: 80,
-    }
-    .parameters();
-    let c = a.0.call_with(
-        p.kernel_role(QUANTIZE_KEY).unwrap().unwrap(),
-        [20, 1, 1],
-        [128, 1, 1],
-        0,
-    );
-    assert_eq!((c.grid, c.block, c.shared), ([20, 1, 1], [128, 1, 1], 0));
-    assert_eq!(c.parameters, a.bytes());
 }

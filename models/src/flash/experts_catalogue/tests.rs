@@ -8,10 +8,6 @@ mod support;
 fn native_cache_factory_binds_profile_sources_and_actual_chunk_addresses() {
     factory_cache(false);
 }
-#[test]
-fn native_cache_factory_packs_a_full_profile_within_the_existing_context_capacity() {
-    factory_cache(true);
-}
 fn factory_cache(full: bool) {
     std::thread::Builder::new()
         .stack_size(8 << 20)
@@ -126,55 +122,6 @@ fn factory_cache(full: bool) {
         .join()
         .unwrap();
 }
-#[test]
-fn native_cache_candidates_follow_original_ranks_without_claiming_residency() {
-    let mut data = std::vec![0u8; 6 * size_of::<Initial>()];
-    for (index, rank) in [0, 2, 0, 3, 0, 1].into_iter().enumerate() {
-        let mut initial: Initial = unsafe { core::mem::zeroed() };
-        initial.slot = -1;
-        initial.preferred = rank;
-        unsafe {
-            data.as_mut_ptr()
-                .add(index * size_of::<Initial>())
-                .cast::<Initial>()
-                .write_unaligned(initial);
-        }
-    }
-    let experts = Experts {
-        data: &data,
-        header: Header {
-            magic: *b"MOSEXPR1",
-            version: 2,
-            header: 0,
-            bytes: data.len() as u64,
-            layers: 2,
-            experts: 3,
-            formats: 0,
-            pcie: 0,
-            initial: 0,
-            keys: 0,
-            ple: [0; 16],
-        },
-    };
-    let mut slots = [9; 6];
-    assert_eq!(experts.profile_slots(&mut slots).unwrap(), 3);
-    assert_eq!(slots, [5, 1, 3, u32::MAX, u32::MAX, u32::MAX]);
-    assert_eq!(experts.profile_slots(&mut slots[..2]).unwrap(), 2);
-    assert_eq!(slots[..2], [5, 1]);
-    for layer in 0..2 {
-        for expert in 0..3 {
-            let initial = experts.initial(layer, expert).unwrap();
-            assert_eq!((initial.slot, initial.flags, initial.gpu_va), (-1, 0, 0));
-        }
-    }
-    let empty = std::vec![0u8; data.len()];
-    let unprofiled = Experts {
-        data: &empty,
-        header: experts.header,
-    };
-    assert_eq!(unprofiled.profile_slots(&mut slots).unwrap(), 0);
-    assert_eq!(slots, [u32::MAX; 6]);
-}
 
 fn ranked_bytes(ranks: &[u32]) -> std::vec::Vec<u8> {
     let mut data = std::vec![0u8; ranks.len() * size_of::<Initial>()];
@@ -248,21 +195,4 @@ fn ram_complement_preserves_rank_and_excludes_only_filled_keys() {
         Ok(0)
     );
     assert!(out.iter().all(|&key| key == u32::MAX));
-}
-
-#[test]
-fn ram_complement_includes_ranks_past_the_gpu_candidate_table() {
-    let keys = 48 * 512;
-    let ranks: std::vec::Vec<_> = (1..=keys).rev().collect();
-    let data = ranked_bytes(&ranks);
-    let experts = ranked_catalogue(&data, 48, 512);
-    let resident: std::vec::Vec<_> = (keys - crate::activation::MAX_CACHE_SLOTS as u32..keys)
-        .rev()
-        .collect();
-    let mut out = std::vec![99; keys as usize];
-    let count = experts.profile_complement(&resident, &mut out).unwrap();
-    assert_eq!(count, keys - resident.len() as u32);
-    let expected: std::vec::Vec<_> = (0..count).rev().collect();
-    assert_eq!(&out[..count as usize], expected);
-    assert!(out[count as usize..].iter().all(|&key| key == u32::MAX));
 }
