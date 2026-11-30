@@ -538,18 +538,9 @@ pub(crate) fn sub<'a>(range: MappedRange<'a>, offset: u64, bytes: u64) -> Result
 pub(crate) fn view(range: MappedRange<'_>, bytes: u64) -> Result<MappedRange<'_>> {
     range.head(bytes)
 }
-/// Every Mapping `range` runs through, in VA order: its first, then `more`.
-pub(crate) fn mappings<'a>(range: MappedRange<'a>) -> impl Iterator<Item = &'a Mapping> + 'a {
-    range.mappings()
-}
 /// Whether `operands` retain every Mapping `range` runs through.
 pub(crate) fn retained(operands: &[&Mapping], range: MappedRange<'_>) -> bool {
     range.is_retained_by(operands)
-}
-/// Whether `a` and `b` are the same bytes over the same Mappings, each taken
-/// to the Mappings its bytes cross (`view`).
-pub(crate) fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
-    a.same_bytes(b)
 }
 pub(super) fn copy_range<'a>(
     source: MappedRange<'a>,
