@@ -2,7 +2,8 @@
 //! COPY selected by a CPU peer after it acquires a live Program's dependency.
 use super::CopyOperands;
 use crate::gpu::{
-    channel::{Channel, Engine},
+    channel::Engine,
+    copy::Taken,
     dma::{self, DmaCopy},
     Error, Result,
 };
@@ -13,7 +14,7 @@ use core::{cell::UnsafeCell, task::Poll};
 /// peer. The Step owner retains these resources until every peer drains.
 #[must_use = "Retain worker COPY resources through the Step's drainage"]
 pub struct WorkerCopy<'a, 'channel> {
-    channel: &'a mut Channel<'channel>,
+    taken: Taken<'channel>,
     commands: MappedRange<'a>,
     words: &'a mut [u32],
     release: MappedRange<'a>,
@@ -25,62 +26,65 @@ pub struct WorkerCopy<'a, 'channel> {
 }
 
 impl<'a, 'channel> WorkerCopy<'a, 'channel> {
-    /// Bind an idle, exclusive copy engine before posting the Step. The peer
-    /// fills operands only after acquiring its declared producer. The command
-    /// storage must cover a batch of max_copies before the Step can be posted.
+    /// Bind an idle, exclusive checkout before posting the Step. The peer
+    /// selects operands only after acquiring its producer. A rejected bind
+    /// returns the same checkout so the owner can restore its Pool lease.
     ///
     /// # Safety
     /// These are original fenced Mappings in the channel's address space.
-    /// CPU aliases must be accessible to the peer, and the two staging
-    /// aliases must name the given GPU ranges exactly. The release word is
-    /// coherent or uncached. The owner excludes other writers to staging and
-    /// MMIO, and declares every concurrent Program/worker control range in
-    /// protected, including H/X, command staging and release words. The peer
-    /// copies only data ordered by its own Step dependencies.
+    /// CPU aliases are accessible to the peer; the two staging aliases name
+    /// the specified GPU ranges, with a coherent or uncached release word.
+    /// The owner excludes other writers to staging and MMIO and declares the
+    /// concurrent Program/worker control ranges in protected. The peer copies
+    /// data only as ordered by the dependencies of the same Step.
     ///
-    /// Retain all originals (including the channel checkout) until both this
-    /// COPY and the enclosing Step drain. Abandoning this handle or timing
-    /// out is not drainage. The owner must not regain channel access while
-    /// the peer can post or poll.
+    /// Keep the original pool lease, mapping owners and this checkout through
+    /// COPY and Step drainage or recovery. Drop or timeout proves no fence.
     pub unsafe fn bind(
-        channel: &'a mut Channel<'channel>,
+        taken: Taken<'channel>,
         commands: (MappedRange<'a>, &'a mut [u32]),
         release: (MappedRange<'a>, &'a UnsafeCell<u32>),
         backings: &'a [MappedRange<'a>],
         protected: &'a [MappedRange<'a>],
         max_copies: usize,
-    ) -> Result<Self> {
-        if channel.engine() != Engine::Copy || channel.views() != 1 {
-            return Err(Error::Unsupported);
-        }
-        if channel.in_flight() {
-            return Err(Error::Busy);
-        }
+    ) -> core::result::Result<Self, (Error, Taken<'channel>)> {
         let (commands, words) = commands;
         let (release, completion) = release;
-        let max_words = dma::batch_words(max_copies)?;
-        if max_words >= 1 << 21 {
-            return Err(Error::Bounds);
-        }
-        let words = words.get_mut(..max_words).ok_or(Error::Bounds)?;
-        let bytes = max_words as u64 * 4;
-        let commands = commands.head(bytes)?;
-        let release = release.head(4)?;
-        if commands.address() & 3 != 0
-            || commands.address() + bytes > 1 << 40
-            || !commands.more().is_empty()
-            || release.address() & 3 != 0
-            || commands.overlaps(release)
-            || protected
-                .iter()
-                .any(|&range| commands.overlaps(range) || release.overlaps(range))
-        {
-            return Err(Error::Invalid);
-        }
+        let layout = (|| {
+            if taken.channel.engine() != Engine::Copy || taken.channel.views() != 1 {
+                return Err(Error::Unsupported);
+            }
+            if taken.channel.in_flight() {
+                return Err(Error::Busy);
+            }
+            let max_words = dma::batch_words(max_copies)?;
+            if max_words >= 1 << 21 || max_words > words.len() {
+                return Err(Error::Bounds);
+            }
+            let bytes = max_words as u64 * 4;
+            let commands = commands.head(bytes)?;
+            let release = release.head(4)?;
+            if commands.address() & 3 != 0
+                || commands.address() + bytes > 1 << 40
+                || !commands.more().is_empty()
+                || release.address() & 3 != 0
+                || commands.overlaps(release)
+                || protected
+                    .iter()
+                    .any(|&range| commands.overlaps(range) || release.overlaps(range))
+            {
+                return Err(Error::Invalid);
+            }
+            Ok((commands, release, max_words))
+        })();
+        let (commands, release, max_words) = match layout {
+            Ok(layout) => layout,
+            Err(error) => return Err((error, taken)),
+        };
         Ok(Self {
-            channel,
+            taken,
             commands,
-            words,
+            words: &mut words[..max_words],
             release,
             completion,
             backings,
@@ -123,7 +127,8 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         let words = dma::encode_batch(copies, self.words)?;
         let words = u32::try_from(words).map_err(|_| Error::Bounds)?;
         let ticket = unsafe {
-            self.channel
+            self.taken
+                .channel
                 .post(self.commands.address(), words, self.completion.get(), DONE)?
         };
         self.ticket = Some(ticket);
@@ -155,6 +160,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
     pub fn poll(&mut self) -> Poll<crate::Result<()>> {
         let ticket = self.ticket.ok_or(crate::Error::State)?;
         if !self
+            .taken
             .channel
             .poll(ticket)
             .map_err(|_| crate::Error::Quarantined)?
@@ -163,5 +169,14 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         }
         self.ticket = None;
         Poll::Ready(Ok(()))
+    }
+
+    /// Recover the original checkout after its COPY drains. The owner must
+    /// also establish Step drainage and stop the AP before restoring its lease.
+    pub fn into_taken(self) -> core::result::Result<Taken<'channel>, Self> {
+        if self.ticket.is_some() || self.taken.channel.in_flight() {
+            return Err(self);
+        }
+        Ok(self.taken)
     }
 }
