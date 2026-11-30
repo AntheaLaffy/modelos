@@ -28,7 +28,7 @@ pub struct WorkerCopy<'a, 'channel> {
 impl<'a, 'channel> WorkerCopy<'a, 'channel> {
     /// Bind an idle, exclusive checkout before posting the Step. The peer
     /// selects operands only after acquiring its producer. A rejected bind
-    /// returns the same checkout so the owner can restore its Pool lease.
+    /// returns the same checkout and the entire original command slice.
     ///
     /// # Safety
     /// These are original fenced Mappings in the channel's address space.
@@ -47,7 +47,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         backings: &'a [MappedRange<'a>],
         protected: &'a [MappedRange<'a>],
         max_copies: usize,
-    ) -> core::result::Result<Self, (Error, Taken<'channel>)> {
+    ) -> core::result::Result<Self, (Error, Taken<'channel>, &'a mut [u32])> {
         let (commands, words) = commands;
         let (release, completion) = release;
         let layout = (|| {
@@ -75,16 +75,16 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             {
                 return Err(Error::Invalid);
             }
-            Ok((commands, release, max_words))
+            Ok((commands, release))
         })();
-        let (commands, release, max_words) = match layout {
+        let (commands, release) = match layout {
             Ok(layout) => layout,
-            Err(error) => return Err((error, taken)),
+            Err(error) => return Err((error, taken, words)),
         };
         Ok(Self {
             taken,
             commands,
-            words: &mut words[..max_words],
+            words,
             release,
             completion,
             backings,
@@ -171,12 +171,13 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         Poll::Ready(Ok(()))
     }
 
-    /// Recover the original checkout after its COPY drains. The owner must
-    /// also establish Step drainage and stop the AP before restoring its lease.
-    pub fn into_taken(self) -> core::result::Result<Taken<'channel>, Self> {
+    /// Recover the checkout and the entire charged command alias after COPY
+    /// drains. The owner must also establish Step drainage and stop the AP
+    /// before restoring the lease or rebinding the alias for another Step.
+    pub fn into_parts(self) -> core::result::Result<(Taken<'channel>, &'a mut [u32]), Self> {
         if self.ticket.is_some() || self.taken.channel.in_flight() {
             return Err(self);
         }
-        Ok(self.taken)
+        Ok((self.taken, self.words))
     }
 }

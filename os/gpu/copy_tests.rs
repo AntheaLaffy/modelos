@@ -99,13 +99,14 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     let protected = [external];
     let done = UnsafeCell::new(0);
     let mut words = [u32::MAX; 32];
+    let original = words.as_ptr();
     let pool = pool();
     let mut lease = unsafe { pool.take(false) }.unwrap();
     let id = lease.id();
     let taken = lease.take().unwrap();
     let max_copies = 2;
     let short = dma::batch_words(max_copies).unwrap() - 1;
-    let (error, taken) = unsafe {
+    let (error, taken, refused_words) = unsafe {
         WorkerCopy::bind(
             taken,
             (push, &mut words[..short]),
@@ -118,6 +119,10 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     .err()
     .unwrap();
     assert_eq!(error, crate::gpu::Error::Bounds);
+    assert_eq!(
+        (refused_words.as_ptr(), refused_words.len()),
+        (original, short)
+    );
     assert_eq!(taken.id, id);
     assert_eq!(taken.channel.put(), 0);
     assert_eq!(unsafe { done.get().read_volatile() }, 0);
@@ -134,7 +139,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         ..selected
     };
     let copies = [selected, gather];
-    let taken = {
+    let (taken, words) = {
         let mut peer = unsafe {
             WorkerCopy::bind(
                 taken,
@@ -160,18 +165,19 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         assert_eq!(unsafe { done.get().read_volatile() }, 0);
         peer.post(&copies).unwrap();
         assert_eq!(peer.poll(), Poll::Pending);
-        let mut peer = peer.into_taken().err().unwrap();
+        let mut peer = peer.into_parts().err().unwrap();
         assert!(unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.is_none());
         assert_eq!(peer.post(&copies), Err(crate::gpu::Error::Busy));
         let completion = !unsafe { done.get().read_volatile() };
         unsafe { done.get().write_volatile(completion) };
         assert_eq!(peer.poll(), Poll::Ready(Ok(())));
         assert_eq!(peer.poll(), Poll::Ready(Err(crate::Error::State)));
-        peer.into_taken().ok().unwrap()
+        peer.into_parts().ok().unwrap()
     };
     assert_eq!(taken.id, id);
     assert!(!taken.channel.in_flight());
     assert_eq!(taken.channel.put(), 1);
+    assert_eq!((words.as_ptr(), words.len()), (original, 32));
     unsafe { lease.restore(taken) }.ok().unwrap();
     unsafe { lease.release() }.ok().unwrap();
     let returned = unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.unwrap();
@@ -185,7 +191,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         value: 1,
     });
     dma::batch(&copies, &mut expected).unwrap();
-    assert_eq!(words, expected);
+    assert_eq!(words, &expected);
 }
 
 #[test]
