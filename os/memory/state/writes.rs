@@ -747,7 +747,6 @@ mod tests {
                 None,
             )
             .unwrap()
-            .with_declared_rendezvous()
         }
         .withdraw();
         let drained = cancelled.proof();

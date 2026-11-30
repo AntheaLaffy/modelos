@@ -410,9 +410,15 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         self.cancelled = true;
     }
 
-    pub(crate) fn require_declared_peers(&mut self) {
+    pub(crate) fn bind_declared_peers(&mut self, recorded_workers: bool) {
         debug_assert!(self.sealed);
-        self.declared_peers = true;
+        self.declared_peers = recorded_workers
+            || self.nodes[..self.count].iter().flatten().any(|node| {
+                matches!(
+                    node.op,
+                    Op::Cpu { producer, release, .. } if !producer.is_none() || !release.is_none()
+                )
+            });
     }
 
     pub(crate) fn has_declared_peers(&self) -> bool {

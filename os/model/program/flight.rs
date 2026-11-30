@@ -19,7 +19,8 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// # Safety
     /// `gpu_ports` corresponds to the actual launch device table, including
     /// wrappers that preserve the underlying GPU submission key and role.
-    /// `resources` and `output` meet the `PreparedStep::new` owner contract.
+    /// `resources`, worker flags and `output` meet the `PreparedStep::new`
+    /// owner contract.
     pub unsafe fn prepare_step<R, const N: usize>(
         self,
         id: StepId,
@@ -59,7 +60,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             if !compute {
                 return Err(Error::Invalid);
             }
-            Step::new(id.0, nodes, batch)
+            let mut step = Step::new(id.0, nodes, batch)?;
+            step.bind_declared_peers(!self.workers.is_empty());
+            Ok(step)
         })();
         match validated {
             Ok(step) => Ok(PreparedStep {
@@ -133,6 +136,9 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     /// only this Step's actual completed readback, in batch order. State writes
     /// must use the same Work and consumed tokens, affect only the reserved
     /// state described by their writer, and fence every required promotion.
+    /// For workers with recorded Producer/Release flags, all peers belong to
+    /// the same rendezvous and are safe to post while accepted work drains.
+    /// The flags release consumers even on worker failure.
     pub unsafe fn new(
         id: StepId,
         slot: BindingSlot,
@@ -144,25 +150,14 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         if nodes.is_empty() {
             return Err(Error::Invalid);
         }
+        let mut step = Step::new(id.0, nodes, batch)?;
+        step.bind_declared_peers(false);
         Ok(Self {
-            step: Step::new(id.0, nodes, batch)?,
+            step,
             slot,
             resources,
             output,
         })
-    }
-
-    /// After any peer accepts, cancellation drains the entire declaration.
-    /// # Safety
-    /// Every node belongs to the same immutable rendezvous. Peers release
-    /// one another through the recorded Producer/Release protocol, including
-    /// on worker failure. While an accepted Op drains, independent pending
-    /// peers may still post, so they must be safe to run after another peer's
-    /// failure. The table can run them concurrently, and all nodes write
-    /// exclusively to the state this Step owns.
-    pub unsafe fn with_declared_rendezvous(mut self) -> Self {
-        self.step.require_declared_peers();
-        self
     }
 
     pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {

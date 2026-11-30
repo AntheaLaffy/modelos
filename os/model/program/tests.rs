@@ -280,7 +280,6 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
             None,
         )
         .unwrap()
-        .with_declared_rendezvous()
     };
     let mut flight = match unsafe { prepared.launch(&set, &mut [&mut gpu, &mut cpu]) } {
         LaunchOutcome::Accepted(ticket) => ticket,
@@ -345,7 +344,19 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
         },
         after,
     };
-    let nodes = [node(0, &[]), node(1, &[]), node(2, &[]), node(2, &[1])];
+    let ready = core::sync::atomic::AtomicU32::new(0);
+    let worker_node = Node {
+        device: 1,
+        op: Op::Cpu {
+            kernel: 1,
+            args: 0,
+            rows: crate::step::Rows { first: 0, count: 1 },
+            producer: crate::step::Producer::NONE,
+            release: unsafe { crate::step::Release::after_prepare(&ready, 1) }.unwrap(),
+        },
+        after: &[],
+    };
+    let nodes = [node(0, &[]), worker_node, node(2, &[]), node(2, &[1])];
     let set = StepDeviceSet::new().unwrap();
     let prepared = unsafe {
         PreparedStep::<_, 4>::new(
@@ -357,7 +368,6 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
             None,
         )
         .unwrap()
-        .with_declared_rendezvous()
     };
     let LaunchOutcome::Accepted(mut flight) =
         (unsafe { prepared.launch(&set, &mut [&mut compute, &mut worker, &mut copy]) })

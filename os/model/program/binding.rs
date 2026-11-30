@@ -442,7 +442,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
     copy: Option<CopyOperands>,
-    workers: &[&CoherentFlag<'_>],
+    workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let record = entries
         .iter()
@@ -489,6 +489,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
         slot,
         storage,
         recording,
+        workers,
         relocated,
         key: Key {
             program: program.0,
@@ -506,6 +507,7 @@ pub struct BoundProgram<'s, 'a, 'd> {
     slot: SlotLease<'s, 'a>,
     storage: Storage<'d>,
     recording: Recording,
+    pub(super) workers: &'d [&'d CoherentFlag<'d>],
     relocated: bool,
     key: Key,
 }
@@ -549,6 +551,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 .storage()
                 .ranges()
                 .chain(operands)
+                .chain(self.workers.iter().map(|flag| flag.range()))
                 .all(|r| r.is_retained_by(mappings))
         {
             return Err(Error::Invalid);
