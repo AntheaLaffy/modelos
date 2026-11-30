@@ -1042,7 +1042,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     /// The graph device is the one the activation already took: same channel,
     /// same queue, same flights. Flash's programs are the Image's own, so no
     /// operand view beyond the channel and its flights is bound here.
-    unsafe fn bind_execution(
+    unsafe fn bind_execution_with_program_preparation(
         &'a self,
         activation: &dyn ActivationStep,
         channel: Channel<'a>,
@@ -1054,9 +1054,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         workspace: MappedRange<'a>,
         _: u32,
         units: u32,
+        preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
+        if preparation.is_some() {
+            return Err(BindFailure::Channel(Error::Invalid, channel));
+        }
         let admitted = (|| {
             if queue_id > i32::MAX as u32
                 || channel.engine() != modelos_core::gpu::channel::Engine::Compute
@@ -1238,6 +1242,26 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .expect("a just-bound Flash slot")
             .binding()
             .expect("a nonzero activation id"))
+    }
+
+    unsafe fn bind_execution(
+        &'a self,
+        activation: &dyn ActivationStep,
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        workspace: MappedRange<'a>,
+        kv_slots: u32,
+        units: u32,
+    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
+    {
+        self.bind_execution_with_program_preparation(
+            activation, channel, queue_id, flights, registry, storage, mappings, workspace,
+            kv_slots, units, None,
+        )
     }
 }
 
@@ -1546,7 +1570,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         compute_units: u32,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
-        self.bind_execution_with_preparation(
+        self.bind_execution_with_program_preparation(
             activation,
             channel,
             queue_id,
@@ -1557,36 +1581,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             scratch,
             kv_slots,
             compute_units,
-            None,
-        )
-    }
-    unsafe fn bind_execution_with_preparation(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-        preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
-    {
-        self.bind_execution_prepared(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            registry,
-            storage,
-            mappings,
-            scratch,
-            kv_slots,
-            compute_units,
-            preparation,
             None,
         )
     }
@@ -1603,41 +1597,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         kv_slots: u32,
         compute_units: u32,
         preparation: Option<modelos_core::model::PreparationBinding<'a>>,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
-    {
-        self.bind_execution_prepared(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            registry,
-            storage,
-            mappings,
-            scratch,
-            kv_slots,
-            compute_units,
-            None,
-            preparation,
-        )
-    }
-}
-
-impl<'a> Context<'a> {
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn bind_execution_prepared(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-        preparation: Option<modelos_core::model::PreparationHandoff<'a>>,
-        program_preparation: Option<modelos_core::model::PreparationBinding<'a>>,
     ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
     {
         use modelos_core::model::BindFailure;
@@ -1675,13 +1634,10 @@ impl<'a> Context<'a> {
                 activation, channel, queue_id, flights, registry, storage, mappings, pair.1, pair.0,
             )
             .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        let (binding, mut preparation_error) = match binding.with_preparation(preparation) {
-            Ok(binding) => (binding, None),
-            Err((error, binding)) => (binding, Some(error)),
-        };
-        let binding = if let Some(program_preparation) = program_preparation {
-            if preparation_error.is_some() || (&*self.preparation.get()).is_some() {
-                preparation_error.get_or_insert(Error::State);
+        let mut preparation_error = None;
+        let binding = if let Some(program_preparation) = preparation {
+            if (&*self.preparation.get()).is_some() {
+                preparation_error = Some(Error::State);
                 binding
             } else {
                 match qwen::preparation::ProgramPreparation::new(

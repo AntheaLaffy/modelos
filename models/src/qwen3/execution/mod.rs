@@ -8,7 +8,7 @@ use crate::qwen3::{
 };
 use core::cell::UnsafeCell;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::{PreparationHandoff, ProgramBindingIdentity, ProgramInfo};
+use modelos_core::model::ProgramInfo;
 use modelos_core::{
     gpu::{
         channel::Channel,
@@ -132,8 +132,6 @@ struct Compiler<'a> {
     queued: Option<Round<'a>>,
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
-    preparation: Option<preparation::RetainedPreparation<'a>>,
-    preparation_identity: Option<ProgramBindingIdentity>,
     stable_preparation: Option<&'a preparation::ProgramPreparation<'a>>,
     inputs: Inputs<'a>,
 }
@@ -152,28 +150,6 @@ pub(crate) struct Native<'a> {
     in_place_failed: bool,
 }
 impl<'a> Binding<'a> {
-    /// Retain the activation owner's exclusive preparation borrow beside the
-    /// compiler until the returned runtime Binding detaches. This converts its
-    /// ranges into movable C3 slot storage, but installation as a cached Program
-    /// waits for the authoritative Image key and live binding domain.
-    pub fn with_preparation(
-        mut self,
-        preparation: Option<PreparationHandoff<'a>>,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        debug_assert!(self.compiler.preparation.is_none());
-        debug_assert!(self.compiler.preparation_identity.is_none());
-        debug_assert!(self.compiler.stable_preparation.is_none());
-        self.compiler.preparation = match preparation {
-            Some(preparation) => {
-                match preparation::RetainedPreparation::new(self.activation_id, preparation) {
-                    Ok(preparation) => Some(preparation),
-                    Err(error) => return Err((error, self)),
-                }
-            }
-            None => None,
-        };
-        Ok(self)
-    }
     /// Borrow the preparation from the activation Context's stable owner
     /// frame.  The compiler can move between Binding and Native without moving
     /// the slots or cache metadata that later Program leases borrow.
@@ -181,25 +157,10 @@ impl<'a> Binding<'a> {
         mut self,
         preparation: &'a preparation::ProgramPreparation<'a>,
     ) -> core::result::Result<Self, (Error, Self)> {
-        if self.compiler.preparation.is_some()
-            || self.compiler.preparation_identity.is_some()
-            || self.compiler.stable_preparation.is_some()
-        {
+        if self.compiler.stable_preparation.is_some() {
             return Err((Error::State, self));
         }
         self.compiler.stable_preparation = Some(preparation);
-        Ok(self)
-    }
-    /// Pair an already retained charged preparation with the exact owner
-    /// capabilities required by TemplateKey and BindingDomain.
-    pub fn with_preparation_identity(
-        mut self,
-        identity: ProgramBindingIdentity,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        if self.compiler.preparation.is_none() || self.compiler.preparation_identity.is_some() {
-            return Err((Error::State, self));
-        }
-        self.compiler.preparation_identity = Some(identity);
         Ok(self)
     }
     /// Attach only hybrid argument data to the same compiler, before load.
@@ -419,8 +380,6 @@ impl<'a> Binding<'a> {
                 queued: None,
                 automatic: None,
                 hybrid: None,
-                preparation: None,
-                preparation_identity: None,
                 stable_preparation: None,
                 inputs,
             },
