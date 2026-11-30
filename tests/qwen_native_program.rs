@@ -41,10 +41,7 @@ use support::{current, Owner};
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_core::memory::ObjectId;
-    use modelos_core::model::{
-        program::BindingDomain,
-        PreparationBinding, ProgramBindingIdentity,
-    };
+    use modelos_core::model::{program::BindingDomain, PreparationBinding, ProgramBindingIdentity};
     use modelos_models::qwen3::execution::preparation::ProgramPreparation;
     use std::mem::MaybeUninit;
 
@@ -300,7 +297,11 @@ unsafe fn preparation_binding<'a>(
     mapping: &'a Mapping,
     cpu: &'a mut [u8],
     identity: modelos_core::model::ProgramBindingIdentity,
-) -> modelos_core::model::PreparationBinding<'a> {
+) -> (
+    modelos_core::model::PreparationBinding<'a>,
+    &'a [UnsafeCell<i64>],
+    &'a UnsafeCell<u32>,
+) {
     use modelos_core::gpu::program::RelocationSlot;
 
     let alignment = preparation_alignment(layout);
@@ -320,23 +321,47 @@ unsafe fn preparation_binding<'a>(
         ),
     );
     let mut slots = [None, None];
-    for (out, slot) in slots.iter_mut().zip(layout.slots) {
+    let mut output = core::ptr::null::<UnsafeCell<i64>>();
+    let mut output_count = 0;
+    let mut signal = core::ptr::null::<UnsafeCell<u32>>();
+    for (index, (out, slot)) in slots.iter_mut().zip(layout.slots).enumerate() {
         let Some(slot) = slot else { continue };
+        let rows = preparation_alias::<UnsafeCell<u8>>(mapping, pointer, &mut cursor, slot.rows);
+        let source = preparation_alias::<u8>(mapping, pointer, &mut cursor, slot.descriptor_source);
+        let descriptors = preparation_range(mapping, &mut cursor, slot.descriptors);
+        let push = preparation_alias::<u32>(mapping, pointer, &mut cursor, slot.push);
+        let readback =
+            preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback);
+        if index == 0 {
+            output = pointer.add((cursor - slot.readback.bytes) as usize).cast();
+            output_count = slot.readback.bytes as usize / 8;
+        }
+        let release =
+            preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal);
+        if index == 0 {
+            signal = pointer.add((cursor - slot.signal.bytes) as usize).cast();
+        }
         *out = Some(PreparationSlot::new(
-            preparation_alias::<UnsafeCell<u8>>(mapping, pointer, &mut cursor, slot.rows),
-            preparation_alias::<u8>(mapping, pointer, &mut cursor, slot.descriptor_source),
-            preparation_range(mapping, &mut cursor, slot.descriptors),
-            preparation_alias::<u32>(mapping, pointer, &mut cursor, slot.push),
-            preparation_alias::<UnsafeCell<i64>>(mapping, pointer, &mut cursor, slot.readback),
-            preparation_alias::<UnsafeCell<u32>>(mapping, pointer, &mut cursor, slot.signal),
+            rows,
+            source,
+            descriptors,
+            push,
+            readback,
+            release,
             preparation_alias::<RelocationSlot>(mapping, pointer, &mut cursor, slot.relocations),
             preparation_alias::<UnsafeCell<u64>>(mapping, pointer, &mut cursor, slot.extra),
         ));
     }
     assert!(cursor <= mapping.bytes());
-    modelos_core::model::PreparationBinding::new(
-        PreparationHandoff::new(layout, template, slots).unwrap(),
-        identity,
+    // This serialized CPU fixture emulates only slot zero's GPU stores after
+    // acceptance. The Instance has one Flight, so it retires that lease before reuse.
+    (
+        modelos_core::model::PreparationBinding::new(
+            PreparationHandoff::new(layout, template, slots).unwrap(),
+            identity,
+        ),
+        core::slice::from_raw_parts(output, output_count),
+        &*signal,
     )
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge: bool) {
@@ -877,18 +902,6 @@ fn actual_image_projection(
     let input_map = owner.map_in(memory::Tier::Ram, 0xd000000000, input_bytes);
     let metadata_map = owner.map(0xe000000000, input_bytes);
     let input_cells: Vec<_> = (0..input_bytes).map(|_| UnsafeCell::new(0xa5u8)).collect();
-    // Expected logical IDs follow the SAME broker's admission order, including
-    // its page granularity; these tables are observations, never reservations.
-    let mut next_slot = 1u32;
-    let slot_tables: Vec<Vec<u32>> = work
-        .iter()
-        .map(|w| {
-            let demand = model_owner::prompt_length(*w, !sample) + 1;
-            let start = next_slot;
-            next_slot += demand.div_ceil(1) * 1;
-            (start..start + demand).collect()
-        })
-        .collect();
     let alias = owner.alias(&input_map, 0xf000000000);
     assert!(
         unsafe {
@@ -1060,10 +1073,8 @@ fn actual_image_projection(
         0x1a000000000,
         preparation_capacity(preparation_layout),
     );
-    let mut preparation_cpu = vec![
-        0u8;
-        preparation_mapping.bytes() as usize + preparation_alignment(preparation_layout)
-    ];
+    let mut preparation_cpu =
+        vec![0u8; preparation_mapping.bytes() as usize + preparation_alignment(preparation_layout)];
     use modelos_core::model::{program::BindingDomain, ProgramBindingIdentity};
     let owner_id = modelos_core::ActivationStep::activation_id(&activation);
     let domain = BindingDomain::new(
@@ -1076,7 +1087,7 @@ fn actual_image_projection(
     .unwrap();
     let identity = ProgramBindingIdentity::new(weights.object(), domain).unwrap();
     retained.push(&preparation_mapping);
-    let preparation = unsafe {
+    let (preparation, retained_tokens, retained_signal) = unsafe {
         preparation_binding(
             preparation_layout,
             &preparation_mapping,
@@ -1161,32 +1172,34 @@ fn actual_image_projection(
             .binding()
             .unwrap()
     };
-    let round = modelos_models::qwen3::execution::Round {
+    let round = model_owner::Case {
         phase: if phase == 1 {
             modelos_core::Phase::Decode
         } else {
             modelos_core::Phase::Prefill
         },
         work: &work,
-        plan: modelos_models::qwen3::execution::Plan {
-            forward: &f,
-            last_rows: &last,
-            sample,
-            inputs: &native_inputs,
-        },
+        sampled: sample,
     };
     if automatic {
         if let Some(rows) = prefill_replays {
-            model_owner::drive_prefill_replays(binding, image, round, &signal, &token_cells, rows);
+            model_owner::drive_prefill_replays(
+                binding,
+                image,
+                round,
+                retained_signal,
+                retained_tokens,
+                rows,
+            );
         } else if projection {
-            model_owner::drive_checkpoint(binding, image, round, kernels, &signal, &token_cells);
+            model_owner::drive_checkpoint(binding, image, round, retained_signal, retained_tokens);
         } else if retained_pool {
             model_owner::drive_automatic_pressure(
                 binding,
                 image,
                 round,
-                &signal,
-                &token_cells,
+                retained_signal,
+                retained_tokens,
                 output_budget,
                 state_tokens.is_none(),
             );
@@ -1195,8 +1208,8 @@ fn actual_image_projection(
                 binding,
                 image,
                 round,
-                &signal,
-                &token_cells,
+                retained_signal,
+                retained_tokens,
                 output_budget,
             );
         }
@@ -1220,80 +1233,11 @@ fn actual_image_projection(
                 );
                 assert_eq!(f.layers.len(), facts.layers as usize);
             }
-            // The actual serializer consumed generated token17 at position128,
-            // while the prior canonical Commit had consumed only the known prompt.
-            let layout = qwen3::native::metadata::Layout::for_work(
-                &[Work {
-                    position: 128,
-                    count: 1,
-                    token: 17,
-                    ..work[0]
-                }],
-                1,
-            )
-            .unwrap();
-            let wide = |offset: u64| {
-                u64::from_le_bytes(
-                    (0..8)
-                        .map(|i| unsafe { *input_cells[(offset + i) as usize].get() })
-                        .collect::<Vec<_>>()
-                        .try_into()
-                        .unwrap(),
-                )
-            };
-            assert_eq!(
-                (wide(layout.ids), wide(layout.positions), wide(layout.slots)),
-                (17, 128, 129)
-            );
         }
     } else {
-        model_owner::drive(binding, image, round, kernels, &signal, &token_cells);
+        model_owner::drive(binding, image, round, retained_signal, retained_tokens);
     }
     if !automatic {
-        // The first active CB0 belongs to the original embedding (bank offset0).
-        // Decode its REAL Image parameter base, rather than searching stale padding
-        // for an address. Its TensorInfo input must name the newly prepared buffer.
-        let embedding = entries
-            .iter()
-            .find(|entry| entry.source().role == b"embedding")
-            .unwrap();
-        let parameter = embedding.resources().parameter_base as usize + 432;
-        assert_eq!(
-            u64::from_le_bytes(stage[parameter..parameter + 8].try_into().unwrap()),
-            metadata_map.virtual_address() + input_layout.ids
-        );
-        assert_ne!(metadata_map.virtual_address() + input_layout.ids, f.ids);
-        // Inspect the input bytes the actual Engine prepared from reserve-owned
-        // prompts, not the fixture's old scratch metadata or initial token=0.
-        let bytes: Vec<_> = input_cells
-            .iter()
-            .map(|c| unsafe { std::ptr::read_volatile(c.get()) })
-            .collect();
-        let wide =
-            |at: u64| u64::from_le_bytes(bytes[at as usize..at as usize + 8].try_into().unwrap());
-        let mut row = 0;
-        for (i, w) in work.iter().enumerate() {
-            for p in w.position..w.position + w.count {
-                assert_eq!(
-                    wide(input_layout.ids + row * 8),
-                    if i < (decode_rows as usize) {
-                        w.token as u64
-                    } else {
-                        ((p + 7) % facts.vocab) as u64
-                    }
-                );
-                assert_eq!(wide(input_layout.positions + row * 8), p as u64);
-                assert_eq!(
-                    wide(input_layout.slots + row * 8),
-                    slot_tables[i][p as usize] as u64
-                );
-                row += 1;
-            }
-        }
-        assert!(bytes
-            [input_layout.counter_zero as usize..input_layout.counter_zero as usize + 4096]
-            .iter()
-            .all(|&b| b == 0));
         drop(native_inputs);
         drop(kv_source);
         assert_eq!(kv_pool.token_stats().allocated_bytes, 0);

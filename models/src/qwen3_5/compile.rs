@@ -2,7 +2,7 @@
 //! Hybrid recipes produce the same retained native Program/Submission/Step.
 //! No channel, queue, Memory owner, execution loop or GPU kernel is added.
 use super::{commands::Command, forward::Wave, prompt, workspace::Buffer, Model};
-use crate::qwen3::program::{retained_range, InputUpload, Product};
+use crate::qwen3::program::{retained_range, InputUpload};
 use core::mem::MaybeUninit;
 use modelos_core::{
     gpu::{
@@ -196,7 +196,6 @@ impl Model<'_> {
     }
 }
 impl<'image> Model<'image> {
-
     /// Append the original model primitives to the caller's single recorder.
     /// The caller controls only declared pass boundaries; there is no second
     /// lowerer, submission path or post-fence graph construction.
@@ -216,7 +215,7 @@ impl<'image> Model<'image> {
         readback: modelos_core::memory::state::transfer::MappedRange<'a>,
         copies: &mut [MaybeUninit<CopySlot>],
         tail: Option<&modelos_core::gpu::program::CoherentFlag<'_>>,
-    ) -> Result<(Product, usize)> {
+    ) -> Result<usize> {
         let wave = recipe.wave();
         let prompt = recipe.prompt();
         let draft = recipe.draft();
@@ -440,11 +439,6 @@ impl<'image> Model<'image> {
         } else {
             wave.build_hidden(&mut sink)?;
         }
-        let product = if sample {
-            Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())
-        } else {
-            Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())
-        };
-        Ok((product, copy_count))
+        Ok(copy_count)
     }
 }

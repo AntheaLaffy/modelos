@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 //! Retained hybrid passes and data-only peers in the engine's original Step.
-use super::{kv_error, preparation::StepStorage, Native, Readback, RetainedRound};
+use super::{
+    kv_error,
+    preparation::{Geometry, StepStorage},
+    Native, Readback, RetainedRound,
+};
 use crate::{
-    qwen3::{
-        native::metadata::KvAssignment,
-        program::{InputUpload, Product},
-    },
+    qwen3::{native::metadata::KvAssignment, program::InputUpload},
     qwen3_5::{self, compile::Recipe, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
 use core::{
@@ -801,13 +802,13 @@ impl<'a> Native<'a> {
                     .map_err(kv_error)?;
             }
         }
-        let idle = self.compiler.idle.as_ref().ok_or(Error::State)?;
+        let storage = &self.compiler.storage;
         let windows = gpu::entry::DriverWindows {
-            shared: idle.storage.windows.shared,
-            local: idle.storage.windows.local,
+            shared: storage.windows.shared,
+            local: storage.windows.local,
         };
-        let local = idle.storage.local;
-        let program = match preparation.hybrid_program(signature)? {
+        let local = storage.local;
+        let program = match preparation.cached(Geometry::Hybrid(signature.0, signature.1)) {
             Some(program) => program,
             None => {
                 preparation.recycle_template();
@@ -833,7 +834,7 @@ impl<'a> Native<'a> {
                     qwen3_5::rounds::Recipe::Prompt(p) => Recipe::Prompt(p),
                 };
                 let mut ports = [MaybeUninit::<CopySlot>::uninit(); ROWS + 1];
-                let (_, used) = rounds
+                let used = rounds
                     .model
                     .append_recipe(
                         recipe,
@@ -967,10 +968,9 @@ impl<'a> Native<'a> {
                     self.compiler.hybrid_backing,
                     &slot,
                     upload.destination,
-                    (u32::from(phase == Phase::Decode), wave.scratch.rows()),
+                    Geometry::Hybrid(signature.0, signature.1),
                     round.sampled,
                 )?;
-                preparation.remember_hybrid(signature);
                 reference
             }
         };
@@ -982,7 +982,6 @@ impl<'a> Native<'a> {
                 upload,
                 batch,
                 id,
-                readback,
                 output,
                 windows.shared,
                 windows.local,
@@ -1149,11 +1148,7 @@ impl<'a> Native<'a> {
         self.retained = Some(RetainedRound {
             id: (&*worker.mailbox.get()).as_ref().unwrap().round.serial,
             batch,
-            product: if sampled {
-                Product::Tokens(readback.address())
-            } else {
-                Product::Hidden(readback.address())
-            },
+            sampled,
             output: &output[..batch.len()],
         });
         Ok(step)

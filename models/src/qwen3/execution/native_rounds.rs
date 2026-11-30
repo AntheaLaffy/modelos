@@ -89,7 +89,7 @@ impl<'a> NativeRounds<'a> {
         )
     }
     // No public round callback. Only the same idle Native owner may update
-    // these records after its previous current Program has actually drained.
+    // these records after its previous retained Program has actually drained.
     pub(super) unsafe fn prepare(
         &self,
         c: &Compiler<'a>,
@@ -140,12 +140,10 @@ impl<'a> NativeRounds<'a> {
         Ok(Round {
             phase,
             work,
-            plan: Plan {
-                forward,
-                last_rows: core::slice::from_raw_parts(self.last, work.len()),
-                sample,
-                inputs: self.inputs,
-            },
+            forward,
+            last_rows: core::slice::from_raw_parts(self.last, work.len()),
+            sample,
+            inputs: self.inputs,
         })
     }
 }

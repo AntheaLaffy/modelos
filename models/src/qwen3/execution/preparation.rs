@@ -27,8 +27,14 @@ use modelos_core::{
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
     },
-    Error, Phase, Result, Work,
+    Error, Result, Work,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Geometry {
+    Dense(model::ForwardConfig, [u32; 16], bool),
+    Hybrid(u32, [u64; 16]),
+}
 
 /// Stable owner frame for one charged fixed-Program preparation.
 ///
@@ -48,8 +54,7 @@ pub struct ProgramPreparation<'a> {
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
-    dense_geometry: Cell<Option<(u32, u32)>>,
-    hybrid_geometry: Cell<Option<(u32, [u64; 16])>>,
+    geometry: Cell<Option<Geometry>>,
 }
 
 /// Regions simultaneously owned by a prepared Program and its CPU peers.
@@ -173,8 +178,7 @@ impl<'a> ProgramPreparation<'a> {
             entries: UnsafeCell::new([None]),
             pending: UnsafeCell::new(None),
             program: Cell::new(None),
-            dense_geometry: Cell::new(None),
-            hybrid_geometry: Cell::new(None),
+            geometry: Cell::new(None),
         })
     }
 
@@ -206,33 +210,10 @@ impl<'a> ProgramPreparation<'a> {
     pub(super) fn worker_copy_max(&self) -> usize {
         self.worker_copy_max
     }
-    pub(super) fn hybrid_program(&self, signature: (u32, [u64; 16])) -> Result<Option<ProgramRef>> {
-        Ok(if self.hybrid_geometry.get() == Some(signature) {
-            self.program.get()
-        } else {
-            None
-        })
-    }
-    pub(super) fn remember_hybrid(&self, signature: (u32, [u64; 16])) {
-        self.hybrid_geometry.set(Some(signature));
-    }
-    pub(crate) fn dense_program(&self, phase: Phase, rows: u32) -> Result<Option<ProgramRef>> {
-        if rows == 0 {
-            return Err(Error::Invalid);
-        }
-        match (self.program.get(), self.dense_geometry.get()) {
-            (None, None) => Ok(None),
-            (Some(program), Some(geometry))
-                if geometry == (u32::from(phase == Phase::Decode), rows) =>
-            {
-                Ok(Some(program))
-            }
-            // A different admitted shape is a cold recording, not permission
-            // to call a second execution path. The old ticket must retire
-            // before the caller can replace this immutable cache entry.
-            (Some(_), Some(_)) => Ok(None),
-            _ => Err(Error::State),
-        }
+    pub(super) fn cached(&self, geometry: Geometry) -> Option<ProgramRef> {
+        (self.geometry.get() == Some(geometry))
+            .then(|| self.program.get())
+            .flatten()
     }
 
     /// # Safety
@@ -244,8 +225,7 @@ impl<'a> ProgramPreparation<'a> {
         *self.pending.get() = None;
         *self.template.get() = None;
         self.program.set(None);
-        self.dense_geometry.set(None);
-        self.hybrid_geometry.set(None);
+        self.geometry.set(None);
         let (descriptors, push, relocations) = self.template_memory;
         *self.template.get() = Some(TemplateAliases {
             descriptors: &mut *descriptors,
@@ -432,7 +412,7 @@ impl<'a> ProgramPreparation<'a> {
         backing: &'a [MappedRange<'a>],
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
-        dense_geometry: (u32, u32),
+        geometry: Geometry,
         sampled: bool,
     ) -> Result<ProgramRef> {
         if (&*self.pending.get()).is_some() {
@@ -461,7 +441,7 @@ impl<'a> ProgramPreparation<'a> {
             backing,
         ) {
             Ok(reference) => {
-                self.dense_geometry.set(Some(dense_geometry));
+                self.geometry.set(Some(geometry));
                 self.program.set(Some(reference));
                 Ok(reference)
             }
@@ -484,8 +464,6 @@ impl<'a> ProgramPreparation<'a> {
     pub(crate) unsafe fn record_dense(
         &self,
         model: &Model<'a>,
-        graph: &Graph<'_>,
-        shape: ShapeClassId,
         plan: &model::Forward<'_>,
         last_rows: &[u32],
         registry: Registry<'a>,
@@ -498,6 +476,7 @@ impl<'a> ProgramPreparation<'a> {
         windows: DriverWindows,
         local: LocalStorage,
         initialize_context: bool,
+        sampled: bool,
     ) -> Result<ProgramRef> {
         let mut rows = 0u32;
         for (index, work) in batch.iter().enumerate() {
@@ -506,17 +485,43 @@ impl<'a> ProgramPreparation<'a> {
                 return Err(Error::Invalid);
             }
         }
-        if shape != crate::qwen3::arch::DENSE_SAMPLE_CLASS
-            || plan.config.phase > 1
+        if plan.config.phase > 1
             || plan.config.rows == 0
             || plan.config.rows != rows
             || plan.config.outputs as usize != batch.len()
             || last_rows.len() != batch.len()
-            || (plan.config.phase == 0 && batch.len() != 1)
             || (plan.config.phase == 1 && batch.iter().any(|work| work.count != 1))
         {
             return Err(Error::Invalid);
         }
+        let mut config = plan.config;
+        config.tokens = 0; // The explicit readback relocation is a binding, not geometry.
+        let mut last = [0; 16];
+        if last_rows.len() > last.len() {
+            return Err(Error::Capacity);
+        }
+        last[..last_rows.len()].copy_from_slice(last_rows);
+        let geometry = Geometry::Dense(config, last, sampled);
+        if let Some(program) = self.cached(geometry) {
+            return Ok(program);
+        }
+        let mut architecture = [0; crate::qwen3::arch::GRAPH_BYTES];
+        let used =
+            crate::qwen3::arch::forward(&plan.config, plan.config.outputs, &mut architecture)?;
+        let passes = [modelos_core::model::graph::PassShape {
+            id: 0,
+            rows,
+            segments: if sampled { 0b11 } else { 0b01 },
+        }];
+        let shapes = [modelos_core::model::graph::ShapeClass {
+            id: crate::qwen3::arch::DENSE_SAMPLE_CLASS,
+            passes: &passes,
+        }];
+        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(
+            &shapes,
+            crate::qwen3::arch::DENSE_GRAPH_VERSION,
+            crate::qwen3::arch::DENSE_VOCABULARY_ABI,
+        )?;
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
         if self.program.get().is_some() || (&*self.pending.get()).is_some() {
@@ -539,18 +544,19 @@ impl<'a> ProgramPreparation<'a> {
                 operands,
                 upload,
                 (relocations, slot.storage().readback),
+                sampled,
             )
             .map_err(retention_error)?;
         self.retain_and_install(
-            graph,
-            shape,
+            &graph,
+            crate::qwen3::arch::DENSE_SAMPLE_CLASS,
             &recorded,
             &[copy_slot],
             &[],
             slot,
             metadata_destination,
-            (plan.config.phase, plan.config.rows),
-            true,
+            geometry,
+            sampled,
         )
     }
 

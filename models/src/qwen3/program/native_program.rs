@@ -1,112 +1,19 @@
 // SPDX-License-Identifier: MIT
 //! Original SGLang Qwen calls and copies, one prepared channel Program.
 //! Engine still owns placement, upload, readback, cancellation and Commit.
-use super::{
-    native, retained_range as range, Compiled, Encoding, Idle, InputUpload, Model,
-    Product, Registry, Result, Source, Storage,
-};
+use super::{retained_range as range, InputUpload, Model, Registry, Result, Storage};
+use crate::qwen3::native;
 use modelos_core::{
     gpu::{
         self,
-        execution::Key,
         page_tables::Mapping,
-        program::{
-            CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Sequence,
-        },
+        program::{CopySlot, RecordedProgram, RelocationSlot},
     },
     memory::state::transfer::MappedRange,
     Work,
 };
 
-// Decode retains its original rule. Automatic single-output prefill uses
-// one immutable activation-owned layer table and its canonical last row;
-// queued/manual rounds never acquire this additional reuse permission.
-fn reusable_shape(
-    f: &native::model::ForwardConfig,
-    last_rows: &[u32],
-    fixed_prefill: bool,
-) -> bool {
-    f.phase == 1
-        || (fixed_prefill
-            && f.phase == 0
-            && f.outputs == 1
-            && f.rows != 0
-            && last_rows == [f.rows - 1])
-}
-
-impl<'image> Model<'image> {
-    // Retaining an encoding never retains earlier Work or bypasses current
-    // Work/geometry/weight validation. Registry/Mapping identities are the
-    // same immutable owners as the successfully compiled recipe.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn prepare_native<'a>(
-        &'a self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        registry: Registry<'a>,
-        idle: Idle<'a, 'image>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'a>>,
-        fixed_prefill: bool,
-    ) -> Result<Compiled<'a, 'image>> {
-        let Idle {
-            storage,
-            encoding,
-        } = idle;
-        if let Some(input) = &upload {
-            input.validate(storage.ranges(), operands)?;
-        }
-        if let Some(encoding) = encoding.filter(|e| {
-            sample
-                && !storage.initialize_context
-                && reusable_shape(&plan.config, last_rows, fixed_prefill)
-                && e.signature.as_ref() == Some(&plan.config)
-                && e.input.is_some() == upload.is_some()
-                && e.timing == storage.timing.map(|t| t.range().address())
-                && e._model.same_qwen(self)
-                && core::ptr::eq(e.registry.entries, registry.entries)
-                && core::ptr::eq(e.registry.functions, registry.functions)
-                && core::ptr::eq(e.operands, operands)
-        }) {
-            self.validate_native_plan(plan, last_rows, batch)?;
-            storage.validate()?;
-            if let (Some(slot), Some(input)) = (encoding.input, upload) {
-                CopySlot::patch(
-                    &[(
-                        slot,
-                        CopyOperands {
-                            source: input.source.address(),
-                            destination: input.destination.address(),
-                            bytes: input.bytes,
-                        },
-                    )],
-                    storage.push_words,
-                )?;
-            }
-            return Ok(Compiled {
-                encoding,
-                storage,
-                key,
-                batch,
-                reused: true,
-            });
-        }
-        self.compile_native_mode(
-            plan,
-            last_rows,
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            sample,
-            upload,
-            fixed_prefill,
-        )
-    }
+impl Model<'_> {
     fn validate_native_plan(
         &self,
         plan: &native::model::Forward<'_>,
@@ -214,9 +121,6 @@ impl<'image> Model<'image> {
         Ok(())
     }
 
-    /// Record the same complete sampled native command walk into one
-    /// relocatable, caller-charged slot. C3 still owns retention, installation,
-    /// binding, launch and drain.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn record_native_relocatable<'s>(
         &self,
@@ -228,59 +132,25 @@ impl<'image> Model<'image> {
         operands: &[&Mapping],
         upload: InputUpload<'_>,
         relocations: (&'s mut [RelocationSlot], MappedRange<'_>),
-    ) -> Result<(RecordedProgram<'s>, CopySlot)> {
-        let (recorded, input) = self.encode_native_sequence(
-            plan,
-            last_rows,
-            registry,
-            storage,
-            batch,
-            operands,
-            true,
-            Some(upload),
-            Some(relocations),
-            Sequence::finish_template,
-        )?;
-        Ok((recorded, input.ok_or(gpu::Error::Invalid)?))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn encode_native_sequence<'s, T>(
-        &self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        registry: Registry<'_>,
-        storage: &'s mut Storage<'_>,
-        batch: &[Work],
-        operands: &[&Mapping],
         sample: bool,
-        upload: Option<InputUpload<'_>>,
-        relocations: Option<(&'s mut [RelocationSlot], MappedRange<'_>)>,
-        finish: impl FnOnce(Sequence<'s>) -> Result<T>,
-    ) -> Result<(T, Option<CopySlot>)> {
+    ) -> Result<(RecordedProgram<'s>, CopySlot)> {
         self.validate_native_plan(plan, last_rows, batch)?;
         self.validate_registry(registry)?;
         storage.validate()?;
         let protected = storage.ranges();
-        if let Some(input) = &upload {
-            input.validate(protected.clone(), operands)?;
-        }
+        upload.validate(protected.clone(), operands)?;
         let timing = storage.timing;
-        let (relocations, readback) = relocations.unzip();
-        let mut sequence = storage.record(relocations, &[])?;
+        let (relocations, readback) = relocations;
+        let mut sequence = storage.record(Some(relocations), &[])?;
         if let Some(timing) = timing {
             sequence.time_interval(timing.range().address())?;
         }
-        let input = upload
-            .map(|data| {
-                sequence.copy(
-                    data.source.address(),
-                    data.destination.address(),
-                    data.bytes,
-                    None,
-                )
-            })
-            .transpose()?;
+        let input = sequence.copy(
+            upload.source.address(),
+            upload.destination.address(),
+            upload.bytes,
+            None,
+        )?;
         let mut sink = |op: native::model::Op<'_>| match op {
             native::model::Op::Kernel(call) => {
                 let mut found = registry
@@ -313,7 +183,7 @@ impl<'image> Model<'image> {
                     shared,
                     None,
                 )?;
-                if let Some(readback) = readback.filter(|_| call.role == native::model::Role::Argmax) {
+                if call.role == native::model::Role::Argmax {
                     sequence.readback_argument(
                         native::tensor::ARGMAX_OUTPUT_OFFSET,
                         readback,
@@ -348,68 +218,6 @@ impl<'image> Model<'image> {
         } else {
             plan.build_hidden(last_rows, &mut sink)?;
         }
-        Ok((finish(sequence)?, input))
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    fn compile_native_mode<'a>(
-        &'a self,
-        plan: &native::model::Forward<'_>,
-        last_rows: &[u32],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        sample: bool,
-        upload: Option<InputUpload<'a>>,
-        fixed_prefill: bool,
-    ) -> Result<Compiled<'a, 'image>> {
-        let f = &plan.config;
-        let mut storage = storage;
-        let (done, input) = self.encode_native_sequence(
-            plan,
-            last_rows,
-            registry,
-            &mut storage,
-            batch,
-            operands,
-            sample,
-            upload,
-            None,
-            Sequence::finish,
-        )?;
-        // A separate immutable CPU source is essential: hardware may write
-        // its destination QMD. Every reuse still restores that destination by
-        // the original CE prefix, so no device-immutability premise is needed.
-        let signature = (sample
-            && reusable_shape(f, last_rows, fixed_prefill)
-            && !storage.initialize_context
-            && storage.descriptor_source.is_some())
-        .then_some(*f);
-        Ok(Compiled {
-            encoding: Encoding {
-                _model: Source::Qwen(self),
-                registry,
-                signature,
-                used: done.bytes,
-                words: done.words,
-                kernels: done.kernels,
-                product: if sample {
-                    Product::Tokens(f.tokens)
-                } else {
-                    Product::Hidden(f.hidden)
-                },
-                operands,
-                roots: done.roots,
-                copies: done.copies,
-                input,
-                timing: storage.timing.map(|t| t.range().address()),
-            },
-            storage,
-            key,
-            batch,
-            reused: false,
-        })
+        Ok((sequence.finish_template()?, input))
     }
 }

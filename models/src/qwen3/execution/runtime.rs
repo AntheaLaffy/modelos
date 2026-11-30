@@ -2,7 +2,7 @@
 //! Qwen implementation of the OS runtime port in caller-retained storage.
 //! These states own the original binding/device/compiler, never another Step
 //! loop. Moving an OS handle does not move this model-owned argument frame.
-use super::{Binding, Native, Round};
+use super::{Binding, Native};
 use modelos_core::{
     gpu::execution::GpuDevice,
     memory::Version,
@@ -11,18 +11,6 @@ use modelos_core::{
     Error, Image, Phase, Result, Work,
 };
 
-/// The schema of copied immutable Qwen round arguments across the OS port.
-struct RoundType;
-impl os_model::RoundSchema for RoundType {
-    type Data<'a> = Round<'a>;
-}
-impl<'a> Round<'a> {
-    /// Borrow this typed data only for the queue call; the model copies the
-    /// original value and retains its operand lifetimes until Step drainage.
-    pub fn borrowed<'r>(&'r self) -> os_model::Round<'r, 'a> {
-        os_model::Round::borrow::<RoundType>(self)
-    }
-}
 enum State<'a> {
     Binding(Binding<'a>),
     Native(Native<'a>),
@@ -131,9 +119,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
         )
     }
-    unsafe fn queue(&mut self, round: os_model::Round<'_, 'a>) -> Result<()> {
-        let data = round.get::<RoundType>().ok_or(Error::Invalid)?;
-        self.native_mut().queue(*data)
+    unsafe fn queue(&mut self, _: os_model::Round<'_, 'a>) -> Result<()> {
+        Err(Error::Invalid)
     }
     fn validate_image(&self, i: &Image) -> Result<()> {
         self.native().validate_image(i)
@@ -181,21 +168,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().mixed()
     }
     fn program_pass_count(&self) -> usize {
-        if cfg!(feature = "kernel") && self.program_slots().is_some() {
-            let native = self.native();
-            let shapes = if native.compiler.model.hybrid() {
-                crate::qwen3_5::arch::hybrid_shapes(native.uses_mtp())
-            } else {
-                crate::qwen3::arch::dense_shapes()
-            };
-            shapes
-                .iter()
-                .map(|shape| shape.passes.len())
-                .max()
-                .unwrap_or(0)
+        let native = self.native();
+        let shapes = if native.compiler.model.hybrid() {
+            crate::qwen3_5::arch::hybrid_shapes(native.uses_mtp())
         } else {
-            0
-        }
+            crate::qwen3::arch::dense_shapes()
+        };
+        shapes
+            .iter()
+            .map(|shape| shape.passes.len())
+            .max()
+            .unwrap_or(0)
     }
     fn program_facts<'p>(
         &self,
@@ -211,186 +194,177 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             modelos_core::engine::policy::batch::SpecCosts,
         )>,
     > {
-        #[cfg(not(feature = "kernel"))]
-        {
-            let _ = (phase, work, ready, demands, limits);
-            return Ok(None);
-        }
-        #[cfg(feature = "kernel")]
-        {
-            let native = self.native();
-            if native.compiler.model.hybrid() {
-                use modelos_core::engine::policy::{
-                    batch::{PassDemand, PassLimit, SpecCosts, TokenBudget},
-                    StepRound,
-                };
-                if work.is_empty() || work.len() != ready.len() || work.len() > 16 {
-                    return Err(Error::Invalid);
-                }
-                let passes = if native.uses_mtp() { 3 } else { 1 };
-                if demands.len() < work.len() * passes || limits.len() < passes {
-                    return Err(Error::Capacity);
-                }
-                let ceiling = if phase == Phase::Decode {
-                    16
-                } else {
-                    native.prompt_rows()
-                };
-                let mut spare = 16usize - work.len();
-                let mut used = 0;
-                for (w, request) in work.iter().zip(ready.iter_mut()) {
-                    if request.key.slot != w.handle.slot
-                        || request.key.generation != w.handle.generation
-                        || request.key.request != w.request
-                    {
-                        return Err(Error::Stale);
-                    }
-                    let prompt = native.compiler.inputs.prompt(*w)?.len() as u32;
-                    let prefill = w.position < prompt;
-                    let useful = if prefill {
-                        request.ready_tokens.min(prompt - w.position).min(ceiling)
-                    } else {
-                        1
-                    };
-                    if useful == 0 {
-                        return Err(Error::Invalid);
-                    }
-                    let rows = if phase == Phase::Decode && native.uses_mtp() {
-                        native.mtp_rows(Work { count: 1, ..*w }, &mut spare)?
-                    } else {
-                        useful
-                    };
-                    request.ready_tokens = useful;
-                    request.max_proposals = 0;
-                    let end = w.position.checked_add(rows).ok_or(Error::Capacity)?;
-                    let capacity = native.compiler.inputs.reservation(*w)?.capacity();
-                    if end > capacity {
-                        return Err(Error::Capacity);
-                    }
-                    for pass in 0..passes {
-                        if pass != 0 && work.len() == 16 {
-                            continue;
-                        }
-                        if pass == 2
-                            && (end == capacity
-                                || (!(phase == Phase::Decode && rows > 1)
-                                    && !(end >= prompt && capacity - end >= 3)))
-                        {
-                            continue;
-                        }
-                        let physical = if pass == 2 { 1 } else { rows };
-                        demands[used] = PassDemand {
-                            request: request.key,
-                            pass: pass as u16,
-                            target_rows: physical,
-                            target_query_work: u64::from(physical)
-                                * (u64::from(end) + u64::from(pass == 2)),
-                            proposal_rows: 0,
-                            proposal_query_work: 0,
-                        };
-                        used += 1;
-                    }
-                }
-                for (i, limit) in limits[..passes].iter_mut().enumerate() {
-                    let rows = if i == 0 {
-                        ceiling
-                    } else if i == 1 {
-                        crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
-                    } else {
-                        16
-                    };
-                    *limit = PassLimit {
-                        pass: i as u16,
-                        physical_rows: rows,
-                        query_work: u64::from(rows)
-                            * u64::from(native.compiler.model.facts().sequence),
-                        per_request_rows: rows,
-                        proposal_rows: 0,
-                    };
-                }
-                return Ok(Some((
-                    used,
-                    TokenBudget {
-                        round: if work.len() > 1 {
-                            StepRound::Slots
-                        } else if phase == Phase::Prefill {
-                            StepRound::Prefill
-                        } else {
-                            StepRound::Window
-                        },
-                        useful_tokens: u64::from(ceiling),
-                        passes: &limits[..passes],
-                        prefill_quantum: native.prompt_rows(),
-                        batch_slots: 16,
-                    },
-                    SpecCosts::default(),
-                )));
+        let native = self.native();
+        if native.compiler.model.hybrid() {
+            use modelos_core::engine::policy::{
+                batch::{PassDemand, PassLimit, SpecCosts, TokenBudget},
+                StepRound,
+            };
+            if work.is_empty() || work.len() != ready.len() || work.len() > 16 {
+                return Err(Error::Invalid);
             }
-            if work.is_empty()
-                || work.len() != ready.len()
-                || work.len() > native.compiler.model.facts().batch as usize
-            {
-                return Ok(None);
+            let passes = if native.uses_mtp() { 3 } else { 1 };
+            if demands.len() < work.len() * passes || limits.len() < passes {
+                return Err(Error::Capacity);
             }
-            let prompt = phase == Phase::Prefill;
-            if prompt && work.len() != 1 {
-                return Ok(None);
-            }
-            for (item, request) in work.iter().zip(ready.iter()) {
-                if (item.position < item.count) != prompt
-                    || request.key.slot != item.handle.slot
-                    || request.key.generation != item.handle.generation
-                    || request.key.request != item.request
+            let ceiling = if phase == Phase::Decode {
+                16
+            } else {
+                native.prompt_rows()
+            };
+            let mut spare = 16usize - work.len();
+            let mut used = 0;
+            for (w, request) in work.iter().zip(ready.iter_mut()) {
+                if request.key.slot != w.handle.slot
+                    || request.key.generation != w.handle.generation
+                    || request.key.request != w.request
                 {
                     return Err(Error::Stale);
                 }
-            }
-            let rows = if prompt {
-                ready[0].ready_tokens
-            } else {
-                u32::try_from(work.len()).map_err(|_| Error::Capacity)?
-            };
-            if rows == 0 {
-                return Ok(None);
-            }
-            let query_work = u64::from(rows);
-            if demands.len() < work.len() {
-                return Err(Error::Capacity);
-            }
-            let limit = limits.first_mut().ok_or(Error::Capacity)?;
-            for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
-                if !prompt {
-                    request.ready_tokens = 1;
+                let prompt = native.compiler.inputs.prompt(*w)?.len() as u32;
+                let prefill = w.position < prompt;
+                let useful = if prefill {
+                    request.ready_tokens.min(prompt - w.position).min(ceiling)
+                } else {
+                    1
+                };
+                if useful == 0 {
+                    return Err(Error::Invalid);
                 }
+                let rows = if phase == Phase::Decode && native.uses_mtp() {
+                    native.mtp_rows(Work { count: 1, ..*w }, &mut spare)?
+                } else {
+                    useful
+                };
+                request.ready_tokens = useful;
                 request.max_proposals = 0;
-                *demand = modelos_core::engine::policy::batch::PassDemand {
-                    request: request.key,
-                    pass: 0,
-                    target_rows: request.ready_tokens,
-                    target_query_work: u64::from(request.ready_tokens),
+                let end = w.position.checked_add(rows).ok_or(Error::Capacity)?;
+                let capacity = native.compiler.inputs.reservation(*w)?.capacity();
+                if end > capacity {
+                    return Err(Error::Capacity);
+                }
+                for pass in 0..passes {
+                    if pass != 0 && work.len() == 16 {
+                        continue;
+                    }
+                    if pass == 2
+                        && (end == capacity
+                            || (!(phase == Phase::Decode && rows > 1)
+                                && !(end >= prompt && capacity - end >= 3)))
+                    {
+                        continue;
+                    }
+                    let physical = if pass == 2 { 1 } else { rows };
+                    demands[used] = PassDemand {
+                        request: request.key,
+                        pass: pass as u16,
+                        target_rows: physical,
+                        target_query_work: u64::from(physical)
+                            * (u64::from(end) + u64::from(pass == 2)),
+                        proposal_rows: 0,
+                        proposal_query_work: 0,
+                    };
+                    used += 1;
+                }
+            }
+            for (i, limit) in limits[..passes].iter_mut().enumerate() {
+                let rows = if i == 0 {
+                    ceiling
+                } else if i == 1 {
+                    crate::qwen3_5::workspace::PROMPT_WAVE_ROWS
+                } else {
+                    16
+                };
+                *limit = PassLimit {
+                    pass: i as u16,
+                    physical_rows: rows,
+                    query_work: u64::from(rows) * u64::from(native.compiler.model.facts().sequence),
+                    per_request_rows: rows,
                     proposal_rows: 0,
-                    proposal_query_work: 0,
                 };
             }
-            *limit = modelos_core::engine::policy::batch::PassLimit {
-                pass: 0,
-                physical_rows: rows,
-                query_work,
-                per_request_rows: if prompt { rows } else { 1 },
-                proposal_rows: 0,
-            };
-            Ok(Some((
-                work.len(),
-                modelos_core::engine::policy::batch::TokenBudget {
-                    round: modelos_core::engine::policy::StepRound::Slots,
-                    useful_tokens: u64::from(rows),
-                    passes: &limits[..1],
-                    prefill_quantum: if prompt { rows } else { 1 },
-                    batch_slots: work.len() as u32,
+            return Ok(Some((
+                used,
+                TokenBudget {
+                    round: if work.len() > 1 {
+                        StepRound::Slots
+                    } else if phase == Phase::Prefill {
+                        StepRound::Prefill
+                    } else {
+                        StepRound::Window
+                    },
+                    useful_tokens: u64::from(ceiling),
+                    passes: &limits[..passes],
+                    prefill_quantum: native.prompt_rows(),
+                    batch_slots: 16,
                 },
-                modelos_core::engine::policy::batch::SpecCosts::default(),
-            )))
+                SpecCosts::default(),
+            )));
         }
+        if work.is_empty()
+            || work.len() != ready.len()
+            || work.len() > native.compiler.model.facts().batch as usize
+        {
+            return Ok(None);
+        }
+        let prompt = phase == Phase::Prefill;
+        for (item, request) in work.iter().zip(ready.iter()) {
+            if request.key.slot != item.handle.slot
+                || request.key.generation != item.handle.generation
+                || request.key.request != item.request
+            {
+                return Err(Error::Stale);
+            }
+        }
+        for (item, request) in work.iter().zip(ready.iter_mut()) {
+            let remaining =
+                (native.compiler.inputs.prompt(*item)?.len() as u32).saturating_sub(item.position);
+            request.ready_tokens = if !prompt || remaining == 0 {
+                1
+            } else {
+                request.ready_tokens.min(remaining)
+            };
+        }
+        let rows = ready.iter().try_fold(0u32, |sum, request| {
+            sum.checked_add(request.ready_tokens).ok_or(Error::Capacity)
+        })?;
+        if rows == 0 {
+            return Ok(None);
+        }
+        let query_work = u64::from(rows);
+        if demands.len() < work.len() {
+            return Err(Error::Capacity);
+        }
+        let limit = limits.first_mut().ok_or(Error::Capacity)?;
+        for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
+            request.max_proposals = 0;
+            *demand = modelos_core::engine::policy::batch::PassDemand {
+                request: request.key,
+                pass: 0,
+                target_rows: request.ready_tokens,
+                target_query_work: u64::from(request.ready_tokens),
+                proposal_rows: 0,
+                proposal_query_work: 0,
+            };
+        }
+        *limit = modelos_core::engine::policy::batch::PassLimit {
+            pass: 0,
+            physical_rows: rows,
+            query_work,
+            per_request_rows: if prompt { rows } else { 1 },
+            proposal_rows: 0,
+        };
+        Ok(Some((
+            work.len(),
+            modelos_core::engine::policy::batch::TokenBudget {
+                round: modelos_core::engine::policy::StepRound::Slots,
+                useful_tokens: u64::from(rows),
+                passes: &limits[..1],
+                prefill_quantum: if prompt { rows } else { 1 },
+                batch_slots: work.len() as u32,
+            },
+            modelos_core::engine::policy::batch::SpecCosts::default(),
+        )))
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.native().compiler.stable_preparation.slots())
@@ -411,18 +385,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn prepare(
         &mut self,
-        p: Phase,
-        b: &'a [Work],
-        s: u64,
-        nodes: &mut [Node<'static>],
+        _: Phase,
+        _: &'a [Work],
+        _: u64,
+        _: &mut [Node<'static>],
     ) -> Result<usize> {
-        if self.native().compiler.model.hybrid() {
-            return Err(Error::State);
-        }
-        // A native round is one dispatch; it is one node.
-        let node = self.native_mut().prepare(p, b, s)?;
-        *nodes.first_mut().ok_or(Error::Capacity)? = node;
-        Ok(1)
+        Err(Error::Invalid)
     }
 
     fn retire(&mut self, proof: os_model::program::RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
@@ -456,10 +424,10 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().checkpoint(w, copy, schema, regions)
     }
     fn info(&self) -> Option<ProgramInfo> {
-        self.native().info()
+        None
     }
     fn descriptors(&self) -> Option<&[u8]> {
-        self.native().descriptors()
+        None
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !matches!(&self.state, State::Native(native) if native.is_idle()) {

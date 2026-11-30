@@ -62,16 +62,6 @@ impl<'a> NativeInputs<'a> {
     pub(super) fn kv(&self) -> MappedRange<'a> {
         self.kv
     }
-    pub(super) fn prepare(
-        &self,
-        c: &Compiler<'a>,
-        forward: &model::Forward<'_>,
-        batch: &[Work],
-        assignments: &[KvAssignment<'a>],
-    ) -> Result<PreparedInputs<'a>> {
-        self.prepare_in(c, forward, batch, assignments, self.source, self.cpu)
-    }
-
     /// Serialize the same metadata into an independently charged coherent
     /// source. The Program still copies into this binding's original device
     /// destination, so every kernel operand and metadata ABI stays unchanged.
@@ -134,7 +124,7 @@ impl<'a> NativeInputs<'a> {
             prompt_stride: c.model.facts().sequence,
             assignments: assignments,
         };
-        // NativeInputs' unsafe admission and Native.current exclude every other
+        // NativeInputs' unsafe admission and the retained Step exclude every other
         // writer; no shared reference to these bytes is live while this writes.
         let out = unsafe {
             core::slice::from_raw_parts_mut(cpu.as_ptr().cast::<u8>().cast_mut(), cpu.len())

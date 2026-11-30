@@ -1,14 +1,22 @@
 // SPDX-License-Identifier: MIT
-//! Actual Engine load/compiler/Step/Channel path; flags/results are emulated.
+//! Actual retained Engine/Step/Channel path; device fences/results are emulated.
 use modelos_core::{
     engine::{CpuKernels, CpuQueue, ModelGpu},
     model::runtime::Binding,
     step::{Device, Node, Op, Producer, Release, Rows, Step},
     Engine, Error, Image, Work,
 };
-use modelos_models::qwen3::execution::Round;
+#[derive(Clone, Copy)]
+pub struct Case<'a> {
+    pub phase: modelos_core::Phase,
+    pub work: &'a [Work],
+    pub sampled: bool,
+}
 use std::cell::UnsafeCell;
-pub(crate) fn ready_batch(work: &[Work]) -> Vec<modelos_core::engine::policy::batch::ReadyRequest> {
+pub(crate) fn ready_batch(
+    work: &[Work],
+    quantum: u32,
+) -> Vec<modelos_core::engine::policy::batch::ReadyRequest> {
     work.iter()
         .map(|work| {
             let prefill = work.position < work.count;
@@ -31,7 +39,7 @@ pub(crate) fn ready_batch(work: &[Work]) -> Vec<modelos_core::engine::policy::ba
                 first_deadline: 0,
                 token_interval: 0,
                 ready_tokens: if prefill {
-                    work.count.saturating_sub(work.position)
+                    work.count.saturating_sub(work.position).min(quantum)
                 } else {
                     1
                 },
@@ -84,35 +92,32 @@ pub fn prompt_length(w: Work, hidden: bool) -> u32 {
 pub fn drive<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
-    round: Round<'a>,
-    kernels: u32,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
 ) {
-    drive_observe(binding, image, round, kernels, signal, tokens, false)
+    drive_observe(binding, image, round, signal, tokens, false)
 }
 /// Exercise the same bound model/Step with state projection after Commit.
 /// This changes no production mode or export and emulates device bytes only.
 pub fn drive_checkpoint<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
-    round: Round<'a>,
-    kernels: u32,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
 ) {
-    drive_observe(binding, image, round, kernels, signal, tokens, true)
+    drive_observe(binding, image, round, signal, tokens, true)
 }
 fn drive_observe<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
-    round: Round<'a>,
-    kernels: u32,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     project: bool,
 ) {
-    let sampled = round.plan.sample;
+    let sampled = round.sampled;
     if sampled
         && round.phase == modelos_core::Phase::Prefill
         && round.work.iter().all(|w| w.position == 0)
@@ -152,10 +157,9 @@ fn drive_observe<'a>(
         },
         Err(Error::Invalid)
     );
-    assert!(gpu.current_program().is_none());
     assert_eq!(gpu.channel(), 37);
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
-    let hidden = !round.plan.sample;
+    let hidden = !round.sampled;
     let mut scheduled = round.work.to_vec();
     let quantum = round.work.iter().map(|w| w.count).max().unwrap();
     for (w, scheduler) in round.work.iter().zip(scheduled.iter_mut()) {
@@ -214,30 +218,11 @@ fn drive_observe<'a>(
     if let Some(w) = unrelated {
         gpu.reserve(w, &[7], 1).unwrap();
     }
-    let mut wrong_phase = round;
-    wrong_phase.phase = if round.phase == modelos_core::Phase::Prefill {
-        modelos_core::Phase::Decode
-    } else {
-        modelos_core::Phase::Prefill
-    };
-    assert_eq!(
-        unsafe { gpu.queue_round(wrong_phase.borrowed()) },
-        Err(Error::Invalid)
-    );
-    if !hidden {
-        let mut no_sample = round;
-        no_sample.plan.sample = false;
-        assert_eq!(
-            unsafe { gpu.queue_round(no_sample.borrowed()) },
-            Err(Error::Invalid)
-        );
-    }
     let mut out = vec![u32::MAX; round.work.len()];
-    unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
     let mut stale = scheduled.clone();
     stale[0].count += 1;
     if !project {
-        let mut ready = ready_batch(&stale);
+        let mut ready = ready_batch(&stale, quantum);
         assert_eq!(
             gpu.submit_batch(
                 1,
@@ -250,20 +235,15 @@ fn drive_observe<'a>(
             Err(Error::Invalid)
         );
     }
-    assert!(gpu.current_program().is_none());
     let initial: Vec<_> = round
         .work
         .iter()
         .map(|w| gpu.request_version(*w).unwrap())
         .collect();
-    let mut previous = 0;
     // Cancelled whole Step, malformed final result, then a successful retry.
     // Every rejected attempt retains the same consumed prefix until drain.
     for pass in 0..if sampled { 3 } else { 2 } {
-        if pass != 0 {
-            unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
-        }
-        let mut ready = ready_batch(&scheduled);
+        let mut ready = ready_batch(&scheduled, quantum);
         assert_eq!(
             gpu.submit_batch(
                 1,
@@ -281,20 +261,9 @@ fn drive_observe<'a>(
                 Err(Error::State)
             );
         }
-        let info = gpu.current_program().unwrap();
-        assert_eq!(info.kernels, kernels);
-        assert_eq!(
-            info.encoding_reused,
-            round.phase == modelos_core::Phase::Decode && sampled && pass == 2,
-            "only a drained, matching decode with a separate CPU source may reuse encoding"
-        );
-        assert_eq!(info.key.program, key.layout);
-        assert!(info.key.bindings > previous);
-        previous = info.key.bindings;
-        assert!(gpu.descriptor_bytes().unwrap().len() > 384);
         if pass == 0 {
             // A transport can retire an unrelated finished Request while the
-            // next batch is running. Only current/queued pins stay borrowed.
+            // next batch is running. The retained Step keeps its own Request pins borrowed.
             assert_eq!(gpu.release(round.work[0]), Err(Error::State));
             if let Some(w) = unrelated {
                 gpu.release(w).unwrap();
@@ -307,11 +276,7 @@ fn drive_observe<'a>(
             assert_eq!(gpu.request_version(*w).unwrap(), *v);
         }
         assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
-        assert_eq!(
-            unsafe { gpu.queue_round(round.borrowed()) },
-            Err(Error::State)
-        );
-        assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 91);
+        assert_ne!(unsafe { std::ptr::read_volatile(signal.get()) }, 1);
         for (i, cell) in tokens.iter().enumerate() {
             unsafe { std::ptr::write_volatile(cell.get(), (17 + i) as i64) }
         }
@@ -323,7 +288,7 @@ fn drive_observe<'a>(
                 )
             };
         }
-        unsafe { std::ptr::write_volatile(signal.get(), 91) };
+        unsafe { std::ptr::write_volatile(signal.get(), 1) };
         if pass == 0 || pass == 1 && sampled {
             assert_eq!(
                 gpu.poll_batch(&mut out),
@@ -446,13 +411,8 @@ fn drive_observe<'a>(
                 }
             }
         }
-        assert!(gpu.current_program().is_none());
         println!("actual Native Memory begin/drain/abort-or-batchCommit pass{pass}: Image-key{} batch{}; simulated device fence/output",key.layout,round.work.len());
     }
-    assert_eq!(
-        unsafe { gpu.queue_round(round.borrowed()) },
-        Err(Error::Stale)
-    );
     for w in round.work {
         gpu.release(*w).unwrap();
         assert!(gpu.owned_prompt(*w).is_err());
@@ -474,7 +434,7 @@ fn drive_observe<'a>(
 fn drive_instance<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
-    round: Round<'a>,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     automatic: bool,
@@ -648,9 +608,6 @@ fn drive_instance<'a>(
         .unwrap();
         (pass, owner_events)
     };
-    if !automatic {
-        unsafe { instance.queue_model_round(round.borrowed()) }.unwrap();
-    }
     if automatic {
         let (first, _) = tick(&mut instance, 1);
         assert_eq!((first.posted, first.polled, first.events), (1, 0, 0));
@@ -658,10 +615,6 @@ fn drive_instance<'a>(
     } else {
         assert_eq!(instance.submit_step(), Ok(true));
     }
-    assert_eq!(
-        unsafe { instance.queue_model_round(round.borrowed()) },
-        Err(Error::State)
-    );
     let mut events = vec![None; round.work.len()];
     if automatic {
         let (p, e) = tick(&mut instance, 2);
@@ -674,7 +627,7 @@ fn drive_instance<'a>(
     for (i, token) in tokens.iter().enumerate() {
         unsafe { std::ptr::write_volatile(token.get(), 17 + i as i64) }
     }
-    unsafe { std::ptr::write_volatile(signal.get(), 91) };
+    unsafe { std::ptr::write_volatile(signal.get(), 1) };
     if automatic {
         let (p, e) = tick(&mut instance, 100);
         assert_eq!(
@@ -703,7 +656,7 @@ fn drive_instance<'a>(
         assert_eq!((p.polled, p.posted), (0, 0));
         unsafe {
             std::ptr::write_volatile(tokens[0].get(), 18);
-            std::ptr::write_volatile(signal.get(), 91);
+            std::ptr::write_volatile(signal.get(), 1);
         }
         let (p, e) = tick(&mut instance, 102);
         assert_eq!((p.polled, p.posted), (1, 0));
@@ -798,7 +751,7 @@ fn drive_instance<'a>(
 pub fn drive_automatic<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
-    round: Round<'a>,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     output_budget: u32,
@@ -894,7 +847,7 @@ fn drive_late_cohort<'a>(
             }
         }
         unsafe {
-            std::ptr::write_volatile(signal.get(), 91);
+            std::ptr::write_volatile(signal.get(), 1);
         }
         let (pass, events) =
             tick(instance, now).expect("automatic successor accepts late prefill alongside decode");
@@ -944,7 +897,7 @@ fn drive_late_cohort<'a>(
 pub fn drive_automatic_pressure<'a>(
     binding: impl Into<Binding<'a>>,
     image: Image,
-    round: Round<'a>,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     output_budget: u32,
@@ -1074,7 +1027,7 @@ fn drive_waiting_cohort<'a>(
             }
         }
         unsafe {
-            std::ptr::write_volatile(signal.get(), 91);
+            std::ptr::write_volatile(signal.get(), 1);
         }
         let pass = owner_loop::pass(
             &mut candidates,
@@ -1144,7 +1097,7 @@ fn drive_waiting_cohort<'a>(
 pub fn drive_prefill_replays<'a>(
     binding: impl Into<Binding<'a>>,
     mut image: Image,
-    round: Round<'a>,
+    round: Case<'a>,
     signal: &UnsafeCell<u32>,
     tokens: &[UnsafeCell<i64>],
     rows: &[u32],
@@ -1155,7 +1108,6 @@ pub fn drive_prefill_replays<'a>(
     let mut gpu = ModelGpu::with_binding(binding);
     Engine::load(&mut gpu, &image).unwrap();
     unsafe { Engine::bind_batch_storage(&mut gpu, arena.as_mut_ptr(), arena.len()) };
-    let mut previous_key = 0;
     for (index, &count) in rows.iter().enumerate() {
         let work = Work {
             handle: modelos_core::Handle {
@@ -1179,7 +1131,7 @@ pub fn drive_prefill_replays<'a>(
             Ok(count)
         );
         let mut output = [u32::MAX];
-        let mut ready = ready_batch(&[work]);
+        let mut ready = ready_batch(&[work], count);
         assert_eq!(
             gpu.submit_batch(
                 1,
@@ -1191,31 +1143,13 @@ pub fn drive_prefill_replays<'a>(
             ),
             Ok(false)
         );
-        let info = gpu.current_program().unwrap();
-        if index == 0 || index > 0 && rows[index - 1] != count {
-            assert!(
-                !info.encoding_reused,
-                "a new shape rebuilds the original command program"
-            );
-        } else if index >= 2 {
-            assert!(
-                info.encoding_reused,
-                "same drained automatic prefill reuses immutable encoding"
-            );
-        }
-        assert!(info.key.bindings > previous_key);
-        previous_key = info.key.bindings;
-        assert!(
-            info.copies > 0,
-            "descriptor/input upload still belongs to this Program"
-        );
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);
         assert_eq!(gpu.request_version(work).unwrap(), before);
         assert_eq!(Engine::unload(&mut gpu), Err(Error::State));
         unsafe {
             std::ptr::write_volatile(tokens[0].get(), 17 + index as i64);
-            std::ptr::write_volatile(signal.get(), 91);
+            std::ptr::write_volatile(signal.get(), 1);
         }
         assert_eq!(gpu.poll_batch(&mut output), Ok(true));
         assert_eq!(output, [17 + index as u32]);
@@ -1231,7 +1165,6 @@ pub fn drive_prefill_replays<'a>(
         );
         gpu.release(work).unwrap();
         assert!(gpu.owned_prompt(work).is_err());
-        assert!(gpu.current_program().is_none());
     }
     Engine::unload(&mut gpu).unwrap();
 }
