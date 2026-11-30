@@ -86,9 +86,6 @@ impl Engine for Saving {
     fn unload(&mut self) -> Result<()> {
         self.cpu.unload()
     }
-    fn prefix(&mut self, p: PrefixOp, w: Work) -> Result<()> {
-        self.cpu.prefix(p, w)
-    }
     fn start_prefix_publish(&mut self, w: Work, scope: u64) -> Result<PrefixPublish> {
         assert!(self.pending.is_none());
         self.starts.push(w);

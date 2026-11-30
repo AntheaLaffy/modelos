@@ -330,9 +330,6 @@ impl Engine for ModelGpu<'_> {
     fn poll_prefix_restore(&mut self, ticket: u64) -> Result<PrefixRestore> {
         self.prefix.poll_restore(ticket)
     }
-    fn prefix(&mut self, _op: PrefixOp, _w: Work) -> Result<()> {
-        Ok(())
-    }
     fn post_placement(&mut self, resident: bool) -> Result<u64> {
         self.post_placement(resident)
     }

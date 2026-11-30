@@ -3,14 +3,6 @@
 //! fences belong to the provider; these functions never perform a byte move.
 //! Keys describe every state dependency, independently of main consumed position.
 use crate::memory::{Error, Result, Tier, TIERS};
-#[derive(Clone, Copy, Debug)]
-#[repr(u32)]
-pub enum PrefixOp {
-    Reserve,
-    Publish,
-    Restore,
-    Release,
-}
 #[derive(Clone, Copy, Debug, Default)]
 #[repr(C)]
 pub struct PrefixStats {

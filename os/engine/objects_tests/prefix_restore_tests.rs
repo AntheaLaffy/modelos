@@ -45,9 +45,6 @@ impl Engine for AsyncPrefix {
     fn unload(&mut self) -> Result<()> {
         self.cpu.unload()
     }
-    fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
-        self.cpu.prefix(op, work)
-    }
     fn start_prefix_restore(
         &mut self,
         _: Work,
@@ -79,7 +76,6 @@ fn owner(start: Result<PrefixRestore>) -> TestInstance<AsyncPrefix> {
         AsyncPrefix {
             cpu: Cpu {
                 fail: false,
-                copies: [0; 4],
                 defer_publish: false,
                 ..Cpu::default()
             },

@@ -83,7 +83,6 @@ pub(crate) struct Cpu {
     placement_busy: bool,
     placement_pending: bool,
     prefix_bytes: u64,
-    copies: [u32; 4],
     defer_publish: bool,
     prompts: self::std::collections::BTreeMap<u32, self::std::vec::Vec<u32>>,
     key: Option<(u64, self::std::vec::Vec<u32>)>,
@@ -159,22 +158,13 @@ impl Engine for Cpu {
         self.table = table;
         self.tables += 1;
     }
-    fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()> {
-        self.copies[op as usize] += 1;
-        if matches!(op, PrefixOp::Reserve) {
-            self.cache_tokens = work.count;
-        }
-        if self.fail {
-            Err(Error::Engine)
-        } else {
-            Ok(())
-        }
-    }
     fn start_prefix_publish(&mut self, work: Work, scope: u64) -> Result<PrefixPublish> {
-        if self.defer_publish {
+        if self.defer_publish || self.cache_tokens == 0 {
             return Ok(PrefixPublish::Skipped);
         }
-        self.prefix(PrefixOp::Publish, work)?;
+        if self.fail {
+            return Err(Error::Engine);
+        }
         self.key = Some((
             scope,
             self.prompts[&work.handle.slot][..self.cache_tokens as usize].to_vec(),
@@ -187,7 +177,7 @@ impl Engine for Cpu {
     }
     fn start_prefix_restore(
         &mut self,
-        work: Work,
+        _work: Work,
         prompt: &[u32],
         scope: u64,
     ) -> Result<PrefixRestore> {
@@ -197,7 +187,9 @@ impl Engine for Cpu {
             .filter(|(s, k)| *s == scope && k.len() < prompt.len() && prompt.starts_with(k))
             .map(|(_, k)| k.len() as u32);
         if let Some(consumed) = consumed {
-            self.prefix(PrefixOp::Restore, work)?;
+            if self.fail {
+                return Err(Error::Engine);
+            }
             Ok(PrefixRestore::Restored(PrefixReceipt {
                 consumed,
                 source: crate::memory::Tier::Vram,
@@ -267,7 +259,6 @@ pub(crate) fn instance(policy: Policy, batch: usize) -> TestInstance<Cpu> {
         image,
         Cpu {
             fail: false,
-            copies: [0; 4],
             defer_publish: false,
             ..Cpu::default()
         },
@@ -485,6 +476,7 @@ fn prefix_instance() -> TestInstance<Cpu> {
     c.image.bounds.max_prompt = 128;
     c.image.bounds.max_sequence = 256;
     let b = c.image.bounds;
+    c.engine.cache_tokens = 64;
     c.configure_prefix_layout(true, 64, 128, b.request_host, b.request_device)
         .unwrap();
     c
@@ -509,6 +501,7 @@ fn provider_owned_prefix_keys_exceed_the_former_inline_limit() {
     c.image.bounds.request_host = (kept as u64 + 1) * 4;
     c.image.bounds.prefill_quantum = kept;
     c.budget.prefill_tokens = kept;
+    c.engine.cache_tokens = kept;
     c.configure_prefix_layout(true, kept, 262144, kept as u64 * 4, 10)
         .unwrap();
     let mut prompt = self::std::vec![1;kept as usize+1];
@@ -547,9 +540,9 @@ fn immutable_prefix_hits_are_scope_and_token_bound() {
     let h = c.admit(admission(4, 1), &other).unwrap();
     assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
     finish(&mut c, h);
+    assert_eq!(c.prefix_stats().publishes, 3);
     c.quiesce().unwrap();
     c.retire().unwrap();
-    assert_eq!(c.engine.copies, [1, 3, 1, 1]);
 }
 #[test]
 fn failed_prefix_copy_keeps_both_owners_reserved() {
@@ -589,7 +582,6 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
         image,
         Cpu {
             fail: false,
-            copies: [0; 4],
             defer_publish: false,
             ..Cpu::default()
         },
@@ -616,7 +608,7 @@ fn dedicated_prefix_owner_admits_all_128_requests_and_still_charges_bytes() {
     assert_eq!(c.accounting().host, 30);
     c.quiesce().unwrap();
     c.retire().unwrap();
-    assert_eq!(c.engine.copies[PrefixOp::Release as usize], 1);
+    assert_eq!((c.accounting().host, c.accounting().device), (0, 0));
 }
 
 #[test]
@@ -663,6 +655,7 @@ fn captured_in_place_prefix_is_owned_and_invalidated_by_full_prefill() {
     let mut c = instance(Policy::Deadline, 1);
     c.image.bounds.host = 30;
     c.image.bounds.device = 30;
+    c.engine.cache_tokens = 3;
     c.configure_prefix_layout(true, 3, 8, 0, 0).unwrap();
     let h = c.admit(admission(1, 1), &[1; 8]).unwrap();
     finish(&mut c, h);
@@ -728,10 +721,6 @@ impl Engine for Delayed {
         assert!(!self.pending);
         Ok(())
     }
-    fn prefix(&mut self, _: PrefixOp, _: Work) -> Result<()> {
-        assert!(!self.pending);
-        Ok(())
-    }
     fn unload(&mut self) -> Result<()> {
         assert!(!self.pending);
         Ok(())
@@ -746,7 +735,6 @@ fn delayed() -> TestInstance<Delayed> {
         Delayed {
             cpu: Cpu {
                 fail: false,
-                copies: [0; 4],
                 defer_publish: false,
                 ..Cpu::default()
             },
@@ -1172,9 +1160,6 @@ impl Engine for Mixed {
     fn release(&mut self, w: Work) -> Result<()> {
         self.cpu.release(w)
     }
-    fn prefix(&mut self, op: PrefixOp, w: Work) -> Result<()> {
-        self.cpu.prefix(op, w)
-    }
     fn unload(&mut self) -> Result<()> {
         self.cpu.unload()
     }
@@ -1212,7 +1197,6 @@ fn mixed_engine_runs_a_new_prompt_with_the_decode_rows_in_one_step() {
     let engine = Mixed {
         cpu: Cpu {
             fail: false,
-            copies: [0; 4],
             defer_publish: false,
             ..Cpu::default()
         },

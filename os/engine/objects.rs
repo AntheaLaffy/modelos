@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Allocation-free model ownership; the caller serializes core entry.
 use crate::memory::state::prefix::Reservation as PrefixReservation;
-pub use crate::memory::state::prefix::{
-    PrefixOp, PrefixPublish, PrefixReceipt, PrefixRestore, PrefixStats,
-};
+pub use crate::memory::state::prefix::{PrefixPublish, PrefixReceipt, PrefixRestore, PrefixStats};
 use crate::memory::table::Table;
 pub use crate::resources::{ExecutionError as Error, ExecutionResult as Result, Work};
 /// Image lifecycle, published by the call that proves each stage.
@@ -634,15 +632,11 @@ pub trait Engine {
         Ok(())
     }
 
-    /// Fenced, typed KV transfer. Prefix storage is private to this Instance.
-    /// Reserve must roll back on failure; uncertain copies are quarantined.
-    fn prefix(&mut self, op: PrefixOp, work: Work) -> Result<()>;
     /// Called once after the producing Step fenced. Pending retains the full
     /// Step, output and Request reservations until the exact terminal receipt.
     /// Skipped leaves any old key/backing intact. Errors retain and quarantine.
-    fn start_prefix_publish(&mut self, work: Work, _scope: u64) -> Result<PrefixPublish> {
-        self.prefix(PrefixOp::Publish, work)?;
-        Ok(PrefixPublish::Published)
+    fn start_prefix_publish(&mut self, _work: Work, _scope: u64) -> Result<PrefixPublish> {
+        Ok(PrefixPublish::Skipped)
     }
     /// Echo the exact nonzero ticket while pending. Only Published/Skipped
     /// retire all source-bank, snapshot, data and mapping borrows. Cancellation
@@ -1185,8 +1179,6 @@ impl<E: Engine> Instance<E> {
         if host > self.host_limit() || device > b.device {
             return Err(Error::Capacity);
         }
-        self.engine
-            .prefix(PrefixOp::Reserve, self.cache_work(tokens))?;
         self.accounting.host = host;
         self.accounting.device = device;
         self.prefix = Some(PrefixReservation {
@@ -1198,20 +1190,6 @@ impl<E: Engine> Instance<E> {
             publishes: 0,
         });
         Ok(())
-    }
-    fn cache_work(&self, tokens: u32) -> Work {
-        Work {
-            handle: Handle {
-                // Prefix metadata has its own owner immediately after the
-                // Request table and is never dispatched as Request work.
-                slot: self.request_slots as u32,
-                generation: 1,
-            },
-            request: u32::MAX,
-            position: 0,
-            token: 0,
-            count: tokens,
-        }
     }
     /// Invalidate lookup only. Existing readers retain the immutable extent
     /// until release, so a concurrent cache miss cannot overwrite their KV.
@@ -3144,22 +3122,7 @@ impl<E: Engine> Instance<E> {
         if !matches!(self.state, InstanceState::Drained | InstanceState::Retained) {
             return Err(Error::State);
         }
-        if self.prefix.is_some() {
-            if self
-                .engine
-                .prefix(
-                    PrefixOp::Release,
-                    self.cache_work(self.prefix.as_ref().unwrap().tokens),
-                )
-                .is_err()
-            {
-                self.fail_at(
-                    b"ROLE_INSTANCE_FAILED step=retire image_layout=",
-                    Error::Quarantined,
-                );
-                return Err(Error::Quarantined);
-            }
-            let cache = self.prefix.take().unwrap();
+        if let Some(cache) = self.prefix.take() {
             self.accounting.host -= cache.host;
             self.accounting.device -= cache.device;
         }
