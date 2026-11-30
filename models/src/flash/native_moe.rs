@@ -8,14 +8,14 @@ use modelos_core::{
 };
 mod native_grouped;
 pub use native_grouped::{GroupTables, GroupWork, PublishedGroups};
-pub fn router_key(rows: u32) -> Result<&'static str> {
+pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
     Ok(match rows {
         1 => "5routeEPKfPiPf",
         2..=8 => "11route_multiEPKfPiPfi",
         _ => return Err(Error::Invalid),
     })
 }
-pub struct Parameters(Arguments);
+pub(crate) struct Parameters(Arguments);
 impl Parameters {
     pub fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
@@ -23,7 +23,7 @@ impl Parameters {
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Route {
+pub(crate) struct Route {
     pub logits: u64,
     pub ids: u64,
     pub weights: u64,
@@ -95,10 +95,10 @@ impl super::Model<'_> {
 mod tests;
 
 pub const SWIGLU_KEY: &str = "34native_swiglu_quantize_q8_1_kernelEPKfS3_PNS1_8Q81BlockEi";
-pub const SCALE_KEY: &str = "30sigmoid_scale_rows_vec4_kernelEP6float4PKfi";
+pub(crate) const SCALE_KEY: &str = "30sigmoid_scale_rows_vec4_kernelEP6float4PKfi";
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct SwigluQuantize {
+pub(crate) struct SwigluQuantize {
     pub gate: u64,
     pub up: u64,
     pub output: u64,
@@ -116,7 +116,7 @@ impl SwigluQuantize {
 }
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct SigmoidScale {
+pub(crate) struct SigmoidScale {
     pub output: u64,
     pub scalar: u64,
     pub vectors: u32,
@@ -218,7 +218,7 @@ impl super::Model<'_> {
 /// Dimensions, GGUF row sizes and blob offsets come from the Image catalogue.
 #[repr(C)]
 #[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
-pub struct ExpertLayout {
+pub(crate) struct ExpertLayout {
     pub gu_type: u32,
     pub down_type: u32,
     pub hidden: u64,
@@ -273,7 +273,7 @@ impl ExpertLayout {
 /// is respectively the mixed Q8_1 rows or the grouped hidden Q8_1 rows.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct Grouped {
+pub(crate) struct Grouped {
     pub pointers: u64,
     pub starts: u64,
     pub counts: u64,
@@ -301,7 +301,7 @@ impl Grouped {
 }
 /// These booleans are original entry specializations, supplied as declaration
 /// data. They choose no partition, fill policy or alternative math kernel.
-pub fn grouped_gu_key(kind: u32, staged: bool) -> Result<&'static str> {
+pub(crate) fn grouped_gu_key(kind: u32, staged: bool) -> Result<&'static str> {
     Ok(match (kind,staged) {
         (18,false)=>"23native_gu_swiglu_kernelILi18ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
         (18,true)=>"23native_gu_swiglu_kernelILi18ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPS7_",
@@ -313,7 +313,7 @@ pub fn grouped_gu_key(kind: u32, staged: bool) -> Result<&'static str> {
         _=>return Err(Error::Unsupported),
     })
 }
-pub fn grouped_down_key(kind: u32, sub16: bool) -> Result<&'static str> {
+pub(crate) fn grouped_down_key(kind: u32, sub16: bool) -> Result<&'static str> {
     Ok(match (kind,sub16) {
         (20,false)=>"24native_down_multi_kernelILi20ELb0EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
         (20,true)=>"24native_down_multi_kernelILi20ELb1EEEvPKyPKiS6_S6_PK10block_q8_1NS0_18NativeExpertLayoutEPf",
@@ -331,10 +331,10 @@ mod grouped_tests;
 mod combine;
 pub(in crate::flash) use combine::{CombineInput, Hits};
 
-pub const EXPERT_QUANTIZE_KEY: &str = "20quantize_q8_1_kernelEPKfP10block_q8_1x";
+pub(crate) const EXPERT_QUANTIZE_KEY: &str = "20quantize_q8_1_kernelEPKfP10block_q8_1x";
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
-pub struct ExpertQuantize {
+pub(crate) struct ExpertQuantize {
     pub input: u64,
     pub output: u64,
     pub elements: u64,
