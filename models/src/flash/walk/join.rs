@@ -112,9 +112,6 @@ impl WindowJoin {
     pub(super) unsafe fn prepared(&self) -> bool {
         self.policy_version.read_volatile() != 0
     }
-    pub(crate) fn version(&self) -> u64 {
-        self.version
-    }
     pub(super) unsafe fn set_probe(&self, expert: u32) -> Result<()> {
         if expert >= self.declaration.entries {
             return Err(Error::Invalid);
