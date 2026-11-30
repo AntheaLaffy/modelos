@@ -11,19 +11,20 @@ pub(crate) const GRAPH_BYTES: usize = 8 << 10;
 pub(crate) const DENSE_GRAPH_VERSION: u64 = 1;
 /// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
 pub(crate) const DENSE_VOCABULARY_ABI: u32 = 1;
-/// The complete one-row dense decode and sampling pass already implemented by
-/// the original native Program. Wider and prompt geometries keep their current
-/// complete path until their fixed binding is installed as well.
-pub const DENSE_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
-const DENSE_DECODE_PASSES: [PassShape; 1] = [PassShape {
+/// One complete dense sampled round. The retained command stream is fixed to
+/// the first admitted phase and row geometry; decode B1 and a single-output
+/// prompt wave therefore use the same charged shape class without sharing
+/// incompatible recordings.
+pub const DENSE_SAMPLE_CLASS: ShapeClassId = ShapeClassId(1);
+const DENSE_SAMPLE_PASSES: [PassShape; 1] = [PassShape {
     id: 0,
     rows: 1,
     // Segment zero is the transformer and segment one is select/head/sample.
     segments: 0b11,
 }];
 const DENSE_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
-    id: DENSE_DECODE_CLASS,
-    passes: &DENSE_DECODE_PASSES,
+    id: DENSE_SAMPLE_CLASS,
+    passes: &DENSE_SAMPLE_PASSES,
 }];
 
 pub(crate) fn dense_shapes() -> &'static [ShapeClass<'static>] {
@@ -237,15 +238,15 @@ mod tests {
             .unwrap()
             .with_shape_classes(dense_shapes(), DENSE_GRAPH_VERSION, DENSE_VOCABULARY_ABI)
             .unwrap();
-        let shape = graph.shape_class(DENSE_DECODE_CLASS).unwrap();
-        assert_eq!(shape.passes, &DENSE_DECODE_PASSES);
+        let shape = graph.shape_class(DENSE_SAMPLE_CLASS).unwrap();
+        assert_eq!(shape.passes, &DENSE_SAMPLE_PASSES);
         assert_eq!(graph.stages(), Op::ALL.len() as u32);
         let image = modelos_core::resources::ObjectId {
             namespace: 7,
             slot: 3,
             generation: 11,
         };
-        let key = graph.template_key(image, DENSE_DECODE_CLASS).unwrap();
+        let key = graph.template_key(image, DENSE_SAMPLE_CLASS).unwrap();
         assert_eq!(key.graph_version, DENSE_GRAPH_VERSION);
         assert_eq!(key.vocabulary_abi, DENSE_VOCABULARY_ABI);
 

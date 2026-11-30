@@ -844,8 +844,7 @@ impl<'a> Native<'a> {
         {
             return Err(Error::Stale);
         }
-        if phase != Phase::Decode
-            || batch.len() != 1
+        if batch.len() != 1
             || self.compiler.model.hybrid()
             || self.current.is_some()
             || self.retained.is_some()
@@ -894,7 +893,10 @@ impl<'a> Native<'a> {
             return Err(Error::Capacity);
         }
         prepared.config.tokens = output_range.address();
-        if prepared.config.phase != 1 || prepared.config.rows != 1 || prepared.config.outputs != 1 {
+        if prepared.config.phase != u32::from(phase == Phase::Decode)
+            || prepared.config.rows != batch[0].count
+            || prepared.config.outputs != 1
+        {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
         }
@@ -917,18 +919,13 @@ impl<'a> Native<'a> {
         let local_window = idle.storage.windows.local;
         let local = idle.storage.local;
         let program = match (|| {
-            Ok(match preparation.program() {
+            Ok(match preparation.dense_program(phase, prepared.config.rows)? {
                 Some(program) => program,
                 None => {
-                    let facts = model.facts();
                     let mut architecture = [0; qwen3::arch::GRAPH_BYTES];
-                    let used = qwen3::arch::dense_decode(
-                        facts.layers,
-                        facts.hidden,
-                        facts.intermediate,
-                        facts.query_heads,
-                        facts.kv_heads,
-                        facts.head_dim,
+                    let used = qwen3::arch::forward(
+                        &prepared.config,
+                        1,
                         &mut architecture,
                     )?;
                     let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
@@ -945,7 +942,7 @@ impl<'a> Native<'a> {
                         preparation.record_dense(
                             model,
                             &graph,
-                            qwen3::arch::DENSE_DECODE_CLASS,
+                            qwen3::arch::DENSE_SAMPLE_CLASS,
                             &forward,
                             plan.last_rows,
                             self.compiler.registry,

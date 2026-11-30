@@ -27,7 +27,7 @@ use modelos_core::{
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
     },
-    Error, Result, Work,
+    Error, Phase, Result, Work,
 };
 
 /// Stable owner frame for one charged fixed-Program preparation.
@@ -44,6 +44,7 @@ pub struct ProgramPreparation<'a> {
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
+    dense_geometry: Cell<Option<(u32, u32)>>,
 }
 
 impl<'a> ProgramPreparation<'a> {
@@ -102,6 +103,7 @@ impl<'a> ProgramPreparation<'a> {
             entries: UnsafeCell::new([None]),
             pending: UnsafeCell::new(None),
             program: Cell::new(None),
+            dense_geometry: Cell::new(None),
         })
     }
 
@@ -134,8 +136,23 @@ impl<'a> ProgramPreparation<'a> {
         &self.slots
     }
 
-    pub(crate) fn program(&self) -> Option<ProgramRef> {
-        self.program.get()
+    pub(crate) fn supports_dense(&self, phase: Phase, rows: u32) -> bool {
+        rows != 0
+            && self
+                .dense_geometry
+                .get()
+                .is_none_or(|geometry| geometry == (u32::from(phase == Phase::Decode), rows))
+    }
+
+    pub(crate) fn dense_program(&self, phase: Phase, rows: u32) -> Result<Option<ProgramRef>> {
+        if !self.supports_dense(phase, rows) {
+            return Err(Error::Invalid);
+        }
+        match (self.program.get(), self.dense_geometry.get()) {
+            (None, None) => Ok(None),
+            (Some(program), Some(_)) => Ok(Some(program)),
+            _ => Err(Error::State),
+        }
     }
 
     /// Move the immutable template aliases into the one-time recorder.
@@ -298,6 +315,7 @@ impl<'a> ProgramPreparation<'a> {
         copy_slot: Option<CopySlot>,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
+        dense_geometry: (u32, u32),
     ) -> Result<ProgramRef> {
         if (&*self.pending.get()).is_some() {
             return Err(Error::State);
@@ -320,6 +338,7 @@ impl<'a> ProgramPreparation<'a> {
         };
         match install(&mut *self.entries.get(), key, template, binding, recorded_slot) {
             Ok(reference) => {
+                self.dense_geometry.set(Some(dense_geometry));
                 self.program.set(Some(reference));
                 Ok(reference)
             }
@@ -330,7 +349,7 @@ impl<'a> ProgramPreparation<'a> {
         }
     }
 
-    /// Record and retain the complete one-row dense sampled Program from the
+    /// Record and retain one fixed-geometry dense sampled Program from the
     /// original Qwen encoder. The caller still owns the slot lease and no GPU
     /// submission or Step is created here.
     ///
@@ -356,12 +375,13 @@ impl<'a> ProgramPreparation<'a> {
         windows: DriverWindows,
         local: LocalStorage,
     ) -> Result<ProgramRef> {
-        if shape != crate::qwen3::arch::DENSE_DECODE_CLASS
-            || plan.config.phase != 1
-            || plan.config.rows != 1
+        if shape != crate::qwen3::arch::DENSE_SAMPLE_CLASS
+            || plan.config.phase > 1
+            || plan.config.rows == 0
             || plan.config.outputs != 1
             || batch.len() != 1
-            || last_rows != [0]
+            || batch[0].count != plan.config.rows
+            || last_rows != [plan.config.rows - 1]
         {
             return Err(Error::Invalid);
         }
@@ -390,6 +410,7 @@ impl<'a> ProgramPreparation<'a> {
             Some(copy_slot),
             slot,
             metadata_destination,
+            (plan.config.phase, plan.config.rows),
         )
     }
 

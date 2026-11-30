@@ -1289,7 +1289,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         state: modelos_core::model::StateLayout,
         compute_units: u32,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        if shape != qwen3::arch::DENSE_DECODE_CLASS {
+        if shape != qwen3::arch::DENSE_SAMPLE_CLASS {
             return Ok(None);
         }
         let layout =
@@ -1308,7 +1308,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         bank: usize,
         _compute_units: u32,
     ) -> Result<Option<modelos_core::model::PreparationLayout>> {
-        if shape != qwen3::arch::DENSE_DECODE_CLASS {
+        if shape != qwen3::arch::DENSE_SAMPLE_CLASS {
             return Ok(None);
         }
         let staging = self
@@ -1323,7 +1323,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         .map(Some)
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
-        Some(qwen3::arch::DENSE_DECODE_CLASS)
+        Some(qwen3::arch::DENSE_SAMPLE_CLASS)
     }
     unsafe fn initialize_inputs(
         &self,

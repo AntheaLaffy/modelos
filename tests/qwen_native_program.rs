@@ -1047,7 +1047,7 @@ fn actual_image_projection(
     let simulated_compute_units = 11;
     let preparation_layout = modelos_core::model::activation::Model::preparation_layout(
         os_model,
-        qwen3::arch::DENSE_DECODE_CLASS,
+        qwen3::arch::DENSE_SAMPLE_CLASS,
         registry,
         limit,
         simulated_compute_units,
