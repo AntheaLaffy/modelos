@@ -44,7 +44,7 @@ fn actual_pool_object_private_spans_and_exact_pin_reuse() {
     let id = pool.object();
     let a = pool.reserve(&mut m, handle(0), KvDemand::new(11, 5, 1).unwrap()).unwrap();
     let b = pool.reserve(&mut m, handle(1), KvDemand::new(12, 1, 1).unwrap()).unwrap();
-    assert_eq!((a.capacity(), a.reserved_tokens()), (6, 16));
+    assert_eq!(a.capacity(), 6);
     assert_eq!((a.slot(0), b.slot(0)), (Ok(1), Ok(17)));
     assert_eq!(m.free(id), Err(Error::Busy));
     assert_eq!(m.begin_move(id, Tier::Ram, 4096).err(), Some(Error::Busy));

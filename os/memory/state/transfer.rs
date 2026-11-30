@@ -348,11 +348,7 @@ impl<'a> CopyPlan<'a> {
         if snapshot.bytes < payload {
             return Err(Error::Bounds);
         }
-        let words = copies
-            .checked_mul(11)
-            .and_then(|v| v.checked_add(6))
-            .filter(|v| *v < 1 << 21)
-            .ok_or(Error::Bounds)?;
+        let words = dma::batch_words(copies)?;
         Ok(Self {
             regions,
             live,
@@ -506,7 +502,7 @@ impl CommandLayout {
             add(u64::from(regions), (largest - 1) / COPY_CHUNK_BYTES)?,
         )?;
         let copies = worst_copies.min(((1u64 << 21) - 1 - 6) / 11);
-        let words = add(mul(copies, 11)?, 6)?;
+        let words = dma::batch_words(copies as usize)? as u64;
         let commands = align(mul(copies, core::mem::size_of::<DmaCopy>() as u64)?, 8)?;
         let release = align(add(commands, mul(words, 4)?)?, 8)?;
         Ok(Self {

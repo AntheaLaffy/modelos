@@ -824,10 +824,6 @@ impl KvReservation {
     pub fn capacity(&self) -> u32 {
         self.demand
     }
-    /// Reserved token count includes required original page granularity.
-    pub fn reserved_tokens(&self) -> u64 {
-        self.span.range.bytes
-    }
     /// One actual reserved logical token, not a device/physical address.
     pub fn slot(&self, position: u32) -> Result<u32> {
         if !self.pins.held() || position >= self.demand {
