@@ -971,15 +971,6 @@ impl Store {
             unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
             return Ok(PrefixRestore::Miss);
         };
-        // A shadow save publishes its Snapshot before retiring the RAM
-        // frame's temporary GPU view. That save still owns this frame's
-        // mapping and command storage. A restore cannot prepare into them
-        // while the older save unmaps; use the ordinary optional miss until
-        // the draining record leaves, without accepting a restore ticket.
-        if self.draining.iter().any(|save| save.slot == slot) {
-            unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
-            return Ok(PrefixRestore::Miss);
-        }
         let source = if self.frames[slot].entry.backing.tier == Tier::Disk as u32 {
             Tier::Disk
         } else {
@@ -1637,8 +1628,8 @@ impl Store {
         op.done = true;
         Ok(true)
     }
-    /// Publish a save whose bytes landed in its RAM frame: the Snapshot of
-    /// the frozen Version, then the radix entry, unless it was cancelled.
+    /// Complete a save's RAM copy. A shadow save still owns its temporary
+    /// view, so it keeps its radix key reserved until that view retires.
     #[cfg(feature = "kernel")]
     unsafe fn finish_save(
         f: &mut Frame,
@@ -1666,19 +1657,27 @@ impl Store {
             }
         };
         let published = copied && complete && !op.cancelled;
-        index::finish_save(f.entry(), published).map_err(|_| Error::Engine)?;
-        f.valid = published;
-        op.published = f.valid;
-        Self::record(
-            if f.valid { b"saved" } else { b"save_cancelled" },
-            op.work,
-            f.layout.version.position,
-            f.frame.space.payload_bytes,
-        );
+        if !published || op.shadow_version.is_none() {
+            Self::finish_radix_save(f, op, published)?;
+        }
         if !copied {
             op.done = true;
             return Err(Error::Engine);
         }
+        Ok(())
+    }
+
+    #[cfg(feature = "kernel")]
+    unsafe fn finish_radix_save(f: &mut Frame, op: &mut Pending, published: bool) -> Result<()> {
+        index::finish_save(f.entry(), published).map_err(|_| Error::Engine)?;
+        f.valid = published;
+        op.published = published;
+        Self::record(
+            if published { b"saved" } else { b"save_cancelled" },
+            op.work,
+            f.layout.version.position,
+            f.frame.space.payload_bytes,
+        );
         Ok(())
     }
     /// A failed owner settles nothing further, but its accepted Move still
@@ -1987,18 +1986,22 @@ impl Store {
             op.copied = clock();
             op.device_ns = completion.busy_ns;
             op.done = true;
-            if op.published {
-                Self::record_timing(op);
-            }
             return Ok(true);
         }
-        // Published or cancelled: the frame's temporary mapping goes, then
-        // the record.
         if f.mapping_retained() && !f.retire_mapping(space, serial)? {
             return Ok(true);
         }
         op.step = None;
         f.movement = None;
+        // A refused copy has already erased its key. Finish an accepted
+        // copy's reserved key now that its temporary mapping has retired.
+        if !f.entry.cache.is_null() {
+            let published = !op.cancelled;
+            Self::finish_radix_save(f, op, published)?;
+            if op.published {
+                Self::record_timing(op);
+            }
+        }
         self.draining.remove(0);
         Ok(true)
     }
@@ -2329,10 +2332,24 @@ mod tests {
                 )
                 .unwrap();
             store.budget(1 << 20);
+            let slot = add_saved(&mut store, memory, &[9, 10]);
+            let f = &mut store.frames[slot];
+            index::finish_save(f.entry(), true).unwrap();
+            f.valid = true;
+            (store, slot)
+        }
+    }
+
+    pub(super) fn add_saved<const O: usize, const R: usize>(
+        store: &mut Store,
+        memory: &mut ObjectMemory<O, R>,
+        key: &[u32],
+    ) -> usize {
+        unsafe {
             let scope = store.scope(7).unwrap();
             let version = Version {
                 epoch: 2,
-                position: 2,
+                position: key.len() as u64,
                 history: [9, 10],
                 valid: 1,
                 reserved: 0,
@@ -2363,7 +2380,7 @@ mod tests {
             let save = Snapshot::prepare_save(
                 memory,
                 object,
-                owner,
+                store.owner,
                 version,
                 version,
                 &schema,
@@ -2390,7 +2407,7 @@ mod tests {
             };
             let mut f = Box::new(Frame {
                 scope,
-                key: alloc::vec![9, 10],
+                key: key.to_vec(),
                 entry: core::mem::zeroed(),
                 nodes: core::mem::zeroed(),
                 registered: false,
@@ -2407,7 +2424,7 @@ mod tests {
                 schema,
                 refs: Vec::new(),
                 snapshot: Some(snapshot),
-                valid: true,
+                valid: false,
                 planned: false,
             });
             let c = &mut *store.scopes[scope];
@@ -2419,7 +2436,7 @@ mod tests {
                 f.entry(),
                 identity,
                 &f.key,
-                2,
+                version.position,
                 16,
                 index::Backing {
                     handle: movement::backing(object, Tier::Ram),
@@ -2428,11 +2445,11 @@ mod tests {
                 },
             )
             .unwrap();
-            index::finish_save(f.entry(), true).unwrap();
             store.frames.push(f);
-            (store, 0)
+            store.frames.len() - 1
         }
     }
+
     pub(super) fn work() -> Work {
         Work {
             handle: crate::Handle {
@@ -2731,7 +2748,7 @@ mod admission_tests {
         }
     }
     #[test]
-    fn a_published_shadow_snapshot_misses_until_its_mapping_retirement_fences() {
+    fn a_shadow_save_yields_to_a_shorter_prefix_until_its_mapping_retires() {
         use crate::gpu::simulated::Mmu;
         struct Delayed {
             mmu: Mmu,
@@ -2760,7 +2777,8 @@ mod admission_tests {
             }
         }
         unsafe {
-            let (mut store, mut memory, slot) = super::tests::saved();
+            let (mut store, mut memory, shorter) = super::tests::saved();
+            let slot = super::tests::add_saved(&mut store, &mut memory, &[9, 10, 11]);
             let original = store.frames[slot].snapshot.as_ref().unwrap().object();
             let version = store.frames[slot].snapshot.as_ref().unwrap().version();
             let entry = store.frames[slot].entry();
@@ -2784,29 +2802,12 @@ mod admission_tests {
                 .finish(&mut tables, &mut hw)
                 .ok()
                 .unwrap();
-            // A completed save has published its immutable radix entry but
-            // still owns the temporary mapping until its unmap fence. Reuse
-            // the ordinary ticket fixture; no GPU copy completion is invented.
-            assert_eq!(
-                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 40),
-                Ok(PrefixRestore::Pending(40))
-            );
-            let mut save = store.pending.take().unwrap();
-            save.release_prefix().unwrap();
-            save.kind = Kind::Save;
+            let mut save = Pending::new(Kind::Save, slot, super::tests::work(), 40);
             save.done = true;
-            save.published = true;
-            save.shadow_version = Some(store.frames[slot].layout.version);
-            save.answered = true;
+            save.shadow_version = Some(version);
             store.draining.push(save);
-            let before = hw.mmu.words.clone();
-            assert_eq!(
-                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 41),
-                Ok(PrefixRestore::Miss)
-            );
-            assert!(store.pending.is_none(), "no second command owner");
-            assert_eq!((*entry).readers, 0, "declined lookup returns its lease");
-            assert_eq!(hw.mmu.words, before);
+            assert_eq!(store.poll_save(40), Ok(PrefixPublish::Published));
+            let last_used = (*entry).last_used;
             assert_eq!(memory.free(original), Err(memory::Error::Busy));
             hw.held = true;
             let unmap = tables
@@ -2818,10 +2819,17 @@ mod admission_tests {
                 _ => panic!("the original MMU fence must remain pending"),
             };
             assert_eq!(
-                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 42),
-                Ok(PrefixRestore::Miss)
+                store.start_restore(super::tests::work(), &[9, 10, 11, 12], 7, 42),
+                Ok(PrefixRestore::Pending(42))
             );
+            let op = store.pending.as_mut().unwrap();
+            assert_eq!(op.slot, shorter);
             assert_eq!((*entry).readers, 0);
+            assert_eq!((*entry).last_used, last_used);
+            op.release_prefix().unwrap();
+            op.done = true;
+            store.cancel(42).unwrap();
+            assert_eq!(store.poll_restore(42), Ok(PrefixRestore::Miss));
             assert_eq!(memory.free(original), Err(memory::Error::Busy));
             assert_eq!(
                 store.frames[slot].snapshot.as_ref().unwrap().version(),
@@ -2832,9 +2840,10 @@ mod admission_tests {
                 .finish(&mut memory, &mut tables, &mut hw)
                 .ok()
                 .unwrap();
-            store.draining.remove(0);
+            let mut save = store.draining.remove(0);
+            Store::finish_radix_save(&mut store.frames[slot], &mut save, true).unwrap();
             assert_eq!(
-                store.start_restore(super::tests::work(), &[9, 10, 11], 7, 43),
+                store.start_restore(super::tests::work(), &[9, 10, 11, 12], 7, 43),
                 Ok(PrefixRestore::Pending(43))
             );
             assert_eq!((*entry).readers, 1);
@@ -2848,9 +2857,11 @@ mod admission_tests {
             op.done = true;
             assert_eq!(store.poll_restore(43), Ok(PrefixRestore::Miss));
             store.invalidate().unwrap();
-            memory
-                .free(store.frames[slot].snapshot.take().unwrap().into_object())
-                .unwrap();
+            for slot in [slot, shorter] {
+                memory
+                    .free(store.frames[slot].snapshot.take().unwrap().into_object())
+                    .unwrap();
+            }
             memory.free(store.owner).unwrap();
         }
     }
