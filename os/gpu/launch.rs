@@ -306,20 +306,6 @@ pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<
     Ok(())
 }
 
-/// Link unpublished descriptors, preserving each real completion release.
-/// Neither descriptor changes if validation fails.
-pub(super) fn chain_dependent(
-    parent: &mut [u32; 96],
-    address: u64,
-    child: &mut [u32; 96],
-) -> Result<()> {
-    let mut next = *child;
-    immutable_inputs(&mut next, false)?;
-    chain(parent, address)?;
-    *child = next;
-    Ok(())
-}
-
 /// A root launch on an already initialized compute subchannel 1. Owner must
 /// publish Program/CB/QMD writes before this pushbuffer, then GPPut, then ring
 /// the inherited channel token. QMD address is a 32-bit count of 256-byte units.

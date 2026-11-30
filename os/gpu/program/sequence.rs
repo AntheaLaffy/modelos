@@ -32,7 +32,7 @@ impl Run {
         qmd: usize,
         end: usize,
         words: &mut [u32; 96],
-        link: impl FnOnce(&mut [u32; 96], u64, &mut [u32; 96]) -> Result<()>,
+        native: bool,
     ) -> Result<()> {
         let address = base + qmd as u64;
         if let Some(tail) = self.last {
@@ -45,7 +45,10 @@ impl Run {
             }
             let previous = &mut stage[tail..tail + 384];
             let mut parent = read_qmd(previous);
-            link(&mut parent, address, words)?;
+            if native {
+                launch::immutable_inputs(words, false)?;
+            }
+            launch::chain(&mut parent, address)?;
             write_qmd(previous, &parent);
         } else if self.root.is_some() {
             return Err(Error::Invalid);
@@ -149,7 +152,7 @@ fn encode_kernel(
     }
     stage[bank + 0x37c..bank + 0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
-    list.record(stage, device_va, qmd, end, &mut words, launch::chain_dependent)?;
+    list.record(stage, device_va, qmd, end, &mut words, true)?;
     Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
@@ -195,9 +198,7 @@ fn encode_captured(
         rebind(&mut stage[bank..end])?;
     }
     // Preserve the captured consumer's CWD membar bits.
-    list.record(stage, device_va, qmd, end, &mut words, |parent, address, _| {
-        launch::chain(parent, address)
-    })?;
+    list.record(stage, device_va, qmd, end, &mut words, false)?;
     Ok(qmd)
 }
 
