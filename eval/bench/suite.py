@@ -95,14 +95,14 @@ def plan(history):
         jobs[part].append(dict(names=names, limit_s=seconds, window_s=window,
                                timing=timing(names, history)))
 
-    for n in (2, 4, 6, 8, 12, 16):
-        for fixed in ("", "-fixed"):
-            add("RQ1", f"rq1-count-{n}{fixed}-modelos", 180 if n == 16 else 90)
-    for n in (2, 4, 6, 8):
-        add("RQ1", f"rq1-large-count-{n}-modelos-sample20", 150)
     for fixed in ("", "-fixed"):
-        add("RQ1", [f"rq1-rate-{r}{fixed}-modelos" for r in ("0_125", "0_25", "1", "2", "4")]
-            + [f"rq1-slo-{s}{fixed}-modelos" for s in ("0_5", "0_3")], 240)
+        add("RQ1", [f"rq1-count-{n}{fixed}-modelos" for n in (2, 4, 6, 8)]
+            + [f"rq1-rate-{r}{fixed}-modelos" for r in ("0_125", "0_25", "1", "2", "4")]
+            + [f"rq1-slo-{s}{fixed}-modelos" for s in ("0_5", "0_3")]
+            + [f"rq1-count-{n}{fixed}-modelos" for n in (12, 16)], 690 if fixed else 510)
+    add("RQ1", [f"rq1-large-count-{n}-modelos-sample20" for n in (2, 4, 6, 8)], 1140, window=None)
+    for item in jobs['RQ1']:
+        item['independent_boot_timings'] = {name: timing([name], history) for name in item['names']}
     for vendor in ("kvcached", "sleep1", "sleep2", "sllm-native", "mps", "resident-timeslice"):
         add("RQ1", f"rq1-count-2-{vendor}", 90, vendor=True)
 
@@ -154,10 +154,16 @@ def prepare(item, out):
         target = out / (name+".jsonl")
         target.write_text("".join(json.dumps(r)+"\n" for r in rows))
         cfg.setdefault("artifacts", []).append(dict(path=str(target), immutable=True))
-        windows.append(dict(label=name, corpus=str(target), slo=point["scene"].get("slo")))
+        windows.append(dict(label=name, corpus=str(target), slo=point["scene"].get("slo"),
+                            timeout_ms=point.get('request_timeout_ms', 120000)))
+        if len(names) > 1:
+            windows[-1]['instances'] = {key: point['scene'].get(key) or {} for key in
+                ('model_names', 'model_instances', 'source_copies', 'vram_shares')}
     if windows:
         cfg["corpus"] = windows[0]["corpus"]
         cfg["scene"]["windows"] = windows
+        if len(names) > 1:
+            cfg['scene'].pop('model_instances', None)
     if item.get('sessions'):
         # Same resident Flash; concurrency changes between windows, never by another boot.
         cfg["scene"]["windows"] = []
@@ -183,12 +189,15 @@ def prepare(item, out):
             for n in (1, 4):
                 source = scene(f"flash-sharegpt-{n}client" + ("s" if n > 1 else ""))
                 cfg["scene"]["windows"].append(dict(label=f"flash-sharegpt-{n}client" + ('s' if n > 1 else ''),
-                    corpus=absolute(source["corpus"]), closed_clients=source['scene'].get('closed_clients', False)))
+                    corpus=absolute(source["corpus"]), closed_clients=source['scene'].get('closed_clients', False),
+                    timeout_ms=source.get('request_timeout_ms', 120000)))
                 cfg["artifacts"].extend(source.get("artifacts", []))
             cfg['scene']['windows'].extend(agent)
     cfg["boundary"] = (cfg.get("boundary", "") +
         " Quote565 suite: original request lengths and timestamps; arrival prefix only; one repeat. "
         "Consecutive windows share the boot and its cache state. Budget termination is censored, not completion.")
+    if len(names) > 1:
+        cfg['boundary'] += " Instance sets grow monotonically; fixed shares are placement intent, without a migration/reset between points. Original per-point response limits and input/output lengths are retained."
     return cfg
 
 
@@ -276,6 +285,9 @@ def run_job(item, cfg, out, deadline, build):
                            scene=str(bench.scene_path(name).relative_to(ROOT))),
                 values=dict(measurements=dict(measurements=values),
                     **{'pass': values.get('complete') == values.get('requests')}))
+            setup = job/f'window-{n}-setup'
+            if setup.exists():
+                row['raw_data'].append(str(setup))
             index.write(json.dumps(row)+'\n')
     files = [str(job)] if job.exists() else []
     return dict(points=item["names"], job=str(job), censored=termed, exitcode=child.exitcode,
@@ -346,7 +358,9 @@ def main():
             save(args.out/"suite.json", report)
         result["sum_job_caps_s"] = sum(j["limit_s"] for j in jobs[part])
         result["hard_bound_s"] = seconds
-        result['unverified_timing'] = [j['names'] for j in jobs[part] if j['timing']['setup_s'] is None]
+        result['unverified_timing'] = [[name] for j in jobs[part] for name, timing_row in
+            j.get('independent_boot_timings', {j['names'][0]: j['timing']}).items()
+            if timing_row['setup_s'] is None]
         result['setup_exceeds_cap'] = [j for j in jobs[part]
             if j['timing']['setup_s'] is not None and j['timing']['setup_s'] >= j['limit_s']-10]
     report["total_hard_bound_s"] = sum(PARTS.values())+300

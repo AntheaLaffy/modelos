@@ -799,9 +799,39 @@ def scene(job, inputs, cfg):
         windows = cfg['scene'].get('windows')
         if windows:
             measured = dict(pass_=True, windows=[])
+            bound = dict(cfg['scene'].get('model_instances') or {})
+            last_shares = dict(cfg['scene'].get('vram_shares') or {})
             for index, window in enumerate(windows):
+                if window.get('instances'):
+                    cfg['scene'].update({key: dict(value) for key, value in window['instances'].items()})
+                    cfg['scene']['model_instances'] = dict(bound)
+                    wanted = {model: source for model, source in cfg['scene']['source_copies'].items()
+                              if model not in bound}
+                    point_due = time.monotonic() + cfg.get('ready_timeout_s', 600)
+                    _bind_original_models(control, cfg, set(cfg['scene']['source_copies']), point_due)
+                    shares = cfg['scene']['vram_shares']
+                    if wanted or shares != last_shares:
+                        setup = job/('window-%d-setup' % index)
+                        setup.mkdir()
+                        replies = []
+                        for model, value in shares.items():
+                            instance = cfg['scene']['model_instances'].get(model)
+                            if instance is not None:
+                                reply = control('POST', '/modelos/control/vram-share/%d/%d' % (instance, value))
+                                replies.append(dict(model=model, instance=instance, bytes=value, reply=reply))
+                        if replies:
+                            save(setup/'vram-shares.json', dict(controls=replies,
+                                boundary='Placement intent on retained Instances; existing resident groups are not reset/migrated.'))
+                        if wanted:
+                            sources = _source_copies(control, wanted, setup, max(0, point_due-time.monotonic()))
+                            added = _activate_copies(control, sources, [], shares,
+                                cfg['scene'].get('instance_classes'), cfg, setup, point_due)
+                            cfg['scene']['model_instances'].update(added)
+                    bound = dict(cfg['scene']['model_instances'])
+                    last_shares = dict(shares)
+                    active = control('GET', '/modelos/control/stats')
                 row = requests('window-%d' % index, window['corpus'],
-                    **{key: window[key] for key in ('slo', 'closed_clients') if key in window})
+                    **{key: window[key] for key in ('slo', 'closed_clients', 'timeout_ms') if key in window})
                 measured['windows'].append(dict(label=window['label'], measurements=row))
                 measured['pass_'] &= row.get('complete') == row.get('requests')
                 save(job/'window-results.json', measured)
