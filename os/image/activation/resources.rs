@@ -122,6 +122,27 @@ fn besides_kv(
 #[cfg(test)]
 mod pressure_tests {
     use super::*;
+
+    #[test]
+    fn requirements_use_activation_or_declared_expert_generation() {
+        assert_eq!(
+            Resources::requirement_identity(9, None).unwrap().get(),
+            9
+        );
+        assert_eq!(
+            Resources::requirement_identity(9, Some(17)).unwrap().get(),
+            17
+        );
+        assert_eq!(
+            Resources::requirement_identity(0, None),
+            Err(Error::Invalid)
+        );
+        assert_eq!(
+            Resources::requirement_identity(9, Some(0)),
+            Err(Error::Invalid)
+        );
+    }
+
     #[test]
     fn grown_kv_beyond_the_share_starts_in_ram_beside_what_the_activation_keeps() {
         let mut memory = memory::ObjectMemory::<16, 32>::new(99);
@@ -1449,8 +1470,7 @@ pub struct Resources<'c> {
     /// The exact policy generation and limits that admitted this progress.
     /// Actual prepare Objects are rechecked against this same table.
     resource_budget: BudgetTable,
-    /// Optional fixed compiler preparation storage. Legacy models keep this
-    /// absent and follow their unchanged Acceptance path.
+    /// Fixed compiler preparation storage when the model declares it.
     prepare_backings: Option<prepare::PrepareBackings>,
     instance: u64,
     queue: u32,
@@ -1633,6 +1653,15 @@ impl<'c> Resources<'c> {
             })
         }
     }
+
+    fn requirement_identity(
+        activation_generation: u64,
+        expert_generation: Option<u64>,
+    ) -> Result<RequirementIdentity> {
+        RequirementIdentity::new(expert_generation.unwrap_or(activation_generation))
+            .ok_or(Error::Invalid)
+    }
+
     pub(crate) fn needs_room(
         code: &Code<'c>,
         tokens: u32,
@@ -1651,53 +1680,12 @@ impl<'c> Resources<'c> {
         tokens: u32,
         reserved: &Option<ReservedState>,
     ) -> Result<Option<Tier>> {
-        let prepare = Self::preparation_layout(code, tokens, reserved)?;
-        Self::short_tier_with_prepare(code, tokens, reserved, prepare)
-    }
-
-    /// Use the same architecture-declared preparation geometry for the room
-    /// query that the constructor later consumes. `None` is the legacy path.
-    pub(crate) fn short_tier_with_prepare(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-    ) -> Result<Option<Tier>> {
-        Self::short_tier_with_plan(
-            code,
-            tokens,
-            reserved,
-            prepare,
-            BudgetTable::default(),
-        )
-    }
-
-    pub(crate) fn short_tier_with_plan(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-        budget: BudgetTable,
-    ) -> Result<Option<Tier>> {
-        Self::short_tier_with_demands(code, tokens, reserved, prepare, None, budget)
-    }
-
-    /// Plan both architecture preparation and C6 expert pool geometry against
-    /// one room snapshot and budget generation. Existing callers use the
-    /// compatibility wrapper above until their model publishes expert facts.
-    pub(crate) fn short_tier_with_demands(
-        code: &Code<'c>,
-        tokens: u32,
-        reserved: &Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
-        budget: BudgetTable,
-    ) -> Result<Option<Tier>> {
-        let identity = match experts {
-            Some(experts) => RequirementIdentity::new(experts.generation).ok_or(Error::Invalid)?,
-            None => RequirementIdentity::legacy(),
-        };
-        let prepare = prepare.map(PrepareRequirements::from_layout).transpose()?;
+        let activation_generation = code.next_step_id()?;
+        let identity = Self::requirement_identity(activation_generation, None)?;
+        let prepare = Self::preparation_layout(code, tokens, reserved)?
+            .map(PrepareRequirements::from_layout)
+            .transpose()?;
+        let budget = BudgetTable::default();
         match Self::resource_plan(
             code,
             tokens,
@@ -1705,7 +1693,7 @@ impl<'c> Resources<'c> {
             identity,
             &budget,
             prepare,
-            experts,
+            None,
         )?
             .state()
         {
@@ -1806,6 +1794,7 @@ impl<'c> Resources<'c> {
     }
     /// Whether `ram`, Resources' RAM buffers, needs room in RAM: each is one
     /// aligned extent of its own record.
+    #[cfg(test)]
     fn ram_needs_room_in<const O: usize, const R: usize>(
         ram: &[Ask],
         memory: &memory::ObjectMemory<O, R>,
@@ -1820,6 +1809,7 @@ impl<'c> Resources<'c> {
             )
             .map_err(|_| Error::Capacity)
     }
+    #[cfg(test)]
     fn needs_room_in<const O: usize, const R: usize>(
         kv: KvLayout,
         local: u64,
@@ -1839,18 +1829,6 @@ impl<'c> Resources<'c> {
             )
             .map_err(|_| Error::Capacity)
     }
-    /// Borrow the exact Uploaded capability and consume its original drained
-    /// channel once. No CUBIN loader, allocator or device transport is duplicated.
-    /// # Safety
-    /// Serialized first activation, retaining Code, Body, Space and all original
-    /// pins. This owner alone initializes its templates and shader-local storage.
-    pub unsafe fn new(
-        code: &mut Code<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        Self::new_for_tokens(code, space, now, 0, &mut None)
-    }
     /// Rebuild the same Image at its retained capacity. A pre-reserved backing
     /// stays with the caller until all fallible handoff checks have passed.
     /// # Safety
@@ -1863,65 +1841,19 @@ impl<'c> Resources<'c> {
         reserved: &mut Option<ReservedState>,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let prepare = Self::preparation_layout(code, tokens, reserved)
+            .map_err(|error| (error, None))?
+            .map(PrepareRequirements::from_layout)
+            .transpose()
             .map_err(|error| (error, None))?;
-        Self::new_for_tokens_with_layout(code, space, now, tokens, reserved, prepare)
-    }
-
-    /// Start the same activation with the architecture geometry used by its
-    /// room query. Translation into charged C7 backings happens exactly once
-    /// here; the legacy entry passes None and is unchanged.
-    pub(crate) unsafe fn new_for_tokens_with_layout(
-        code: &mut Code<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        tokens: u32,
-        reserved: &mut Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        Self::new_for_tokens_with_plan(
+        Self::new_for_tokens_with_prepare(
             code,
             space,
             now,
             tokens,
             reserved,
             prepare,
+            None,
             BudgetTable::default(),
-        )
-    }
-
-    pub(crate) unsafe fn new_for_tokens_with_plan(
-        code: &mut Code<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        tokens: u32,
-        reserved: &mut Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-        budget: BudgetTable,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        Self::new_for_tokens_with_demands(
-            code, space, now, tokens, reserved, prepare, None, budget,
-        )
-    }
-
-    /// Construct from the same preparation and expert values used by the room
-    /// query. The real expert sources, slot assignment and release stay with
-    /// C6; Resources seals only their declared backing and capacity.
-    pub(crate) unsafe fn new_for_tokens_with_demands(
-        code: &mut Code<'c>,
-        space: &mut Space<'_>,
-        now: u64,
-        tokens: u32,
-        reserved: &mut Option<ReservedState>,
-        prepare: Option<PreparationLayout>,
-        experts: Option<crate::model::experts::ExpertRequirements<'static>>,
-        budget: BudgetTable,
-    ) -> core::result::Result<Self, (Error, Option<Self>)> {
-        let prepare = prepare
-            .map(PrepareRequirements::from_layout)
-            .transpose()
-            .map_err(|error| (error, None))?;
-        Self::new_for_tokens_with_prepare(
-            code, space, now, tokens, reserved, prepare, experts, budget,
         )
     }
 
@@ -1985,11 +1917,8 @@ impl<'c> Resources<'c> {
         let input_bytes = state.input_bytes;
         let native_bytes = state.metadata_bytes;
         let id = code.next_step_id().map_err(|e| (e, None))?;
-        let identity = match experts {
-            Some(experts) => RequirementIdentity::new(experts.generation)
-                .ok_or((Error::Invalid, None))?,
-            None => RequirementIdentity::new(id).ok_or((Error::Invalid, None))?,
-        };
+        let identity = Self::requirement_identity(id, experts.map(|expert| expert.generation))
+            .map_err(|error| (error, None))?;
         let plan = Self::resource_plan(
             code, tokens, reserved, identity, &budget, prepare, experts,
         )
@@ -3680,7 +3609,7 @@ impl<'c> Resources<'c> {
             .ready_facts(self.instance, self.instance)
     }
     /// Borrow the fixed preparation storage after every actual Mapping and
-    /// initialization fence. Legacy activations return `None`.
+    /// initialization fence. Models without fixed preparation return `None`.
     ///
     /// # Safety
     /// The caller retains this pinned owner until the model's Binding detaches,

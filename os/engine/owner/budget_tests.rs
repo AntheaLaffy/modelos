@@ -40,44 +40,6 @@ fn quantum(gpu: &mut ModelGpu<'static>, requested: u32, work: &[Work]) -> crate:
 }
 
 #[test]
-#[cfg(feature = "kernel")]
-fn compatibility_readiness_keeps_activation_and_resource_dependencies_explicit() {
-    use crate::image::activation::resources::{Dependencies, RequirementIdentity};
-    let gpu = gpu();
-    let facts = gpu
-        .resource_ready_facts(7, InstanceState::Activating, None)
-        .unwrap();
-    assert_eq!((facts.instance, facts.instance_generation), (7, 7));
-    assert_eq!(facts.activation_generation, 0);
-    assert!(facts.unmet.contains(Dependencies::ACTIVATION));
-    assert!(facts.unmet.contains(Dependencies::RESOURCES));
-    assert!(!facts.covers(RequirementIdentity::new(1).unwrap()));
-}
-
-#[test]
-#[cfg(feature = "kernel")]
-fn live_ready_resource_facts_override_only_the_compatibility_ready_view() {
-    use crate::image::activation::resources::{Dependencies, ReadyFacts};
-    let gpu = gpu();
-    let published = ReadyFacts {
-        instance: 7,
-        instance_generation: 7,
-        activation_generation: 9,
-        grant: None,
-        unmet: Dependencies::IO,
-    };
-    assert_eq!(
-        gpu.resource_ready_facts(7, InstanceState::Ready, Some(published)),
-        Ok(published)
-    );
-    assert_ne!(
-        gpu.resource_ready_facts(7, InstanceState::Activating, Some(published)),
-        Ok(published),
-        "a non-Ready Instance must not expose an old registry snapshot"
-    );
-}
-
-#[test]
 fn prompts_share_the_images_total_rows() {
     let mut gpu = gpu();
     for batch in [1, 2, 3, 15, 16] {

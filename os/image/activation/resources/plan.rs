@@ -428,12 +428,6 @@ impl RequirementIdentity {
         if value == 0 { None } else { Some(Self(value)) }
     }
 
-    /// Compatibility identity for the old activation path.  It has one
-    /// immutable demand for the duration of its admission attempt.
-    pub(super) const fn legacy() -> Self {
-        Self(1)
-    }
-
     pub const fn get(self) -> u64 {
         self.0
     }
@@ -612,24 +606,58 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    fn ram_records(&self) -> usize {
-        self.ram.iter().filter(|ask| ask.bytes != 0).count()
-            + self
-                .prepare
-                .iter()
-                .flat_map(|prepare| prepare.backings.iter().flatten())
-                .filter(|backing| {
-                    backing.tier == Tier::Ram
-                        && backing.held.is_none()
-                        && backing.ask.bytes != 0
-                })
-                .count()
-            + self
-                .expert
-                .iter()
-                .flat_map(|expert| expert.requirements.backings.iter())
-                .filter(|backing| backing.tier == Tier::Ram && backing.object.is_none())
-                .count()
+    fn ram_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + '_ {
+        self.ram
+            .iter()
+            .copied()
+            .map(|ask| Ok((Tier::Ram, ask)))
+            .chain(
+                self.prepare
+                    .iter()
+                    .flat_map(|prepare| prepare.backings.iter().flatten())
+                    .filter_map(|backing| backing.room_ask())
+                    .filter(|(tier, _)| *tier == Tier::Ram)
+                    .map(Ok),
+            )
+            .chain(
+                self.expert
+                    .iter()
+                    .flat_map(|expert| expert.requirements.backings.iter())
+                    .filter(|backing| backing.tier == Tier::Ram && backing.object.is_none())
+                    .map(|backing| {
+                        Ok((
+                            Tier::Ram,
+                            Ask::kv(backing.bytes, backing.alignment),
+                        ))
+                    }),
+            )
+    }
+
+    fn device_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + '_ {
+        self.device
+            .iter()
+            .copied()
+            .map(|ask| Ok((Tier::Vram, ask)))
+            .chain(
+                self.prepare
+                    .iter()
+                    .flat_map(|prepare| prepare.backings.iter().flatten())
+                    .filter_map(|backing| backing.room_ask())
+                    .filter(|(tier, _)| *tier == Tier::Vram)
+                    .map(Ok),
+            )
+            .chain(
+                self.expert
+                    .iter()
+                    .flat_map(|expert| expert.requirements.backings.iter())
+                    .filter(|backing| backing.tier == Tier::Vram && backing.object.is_none())
+                    .map(|backing| {
+                        Ok((
+                            Tier::Vram,
+                            Ask::kv(backing.bytes, backing.alignment),
+                        ))
+                    }),
+            )
     }
 }
 
@@ -651,68 +679,15 @@ impl RoomFacts {
         memory: &memory::ObjectMemory<O, R>,
     ) -> Result<Self> {
         let ram_short = memory
-            .needs_room_for_tiered_asks(
-                0,
-                asks.ram
-                    .iter()
-                    .copied()
-                    .map(|ask| Ok((Tier::Ram, ask)))
-                    .chain(
-                        asks.prepare
-                            .iter()
-                            .flat_map(|prepare| prepare.backings.iter().flatten())
-                            .filter_map(|backing| backing.room_ask())
-                            .filter(|(tier, _)| *tier == Tier::Ram)
-                            .map(Ok),
-                    )
-                    .chain(
-                        asks.expert
-                            .iter()
-                            .flat_map(|expert| expert.requirements.backings.iter())
-                            .filter(|backing| {
-                                backing.tier == Tier::Ram && backing.object.is_none()
-                            })
-                            .map(|backing| {
-                                Ok((
-                                    Tier::Ram,
-                                    Ask::kv(backing.bytes, backing.alignment),
-                                ))
-                            }),
-                    ),
-            )
+            .needs_room_for_tiered_asks(0, asks.ram_room_asks())
             .map_err(|_| Error::Capacity)?;
         let device_short = if ram_short {
             false
         } else {
             memory
                 .needs_room_for_tiered_asks(
-                    asks.ram_records(),
-                    asks.device
-                        .iter()
-                        .copied()
-                        .map(|ask| Ok((Tier::Vram, ask)))
-                        .chain(
-                            asks.prepare
-                                .iter()
-                                .flat_map(|prepare| prepare.backings.iter().flatten())
-                                .filter_map(|backing| backing.room_ask())
-                                .filter(|(tier, _)| *tier == Tier::Vram)
-                                .map(Ok),
-                        )
-                        .chain(
-                            asks.expert
-                                .iter()
-                                .flat_map(|expert| expert.requirements.backings.iter())
-                                .filter(|backing| {
-                                    backing.tier == Tier::Vram && backing.object.is_none()
-                                })
-                                .map(|backing| {
-                                    Ok((
-                                        Tier::Vram,
-                                        Ask::kv(backing.bytes, backing.alignment),
-                                    ))
-                                }),
-                        ),
+                    0,
+                    asks.ram_room_asks().chain(asks.device_room_asks()),
                 )
                 .map_err(|_| Error::Capacity)?
         };
@@ -853,25 +828,6 @@ impl AdmissionReservation {
         &self.requirements
     }
 
-    /// Bind requested preparation geometry to the actual retained Objects
-    /// before this seal becomes activation progress. The plan generation is
-    /// unchanged; its exact Requirements now carry every Object/version.
-    pub(crate) fn realize_prepare(
-        mut self,
-        objects: [Option<memory::Object>; PREPARE_BACKINGS],
-        table: &BudgetTable,
-    ) -> Result<Self> {
-        if table.generation != self.plan.budget_generation {
-            return Err(Error::Stale);
-        }
-        let prepare = self.requirements.prepare.ok_or(Error::State)?;
-        self.requirements.prepare = Some(prepare.realize(objects)?);
-        if !table.allows(&self.requirements)? {
-            return Err(Error::Capacity);
-        }
-        Ok(self)
-    }
-
     pub(crate) fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
         if activation_generation == 0 {
             return Err(Error::Invalid);
@@ -944,21 +900,15 @@ impl Dependencies {
 pub struct ResourceGrant {
     pub identity: u64,
     pub plan: ResourcePlanIdentity,
-    /// Exact demand sealed by the real Resources owner. Compatibility grants
-    /// from the old binding path leave this absent and support identity checks
-    /// only; new C8 preparations require the exact check below.
-    pub requirements: Option<Requirements>,
+    /// Exact demand sealed by the real Resources owner.
+    pub requirements: Requirements,
 }
 
 impl ResourceGrant {
     /// Static capacity sealed by this activation grant. Current free slots
     /// remain C6 state and are never inferred from this value.
     pub const fn expert_capacity(&self) -> Option<ExpertCapacity> {
-        let requirements = match self.requirements {
-            Some(requirements) => requirements,
-            None => return None,
-        };
-        match requirements.experts() {
+        match self.requirements.experts() {
             Some(expert) => Some(ExpertCapacity {
                 generation: expert.generation,
                 pool_slots: expert.slots,
@@ -1051,7 +1001,7 @@ impl ActivationProgress {
                 Some(ResourceGrant {
                     identity: self.activation_generation,
                     plan: self.plan,
-                    requirements: Some(self.requirements),
+                    requirements: self.requirements,
                 })
             } else {
                 None
@@ -1092,11 +1042,9 @@ impl ReadyFacts {
     }
 
     /// Exact C7 coverage check for C8's template and charged slot geometry.
-    /// Compatibility grants deliberately fail this check until their real
-    /// Resources owner is carried through the shared binding interface.
     pub fn covers_requirements(&self, requirements: &Requirements) -> bool {
         self.covers(requirements.identity)
-            && matches!(self.grant, Some(grant) if matches!(grant.requirements, Some(held) if held == *requirements))
+            && matches!(self.grant, Some(grant) if grant.requirements == *requirements)
     }
 
     /// Expert capacity from the exact ready grant. This is deliberately not
@@ -1241,6 +1189,91 @@ mod tests {
             ),
             Err(Error::Stale)
         );
+    }
+
+    #[test]
+    fn piecewise_ram_consumes_its_actual_records_before_device_admission() {
+        let mut memory = memory::ObjectMemory::<6, 8>::new(51);
+        memory
+            .add_range(
+                Tier::Ram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 32 * MIB,
+                },
+            )
+            .unwrap();
+        memory
+            .add_range(
+                Tier::Vram,
+                Range {
+                    address: 2 * MIB,
+                    bytes: 16 * MIB,
+                },
+            )
+            .unwrap();
+        let ram = [
+            memory
+                .allocate(Kind::Expert, Tier::Ram, 8 * MIB, 2 * MIB)
+                .unwrap(),
+            memory
+                .allocate(Kind::Expert, Tier::Ram, 8 * MIB, 2 * MIB)
+                .unwrap(),
+            memory
+                .allocate(Kind::Expert, Tier::Ram, 8 * MIB, 2 * MIB)
+                .unwrap(),
+            memory
+                .allocate(Kind::Expert, Tier::Ram, 8 * MIB, 2 * MIB)
+                .unwrap(),
+        ];
+        memory.free(ram[0]).unwrap();
+        memory.free(ram[2]).unwrap();
+        let vram = [
+            memory
+                .allocate(Kind::Expert, Tier::Vram, 4 * MIB, 2 * MIB)
+                .unwrap(),
+            memory
+                .allocate(Kind::Expert, Tier::Vram, 4 * MIB, 2 * MIB)
+                .unwrap(),
+        ];
+        let backings: &'static [ExpertBacking] = Box::leak(Box::new([
+            ExpertBacking {
+                tier: Tier::Ram,
+                bytes: 12 * MIB,
+                alignment: 2 * MIB,
+                object: None,
+                version: 0,
+            },
+            ExpertBacking {
+                tier: Tier::Vram,
+                bytes: 4 * MIB,
+                alignment: 2 * MIB,
+                object: None,
+                version: 0,
+            },
+        ]));
+        let expert = ModelExpertRequirements {
+            generation: 31,
+            staging: 1,
+            slots: 1,
+            backings,
+            regions: &[],
+        };
+        let asks = requirements(31, EMPTY)
+            .with_experts_in(expert, &memory)
+            .unwrap();
+        assert_eq!(
+            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            Some(Tier::Vram)
+        );
+        memory.free(vram[0]).unwrap();
+        assert_eq!(
+            RoomFacts::inspect(&asks, &memory).unwrap().short_tier(),
+            None
+        );
+        memory.free(vram[1]).unwrap();
+        memory.free(ram[1]).unwrap();
+        memory.free(ram[3]).unwrap();
     }
 
     #[test]
@@ -1493,7 +1526,7 @@ mod tests {
             grant: Some(ResourceGrant {
                 identity: 29,
                 plan,
-                requirements: None,
+                requirements: requirements(17, EMPTY),
             }),
             unmet: Dependencies::NONE,
         };
@@ -1781,10 +1814,6 @@ mod tests {
             vram_bytes: None,
         };
         let facts = RoomFacts::inspect(&requested, &memory).unwrap();
-        let reservation = resource_plan(&requested, &facts, &table)
-            .unwrap()
-            .reserve(&memory, &table)
-            .unwrap();
         let progress_reservation = resource_plan(&requested, &facts, &table)
             .unwrap()
             .reserve(&memory, &table)
@@ -1794,9 +1823,11 @@ mod tests {
             ram_bytes: Some(12 * 1024),
             vram_bytes: None,
         };
-        let tight_reservation = resource_plan(&requested, &facts, &tight)
+        let mut tight_progress = resource_plan(&requested, &facts, &tight)
             .unwrap()
             .reserve(&memory, &tight)
+            .unwrap()
+            .activate(41)
             .unwrap();
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
@@ -1805,28 +1836,22 @@ mod tests {
         let mut objects = [None; PREPARE_BACKINGS];
         objects[0] = Some(object);
         assert!(matches!(
-            tight_reservation.realize_prepare(objects, &tight),
+            tight_progress.realize_prepare(objects, &tight),
             Err(Error::Capacity)
         ));
-        let realized = reservation.realize_prepare(objects, &table).unwrap();
         let mut owner_progress = progress_reservation.activate(42).unwrap();
         owner_progress.realize_prepare(objects, &table).unwrap();
         assert_eq!(
-            realized.requirements().prepare().unwrap().backings[0]
+            owner_progress.requirements.prepare().unwrap().backings[0]
                 .unwrap()
                 .held,
             Some(object)
         );
-        let exact = *realized.requirements();
-        let mut progress = realized.activate(43).unwrap();
-        progress.mark_ready().unwrap();
-        let ready = progress.ready_facts(13, 13);
+        let exact = owner_progress.requirements;
+        owner_progress.mark_ready().unwrap();
+        let ready = owner_progress.ready_facts(13, 13);
         assert!(ready.covers_requirements(&exact));
         assert!(!ready.covers_requirements(&requested));
-        owner_progress.mark_ready().unwrap();
-        assert!(owner_progress
-            .ready_facts(13, 13)
-            .covers_requirements(&exact));
 
         let mut stale = object;
         stale.version += 1;

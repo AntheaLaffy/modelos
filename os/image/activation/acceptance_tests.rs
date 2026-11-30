@@ -63,6 +63,19 @@ fn preparation_fixture(started: u64) -> Acceptance {
 }
 
 #[test]
+fn preparation_mapping_count_is_validated_before_raw_reference_publication() {
+    let mappings: [Option<&Mapping>; 0] = [];
+    assert_eq!(
+        Acceptance::validate_preparation_mapping_count(&mappings, 0),
+        Ok(())
+    );
+    assert_eq!(
+        Acceptance::validate_preparation_mapping_count(&mappings, 1),
+        Err(Error::State)
+    );
+}
+
+#[test]
 fn program_binding_identity_keeps_every_owner_capability() {
     use crate::model::program::{BindingDomain, BindingGeneration};
 
@@ -346,6 +359,37 @@ impl<'a> Runtime<'a> for Port<'_> {
     }
 }
 
+fn ready_resource_facts(
+    instance: u64,
+    activation: u64,
+) -> crate::image::activation::resources::ReadyFacts {
+    use crate::image::activation::resources::{
+        Dependencies, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant,
+        ResourcePlanIdentity,
+    };
+    let empty = crate::memory::Ask {
+        bytes: 0,
+        alignment: 1,
+        pieces: false,
+    };
+    let identity = RequirementIdentity::new(activation).unwrap();
+    let requirements = Requirements::new(identity, [empty; 7], [empty; 3]);
+    ReadyFacts {
+        instance,
+        instance_generation: instance,
+        activation_generation: activation,
+        grant: Some(ResourceGrant {
+            identity: activation,
+            plan: ResourcePlanIdentity {
+                requirements: identity,
+                budget_generation: 0,
+            },
+            requirements,
+        }),
+        unmet: Dependencies::NONE,
+    }
+}
+
 #[test]
 fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // Acceptance retains its runtime for the boot lifetime. These tiny host
@@ -480,7 +524,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(1),
-            resource_owner: None,
+            resource_facts: ready_resource_facts(1, 1),
             reactivation: None,
         },
     )
@@ -532,7 +576,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(ticket + 1),
-            resource_owner: None,
+            resource_facts: ready_resource_facts(1, ticket + 1),
             reactivation: Some(ticket),
         },
     )
@@ -612,7 +656,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         crate::image::activation::registration::PreparedBinding {
             acceptance: &mut stage,
             step: &Fenced(ticket + 1),
-            resource_owner: None,
+            resource_facts: ready_resource_facts(1, ticket + 1),
             reactivation: Some(ticket + 1),
         },
     );

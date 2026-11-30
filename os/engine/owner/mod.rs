@@ -323,58 +323,6 @@ pub unsafe fn set_instance_vram_share(id: u64, bytes: u64) -> Result<()> {
     registry::set_vram_share(id, bytes)
 }
 
-#[cfg(feature = "kernel")]
-impl ModelGpu<'_> {
-    /// Prefer the exact fact published by the live Resources owner.  The
-    /// compatibility path below covers old bindings that have no C7 grant:
-    /// registry Instance numbers are monotonic and never reused, while a wake
-    /// changes the separately recorded activation/grant generation.
-    fn resource_ready_facts(
-        &self,
-        instance: u64,
-        state: InstanceState,
-        published: Option<crate::image::activation::resources::ReadyFacts>,
-    ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
-        use crate::image::activation::resources::{
-            Dependencies, ReadyFacts, RequirementIdentity, ResourceGrant,
-            ResourcePlanIdentity,
-        };
-        if instance == 0 {
-            return Err(Error::Invalid);
-        }
-        if state == InstanceState::Ready {
-            if let Some(facts) = published {
-                return Ok(facts);
-            }
-        }
-        let activation_generation = self.native.as_ref().map_or(0, |native| native.activation_id());
-        let requirement = RequirementIdentity::new(activation_generation);
-        let mut unmet = Dependencies::NONE;
-        if state != InstanceState::Ready {
-            unmet = unmet.union(Dependencies::ACTIVATION);
-        }
-        if requirement.is_none() {
-            unmet = unmet.union(Dependencies::RESOURCES);
-        }
-        Ok(ReadyFacts {
-            instance,
-            instance_generation: instance,
-            activation_generation,
-            grant: requirement.map(|requirements| ResourceGrant {
-                identity: activation_generation,
-                plan: ResourcePlanIdentity {
-                    requirements,
-                    // The old path has one compiled-in table epoch.  A later
-                    // C7 reservation supplies the actual BudgetTable epoch.
-                    budget_generation: 0,
-                },
-                requirements: None,
-            }),
-            unmet,
-        })
-    }
-}
-
 /// Allocation-free C7 facts for C4's ReadySnapshot.  This reads the same
 /// registered Instance and retained activation binding that the owner will
 /// launch; it does not enter or advance the activation state machine.
@@ -386,16 +334,14 @@ impl ModelGpu<'_> {
 pub unsafe fn ready_facts(
     instance: u64,
 ) -> crate::Result<crate::image::activation::resources::ReadyFacts> {
-    let state = registry::get(instance)?.state();
-    let published = if state == InstanceState::Ready {
-        registry::resource_facts(instance)?
-    } else {
-        None
-    };
-    let registered = registry::get(instance)?;
-    registered
-        .engine
-        .resource_ready_facts(instance, state, published)
+    if registry::get(instance)?.state() != InstanceState::Ready {
+        return Err(Error::State);
+    }
+    let facts = registry::resource_facts(instance)?.ok_or(Error::State)?;
+    if facts.instance != instance || facts.grant.is_none() || !facts.unmet.is_empty() {
+        return Err(Error::Stale);
+    }
+    Ok(facts)
 }
 
 /// Sum the free host/device request memory of every live Instance.

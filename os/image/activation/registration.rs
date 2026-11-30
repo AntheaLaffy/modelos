@@ -53,10 +53,8 @@ pub(crate) struct Failure {
 pub(crate) struct PreparedBinding<'a> {
     pub acceptance: &'a mut super::acceptance::Acceptance,
     pub step: &'a dyn crate::ActivationStep,
-    /// The live C7 owner that reached Ready beside this binding. Synthetic
-    /// compatibility fixtures leave it absent; Image handoff snapshots facts
-    /// from this owner and never persists a copied progress value.
-    pub resource_owner: Option<&'a super::resources::Resources<'static>>,
+    /// Exact C7 facts sampled from the live Resources owner at this handoff.
+    pub resource_facts: super::resources::ReadyFacts,
     pub reactivation: Option<u64>,
 }
 impl<'a> PreparedBinding<'a> {
@@ -71,7 +69,7 @@ impl<'a> PreparedBinding<'a> {
         Ok(Self {
             acceptance,
             step: resources.completed_step()?,
-            resource_owner: Some(resources),
+            resource_facts: resources.ready_facts(),
             reactivation,
         })
     }
@@ -79,7 +77,7 @@ impl<'a> PreparedBinding<'a> {
     /// Snapshot the exact resource grant at the binding publication point.
     /// The snapshot is not an owner: C4 must recheck a later seal against a
     /// value republished by the live Resources owner.
-    pub(crate) fn ready_facts(&self) -> Option<super::resources::ReadyFacts> {
-        self.resource_owner.map(|owner| owner.ready_facts())
+    pub(crate) fn ready_facts(&self) -> super::resources::ReadyFacts {
+        self.resource_facts
     }
 }

@@ -82,7 +82,7 @@ impl Room {
         fn shortfall<I: Iterator<Item = (Tier, Ask)> + Clone>(asks: I) -> u64 {
             unsafe {
                 crate::platform::objects::with_memory(|m| {
-                    // Upload's legacy wait tag may say VRAM while an explicit
+                    // Upload's wait tag may say VRAM while an explicit
                     // share put its weights target in RAM. Only actual VRAM
                     // requests, never that tag alone, drive live neighbour park.
                     if !m

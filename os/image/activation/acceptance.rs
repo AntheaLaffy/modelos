@@ -363,6 +363,16 @@ impl Acceptance {
             MAPS
         }
     }
+    fn validate_preparation_mapping_count<const N: usize>(
+        mappings: &[Option<&Mapping>; N],
+        expected: usize,
+    ) -> Result<()> {
+        if mappings.iter().flatten().count() == expected {
+            Ok(())
+        } else {
+            Err(Error::State)
+        }
+    }
     unsafe fn mapping(&self, i: usize) -> Result<&'static Mapping> {
         (*self.slots.add(i))
             .mapped
@@ -452,12 +462,13 @@ impl Acceptance {
         }
         let mut map_count = self.upstream.len() + self.map_count();
         let preparation_mappings = resources.preparation_mappings()?;
+        Self::validate_preparation_mapping_count(
+            &preparation_mappings,
+            self.prepare_mappings,
+        )?;
         for mapping in preparation_mappings.into_iter().flatten() {
             self.refs.add(map_count).write(mapping);
             map_count += 1;
-        }
-        if map_count != self.upstream.len() + self.map_count() + self.prepare_mappings {
-            return Err(Error::State);
         }
         let maps = core::slice::from_raw_parts(self.refs, map_count);
         self.bind_step = c"argument_mapping";

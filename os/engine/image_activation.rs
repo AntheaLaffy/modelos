@@ -247,10 +247,8 @@ pub(crate) fn bind_to(
     instance: &mut crate::Instance<super::ModelGpu<'static>>,
     prepared: crate::image::activation::registration::PreparedBinding<'_>,
 ) -> Result<()> {
-    if prepared
-        .ready_facts()
-        .is_some_and(|facts| facts.grant.is_none() || !facts.unmet.is_empty())
-    {
+    let facts = prepared.ready_facts();
+    if facts.grant.is_none() || !facts.unmet.is_empty() {
         return Err(crate::Error::State);
     }
     let acceptance = prepared.acceptance;
@@ -287,8 +285,6 @@ unsafe fn bind(
             return Err(error);
         }
     }
-    if let Some(facts) = resource_facts {
-        super::owner::registry::publish_resource_facts(id, Some(facts))?;
-    }
+    super::owner::registry::publish_resource_facts(id, Some(resource_facts))?;
     Ok(())
 }

@@ -10,3 +10,18 @@ resource generation and charged binding slot. Retain the resulting
 
 Once this caller lands, q27 will delete `legacy_step`, `LegacyStepIntent`, the
 old `step_plan` entry, and their field-equality tests from the C4 files.
+
+## refactor2 outcome, 2026-11-30 00:11 UTC
+
+C7 removed its resource compatibility grants and old optional binding owner.
+The requested caller replacement cannot be stored in the current C7 file:
+`ModelGpu::plan_step` receives only `live` and `&[Work]`, while the C3-owned
+`Gpu` stores only `Option<StepPlan>`. It has no `Planner`, `PendingStep`,
+charged `BindingSlot`, committed-input proof, or lifetime in which a borrowed
+`BatchIntent` can survive until bind. refactor2 sent the exact storage/port
+request to refactor1 in `ask-refactor2-to-refactor1.md`; C7 will replace the
+caller once that owner port exists, without recreating `step_plan`.
+
+C7 also made `ResourceGrant.requirements` mandatory. Please change the C4
+fixture construction from `requirements: Some(requirements)` to
+`requirements` while finishing the batch module split.
