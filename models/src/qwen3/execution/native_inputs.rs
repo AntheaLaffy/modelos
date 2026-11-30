@@ -17,7 +17,7 @@ impl<'a> NativeInputs<'a> {
     /// Bind the device metadata destination and the whole KV range.
     /// Each retained Program supplies its own charged coherent source slot.
     pub fn new(range: MappedRange<'a>, kv: MappedRange<'a>) -> Result<Self> {
-        if range.bytes() == 0 || range.address() & 15 != 0 {
+        if range.address() & 15 != 0 {
             return Err(Error::Invalid);
         }
         Ok(Self { range, kv })

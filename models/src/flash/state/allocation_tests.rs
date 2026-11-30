@@ -143,6 +143,7 @@ fn a_kv_in_several_extents_initializes_and_maps_across_every_extent() {
                     layout.metadata.size(),
                 )
             };
+            assert!(unsafe { context.initialize_metadata(None, full(&destination), kv) }.is_err());
             unsafe { context.initialize_metadata(Some((full(&source), cpu)), full(&destination), kv) }
                 .unwrap();
             // Its banks bind over the Mappings as Resources::mappings lists

@@ -906,11 +906,6 @@ fn actual_image_projection(
         kv,
     )
     .is_err());
-    assert!(modelos_models::qwen3::execution::NativeInputs::new(
-        MappedRange::new(&metadata_map, 0, 0).unwrap(),
-        kv,
-    )
-    .is_err());
     let metadata = modelos_models::qwen3::execution::NativeInputs::new(
         MappedRange::new(&metadata_map, 0, input_bytes).unwrap(),
         kv,
