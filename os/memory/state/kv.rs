@@ -747,7 +747,13 @@ impl KvReservation {
     ) -> crate::gpu::Result<KvView<'a>> {
         let end = range.address() + range.bytes();
         if range.address() != range.mapping().virtual_address()
-            || range.mappings().any(|mapping| mapping.virtual_address() >= end)
+            || range.mapping().object_offset() != 0
+            || range.mappings().any(|mapping| {
+                mapping
+                    .virtual_address()
+                    .checked_add(mapping.bytes())
+                    .is_none_or(|stop| stop > end)
+            })
             || !self.extents().eq(range.mappings().map(|mapping| mapping.object()))
         {
             return Err(crate::gpu::Error::Invalid);
@@ -756,7 +762,7 @@ impl KvReservation {
     }
 
     /// Locate this pool in the runtime's retained Mapping table. A copy uses
-    /// one contiguous VA range and refuses ambiguous aliases.
+    /// one contiguous VA range and refuses ambiguous aliases or shifted extents.
     pub fn mapped_range<'a>(
         &self,
         live: &'a [&'a crate::gpu::page_tables::Mapping],
@@ -766,7 +772,7 @@ impl KvReservation {
             let mut found = None;
             for (i, m) in live.iter().enumerate() {
                 if m.object() == id {
-                    if found.is_some() {
+                    if found.is_some() || m.object_offset() != 0 {
                         return Err(Error::Invalid);
                     }
                     found = Some(i);
