@@ -76,3 +76,27 @@ Work handle, so Request reordering changes only metadata and COPY operands.
 This is the production consumer of the new multiple-COPY contract. B1 prime
 and draft still require the model worker registration and complete pass
 schedule; the target receipt must not be counted as their acceptance.
+
+
+## Same-flight accepted-prefix COPY operands, 09:5x UTC
+
+C8 is now wiring its charged MTP CPU worker. The existing bound COPY list
+is supplied to C3 bind before launch. `d895ec636` also rebinds worker COPY
+data endpoints there; it does not expose a post-target data-selection port.
+
+The target CPU peer discovers keep=1..3 only after H0. In the same live
+compute Program, StateLayout::promote_mtp must choose convolution history
+and recurrent column keep-1 for every GDN layer, and the prime gather must
+use the accepted hidden prefix. Those source offsets are not known at bind.
+The second CPU peer similarly selects prime hidden row keep-1 before the
+last draft. C3 cpu_peer correctly orders their flags, but cannot express
+these selected GPU data transfers by itself. C3's separate Op::Move admission
+currently accepts RAM-to-RAM, whereas these state sources can be VRAM.
+
+Please supply the actual same-flight selected-copy/gather contract for
+these retained ranges. A bind-only CopyOperands list is insufficient.
+The path must retain the original mappings through the same Step's drain;
+it must not require owner continuation, a fresh compute submission, or
+unsafely rewriting already submitted pushbuffer commands. C8 will consume
+it directly alongside the CPU peers. Worker registration, round ownership,
+metadata serialization and stop acknowledgement are being implemented here.
