@@ -129,7 +129,7 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
     );
     assert_eq!(
         &push[51..61],
-        &modelos_core::gpu::program::root(0x500001000, true).unwrap()
+        &launch::pushbuffer(0x500001000).unwrap()
     );
     // New roots retain SYS CWD barriers and data invalidations after waits.
     for q in [first, middle, tail] {
