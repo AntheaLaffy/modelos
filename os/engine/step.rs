@@ -1204,6 +1204,12 @@ impl<'a> Gpu<'a> {
                 )));
                 return Ok(false);
             }
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            if let Some(work) = batch.iter().find(|work| work.position == 0) {
+                crate::log::note(b"ROLE_ENGINE_PROGRAM prepared serial=", &[
+                    (b"", serial), (b" request=", u64::from(work.request)),
+                ]);
+            }
             let mut round = ProgramRound::Prepared(step);
             let result =
                 with_round_devices(native, self.copy_pool, &mut self.copy_loan, |devices| {
@@ -1273,21 +1279,11 @@ impl<'a> Gpu<'a> {
         if output.len() != self.count {
             return Err(Error::Invalid);
         }
-        let native = match self.native.as_mut() {
-            Some(native) => native,
-            None => {
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 96];
-                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NONATIVE_POLL serial=");
-                    at = put_hex(&mut line, at, self.serial);
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
-                return Err(Error::State);
-            }
-        };
+        let native = self.native.as_mut().ok_or_else(|| {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            crate::log::note(b"ROLE_ENGINE_NONATIVE_POLL serial=", &[(b"", self.serial)]);
+            Error::State
+        })?;
         let task = match self.task.as_mut() {
             Some(ActiveStep::Incremental(task)) => task,
             Some(ActiveStep::Program(round)) => {
@@ -1305,14 +1301,7 @@ impl<'a> Gpu<'a> {
             }
             None => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    use crate::log::{put, put_hex};
-                    let mut line = [0u8; 96];
-                    let mut at = put(&mut line, 0, b"ROLE_ENGINE_NOTASK serial=");
-                    at = put_hex(&mut line, at, self.serial);
-                    at = put(&mut line, at, b"\n");
-                    unsafe { crate::log::write_bytes(&line[..at]) };
-                }
+                crate::log::note(b"ROLE_ENGINE_NOTASK serial=", &[(b"", self.serial)]);
                 return Err(Error::State);
             }
         };
