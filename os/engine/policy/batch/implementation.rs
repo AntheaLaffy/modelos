@@ -206,7 +206,7 @@ pub struct PlanEntry {
 /// Rows and query work charged to one pass for one selected Request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(C)]
-pub struct PassAllocation {
+pub(crate) struct PassAllocation {
     pub request: RequestKey,
     pub pass: u16,
     pub target_rows: u32,
@@ -218,14 +218,14 @@ pub struct PassAllocation {
 /// An immutable view of a planner result.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BatchIntent<'a> {
-    pub epoch: PlannerEpoch,
-    pub round: StepRound,
+    pub(crate) epoch: PlannerEpoch,
+    pub(crate) round: StepRound,
     pub entries: &'a [PlanEntry],
-    pub passes: &'a [PassAllocation],
-    pub useful_tokens: u64,
-    pub physical_rows: u64,
-    pub query_work: u64,
-    pub proposals: u64,
+    pub(crate) passes: &'a [PassAllocation],
+    pub(crate) useful_tokens: u64,
+    pub(crate) physical_rows: u64,
+    pub(crate) query_work: u64,
+    pub(crate) proposals: u64,
 }
 
 /// A batch whose exact rows are frozen for one charged binding-slot identity.
@@ -367,18 +367,18 @@ impl Planner {
         })
     }
 
-    pub fn capacity(&self) -> (usize, usize) {
+    pub(crate) fn capacity(&self) -> (usize, usize) {
         (self.entry_limit, self.pass_limit)
     }
 
-    pub fn begin(&mut self, epoch: PlannerEpoch, round: StepRound) {
+    fn begin(&mut self, epoch: PlannerEpoch, round: StepRound) {
         self.entries.clear();
         self.passes.clear();
         self.epoch = Some(epoch);
         self.round = Some(round);
     }
 
-    pub fn push(&mut self, entry: PlanEntry) -> Result<()> {
+    fn push(&mut self, entry: PlanEntry) -> Result<()> {
         if self.epoch.is_none() || self.round.is_none() {
             return Err(Error::State);
         }
@@ -396,7 +396,7 @@ impl Planner {
         Ok(())
     }
 
-    pub fn push_pass(&mut self, allocation: PassAllocation) -> Result<()> {
+    fn push_pass(&mut self, allocation: PassAllocation) -> Result<()> {
         if self.epoch.is_none() || self.round.is_none() {
             return Err(Error::State);
         }
@@ -418,7 +418,7 @@ impl Planner {
         Ok(())
     }
 
-    pub fn intent(&self) -> Result<BatchIntent<'_>> {
+    pub(crate) fn intent(&self) -> Result<BatchIntent<'_>> {
         let epoch = self.epoch.ok_or(Error::State)?;
         let round = self.round.ok_or(Error::State)?;
         if self.entries.iter().any(|entry| {

@@ -7,7 +7,7 @@
 mod implementation;
 
 pub use implementation::{
-    prepare_known, seal, BatchIntent, PassAllocation, PassDemand, PassLimit,
-    PendingStep, PlanEntry, Planner, PlannerEpoch, ReadyPhase, ReadyRequest, ReadySnapshot,
-    RequestKey, SealedBatch, SpecCosts, TokenBudget,
+    prepare_known, seal, BatchIntent, PassDemand, PassLimit, PendingStep, PlanEntry, Planner,
+    PlannerEpoch, ReadyPhase, ReadyRequest, ReadySnapshot, RequestKey, SealedBatch, SpecCosts,
+    TokenBudget,
 };
