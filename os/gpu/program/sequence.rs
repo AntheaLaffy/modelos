@@ -1190,39 +1190,29 @@ impl<'a> Sequence<'a> {
             )?;
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
-        // Replayed packets carry their own QMD releases. A final copy also
-        // closes its preceding compute run. Only the pending run determines
-        // whether a QMD remains to be rooted for this Program's final release.
-        if self.list.count == 0 {
-            // Every compute run or captured packet has already been rooted.
-            // A final copy's acquire precedes this SYS release; the Channel
-            // observes completion only after the copied data is visible.
-            if let Some(address) = self.timing {
-                self.report(address + 16, true)?;
+        if self.list.count != 0 {
+            let at = usize::try_from(self.list.last.ok_or(Error::Invalid)?)
+                .map_err(|_| Error::Bounds)?;
+            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
+            let mut q = read_qmd(tail);
+            if q[9] & 1 == 0 || q[17] != self.run_value {
+                return Err(Error::Invalid);
             }
-            self.release(self.final_value)?;
-            return Ok(self.recording());
-        }
-        let at =
-            usize::try_from(self.list.last.ok_or(Error::Invalid)?).map_err(|_| Error::Bounds)?;
-        let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
-        let mut q = read_qmd(tail);
-        if q[9] & 1 == 0 || q[17] != self.run_value {
-            return Err(Error::Invalid);
-        }
-        if self.timing.is_none() {
-            q[17] = self.final_value;
-            write_qmd(tail, &q);
-        }
-        if let Some(address) = self.timing {
-            // Exact last-QMD dependency, never a global wait-for-idle. The
-            // final CE SYS release drains both reports before ticket reuse.
+            if self.timing.is_none() {
+                q[17] = self.final_value;
+                write_qmd(tail, &q);
+                self.flush(false)?;
+                return Ok(self.recording());
+            }
+            // Fence the last QMD before issuing the end report.
             self.flush(true)?;
-            self.report(address + 16, true)?;
-            self.release(self.final_value)?;
-        } else {
-            self.flush(false)?;
         }
+        // A captured packet or final copy already closed its preceding run.
+        // The CE SYS release follows all preceding acquires and timing reports.
+        if let Some(address) = self.timing {
+            self.report(address + 16, true)?;
+        }
+        self.release(self.final_value)?;
         Ok(self.recording())
     }
 
