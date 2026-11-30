@@ -62,9 +62,6 @@ impl DecodeAttention {
     /// Caller owns complete extents, indptr/indices and initialized KV. Every
     /// row has positive sequence length and 1<=splits[row]<=8, as generated
     /// by the same engine metadata kernel. Stage2 follows stage1's GPU fence.
-    pub fn build(&self, stage: u32) -> Result<AttentionLaunch> {
-        self.build_with_maximum(stage, MAX_KV_SPLITS)
-    }
     /// The owner guarantees splits[row]<=maximum from the same metadata
     /// policy. Eight is the compiled storage capacity, not a requirement to
     /// launch empty CTAs. Keep all partial/reduction strides unchanged.
@@ -255,9 +252,6 @@ pub const METADATA_RANGES: [[u32; 2]; 10] = [
     [56, 8],
 ];
 impl Metadata {
-    pub fn parameters(&self) -> Result<[u8; 64]> {
-        self.parameters_with_maximum(MAX_KV_SPLITS)
-    }
     /// The maximum is model numerical configuration, bounded by this
     /// admitted kernel's eight-partition capacity. It is not a captured shape.
     pub fn parameters_with_maximum(&self, maximum: u32) -> Result<[u8; 64]> {

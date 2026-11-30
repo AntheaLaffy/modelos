@@ -27,8 +27,8 @@ fn word(p: &[u8], at: usize) -> u32 {
 fn live_batch_changes_both_stages_without_changing_compiled_tensor_strides() {
     for rows in [1, 5, 65] {
         let c = config(rows);
-        let a = c.build(1).unwrap();
-        let b = c.build(2).unwrap();
+        let a = c.build_with_maximum(1, MAX_KV_SPLITS).unwrap();
+        let b = c.build_with_maximum(2, MAX_KV_SPLITS).unwrap();
         assert_eq!(a.grid, [rows, 8, 8]);
         assert_eq!(b.grid, [rows, 16, 1]);
         assert_eq!(a.count, 29);
@@ -44,14 +44,14 @@ fn live_batch_changes_both_stages_without_changing_compiled_tensor_strides() {
     }
     let mut c = config(5);
     c.qkv = 0;
-    assert!(c.build(1).is_err());
-    assert!(c.build(2).is_ok());
+    assert!(c.build_with_maximum(1, MAX_KV_SPLITS).is_err());
+    assert!(c.build_with_maximum(2, MAX_KV_SPLITS).is_ok());
     c = config(0);
-    assert!(c.build(1).is_err());
+    assert!(c.build_with_maximum(1, MAX_KV_SPLITS).is_err());
     c = config(5);
     c.indices += 4;
-    assert!(c.build(1).is_err());
-    assert!(c.build(0).is_err());
+    assert!(c.build_with_maximum(1, MAX_KV_SPLITS).is_err());
+    assert!(c.build_with_maximum(0, MAX_KV_SPLITS).is_err());
 }
 #[test]
 fn all_production_decode_stages_match_independent_argument_records() {
@@ -99,7 +99,7 @@ for n in s['nodes']:
             uneven: v[10],
             output: v[11],
         };
-        let l = c.build(v[0] as u32).unwrap();
+        let l = c.build_with_maximum(v[0] as u32, MAX_KV_SPLITS).unwrap();
         assert_eq!(l.grid, [v[12] as u32, v[13] as u32, v[14] as u32]);
         assert_eq!(l.count, v[15] as u32);
         let expected: Vec<u8> = f
@@ -137,18 +137,18 @@ fn metadata_requires_a_sufficient_program_capacity_and_packs_live_batch() {
         lengths: 0x5000000,
         uneven: 0x6000000,
     };
-    let p = c.parameters().unwrap();
+    let p = c.parameters_with_maximum(MAX_KV_SPLITS).unwrap();
     assert_eq!(word(&p, 16), 5);
     assert_eq!(word(&p, 32), 170);
     c.max_sequences = 4;
-    assert!(c.parameters().is_err());
+    assert!(c.parameters_with_maximum(MAX_KV_SPLITS).is_err());
     c.max_sequences = 65;
-    assert!(c.parameters().is_err());
+    assert!(c.parameters_with_maximum(MAX_KV_SPLITS).is_err());
     c.max_sequences = 64;
     c.rows = 64;
-    assert!(c.parameters().is_ok());
+    assert!(c.parameters_with_maximum(MAX_KV_SPLITS).is_ok());
     c.rows = 65;
-    assert!(c.parameters().is_err());
+    assert!(c.parameters_with_maximum(MAX_KV_SPLITS).is_err());
 }
 #[test]
 fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
@@ -185,7 +185,7 @@ fn offline_max64_engine_cubin_loads_and_accepts_the_fresh_b5_parameters() {
         lengths: 0x5000000,
         uneven: 0x6000000,
     }
-    .parameters()
+    .parameters_with_maximum(MAX_KV_SPLITS)
     .unwrap();
     let args: Vec<_> = METADATA_RANGES
         .iter()
@@ -238,7 +238,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
         lengths: q(8),
         uneven: q(40),
     }
-    .parameters()
+    .parameters_with_maximum(MAX_KV_SPLITS)
     .unwrap();
     assert_eq!(p.as_slice(), expected.as_slice());
 }
@@ -257,7 +257,7 @@ fn explicit_model_partition_cap_stays_within_the_admitted_kernel_capacity() {
         lengths: 0x4300000000,
         uneven: 0x4400000000,
     };
-    let mut original = m.parameters().unwrap();
+    let mut original = m.parameters_with_maximum(MAX_KV_SPLITS).unwrap();
     let control = m.parameters_with_maximum(2).unwrap();
     original[28..32].copy_from_slice(&2u32.to_le_bytes());
     assert_eq!(control, original);
@@ -270,7 +270,7 @@ fn active_split_ceiling_changes_only_stage1_grid_not_tensor_layout() {
     for rows in [1, 3, 64] {
         let c = config(rows);
         for stage in [1, 2] {
-            let capacity = c.build(stage).unwrap();
+            let capacity = c.build_with_maximum(stage, MAX_KV_SPLITS).unwrap();
             for maximum in [1, 2, 3, 8] {
                 let active = c.build_with_maximum(stage, maximum).unwrap();
                 assert_eq!(
