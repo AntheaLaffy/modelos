@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Checked borrowed bank projection. Pure metadata, not mapping ownership.
 //! The Image retains its original row bytes; no raw descriptor or C adapter.
-use super::Region;
 /// Bank row/extent errors are metadata failures, never device fences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BankError {
@@ -130,23 +129,6 @@ impl<'a> Bank<'a> {
         let (i, offset) = self.locate(address, bytes)?;
         Ok(self.word(i, self.selected + 1) + offset)
     }
-    /// Validate BOTH main and mirror in the entire batch before changing any
-    /// Region. An identity view also validates extents. No guessed fallback.
-    pub fn project(&self, regions: &mut [Region]) -> Result<(), BankError> {
-        for r in regions.iter() {
-            self.address(r.address, r.bytes)?;
-            if r.mirror != 0 {
-                self.address(r.mirror, r.bytes)?;
-            }
-        }
-        for r in regions {
-            r.address = self.address(r.address, r.bytes)?;
-            if r.mirror != 0 {
-                r.mirror = self.address(r.mirror, r.bytes)?;
-            }
-        }
-        Ok(())
-    }
 }
 #[cfg(test)]
 mod tests {
@@ -161,43 +143,7 @@ mod tests {
         .collect()
     }
     #[test]
-    fn complete_main_mirror_projection_preserves_region_semantics() {
-        let rows = rows();
-        let original = [
-            Region {
-                address: 0x11234,
-                bytes: 16,
-                offset: 0,
-                mirror: 0x22100,
-                role: 3,
-                layer: 7,
-            },
-            Region {
-                address: 0x2fffc,
-                bytes: 4,
-                offset: 16,
-                mirror: 0,
-                role: 6,
-                layer: 8,
-            },
-        ];
-        for (selected, addresses) in [
-            (0, (0x11234, 0x22100, 0x2fffc)),
-            (1, (0x51234, 0x82100, 0x8fffc)),
-            (2, (0xb1234, 0x102100, 0x10fffc)),
-        ] {
-            let b = Bank::new(&rows, 3, selected).unwrap();
-            let mut out = original;
-            b.project(&mut out).unwrap();
-            assert_eq!((out[0].address, out[0].mirror, out[1].address), addresses);
-            assert_eq!((out[0].offset, out[0].role, out[0].layer), (0, 3, 7));
-        }
-        let mut out = original;
-        Bank::identity().project(&mut out).unwrap();
-        assert_eq!(out, original);
-    }
-    #[test]
-    fn malformed_rows_and_late_missing_span_change_nothing() {
+    fn malformed_rows_and_uncovered_ranges_are_rejected() {
         let rows = rows();
         assert!(Bank::new(&rows, 3, 3).is_err());
         assert!(Bank::new(&rows[..63], 3, 0).is_err());
@@ -207,21 +153,7 @@ mod tests {
         bad[56..64].copy_from_slice(&(u64::MAX - 3).to_le_bytes());
         assert!(Bank::new(&bad, 3, 2).is_err());
         let b = Bank::new(&rows, 3, 0).unwrap();
-        let mut regions = [
-            Region {
-                address: 0x10004,
-                bytes: 4,
-                ..Region::default()
-            },
-            Region {
-                address: 0x3fffc,
-                bytes: 8,
-                ..Region::default()
-            },
-        ];
-        let old = regions;
-        assert_eq!(b.project(&mut regions), Err(BankError::Missing));
-        assert_eq!(regions, old);
+        assert_eq!(b.address(0x3fffc, 8), Err(BankError::Missing));
         assert!(b.address(0x1fffc, 8).is_err()); // slot0 does not bypass span checks
         assert!(Bank::identity().address(0, 4).is_err());
         // Borrowed wire data need not be naturally aligned.
