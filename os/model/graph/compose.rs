@@ -2,10 +2,7 @@
 //! Walk the architecture graph over an Instance's bound operands.
 
 use super::schema::{Graph, Operand, PassShape, ShapeClassId, StageSpec, MAX_BUFFERS, OPERANDS};
-use crate::{
-    gpu::{self, program::Sequence},
-    Error, Result,
-};
+use crate::{Error, Result};
 
 /// An operand as the composer resolved it for one layer.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -62,7 +59,7 @@ pub fn compose(
     )
 }
 
-fn walk<E>(
+pub(crate) fn walk<E>(
     graph: &Graph<'_>,
     places: &dyn Places,
     layers: core::ops::Range<u32>,
@@ -177,40 +174,4 @@ fn declared_pass(graph: &Graph<'_>, class: ShapeClassId, pass: u16) -> Result<Pa
         .copied()
         .find(|shape| shape.id == pass)
         .ok_or(Error::Invalid)
-}
-
-fn recording_error(error: Error) -> gpu::Error {
-    match error {
-        Error::Capacity => gpu::Error::Bounds,
-        _ => gpu::Error::Invalid,
-    }
-}
-
-/// Append ordered stages to one Program using the supplied operand bindings.
-/// The caller can append other regions and encode their dependencies before
-/// sealing the Program.
-/// A resolution or emission error prevents the Sequence from being sealed.
-#[allow(clippy::too_many_arguments)]
-pub fn append_recorded_region<'a>(
-    sequence: &mut Sequence<'a>,
-    graph: &Graph<'_>,
-    places: &dyn Places,
-    layers: core::ops::Range<u32>,
-    segments: u32,
-    rows: u32,
-    arena: u64,
-    mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
-) -> gpu::Result<usize> {
-    sequence.append(|sequence| {
-        walk(
-            graph,
-            places,
-            layers,
-            segments,
-            rows,
-            arena,
-            recording_error,
-            |op, layer, rows, operands| emit(sequence, op, layer, rows, operands),
-        )
-    })
 }

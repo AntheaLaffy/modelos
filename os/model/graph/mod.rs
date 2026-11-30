@@ -13,9 +13,8 @@
 mod compose;
 mod schema;
 
-pub use compose::{
-    append_recorded_region, compose, visit_declared_ports, Places, Resolved, Vocabulary,
-};
+pub(crate) use compose::walk;
+pub use compose::{compose, visit_declared_ports, Places, Resolved, Vocabulary};
 pub use schema::{
     BufferSpec, Graph, Header, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAGIC, MAX_BUFFERS, OPERANDS,

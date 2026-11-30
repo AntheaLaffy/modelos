@@ -561,7 +561,12 @@ impl Places for Group {
 
 #[test]
 fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() {
-    use crate::gpu::{self, entry::DriverWindows, launch::LocalStorage, program::Sequence};
+    use crate::gpu::{
+        self,
+        entry::DriverWindows,
+        launch::LocalStorage,
+        program::{compose_program, Sequence},
+    };
 
     let mut writer = Builder::default();
     writer.stage("group", 0, 0, 0, 0, &[live(4)]);
@@ -606,7 +611,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let regions: [(&dyn Places, u32); 3] = [(&Fixed, 1), (&Group(32), 1), (&Fixed, 2)];
     for (places, segment) in regions {
         assert_eq!(
-            append_recorded_region(&mut sequence, &graph, places, 0..1, segment, 8, 0, emit),
+            compose_program(&mut sequence, &graph, places, 0..1, segment, 8, 0, emit),
             Ok(1)
         );
     }
@@ -623,7 +628,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let mut sequence = start(&mut failed_desc, &mut failed_push);
     sequence.copy(0x2000_0004, sink, 4).unwrap();
     assert_eq!(
-        append_recorded_region(
+        compose_program(
             &mut sequence,
             &graph,
             &Group(32),

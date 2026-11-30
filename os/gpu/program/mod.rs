@@ -3,6 +3,7 @@
 //! Staging is unpublished until LIST upload and the final native channel fence.
 
 mod arguments;
+mod compose;
 mod flag;
 mod kernel;
 mod layout;
@@ -14,6 +15,7 @@ mod timing;
 
 use arguments::ArgumentSlot;
 use arguments::{KernelArguments, KernelLayout};
+pub use compose::compose_program;
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
 pub use layout::StagingLayout;
