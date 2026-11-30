@@ -16,8 +16,7 @@ use core::pin::Pin;
 pub(crate) struct Medium<Q> {
     namespace: Range,
     io: Pin<Box<Migration<CacheQueue<Q>>>>,
-    active: Option<ObjectId>,
-    started_ns: Option<u64>,
+    active: Option<(ObjectId, u64)>,
     instance: u64,
     #[cfg(feature = "kernel")]
     returned: Option<Lease>,
@@ -40,7 +39,6 @@ impl<Q: BlockQueue> Medium<Q> {
             namespace,
             io,
             active: None,
-            started_ns: None,
             instance: 0,
             #[cfg(feature = "kernel")]
             returned: None,
@@ -91,8 +89,7 @@ impl<Q: BlockQueue> Medium<Q> {
         let started = move_now_ns();
         let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
         if store.moving.is_some() {
-            self.active = Some(store.owner);
-            self.started_ns = Some(started);
+            self.active = Some((store.owner, started));
         }
         result
     }
@@ -111,8 +108,7 @@ impl<Q: BlockQueue> Medium<Q> {
         let started = move_now_ns();
         let result = store.begin_readback(self.io.as_mut(), memory, within, step);
         if store.moving.is_some() {
-            self.active = Some(store.owner);
-            self.started_ns = Some(started);
+            self.active = Some((store.owner, started));
         }
         result
     }
@@ -125,7 +121,8 @@ impl<Q: BlockQueue> Medium<Q> {
         store: &mut Store,
         memory: &mut ObjectMemory<O, R>,
     ) -> Result<MoveStatus> {
-        if self.active != Some(store.owner) {
+        let (owner, started) = self.active.ok_or(Error::State)?;
+        if owner != store.owner {
             return Err(Error::State);
         }
         let moving = store.moving.as_ref().ok_or(Error::State)?;
@@ -135,18 +132,17 @@ impl<Q: BlockQueue> Medium<Q> {
         let readback = moving.readback;
         let status = store.poll_migration(self.io.as_mut(), memory)?;
         if status == MoveStatus::Committed {
-            record_move(self.instance, object, bytes, readback, self.started_ns);
+            record_move(self.instance, object, bytes, readback, started);
         }
         if !matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
             self.active = None;
-            self.started_ns = None;
         }
         Ok(status)
     }
     /// Cancellation requests drainage; it does not hand the binding to another
     /// Store or release the original reader before the terminal data fence.
     pub fn cancel(&mut self, store: &Store) -> Result<()> {
-        if self.active != Some(store.owner) {
+        if self.active.is_none_or(|(owner, _)| owner != store.owner) {
             return Err(Error::State);
         }
         self.io.as_mut().cancel()
@@ -162,7 +158,7 @@ fn move_now_ns() -> u64 {
         0
     }
 }
-fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: Option<u64>) {
+fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, started: u64) {
     #[cfg(all(feature = "kernel", target_os = "none"))]
     unsafe {
         use crate::platform::envelope::{role_hex, write_str};
@@ -174,17 +170,14 @@ fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, star
         role_hex(u64::from(object.generation));
         write_str(c" bytes=".as_ptr().cast());
         role_hex(bytes);
-        if let Some(started) = started {
-            // Same calibrated clock around admission through data/flush
-            // completion. Includes owner polling; excludes MMU detach/restore.
-            let ended = move_now_ns();
-            write_str(c" begin_ns=".as_ptr().cast());
-            role_hex(started);
-            write_str(c" committed_ns=".as_ptr().cast());
-            role_hex(ended);
-            write_str(c" elapsed_ns=".as_ptr().cast());
-            role_hex(ended.saturating_sub(started));
-        }
+        // Same calibrated clock from admission to the terminal data/flush fence.
+        let ended = move_now_ns();
+        write_str(c" begin_ns=".as_ptr().cast());
+        role_hex(started);
+        write_str(c" committed_ns=".as_ptr().cast());
+        role_hex(ended);
+        write_str(c" elapsed_ns=".as_ptr().cast());
+        role_hex(ended.saturating_sub(started));
         write_str(
             if readback {
                 c" from=disk to=ram; original_disk_step\n"
@@ -198,9 +191,6 @@ fn record_move(instance: u64, object: ObjectId, bytes: u64, readback: bool, star
     #[cfg(not(all(feature = "kernel", target_os = "none")))]
     let _ = (instance, object, bytes, readback, started);
 }
-#[cfg(feature = "kernel")]
-impl Medium<crate::disk::virtio_blk::ModelDisk> {}
-
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -299,7 +289,7 @@ mod tests {
                 .unwrap();
             assert!(pin.is_none());
             assert!(!medium.can_lend(&store));
-            assert_eq!(medium.active, Some(store.owner));
+            assert_eq!(medium.active.unwrap().0, store.owner);
             assert!(!medium.can_lend(&store), "pending flush retains the queue");
             assert_eq!(
                 medium.namespace,
@@ -325,7 +315,7 @@ mod tests {
                 );
             }
             assert_eq!(memory.get(object).unwrap().location.tier, Tier::Ram);
-            assert_eq!(medium.active, Some(store.owner));
+            assert_eq!(medium.active.unwrap().0, store.owner);
             // Move the containing handle while original pinned Step metadata lives.
             let mut holders = Vec::new();
             holders.push(medium);
@@ -552,7 +542,7 @@ mod tests {
                 .unwrap();
             assert!(pin.is_none());
             medium.cancel(&store).unwrap();
-            assert_eq!(medium.active, Some(store.owner));
+            assert_eq!(medium.active.unwrap().0, store.owner);
             for _ in 0..32 {
                 if medium.poll(&mut store, &mut memory) == Ok(MoveStatus::Cancelled) {
                     break;
