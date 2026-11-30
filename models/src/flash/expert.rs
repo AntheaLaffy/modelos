@@ -653,21 +653,6 @@ impl<'image> Model<'image> {
             sequence,
         )
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_mixed_expert_group<'a>(
-        &'a self,
-        p: &MixedGroup<'_, 'a, 'image>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            self.mixed_group_sequence(p, registry, &private, batch, operands, sequence)
-        })
-    }
     pub(super) fn mixed_group_sequence(
         &self,
         p: &MixedGroup<'_, '_, 'image>,

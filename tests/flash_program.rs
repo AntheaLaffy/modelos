@@ -3915,31 +3915,6 @@ fn actual() {
                         }
                     }
                     // The production graph's shared Expert and fixed EXPERTS tail.
-                    let shared = flash::expert::Shared {
-                        layer: 0,
-                        rows: m,
-                        input: at(B::MIXED),
-                        input_f16: at(B::MIXED_F16),
-                        gate: at(B::SHARED_GATE),
-                        up: at(B::SHARED_UP),
-                        hidden_f16: at(B::SHARED_HIDDEN),
-                        output: at(B::SHARED_OUTPUT),
-                        scalar: at(B::SHARED_SCALAR),
-                        scratch: at(B::SCRATCH),
-                    };
-                    let combine = flash::expert::Combine {
-                        layer: 0,
-                        rows: m,
-                        routed: coherent_routed,
-                        slots: coherent_slots,
-                        weights: at(B::ROUTE_WEIGHTS),
-                        shared: at(B::SHARED_OUTPUT),
-                        scalar: at(B::SHARED_SCALAR),
-                        residual: at(B::RESIDUAL),
-                        injection: at(B::INJECTION),
-                        intermediate: Some(at(B::OUTPUT)),
-                        next: None,
-                    };
                     let combine_kernels = 2;
                     let empty_plans = [flash::vocabulary::GroupPlan {
                         join: None,
@@ -4581,9 +4556,35 @@ fn actual() {
                                 down,
                                 product,
                             };
+                            let mixed_ops = [ExpertOp::Mixed(MixedGroup {
+                                layer: mixed.layer,
+                                phase: mixed.phase,
+                                inputs: mixed.inputs,
+                                gate_up: mixed.gate_up,
+                                down: mixed.down,
+                                product: mixed.product,
+                            })];
+                            let mixed_plans = [GroupPlan {
+                                join: None,
+                                layer: 0,
+                                table,
+                                routed: coherent_routed,
+                                slots: coherent_slots,
+                                ops: &mixed_ops,
+                                exchange: None,
+                            }];
                             let compiled = model
-                                .compile_mixed_expert_group(
-                                    &mixed,
+                                .compile_graph(
+                                    &graph,
+                                    0..1,
+                                    1 << flash::arch::segment::GROUPS,
+                                    m,
+                                    composed_arena.virtual_address(),
+                                    &Nowhere,
+                                    &mixed_plans,
+                                    &[],
+                                    &binding,
+                                    None,
                                     registry,
                                     staging(&frame, &mut stage, &mut push, &signal, local),
                                     key,
@@ -4650,8 +4651,32 @@ fn actual() {
                                 };
                                 let mut bad_operands = group_operands.clone();
                                 bad_operands.push(&alias);
-                                assert!(matches!(model.compile_mixed_expert_group(&bad, registry,
-                                    staging(&frame, &mut stage, &mut push, &signal, local), key, &work, &bad_operands),
+                                let bad_ops = [ExpertOp::Mixed(bad)];
+                                let bad_plans = [GroupPlan {
+                                    join: None,
+                                    layer: 0,
+                                    table,
+                                    routed: coherent_routed,
+                                    slots: coherent_slots,
+                                    ops: &bad_ops,
+                                    exchange: None,
+                                }];
+                                assert!(matches!(model.compile_graph(
+                                    &graph,
+                                    0..1,
+                                    1 << flash::arch::segment::GROUPS,
+                                    m,
+                                    composed_arena.virtual_address(),
+                                    &Nowhere,
+                                    &bad_plans,
+                                    &[],
+                                    &binding,
+                                    None,
+                                    registry,
+                                    staging(&frame, &mut stage, &mut push, &signal, local),
+                                    key,
+                                    &work,
+                                    &bad_operands),
                                     Err(gpu::Error::Invalid)), "a streamed miss cannot overwrite a retained cache hit through a physical alias");
                                 owner.unmap(alias);
                             }
