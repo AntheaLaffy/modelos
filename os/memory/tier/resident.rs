@@ -238,14 +238,6 @@ mod tier {
         pub fn layout(&self) -> &[CacheChunk] {
             &self.layout[..self.active]
         }
-        /// Place the first `vram` chunks in VRAM through one reusable staging
-        /// chunk, then as many of the rest in RAM as leave `reserve` free.
-        ///
-        /// # Safety
-        /// The serialized activation owner.
-        pub unsafe fn prepare(&mut self, vram: usize, reserve: u64) -> Result<()> {
-            self.prepare_with_ram(vram, reserve, true)
-        }
         /// Use the same placed VRAM prefix and reusable staging buffer;
         /// `ram` controls whether the remaining chunks are read in place.
         /// # Safety
@@ -699,7 +691,7 @@ mod tier {
                     "stop at the first rejected chunk"
                 );
                 assert!(placed[1..].iter().all(Option::is_none));
-                tier.prepare(summary.0, 0).unwrap();
+                tier.prepare_with_ram(summary.0, 0, true).unwrap();
                 assert_eq!((tier.active(), tier.vram(), tier.slots()), (3, 1, 6));
                 assert_eq!(tier.mapping_count(), 4);
                 let base = 0x8000000;

@@ -153,10 +153,8 @@ pub struct PoolGeometry {
     staging: u32,
     slots: u32,
     backings: [Backing; POOL_BACKINGS],
-    backings_len: usize,
     regions: [Region; POOL_BACKINGS],
-    regions_len: usize,
-    pooled: bool,
+    len: usize,
 }
 
 /// One RAM chunk per pool chunk, plus the tables' own backing.
@@ -181,14 +179,12 @@ impl PoolGeometry {
             object: None,
             version: 0,
         }; POOL_BACKINGS],
-        backings_len: 0,
         regions: [Region {
             backing: 0,
             offset: 0,
             bytes: 0,
         }; POOL_BACKINGS],
-        regions_len: 0,
-        pooled: false,
+        len: 0,
     };
     /// Describe the pool `sizing` adopts from `room`: the chunks it takes and
     /// its tables, as separate Objects. Nothing is allocated; the value
@@ -197,16 +193,14 @@ impl PoolGeometry {
         if generation == 0 {
             return Err(Error::Invalid);
         }
-        let (backings, backings_len, regions, regions_len) = sizing.chunks_at(room)?;
+        let (backings, regions, len) = sizing.chunks_at(room)?;
         let pool = Self {
             generation,
             staging,
             slots: sizing.slots_at(room),
             backings,
-            backings_len,
             regions,
-            regions_len,
-            pooled: true,
+            len,
         };
         pool.requirements().check()?;
         Ok(pool)
@@ -214,26 +208,17 @@ impl PoolGeometry {
     /// The requirement this geometry publishes. Its slices borrow this
     /// value, which the Model keeps charged for the grant's life.
     pub fn requirements(&self) -> ExpertRequirements<'_> {
-        if !self.pooled {
-            return ExpertRequirements {
-                generation: self.generation,
-                staging: self.staging,
-                slots: self.slots,
-                backings: &[],
-                regions: &[],
-            };
-        }
         ExpertRequirements {
             generation: self.generation,
             staging: self.staging,
             slots: self.slots,
-            backings: &self.backings[..self.backings_len],
-            regions: &self.regions[..self.regions_len],
+            backings: &self.backings[..self.len],
+            regions: &self.regions[..self.len],
         }
     }
     /// Whether this geometry describes a pool at all.
     pub const fn is_pooled(&self) -> bool {
-        self.pooled
+        self.len != 0
     }
 }
 
