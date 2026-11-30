@@ -336,7 +336,7 @@ impl<'a> InstalledProgram<'a> {
         relocated: bool,
         copy: Option<CopyOperands>,
     ) -> Result<()> {
-        let recorded = self.template.recorded_copy().map_err(|_| Error::Invalid)?;
+        let recorded = self.template.recorded_copy();
         let (recorded, copy) = match (recorded, copy) {
             (None, None) => return Ok(()),
             (Some(recorded), Some(copy)) => (recorded, copy),

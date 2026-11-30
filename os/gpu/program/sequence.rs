@@ -1567,11 +1567,11 @@ mod encoding_tests {
         assert_eq!(template.key(), key);
         assert_eq!(
             template.recorded_copy(),
-            Ok(Some(CopyOperands {
+            Some(CopyOperands {
                 source: 0x420000000,
                 destination: 0x710000000,
                 bytes: 4096,
-            }))
+            })
         );
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
         assert_eq!(storage.push_words[23 + 4], operands.source as u32);
@@ -1772,7 +1772,7 @@ mod encoding_tests {
             Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
-        assert_eq!(template.recorded_copy(), Ok(Some(old_copy)));
+        assert_eq!(template.recorded_copy(), Some(old_copy));
 
         let mut second = Slot::new();
         let mut target = second.storage(&to);

@@ -20,7 +20,7 @@ pub struct TemplateStorage<'a> {
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
-    copy_slot: Option<CopySlot>,
+    copy: Option<(CopySlot, CopyOperands)>,
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -33,23 +33,27 @@ impl<'a> ProgramTemplate<'a> {
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
         let validated = (|| {
-            if let Some(slot) = copy_slot {
-                slot.recorded_operands(recorded.push_words())?;
-            }
+            let copy = copy_slot
+                .map(|slot| {
+                    slot.recorded_operands(recorded.push_words())
+                        .map(|operands| (slot, operands))
+                })
+                .transpose()?;
             recorded
                 .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())?;
             if storage.relocations.len() < recorded.relocations.len() {
                 return Err(Error::Bounds);
             }
-            Ok(())
+            Ok(copy)
         })();
-        if let Err(error) = validated {
-            return Err((error, storage));
-        }
+        let copy = match validated {
+            Ok(copy) => copy,
+            Err(error) => return Err((error, storage)),
+        };
         Ok(Self {
             key,
             original: recorded.retain(storage),
-            copy_slot,
+            copy,
         })
     }
 
@@ -58,10 +62,8 @@ impl<'a> ProgramTemplate<'a> {
     }
 
     /// The recorded COPY operands for checking the patch's retained Mapping owners.
-    pub(crate) fn recorded_copy(&self) -> Result<Option<CopyOperands>> {
-        self.copy_slot
-            .map(|slot| slot.recorded_operands(self.original.push_words()))
-            .transpose()
+    pub(crate) fn recorded_copy(&self) -> Option<CopyOperands> {
+        self.copy.map(|(_, operands)| operands)
     }
 
     /// Restore the CPU recording into a charged slot and update its COPY port.
@@ -73,12 +75,12 @@ impl<'a> ProgramTemplate<'a> {
         copy: Option<CopyOperands>,
         relocated: bool,
     ) -> Result<Recording> {
-        if copy.is_some() != self.copy_slot.is_some() {
+        if copy.is_some() != self.copy.is_some() {
             return Err(Error::Invalid);
         }
         self.original.restore(storage, relocated)?;
         // COPY patching validates the original release before relocation rewrites it.
-        if let Some((slot, operands)) = self.copy_slot.zip(copy) {
+        if let Some(((slot, _), operands)) = self.copy.zip(copy) {
             slot.patch(operands, storage.push_words)?;
         }
         if relocated {

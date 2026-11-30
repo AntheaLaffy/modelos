@@ -645,7 +645,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
-    assert_eq!(template.recorded_copy().unwrap().unwrap().bytes, 4);
+    assert_eq!(template.recorded_copy().unwrap().bytes, 4);
     let reference = unsafe { install(&mut entries, key, template, binding, area) }
         .ok()
         .unwrap();
