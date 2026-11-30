@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Fenced state publication over the existing private KV writer and Version ABI.
-use super::{
-    commit_batch, kv::KvReservation, prefix::snapshot::Snapshot, transfer::CopyPlan, Commit,
-    Version,
-};
+use super::{commit_batch, kv::KvReservation, Commit, Version};
 use crate::{
     memory::{Error, Result},
     model::program::{CompletedStep, DrainedProof, StepId},
@@ -254,8 +251,6 @@ pub fn commit<'a>(
 pub enum AbortState {
     /// The writer was never posted or only had access to uncommitted rows.
     Unchanged,
-    /// The exact restore Step fenced all affected state before release.
-    Restored,
     /// A recurrent or draft writer may have modified the live Version's
     /// backing. Keep those writers and pins until actual recovery; the
     /// drained private writers have already been released.
@@ -277,107 +272,6 @@ pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<
     writes.release_writers(|_| true);
     writes.status = WriteStatus::Settled;
     Ok(AbortState::Unchanged)
-}
-
-/// An existing fenced Snapshot and checked original restore copies for one
-/// Request whose recurrent or draft state is still isolated.
-pub struct RecoverySource<'a> {
-    pub handle: Handle,
-    pub snapshot: &'a Snapshot,
-    pub copies: &'a CopyPlan<'a>,
-}
-
-/// Binds actual recovery inputs to a fresh Step. The failed writer stays
-/// held until collection of that exact successful restore Step.
-#[must_use]
-pub struct StateRecovery<'a> {
-    failed: u64,
-    restore: u64,
-    writes: &'a [WriteIntent<'a>],
-    sources: &'a [RecoverySource<'a>],
-}
-
-impl<'a> StateRecovery<'a> {
-    /// # Safety
-    /// The binder schedules these exact plans in the restore Step, retaining
-    /// them and their Mapping owners until all accepted work drains. Each
-    /// Snapshot is from this Request and covers every affected live byte
-    /// (including recurrent/history and draft regions). The plans target its
-    /// actual canonical storage, including any required mirrors.
-    pub unsafe fn prepare(
-        id: &StepId,
-        writes: &StepWrites<'a>,
-        sources: &'a [RecoverySource<'a>],
-    ) -> Result<Self> {
-        if writes.status != WriteStatus::Unknown || id.get() == writes.step {
-            return Err(Error::Stale);
-        }
-        let mut retained = sources.iter();
-        for intent in writes
-            .intents
-            .iter()
-            .filter(|intent| intent.kind == WriteKind::InPlace)
-        {
-            if intent.lease.writer() != Some(writes.step) {
-                return Err(Error::Stale);
-            }
-            let source = retained.next().ok_or(Error::Invalid)?;
-            let snapshot = source.snapshot;
-            let frame = snapshot.frame();
-            if source.handle != intent.work.handle
-                || snapshot.version() != intent.lease.version()
-                || !source.copies.restores(
-                    snapshot.object(),
-                    frame.payload,
-                    frame.space.payload_bytes,
-                )
-            {
-                return Err(Error::Stale);
-            }
-        }
-        if retained.next().is_some() {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
-            failed: writes.step,
-            restore: id.get(),
-            writes: writes.intents,
-            sources,
-        })
-    }
-
-    /// Return the same recovery on refusal so the owner can still apply
-    /// the matching restore fence to the original pinned writers.
-    pub fn finish(
-        self,
-        done: &CompletedStep<'_>,
-        writes: &mut StepWrites<'a>,
-    ) -> core::result::Result<AbortState, (Error, Self)> {
-        if done.id() != self.restore
-            || writes.status != WriteStatus::Unknown
-            || writes.step != self.failed
-            || !core::ptr::eq(writes.intents, self.writes)
-        {
-            return Err((Error::Stale, self));
-        }
-        // The retained snapshots and plans are immutable. Recheck the
-        // actual writer and Version before returning any of their pins.
-        for (intent, source) in self
-            .writes
-            .iter()
-            .filter(|intent| intent.kind == WriteKind::InPlace)
-            .zip(self.sources)
-        {
-            if intent.lease.writer() != Some(self.failed)
-                || intent.lease.version() != source.snapshot.version()
-            {
-                return Err((Error::Stale, self));
-            }
-        }
-        writes.release_writers(|kind| kind == WriteKind::InPlace);
-        writes.status = WriteStatus::Settled;
-        Ok(AbortState::Restored)
-    }
 }
 
 /// Inputs a scheduler can use to seal a Step. A batch can contain both
@@ -762,21 +656,15 @@ mod tests {
         );
         assert_eq!(lease.writer(), None);
         assert_eq!(new_lease.writer(), None);
-        pool.release(&mut memory, new_lease).ok().unwrap();
-
         let next = StepId::reserve_after(0).unwrap();
-        let next_batch = [Work {
-            position: 2,
-            token: 31,
-            count: 1,
-            ..batch[0]
-        }];
-        let next_intents = [WriteIntent {
-            work: next_batch[0],
-            lease: &lease,
-            tokens: &[31],
-            kind: WriteKind::InPlace,
-        }];
+        let next_intents = [
+            WriteIntent {
+                kind: WriteKind::InPlace,
+                ..mixed_intents[0]
+            },
+            WriteIntent { ..mixed_intents[1] },
+        ];
+        let private_version = new_lease.version();
         let mut next_writes = StepWrites::begin(&next, &next_intents).unwrap();
         assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
         let prepared = unsafe {
@@ -784,7 +672,7 @@ mod tests {
                 next,
                 slot,
                 &[node],
-                &next_batch,
+                &mixed_batch,
                 (),
                 None,
             )
@@ -809,6 +697,9 @@ mod tests {
             Ok(AbortState::RetainedUnknown)
         );
         assert_eq!(lease.writer(), Some(drained.id()));
+        assert_eq!(new_lease.writer(), None);
+        assert_eq!(new_lease.version(), private_version);
+        pool.release(&mut memory, new_lease).ok().unwrap();
         let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
         assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
         let other = input.input_for_work(other_handle, 3).unwrap();

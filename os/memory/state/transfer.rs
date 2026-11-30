@@ -364,23 +364,6 @@ impl<'a> CopyPlan<'a> {
             words,
         })
     }
-    pub(super) fn restores(&self, object: ObjectId, offset: u64, bytes: u64) -> bool {
-        if self.direction != Direction::Restore || self.payload != bytes {
-            return false;
-        }
-        let Ok(source) = self.snapshot.head(bytes) else {
-            return false;
-        };
-        let mut next = offset;
-        for piece in source.backing_pieces() {
-            if piece.object != object || piece.offset != next {
-                return false;
-            }
-            next += piece.bytes;
-        }
-        next - offset == bytes
-    }
-
     pub fn copy_count(&self) -> usize {
         self.copies
     }

@@ -15,7 +15,7 @@ pub use commit::{commit_batch, copy_version, initialize, Commit};
 pub use kv::KvDemand;
 pub use writes::{
     abort, commit, AbortState, CommittedInput, CommittedInputOrigin, CommittedInputs,
-    CommittedState, KeptRows, RecoverySource, StateRecovery, StepWrites, WriteIntent, WriteKind,
+    CommittedState, KeptRows, StepWrites, WriteIntent, WriteKind,
 };
 #[cfg(test)]
 #[path = "tests/commit.rs"]
