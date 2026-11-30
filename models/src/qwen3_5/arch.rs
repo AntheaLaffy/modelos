@@ -6,11 +6,27 @@ use super::{
     Model,
 };
 use modelos_core::{
-    model::graph::{Graph, Operand, Term, Writer},
+    model::graph::{Graph, Operand, PassShape, ShapeClass, ShapeClassId, Term, Writer},
     Error, Result,
 };
 
 pub const GRAPH_BYTES: usize = 16 << 10;
+pub const HYBRID_GRAPH_VERSION: u64 = 1;
+pub const HYBRID_VOCABULARY_ABI: u32 = 1;
+pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
+const HYBRID_DECODE_PASSES: [PassShape; 1] = [PassShape {
+    id: 0,
+    rows: 1,
+    segments: 1,
+}];
+const HYBRID_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
+    id: HYBRID_DECODE_CLASS,
+    passes: &HYBRID_DECODE_PASSES,
+}];
+
+pub fn hybrid_shapes() -> &'static [ShapeClass<'static>] {
+    &HYBRID_SHAPES
+}
 pub const OPERATIONS: [&str; 7] = [
     "embedding",
     "input_norm",

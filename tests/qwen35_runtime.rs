@@ -1145,6 +1145,13 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
         model.state_layout().unwrap().kv_bytes,
         expected_state.bytes()
     );
+    let graph = model
+        .execution_graph(modelos_models::qwen3_5::arch::HYBRID_DECODE_CLASS)
+        .expect("the shared binding exposes the fixed hybrid decode graph");
+    assert_eq!(graph.shape().passes[0].rows, 1);
+    assert!(model
+        .execution_graph(modelos_core::model::graph::ShapeClassId(u32::MAX))
+        .is_err());
     unsafe { model.retire() };
     owner.retire(weights);
     owner.retire(rotary);
