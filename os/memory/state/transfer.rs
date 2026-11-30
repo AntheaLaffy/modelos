@@ -285,27 +285,24 @@ impl<'a> CopyPlan<'a> {
         let mut payload = 0u64;
         let mut copies = 0usize;
         let frame = snapshot.pieces()?;
+        let resolve = |r: &Region| -> Result<_> {
+            let pieces = |address| Pieces::of(live.iter().copied(), address, r.bytes);
+            Ok((
+                pieces(r.address)?,
+                (r.mirror != 0).then(|| pieces(r.mirror)).transpose()?,
+            ))
+        };
         for (i, r) in regions.iter().enumerate() {
             if r.offset != payload || r.bytes == 0 {
                 return Err(Error::Invalid);
             }
-            let main = Pieces::of(live.iter().copied(), r.address, r.bytes)?;
-            let mirror = if r.mirror != 0 {
-                Some(Pieces::of(live.iter().copied(), r.mirror, r.bytes)?)
-            } else {
-                None
-            };
+            let (main, mirror) = resolve(r)?;
             if main.aliases(&frame) || mirror.is_some_and(|b| b.aliases(&frame) || b.aliases(&main))
             {
                 return Err(Error::Invalid);
             }
             for old in &regions[..i] {
-                let a = Pieces::of(live.iter().copied(), old.address, old.bytes)?;
-                let b = if old.mirror != 0 {
-                    Some(Pieces::of(live.iter().copied(), old.mirror, old.bytes)?)
-                } else {
-                    None
-                };
+                let (a, b) = resolve(old)?;
                 if main.aliases(&a)
                     || b.is_some_and(|b| main.aliases(&b))
                     || mirror.is_some_and(|m| m.aliases(&a) || b.is_some_and(|b| m.aliases(&b)))
