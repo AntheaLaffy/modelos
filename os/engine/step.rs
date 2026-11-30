@@ -39,6 +39,30 @@ pub struct Node<'a> {
     /// Predecessors are earlier owner-issued node indices in this round.
     pub after: &'a [u16],
 }
+impl Node<'_> {
+    fn validate(self, index: usize) -> Result<()> {
+        if self.after.iter().any(|p| *p as usize >= index) {
+            return Err(Error::Invalid);
+        }
+        if let Op::Cpu {
+            rows,
+            producer,
+            release,
+            ..
+        } = self.op
+        {
+            if rows.first.checked_add(rows.count).is_none() {
+                return Err(Error::Invalid);
+            }
+            // Both halves are validated when the Step is built, so a bad
+            // flag can never reach the worker's wait or its publish.
+            producer.validate()?;
+            release.validate()?;
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum State {
     Pending,
@@ -218,28 +242,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.count == N || self.first + self.count > u16::MAX as usize {
             return Err(Error::Capacity);
         }
-        if node
-            .after
-            .iter()
-            .any(|p| *p as usize >= self.first + self.count)
-        {
-            return Err(Error::Invalid);
-        }
-        if let Op::Cpu {
-            rows,
-            producer,
-            release,
-            ..
-        } = node.op
-        {
-            if rows.first.checked_add(rows.count).is_none() {
-                return Err(Error::Invalid);
-            }
-            // Both halves are validated when the Step is built, so a bad
-            // flag can never reach the worker's wait or its publish.
-            producer.validate()?;
-            release.validate()?;
-        }
+        node.validate(self.first + self.count)?;
         let at = self.count;
         self.nodes[at] = Some(node);
         self.count += 1;
@@ -257,22 +260,34 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     }
     /// Append new work while retaining every accepted reader's descriptors.
     /// Only a fully fenced prefix can surrender its descriptor storage.
-    fn append_nodes(&mut self, nodes: &[Node<'static>]) -> Result<()> {
-        if nodes.len() > N {
+    fn append_nodes(&mut self, nodes: &[Node<'a>]) -> Result<()> {
+        if nodes.is_empty() {
+            return Ok(());
+        }
+        let first_new = self.first + self.count;
+        let reclaim = nodes.len() > N - self.count;
+        if nodes.len() > N
+            || first_new + nodes.len() - 1 > usize::from(u16::MAX)
+            || reclaim && self.done != self.count
+        {
             return Err(Error::Capacity);
         }
-        if nodes.len() > N - self.count {
-            if self.done != self.count {
-                return Err(Error::Capacity);
-            }
+        if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
+            return Err(Error::State);
+        }
+        for (index, node) in nodes.iter().enumerate() {
+            node.validate(first_new + index)?;
+        }
+        if reclaim {
             self.nodes[..self.count].fill(None);
             self.states[..self.count].fill(State::Pending);
-            self.first += self.count;
+            self.first = first_new;
             self.count = 0;
             self.done = 0;
         }
-        for node in nodes {
-            self.append(*node)?;
+        for &node in nodes {
+            self.nodes[self.count] = Some(node);
+            self.count += 1;
         }
         Ok(())
     }

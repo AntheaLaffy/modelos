@@ -128,6 +128,18 @@ fn service_keeps_a_full_live_prefix_and_reclaims_it_only_at_its_fence() {
     })
     .unwrap();
     step.complete(0, device.poll().unwrap().unwrap()).unwrap();
+    assert_eq!(
+        step.service_round(|_, nodes| {
+            nodes[0] = Node {
+                after: &[1],
+                ..node
+            };
+            Ok(1)
+        }),
+        Err(Error::Invalid)
+    );
+    assert_eq!(RoundStep::node_range(&step), 0..1);
+    assert!(step.completed_node(0).is_ok());
     step.service_round(|view, nodes| {
         assert_eq!(nodes.len(), 1);
         assert!(view.completed_node(0).is_ok());
