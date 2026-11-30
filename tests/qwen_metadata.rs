@@ -54,8 +54,7 @@ fn advance(r: &KvReservation, n: u32) {
     // and canonical publication are CPU work, not physical GPU state evidence.
     unsafe { r.initialize_after_fence() }.unwrap();
     if n != 0 {
-        r.begin_write(33, 0, n).unwrap();
-        unsafe { r.commit_after_fence(33, &vec![2; n as usize], n) }.unwrap();
+        support::publish_kv(r, 0, &vec![2; n as usize], n);
     }
 }
 fn ids(r: &KvReservation) -> Vec<u32> {
@@ -318,15 +317,8 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     assert!(output[bytes..].iter().all(|&b| b == 0xa5));
     drop(metadata);
     drop(assignments);
-    reservation.begin_write(33, 0, 128).unwrap();
-    unsafe {
-        reservation.commit_after_fence(
-            33,
-            &prompt[..128].iter().map(|&t| t as i32).collect::<Vec<_>>(),
-            128,
-        )
-    }
-    .unwrap();
+    let consumed: Vec<_> = prompt[..128].iter().map(|&t| t as i32).collect();
+    support::publish_kv(&reservation, 0, &consumed, 128);
     assert_eq!(reservation.version().position, 128);
     let decode = [work(0, 17, 128, 1)];
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&mapped)).unwrap()];

@@ -38,11 +38,8 @@ fn handle(slot: u32) -> Handle {
     }
 }
 fn freeze(r: &memory::KvReservation) {
-    unsafe {
-        r.initialize_after_fence().unwrap();
-        r.begin_write(41, 0, 128).unwrap();
-        r.commit_after_fence(41, &[7i32; 128], 128).unwrap();
-    }
+    unsafe { r.initialize_after_fence() }.unwrap();
+    support::publish_kv(r, 0, &[7i32; 128], 128);
 }
 fn header(view: &KvCheckpoint<'_>) -> (CheckpointLayout, [u8; 32], [Region; 4]) {
     let mut schema = [0; 32];

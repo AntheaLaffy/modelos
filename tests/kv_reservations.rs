@@ -123,6 +123,13 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         tokens: &consumed,
         kind: WriteKind::Private,
     }];
+    let invalid = [WriteIntent {
+        work: work[0],
+        lease: &r,
+        tokens: &[10, -1, 12],
+        kind: WriteKind::Private,
+    }];
+    assert!(matches!(StepWrites::begin(&id, &invalid), Err(Error::Invalid)));
     let mut writes = StepWrites::begin(&id, &intents).unwrap();
     assert_eq!(r.begin_write(serial + 1, 0, 3), Err(Error::Busy));
     let mut step = Step::<1>::new(serial, &nodes, &work).unwrap();
@@ -137,14 +144,19 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let Some(Ok(done)) = (unsafe { step.retirement() }) else {
         panic!("the original worker must return the completion");
     };
-    assert_eq!(
-        unsafe { r.commit_after_fence(serial + 1, &consumed, 3) },
+    let foreign_id = StepId::reserve_after(serial).unwrap();
+    let (foreign, _) = support::complete_step(foreign_id.get(), &work);
+    let Some(Ok(foreign_done)) = (unsafe { foreign.retirement() }) else {
+        panic!("the separate modeled Step must complete");
+    };
+    assert!(matches!(
+        commit(
+            &foreign_done,
+            &mut writes,
+            &[KeptRows { handle: r.handle(), count: 3 }],
+        ),
         Err(Error::Stale)
-    );
-    assert_eq!(
-        unsafe { r.commit_after_fence(serial, &[10, -1, 12], 3) },
-        Err(Error::Invalid)
-    );
+    ));
     assert_eq!(r.version(), initial);
     let committed = commit(
         &done,
@@ -165,9 +177,8 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
 
     let keep_zero = StepId::reserve_after(0).unwrap().get();
     assert_eq!(r.begin_write(keep_zero, 3, 1), Err(Error::Stale));
-    r.begin_write(keep_zero, 2, 1).unwrap();
     let before = r.version();
-    unsafe { r.commit_after_fence(keep_zero, &[12], 0) }.unwrap();
+    support::publish_kv(&r, 2, &[12], 0);
     assert_eq!(
         (r.version().position, r.version().history),
         (before.position, before.history)
@@ -317,13 +328,24 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
             .err(),
         Some(Error::Busy)
     );
-    r.begin_write(101, 0, 4).unwrap();
+    let id = StepId::reserve_after(0).unwrap();
+    let intents = [WriteIntent {
+        work: w[0],
+        lease: &r,
+        tokens: &[9, 10, 11, 12],
+        kind: WriteKind::Private,
+    }];
+    let mut writes = StepWrites::begin(&id, &intents).unwrap();
     out.fill(0xa5);
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&v| v == 0xa5));
     // The actual CPU state publication uses the SAME canonical Commit. The
     // physical KV/Step completion here is emulated, not a hardware receipt.
-    unsafe { r.commit_after_fence(101, &[9, 10, 11, 12], 4) }.unwrap();
+    let (step, _) = support::complete_step(id.get(), &w);
+    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+        panic!("the modeled KV writer must complete");
+    };
+    commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 4 }]).unwrap();
     assert_eq!(r.version().position, 4);
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&v| v == 0xa5));

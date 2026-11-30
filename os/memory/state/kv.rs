@@ -7,7 +7,7 @@
 //! as one range while its physical memory is several extents. Logical spans
 //! reuse AddressReservations, and publication reuses the canonical Commit.
 //! There is no second allocator, page map, cache, transport or device loop.
-use super::{commit_batch, initialize, Commit, Version};
+use super::{initialize, Commit, Version};
 use crate::memory::{
     AddressLease, AddressReservations, Error, Kind, Lease, Object, ObjectId, ObjectMemory, Range,
     Result, Stats, Tier,
@@ -969,26 +969,6 @@ impl KvReservation {
             -75 => Err(Error::Capacity),
             _ => Err(Error::Invalid),
         }
-    }
-    /// Canonical Commit(n_keep) over CONSUMED known inputs, after the exact Step.
-    /// Failure leaves pending ownership/version unchanged. Output tokens are
-    /// never used here, and keep-zero does not advance lineage.
-    /// # Safety
-    /// ALL GPU/CPU/transfer producers and readers for this exact Step drained
-    /// successfully. tokens is that Step's immutable consumed-input sequence;
-    /// no snapshot or other writer may race publication. No timeout/cursor flag
-    /// can substitute for the actual device completion and cache visibility.
-    pub unsafe fn commit_after_fence(&self, step: u64, tokens: &[i32], keep: u32) -> Result<()> {
-        let item = self.commit_item(step, tokens, keep)?;
-        let rc = commit_batch(&item, 1);
-        if rc != 0 {
-            return Err(if rc == -75 {
-                Error::Capacity
-            } else {
-                Error::Invalid
-            });
-        }
-        self.release_writer_after_fence(step)
     }
     /// Release this exact writer once publication or recovery is settled.
     /// # Safety

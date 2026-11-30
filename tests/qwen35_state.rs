@@ -5,7 +5,10 @@ use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::{CopyPlan, Direction, MappedRange},
     memory::{state::kv::{KvBacking, KvPool}, Tier},
+    memory::state::{commit, KeptRows, StepWrites, WriteIntent, WriteKind},
+    model::program::StepId,
     resources::Handle,
+    Work,
 };
 use modelos_models::{
     qwen3::native::metadata::KvAssignment,
@@ -115,8 +118,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         .unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
     unsafe { r.initialize_after_fence() }.unwrap();
-    r.begin_write(9, 0, 3).unwrap();
-    unsafe { r.commit_after_fence(9, &[10, 11, 12], 3) }.unwrap();
+    support::publish_kv(&r, 0, &[10, 11, 12], 3);
     let mut slots = vec![0; r.capacity() as usize];
     r.write_slots(&mut slots).unwrap();
     let assignment = KvAssignment::from_memory(&r, &slots, whole(&map)).unwrap();
@@ -178,13 +180,31 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         .checkpoint_regions(&schema, 1, &assignment, &mut short)
         .is_err());
     assert!(short.iter().all(|r| r.address == 99));
-    r.begin_write(10, 3, 1).unwrap();
+    let id = StepId::reserve_after(0).unwrap();
+    let work = [Work {
+        handle: r.handle(),
+        request: r.request(),
+        position: 3,
+        count: 1,
+        token: 13,
+    }];
+    let intents = [WriteIntent {
+        work: work[0],
+        lease: &r,
+        tokens: &[13],
+        kind: WriteKind::Private,
+    }];
+    let mut writes = StepWrites::begin(&id, &intents).unwrap();
     let mut unchanged = vec![empty; 128];
     assert!(layout
         .checkpoint_regions(&schema, 1, &assignment, &mut unchanged)
         .is_err());
     assert!(unchanged.iter().all(|r| r.address == 99));
-    unsafe { r.commit_after_fence(10, &[13], 0) }.unwrap();
+    let (step, _) = support::complete_step(id.get(), &work);
+    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+        panic!("the modeled KV writer must complete");
+    };
+    commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 0 }]).unwrap();
     assert_eq!(r.version().position, 3);
 }
 
@@ -577,8 +597,7 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
     let r = pool.reserve(&mut owner.memory, handle, KvDemand::new(7, 3, 1).unwrap()).unwrap();
     // EMULATED initialization/data fences only; no hardware readiness claim.
     unsafe { r.initialize_after_fence() }.unwrap();
-    r.begin_write(9, 0, 3).unwrap();
-    unsafe { r.commit_after_fence(9, &[10, 11, 12], 3) }.unwrap();
+    support::publish_kv(&r, 0, &[10, 11, 12], 3);
     let extents: Vec<_> = r.extents().collect();
     assert_eq!(extents.len(), 3);
     // Mapped back to back in VA, where Space::reserve_run places them.

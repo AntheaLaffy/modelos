@@ -149,9 +149,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     // Explicit EMULATED first-two-token data fences, canonical Memory Commit.
     let mut warm = work.clone();
     for (i, r) in reservations.iter().enumerate() {
-        r.begin_write(10 + i as u64, 0, 2).unwrap();
-        unsafe { r.commit_after_fence(10 + i as u64, &[101 + i as i32, 201 + i as i32], 2) }
-            .unwrap();
+        support::publish_kv(r, 0, &[101 + i as i32, 201 + i as i32], 2);
         warm[i].position = 2;
         warm[i].token = 901 + i as u32;
     }
@@ -371,8 +369,7 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
     // Emulate completion of the one known input, then stage REAL decode:
     // its fourteen padded rows use immutable KV0 and negative GDN indices.
     for (i, r) in reservations.iter().enumerate() {
-        r.begin_write(80 + i as u64, 0, 1).unwrap();
-        unsafe { r.commit_after_fence(80 + i as u64, &[101 + i as i32], 1) }.unwrap();
+        support::publish_kv(r, 0, &[101 + i as i32], 1);
         work[i].position = 1;
         work[i].token = 777 + i as u32;
     }
@@ -519,12 +516,11 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
                 .unwrap();
             unsafe { r.initialize_after_fence() }.unwrap();
             if w.position != 0 {
-                r.begin_write(100 + i as u64, 0, w.position).unwrap();
                 let prefix: Vec<_> = prompts[begin..begin + w.position as usize]
                     .iter()
                     .map(|&t| t as i32)
                     .collect();
-                unsafe { r.commit_after_fence(100 + i as u64, &prefix, w.position) }.unwrap();
+                support::publish_kv(&r, 0, &prefix, w.position);
             }
             reservations.push(r);
         }
@@ -729,12 +725,11 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
             words[2 * stride + n] = 101 + n as u32;
         }
         if position != 0 {
-            reservation.begin_write(90, 0, position).unwrap();
             let prefix: Vec<_> = words[2 * stride..2 * stride + position as usize]
                 .iter()
                 .map(|&x| x as i32)
                 .collect();
-            unsafe { reservation.commit_after_fence(90, &prefix, position) }.unwrap();
+            support::publish_kv(&reservation, 0, &prefix, position);
         }
         let mut slots = vec![0; reservation.capacity() as usize];
         reservation.write_slots(&mut slots).unwrap();
@@ -852,8 +847,7 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
                 .reserve(&mut owner.memory, w.handle, KvDemand::new(w.request, 4, 8).unwrap())
                 .unwrap();
             unsafe { r.initialize_after_fence() }.unwrap();
-            r.begin_write(90, 0, 4).unwrap();
-            unsafe { r.commit_after_fence(90, &[1, 2, 3, 4], 4) }.unwrap();
+            support::publish_kv(&r, 0, &[1, 2, 3, 4], 4);
             r
         })
         .collect();
@@ -1217,8 +1211,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         .unwrap();
     unsafe { reservation.initialize_after_fence() }.unwrap();
     let prefix = vec![101; 262141];
-    reservation.begin_write(77, 0, 262141).unwrap();
-    unsafe { reservation.commit_after_fence(77, &prefix, 262141) }.unwrap();
+    support::publish_kv(&reservation, 0, &prefix, 262141);
     let mut slots = vec![0; reservation.capacity() as usize];
     reservation.write_slots(&mut slots).unwrap();
     let assignments = [KvAssignment::from_memory(&reservation, &slots, whole(&map)).unwrap()];

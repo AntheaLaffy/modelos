@@ -169,6 +169,16 @@ pub fn current(path: &str) -> (NativeHeader, Vec<u8>, Vec<u8>) {
 pub fn snapshot_copy_step(
     ticket: modelos_core::step::Ticket,
 ) -> (modelos_core::step::Step<'static, 1>, modelos_core::step::Completion) {
+    let result = complete_step(ticket.step, &[]);
+    assert_eq!(result.1.ticket, ticket);
+    result
+}
+
+/// An accepted modeled Device Op and its completion through the actual Step.
+pub fn complete_step(
+    id: u64,
+    batch: &[modelos_core::Work],
+) -> (modelos_core::step::Step<'_, 1>, modelos_core::step::Completion) {
     use modelos_core::{
         step::{Completion, Node, Op, Posted, Step, Ticket},
         Device, Result, Work,
@@ -195,15 +205,55 @@ pub fn snapshot_copy_step(
         op: Op::Gpu {
             program: 1,
             segment: 0,
-            bindings: ticket.step,
+            bindings: id,
         },
         after: &[],
     }];
-    let mut step = Step::new(ticket.step, &nodes, &[]).unwrap();
+    let mut step = Step::new(id, &nodes, batch).unwrap();
     let mut device = CopyDevice(None);
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     let completion = device.poll().unwrap().unwrap();
-    assert_eq!(completion.ticket, ticket);
     step.complete(0, completion).unwrap();
     (step, completion)
+}
+
+/// Seed a reservation's actual Version through the fenced state interface.
+#[allow(dead_code)]
+pub fn publish_kv(
+    lease: &modelos_core::memory::KvReservation,
+    position: u32,
+    tokens: &[i32],
+    keep: u32,
+) {
+    use modelos_core::{
+        memory::state::{commit, KeptRows, StepWrites, WriteIntent, WriteKind},
+        model::program::StepId,
+        Work,
+    };
+
+    let batch = [Work {
+        handle: lease.handle(),
+        request: lease.request(),
+        position,
+        count: u32::try_from(tokens.len()).unwrap(),
+        token: 0,
+    }];
+    let intents = [WriteIntent {
+        work: batch[0],
+        lease,
+        tokens,
+        kind: WriteKind::Private,
+    }];
+    let id = StepId::reserve_after(0).unwrap();
+    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    let (step, _) = complete_step(id.get(), &batch);
+    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+        panic!("the modeled KV writer must complete");
+    };
+    commit(
+        &done,
+        &mut writes,
+        &[KeptRows { handle: lease.handle(), count: keep }],
+    )
+    .unwrap();
 }

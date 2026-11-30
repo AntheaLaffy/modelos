@@ -37,11 +37,8 @@ fn input() -> (Vec<u8>, Vec<u8>, Vec<u8>) {
 mod hybrid_input;
 
 fn freeze(r: &memory::KvReservation) {
-    unsafe {
-        r.initialize_after_fence().unwrap();
-        r.begin_write(41, 0, 3).unwrap();
-        r.commit_after_fence(41, &[10, 11, 12], 3).unwrap();
-    }
+    unsafe { r.initialize_after_fence() }.unwrap();
+    support::publish_kv(r, 0, &[10, 11, 12], 3);
 }
 fn encode(view: &Checkpoint<'_, '_>) -> (Vec<u8>, Vec<Region>) {
     let l = view.layout();
@@ -590,8 +587,7 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
         };
         let prompt: Vec<i32> = known.iter().map(|&n| n as i32).collect();
         unsafe { source.initialize_after_fence() }.unwrap();
-        source.begin_write(41, 0, tokens).unwrap();
-        unsafe { source.commit_after_fence(41, &prompt[..tokens as usize], tokens) }.unwrap();
+        support::publish_kv(&source, 0, &prompt[..tokens as usize], tokens);
         unsafe { target.initialize_after_fence() }.unwrap();
         let view =
             Checkpoint::new(&schema, geometry, range, &source, StateCopy::Save, &known).unwrap();
@@ -785,8 +781,7 @@ fn finished_request_checkpoint_validates_the_consumed_sequence() {
     let map = owner.map_object(pool.object(), 0x400000000);
     let range = MappedRange::new(&map, 0, geometry.bytes()).unwrap();
     freeze(&r);
-    r.begin_write(42, 3, 2).unwrap();
-    unsafe { r.commit_after_fence(42, &[13, 14], 2) }.unwrap();
+    support::publish_kv(&r, 3, &[13, 14], 2);
     let consumed = [10, 11, 12, 13, 14];
     assert!(Checkpoint::new(
         &schema,
