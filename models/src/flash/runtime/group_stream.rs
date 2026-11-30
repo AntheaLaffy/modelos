@@ -87,7 +87,11 @@ impl<'a> FlashSlot<'a> {
         let mut bytes = 0u64;
         for (i, out) in inputs[..count].iter_mut().enumerate() {
             let blob = if exact_group {
-                unsafe { filler.prompt_blob_of(model, fill, round.misses[i], round.operands) }?
+                unsafe {
+                    filler.prompt_blob_of(
+                        model, fill, self.group_sources(round, round.group)?[i], round.operands,
+                    )
+                }?
             } else {
                 // Scan and streaming prefetch requests are already ordered as
                 // the exact interval they stage.
@@ -209,10 +213,11 @@ impl<'a> FlashSlot<'a> {
         let policy = self.layer_policy(round)?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
-        let mut targets = [Target::Resident; GROUP];
-        for (i, &expert) in round.members[..rows.experts].iter().enumerate() {
-            targets[i] = policy.table.target(expert)?;
-            let blob = match targets[i] {
+        let g = c.layout();
+        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+        let misses = self.group_sources(round, round.group)?;
+        for (i, &expert) in tables.order[rows.first..rows.first + rows.experts].iter().enumerate() {
+            let blob = match policy.table.target(expert)? {
                 Target::Resident => unsafe {
                     self.resident
                         .as_ref()
@@ -221,10 +226,7 @@ impl<'a> FlashSlot<'a> {
                 }?
                 .ok_or(Error::State)?,
                 Target::Probe => {
-                    let at = round.misses[..round.missing]
-                        .iter()
-                        .position(|&e| e == expert)
-                        .ok_or(Error::State)?;
+                    let at = misses.iter().position(|&e| e == expert).ok_or(Error::State)?;
                     unsafe {
                         ExpertBlob::after_transfer(
                             model,

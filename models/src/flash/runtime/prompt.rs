@@ -85,8 +85,6 @@ pub(super) struct PromptRound<'a> {
     summary: Summary,
     group: usize,
     cpu: usize,
-    members: [u32; GROUP],
-    misses: [u32; GROUP],
     missing: usize,
     group_rows: Option<GroupRows>,
     source: Option<PromptSource>,
@@ -197,8 +195,8 @@ struct RoutePlan<'a> {
     group_ends: [usize; 1 + EXPERTS.div_ceil(GROUP)],
     gpu_sources: usize,
     source_count: usize,
-    // One view per physical Expert-id interval, including empty intervals.
-    scan_groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
+    // Probe groups or physical Scan intervals, including empty intervals.
+    groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
 }
 impl Composition<'_> {
     /// Execute the route kernel on the original accepted CPU queue.
@@ -269,13 +267,15 @@ impl Composition<'_> {
             }
             for first in (0..g.experts).step_by(GROUP) {
                 let count = (g.experts - first).min(GROUP as u32);
-                task.scan_groups[first as usize / GROUP] =
+                task.groups[first as usize / GROUP] =
                     tables.scan_group(task.summary, first, count)?;
             }
         } else {
             let mut used = 0;
-            for (group, experts) in tables.order[..task.summary.experts].chunks(GROUP).enumerate() {
-                for &expert in experts {
+            for group in 0..task.summary.groups() {
+                let rows = task.summary.group(&tables, group)?;
+                task.groups[group] = Some(rows);
+                for &expert in &tables.order[rows.first..rows.first + rows.experts] {
                     match policy.table.target(expert)? {
                         Target::Probe => {
                             task.source_ids[used] = expert;
@@ -477,8 +477,6 @@ impl<'a> FlashSlot<'a> {
             },
             group: 0,
             cpu: 0,
-            members: [0; GROUP],
-            misses: [0; GROUP],
             missing: 0,
             group_rows: None,
             source: Some(source),
@@ -1102,7 +1100,7 @@ impl<'a> FlashSlot<'a> {
                 group_ends: [0; 1 + EXPERTS.div_ceil(GROUP)],
                 gpu_sources: 0,
                 source_count: 0,
-                scan_groups: [None; EXPERTS.div_ceil(GROUP)],
+                groups: [None; EXPERTS.div_ceil(GROUP)],
             });
         }
         round.phase = Phase::RoutePlan;
@@ -1132,14 +1130,20 @@ impl<'a> FlashSlot<'a> {
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
             let c = self.composition.ok_or(Error::State)?;
-            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-            let rows = round.summary.group(&tables, round.group)?;
-            round.members[..rows.experts]
-                .copy_from_slice(&tables.order[rows.first..rows.first + rows.experts]);
+            let rows = match self.layer_policy(round)?.table.strategy {
+                modelos_core::model::join::Strategy::Resident => {
+                    // JOIN_ROWS produces this order on the GPU after the route
+                    // worker. Probe/Scan metadata already came from that worker.
+                    let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
+                    round.summary.group(&tables, round.group)?
+                }
+                modelos_core::model::join::Strategy::Probe => {
+                    self.route_sources(round)?.groups[round.group].ok_or(Error::State)?
+                }
+                modelos_core::model::join::Strategy::Scan => return Err(Error::State),
+            };
             round.group_rows = Some(rows);
-            let misses = self.group_sources(round, round.group)?;
-            round.missing = misses.len();
-            round.misses[..round.missing].copy_from_slice(misses);
+            round.missing = self.group_sources(round, round.group)?.len();
             if round.staged.is_some() {
                 return self.native_group_after_stage(round, nodes);
             }
@@ -1196,7 +1200,7 @@ impl<'a> FlashSlot<'a> {
                     filler.prepare_prompt_source(
                         model,
                         round.layer,
-                        &round.misses[..round.missing],
+                        self.group_sources(round, round.group)?,
                         round.rows,
                     )
                 }?
@@ -1398,7 +1402,13 @@ impl<'a> FlashSlot<'a> {
             let rows;
             {
                 let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                rows = round.summary.group(&tables, group)?;
+                rows = match policy.table.strategy {
+                    modelos_core::model::join::Strategy::Resident => round.summary.group(&tables, group)?,
+                    modelos_core::model::join::Strategy::Probe => {
+                        self.route_sources(round)?.groups[group].ok_or(Error::State)?
+                    }
+                    modelos_core::model::join::Strategy::Scan => return Err(Error::State),
+                };
                 for (i, &expert) in tables.order[rows.first..rows.first + rows.experts]
                     .iter().enumerate()
                 {

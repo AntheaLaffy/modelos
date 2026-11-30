@@ -77,7 +77,7 @@ impl<'a> FlashSlot<'a> {
         }
         // The accepted route worker materialized all physical intervals and
         // their disjoint down bounds before any source or GPU reader starts.
-        let group = self.route_sources(round)?.scan_groups[round.scan_first as usize / GROUP];
+        let group = self.route_sources(round)?.groups[round.scan_first as usize / GROUP];
         if round.scan_first + count < g.experts {
             round.source = Some(self.scan_source(round, round.scan_first + count)?);
         }
@@ -98,8 +98,6 @@ impl<'a> FlashSlot<'a> {
         let model = self.model();
         let c = self.composition.ok_or(Error::State)?;
         let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        round.members[..group.experts]
-            .copy_from_slice(&tables.order[group.first..group.first + group.experts]);
         let ring = c.stream_ring(round.ring)?;
         let f = model
             .experts()
@@ -109,7 +107,7 @@ impl<'a> FlashSlot<'a> {
             [const { MaybeUninit::uninit() }; GROUP];
         for (out, &expert) in blobs[..group.experts]
             .iter_mut()
-            .zip(&round.members[..group.experts])
+            .zip(&tables.order[group.first..group.first + group.experts])
         {
             // The full-blob stage's accepted GPU completion initialized this
             // exact interval. The owner keeps the ring until this compute drains.

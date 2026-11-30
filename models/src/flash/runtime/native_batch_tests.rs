@@ -37,8 +37,6 @@ fn round<'a>(
         },
         group: 0,
         cpu: 0,
-        members: [0; GROUP],
-        misses: [0; GROUP],
         missing: 0,
         group_rows: None,
         source: None,
