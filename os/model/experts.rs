@@ -2,7 +2,148 @@
 //! The C6 expert seam: the dependency a worker publishes and the requirement
 //! C7 charges.
 //!
+//! An Expert's bytes come from one of three sources: a resident VRAM slot, a
+//! RAM pool slot the GPU can map (Probe), or a CPU worker that reads it and
+//! computes (Strata F1/F4). Whichever it is, it is a memory object with a
+//! lease, a producer signal and a consumer release. These are the values
+//! those three carry across the recorded Program.
+//!
 //! Nothing here selects a strategy, allocates a slot, posts a copy or
 //! executes work. `memory::tier` owns pool slots; `resources::Op` carries
 //! `Producer` and `Release`. This module is the value seam between them.
-pub use super::join::{Backing, ExpertRequirements, ReadyDependency, Region, RegionRole};
+use crate::memory::ObjectId;
+use crate::resources::{Producer, Release, Rows, Tier};
+use crate::{Error, Result};
+
+/// What a worker publishes so the GPU consumer in the same Program can
+/// acquire it: exactly the dependency fields of `Op::Cpu`, plus the rows it
+/// covered. Recording this is C2's job; interpreting it is C3's.
+#[derive(Clone, Copy, Debug)]
+pub struct ReadyDependency {
+    pub producer: Producer,
+    pub release: Release,
+    pub rows: Rows,
+}
+
+impl ReadyDependency {
+    /// A dependency with no producer (the fill starts at Step open) that
+    /// publishes `release` when done: the shape a pre-Stage source has.
+    pub const fn publishing(release: Release, rows: Rows) -> Self {
+        Self {
+            producer: Producer::NONE,
+            release,
+            rows,
+        }
+    }
+    pub fn is_none(&self) -> bool {
+        self.producer.is_none() && self.release.is_none()
+    }
+}
+
+/// One physical backing and the logical regions that share it. A backing is
+/// charged once; regions on it differ by offset, so a pool that maps one
+/// extent twice does not pay for it twice (`docs/design.md`: "Logical regions
+/// that share a backing identify their respective ranges").
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Backing {
+    pub tier: Tier,
+    /// Bytes this backing holds once.
+    pub bytes: u64,
+    pub alignment: u64,
+    /// The already charged Object, when the activation holds one; `None`
+    /// for a requirement still to be reserved.
+    pub object: Option<ObjectId>,
+    /// The Object placement version the requirement was measured against.
+    pub version: u64,
+}
+
+/// A logical expert region: one Image-declared area placed on a backing.
+/// `offset` is into the backing, so several regions may name the same one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Region {
+    pub role: RegionRole,
+    pub backing: u32,
+    pub offset: u64,
+    pub bytes: u64,
+}
+
+/// What a region is in the expert path. `Pool` is a source pool slot,
+/// `Staging` a landed fetch waiting for a reader, `Table` the fixed Join
+/// table C2 records, `Routed` the routed membership a Step writes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub enum RegionRole {
+    Pool = 0,
+    Staging = 1,
+    Table = 2,
+    Routed = 3,
+}
+
+/// The requirement C6 publishes to C7 before activation: a generation, the
+/// admitted shape's staging slot count, and allocation asks by tier. It is a
+/// value, not a reservation; C7 answers with the same generation's granted
+/// capacity and C6 keeps assignment, victims, I/O and release.
+///
+/// `backings` is small and fixed (the pool's RAM and VRAM extents plus the
+/// tables), so a slice keeps it copyable without an allocator.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ExpertRequirements<'a> {
+    /// Requirement generation; a grant is usable only at this generation.
+    pub generation: u64,
+    /// Staging slots the admitted shape may use (`staging_cap`).
+    pub staging: u32,
+    /// Pool slots the admitted shape may hold.
+    pub slots: u32,
+    /// Per-tier physical backings, each with any already charged Object.
+    pub backings: &'a [Backing],
+    /// Logical regions and the backing offsets they occupy.
+    pub regions: &'a [Region],
+}
+
+impl Default for ExpertRequirements<'static> {
+    /// No expert demand and no backing, at generation 0: the value an Image
+    /// without an expert pool publishes.
+    fn default() -> Self {
+        Self {
+            generation: 0,
+            staging: 0,
+            slots: 0,
+            backings: &[],
+            regions: &[],
+        }
+    }
+}
+impl<'a> ExpertRequirements<'a> {
+    /// Bytes requested per tier, counting each shared backing once.
+    pub fn bytes(&self, tier: Tier) -> u64 {
+        self.backings
+            .iter()
+            .filter(|b| b.tier == tier)
+            .map(|b| b.bytes)
+            .sum()
+    }
+    /// The geometry check C6 makes before publishing: every region names a
+    /// backing whose extent covers it, and no backing is empty.
+    pub fn check(&self) -> Result<u64> {
+        let mut total = 0u64;
+        for backing in self.backings {
+            if backing.bytes == 0 || !backing.alignment.is_power_of_two() {
+                return Err(Error::Invalid);
+            }
+            total = total.checked_add(backing.bytes).ok_or(Error::Capacity)?;
+        }
+        for region in self.regions {
+            let Some(backing) = self.backings.get(region.backing as usize) else {
+                return Err(Error::Invalid);
+            };
+            let end = region
+                .offset
+                .checked_add(region.bytes)
+                .ok_or(Error::Capacity)?;
+            if region.bytes == 0 || end > backing.bytes {
+                return Err(Error::Capacity);
+            }
+        }
+        Ok(total)
+    }
+}

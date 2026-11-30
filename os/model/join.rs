@@ -6,8 +6,6 @@ use crate::{Error, Result};
 use core::cell::UnsafeCell;
 
 pub const OPERATION: &str = "join";
-mod plan;
-pub use plan::{Backing, ExpertRequirements, ReadyDependency, Region, RegionRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u32)]
