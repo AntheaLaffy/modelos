@@ -6,6 +6,7 @@ use crate::{
     qwen3::program::Product,
     qwen3_5::{self, rounds::Recipe, workspace::Buffer},
 };
+use crate::qwen3_5::speculation::Speculation;
 use modelos_core::{
     gpu::execution::Key,
     memory::state::transfer::MappedRange,
@@ -53,6 +54,12 @@ pub(super) struct MtpRound<'a> {
     keep: [u32; 16],
     answers: [u32; 16],
     next_input: [u32; 16],
+    // The same Step owns these decisions until its real Commit. CPU peers can
+    // update them without borrowing the movable compiler or its input broker.
+    speculation: [Speculation; 16],
+    prompt_tokens: [u32; 16],
+    capacity: [u32; 16],
+    next_prompt: [u32; 16],
     first_draft: u32,
     pass: Pass,
     target: Option<MappedRange<'a>>,
@@ -105,6 +112,110 @@ fn node(key: Key) -> Node<'static> {
     }
 }
 impl MtpRound<'_> {
+    /// Decide accepted rows from the original target's fenced samples.
+    /// Only this round's data changes; the broker publishes it after Commit.
+    fn accept_target(&mut self, samples: &[u32; 16]) -> Result<()> {
+        let mut row = 0;
+        for i in 0..self.active {
+            let w = self.work[i];
+            let index = self.first + i;
+            let prompt_tokens = self.prompt_tokens[index];
+            let keep = if self.verify {
+                let state = self.speculation[index];
+                qwen3_5::rounds::accepted_prefix(
+                    &state.proposals(w.position, w.token)[..w.count as usize - 1],
+                    &samples[row..row + w.count as usize],
+                )
+                .map_err(|_| Error::Invalid)?
+            } else {
+                w.count
+            };
+            self.keep[i] = keep;
+            self.whole_keep[self.first + i] += keep;
+            let end = w.position + keep;
+            let mut state = self.speculation[index];
+            state.draft_count = 0;
+            state.keep = 0;
+            if end >= prompt_tokens {
+                let at = if self.verify { row } else { i };
+                self.answers[self.engine[i]] = samples[at];
+                self.next_input[i] =
+                    samples[at + if self.verify { keep as usize - 1 } else { 0 }];
+                if w.position >= prompt_tokens {
+                    state.kept_at = w.position;
+                    state.keep = keep;
+                    state.kept[..keep as usize].copy_from_slice(&samples[at..at + keep as usize]);
+                }
+            } else {
+                self.next_input[i] = self.next_prompt[i];
+            }
+            state.previous = if self.verify { keep } else { 0 };
+            self.speculation[index] = state;
+            row += w.count as usize;
+        }
+        self.promote = self.verify;
+        if drafts_read(self.whole_active, self.promote) {
+            self.pass = Pass::Prime {
+                request: 0,
+                first: 0,
+                count: 0,
+            };
+        } else {
+            // Every Request's speculation was emptied above, so the next
+            // round samples one input each and this target pass carries the
+            // round: 16-request rounds of the 27B ran 33 fenced Steps for one
+            // token a Request (17.59 s for 128 tokens at 16 requests against
+            // 3.295 s on 11-22 without MTP rounds,
+            // bench-qwen38-27b-nvfp4-modelos-1795908279658329773).
+            self.advance(self.active.saturating_sub(1));
+        }
+        Ok(())
+    }
+    fn prime_proposes(&self, request: usize, first: u32, count: u32) -> bool {
+        let w = self.work[request];
+        let end = w.position + self.keep[request];
+        let index = self.first + request;
+        first + count == self.keep[request]
+            && end >= self.prompt_tokens[index]
+            && self.capacity[index] - end >= 2
+    }
+    fn accept_prime(
+        &mut self, request: usize, first: u32, count: u32, samples: &[u32; 16],
+    ) -> Result<()> {
+        if first + count < self.keep[request] {
+            self.pass = Pass::Prime {
+                request,
+                first: first + count,
+                count: 0,
+            };
+            return Ok(());
+        }
+        let w = self.work[request];
+        let end = w.position + self.keep[request];
+        let remaining = self.capacity[self.first + request] - end;
+        if self.prime_proposes(request, first, count) {
+            let (_, last) = prime_sample(count);
+            self.first_draft = samples[last];
+            if remaining >= 3 {
+                self.pass = Pass::Second { request };
+                return Ok(());
+            }
+            self.keep_drafts(request, &[self.first_draft])?;
+        }
+        self.advance(request);
+        Ok(())
+    }
+    fn keep_drafts(&mut self, request: usize, drafts: &[u32]) -> Result<()> {
+        let w = self.work[request];
+        let index = self.first + request;
+        let state = &mut self.speculation[index];
+        if drafts.len() > state.drafts.len() { return Err(Error::Capacity); }
+        state.drafts_at = w.position + self.keep[request];
+        state.draft_input = self.next_input[request];
+        state.draft_count = drafts.len() as u32;
+        state.drafts[..drafts.len()].copy_from_slice(drafts);
+        Ok(())
+    }
     pub(super) fn retains(&self, handle: modelos_core::Handle) -> bool {
         self.batch.iter().any(|work| work.handle == handle)
     }
@@ -296,6 +407,10 @@ impl<'a> Native<'a> {
             keep: [0; 16],
             answers: [0; 16],
             next_input: [0; 16],
+            speculation: [Speculation::EMPTY; 16],
+            prompt_tokens: [0; 16],
+            capacity: [0; 16],
+            next_prompt: [0; 16],
             first_draft: 0,
             pass: Pass::Target,
             target: None,
@@ -317,6 +432,9 @@ impl<'a> Native<'a> {
                     return Err(Error::Invalid);
                 }
             }
+            round.speculation[round.active] = self.compiler.inputs.speculation(work)?;
+            round.prompt_tokens[round.active] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
+            round.capacity[round.active] = self.compiler.inputs.reservation(work)?.capacity();
             round.engine[round.active] = i;
             round.work[round.active] = work;
             round.active += 1;
@@ -341,7 +459,7 @@ impl<'a> Native<'a> {
         if phase == Phase::Decode {
             for i in 0..round.active {
                 let work = original[i];
-                let state = self.compiler.inputs.speculation(work)?;
+                let state = round.speculation[i];
                 // The final sampled answer is returned without consuming it.
                 // Keep state within the emitted sequence even when proposals
                 // reach the Request's remaining output budget.
@@ -353,6 +471,8 @@ impl<'a> Native<'a> {
                     .min(spare)
                     .min(capacity.saturating_sub(1) as usize);
                 self.compiler.inputs.stage_candidates(work, count as u32)?;
+                round.speculation[i].staged_at = work.position;
+                round.speculation[i].staged = count as u32;
                 round.work[i].count = count as u32;
                 spare -= count - 1;
                 round.verify |= count > 1;
@@ -418,12 +538,14 @@ impl<'a> Native<'a> {
         let mut previous = [None; 16];
         let mut row = 0;
         for (i, &work) in round.work[..round.active].iter().enumerate() {
+            let end = work.position.checked_add(work.count).ok_or(Error::Capacity)?;
+            round.next_prompt[i] = self.compiler.inputs.prompt(work)?.get(end as usize).copied().unwrap_or(0);
             round.sampled |= self.compiler.inputs.needs_sample(work)?;
             if work.position as usize >= self.compiler.inputs.prompt(work)?.len() {
                 decode_rows += 1;
             }
             if round.verify {
-                let state = self.compiler.inputs.speculation(work)?;
+                let state = round.speculation[round.first + i];
                 previous[i] = (state.previous != 0).then_some(state.previous);
                 let base = work.handle.slot as usize * self.compiler.inputs.sequence()
                     + work.position as usize;
@@ -509,131 +631,6 @@ impl<'a> Native<'a> {
             .read_validated(address, &mut out[..count]);
         Ok(())
     }
-    fn finish_target(&self, round: &mut MtpRound<'a>) -> Result<()> {
-        let mut samples = [0; 16];
-        if round.sampled {
-            self.read_mtp_pass(
-                if round.verify {
-                    round.work[..round.active]
-                        .iter()
-                        .map(|w| w.count as usize)
-                        .sum()
-                } else {
-                    round.active
-                },
-                &mut samples,
-            )?;
-        }
-        let mut row = 0;
-        for i in 0..round.active {
-            let w = round.work[i];
-            let prompt = self.compiler.inputs.prompt(w)?;
-            let keep = if round.verify {
-                let state = self.compiler.inputs.speculation(w)?;
-                qwen3_5::rounds::accepted_prefix(
-                    &state.proposals(w.position, w.token)[..w.count as usize - 1],
-                    &samples[row..row + w.count as usize],
-                )
-                .map_err(|_| Error::Invalid)?
-            } else {
-                w.count
-            };
-            round.keep[i] = keep;
-            round.whole_keep[round.first + i] += keep;
-            let end = w.position + keep;
-            let mut state = self.compiler.inputs.speculation(w)?;
-            state.draft_count = 0;
-            state.keep = 0;
-            if end as usize >= prompt.len() {
-                let at = if round.verify { row } else { i };
-                round.answers[round.engine[i]] = samples[at];
-                round.next_input[i] =
-                    samples[at + if round.verify { keep as usize - 1 } else { 0 }];
-                if w.position as usize >= prompt.len() {
-                    state.kept_at = w.position;
-                    state.keep = keep;
-                    state.kept[..keep as usize].copy_from_slice(&samples[at..at + keep as usize]);
-                }
-            } else {
-                round.next_input[i] = prompt[end as usize];
-            }
-            state.previous = if round.verify { keep } else { 0 };
-            self.compiler.inputs.set_speculation(w, state)?;
-            row += w.count as usize;
-        }
-        round.promote = round.verify;
-        if drafts_read(round.whole_active, round.promote) {
-            round.pass = Pass::Prime {
-                request: 0,
-                first: 0,
-                count: 0,
-            };
-        } else {
-            // Every Request's speculation was emptied above, so the next
-            // round samples one input each and this target pass carries the
-            // round: 16-request rounds of the 27B ran 33 fenced Steps for one
-            // token a Request (17.59 s for 128 tokens at 16 requests against
-            // 3.295 s on 11-22 without MTP rounds,
-            // bench-qwen38-27b-nvfp4-modelos-1795908279658329773).
-            round.advance(round.active.saturating_sub(1));
-        }
-        Ok(())
-    }
-    fn prime_proposes(
-        &self,
-        round: &MtpRound<'a>,
-        request: usize,
-        first: u32,
-        count: u32,
-    ) -> Result<bool> {
-        let work = round.work[request];
-        let keep = round.keep[request];
-        let end = work.position + keep;
-        Ok(first + count == keep
-            && end as usize >= self.compiler.inputs.prompt(work)?.len()
-            && self.compiler.inputs.reservation(work)?.capacity() - end >= 2)
-    }
-    fn finish_prime(
-        &self,
-        round: &mut MtpRound<'a>,
-        request: usize,
-        first: u32,
-        count: u32,
-    ) -> Result<()> {
-        if first + count < round.keep[request] {
-            round.pass = Pass::Prime {
-                request,
-                first: first + count,
-                count: 0,
-            };
-            return Ok(());
-        }
-        let w = round.work[request];
-        let end = w.position + round.keep[request];
-        let remaining = self.compiler.inputs.reservation(w)?.capacity() - end;
-        if self.prime_proposes(round, request, first, count)? {
-            let mut samples = [0; 16];
-            let (sampled, last) = prime_sample(count);
-            self.read_mtp_pass(sampled, &mut samples)?;
-            round.first_draft = samples[last];
-            if remaining >= 3 {
-                round.pass = Pass::Second { request };
-                return Ok(());
-            }
-            self.keep_drafts(round, request, &[round.first_draft])?;
-        }
-        round.advance(request);
-        Ok(())
-    }
-    fn keep_drafts(&self, round: &MtpRound<'a>, request: usize, drafts: &[u32]) -> Result<()> {
-        let w = round.work[request];
-        let mut state = self.compiler.inputs.speculation(w)?;
-        state.drafts_at = w.position + round.keep[request];
-        state.draft_input = round.next_input[request];
-        state.draft_count = drafts.len() as u32;
-        state.drafts[..drafts.len()].copy_from_slice(drafts);
-        self.compiler.inputs.set_speculation(w, state)
-    }
     pub(super) fn continue_mtp(
         &mut self,
         serial: u64,
@@ -672,17 +669,30 @@ impl<'a> Native<'a> {
                             0,
                         );
                     }
-                    self.finish_target(&mut round)?;
+                    let mut samples = [0; 16];
+                    if round.sampled {
+                        let count = if round.verify {
+                            round.work[..round.active].iter().map(|w| w.count as usize).sum()
+                        } else { round.active };
+                        self.read_mtp_pass(count, &mut samples)?;
+                    }
+                    round.accept_target(&samples)?;
                 }
                 Pass::Prime {
                     request,
                     first,
                     count,
-                } => self.finish_prime(&mut round, request, first, count)?,
+                } => {
+                    let mut samples = [0; 16];
+                    if round.prime_proposes(request, first, count) {
+                        self.read_mtp_pass(prime_sample(count).0, &mut samples)?;
+                    }
+                    round.accept_prime(request, first, count, &samples)?;
+                },
                 Pass::Second { request } => {
                     let mut samples = [0; 16];
                     self.read_mtp_pass(1, &mut samples)?;
-                    self.keep_drafts(&round, request, &[round.first_draft, samples[0]])?;
+                    round.keep_drafts(request, &[round.first_draft, samples[0]])?;
                     round.advance(request);
                 }
                 Pass::Done => return Ok(RoundStage::COMPLETE),
@@ -801,7 +811,7 @@ impl<'a> Native<'a> {
                     request,
                     first,
                     count,
-                } => self.prime_proposes(&round, request, first, count)?,
+                } => round.prime_proposes(request, first, count),
                 Pass::Second { .. } => true,
                 _ => return Err(Error::State),
             };
@@ -867,6 +877,11 @@ impl<'a> Native<'a> {
         } {
             self.in_place_failed = true;
             return Err(error);
+        }
+        for (&work, &state) in round.whole_work[..round.whole_active]
+            .iter().zip(&round.speculation[..round.whole_active])
+        {
+            self.compiler.inputs.set_speculation(work, state)?;
         }
         out.copy_from_slice(&round.answers[..out.len()]);
         self.device.clear_prepared()?;

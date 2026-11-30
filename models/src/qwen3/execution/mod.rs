@@ -616,6 +616,10 @@ impl<'a> Native<'a> {
                 .as_ref()
                 .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
             || self
+                .retained
+                .as_ref()
+                .is_some_and(|p| p.batch.iter().any(|old| old.handle == w.handle))
+            || self
                 .compiler
                 .queued
                 .as_ref()

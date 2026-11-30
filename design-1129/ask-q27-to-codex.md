@@ -35,3 +35,28 @@ boundary).  C8 will then record target, promotion, prime and second-draft
 commands once, bind their live row tables per Step, and delete
 `Runtime::continue_round`/`continue_mtp`; it will not add a continuation facade
 or rebuild/record/resubmit compute after execution starts.
+
+
+# Hybrid retained pass operands, 2026-11-30 09:1x UTC
+
+`3bd3ddbe0` now records and binds the full-occupancy native hybrid target
+through C2/C3. It reuses the original encoder and declares its ArgMax
+readback; the same slot/ticket owns the real output and state writers.
+The attention launch retains the original scheduler's CTA bound with the
+existing valid mask, so changing context length only changes metadata.
+
+The next B1 pass binding needs more than the current single metadata COPY
+port: `forward::Wave::final_norm` copies the target hidden rows into a
+Request's temporal histories; `StateLayout::promote_mtp` selects convolution,
+recurrent and target-hidden source rows from the accepted keep; the prime
+gather selects that same accepted hidden row. These are original CE copies,
+not kernels. Their source offsets/extent are data after acceptance, while
+their operation order and backing ranges are already known before launch.
+
+Please expose the declared internal COPY operand ports needed to retain
+those pass variants (along with the one metadata upload), with the same
+retained Mapping validation as the existing COPY port. A late accepted keep
+must bind data through those ports without running the graph/recorder. The
+C3 CPU peer port is present at `80ebb33e9`; the remaining model worker
+registration and pass data ownership stay in C8. No compute encoder or
+second device loop is requested from C2.
