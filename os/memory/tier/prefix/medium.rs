@@ -744,17 +744,15 @@ impl Store {
             pass.progress = true;
             return Ok(pass);
         }
+        let slot = self.snapshot_slot(object)?;
+        let step = serial.checked_add(1).ok_or(Error::Capacity)?;
         let mut pin = Some(self.take_spill_pin(object)?);
-        *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
+        *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
-            medium.spill(self, m, object, &mut pin, *serial)
+            medium.spill(self, m, object, &mut pin, step)
         });
         if let Some(pin) = pin {
-            let frame = self
-                .frames
-                .iter_mut()
-                .find(|f| f.snapshot.as_ref().is_some_and(|s| s.object() == object))
-                .ok_or(Error::Stale)?;
+            let frame = &mut self.frames[slot];
             match super::RamBuffer::from_lease(pin) {
                 Ok(buffer) => {
                     frame.mapping.id = Some(object);

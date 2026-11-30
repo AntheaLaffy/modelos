@@ -642,6 +642,12 @@ impl Store {
             shadows: None,
         }
     }
+    fn snapshot_slot(&self, object: ObjectId) -> Result<usize> {
+        self.frames
+            .iter()
+            .position(|frame| frame.snapshot.as_ref().map(Snapshot::object) == Some(object))
+            .ok_or(Error::Stale)
+    }
     fn disk_busy(&self) -> bool {
         if self.moving.is_some() {
             return true;

@@ -59,11 +59,7 @@ impl Store {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
-        let slot = self
-            .frames
-            .iter()
-            .position(|f| f.snapshot.as_ref().is_some_and(|s| s.object() == object))
-            .ok_or(Error::Stale)?;
+        let slot = self.snapshot_slot(object)?;
         let f = &mut *self.frames[slot];
         if !f.valid || f.buffer.is_some() || !f.refs.is_empty() {
             return Err(Error::State);
@@ -191,11 +187,8 @@ impl Store {
         if self.pending.is_some() || self.moving.is_some() {
             return Err(Error::State);
         }
-        let f = self
-            .frames
-            .iter_mut()
-            .find(|f| f.snapshot.as_ref().is_some_and(|s| s.object() == object))
-            .ok_or(Error::Stale)?;
+        let slot = self.snapshot_slot(object)?;
+        let f = &mut self.frames[slot];
         if !f.valid || f.entry.readers != 0 || !f.refs.is_empty() {
             return Err(Error::State);
         }
@@ -210,11 +203,8 @@ impl Store {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
-        let f = self
-            .frames
-            .iter_mut()
-            .find(|f| f.snapshot.as_ref().is_some_and(|s| s.object() == object))
-            .ok_or(Error::Stale)?;
+        let slot = self.snapshot_slot(object)?;
+        let f = &mut self.frames[slot];
         if !f.valid || f.entry.readers != 0 || !f.refs.is_empty() || f.mapping_retained() {
             return Err(Error::State);
         }
