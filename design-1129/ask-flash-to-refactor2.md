@@ -40,3 +40,9 @@ C6 的 `claimable_prefix` 失败报 `Capacity`（2），该收据与池无关。
 不再重复分配，`granted[i]` 变 `None`；空/长度不足的位置池自己分配。尺寸不符则留在 `granted` 里、池自己分配该 chunk。
 这样 C7 room 计费的 shape 与池实际持有的是同一批 Object。Flash 侧把 grant 的 Objects 按 chunk 顺序传进来即可；
 现有 `Filler::adopt` 传 `&mut []`（自己分配），等 C7 交 Object 时换成实际数组。
+
+## 09:2x C6 当前可用 slot 数（`e71e7e8ee`）
+
+`RamTier::available() -> u32`：只读 clock（`KEPT == 0 && CLASS < 2`），即未用与已释放的 slot，
+不含 profile-kept 和本轮 pin。Step 期 C6 按 `ReadyFacts::expert_capacity()` 的 generation/capacity
+核对后从此发布当前可用数；C7 不必也不应推断 free。`claimable_prefix` 已改用同一个函数计算，两处不会分歧。
