@@ -877,8 +877,9 @@ mod tests {
             cold, |index| Ok(held[index]),
         ).unwrap()));
         let exact = actual.requirements();
+        let ram_bytes = exact.backings.iter().map(|backing| backing.bytes).sum::<u64>();
         assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
-            ram_bytes: exact.bytes(Tier::Ram) - 1, ..budget
+            ram_bytes: ram_bytes - 1, ..budget
         }), Err(Error::Capacity));
         assert!(!progress.is_ready());
         progress.realize_experts(exact, &memory, &budget).unwrap();

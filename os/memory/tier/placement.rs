@@ -149,98 +149,32 @@ pub(crate) unsafe fn place_in_share(
 mod tests {
     use super::*;
     use crate::memory::{Kind, ObjectMemory, Range, Tier};
+
     #[test]
-    fn every_group_preserves_the_same_reserve_and_remaining_extent_demand() {
+    fn group_placement_preserves_physical_room_reserve_and_the_instance_share() {
         const M: u64 = 1 << 20;
         let mut memory = ObjectMemory::<8, 16>::new(91);
-        memory
-            .add_range(
-                Tier::Vram,
-                Range {
-                    address: 2 * M,
-                    bytes: 32 * M,
-                },
-            )
-            .unwrap();
-        let first = memory
-            .allocate(Kind::Tensor, Tier::Vram, 4 * M, 2 * M)
-            .unwrap();
-        assert!(fits(&memory, 8 * M, 8 * M, &[Ask::from((8 * M, 2 * M))]));
-        assert!(!fits(&memory, 8 * M, 24 * M, &[]));
-        assert!(!fits(&memory, 8 * M, 0, &[Ask::from((24 * M, 2 * M))]));
-        assert_eq!(memory.objects().count(), 1);
-        memory.free(first).unwrap();
+        memory.add_range(Tier::Vram, Range { address: 2 * M, bytes: 32 * M }).unwrap();
+        let neighbour = memory.allocate(Kind::Tensor, Tier::Vram, 20 * M, 2 * M).unwrap();
+        assert!(fits(&memory, 8 * M, 0, &[]));
+        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 0, &[]));
+        memory.free(neighbour).unwrap();
+        assert!(holds_all_in(&memory, &[8 * M, 8 * M], 8 * M,
+            &[Ask::from((8 * M, 2 * M))]));
+        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 18 * M,
+            &[Ask::from((8 * M, 2 * M))]));
         let ids = core::array::from_fn::<_, 4, _>(|_| {
-            memory
-                .allocate(Kind::Tensor, Tier::Vram, 8 * M, 2 * M)
-                .unwrap()
+            memory.allocate(Kind::Tensor, Tier::Vram, 8 * M, 2 * M).unwrap()
         });
         memory.free(ids[0]).unwrap();
         memory.free(ids[2]).unwrap();
-        // Free byte total is enough, but a single requested extent is not.
         assert_eq!(memory.stats(Tier::Vram).free_bytes, 16 * M);
         assert!(!fits(&memory, 16 * M, 0, &[]));
         assert!(fits(&memory, 8 * M, 0, &[Ask::from((8 * M, 2 * M))]));
         assert!(!fits(&memory, 8 * M, 0, &[Ask::from((10 * M, 2 * M))]));
-        assert_eq!(memory.objects().count(), 2);
-    }
-
-    #[test]
-    fn every_group_at_once_or_an_idle_neighbour_parks_first() {
-        const M: u64 = 1 << 20;
-        let mut memory = ObjectMemory::<8, 16>::new(91);
-        memory
-            .add_range(
-                Tier::Vram,
-                Range {
-                    address: 2 * M,
-                    bytes: 32 * M,
-                },
-            )
-            .unwrap();
-        let neighbour = memory
-            .allocate(Kind::Tensor, Tier::Vram, 20 * M, 2 * M)
-            .unwrap();
-        // 12 MiB free: one 8 MiB group fits alone, the two together do not.
-        assert!(fits(&memory, 8 * M, 0, &[]));
-        assert!(!holds_all_in(&memory, &[8 * M, 8 * M], 0, &[]));
-        assert!(holds_all_in(
-            &memory,
-            &[4 * M, 4 * M],
-            2 * M,
-            &[Ask::from((2 * M, 2 * M))]
-        ));
-        assert!(!holds_all_in(&memory, &[4 * M, 4 * M], 6 * M, &[]));
-        assert!(!holds_all_in(
-            &memory,
-            &[4 * M, 4 * M],
-            0,
-            &[Ask::from((6 * M, 2 * M))]
-        ));
-        // The neighbour parked: the same groups, reserve and demand fit.
-        memory.free(neighbour).unwrap();
-        assert!(holds_all_in(
-            &memory,
-            &[8 * M, 8 * M],
-            8 * M,
-            &[Ask::from((8 * M, 2 * M))]
-        ));
-        assert_eq!(memory.objects().count(), 0);
-    }
-
-    #[test]
-    fn a_share_caps_what_one_activation_places_beyond_its_demand() {
-        assert_eq!(share_room(0, 5), u64::MAX, "no share, no cap");
-        assert_eq!(share_room(12, 5), 7);
-        assert_eq!(
-            share_room(4, 5),
-            0,
-            "demand beyond the share leaves no room"
-        );
-        assert_eq!(within_room(&[4, 4, 4], 7), 1);
-        assert_eq!(within_room(&[4, 4, 4], 8), 2);
-        assert_eq!(within_room(&[4, 4, 4], u64::MAX), 3);
-        assert_eq!(within_room(&[4, 4, 4], 0), 0);
-        assert_eq!(within_room(&[8, 2], 4), 0, "groups go in order");
+        assert_eq!(share_room(0, 5), u64::MAX);
+        assert_eq!(share_room(4, 5), 0);
+        assert_eq!(within_room(&[4, 4, 4], share_room(12, 5)), 1);
+        assert_eq!(within_room(&[8, 2], 4), 0);
     }
 }

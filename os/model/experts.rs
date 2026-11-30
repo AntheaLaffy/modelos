@@ -53,18 +53,6 @@ pub struct ExpertRequirements<'a> {
     pub backings: &'a [Backing],
 }
 
-impl<'a> ExpertRequirements<'a> {
-    /// Sum the declared backing bytes for geometry fixtures; C7 owns charging.
-    #[cfg(test)]
-    pub(crate) fn bytes(&self, tier: Tier) -> u64 {
-        self.backings
-            .iter()
-            .filter(|b| b.tier == tier)
-            .map(|b| b.bytes)
-            .sum()
-    }
-}
-
 /// One pool's published geometry, owned so an admitted Model can keep it in
 /// its charged frame and lend the requirement out for the grant's life.
 ///
@@ -125,86 +113,28 @@ impl PoolGeometry {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::tier::Sizing;
 
     #[test]
-    fn a_pool_geometry_publishes_the_chunks_and_tables_it_allocates() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 16,
-        };
-        // Room for exactly the floor: one chunk of 16 slots, no second.
-        let pool = PoolGeometry::new(6, &sizing, 16 * 4096).unwrap();
-        let requirements = pool.requirements();
-        assert_eq!(requirements.slots, 16);
-        assert_eq!(requirements.staging, 6);
-        assert_eq!(requirements.backings.len(), 2, "one chunk and the tables");
-        let (chunk, tables) = (requirements.backings[0], requirements.backings[1]);
-        assert_eq!(chunk.tier, Tier::Ram);
-        assert_eq!(chunk.bytes, 16 * 4096);
-        assert_eq!(chunk.alignment, 2 << 20);
-        assert!(tables.bytes > 0 && tables.bytes % 4096 == 0);
-        assert_eq!(tables.alignment, 4096);
-        assert_eq!(requirements.bytes(Tier::Ram), chunk.bytes + tables.bytes);
-        assert_eq!(requirements.bytes(Tier::Vram), 0);
-    }
-
-    #[test]
-    fn room_beyond_the_floor_adds_whole_chunks_to_the_geometry() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 1,
-        };
-        let pool = PoolGeometry::new(1, &sizing, 600 * 4096).unwrap();
-        let requirements = pool.requirements();
-        assert_eq!(requirements.slots, 600);
-        assert_eq!(
-            requirements.backings.len(),
-            4,
-            "256 + 256 + 88, then tables"
-        );
-        assert_eq!(requirements.backings[0].bytes, 256 * 4096);
-        assert_eq!(requirements.backings[1].bytes, 256 * 4096);
-        assert_eq!(requirements.backings[2].bytes, 88 * 4096);
-    }
-
-    #[test]
-    fn an_image_without_a_pool_publishes_the_empty_requirement() {
-        let requirements = PoolGeometry::NONE.requirements();
+    fn the_pool_publishes_its_real_chunk_floor_tables_and_capacity() {
+        let sizing = Sizing { stride: 4096, layers: 4, experts: 8, minimum_slots: 16 };
+        for (room, slots, chunks) in [(0, 16, 1), (600 * 4096, 600, 3)] {
+            let pool = PoolGeometry::new(6, &sizing, room).unwrap();
+            let req = pool.requirements();
+            assert_eq!((req.slots, req.staging), (slots, 6));
+            assert_eq!(req.backings.len(), chunks + 1);
+            assert_eq!(req.backings[..chunks].iter().map(|b| b.bytes).sum::<u64>(),
+                u64::from(slots) * 4096);
+            assert!(req.backings[..chunks].iter().all(|b|
+                b.tier == Tier::Ram && b.alignment == 2 << 20 && b.object.is_none()));
+            let tables = req.backings.last().unwrap();
+            assert!(tables.bytes > 0 && tables.bytes % 4096 == 0);
+            assert_eq!(tables.alignment, 4096);
+        }
         assert!(!PoolGeometry::NONE.is_pooled());
-        assert_eq!((requirements.staging, requirements.slots), (0, 0));
-        assert!(requirements.backings.is_empty());
-    }
-
-    #[test]
-    fn absent_geometry_is_refused_rather_than_published() {
-        let sizing = Sizing {
-            stride: 0,
-            layers: 1,
-            experts: 1,
-            minimum_slots: 1,
-        };
-        assert_eq!(
-            PoolGeometry::new(1, &sizing, 1 << 20),
-            Err(crate::Error::Invalid)
-        );
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 1,
-            experts: 1,
-            minimum_slots: 1,
-        };
-        // No room still gives the one-slot floor, never an empty pool.
-        assert_eq!(
-            PoolGeometry::new(1, &sizing, 0)
-                .unwrap()
-                .requirements()
-                .slots,
-            1
-        );
+        assert!(PoolGeometry::NONE.requirements().backings.is_empty());
+        assert_eq!(PoolGeometry::new(1, &Sizing { stride: 0, ..sizing }, 0),
+            Err(crate::Error::Invalid));
+        assert_eq!(Sizing { minimum_slots: u32::MAX, ..sizing }.slots(),
+            crate::memory::tier::MAX_POOL as u32);
     }
 }

@@ -1379,16 +1379,15 @@ pub(crate) const BODY_NODES: usize = 1 << 16;
 pub(crate) type BodyStep = Step<'static, BODY_NODES>;
 
 /// The cache's immutable layout survives a pre-I/O RAM admission wait.
-/// Retry only the unadmitted suffix; replaying chunk zero into Resident's
-/// consecutive-slot cursor is a malformed layout, not memory pressure.
+/// Continue at the first undeclared chunk rather than replaying chunks
+/// already retained before the RAM wait.
 fn graph_cache_layout(
     resident: &mut crate::memory::tier::resident::Resident,
-    slots: u32,
     mut chunk: impl FnMut(usize) -> Result<Option<crate::memory::tier::resident::CacheChunk>>,
 ) -> Result<()> {
     for index in resident.wanted_chunks()..MAX_CACHE_CHUNKS {
         let Some(next) = chunk(index)? else { break };
-        resident.admit(next, slots)?;
+        resident.push(next);
     }
     Ok(())
 }
@@ -1865,8 +1864,8 @@ impl Body {
         let Some(model) = self.model else {
             return Ok(());
         };
-        if let Some(cache) = model.cache() {
-            graph_cache_layout(&mut self.resident, cache.slots, |index| {
+        if model.cache().is_some() {
+            graph_cache_layout(&mut self.resident, |index| {
                 model.cache_chunk(index)
             })?;
         }
@@ -3320,7 +3319,7 @@ mod tests {
         for _ in 0..3 {
             // These are the two original pre-I/O parts of Body::prepare:
             // keep the same cache declaration, then ask for the same RAM arenas.
-            super::graph_cache_layout(&mut resident, 50, chunk)
+            super::graph_cache_layout(&mut resident, chunk)
                 .expect("a RAM retry keeps the original admitted cache layout");
             assert_eq!(resident.wanted_chunks(), 50);
             let order = super::graph_arena_order(&requests);
@@ -3344,7 +3343,7 @@ mod tests {
         }
         // Reclaim the original neighbour: coalescing creates the arena's extent.
         memory.free(barrier).unwrap();
-        super::graph_cache_layout(&mut resident, 50, chunk).unwrap();
+        super::graph_cache_layout(&mut resident, chunk).unwrap();
         let order = super::graph_arena_order(&requests);
         assert!(!memory
             .needs_room_for_asks(

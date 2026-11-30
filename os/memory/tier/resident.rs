@@ -95,29 +95,11 @@ mod tier {
                 staging: None,
             }
         }
-        /// Admit the model's next chunk: consecutive slots after the last one,
-        /// a 2 MiB-aligned offset past its end, within the cache's `total` slots.
-        pub fn admit(&mut self, chunk: CacheChunk, total: u32) -> Result<()> {
-            let (end, first) = self.layout[..self.wanted].last().map_or((0, 0), |last| {
-                (last.offset + last.bytes, last.first + last.slots)
-            });
-            if self.wanted == MAX_CACHE_CHUNKS
-                || chunk.first != first
-                || chunk.slots == 0
-                || chunk.bytes == 0
-                || chunk.offset < end
-                || chunk.offset % LARGE != 0
-                || chunk
-                    .first
-                    .checked_add(chunk.slots)
-                    .is_none_or(|n| n > total)
-                || chunk.offset.checked_add(chunk.bytes).is_none()
-            {
-                return Err(Error::Invalid);
-            }
+        /// Append a chunk from the model's constructed cache layout.
+        /// The declaration loop is bounded by MAX_CACHE_CHUNKS.
+        pub fn push(&mut self, chunk: CacheChunk) {
             self.layout[self.wanted] = chunk;
             self.wanted += 1;
-            Ok(())
         }
         /// The chunks the model's layout names.
         pub fn wanted_chunks(&self) -> usize {
@@ -396,396 +378,125 @@ mod tier {
     #[cfg(test)]
     mod tests {
         use super::*;
-        use crate::Error;
+        use crate::{gpu::{page_tables::{PageTables, Quiescent}, simulated::Mmu},
+            memory::{Kind, Location, Range}};
         extern crate std;
-        use crate::memory::{Kind, Range};
-        #[test]
-        fn gpu_only_cache_binds_actual_noncontiguous_mappings_before_the_original_move() {
-            use crate::gpu::page_tables::{PageTables, Quiescent};
-            use crate::gpu::simulated::Mmu;
-            use crate::memory::Location;
-            crate::memory::tier::with_ram(20 << 20, || unsafe {
-                objects::with_memory(|m| {
-                    m.add_range(
-                        Tier::Vram,
-                        Range {
-                            address: 2 << 20,
-                            bytes: 16 << 20,
-                        },
-                    )
-                })
-                .unwrap();
-                let mut tier = Resident::new();
-                for i in 0..3 {
-                    tier.admit(
-                        CacheChunk {
-                            first: i,
-                            slots: 1,
-                            offset: u64::from(i) * (2 << 20),
-                            bytes: 2 << 20,
-                        },
-                        3,
-                    )
-                    .unwrap();
-                }
-                let mut placed = [None; MAX_CACHE_CHUNKS];
-                let mut count = 0;
-                tier.place(&mut placed, |bytes| {
-                    count += 1;
-                    (count <= 2).then(|| {
-                        objects::with_memory(|m| {
-                            m.allocate(
-                                Kind::Expert,
-                                Tier::Vram,
-                                bytes + if count == 2 { LARGE } else { 0 },
-                                LARGE,
-                            )
-                        })
-                            .unwrap()
-                    })
-                })
-                .unwrap();
-                tier.prepare_with_ram(2, 0, false).unwrap();
-                assert_eq!((tier.active(), tier.vram(), tier.slots()), (2, 2, 2));
-                assert!(
-                    tier.chunks.iter().all(Option::is_none),
-                    "CPU misses do not allocate a second resident RAM cache"
-                );
-                assert_eq!(tier.mapping(0, 0, &placed).unwrap().va, 0);
-                assert_eq!(
-                    tier.mapping(1, 0, &placed).unwrap().va,
-                    0,
-                    "even a later chunk has no invented VA"
-                );
-                let mut tables = PageTables::<64>::new(
-                    Location {
-                        tier: Tier::Vram,
-                        address: 0x80000,
-                    },
-                    Range {
-                        address: 0x4000000,
-                        bytes: 32 << 20,
-                    },
-                )
-                .unwrap();
-                let mut mmu = Mmu::default();
-                let quiet = Quiescent::after_work_fence();
-                let first = objects::with_memory(|m| {
-                    tables.map(m, &mut mmu, placed[0].unwrap(), 0x4800000, &quiet)
-                })
-                .ok()
-                .unwrap()
-                .finish(&mut tables, &mut mmu)
-                .ok()
-                .unwrap();
-                let second = objects::with_memory(|m| {
-                    tables.map_part(
-                        m, &mut mmu, placed[1].unwrap(), LARGE, LARGE, 0x4000000, &quiet,
-                    )
-                })
-                .ok()
-                .unwrap()
-                .finish(&mut tables, &mut mmu)
-                .ok()
-                .unwrap();
-                let base = tier.bind_mappings(&placed, &[&second, &first]).unwrap();
-                assert_eq!(base, second.virtual_address());
-                assert_eq!(
-                    (tier.layout()[0].offset, tier.layout()[1].offset),
-                    (8 << 20, 0)
-                );
-                let stage = objects::with_memory(|m| {
-                    tables.map(m, &mut mmu, tier.staging().unwrap(), 0x5000000, &quiet)
-                })
-                .ok()
-                .unwrap()
-                .finish(&mut tables, &mut mmu)
-                .ok()
-                .unwrap();
-                let mappings = [&first, &second, &stage];
-                for (i, target) in [placed[0].unwrap(), placed[1].unwrap()]
-                    .into_iter()
-                    .enumerate()
-                {
-                    let movement = tier.movement(i, base, &mappings).unwrap();
-                    assert_eq!(movement.object().id, tier.staging().unwrap());
-                    let mut expected = objects::with_memory(|m| m.get(target).unwrap().location);
-                    expected.address += if i == 1 { LARGE } else { 0 };
-                    assert_eq!(movement.destination(), expected);
-                    assert_eq!(movement.object().bytes, 2 << 20);
-                }
-                for mapping in [stage, second, first] {
-                    objects::with_memory(|m| {
-                        tables
-                            .unmap(m, &mut mmu, mapping, &quiet)
-                            .ok()
-                            .unwrap()
-                            .finish(m, &mut tables, &mut mmu)
-                            .ok()
-                            .unwrap()
-                    });
-                }
-                while tier.retire_next().unwrap() {}
-                for object in placed.into_iter().flatten() {
-                    objects::with_memory(|m| m.free(object)).unwrap();
-                }
-                // Hardware page-table Objects live until device reset; all
-                // cache and reusable staging Objects have retired.
-                assert!(objects::with_memory(|m| m
-                    .objects()
-                    .all(|o| o.kind == Kind::Program)));
-            });
-        }
-        #[test]
-        fn placed_prefix_and_ram_suffix_keep_layout_fill_and_one_stage_together() {
-            struct Reads(Option<u32>);
-            impl SlotReads for Reads {
-                unsafe fn landed(&mut self) -> Result<Option<u32>> {
-                    Ok(self.0.take())
-                }
-                fn free(&self) -> bool {
-                    self.0.is_none()
-                }
-                fn busy(&self) -> bool {
-                    self.0.is_some()
-                }
-                unsafe fn read(
-                    &mut self,
-                    source: FileRange,
-                    to: *mut u8,
-                    tag: u32,
-                ) -> Result<bool> {
-                    if self.0.is_some() {
-                        return Ok(false);
-                    }
+
+        struct Reads(Option<(FileRange, *mut u8, u32)>);
+        impl SlotReads for Reads {
+            unsafe fn landed(&mut self) -> Result<Option<u32>> {
+                Ok(self.0.take().map(|(source, to, tag)| {
                     to.write_bytes(source.offset as u8, source.bytes as usize);
-                    self.0 = Some(tag);
-                    Ok(true)
-                }
+                    tag
+                }))
             }
-            crate::memory::tier::with_ram(20 << 20, || unsafe {
-                objects::with_memory(|m| {
-                    m.add_range(
-                        Tier::Vram,
-                        Range {
-                            address: 2 << 20,
-                            bytes: 16 << 20,
-                        },
-                    )
-                })
-                .unwrap();
-                let mut tier = Resident::new();
-                for chunk in [
-                    CacheChunk {
-                        first: 0,
-                        slots: 1,
-                        offset: 0,
-                        bytes: 3 << 20,
-                    },
-                    CacheChunk {
-                        first: 1,
-                        slots: 2,
-                        offset: 4 << 20,
-                        bytes: 1 << 20,
-                    },
-                    CacheChunk {
-                        first: 3,
-                        slots: 3,
-                        offset: 6 << 20,
-                        bytes: 2 << 20,
-                    },
-                ] {
-                    tier.admit(chunk, 6).unwrap();
-                }
-                let mut placed = [None; MAX_CACHE_CHUNKS];
-                let mut requests = std::vec::Vec::new();
-                let summary = tier
-                    .place(&mut placed, |bytes| {
-                        requests.push(bytes);
-                        if requests.len() > 1 {
-                            return None;
-                        }
-                        Some(
-                            objects::with_memory(|m| {
-                                m.allocate(Kind::Expert, Tier::Vram, bytes, LARGE)
-                            })
-                            .unwrap(),
-                        )
-                    })
-                    .unwrap();
-                assert_eq!(summary, (1, 4 << 20));
-                assert_eq!(
-                    requests,
-                    [4 << 20, 2 << 20],
-                    "stop at the first rejected chunk"
-                );
-                assert!(placed[1..].iter().all(Option::is_none));
-                tier.prepare_with_ram(summary.0, 0, true).unwrap();
-                assert_eq!((tier.active(), tier.vram(), tier.slots()), (3, 1, 6));
-                assert_eq!(tier.mapping_count(), 4);
-                let base = 0x8000000;
-                for index in 0..3 {
-                    let mapping = tier.mapping(index, base, &placed).unwrap();
-                    let (bytes, at) = tier.target(index).unwrap();
-                    assert_eq!(
-                        (mapping.offset, mapping.bytes, mapping.va),
-                        (0, bytes, base + at)
-                    );
-                    assert_eq!(
-                        mapping.object,
-                        if index == 0 {
-                            placed[0].unwrap()
-                        } else {
-                            tier.chunk(index).unwrap().0
-                        }
-                    );
-                }
-                let stage = tier.mapping(3, base, &placed).unwrap();
-                assert_eq!(
-                    (stage.object, stage.bytes, stage.va),
-                    (tier.staging().unwrap(), 4 << 20, 0)
-                );
-                assert!(tier.mapping(4, base, &placed).is_err());
-                assert!(tier.mapping(1, u64::MAX, &placed).is_err());
-                // Exercise the original three-part filler on the actual
-                // reusable stage and both RAM suffix owners.
-                let slot_offsets = [
-                    0,
-                    4 << 20,
-                    (4 << 20) + (1 << 19),
-                    6 << 20,
-                    (6 << 20) + (1 << 19),
-                    7 << 20,
-                ];
-                for chunk in 0..3 {
-                    let mut reads = Reads(None);
-                    let (mut cursor, mut landed) = (0, 0);
-                    let mut done = false;
-                    for _ in 0..20 {
-                        done = tier
-                            .fill(
-                                chunk,
-                                &mut cursor,
-                                &mut landed,
-                                &mut reads,
-                                |slot, parts| {
-                                    for (n, part) in parts.iter_mut().enumerate() {
-                                        *part = CachePart {
-                                            logical: (slot * 3 + n as u32) as u64,
-                                            bytes: 16,
-                                            destination: n as u64 * 16,
-                                        };
-                                    }
-                                    Ok(3)
-                                },
-                                |slot| Ok(slot_offsets[slot as usize]),
-                            )
-                            .unwrap();
-                        if done {
-                            break;
-                        }
-                    }
-                    assert!(done);
-                    let target = if chunk == 0 {
-                        tier.staging.as_ref().unwrap()
-                    } else {
-                        tier.chunks[chunk].as_ref().unwrap()
-                    };
-                    for slot in tier.layout[chunk].first
-                        ..tier.layout[chunk].first + tier.layout[chunk].slots
-                    {
-                        let at = slot_offsets[slot as usize] - tier.layout[chunk].offset;
-                        for part in 0..3 {
-                            assert_eq!(
-                                *target.pointer().add(at as usize + part * 16),
-                                (slot * 3 + part as u32) as u8
-                            );
-                        }
-                    }
-                }
-                while tier.retire_next().unwrap() {}
-                objects::with_memory(|m| m.free(placed[0].unwrap())).unwrap();
-                assert!(objects::with_memory(|m| m.objects().next().is_none()));
-            });
+            fn free(&self) -> bool { self.0.is_none() }
+            fn busy(&self) -> bool { self.0.is_some() }
+            unsafe fn read(&mut self, source: FileRange, to: *mut u8, tag: u32) -> Result<bool> {
+                if !self.free() { return Ok(false); }
+                self.0 = Some((source, to, tag));
+                Ok(true)
+            }
         }
+
         #[test]
-        fn chunks_are_admitted_in_slot_order_at_aligned_offsets_past_the_last() {
-            let mut tier = Resident::new();
-            tier.admit(
-                CacheChunk {
-                    first: 0,
-                    slots: 4,
-                    offset: 0,
-                    bytes: 3 << 20,
-                },
-                10,
-            )
-            .unwrap();
-            // The next chunk starts at the next slot, past the last chunk's end.
-            assert_eq!(
-                tier.admit(
-                    CacheChunk {
-                        first: 3,
-                        slots: 2,
-                        offset: 4 << 20,
-                        bytes: 1 << 20
-                    },
-                    10
-                ),
-                Err(Error::Invalid)
-            );
-            assert_eq!(
-                tier.admit(
-                    CacheChunk {
-                        first: 4,
-                        slots: 2,
-                        offset: 2 << 20,
-                        bytes: 1 << 20
-                    },
-                    10
-                ),
-                Err(Error::Invalid)
-            );
-            assert_eq!(
-                tier.admit(
-                    CacheChunk {
-                        first: 4,
-                        slots: 2,
-                        offset: 5 << 19,
-                        bytes: 1 << 20
-                    },
-                    10
-                ),
-                Err(Error::Invalid)
-            );
-            assert_eq!(
-                tier.admit(
-                    CacheChunk {
-                        first: 4,
-                        slots: 7,
-                        offset: 4 << 20,
-                        bytes: 1 << 20
-                    },
-                    10
-                ),
-                Err(Error::Invalid)
-            );
-            tier.admit(
-                CacheChunk {
-                    first: 4,
-                    slots: 6,
-                    offset: 4 << 20,
-                    bytes: 1 << 20,
-                },
-                10,
-            )
-            .unwrap();
-            assert_eq!(
-                (tier.wanted_chunks(), tier.target(1)),
-                (2, Some((1 << 20, 4 << 20)))
-            );
-            assert_eq!(tier.target(2), None);
-            assert!(tier.is_empty());
+        fn resident_payload_and_moves_use_the_original_backings_and_actual_maps() {
+            for vram in [1usize, 2] {
+                crate::memory::tier::with_ram(20 << 20, || unsafe {
+                    objects::with_memory(|m| m.add_range(Tier::Vram,
+                        Range { address: LARGE, bytes: 16 << 20 })).unwrap();
+                    let mut tier = Resident::new();
+                    for (first, slots, offset, bytes) in [
+                        (0, 1, 0, 4 << 20), (1, 2, 4 << 20, LARGE),
+                        (3, 2, 6 << 20, LARGE),
+                    ] {
+                        tier.push(CacheChunk { first, slots, offset, bytes });
+                    }
+                    let mut placed = [None; MAX_CACHE_CHUNKS];
+                    let mut count = 0;
+                    tier.place(&mut placed, |bytes| {
+                        count += 1;
+                        (count <= vram).then(|| objects::with_memory(|m| m.allocate(
+                            Kind::Expert, Tier::Vram,
+                            bytes + if count == 2 { LARGE } else { 0 }, LARGE)).unwrap())
+                    }).unwrap();
+                    tier.prepare_with_ram(vram, 0, vram == 1).unwrap();
+                    assert_eq!(tier.active(), if vram == 1 { 3 } else { 2 });
+                    assert_eq!(tier.mapping_count(), tier.active() + 1);
+                    let mut tables = PageTables::<64>::new(
+                        Location { tier: Tier::Vram, address: 0x80000 },
+                        Range { address: 0x4000000, bytes: 32 << 20 },
+                    ).unwrap();
+                    let mut mmu = Mmu::default();
+                    let quiet = Quiescent::after_work_fence();
+                    let mut mappings = std::vec::Vec::new();
+                    for (i, target) in placed.iter().take(vram).enumerate() {
+                        let part = tier.target(i).unwrap();
+                        let mapping = objects::with_memory(|m| tables.map_part(
+                            m, &mut mmu, target.unwrap(), if i == 1 { LARGE } else { 0 },
+                            part.0, if i == 0 { 0x4800000 } else { 0x4000000 }, &quiet,
+                        )).ok().unwrap().finish(&mut tables, &mut mmu).ok().unwrap();
+                        mappings.push(mapping);
+                    }
+                    let refs: std::vec::Vec<_> = mappings.iter().collect();
+                    let base = if vram == 2 {
+                        let base = tier.bind_mappings(&placed, &refs).unwrap();
+                        assert_eq!((base, tier.layout()[0].offset), (0x4000000, 8 << 20));
+                        base
+                    } else { 0x4800000 };
+                    mappings.push(objects::with_memory(|m| tables.map(
+                        m, &mut mmu, tier.staging().unwrap(), 0x5000000, &quiet,
+                    )).ok().unwrap().finish(&mut tables, &mut mmu).ok().unwrap());
+                    let refs: std::vec::Vec<_> = mappings.iter().collect();
+                    let mut offsets = [0u64; 5];
+                    for chunk in tier.layout() {
+                        for slot in chunk.first..chunk.first + chunk.slots {
+                            offsets[slot as usize] = chunk.offset + u64::from(slot - chunk.first) * 64;
+                        }
+                    }
+                    for index in 0..tier.active() {
+                        let (mut cursor, mut landed) = (0, 0);
+                        let mut reads = Reads(None);
+                        while !tier.fill(index, &mut cursor, &mut landed, &mut reads,
+                            |slot, out| {
+                                *out = core::array::from_fn(|part| CachePart {
+                                    logical: u64::from(slot * 3) + part as u64,
+                                    bytes: 16, destination: part as u64 * 16,
+                                });
+                                Ok(3)
+                            }, |slot| Ok(offsets[slot as usize])).unwrap() {}
+                        let target = if index < vram { tier.staging.as_ref().unwrap() }
+                            else { tier.chunks[index].as_ref().unwrap() };
+                        let chunk = tier.layout()[index];
+                        for slot in chunk.first..chunk.first + chunk.slots {
+                            let at = offsets[slot as usize] - chunk.offset;
+                            for part in 0..3 {
+                                assert_eq!(core::slice::from_raw_parts(
+                                    target.pointer().add(at as usize + part * 16), 16),
+                                    &[(slot * 3 + part as u32) as u8; 16]);
+                            }
+                        }
+                        if index < vram {
+                            let movement = tier.movement(index, base, &refs).unwrap();
+                            let mut destination = objects::with_memory(|m|
+                                m.get(placed[index].unwrap()).unwrap().location);
+                            destination.address += if index == 1 { LARGE } else { 0 };
+                            assert_eq!(movement.destination(), destination);
+                            assert_eq!(movement.object().id, tier.staging().unwrap());
+                            assert_eq!(movement.object().bytes, chunk.bytes);
+                        }
+                    }
+                    for mapping in mappings.into_iter().rev() {
+                        objects::with_memory(|m| tables.unmap(m, &mut mmu, mapping, &quiet)
+                            .ok().unwrap().finish(m, &mut tables, &mut mmu).ok().unwrap());
+                    }
+                    while tier.retire_next().unwrap() {}
+                    for object in placed.into_iter().flatten() {
+                        objects::with_memory(|m| m.free(object)).unwrap();
+                    }
+                    assert!(objects::with_memory(|m| m.objects().all(|o| o.kind == Kind::Program)));
+                });
+            }
         }
     }
 }

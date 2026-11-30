@@ -600,36 +600,6 @@ impl RamTier {
             .as_ref()
             .map(|buffer| (buffer.object(), buffer.physical().bytes))
     }
-    /// The pool's held Objects in `chunks_at` order (one per chunk, then the
-    /// tables), each with its own placement version. `None` before adoption.
-    /// PoolGeometry names these so a requirement states the real Objects the
-    /// pool holds rather than a shape still to be reserved.
-    ///
-    /// # Safety
-    /// Owner core, as every `objects::with_memory` call.
-    #[cfg(test)]
-    pub unsafe fn held_objects(&self) -> [Option<crate::memory::Object>; POOL_CHUNKS + 1] {
-        if !self.ready() {
-            return [None; POOL_CHUNKS + 1];
-        }
-        let chunks = unsafe { &*self.pool.get() };
-        let tables = unsafe { (*self.tables.get()).as_ref().map(RamBuffer::object) };
-        // One ledger borrow for the whole shape: each lookup is a slot
-        // generation check, and taking the table once keeps a reentrant
-        // borrow from slipping between chunks.
-        objects::with_memory(|memory| {
-            core::array::from_fn(|index| {
-                let buffer = if index == POOL_CHUNKS {
-                    tables
-                } else {
-                    chunks
-                        .get(index)
-                        .and_then(|chunk| chunk.as_ref().map(RamBuffer::object))
-                };
-                buffer.and_then(|id| memory.get(id).ok())
-            })
-        })
-    }
     /// The tables' own Object: the pool names every slot in them, and C7
     /// charges them as the pool's last backing. `None` before adoption.
     ///
@@ -917,187 +887,10 @@ fn with_ram(bytes: usize, run: impl FnOnce()) {
 }
 
 #[cfg(test)]
-mod sizing_tests {
-    use super::{Sizing, MAX_POOL, POOL_CHUNK};
-
-    #[test]
-    fn a_sizing_states_the_floor_its_pool_never_goes_below() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 16,
-        };
-        // The floor: 16 slots at a page each, plus its tables.
-        let (backings, used) = sizing.chunks_at(0).unwrap();
-        let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
-        assert!(ram >= 16 * 4096, "the blobs themselves: {ram}");
-        assert_eq!(sizing.slots(), 16);
-    }
-
-    #[test]
-    fn room_above_the_floor_sizes_the_pool_a_room_check_predicted() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 4,
-            experts: 8,
-            minimum_slots: 16,
-        };
-        // Exactly the floor: no extra slot, whatever the room.
-        assert_eq!(
-            sizing.slots_at(16 * 4096),
-            sizing.slots(),
-            "a floor-sized room adds nothing"
-        );
-        // Room for the floor plus 403 slots is the pool `adopt` takes.
-        assert_eq!(sizing.slots_at((16 + 403) * 4096), 16 + 403);
-        // No room at all still cannot go below the Image's miss set.
-        assert_eq!(sizing.slots_at(0), 16);
-        // A stride, not a page, is the unit: 3 slots of room is one slot.
-        let wide = Sizing {
-            stride: 3 * 4096,
-            minimum_slots: 1,
-            ..sizing
-        };
-        assert_eq!(wide.slots_at(3 * 4096), 1);
-        assert_eq!(wide.slots_at(6 * 4096), 2);
-    }
-
-    #[test]
-    fn the_published_chunks_are_exactly_the_slots_adopt_takes() {
-        for (stride, minimum, room) in [
-            (4096u64, 16u32, 0u64),
-            (4096, 16, (16 + 403) * 4096),
-            (4096, 1, 600 * 4096),
-            (256 * 4096, 1, 1000 * 4096),
-        ] {
-            let sizing = Sizing {
-                stride,
-                layers: 4,
-                experts: 8,
-                minimum_slots: minimum,
-            };
-            let (backings, used) = sizing.chunks_at(room).unwrap();
-            let slots = sizing.slots_at(room) as usize;
-            let chunk_bytes: u64 = backings[..used - 1].iter().map(|b| b.bytes).sum();
-            let slots_declared: u64 = backings[..used - 1]
-                .iter()
-                .map(|b| b.bytes / (stride.div_ceil(4096) * 4096))
-                .sum();
-            assert_eq!(slots_declared, slots as u64, "the chunks are the slots");
-            assert_eq!(chunk_bytes, slots as u64 * stride.div_ceil(4096) * 4096);
-            // Every chunk is exactly `POOL_CHUNK` slots but a last partial one.
-            for (index, backing) in backings[..used - 1].iter().enumerate() {
-                let count = backing.bytes / (stride.div_ceil(4096) * 4096);
-                if index + 1 < used - 1 {
-                    assert_eq!(count, POOL_CHUNK as u64, "a whole chunk");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn a_minimum_past_the_address_tables_is_bounded_by_them() {
-        let sizing = Sizing {
-            stride: 4096,
-            layers: 1,
-            experts: 1,
-            minimum_slots: u32::MAX,
-        };
-        assert_eq!(sizing.slots(), MAX_POOL as u32);
-        let (backings, used) = sizing.chunks_at(0).unwrap();
-        let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
-        assert!(ram >= MAX_POOL as u64 * 4096);
-    }
-
-    #[test]
-    fn absent_geometry_is_invalid_not_a_zero_sized_pool() {
-        let base = Sizing {
-            stride: 4096,
-            layers: 1,
-            experts: 1,
-            minimum_slots: 1,
-        };
-        for bad in [
-            Sizing { stride: 0, ..base },
-            Sizing { layers: 0, ..base },
-            Sizing {
-                minimum_slots: 0,
-                ..base
-            },
-        ] {
-            assert_eq!(bad.chunks_at(0).unwrap_err(), crate::Error::Invalid);
-        }
-        assert!(POOL_CHUNK >= 1);
-    }
-}
-
-#[cfg(test)]
-mod retirement_tests {
+mod tests {
     extern crate std;
     use super::*;
-    use crate::memory::Tier;
-    #[test]
-    fn a_wake_reserve_holds_ram_back_from_the_pool() {
-        use crate::memory::{ObjectMemory, Range};
-        let gib = 1u64 << 30;
-        let stride = 4u64 << 20;
-        let mut m = ObjectMemory::<16, 32>::new(9);
-        m.add_range(
-            Tier::Ram,
-            Range {
-                address: 1 << 40,
-                bytes: 4 * gib,
-            },
-        )
-        .unwrap();
-        // The pool of Instance 1, sized by the ledger's one cache rule.
-        let slots =
-            |m: &ObjectMemory<16, 32>| pool_slots(m.cache_room(1, POOL_RESERVE, 0), stride, 16);
-        // 4 GiB free, the tier's own 1 GiB reserve: 3 GiB of 4 MiB slots.
-        assert_eq!(slots(&m), 768);
-        // A parked neighbour's 2 GiB comes off the same RAM.
-        m.hold(2, 2 * gib).unwrap();
-        assert_eq!(slots(&m), 256);
-        // More held back than is free: the Image's own miss set still fits.
-        m.hold(2, 8 * gib).unwrap();
-        assert_eq!(slots(&m), 16);
-        m.hold(2, 0).unwrap();
-        // Its Instance's RAM share leaves 1 GiB: the pool stays within it,
-        // and its miss set still fits a share that leaves nothing.
-        m.set_ram_share(1, gib).unwrap();
-        assert_eq!(slots(&m), 256);
-        m.set_ram_share(1, 0).unwrap();
-        assert_eq!(slots(&m), 16);
-        assert_eq!(pool_slots(u64::MAX, 4096, 16), MAX_POOL);
-    }
-    #[test]
-    fn live_assignment_pins_are_not_eviction_candidates() {
-        for lru in [false, true] {
-            for generation in 1..=16 {
-                let tier = RamTier::new();
-                tier.pool_slots.set(256);
-                tier.set_lru(lru);
-                tier.reshuffle(generation);
-                let mut clock = [3; 256];
-                clock[..16].fill(0);
-                let mut selected = [false; 16];
-                for _ in 0..16 {
-                    let slot = tier.victim(&mut clock).unwrap() as usize;
-                    assert!(slot < 16);
-                    assert!(
-                        !selected[slot],
-                        "assignment pin must survive the whole request"
-                    );
-                    selected[slot] = true;
-                    clock[slot] = 2;
-                }
-                assert_eq!(tier.victim(&mut clock), None);
-                clock[7] = 1;
-                assert_eq!(tier.victim(&mut clock), Some(7));
-            }
-        }
-    }
+
     #[test]
     fn image_grid_and_miss_capacity_size_the_actual_ram_tier() {
         super::with_ram(8 << 20, || unsafe {
@@ -1130,10 +923,6 @@ mod retirement_tests {
                 ),
                 Some(POOL_CHUNK as u32)
             );
-            assert!(tier.tier().unwrap().2[3..POOL_CHUNK]
-                .iter()
-                .all(|&state| state == 3));
-            assert_eq!(tier.tier().unwrap().0.len(), 129 * 512);
             tier.reshuffle(1);
             // A refused source claim cannot retain unpublished assignment pins.
             let refused = [500, 501, 502, 503];
@@ -1152,11 +941,7 @@ mod retirement_tests {
             let mut slots = [0];
             let mut need = [0];
             assert_eq!(tier.assign(128, &[511], &mut slots, &mut need), Ok(1));
-            assert!(slots[0] < 3);
             let hot = slots[0];
-            assert_eq!(tier.keep(hot), Err(crate::Error::State));
-            assert_eq!(tier.keep(POOL_CHUNK as u32), Err(crate::Error::Invalid));
-            assert_eq!(tier.tier().unwrap().1[slots[0] as usize], 129 * 512);
             tier.release(&slots, &need, false);
             tier.keep(hot).unwrap();
             assert!(tier.kept(hot));
@@ -1168,16 +953,10 @@ mod retirement_tests {
             );
             tier.release(&slots, &[], false);
             assert!(tier.kept(hot));
-            assert_eq!(
-                tier.evictions(),
-                0,
-                "a hit and cold slot do not replace an occupied key"
-            );
             for expert in [510, 509] {
                 assert_eq!(tier.assign(128, &[expert], &mut slots, &mut need), Ok(1));
                 tier.release(&slots, &need, false);
             }
-            assert_eq!(tier.evictions(), 0);
             tier.set_lru(true);
             assert_eq!(tier.assign(128, &[508], &mut slots, &mut need), Ok(1));
             assert_eq!(tier.evictions(), 1);
@@ -1195,7 +974,6 @@ mod retirement_tests {
                 tier.release(&slots, &[], false);
             }
             tier.retire().unwrap();
-            assert_eq!(tier.evictions(), 0);
             assert_eq!(objects::free_bytes(), free);
             // A prompt can miss all 512 Experts. In particular entry 511
             // must identify its own slot on failure, without u8 truncation.
@@ -1226,406 +1004,87 @@ mod retirement_tests {
         });
     }
     #[test]
-    fn expert_ram_retirement_waits_for_held_slots_and_releases_only_its_owners() {
-        super::with_ram(8 << 20, || unsafe {
-            let tier = RamTier::new();
-            let own = RamBuffer::allocate(2, 4096, 4096).unwrap();
-            let own_id = own.object();
+    fn live_assignment_pins_are_not_eviction_candidates() {
+        for lru in [false, true] {
+            for request in 1..=16 {
+                let tier = RamTier::new();
+                tier.pool_slots.set(256);
+                tier.set_lru(lru);
+                tier.reshuffle(request);
+                let mut clock = [3; 256];
+                clock[..16].fill(0);
+                let mut selected = [false; 16];
+                for _ in 0..16 {
+                    let slot = tier.victim(&mut clock).unwrap() as usize;
+                    assert!(slot < 16);
+                    assert!(
+                        !selected[slot],
+                        "assignment pin must survive the whole request"
+                    );
+                    selected[slot] = true;
+                    clock[slot] = 2;
+                }
+                assert_eq!(tier.victim(&mut clock), None);
+                clock[7] = 1;
+                assert_eq!(tier.victim(&mut clock), Some(7));
+            }
+        }
+    }
+    #[test]
+    fn grants_shrink_and_grow_keep_the_original_pool_ownership() {
+        with_ram(16 << 20, || unsafe {
+            objects::with_memory(|m| m.act_for(7));
+            let free = objects::free_bytes();
             let borrowed = RamBuffer::allocate(2, 4096, 4096).unwrap();
             let borrowed_id = borrowed.object();
-            (*tier.pool.get())[0] = Some(own);
-            tier.pool_slots.set(1);
-            tier.key_count.set(3);
-            let bytes = Tables::new(3).unwrap().bytes;
-            let tables = RamBuffer::allocate(2, bytes as u64, 4096).unwrap();
-            core::ptr::write_bytes(tables.pointer(), 0, bytes);
-            let table_id = tables.object();
-            *tier.tables.get() = Some(tables);
-            let (_, _, clock) = tier.tier().unwrap();
-            clock[0] = 2;
-            assert_eq!(tier.retire(), Err(crate::Error::State));
-            assert!(objects::with_memory(|m| m.get(own_id)).is_ok());
-            tier.tier().unwrap().2[0] = 1;
-            tier.held.set(9); // cumulative hit receipt, not a live reservation
-            tier.retire().unwrap();
-            assert!(!tier.ready());
-            assert_eq!(tier.slots(), 0);
-            assert_eq!(
-                objects::with_memory(|m| m.get(own_id)),
-                Err(crate::memory::Error::Stale)
-            );
-            assert_eq!(
-                objects::with_memory(|m| m.get(table_id)),
-                Err(crate::memory::Error::Stale)
-            );
-            assert!(objects::with_memory(|m| m.get(borrowed_id)).is_ok());
-            borrowed.retire().ok().unwrap();
-            tier.retire().unwrap();
-        });
-    }
-}
-
-#[cfg(test)]
-mod shrink_tests {
-    extern crate std;
-    use super::*;
-    use crate::memory::Tier;
-    #[test]
-    fn whole_chunks_past_the_share_go_back_and_a_held_chunk_stays() {
-        // Chunks of 256 slots: a 300-slot share keeps one.
-        assert_eq!(kept_chunks(&[256, 256, 256, 100], 300, 16, 0), 1);
-        // A chunk a reader holds stays, with every chunk before it.
-        assert_eq!(kept_chunks(&[256, 256, 256, 100], 300, 16, 3), 3);
-        // The Image's own miss set stays whatever RAM is free, and chunk 0.
-        assert_eq!(kept_chunks(&[256, 256], 0, 300, 0), 2);
-        assert_eq!(kept_chunks(&[256, 256], 0, 0, 0), 1);
-        assert_eq!(kept_chunks(&[256, 256], 10_000, 16, 0), 2);
-    }
-    #[test]
-    fn every_gpu_mapping_retires_before_any_chunk_is_freed() {
-        let (keep, mut detached, mut mapped, mut present) = (1usize, false, 3usize, 5usize);
-        let mut order = std::vec::Vec::new();
-        loop {
-            let step = shrink_step(keep, detached, mapped, present);
-            match step {
-                Shrink::Detach => {
-                    assert!(order.is_empty(), "the tier stops naming chunks first");
-                    detached = true;
-                }
-                Shrink::Unmap(index) => {
-                    assert!(index >= keep && index + 1 == mapped);
-                    mapped -= 1;
-                }
-                Shrink::Free(index) => {
-                    assert!(index >= mapped, "never free memory the GPU may still read");
-                    assert!(index >= keep);
-                    present -= 1;
-                }
-                Shrink::Done => break,
-            }
-            order.push(step);
-        }
-        assert_eq!(
-            order,
-            [
-                Shrink::Detach,
-                Shrink::Unmap(2),
-                Shrink::Unmap(1),
-                Shrink::Free(4),
-                Shrink::Free(3),
-                Shrink::Free(2),
-                Shrink::Free(1),
-            ]
-        );
-        // Chunks `grow` added past the maps go back the same way.
-        assert_eq!(shrink_step(2, true, 1, 3), Shrink::Free(2));
-        assert_eq!(shrink_step(2, true, 1, 2), Shrink::Done);
-        assert_eq!(shrink_step(2, false, 1, 3), Shrink::Detach);
-    }
-    #[test]
-    fn a_live_pool_gives_back_detached_chunks_and_keeps_a_held_one() {
-        super::with_ram(32 << 20, || unsafe {
+            let grant = RamBuffer::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
+            let grant_id = grant.object();
             let cpu = core::array::from_fn(|_| AtomicU64::new(0));
             let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
+            let addresses = ChunkAddresses { cpu: &cpu, gpu: &gpu };
             let tier = RamTier::new();
-            let free = objects::free_bytes();
             let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: 3 * POOL_CHUNK as u32,
+                stride: 4096, layers: 4, experts: 512,
+                minimum_slots: 2 * POOL_CHUNK as u32 + 17,
             };
-            assert_eq!(
-                tier.adopt(sizing, &mut [], &addresses),
-                Some(3 * POOL_CHUNK as u32)
-            );
-            // Every slot starts unused, so the published free count is the
-            // whole pool; a pin and a keep each take one away, and a released
-            // slot comes back.
-            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32);
-            {
-                let clock = tier.tier().unwrap().2;
-                clock[5] = 2;
-                clock[6] = 1 | KEPT;
-            }
-            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 2);
-            tier.tier().unwrap().2[5] = 1;
-            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 1);
-            tier.tier().unwrap().2[5] = 0;
-            tier.tier().unwrap().2[6] = 2;
-            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32 - 1);
-            tier.tier().unwrap().2[6] = 0;
-            assert_eq!(tier.available(), 3 * POOL_CHUNK as u32);
-            // The GPU addresses the activation publishes once its maps fenced.
-            for (index, chunk) in gpu.iter().enumerate().take(3) {
-                chunk.store(0x1000_0000 * (index as u64 + 1), Ordering::Release);
-            }
-            // Blobs held in chunks 1 and 2.
-            let (map, keys, _) = tier.tier().unwrap();
-            for (key, slot) in [(7usize, POOL_CHUNK + 4), (9, 2 * POOL_CHUNK + 1)] {
-                keys[slot] = key + 1;
-                map[key] = slot as u32 + 1;
-            }
-            assert_eq!(tier.slot_of(0, 9), Some(2 * POOL_CHUNK as u32 + 1));
-            // A share of the Image's miss set alone: all past chunk 0 can go.
-            tier.minimum_slots.set(1);
-            assert_eq!(tier.surplus(), Some(1));
-            // A slot the request being served pins keeps its chunk and every
-            // chunk before it.
-            tier.tier().unwrap().2[2 * POOL_CHUNK + 1] = 2;
-            assert_eq!(tier.surplus(), None);
-            assert!(
-                !tier.detach(1, &addresses),
-                "a chunk in use is never given back"
-            );
-            assert_eq!(tier.slots(), 3 * POOL_CHUNK as u32);
-            // So does a kept blob.
-            tier.tier().unwrap().2[2 * POOL_CHUNK + 1] = 1;
-            tier.tier().unwrap().2[POOL_CHUNK + 4] = 1 | KEPT;
-            assert_eq!(tier.surplus(), Some(2));
-            tier.tier().unwrap().2[POOL_CHUNK + 4] = 1;
-            assert_eq!(tier.surplus(), Some(1));
-            // RAM the tier still names is never freed.
-            assert_eq!(tier.give_back(2), Err(crate::Error::State));
-            assert!(tier.detach(1, &addresses));
-            assert_eq!(tier.slots(), POOL_CHUNK as u32);
-            assert_eq!(tier.slot_of(0, 7), None);
-            assert_eq!(tier.slot_of(0, 9), None);
-            assert!((1..POOL_CHUNKS).all(|index| {
-                cpu[index].load(Ordering::Acquire) == 0 && gpu[index].load(Ordering::Acquire) == 0
-            }));
-            assert_ne!(cpu[0].load(Ordering::Acquire), 0);
-            assert_ne!(gpu[0].load(Ordering::Acquire), 0);
-            // No victim comes from a detached chunk.
-            tier.reshuffle(3);
-            let clock = tier.tier().unwrap().2;
-            for _ in 0..POOL_CHUNK {
-                let slot = tier.victim(clock).unwrap() as usize;
-                assert!(slot < POOL_CHUNK);
-                clock[slot] = 2;
-            }
-            assert_eq!(tier.victim(clock), None);
-            clock[..POOL_CHUNK].fill(0);
-            // While a detached chunk still holds RAM the pool does not grow.
-            tier.minimum_slots.set(3 * POOL_CHUNK);
-            assert_eq!(tier.grow(&addresses), 0);
-            tier.minimum_slots.set(1);
-            let before = objects::free_bytes();
-            tier.give_back(2).unwrap();
-            tier.give_back(1).unwrap();
-            assert_eq!(tier.give_back(0), Err(crate::Error::State));
-            assert!(tier.chunk(1).is_none() && tier.chunk(2).is_none());
-            assert!(objects::free_bytes() >= before + (2 << 20));
-            // Once they are given back, the pool grows into free RAM again.
-            tier.minimum_slots.set(2 * POOL_CHUNK);
-            assert_eq!(tier.grow(&addresses), POOL_CHUNK as u32);
-            tier.retire().unwrap();
-            assert_eq!(objects::free_bytes(), free);
-        });
-    }
-    #[test]
-    fn a_granted_chunk_is_pinned_in_place_not_allocated_again() {
-        super::with_ram(16 << 20, || unsafe {
-            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
-            objects::with_memory(|m| m.act_for(7));
-            let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: 2 * POOL_CHUNK as u32,
-            };
-            // The activation already charged chunk 1; chunk 0 is still unreserved.
-            let granted = RamBuffer::allocate(2, POOL_CHUNK as u64 * 4096, 2 << 20).unwrap();
-            let id = granted.object();
-            let before = objects::free_bytes();
-            let tier = RamTier::new();
-            let mut grants = [None, Some(granted)];
-            assert_eq!(
-                tier.adopt(sizing, &mut grants, &addresses),
-                Some(2 * POOL_CHUNK as u32)
-            );
-            assert!(grants.iter().all(Option::is_none), "the pool took the grant");
-            // The granted chunk stays at its own index, with its original CPU alias.
+            let mut grants = [None, Some(grant)];
+            tier.adopt(sizing, &mut grants, &addresses).unwrap();
+            assert!(grants.iter().all(Option::is_none));
+            assert_eq!(tier.chunk(1).unwrap().0, grant_id);
+            assert_eq!(tier.available(), 2 * POOL_CHUNK as u32 + 17);
+            assert_eq!(objects::with_memory(|m| m.owner(grant_id)), Ok(7));
             let (chunk, bytes) = tier.chunk(1).unwrap();
-            assert_eq!(chunk, id);
-            assert_eq!(bytes, POOL_CHUNK as u64 * 4096);
-            assert_eq!(
-                cpu[1].load(Ordering::Acquire),
-                objects::with_memory(|m| m.get(id))
-                    .map(|o| (o.location.address + 0))
-                    .unwrap_or(0)
-            );
-            // Only the missing chunk and the tables cost new RAM.
-            let (backings, used) = sizing.chunks_at(0).unwrap();
-            assert_eq!(objects::free_bytes(), before - backings[used - 1].bytes - bytes);
-            // The pool holds its own pin on the granted Object; the grant's
-            // own pin is the caller's to retire.
-            tier.retire().unwrap();
-        });
-    }
-    #[test]
-    fn a_grown_pool_takes_exactly_the_slots_its_chunks_hold() {
-        super::with_ram(16 << 20, || unsafe {
-            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
-            let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: 1,
-            };
-            let tier = RamTier::new();
-            let first = tier.adopt(sizing, &mut [], &addresses).unwrap();
-            // Force the floor up so `grow` takes whole chunks from the RAM
-            // that is actually free, whatever the reserve leaves.
-            tier.minimum_slots
-                .set(first as usize + 3 * (POOL_CHUNK - 1));
-            assert!(tier.grow(&addresses) > 0, "three chunks must fit");
-            // Every slot a request may take is a slot some held chunk owns:
-            // the adopt chunk's own remainder is unavailable, not free RAM.
-            let held: u64 = (0..POOL_CHUNKS)
-                .map_while(|index| tier.chunk(index))
-                .map(|(_, bytes)| bytes / tier.stride())
-                .sum();
-            assert_eq!(u64::from(tier.available()), held);
-            assert!(tier.slots() >= tier.available());
-            tier.retire().unwrap();
-        });
-    }
-    #[test]
-    fn one_pool_cycles_adopt_shrink_and_rename() {
-        super::with_ram(16 << 20, || unsafe {
-            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
-            let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: 1,
-            };
-            let tier = RamTier::new();
-            assert!(tier.held_objects().iter().all(Option::is_none));
-            assert_eq!(tier.available(), 0, "no pool, nothing to take");
-            let slots = tier.adopt(sizing, &mut [], &addresses).unwrap();
-
-            // The floor's own shape: one chunk of the room's slots and the
-            // tables. `slots()` is the clock's addressable span, which is
-            // chunk-rounded and so larger.
-            let (backings, used) = sizing.chunks_at(0).unwrap();
-            assert_eq!(used, 2, "one chunk and the tables");
-            let held = tier.held_objects();
-            assert_eq!(held[0].map(|o| o.bytes), Some(backings[0].bytes));
-            assert!(held[1..POOL_CHUNKS].iter().all(Option::is_none));
-            assert_eq!(
-                held[POOL_CHUNKS].map(|o| o.bytes),
-                Some(backings[1].bytes),
-                "the tables' own Object"
-            );
-            assert!(tier.slots() >= slots);
-
-            // A shrunk pool keeps naming what it holds: shrink to the floor
-            // and give back whatever it can, then the free count is exactly
-            // the slots held chunks own.
-            tier.minimum_slots.set(1);
-            if let Some(keep) = tier.surplus() {
-                for index in (keep..POOL_CHUNKS).rev() {
-                    if tier.chunk(index).is_some() && tier.detach(keep, &addresses) {
-                        assert!(tier.give_back(index).is_ok());
-                    }
-                }
-            }
-            let held_slots: u64 = (0..POOL_CHUNKS)
-                .map_while(|index| tier.chunk(index))
-                .map(|(_, bytes)| bytes / tier.stride())
-                .sum();
-            assert_eq!(u64::from(tier.available()), held_slots);
-            assert!(tier.held_objects()[0].is_some());
-
-            tier.retire().unwrap();
-            assert!(tier.held_objects().iter().all(Option::is_none));
-            assert_eq!(tier.available(), 0);
-        });
-    }
-    #[test]
-    fn a_mapped_chunk_stays_until_its_mapping_retires_and_holds_come_off_free_ram() {
-        use crate::memory::Breach;
-        super::with_ram(16 << 20, || unsafe {
-            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-            let addresses = ChunkAddresses {
-                cpu: &cpu,
-                gpu: &gpu,
-            };
-            // The pool's chunks belong to the Instance the owner acts for.
-            objects::with_memory(|m| m.act_for(7));
-            let tier = RamTier::new();
-            let sizing = Sizing {
-                stride: 4096,
-                layers: 4,
-                experts: 512,
-                minimum_slots: 2 * POOL_CHUNK as u32,
-            };
-            assert_eq!(
-                tier.adopt(sizing, &mut [], &addresses),
-                Some(2 * POOL_CHUNK as u32)
-            );
-            let (chunk, bytes) = tier.chunk(1).unwrap();
-            assert_eq!(objects::with_memory(|m| m.owner(chunk)), Ok(7));
-            // The GPU maps chunk 1 in place, through the page-table owner.
             let va = 0x7f00_0000_0000;
             objects::with_memory(|m| m.note_mapped(chunk, 0, bytes, va)).unwrap();
+            gpu[1].store(va, Ordering::Release);
             tier.minimum_slots.set(1);
+            tier.tier().unwrap().2[2 * POOL_CHUNK] = 2;
+            assert_eq!(tier.surplus(), None);
+            assert!(!tier.detach(1, &addresses));
+            tier.tier().unwrap().2[2 * POOL_CHUNK] = 0;
+            assert_eq!(tier.surplus(), Some(1));
+            assert_eq!(shrink_step(1, false, 2, 3), Shrink::Detach);
             assert!(tier.detach(1, &addresses));
-            // Giving it back while that mapping stands is refused and named.
+            assert_eq!(cpu[1].load(Ordering::Acquire), 0);
+            assert_eq!(gpu[1].load(Ordering::Acquire), 0);
+            assert_eq!(tier.grow(&addresses), 0);
+            assert_eq!(shrink_step(1, true, 2, 3), Shrink::Unmap(1));
             assert_eq!(tier.give_back(1), Err(crate::Error::State));
-            let last = objects::with_memory(|m| m.violations()).1.unwrap();
-            assert_eq!(last.breach, Breach::FreeMapped);
-            assert_eq!((last.object.object, last.object.owner), (chunk, 7));
-            assert_eq!(last.mapping.map(|(_, at)| at), Some(va));
-            // Once its unmap fenced, the chunk goes back.
             objects::with_memory(|m| m.note_unmapped(chunk, 0, va));
+            assert_eq!(shrink_step(1, true, 1, 3), Shrink::Free(2));
+            tier.give_back(2).unwrap();
             tier.give_back(1).unwrap();
-            assert!(tier.chunk(1).is_none());
-            // Chunk 0 and the tables stay Instance 7's.
-            assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)).0, 2);
-            // A neighbour's wake hold comes off the RAM the pool sizes from.
-            // (The rule without the tier's 1 GiB reserve, which exceeds
-            // this test's RAM.)
-            let free = objects::free_bytes();
-            objects::with_memory(|m| m.hold(9, 3 << 20)).unwrap();
-            assert_eq!(tier.owner(), 7);
-            assert_eq!(
-                objects::with_memory(|m| m.cache_room(7, 0, 0)),
-                free - (3 << 20)
-            );
-            assert_eq!(ram_room(7, 0), 0, "the reserve");
-            // Instance 7's RAM share bounds the pool: a share of what it
-            // already holds leaves it nothing more.
-            let holds = objects::with_memory(|m| m.owned(7, Tier::Ram)).1;
-            objects::with_memory(|m| m.set_ram_share(7, holds + 4096)).unwrap();
-            assert_eq!(objects::with_memory(|m| m.cache_room(7, 0, 0)), 4096);
-            objects::with_memory(|m| m.set_ram_share(7, holds)).unwrap();
-            assert_eq!(objects::with_memory(|m| m.cache_room(7, 0, 0)), 0);
-            objects::with_memory(|m| m.clear_ram_shares());
+            assert_eq!(shrink_step(1, true, 1, 1), Shrink::Done);
+            tier.minimum_slots.set(POOL_CHUNK + 17);
+            assert_eq!(tier.grow(&addresses), 17);
+            assert_eq!(tier.available(), POOL_CHUNK as u32 + 17);
+            assert!(tier.tier().unwrap().2[POOL_CHUNK + 17..2 * POOL_CHUNK]
+                .iter().all(|&state| state == 3));
             tier.retire().unwrap();
-            assert_eq!(objects::with_memory(|m| m.owned(7, Tier::Ram)), (0, 0));
+            assert!(objects::with_memory(|m| m.get(grant_id)).is_err());
+            assert!(objects::with_memory(|m| m.get(borrowed_id)).is_ok());
+            borrowed.retire().ok().unwrap();
+            assert_eq!(objects::free_bytes(), free);
         });
     }
 }

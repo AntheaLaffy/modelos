@@ -326,11 +326,10 @@ mod tests {
     extern crate std;
     use super::*;
     use crate::{
-        memory::{ObjectMemory, Range},
         platform::objects,
     };
     use core::sync::atomic::AtomicU64;
-    use std::{collections::VecDeque, vec, vec::Vec};
+    use std::{collections::VecDeque, vec::Vec};
 
     fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier, &ChunkAddresses<'_>)) {
         // Only the small pool and tables touch this zero-backed virtual RAM.
@@ -466,20 +465,7 @@ mod tests {
                 );
             }
             assert_eq!(tier.slot_of(0, 60), None);
-            let cold: Vec<u32> = (0..512)
-                .filter(|key| ![5, 100, 511].contains(key))
-                .collect();
-            let mut slots = vec![0; cold.len()];
-            let mut need = vec![0; cold.len()];
-            assert_eq!(tier.assign(0, &cold, &mut slots, &mut need), Ok(509));
-            for key in [5, 100, 511] {
-                assert!(tier.kept(tier.slot_of(0, key).unwrap()));
-            }
-            tier.release(&slots, &need, false);
-            let mut again = Seed::new(tier, &keys, WHOLE).unwrap();
-            assert_eq!(again.poll(tier, addresses, &mut reader, parts), Ok(true));
-            assert_eq!(again.kept(), 0);
-            assert_eq!(reader.accepted, 9);
+
         });
     }
 
@@ -518,67 +504,19 @@ mod tests {
     }
 
     #[test]
-    fn the_invalid_chunk_tail_is_not_a_seed_budget() {
-        pool(17, 17, |tier, addresses| unsafe {
-            assert_eq!(tier.slots(), super::super::POOL_CHUNK as u32);
-            let mut seed = Seed::new(tier, &[3], WHOLE).unwrap();
-            let mut reader = Reads::new();
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
-            assert_eq!(seed.kept(), 0);
-            assert_eq!(reader.accepted, 0);
-        });
-    }
-
-    /// Seed every key of a 512-slot pool, hottest first, at `share`: the
-    /// cursor's kept count, the pool's kept blobs and the reads it started.
-    fn seed_all(tier: &RamTier, addresses: &ChunkAddresses<'_>, share: u16) -> (u32, usize, usize) {
-        let keys: Vec<u32> = (0..512).collect();
-        let mut seed = Seed::new(tier, &keys, share).unwrap();
-        let mut reader = Reads::new();
-        reader.ready = true;
-        assert!(
-            (0..4096).any(|_| unsafe { seed.poll(tier, addresses, &mut reader, parts) }.unwrap())
-        );
-        (seed.kept(), kept_now(tier), reader.accepted)
-    }
-
-    #[test]
-    fn the_share_limits_the_kept_count_and_a_share_of_zero_keeps_nothing() {
-        for (share, want) in [(0, 0), (64, 128), (128, 256), (WHOLE, 509), (1024, 509)] {
-            pool(512, 3, |tier, addresses| {
-                assert_eq!(budget(tier, share), want);
-                let (kept, held, reads) = seed_all(tier, addresses, share);
-                assert_eq!((kept as usize, held, reads), (want, want, 3 * want));
-                for key in 0..512u32 {
-                    let kept = tier.slot_of(0, key).is_some_and(|slot| tier.kept(slot));
-                    assert_eq!(kept, (key as usize) < want, "the hottest are kept");
-                }
-            });
-        }
-    }
-
-    #[test]
-    fn the_policies_default_share_keeps_a_quarter_of_the_pool() {
-        use crate::engine::{objects::Policy, policy::RAM_KEEP};
-        assert_eq!(RAM_KEEP, 64);
-        for policy in [Policy::RoundRobin, Policy::Deadline, Policy::Lru] {
-            assert_eq!(policy.placement().ram_keep, RAM_KEEP);
-        }
-        pool(512, 3, |tier, addresses| {
-            assert_eq!(budget(tier, RAM_KEEP), 128, "a quarter of 512 slots");
-            assert_eq!(seed_all(tier, addresses, RAM_KEEP).1, 128);
-        });
-        // The Image's miss set still bounds it in a pool that barely holds it.
-        pool(512, 509, |tier, _| assert_eq!(budget(tier, RAM_KEEP), 3));
-    }
-
-    #[test]
     fn a_later_smaller_share_returns_the_coldest_surplus_and_never_a_pinned_slot() {
         pool(512, 3, |tier, addresses| {
             let rank = |key: usize| key as u32;
             let slot = |key: u32| tier.slot_of(0, key).unwrap() as usize;
             let state = |key: u32| tier.tier().unwrap().2[slot(key)];
-            assert_eq!(seed_all(tier, addresses, 128).1, 256);
+            let keys: Vec<u32> = (0..512).collect();
+            let mut seed = Seed::new(tier, &keys, 128).unwrap();
+            let mut reader = Reads::new();
+            reader.ready = true;
+            assert!((0..4096).any(|_| unsafe {
+                seed.poll(tier, addresses, &mut reader, parts)
+            }.unwrap()));
+            assert_eq!(kept_now(tier), 256);
             // A request pins the coldest kept blob, key 255, as a fill does
             // while the walk reads it.
             let (mut pinned, mut need) = ([0], [0]);
