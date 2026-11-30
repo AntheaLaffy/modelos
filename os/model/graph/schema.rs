@@ -388,8 +388,8 @@ impl<'a> Graph<'a> {
         };
         // Every name, term and operand is checked once here, so a walk over
         // the graph meets no malformed record.
-        for i in 0..header.buffers {
-            let b = graph.buffer(i)?;
+        for bytes in buffers {
+            let b: BufferSpec = read(bytes)?;
             graph.name(b.name)?;
             for t in b.dims {
                 match t.kind {
@@ -400,8 +400,8 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        for i in 0..header.stages {
-            let s = graph.stage(i)?;
+        for bytes in stages {
+            let s: StageSpec = read(bytes)?;
             graph.name(s.op)?;
             if s.count as usize > OPERANDS
                 || s.first > s.last
@@ -411,16 +411,13 @@ impl<'a> Graph<'a> {
             {
                 return Err(Error::Invalid);
             }
-            for o in &s.operands[..s.count as usize] {
-                let valid = match o.kind {
-                    Operand::BUFFER => o.index < header.buffers,
-                    Operand::FACT => o.index < header.facts,
-                    Operand::WEIGHT | Operand::STATE | Operand::LIVE | Operand::CONSTANT => true,
-                    _ => false,
-                };
-                if !valid {
-                    return Err(Error::Invalid);
-                }
+            if s.operands[..s.count as usize].iter().any(|o| match o.kind {
+                Operand::BUFFER => o.index >= header.buffers,
+                Operand::FACT => o.index >= header.facts,
+                Operand::WEIGHT | Operand::STATE | Operand::LIVE | Operand::CONSTANT => false,
+                _ => true,
+            }) {
+                return Err(Error::Invalid);
             }
         }
         Ok(graph)
