@@ -77,3 +77,10 @@ self.geometry = self.geometry.naming(&unsafe { self.tier.held_objects() })?;
 `naming` 会校验 extent/tier/version，不符返回 `Stale`；chunk 前缀有空位也是 `Stale`。`geometry` 的类型是
 `PoolGeometry`（`Copy`），重命名只换值，不动已发布的 slice 布局。这样 C7 对 `object == Some` 的 backing 计已计费，
 其余照常 charge，且 `ExpertRequirements::check` 现在要求同一 Object 只出现一个 extent。
+
+## 10:1x C6 当前可用数（`e71e7e8ee`，Step 期读取）
+
+`RamTier::available() -> u32`：只读 clock 的当前可用 slot（`KEPT == 0 && CLASS < 2`），未 adopt 时 0；
+`detach` 后的 slot 读 3（unavailable），不计入。`claimable_prefix` 已改用它，两处不会分歧。
+Step 期请由 C6 侧在核对 `ReadyFacts::expert_capacity().generation` 与 `pool_slots` 后发布该值；
+C7 仍只持有 granted capacity，不推断 free。
