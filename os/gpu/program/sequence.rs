@@ -374,6 +374,9 @@ impl RecordedProgram<'_> {
         storage.validate()?;
         let layout = self.layout;
         let addresses = SlotAddresses::for_storage(storage);
+        if relocated && self.relocations.is_empty() {
+            return Err(Error::Unsupported);
+        }
         // A retained recording cannot initialize the inherited context.
         if storage.initialize_context
             || layout.release_value != storage.value
@@ -508,6 +511,7 @@ pub struct Sequence<'a> {
     packets: u32,
     copies: u32,
     failed: bool,
+    live_worker_flags: bool,
     descriptor_upload: Option<(u64, u32)>,
     relocations: Option<RelocationTrace<'a>>,
 }
@@ -560,6 +564,7 @@ impl<'a> Sequence<'a> {
             packets: 0,
             copies: 0,
             failed: false,
+            live_worker_flags: false,
             descriptor_upload: None,
             relocations: None,
         })
@@ -578,7 +583,7 @@ impl<'a> Sequence<'a> {
     }
 
     /// Collect typed relocation sites while the original Sequence records.
-    /// `finish_relocatable` checks that every required site was recorded.
+    /// `finish_template` checks that every required site was recorded.
     pub fn with_relocations(mut self, slots: &'a mut [RelocationSlot]) -> Self {
         let mut trace = RelocationTrace::new(slots);
         if self.initialize || self.words != 0 || self.kernels != 0 || self.relocations.is_some() {
@@ -794,6 +799,7 @@ impl<'a> Sequence<'a> {
     ) -> Result<()> {
         self.append(|sequence| {
             sequence.fixed_only();
+            sequence.live_worker_flags |= progress.is_some();
             sequence.start_timing()?;
             if sequence.run_value == 0 {
                 sequence.run_value = sequence.value()?;
@@ -997,6 +1003,7 @@ impl<'a> Sequence<'a> {
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
             if slot.external {
+                sequence.live_worker_flags = true;
                 sequence.fixed_only();
             } else {
                 sequence.note_relocation(RelocationSite::Copy { slot, operands });
@@ -1021,6 +1028,7 @@ impl<'a> Sequence<'a> {
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
+            sequence.live_worker_flags = true;
             sequence.fixed_only();
             sequence.check_flag(flag)?;
             let at = usize::try_from(sequence.list.last.ok_or(Error::Invalid)?)
@@ -1038,6 +1046,7 @@ impl<'a> Sequence<'a> {
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
+            sequence.live_worker_flags = true;
             sequence.fixed_only();
             sequence.check_flag(flag)?;
             let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
@@ -1052,10 +1061,13 @@ impl<'a> Sequence<'a> {
         self.finish_recording()
     }
 
-    /// Finish a Program and require a complete relocation manifest.
-    pub fn finish_relocatable(mut self) -> Result<RecordedProgram<'a>> {
+    /// Seal a Program for retention. Without relocation storage the commands
+    /// may only be rebound to the original slot. A requested trace must be complete.
+    pub fn finish_template(mut self) -> Result<RecordedProgram<'a>> {
         let recording = self.finish_recording()?;
-        let trace = self.relocations.take().ok_or(Error::Unsupported)?;
+        if self.initialize || self.live_worker_flags || recording.kernels == 0 {
+            return Err(Error::Unsupported);
+        }
         let addresses = SlotAddresses {
             descriptors: self.base,
             descriptor_source: self.descriptor_upload.map(|(source, _)| source),
@@ -1064,7 +1076,10 @@ impl<'a> Sequence<'a> {
         };
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
-        let relocations = trace.finish(descriptors, push_words, addresses, recording)?;
+        let relocations = match self.relocations {
+            Some(trace) => trace.finish(descriptors, push_words, addresses, recording)?,
+            None => &[],
+        };
         Ok(RecordedProgram {
             addresses,
             layout: RecordedLayout {
@@ -1350,7 +1365,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        let image = sequence.finish_relocatable().unwrap();
+        let image = sequence.finish_template().unwrap();
         let mut kernels = crate::gpu::program::relocation::sites(image.relocations)
             .filter_map(|site| match site {
                 RelocationSite::Kernel(arguments) => Some(arguments),
@@ -1373,6 +1388,123 @@ mod encoding_tests {
             &[0x55; 1144],
         );
         assert_eq!(second.next, None);
+    }
+
+    #[test]
+    fn fixed_template_replays_native_and_captured_kernels_in_the_original_slot() {
+        use crate::{
+            gpu::program::{ProgramTemplate, Storage},
+            memory::{state::transfer::MappedRange, Tier},
+            model::graph::{ShapeClassId, TemplateKey},
+        };
+        use core::{cell::UnsafeCell, sync::atomic::AtomicU32};
+
+        let mut owner = test_support::Owner::new();
+        let descriptors = owner.map_in(Tier::Ram, 0x500000000, 8192);
+        let commands = owner.map_in(Tier::Ram, 0x600000000, 4096);
+        let descriptors = MappedRange::new(&descriptors, 0, 8192).unwrap();
+        let signal = MappedRange::new(&commands, 1024, 4).unwrap();
+        let worker = AtomicU32::new(0);
+        let ready = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&commands, 1032, 4).unwrap(), &worker, 1)
+        }.unwrap();
+        let entry = prototype();
+        let invocation = op();
+        let captured = launch::qmd_with_local(
+            &launch::Launch {
+                program: entry.program,
+                code_bytes: entry.code_bytes,
+                registers: entry.registers,
+                barriers: entry.barriers,
+                shared_bytes: entry.shared_section_bytes,
+                local_bytes: entry.local_bytes,
+                grid: invocation.grid,
+                block: invocation.block,
+                constants: entry.constants,
+                release_address: signal.address(),
+                release_value: 91,
+            },
+            &invocation.local,
+        ).unwrap();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0; 256];
+        let mut saved_stage = [0; 8192];
+        let mut saved_push = [0; 256];
+
+        for live_worker in [true, false] {
+            let mut sequence = Sequence::new(
+                &mut stage.0,
+                descriptors.address(),
+                &mut push,
+                &invocation.windows,
+                &invocation.local,
+                signal.address(),
+                91,
+                false,
+            ).unwrap();
+            sequence.kernel(
+                &entry,
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                invocation.grid,
+                invocation.block,
+                0,
+                None,
+            ).unwrap();
+            sequence.captured(&captured, None, None).unwrap();
+            if live_worker {
+                sequence.wait_external(&ready).unwrap();
+                assert!(matches!(sequence.finish_template(), Err(Error::Unsupported)));
+                continue;
+            }
+            let recorded = sequence.finish_template().unwrap();
+            assert!(recorded.relocations.is_empty());
+            let key = TemplateKey {
+                image: descriptors.mapping().object(),
+                graph_version: 1,
+                shape: ShapeClassId(1),
+                vocabulary_abi: 1,
+            };
+            let template = ProgramTemplate::retain(
+                key,
+                &recorded,
+                None,
+                TemplateStorage {
+                    descriptors: &mut saved_stage,
+                    push_words: &mut saved_push,
+                    relocations: &mut [],
+                },
+            ).ok().unwrap();
+            let expected = recorded.recording();
+            let signal_cpu = UnsafeCell::new(0);
+            let mut replacement_stage = Stage([0xff; 8192]);
+            let mut replacement_push = [u32::MAX; 256];
+            let mut replacement = Storage {
+                descriptors,
+                descriptor_source: None,
+                descriptor_bytes: &mut replacement_stage.0,
+                push: MappedRange::new(&commands, 0, 1024).unwrap(),
+                push_words: &mut replacement_push,
+                signal: MappedRange::new(&commands, 1028, 4).unwrap(),
+                signal_cpu: &signal_cpu,
+                value: 91,
+                windows: DriverWindows {
+                    local: invocation.windows.local,
+                    shared: invocation.windows.shared,
+                },
+                local: invocation.local,
+                timing: None,
+                initialize_context: false,
+            };
+            assert_eq!(template.prepare(&mut replacement, None, true), Err(Error::Unsupported));
+            assert_eq!(template.prepare(&mut replacement, None, false), Err(Error::Invalid));
+            assert_eq!(replacement.push_words[0], u32::MAX);
+            replacement.signal = signal;
+            assert_eq!(template.prepare(&mut replacement, None, false), Ok(expected));
+            assert_eq!(expected.kernels, 2);
+            assert_eq!(&replacement.descriptor_bytes[..expected.bytes], recorded.descriptors());
+            assert_eq!(&replacement.push_words[..expected.words], recorded.push_words());
+        }
     }
 
     #[test]
@@ -1420,7 +1552,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        let recorded = sequence.finish_relocatable().unwrap();
+        let recorded = sequence.finish_template().unwrap();
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
         let mut relocations = [RelocationSlot::EMPTY; 16];
@@ -1448,7 +1580,7 @@ mod encoding_tests {
                 recorded.push_words(),
             )
             .unwrap();
-        let refused = match ProgramTemplate::retain_relocatable(
+        let refused = match ProgramTemplate::retain(
             key,
             &recorded,
             Some(upload),
@@ -1463,7 +1595,7 @@ mod encoding_tests {
         };
         assert!(refused.descriptors.iter().all(|&byte| byte == 0));
         assert!(refused.push_words.iter().all(|&word| word == 0));
-        let template = ProgramTemplate::retain_relocatable(
+        let template = ProgramTemplate::retain(
             key,
             &recorded,
             Some(copy),
@@ -1645,7 +1777,7 @@ mod encoding_tests {
             sequence
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0, None)
                 .unwrap();
-            (sequence.finish_relocatable().unwrap(), copy)
+            (sequence.finish_template().unwrap(), copy)
         }
 
         let mut owner = test_support::Owner::new();
@@ -1715,7 +1847,7 @@ mod encoding_tests {
                 storage.push_words.as_ptr(),
                 storage.relocations.as_ptr(),
             );
-            let refused = match ProgramTemplate::retain_relocatable(
+            let refused = match ProgramTemplate::retain(
                 key,
                 &recording,
                 Some(copy),
@@ -1738,7 +1870,7 @@ mod encoding_tests {
             push_words: &mut commands,
             relocations: retained,
         };
-        let template = match ProgramTemplate::retain_relocatable(
+        let template = match ProgramTemplate::retain(
             key,
             &recording,
             Some(copy),
@@ -1844,7 +1976,7 @@ mod encoding_tests {
                 None,
             )
             .unwrap();
-        let image = sequence.finish_relocatable().unwrap();
+        let image = sequence.finish_template().unwrap();
         let rec = image.recording();
         assert_eq!((rec.roots, rec.kernels, rec.copies), (2, 2, 2));
         assert_eq!(
@@ -1935,7 +2067,7 @@ mod encoding_tests {
                 assert_eq!(&sequence.push[..root.len()], &root);
                 sequence.push[7] ^= 1;
             }
-            assert!(matches!(sequence.finish_relocatable(), Err(error) if error == expected));
+            assert!(matches!(sequence.finish_template(), Err(error) if error == expected));
         }
     }
 

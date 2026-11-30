@@ -259,7 +259,7 @@ impl<'a> ProgramPreparation<'a> {
         let binding = self.binding_key(slot, metadata_destination)?;
         let recorded_slot = slot.storage();
         let aliases = self.take_template_aliases()?;
-        let template = match ProgramTemplate::retain_relocatable(
+        let template = match ProgramTemplate::retain(
             key,
             recorded,
             copy_slot,

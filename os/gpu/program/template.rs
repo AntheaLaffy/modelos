@@ -27,9 +27,10 @@ pub struct ProgramTemplate<'a> {
 }
 
 impl<'a> ProgramTemplate<'a> {
-    /// Retain the recording, optional COPY port and its relocation manifest
-    /// together. On refusal all three exclusive slices return unwritten.
-    pub fn retain_relocatable(
+    /// Retain sealed commands and their declared patch sites.
+    /// A fixed recording uses no relocation storage and has no mutable COPY port.
+    /// On refusal all three exclusive slices return unwritten.
+    pub fn retain(
         key: TemplateKey,
         recorded: &RecordedProgram<'_>,
         copy_slot: Option<CopySlot>,

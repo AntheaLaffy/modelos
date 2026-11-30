@@ -959,7 +959,7 @@ mod continuation {
         recorder
             .kernel(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None)
             .unwrap();
-        let recorded = recorder.finish_relocatable().unwrap();
+        let recorded = recorder.finish_template().unwrap();
         let key = TemplateKey {
             image: mapping.object(),
             graph_version: 1,
@@ -971,7 +971,7 @@ mod continuation {
             domain: BindingDomain::new(7, version, version, version, version).unwrap(),
             operands: [None; 3],
         };
-        let template = ProgramTemplate::retain_relocatable(
+        let template = ProgramTemplate::retain(
             key,
             &recorded,
             None,

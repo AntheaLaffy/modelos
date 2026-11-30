@@ -595,7 +595,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     recorder
         .kernel(&kernel, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0, None)
         .unwrap();
-    let recorded = recorder.finish_relocatable().unwrap();
+    let recorded = recorder.finish_template().unwrap();
     let key = TemplateKey {
         image: map.object(),
         graph_version: 1,
@@ -605,7 +605,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let mut cpu_source = [0u8; 4096];
     let mut cpu_push = [0u32; 128];
     let mut relocations = [MaybeUninit::uninit(); 8];
-    let template = ProgramTemplate::retain_relocatable(
+    let template = ProgramTemplate::retain(
         key,
         &recorded,
         Some(copy),
@@ -776,7 +776,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     recorder
         .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
-    let recorded = recorder.finish_relocatable().unwrap();
+    let recorded = recorder.finish_template().unwrap();
     let key = TemplateKey {
         image: a.object(),
         graph_version: 1,
@@ -786,7 +786,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut cpu_source = Descriptors([0; 8192]);
     let mut cpu_push = [0; 256];
     let mut retained_sites = [MaybeUninit::uninit(); 16];
-    let template = ProgramTemplate::retain_relocatable(
+    let template = ProgramTemplate::retain(
         key,
         &recorded,
         Some(copy_slot),

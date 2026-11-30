@@ -235,7 +235,7 @@ impl<'image> Model<'image> {
             true,
             Some(upload),
             Some(relocations),
-            Sequence::finish_relocatable,
+            Sequence::finish_template,
         )?;
         Ok((recorded, input.ok_or(gpu::Error::Invalid)?))
     }
