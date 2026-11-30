@@ -509,18 +509,12 @@ pub unsafe fn bind<'s, 'a, 'd>(
         .template
         .prepare(&mut storage, copy, relocated, workers, readback)
         .map_err(|_| Error::Invalid)?;
-    let bindings = slot.identity().generation();
     Ok(BoundProgram {
         record,
         slot,
         storage,
         recording,
         workers,
-        key: Key {
-            program: program.0,
-            segment: 0,
-            bindings,
-        },
     })
 }
 
@@ -533,12 +527,15 @@ pub struct BoundProgram<'s, 'a, 'd> {
     storage: Storage<'d>,
     recording: Recording,
     pub(super) workers: &'d [&'d CoherentFlag<'d>],
-    key: Key,
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     pub fn key(&self) -> Key {
-        self.key
+        Key {
+            program: self.record.reference.0,
+            segment: 0,
+            bindings: self.slot.identity().generation(),
+        }
     }
 
     #[cfg(test)]
@@ -575,7 +572,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         }
         let words = u32::try_from(self.recording.words).map_err(|_| Error::Capacity)?;
         let mut submission = Submission::new(
-            self.key,
+            self.key(),
             self.storage.push.address(),
             words,
             self.storage.signal_cpu,
