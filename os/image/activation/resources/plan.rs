@@ -845,16 +845,9 @@ impl Dependencies {
     pub const ACTIVATION: Self = Self(1 << 0);
     pub const RESOURCES: Self = Self(1 << 1);
     pub const STATE: Self = Self(1 << 2);
-    pub const EXPERTS: Self = Self(1 << 3);
-    pub const IO: Self = Self(1 << 4);
-    pub const MOVE: Self = Self(1 << 5);
 
     pub const fn union(self, other: Self) -> Self {
         Self(self.0 | other.0)
-    }
-
-    pub const fn contains(self, other: Self) -> bool {
-        self.0 & other.0 == other.0
     }
 
     pub const fn is_empty(self) -> bool {
@@ -989,7 +982,8 @@ pub struct ReadyFacts {
 }
 
 impl ReadyFacts {
-    pub const fn covers(&self, requirements: RequirementIdentity) -> bool {
+    /// Exact C7 coverage check for C8's template and charged slot geometry.
+    pub fn covers_requirements(&self, requirements: &Requirements) -> bool {
         self.instance != 0
             && self.instance_generation != 0
             && self.activation_generation != 0
@@ -998,14 +992,9 @@ impl ReadyFacts {
                 self.grant,
                 Some(grant) if grant.identity != 0
                     && grant.identity == self.activation_generation
-                    && grant.plan.requirements.get() == requirements.get()
+                    && grant.plan.requirements == requirements.identity
+                    && grant.requirements == *requirements
             )
-    }
-
-    /// Exact C7 coverage check for C8's template and charged slot geometry.
-    pub fn covers_requirements(&self, requirements: &Requirements) -> bool {
-        self.covers(requirements.identity)
-            && matches!(self.grant, Some(grant) if grant.requirements == *requirements)
     }
 
     /// Expert capacity from the exact ready grant. This is deliberately not
@@ -1491,11 +1480,11 @@ mod tests {
             }),
             unmet: Dependencies::NONE,
         };
-        assert!(facts.covers(requirement));
-        assert!(!facts.covers(RequirementIdentity::new(18).unwrap()));
-        facts.unmet = Dependencies::MOVE.union(Dependencies::IO);
-        assert!(facts.unmet.contains(Dependencies::MOVE));
-        assert!(!facts.covers(requirement));
+        let exact = requirements(17, EMPTY);
+        assert!(facts.covers_requirements(&exact));
+        assert!(!facts.covers_requirements(&requirements(18, EMPTY)));
+        facts.unmet = Dependencies::STATE;
+        assert!(!facts.covers_requirements(&exact));
     }
 
     #[test]
@@ -1521,11 +1510,11 @@ mod tests {
         assert_eq!(reservation.plan(), plan.identity());
         let mut progress = reservation.activate(33).unwrap();
         assert_eq!(progress.stage(), ActivationStage::Reserved);
-        assert!(!progress.ready_facts(9, 9).covers(asks.identity()));
+        assert!(!progress.ready_facts(9, 9).covers_requirements(&asks));
         progress.mark_ready().unwrap();
-        assert!(progress.ready_facts(9, 9).covers(asks.identity()));
+        assert!(progress.ready_facts(9, 9).covers_requirements(&asks));
         progress.release();
-        assert!(!progress.ready_facts(9, 9).covers(asks.identity()));
+        assert!(!progress.ready_facts(9, 9).covers_requirements(&asks));
 
         let changed = BudgetTable {
             generation: 6,

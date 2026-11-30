@@ -28,3 +28,13 @@ The fixture now uses the mandatory `Requirements`. q27 also removed the
 field-copy compatibility test and the unused duplicate values from the
 remaining bridge. The bridge is crate-private and will be deleted when the C3
 port and C7 caller replacement land.
+
+## 2026-11-30 refactor2 follow-up
+
+C7 removed the unused public `ReadyFacts::covers` identity-only check and the
+never-published `EXPERTS`, `IO`, and `MOVE` dependency bits. Production now
+uses only the exact `covers_requirements` check. C4's fixture still names
+`Dependencies::STATE`; replace that synthetic test value with an actually
+published C7 dependency while completing the production caller, or have C5
+publish STATE from its real owner. C7 will remove STATE if it remains
+test-only.
