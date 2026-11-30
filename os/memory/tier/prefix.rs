@@ -201,47 +201,37 @@ impl Frame {
                         .map_err(|error| Self::admission_error(error, space.domain().is_ok()))?,
                 );
             }
-            let r = self.mapping.reservation.take().unwrap();
-            match space.map(object, r) {
-                Ok(p) => self.mapping.pending = Some(p),
-                Err((error, r)) => {
-                    crate::image::activation::retirement::refusal(
-                        c"prefix_map",
-                        error,
-                        self.mapping.id,
-                        self.frame.bytes,
-                    );
-                    self.mapping.reservation = Some(r);
-                    return Err(Self::admission_error(error, space.domain().is_ok()));
-                }
-            }
+            self.mapping.map_step(space).map_err(|(error, _)| {
+                crate::image::activation::retirement::refusal(
+                    c"prefix_map",
+                    error,
+                    self.mapping.id,
+                    self.frame.bytes,
+                );
+                Self::admission_error(error, space.domain().is_ok())
+            })?;
         }
         self.finish_mapping(space, c"prefix_map_finish")
     }
 
     #[cfg(feature = "kernel")]
-    unsafe fn finish_mapping(&mut self, space: &mut Space<'_>, operation: &core::ffi::CStr) -> Result<bool> {
-        let p = self.mapping.pending.take().ok_or(Error::State)?;
-        match p.finish(space) {
-            Ok(m) => {
-                self.mapping.mapped = Some(m);
-                Ok(true)
-            }
-            Err((memory::Error::Busy, p)) => {
-                self.mapping.pending = Some(p);
-                Ok(false)
-            }
-            Err((error, p)) => {
-                crate::image::activation::retirement::refusal(
-                    operation,
-                    error,
-                    self.mapping.id,
-                    self.frame.bytes,
-                );
-                self.mapping.pending = Some(p);
-                Err(Error::Engine)
-            }
+    unsafe fn finish_mapping(
+        &mut self,
+        space: &mut Space<'_>,
+        operation: &core::ffi::CStr,
+    ) -> Result<bool> {
+        if self.mapping.pending.is_none() {
+            return Err(Error::State);
         }
+        self.mapping.map_step(space).map_err(|(error, _)| {
+            crate::image::activation::retirement::refusal(
+                operation,
+                error,
+                self.mapping.id,
+                self.frame.bytes,
+            );
+            Error::Engine
+        })
     }
 }
 /// The VRAM shadows of saves committed and not yet in RAM: `SHADOWS`
