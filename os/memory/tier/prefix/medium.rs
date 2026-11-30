@@ -706,7 +706,7 @@ impl Store {
             return Err(Error::State);
         }
         let frame = self.frames.get_mut(slot).filter(|f| f.snapshot.is_some()).ok_or(Error::Stale)?;
-        if !frame.valid || frame.entry.readers != 0 || !frame.refs.is_empty() {
+        if !frame.valid || frame.entry.readers != 0 {
             return Err(Error::State);
         }
         if !frame.retire_mapping(space, serial)? {
@@ -720,7 +720,15 @@ impl Store {
             return Ok(pass);
         }
         let step = serial.checked_add(1).ok_or(Error::Capacity)?;
-        let mut pin = Some(self.take_spill_pin(slot)?);
+        // Mapping retirement already joined the frame's device readers.
+        let mut pin = match frame.buffer.take().ok_or(Error::State)?.into_lease() {
+            Ok(pin) => Some(pin),
+            Err((_, buffer)) => {
+                frame.buffer = Some(buffer);
+                return Err(Error::State);
+            }
+        };
+        frame.planned = true;
         *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
             medium.spill(self, m, slot, &mut pin, step)

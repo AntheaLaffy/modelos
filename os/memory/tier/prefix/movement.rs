@@ -173,30 +173,6 @@ impl Store {
         self.moving = None;
         Ok(status)
     }
-    /// Give the disk Step the original RAM pin after actual mapping retirement.
-    /// Admission refusal returns this same pin for RamBuffer::from_lease.
-    /// # Safety
-    /// All CPU/GPU/DMA aliases are joined; retain the returned pin on refusal.
-    #[cfg(feature = "kernel")]
-    pub(super) unsafe fn take_spill_pin(&mut self, slot: usize) -> Result<Lease> {
-        if self.pending.is_some() || self.disk_busy() {
-            return Err(Error::State);
-        }
-        let f = &mut self.frames[slot];
-        if !f.valid || f.entry.readers != 0 || !f.refs.is_empty() || f.mapping_retained() {
-            return Err(Error::State);
-        }
-        match f.buffer.take().ok_or(Error::State)?.into_lease() {
-            Ok(pin) => {
-                f.planned = true;
-                Ok(pin)
-            }
-            Err((_, buffer)) => {
-                f.buffer = Some(buffer);
-                Err(Error::State)
-            }
-        }
-    }
 }
 
 #[cfg(test)]
