@@ -439,28 +439,27 @@ impl<'a> Binding<'a> {
     pub(crate) fn activation_id(&self) -> u64 {
         self.port.activation_id()
     }
+    pub(crate) fn detach(&mut self) -> Result<crate::Channel<'a>> {
+        self.port.detach()
+    }
     pub(crate) fn load(self, image: &Image) -> core::result::Result<Native<'a>, (Error, Self)> {
         match self.port.load(image) {
-            Ok(()) => Ok(Native { port: self.port }),
+            Ok(()) => Ok(Native(self)),
             Err(e) => Err((e, self)),
         }
     }
 }
 /// The same exclusive model reference after successful Image admission.
-pub(crate) struct Native<'a> {
-    port: &'a mut dyn Runtime<'a>,
-}
+pub(crate) struct Native<'a>(Binding<'a>);
+
 impl<'a> Native<'a> {
-    pub(crate) fn detach(self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
-        match self.port.detach() {
-            Ok(channel) => Ok(channel),
-            Err(error) => Err((error, self)),
-        }
+    pub(crate) fn detach(mut self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
+        self.0.detach().map_err(|error| (error, self))
     }
 
     pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
-        self.port.retain_binding(activation_id);
-        Binding { port: self.port }
+        self.0.port.retain_binding(activation_id);
+        self.0
     }
 }
 
@@ -468,13 +467,13 @@ impl<'a> Deref for Native<'a> {
     type Target = dyn Runtime<'a> + 'a;
 
     fn deref(&self) -> &Self::Target {
-        self.port
+        self.0.port
     }
 }
 
 impl DerefMut for Native<'_> {
     fn deref_mut(&mut self) -> &mut Self::Target {
-        self.port
+        self.0.port
     }
 }
 

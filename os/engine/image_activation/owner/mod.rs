@@ -2883,14 +2883,20 @@ impl Owner {
     /// Poll acceptance to its real fence. Engine consumes the prepared
     /// Binding; this stage alone cannot make its Instance Ready.
     unsafe fn native_acceptance(&mut self) {
-        if self.native_acceptance_done {
-            return;
-        }
         let error = match (
             self.native_acceptance.as_mut(),
             self.native_resources.as_mut(),
             self.gpu_space.as_mut(),
         ) {
+            (Some(Ok(acceptance)), Some(Ok(resources)), _) if self.native_acceptance_done => {
+                if self.restore_channel.is_none() && acceptance.instance() == resources.instance() {
+                    self.restore_channel = acceptance
+                        .detach_refused_binding()
+                        .map(|channel| resources.original_channel(channel));
+                }
+                None
+            }
+            _ if self.native_acceptance_done => None,
             (Some(Ok(acceptance)), Some(Ok(resources)), Some(Ok(space))) => acceptance
                 .poll(resources, space, envelope::role_now_ns())
                 .err(),

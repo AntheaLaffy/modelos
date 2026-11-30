@@ -258,6 +258,7 @@ pub(crate) struct FlashSlot<'a> {
     /// (`flash::walk`), and the helpers', which compute the CPU share with
     /// it (`walk::ASSIST`).
     cpu: Option<CpuRings<'a>>,
+    workers: Option<&'a crate::activation::FlashContext<'a>>,
     /// Rounds with walks this slot has prepared: each round's walk and
     /// helper Ops name it.
     walk_round: u32,
@@ -293,9 +294,15 @@ pub(crate) struct CpuRings<'a> {
     poll: usize,
 }
 impl<'a> CpuRings<'a> {
-    fn new(walk: modelos_core::engine::CpuDevice<'a, 1>) -> Self {
+    pub(crate) fn new(
+        walk: modelos_core::engine::CpuDevice<'a, 1>,
+        helpers: [Option<modelos_core::engine::CpuDevice<'a, 1>>; super::walk::MAX_HELPERS],
+    ) -> Self {
         let mut rings = [const { None }; 1 + super::walk::MAX_HELPERS];
         rings[0] = Some(walk);
+        for (target, helper) in rings[1..].iter_mut().zip(helpers) {
+            *target = helper;
+        }
         Self { rings, poll: 0 }
     }
     fn helpers(&self) -> usize {
@@ -544,7 +551,8 @@ impl<'a> FlashSlot<'a> {
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
-        cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
+        cpu: Option<CpuRings<'a>>,
+        workers: &'a crate::activation::FlashContext<'a>,
         filler: Option<&'a super::walk::Filler>,
         join_writer: JoinWriter,
         composition: Composition<'a>,
@@ -586,7 +594,8 @@ impl<'a> FlashSlot<'a> {
             conversation,
             restore_needed: None,
             restore_step: None,
-            cpu: cpu.map(CpuRings::new),
+            cpu,
+            workers: Some(workers),
             // Rounds go on from the walk's last one: its helpers stop at a
             // round's last step by that count, which a park does not reset.
             walk_round: filler.map_or(0, |f| f.last_round()),
@@ -625,29 +634,6 @@ impl<'a> FlashSlot<'a> {
         mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
     ) {
         self.pool_mappings = Some(mappings);
-    }
-    /// A helper's ring, beside the walk's.
-    pub(crate) fn add_helper(
-        &mut self,
-        ring: modelos_core::engine::CpuDevice<'a, 1>,
-    ) -> Result<()> {
-        let rings = self.cpu.as_mut().ok_or(Error::State)?;
-        let (index, free) = rings
-            .rings
-            .iter_mut()
-            .enumerate()
-            .skip(1)
-            .find(|(_, r)| r.is_none())
-            .ok_or(Error::Capacity)?;
-        *free = Some(ring);
-        note(
-            b"ROLE_GRAPH_HELPER ring=",
-            &[
-                (b"", index as u64),
-                (b" round=", u64::from(self.walk_round)),
-            ],
-        );
-        Ok(())
     }
     /// A slot with no device: the state a context holds before activation
     /// binds one, and the state a caller can drive requests through without a
@@ -2379,6 +2365,7 @@ impl<'a> FlashSlot<'a> {
             restore_needed: None,
             restore_step: None,
             cpu: None,
+            workers: None,
             walk_round: 0,
             filler: None,
         }
@@ -3321,10 +3308,11 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
-        if self.program.is_some()
-            || self.requests.iter().any(Option::is_some)
-        {
+        if !self.is_idle() || self.requests.iter().any(Option::is_some) {
             return Err(Error::State);
+        }
+        if let Some(workers) = self.workers {
+            unsafe { workers.stop_walks() }?;
         }
         self.conversation = None;
         let device = self.device.take().ok_or(Error::State)?;

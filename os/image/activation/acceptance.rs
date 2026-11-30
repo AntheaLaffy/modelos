@@ -537,12 +537,11 @@ impl Acceptance {
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
             .map_err(|_| Error::Invalid)?;
         self.bind_step = c"resource_fence";
-        resources.completed_step()?;
+        let activation_id = crate::ActivationStep::activation_id(resources.completed_step()?);
         self.bind_step = c"registry";
         let registry = resources.registry()?;
         let model = resources.model();
         let kv_slots = resources.kv_slots();
-        let activation_id = crate::ActivationStep::activation_id(resources.completed_step()?);
         let space_object = space.metadata_object();
         self.bind_step = c"preparation_handoff";
         let preparation = if self.preparation_initialized {
@@ -551,58 +550,30 @@ impl Acceptance {
             resources.preparation_handoff()?
         };
         self.bind_step = c"take_channel";
-        let Taken {
-            id,
-            rm_handle,
-            compute,
-            channel,
-        } = resources.take_channel()?;
+        let Taken { id, channel, .. } = resources.take_channel()?;
         if let Some(handoff) = preparation {
-            let (context_object, channel_object) = match channel.binding_objects() {
-                Some(objects) => objects,
-                None => {
-                    self.refused_channel = Some(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    });
-                    return Err(Error::State);
-                }
-            };
-            let identity = match self.program_binding_identity(
-                activation_id,
-                space_object,
-                context_object,
-                channel_object,
-            ) {
-                Ok(identity) => identity,
-                Err(error) => {
-                    self.refused_channel = Some(Taken {
-                        id,
-                        rm_handle,
-                        compute,
-                        channel,
-                    });
-                    return Err(error);
-                }
-            };
-            if let Err(error) = model.initialize_program_preparation(
-                activation_id,
-                crate::model::PreparationBinding::new(handoff, identity),
-            ) {
-                self.refused_channel = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
+            let prepared = (|| {
+                let (context_object, channel_object) =
+                    channel.binding_objects().ok_or(Error::State)?;
+                let identity = self.program_binding_identity(
+                    activation_id,
+                    space_object,
+                    context_object,
+                    channel_object,
+                )?;
+                model.initialize_program_preparation(
+                    activation_id,
+                    crate::model::PreparationBinding::new(handoff, identity),
+                )
+            })();
+            if let Err(error) = prepared {
+                self.refused_channel = Some(resources.original_channel(channel));
                 return Err(error);
             }
             self.preparation_initialized = true;
         }
         self.bind_step = c"model_bind";
-        let binding = match model.bind_execution(
+        match model.bind_execution(
             resources.completed_step()?,
             channel,
             id,
@@ -614,25 +585,21 @@ impl Acceptance {
             kv_slots,
             self.compute_units,
         ) {
-            Ok(b) => b,
+            Ok(binding) => {
+                self.binding = Some(binding);
+                self.done = true;
+                self.bind_step = c"prepared";
+                Ok(true)
+            }
             Err(BindFailure::Channel(e, channel)) => {
-                self.refused_channel = Some(Taken {
-                    id,
-                    rm_handle,
-                    compute,
-                    channel,
-                });
-                return Err(e);
+                self.refused_channel = Some(resources.original_channel(channel));
+                Err(e)
             }
-            Err(BindFailure::Binding(e, b)) => {
-                self.binding = Some(b);
-                return Err(e);
+            Err(BindFailure::Binding(e, binding)) => {
+                self.binding = Some(binding);
+                Err(e)
             }
-        };
-        self.binding = Some(binding);
-        self.done = true;
-        self.bind_step = c"prepared";
-        Ok(true)
+        }
     }
     /// Return the original model binding after every resource/MMU fence.
     /// The caller owns registry publication and must retain a refused binding.
@@ -648,6 +615,14 @@ impl Acceptance {
         self.binding = Some(binding);
         self.failed = Some(error);
         self.bind_step = c"publication";
+    }
+    /// A refused binding never enters Engine. Poll its own detach and retain
+    /// the original Binding and backing until the Runtime returns the Channel.
+    pub(crate) fn detach_refused_binding(&mut self) -> Option<crate::Channel<'static>> {
+        self.failed?;
+        let channel = self.binding.as_mut()?.detach().ok()?;
+        self.binding = None;
+        Some(channel)
     }
     /// This resource owner prepared the binding; only Engine may publish Ready.
     pub fn is_prepared(&self) -> bool {

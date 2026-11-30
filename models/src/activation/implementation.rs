@@ -77,21 +77,15 @@ pub struct FlashContext<'a> {
     /// same charged frame as the model, so one parse of the Image serves
     /// both, and the OS handle never points at storage this context loses.
     slot: UnsafeCell<Option<flash::runtime::FlashSlot<'a>>>,
-    /// The slot's CPU ring, its walk and their AP registration, in the same
-    /// charged frame: the AP borrows all three until the Assignment stops.
-    queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
-    walk: UnsafeCell<Option<flash::walk::Walk>>,
-    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
-    /// The helpers' rings, walks and registrations, one a further AP, and
-    /// their scratch: they compute the CPU share with the walk.
-    helper_queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; flash::walk::MAX_HELPERS],
-    helper_walks: [UnsafeCell<Option<flash::walk::Walk>>; flash::walk::MAX_HELPERS],
-    helper_assignments: [UnsafeCell<
-        Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>,
-    >; flash::walk::MAX_HELPERS],
+    /// The walk at index zero and its helpers share one charged owner bank.
+    /// Each AP retains its queue, Walk and pinned registration until stop.
+    queues: [UnsafeCell<modelos_core::engine::CpuQueue<1>>; 1 + flash::walk::MAX_HELPERS],
+    walks: [UnsafeCell<Option<flash::walk::Walk>>; 1 + flash::walk::MAX_HELPERS],
+    assignments: [
+        UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>;
+        1 + flash::walk::MAX_HELPERS
+    ],
     helper_scratch: UnsafeCell<Option<modelos_core::platform::objects::RamBuffer>>,
-    helper_devices:
-        UnsafeCell<[Option<modelos_core::engine::CpuDevice<'a, 1>>; flash::walk::MAX_HELPERS]>,
     /// `layer * experts + expert` per cache slot the residency table names,
     /// how many it names, and how many the activation filled.
     cache_index: UnsafeCell<[u32; MAX_CACHE_SLOTS]>,
@@ -120,15 +114,15 @@ impl<'a> FlashContext<'a> {
         &'a self,
         mappings: &'a [&'a modelos_core::gpu::page_tables::Mapping],
         join: flash::walk::WindowJoin,
-    ) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
-        if (*self.assignment.get()).is_some() {
+    ) -> Result<flash::runtime::CpuRings<'a>> {
+        if (*self.assignments[0].get()).is_some() {
             return Err(Error::State);
         }
         let core = modelos_core::engine::cpu::dispatch::online_workers() as u32;
         if core == 0 {
             return Err(Error::Capacity);
         }
-        let walk = (*self.walk.get()).insert(flash::walk::Walk::bind(
+        let walk = (*self.walks[0].get()).insert(flash::walk::Walk::bind(
             &self.model,
             mappings,
             self.cache_filled.get(),
@@ -158,6 +152,7 @@ impl<'a> FlashContext<'a> {
                 *self.helper_scratch.get() = Some(buffer);
             }
         }
+        let mut devices = [const { None }; flash::walk::MAX_HELPERS];
         let mut started = 0usize;
         if let Some(buffer) = (*self.helper_scratch.get()).as_ref() {
             for h in 0..helpers {
@@ -165,38 +160,58 @@ impl<'a> FlashContext<'a> {
                     .pointer()
                     .add(h * scratch_bytes as usize)
                     .cast::<flash::walk::Scratch>();
-                let helper = (*self.helper_walks[h].get()).insert(walk.helper(scratch));
+                let helper = (*self.walks[h + 1].get()).insert(walk.helper(scratch));
                 let Ok((device, assignment)) =
                     modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
-                        &mut *self.helper_queues[h].get(),
+                        &mut *self.queues[h + 1].get(),
                         helper,
                     )
                 else {
                     break;
                 };
-                let assignment = (*self.helper_assignments[h].get()).insert(assignment);
+                let assignment = (*self.assignments[h + 1].get()).insert(assignment);
                 if assignment.publish(h as u32 + 2).is_err() {
-                    *self.helper_assignments[h].get() = None;
+                    *self.assignments[h + 1].get() = None;
                     break;
                 }
                 #[cfg(all(feature = "kernel", target_os = "none"))]
                 if modelos_core::platform::processor::wake(h as u32 + 2).is_err() {
                     break;
                 }
-                (*self.helper_devices.get())[h] = Some(device);
+                devices[h] = Some(device);
                 started += 1;
             }
         }
         walk.set_helpers(started as u32);
         let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
-            &mut *self.queue.get(),
+            &mut *self.queues[0].get(),
             walk,
         )?;
-        let assignment = (*self.assignment.get()).insert(assignment);
-        assignment.publish(1)?;
+        let assignment = (*self.assignments[0].get()).insert(assignment);
+        if let Err(error) = assignment.publish(1) {
+            *self.assignments[0].get() = None;
+            return Err(error);
+        }
         #[cfg(all(feature = "kernel", target_os = "none"))]
         modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
-        Ok(device)
+        Ok(flash::runtime::CpuRings::new(device, devices))
+    }
+    /// Request every registration's stop; refusal retains all borrowed storage.
+    /// # Safety
+    /// No further posts; every accepted Step completion was consumed.
+    pub(crate) unsafe fn stop_walks(&self) -> Result<()> {
+        let mut stopped = true;
+        for slot in self.assignments.iter() {
+            if let Some(assignment) = (&*slot.get()).as_ref() {
+                let _ = assignment.stop();
+                stopped &= assignment.is_stopped();
+            }
+        }
+        if stopped {
+            Ok(())
+        } else {
+            Err(Error::State)
+        }
     }
 }
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
@@ -800,29 +815,11 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .ok_or(Error::State)?
             .bind_mapping(range)
     }
-    /// Park: the walks' AP gives its ring back before the ring, the walk and
-    /// the slot are cleared, so a re-activation registers them again.
+    /// Detach has acknowledged every AP before its borrowed views are cleared.
     unsafe fn retire(&self) {
-        if let Some(assignment) = (*self.assignment.get()).as_ref() {
-            if assignment.stop().is_ok() {
-                let mut spins = 0u64;
-                while !assignment.is_stopped() && spins < 1_000_000_000 {
-                    spins += 1;
-                    core::hint::spin_loop();
-                }
-            }
-        }
-        for h in 0..flash::walk::MAX_HELPERS {
-            if let Some(assignment) = (*self.helper_assignments[h].get()).as_ref() {
-                if assignment.stop().is_ok() {
-                    let mut spins = 0u64;
-                    while !assignment.is_stopped() && spins < 1_000_000_000 {
-                        spins += 1;
-                        core::hint::spin_loop();
-                    }
-                }
-            }
-        }
+        assert!(self.assignments.iter().all(|slot| {
+            (&*slot.get()).as_ref().is_none_or(|assignment| assignment.is_stopped())
+        }), "Flash AP registrations still own their buffers");
         if let Some(native) = (&*self.slot.get())
             .as_ref()
             .and_then(|s| s.native_execution())
@@ -834,14 +831,10 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
         }
         *self.slot.get() = None;
         *self.state_banks.get() = [const { None }; flash::runtime::MAX_REQUESTS];
-        *self.assignment.get() = None;
-        *self.walk.get() = None;
-        *self.queue.get() = modelos_core::engine::CpuQueue::new();
-        for h in 0..flash::walk::MAX_HELPERS {
-            (*self.helper_devices.get())[h] = None;
-            *self.helper_assignments[h].get() = None;
-            *self.helper_walks[h].get() = None;
-            *self.helper_queues[h].get() = modelos_core::engine::CpuQueue::new();
+        for i in 0..self.assignments.len() {
+            *self.assignments[i].get() = None;
+            *self.walks[i].get() = None;
+            *self.queues[i].get() = modelos_core::engine::CpuQueue::new();
         }
         self.model.release_native_live();
         self.model.prompt().weights().release();
@@ -1001,19 +994,16 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
                 return Err(BindFailure::Channel(error, channel));
             }
         };
-        let cpu = match self.start_walks(mappings, join) {
-            Ok(cpu) => cpu,
-            Err(error) => {
-                *(&mut *self.output.get()) = Some(output);
-                return Err(BindFailure::Channel(error, channel));
-            }
-        };
         let device = match modelos_core::gpu::execution::GpuDevice::new(channel, &[], flights) {
             Ok(device) => device,
             Err((error, channel)) => {
                 *(&mut *self.output.get()) = Some(output);
                 return Err(BindFailure::Channel(error, channel));
             }
+        };
+        let (cpu, refused) = match self.start_walks(mappings, join) {
+            Ok(cpu) => (Some(cpu), None),
+            Err(error) => (None, Some(error)),
         };
         // `flash::program` records into coherent staging only: the descriptors
         // are written where the GPU reads them, so the CPU-visible source
@@ -1030,7 +1020,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             registry,
             storage,
             mappings,
-            Some(cpu),
+            cpu,
+            self,
             Some(&self.filler),
             modelos_core::engine::policy::join_split,
             composition,
@@ -1039,22 +1030,20 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             &self.pool_mappings,
             core::array::from_fn(|i| banks[i].as_ref()),
         ));
-        if let Some(bound) = slot.as_mut() {
-            for device in (*self.helper_devices.get()).iter_mut() {
-                if let Some(device) = device.take() {
-                    if bound.add_helper(device).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
         // The activation id was checked nonzero above, so the binding
         // constructor cannot refuse.
-        Ok(slot
+        let binding = slot
             .as_mut()
             .expect("a just-bound Flash slot")
             .binding()
-            .expect("a nonzero activation id"))
+            .expect("a nonzero activation id");
+        match refused {
+            Some(error) => {
+                *self.output.get() = Some(output);
+                Err(BindFailure::Binding(error, binding))
+            }
+            None => Ok(binding),
+        }
     }
 }
 
@@ -1135,15 +1124,11 @@ impl modelos_core::model::Factory for Models {
             pool_mappings: core::cell::Cell::new(&[]),
             output: UnsafeCell::new(None),
             slot: UnsafeCell::new(None),
-            queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
-            walk: UnsafeCell::new(None),
-            assignment: UnsafeCell::new(None),
-            helper_queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) };
-                flash::walk::MAX_HELPERS],
-            helper_walks: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
-            helper_assignments: [const { UnsafeCell::new(None) }; flash::walk::MAX_HELPERS],
+            queues: [const { UnsafeCell::new(modelos_core::engine::CpuQueue::new()) };
+                1 + flash::walk::MAX_HELPERS],
+            walks: [const { UnsafeCell::new(None) }; 1 + flash::walk::MAX_HELPERS],
+            assignments: [const { UnsafeCell::new(None) }; 1 + flash::walk::MAX_HELPERS],
             helper_scratch: UnsafeCell::new(None),
-            helper_devices: UnsafeCell::new([const { None }; flash::walk::MAX_HELPERS]),
             cache_index: UnsafeCell::new([u32::MAX; MAX_CACHE_SLOTS]),
             cache_named: core::cell::Cell::new(0),
             cache_va: core::cell::Cell::new(0),

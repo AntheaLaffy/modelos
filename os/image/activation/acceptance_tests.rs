@@ -294,7 +294,12 @@ impl ActivationStep for Fenced {
         ActivationState::Complete
     }
 }
-struct Port<'a>(&'a Cell<u32>, u64, Option<crate::Channel<'static>>);
+struct Port<'a>(
+    &'a Cell<u32>,
+    u64,
+    Option<crate::Channel<'static>>,
+    &'a Cell<bool>,
+);
 impl<'a> Runtime<'a> for Port<'_> {
     fn activation_id(&self) -> u64 {
         self.1
@@ -361,6 +366,9 @@ impl<'a> Runtime<'a> for Port<'_> {
         None
     }
     fn detach(&mut self) -> Result<crate::Channel<'a>> {
+        if !self.3.get() {
+            return Err(Error::State);
+        }
         self.2.take().ok_or(Error::State)
     }
     fn is_idle(&self) -> bool {
@@ -404,6 +412,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // Acceptance retains its runtime for the boot lifetime. These tiny host
     // fixtures have the same stable lifetime; no device resources are leaked.
     let loads = Box::leak(Box::new(Cell::new(0)));
+    let stopped = Box::leak(Box::new(Cell::new(true)));
     // The inherited idle channel has real ownership, but no device post is
     // made: all lifecycle activation/unmap fences below are emulated.
     struct ChannelMemory {
@@ -433,7 +442,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         )
         .unwrap()
     };
-    let port = Box::leak(Box::new(Port(loads, 1, Some(channel))));
+    let port = Box::leak(Box::new(Port(loads, 1, Some(channel), stopped)));
     let binding = ModelBinding::after_retention(port).unwrap();
     let layout = StagingLayout {
         descriptors: 0,
@@ -575,7 +584,7 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     instance.activate().unwrap();
     let ticket = instance.placement_request().unwrap().ticket;
     assert_eq!(instance.state(), InstanceState::Restoring);
-    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel))));
+    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel), stopped)));
     stage.binding = Some(ModelBinding::after_retention(port).unwrap());
     crate::engine::image_activation::bind_to(
         &mut instance,
@@ -655,8 +664,11 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
     // channel to Acceptance; no extra runtime load or Ready transition occurs.
     let ticket = instance.placement_request().unwrap().ticket;
     let channel = instance.engine.released.take().unwrap();
-    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel))));
+    let put = channel.put();
+    stopped.set(false);
+    let port = Box::leak(Box::new(Port(loads, ticket + 1, Some(channel), stopped)));
     stage.binding = Some(ModelBinding::after_retention(port).unwrap());
+    stage.done = true;
     let error = crate::engine::image_activation::bind_to(
         &mut instance,
         crate::image::activation::registration::PreparedBinding {
@@ -675,7 +687,12 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
         !stage.is_prepared(),
         "refused stage cannot emit another Ready result"
     );
+    assert!(stage.detach_refused_binding().is_none());
     assert_eq!(stage.binding.as_ref().unwrap().activation_id(), ticket + 1);
+    stopped.set(true);
+    assert_eq!(stage.detach_refused_binding().unwrap().put(), put);
+    assert!(stage.detach_refused_binding().is_none() && !stage.has_binding());
+    assert!(!stage.is_prepared());
     assert_eq!(instance.state(), InstanceState::Restoring);
     assert!(instance.engine.native.is_none());
     assert_eq!(loads.get(), 2);

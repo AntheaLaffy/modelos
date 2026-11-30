@@ -60,6 +60,7 @@ fn slot<'a>() -> FlashSlot<'a> {
         planned: modelos_core::engine::policy::StepRound::Window,
         alone_windows: 0,
         cpu: None,
+        workers: None,
         walk_round: 0,
         filler: None,
     }

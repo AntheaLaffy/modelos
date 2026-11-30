@@ -3714,16 +3714,19 @@ impl<'c> Resources<'c> {
     fn detach_completed_channel(&mut self) -> Result<Taken<'c>> {
         let device = self.device.take().ok_or(Error::State)?;
         match device.into_channel() {
-            Ok(channel) => Ok(Taken {
-                id: self.queue,
-                rm_handle: self.rm_handle,
-                compute: self.compute,
-                channel,
-            }),
+            Ok(channel) => Ok(self.original_channel(channel)),
             Err(d) => {
                 self.device = Some(d);
                 Err(Error::State)
             }
+        }
+    }
+    pub(crate) fn original_channel(&self, channel: crate::Channel<'c>) -> Taken<'c> {
+        Taken {
+            id: self.queue,
+            rm_handle: self.rm_handle,
+            compute: self.compute,
+            channel,
         }
     }
     /// A growth that extends this KV (`reserve_extension`) keeps its

@@ -143,7 +143,7 @@ pub(super) fn checkpoint_serving(
     slot.storage = Some(storage);
     slot.device = Some(device);
     slot.mappings = &mappings;
-    slot.cpu = Some(crate::flash::runtime::CpuRings::new(cpu_device));
+    slot.cpu = Some(crate::flash::runtime::CpuRings::new(cpu_device, [const { None }; crate::flash::walk::MAX_HELPERS]));
     slot.filler = Some(&filler);
     let record = unsafe { slot.native_execution().unwrap().version_record(0) }.unwrap();
     assert_eq!(unsafe { state::initialize(record) }, 0);
