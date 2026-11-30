@@ -1032,10 +1032,8 @@ impl Store {
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixPublish::Pending(ticket));
         }
-        if op.published {
-            Self::record_timing(op);
-        }
         let result = if op.published {
+            Self::record_timing(op);
             PrefixPublish::Published
         } else {
             PrefixPublish::Skipped
@@ -1053,17 +1051,13 @@ impl Store {
         if !op.done || self.frames[op.slot].mapping_retained() {
             return Ok(PrefixRestore::Pending(ticket));
         }
-        if let Some(error) = op.restore_error {
-            self.pending = None;
-            return Err(error);
-        }
-        if !op.cancelled {
-            Self::record_timing(op);
-        }
-        let result = if op.cancelled {
-            PrefixRestore::Miss
+        let result = if let Some(error) = op.restore_error {
+            Err(error)
+        } else if op.cancelled {
+            Ok(PrefixRestore::Miss)
         } else {
-            PrefixRestore::Restored(PrefixReceipt {
+            Self::record_timing(op);
+            Ok(PrefixRestore::Restored(PrefixReceipt {
                 consumed: self.frames[op.slot]
                     .snapshot
                     .as_ref()
@@ -1071,10 +1065,10 @@ impl Store {
                     .version()
                     .position as u32,
                 source: op.source,
-            })
+            }))
         };
         self.pending = None;
-        Ok(result)
+        result
     }
     /// Hide future lookup; existing immutable readers keep their leases.
     pub fn invalidate(&mut self) -> Result<()> {
