@@ -12,11 +12,13 @@ mod storage;
 mod template;
 mod timing;
 
-pub use arguments::{ArgumentSlot, KernelArguments, KernelLayout};
+pub use arguments::ArgumentSlot;
+use arguments::{KernelArguments, KernelLayout};
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
 pub use layout::StagingLayout;
-pub use relocation::{RecordedRelocations, RelocationSite, RelocationSlot};
+use relocation::RelocationSite;
+pub use relocation::{RecordedRelocations, RelocationSlot};
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 pub use storage::{overlap, Storage};
 pub use template::{ProgramTemplate, TemplateStorage};

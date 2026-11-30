@@ -6,7 +6,7 @@ use core::ops::Range;
 /// The parameter area emitted by the existing kernel recorder. Select
 /// individual parameters from the original entry's CUBIN metadata.
 #[derive(Clone, Copy)]
-pub struct KernelArguments {
+pub(crate) struct KernelArguments {
     pub(super) bank: usize,
     pub(super) bank_bytes: usize,
     pub(super) start: usize,
@@ -19,7 +19,7 @@ pub struct KernelArguments {
 /// Actual locations in the original encoder's finished descriptor image.
 /// Each offset is relative to the descriptor arena, independent of GPU VA.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct KernelLayout {
+pub(super) struct KernelLayout {
     pub qmd: usize,
     pub constant0: Range<usize>,
     pub parameters: Range<usize>,

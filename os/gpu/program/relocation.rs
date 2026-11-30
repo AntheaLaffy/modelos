@@ -7,7 +7,7 @@ use crate::gpu::{dma, launch, Error, Result};
 use core::mem::MaybeUninit;
 
 #[derive(Clone, Copy)]
-pub enum RelocationSite {
+pub(super) enum RelocationSite {
     Kernel(KernelArguments),
     Root { words: usize, descriptor: usize },
     Copy(CopySlot),
@@ -71,7 +71,7 @@ impl RecordedRelocations<'_> {
         target
     }
 
-    pub fn sites(&self) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
+    pub(super) fn sites(&self) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
         // A sealed trace contains only the prefix written by Trace::note.
         self.slots.iter().map(|slot| slot.0.unwrap())
     }

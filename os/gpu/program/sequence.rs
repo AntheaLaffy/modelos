@@ -330,7 +330,7 @@ impl RecordedProgram<'_> {
 
     /// Locate a native kernel from the recorder's typed handle in the
     /// finished image. Raw captured packets do not produce this handle.
-    pub fn kernel_layout(&self, arguments: KernelArguments) -> Result<KernelLayout> {
+    pub(super) fn kernel_layout(&self, arguments: KernelArguments) -> Result<KernelLayout> {
         arguments.layout(
             self.descriptors,
             self.layout.descriptor_va,
@@ -893,7 +893,7 @@ impl<'a> Sequence<'a> {
 
     /// Record an original non-cluster launch and return its declared
     /// argument bank in the same private descriptor storage.
-    pub fn kernel_with_arguments(
+    pub(crate) fn kernel_with_arguments(
         &mut self,
         entry: &Prepared,
         template: &[u8],
@@ -1076,16 +1076,13 @@ impl<'a> Sequence<'a> {
     /// The caller supplies the packet's admitted operand edits. Endianness
     /// and scratch extent are checked before applying them. The same packet
     /// recorder roots its QMD and leaves capture-specific control untouched.
-    pub fn captured_packet(
+    pub fn import_captured(
         &mut self,
         bytes: &[u8],
         scratch: &mut [u32],
         adapt: impl FnOnce(&mut [u32]) -> Result<()>,
     ) -> Result<()> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = (|| {
+        self.append(|sequence| {
             let (source, trailing) = bytes.as_chunks::<4>();
             if !trailing.is_empty() {
                 return Err(Error::Bounds);
@@ -1095,12 +1092,8 @@ impl<'a> Sequence<'a> {
                 *out = u32::from_le_bytes(*raw);
             }
             adapt(words)?;
-            self.packet(words)
-        })();
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+            sequence.packet(words)
+        })
     }
 
     /// Publish an already-encoded push packet verbatim: the words a template
@@ -1112,6 +1105,7 @@ impl<'a> Sequence<'a> {
             return Err(Error::Invalid);
         }
         let result = self.root_of(words).and_then(|root| {
+            self.flush(true)?;
             // A packet names its own launches (`0x2b4`) but, as captured, no
             // root: the capture's driver appended it to a stream whose root
             // it had already published. Replaying it needs one *before* its
@@ -1469,7 +1463,7 @@ impl<'a> Sequence<'a> {
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
-        if self.failed || (self.kernels == 0 && self.packets == 0 && self.copies == 0) {
+        if self.failed || (self.kernels == 0 && self.copies == 0) {
             return Err(Error::Invalid);
         }
         if let Some((source, value)) = self.descriptor_upload {
@@ -1490,9 +1484,9 @@ impl<'a> Sequence<'a> {
             self.note_relocation(RelocationSite::DescriptorUpload(slot));
         }
         // Replayed packets carry their own QMD releases. A final copy also
-        // closes its preceding compute run; its acquire now orders the
-        // Program's completion, without a staged QMD left to terminate.
-        if self.list.count == 0 || self.packets != 0 {
+        // closes its preceding compute run. Only the pending run determines
+        // whether a QMD remains to be rooted for this Program's final release.
+        if self.list.count == 0 {
             // Every compute run or captured packet has already been rooted.
             // A final copy's acquire precedes this SYS release; the Channel
             // observes completion only after the copied data is visible.
@@ -2381,7 +2375,7 @@ mod encoding_tests {
         sequence.copy(0x400000000, 0x710000000, 4096).unwrap();
         let mut scratch = [0; 1];
         assert_eq!(
-            sequence.captured_packet(&[1, 2, 3], &mut scratch, |_| unreachable!()),
+            sequence.import_captured(&[1, 2, 3], &mut scratch, |_| unreachable!()),
             Err(Error::Bounds)
         );
         assert!(matches!(sequence.finish_image(), Err(Error::Invalid)));
@@ -2418,7 +2412,7 @@ mod encoding_tests {
         }
         let mut scratch = [0u32; 8];
         sequence
-            .captured_packet(&raw, &mut scratch, |words| {
+            .import_captured(&raw, &mut scratch, |words| {
                 words[7] = 7;
                 Ok(())
             })
@@ -2453,6 +2447,62 @@ mod encoding_tests {
             &dma::semaphore(op.release_address, 91, false).unwrap()
         );
     }
+    #[test]
+    fn importing_a_packet_preserves_the_compute_runs_on_both_sides() {
+        let op = op();
+        let mut stage = Stage([0; 8192]);
+        let mut push = [0u32; 128];
+        let base = 0x500000000;
+        let mut sequence = Sequence::new(
+            &mut stage.0,
+            base,
+            &mut push,
+            &op.windows,
+            &op.local,
+            op.release_address,
+            91,
+            false,
+        )
+        .unwrap();
+        let parameters = [0; 1144];
+        let constants = [0; 0x380 + 1144];
+        let kernel = |sequence: &mut Sequence<'_>| {
+            sequence.kernel(&prototype(), &constants, &parameters, op.grid, op.block, 0)
+        };
+        kernel(&mut sequence).unwrap();
+        let packet = [
+            0x200120ad_u32,
+            0x24,
+            0x200120b0,
+            3,
+            0x200426c0,
+            0x2,
+            0x6a0ffe0,
+            4,
+        ];
+        let mut raw = [0u8; 32];
+        for (bytes, word) in raw.as_chunks_mut::<4>().0.iter_mut().zip(packet) {
+            *bytes = word.to_le_bytes();
+        }
+        sequence
+            .import_captured(&raw, &mut [0; 8], |_| Ok(()))
+            .unwrap();
+        kernel(&mut sequence).unwrap();
+
+        let program = sequence.finish_image().unwrap();
+        let recording = program.recording();
+        assert_eq!(
+            (recording.kernels, recording.roots, recording.packets),
+            (3, 3, 1)
+        );
+        assert_eq!(recording.first_root, base + 2048);
+        let tail = &program.descriptors()[recording.bytes - 384..];
+        assert_eq!(read_qmd(tail)[17], 91);
+        assert!(program
+            .push_words()
+            .ends_with(&launch::pushbuffer(base + (recording.bytes - 384) as u64).unwrap()));
+    }
+
     #[test]
     fn rebound_captured_constants_are_owned_by_the_same_recording() {
         let p = prototype();
