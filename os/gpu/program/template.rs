@@ -40,11 +40,10 @@ impl<'a> ProgramTemplate<'a> {
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
         let data = &recorded.relocations[..recorded.data_sites];
-        for (index, slot) in copy_slots.iter().enumerate() {
-            if copy_slots[..index].contains(slot) || relocation::copy_site(data, *slot).is_none()
-            {
-                return Err((Error::Invalid, storage));
-            }
+        if copy_slots.iter().enumerate().any(|(index, slot)| {
+            copy_slots[..index].contains(slot) || relocation::copy_site(data, *slot).is_none()
+        }) {
+            return Err((Error::Invalid, storage));
         }
         let (original, patch_end) = recorded.retain(storage, copy_slots)?;
         Ok(Self {
