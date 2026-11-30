@@ -271,15 +271,15 @@ impl<'a> port::Model<'a> for Context<'a> {
         {
             return Ok(None);
         }
-        let rows = state
-            .metadata_bytes
+        let extra = modelos_core::gpu::program::Timing::BYTES
             .checked_add(MTP_WORKER_FLAG_BYTES)
             .ok_or(Error::Capacity)?;
         crate::qwen3::execution::activation::preparation_layout(
             self.live()?
                 .mtp_program_staging_layout(registry)
                 .map_err(invalid)?,
-            rows,
+            state.metadata_bytes,
+            extra,
         )
         .map(Some)
     }
@@ -295,15 +295,15 @@ impl<'a> port::Model<'a> for Context<'a> {
         {
             return Ok(None);
         }
-        let rows = state
-            .metadata_bytes
+        let extra = modelos_core::gpu::program::Timing::BYTES
             .checked_add(MTP_WORKER_FLAG_BYTES)
             .ok_or(Error::Capacity)?;
         crate::qwen3::execution::activation::preparation_layout(
             self.live()?
                 .mtp_program_staging_layout_for_bank(bank)
                 .map_err(invalid)?,
-            rows,
+            state.metadata_bytes,
+            extra,
         )
         .map(Some)
     }

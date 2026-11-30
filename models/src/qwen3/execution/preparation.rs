@@ -204,13 +204,17 @@ impl<'a> ProgramPreparation<'a> {
         if aliases.descriptor_source.len() as u64 != descriptor_source.bytes()
             || aliases.push.len() as u64 * 4 != areas.push.bytes()
             || aliases.signal.len() != 1
-            || aliases.extra.len() != 4
+            || aliases.extra.len() < Timing::BYTES as usize / core::mem::size_of::<u64>()
         {
             return Err(Error::Invalid);
         }
-        let timing_range = areas.extra.ok_or(Error::Invalid)?;
+        let timing_range = areas
+            .extra
+            .ok_or(Error::Invalid)?
+            .head(Timing::BYTES)
+            .map_err(|_| Error::Invalid)?;
         let timing_cpu: &[UnsafeCell<u64>; 4] =
-            (&*aliases.extra).try_into().map_err(|_| Error::Invalid)?;
+            aliases.extra[..4].try_into().map_err(|_| Error::Invalid)?;
         let timing = Timing::after_mapping(timing_range, timing_cpu).map_err(retention_error)?;
         let signal_cpu = aliases.signal.first().ok_or(Error::Invalid)?;
         let storage = Storage {

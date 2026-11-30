@@ -34,8 +34,12 @@ fn region(bytes: u64, alignment: u64) -> PreparationRegion {
 pub(crate) fn preparation_layout(
     staging: StagingLayout,
     row_bytes: u64,
+    extra_bytes: u64,
 ) -> Result<PreparationLayout> {
-    if row_bytes == 0 {
+    if row_bytes == 0
+        || extra_bytes < Timing::BYTES
+        || extra_bytes & (size_of::<u64>() as u64 - 1) != 0
+    {
         return Err(Error::Invalid);
     }
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
@@ -54,7 +58,7 @@ pub(crate) fn preparation_layout(
         readback: region(8, 8),
         signal: region(4, 4),
         relocations: region(relocation_bytes, relocation_alignment),
-        extra: region(Timing::BYTES, 16),
+        extra: region(extra_bytes, 16),
     };
     Ok(PreparationLayout {
         template_descriptors: region(descriptors, 256),
@@ -319,7 +323,7 @@ mod tests {
             push_words: 4_096,
             kernels: 64,
         };
-        let layout = preparation_layout(staging, 65_536).unwrap();
+        let layout = preparation_layout(staging, 65_536, Timing::BYTES).unwrap();
         let relocation_bytes = u64::try_from(
             Layout::array::<RelocationSlot>(staging.relocation_slots().unwrap())
                 .unwrap()
@@ -350,6 +354,9 @@ mod tests {
             push_words: 64,
             kernels: 1,
         };
-        assert_eq!(preparation_layout(staging, 0), Err(Error::Invalid));
+        assert_eq!(
+            preparation_layout(staging, 0, Timing::BYTES),
+            Err(Error::Invalid)
+        );
     }
 }

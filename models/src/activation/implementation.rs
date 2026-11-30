@@ -1294,7 +1294,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         }
         let layout =
             modelos_core::model::Model::execution_layout_for_device(self, registry, compute_units)?;
-        qwen::activation::preparation_layout(layout.staging, state.metadata_bytes).map(Some)
+        qwen::activation::preparation_layout(
+            layout.staging,
+            state.metadata_bytes,
+            modelos_core::gpu::program::Timing::BYTES,
+        )
+        .map(Some)
     }
     fn preparation_layout_before_code(
         &self,
@@ -1310,7 +1315,12 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             .live()?
             .native_staging_layout_for_bank(bank)
             .map_err(|_| Error::Invalid)?;
-        qwen::activation::preparation_layout(staging, state.metadata_bytes).map(Some)
+        qwen::activation::preparation_layout(
+            staging,
+            state.metadata_bytes,
+            modelos_core::gpu::program::Timing::BYTES,
+        )
+        .map(Some)
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
         Some(qwen3::arch::DENSE_DECODE_CLASS)
