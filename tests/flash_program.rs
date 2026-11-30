@@ -3578,7 +3578,7 @@ fn actual() {
                         && model.mtp_group_rows() != 0
                         && m % model.mtp_group_rows() == 0
                     {
-                        use flash::vocabulary::{MtpPrompt, MTP_INPUT, MTP_RECORDS};
+                        use flash::vocabulary::{MTP_INPUT, MTP_RECORDS};
                         struct DraftPlaces<'a> {
                             input: MappedRange<'a>,
                             records: MappedRange<'a>,
@@ -3728,17 +3728,8 @@ fn actual() {
                             records: MappedRange::new(&records_map, 0, record_words as u64 * 4)
                                 .unwrap(),
                         };
-                        let p = MtpPrompt {
-                            rows: m,
-                            bank: &binding,
-                            residual: at(B::RESIDUAL),
-                            input: places.input,
-                            records: places.records,
-                            first: 0,
-                            end: m,
-                            first_needed: 0,
-                        };
-                        assert_eq!(p.residual.bytes(), residual_bytes);
+                        let residual = at(B::RESIDUAL);
+                        assert_eq!(residual.bytes(), residual_bytes);
                         let mut operands = draft_operands;
                         operands.extend([&records_map, &ports]);
                         operands.extend(input_map.iter());
@@ -3790,14 +3781,14 @@ fn actual() {
                         // existing captured-template recorder with four copies.
                         let reference = if m == 1 && slot == 0 {
                             let copies = [
-                                (p.records.address(), d.ports[0].va, 4),
-                                (p.records.address() + 4, d.ports[1].va, 16),
+                                (places.records.address(), d.ports[0].va, 4),
+                                (places.records.address() + 4, d.ports[1].va, 16),
                                 (
-                                    p.records.address() + 20,
+                                    places.records.address() + 20,
                                     d.ports[2].va,
                                     u64::from(d.heads) * 4,
                                 ),
-                                (p.residual.address(), p.input.address(), residual_bytes),
+                                (residual.address(), places.input.address(), residual_bytes),
                             ];
                             let t = model
                                 .compile_template(
@@ -3831,36 +3822,6 @@ fn actual() {
                         } else {
                             None
                         };
-                        let t = model
-                            .compile_mtp_prompt(
-                                &p,
-                                registry,
-                                staging_layout(
-                                    &frame_mtp,
-                                    &mut stage_mtp,
-                                    &mut push_mtp,
-                                    &signal,
-                                    local,
-                                    bound,
-                                    push_bytes,
-                                ),
-                                key,
-                                &work,
-                                &operands,
-                            )
-                            .unwrap_or_else(|e| panic!("MTP prompt rows{m}: {e:?}"));
-                        let expected = (
-                            t.push_words().to_vec(),
-                            t.descriptor_bytes().to_vec(),
-                            t.recording(),
-                        );
-                        if let Some(reference) = reference {
-                            assert_eq!(
-                                expected, reference,
-                                "one-row draft prompt matches compile_template"
-                            );
-                        }
-                        drop(t);
                         let last = g.layers - 1;
                         let t = model
                             .compile_graph(
@@ -3889,11 +3850,13 @@ fn actual() {
                                 &operands,
                             )
                             .unwrap_or_else(|e| panic!("composed MTP prompt rows{m}: {e:?}"));
-                        assert_eq!(
-                            (t.push_words(), t.descriptor_bytes(), t.recording()),
-                            (&expected.0[..], &expected.1[..], expected.2),
-                            "MTP graph and builder match exactly"
-                        );
+                        if let Some(reference) = reference {
+                            assert_eq!(
+                                (t.push_words(), t.descriptor_bytes(), t.recording()),
+                                (&reference.0[..], &reference.1[..], reference.2),
+                                "one-row draft graph matches the captured template"
+                            );
+                        }
                         assert_eq!(
                             (
                                 t.recording().kernels,

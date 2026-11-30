@@ -1971,26 +1971,6 @@ impl<'a> Vocabulary<'_, 'a, '_> {
 }
 
 impl<'image> Model<'image> {
-    /// Original captured draft-prompt kernels and ordered input copies in
-    /// one Program. The caller retains every captured code/constant/data bank
-    /// among operands and supplies the actual captured Rin_ through `input`.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_mtp_prompt<'a>(
-        &'a self,
-        p: &MtpPrompt<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            self.mtp_prompt_sequence(p, registry, &private, batch, operands, sequence)
-        })
-        .map(|program| program.with_bank(p.bank))
-    }
-
     pub(super) fn mtp_bank_ranges<'a>(
         &self,
         bank: &'a BankBinding<'a>,
