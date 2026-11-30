@@ -476,6 +476,36 @@ impl Pending {
     }
 
     #[cfg(any(feature = "kernel", test))]
+    unsafe fn withdraw_copy<const O: usize, const R: usize>(
+        &mut self,
+        frame: &mut Frame,
+        memory: &mut memory::ObjectMemory<O, R>,
+    ) -> Result<()> {
+        let Some(Err(drained)) = self.step.as_ref().and_then(|step| step.retirement()) else {
+            return Err(Error::State);
+        };
+        let transfer = self.transfer.take().ok_or(Error::State)?;
+        match transfer.withdraw(memory, &drained) {
+            Ok(Some(snapshot)) => {
+                frame.snapshot = Some(snapshot);
+                self.finish_restore(frame, Ok(()), 0)?;
+            }
+            Ok(None) => {
+                index::finish_save(frame.entry(), false).map_err(|_| Error::Engine)?;
+                frame.valid = false;
+                frame.planned = false;
+                self.done = true;
+            }
+            Err((_, transfer)) => {
+                self.transfer = Some(transfer);
+                return Err(Error::State);
+            }
+        }
+        self.step = None;
+        Ok(())
+    }
+
+    #[cfg(any(feature = "kernel", test))]
     unsafe fn finish_restore(
         &mut self,
         frame: &mut Frame,
@@ -1559,10 +1589,17 @@ impl Store {
             step.post_ready(&mut [device])?;
             return Ok(false);
         }
-        let completion = op.completion.ok_or(Error::State)?;
         native.device_mut().clear_prepared()?;
         // Drop stale compiler Mapping borrows BEFORE Image park/rebinding.
         f.refs.clear();
+        let Some(completion) = op.completion else {
+            objects::with_memory(|m| op.withdraw_copy(f, m))?;
+            if op.shadowed {
+                self.shadows.as_mut().unwrap().release(op.ring);
+                op.shadowed = false;
+            }
+            return Ok(true);
+        };
         let complete = step.status() == Status::Complete;
         if op.kind == Kind::Save {
             let current = native.version(op.work)?;
@@ -2564,14 +2601,44 @@ mod tests {
             assert_eq!((*entry).readers, 1);
             assert_eq!(gpu.poll_prefix_restore(22), Err(Error::Stale));
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
+            struct BusyCopy;
+            impl Device for BusyCopy {
+                fn post(&mut self, _: Ticket, _: &Op<'_>, _: &[Work]) -> Result<crate::resources::Posted> {
+                    Ok(crate::resources::Posted::Busy)
+                }
+                fn poll(&mut self) -> Result<Option<Completion>> {
+                    Ok(None)
+                }
+            }
+            let frame = &mut gpu.prefix.frames[slot];
+            let ticket = Ticket { step: 21, op: 0 };
+            let snapshot = frame.snapshot.take().unwrap();
+            let object = snapshot.object();
+            let transfer = snapshot
+                .prepare_restore(&mut m, gpu.prefix.owner, &frame.schema, &frame.schema, ticket)
+                .ok()
+                .unwrap();
+            let mut step = Step::new(
+                ticket.step,
+                &[Node {
+                    device: 0,
+                    op: Op::Gpu { program: 9, segment: 0, bindings: ticket.step },
+                    after: &[],
+                }],
+                &[],
+            ).unwrap();
+            assert_eq!(step.post_ready(&mut [&mut BusyCopy]), Ok(0));
+            let p = gpu.prefix.pending.as_mut().unwrap();
+            p.step = Some(step);
+            p.transfer = Some(transfer);
+            assert_eq!(m.free(object), Err(memory::Error::Busy));
             gpu.cancel_prefix_restore(21).unwrap();
             assert_eq!((*entry).readers, 1);
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Pending(21)));
             assert!(!gpu.prefix.is_idle(), "cancellation is not a transfer fence");
-            // Emulate the external transfer's drainage, not a real Device fence.
-            let p = gpu.prefix.pending.as_mut().unwrap();
-            p.release_prefix().unwrap();
-            p.done = true;
+            gpu.prefix.pending.as_mut().unwrap()
+                .withdraw_copy(&mut gpu.prefix.frames[slot], &mut m)
+                .unwrap();
             assert_eq!(gpu.poll_prefix_restore(21), Ok(PrefixRestore::Miss));
             assert_eq!((*entry).readers, 0);
             assert!(

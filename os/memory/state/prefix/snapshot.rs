@@ -168,14 +168,44 @@ impl Transfer {
             Ok(()) if copied != self.snapshot.version || current != self.frozen => Err(Error::Stale),
             Ok(()) => Ok(()),
         });
+        let save = self.frozen.is_some();
+        let snapshot = self.unpin(memory)?;
+        Ok(match (completion, save) {
+            (Ok(()), _) => RetiredTransfer::Copied(snapshot),
+            (Err(error), true) => RetiredTransfer::SaveFailed(snapshot.object, error),
+            (Err(error), false) => RetiredTransfer::RestoreFailed(snapshot, error),
+        })
+    }
+
+    /// Withdraw the sole copy Op before device acceptance. A RESTORE
+    /// returns its original Snapshot; an unposted SAVE produced none.
+    #[cfg(any(feature = "kernel", test))]
+    pub(in crate::memory) fn withdraw<const O: usize, const R: usize>(
+        self,
+        memory: &mut ObjectMemory<O, R>,
+        drained: &crate::model::program::DrainedProof<'_>,
+    ) -> Result<Option<Snapshot>, (Error, Self)> {
+        if drained.id() != self.ticket.step
+            || self.ticket.op != 0
+            || !drained.batch().is_empty()
+            || drained.status() != crate::resources::Status::Cancelled
+            || drained.was_accepted()
+            || self.completion.is_some()
+        {
+            return Err((Error::Stale, self));
+        }
+        let restore = self.frozen.is_none();
+        Ok(restore.then_some(self.unpin(memory)?))
+    }
+
+    fn unpin<const O: usize, const R: usize>(
+        mut self,
+        memory: &mut ObjectMemory<O, R>,
+    ) -> Result<Snapshot, (Error, Self)> {
         if let Err((error, lease)) = memory.try_unpin(self.lease) {
             self.lease = lease;
             return Err((Error::Storage(error), self));
         }
-        Ok(match (completion, self.frozen) {
-            (Ok(()), _) => RetiredTransfer::Copied(self.snapshot),
-            (Err(error), Some(_)) => RetiredTransfer::SaveFailed(self.snapshot.object, error),
-            (Err(error), None) => RetiredTransfer::RestoreFailed(self.snapshot, error),
-        })
+        Ok(self.snapshot)
     }
 }
