@@ -2633,7 +2633,6 @@ mod encoding_tests {
                             value,
                         }
                         .build()
-                        .unwrap()
                     );
                     assert_eq!(
                         &words[at + 17..at + 23],
@@ -2650,7 +2649,6 @@ mod encoding_tests {
                                 value: 1,
                             }
                             .build()
-                            .unwrap()
                         );
                     }
                     if compute {

@@ -704,7 +704,6 @@ fn mtp_checkpoint_case(split_kv: bool, full: bool) {
                 plan.descriptors(&mut copies, release, 1).unwrap(),
                 plan.copy_count()
             );
-            assert!(copies.iter().all(|copy| copy.build().is_ok()));
         }
         let mut unchanged = vec![
             Region {

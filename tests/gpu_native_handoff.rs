@@ -190,8 +190,7 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
         release: context.arena().address + 16384,
         value: 17,
     }
-    .build()
-    .unwrap();
+    .build();
     unsafe {
         std::ptr::copy_nonoverlapping(
             packet.as_ptr(),

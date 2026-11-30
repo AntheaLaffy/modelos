@@ -188,8 +188,7 @@ fn copy_h_uses_actual_ce_sys_release_and_invalid_recipes_never_finish() {
         release: flag.range().address(),
         value: 7,
     }
-    .build()
-    .unwrap();
+    .build();
     assert_eq!(&push[29..46], &packet);
     assert_eq!(
         &push[46..52],
@@ -293,8 +292,7 @@ fn resident_descriptors_publish_before_one_dependent_root() {
         release: 0x60000a000,
         value: 1,
     }
-    .build()
-    .unwrap();
+    .build();
     assert_eq!(&push[..17], &copy);
     assert_eq!(
         &push[17..23],
@@ -407,8 +405,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         release: 0x60000a000,
         value: 1,
     }
-    .build()
-    .unwrap();
+    .build();
     assert_eq!(&push[..17], &expected);
     assert_eq!(&push[17..done.words], &commands[17..done.words]);
     assert_eq!(stage.0, descriptors);

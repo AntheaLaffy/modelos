@@ -1076,11 +1076,9 @@ fn composition_binding(
                         value: w[14],
                     }
                     .build();
-                    copy.is_ok_and(|c| {
-                        w[..17] == c
-                            && gpu::launch::acquire_pushbuffer(release, w[14])
-                                .is_ok_and(|a| w[17..] == a)
-                    })
+                    w[..17] == copy
+                        && gpu::launch::acquire_pushbuffer(release, w[14])
+                            .is_ok_and(|a| w[17..] == a)
                 });
                 assert!(
                     found,
@@ -1185,8 +1183,7 @@ fn composition_binding(
                     release,
                     value,
                 }
-                .build()
-                .unwrap();
+                .build();
                 assert_eq!(&words[at..at + 17], &expected);
                 assert_eq!(
                     &words[at + 17..at + 23],
@@ -1208,7 +1205,6 @@ fn composition_binding(
                         value: reset_value,
                     }
                     .build()
-                    .unwrap()
                 );
                 assert_eq!(
                     &words[reset_at + 17..reset_at + 23],
@@ -2850,8 +2846,7 @@ fn actual() {
                         release,
                         value,
                     }
-                    .build()
-                    .unwrap();
+                    .build();
                     assert_eq!(&words[at..at + 17], &copy);
                     assert_eq!(
                         &words[at + 17..at + 23],
@@ -4009,8 +4004,7 @@ fn actual() {
                                     release,
                                     value,
                                 }
-                                .build()
-                                .unwrap();
+                                .build();
                                 assert_eq!(words, &expected);
                                 assert_eq!(
                                     &compiled.push_words()[at + 17..at + 23],

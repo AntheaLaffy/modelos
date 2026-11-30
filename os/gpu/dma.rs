@@ -55,28 +55,10 @@ pub fn semaphore(address: u64, value: u32, timestamp: bool) -> Result<[u32; 8]> 
 }
 
 impl DmaCopy {
-    /// Caller retains both mapped extents, command storage and the exclusive
-    /// channel lease through the real GPU release, including timeout/error.
-    /// Virtual non-overlap cannot detect physical aliases: the owner must
-    /// exclude those too. This only builds words; it submits no GPU work.
-    /// Transfers larger than u32::MAX need separately fenced bounded chunks.
-    pub fn build(&self) -> Result<[u32; 17]> {
-        self.validate(self.release)?;
-        Ok(self.packet(false))
-    }
-
-    pub(super) fn validate(&self, release: u64) -> Result<()> {
-        if self.bytes == 0 || release & 3 != 0 {
-            return Err(Error::Invalid);
-        }
-        let source = interval(self.source, self.bytes as u64)?;
-        let destination = interval(self.destination, self.bytes as u64)?;
-        let release = interval(release, 4)?;
-        if overlap(source, destination) || overlap(release, source) || overlap(release, destination)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+    /// Encode one ordered transfer and its SYS release for the owner-held
+    /// mappings. The owner keeps both mappings through that release.
+    pub fn build(&self) -> [u32; 17] {
+        self.packet(false)
     }
 
     pub(super) fn packet(&self, pipelined: bool) -> [u32; 17] {
@@ -123,14 +105,13 @@ pub fn batch_words(copies: usize) -> Result<usize> {
 /// The final item's completion is the batch completion. Transfers may depend
 /// on earlier transfers (including a download before overwriting its source).
 /// The owner retains every source, destination and command through that fence.
-/// Validation completes before any output is written.
 pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     encode_batch(copies.iter().copied(), false, out)
 }
 
 /// A pipelined tail is valid only for transfers independent of each other.
 pub(crate) fn encode_batch(
-    copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator + Clone,
+    mut copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator,
     pipelined_tail: bool,
     out: &mut [u32],
 ) -> Result<usize> {
@@ -139,15 +120,14 @@ pub(crate) fn encode_batch(
     if words > out.len() {
         return Err(Error::Bounds);
     }
-    let tail = copies.clone().next_back().ok_or(Error::Invalid)?;
-    // Protect the final release against every transfer before writing commands.
-    copies.clone().try_for_each(|copy| copy.validate(tail.release))?;
+    let tail = copies.next_back().ok_or(Error::Invalid)?;
     for (i, copy) in copies.enumerate() {
         let packet = copy.packet(pipelined_tail && i != 0);
         let at = i * TRANSFER_WORDS;
         out[at..at + TRANSFER_WORDS].copy_from_slice(&packet[..TRANSFER_WORDS]);
     }
-    out[count * TRANSFER_WORDS..words].copy_from_slice(&tail.packet(false)[TRANSFER_WORDS..]);
+    out[(count - 1) * TRANSFER_WORDS..words]
+        .copy_from_slice(&tail.packet(pipelined_tail && count > 1));
     Ok(words)
 }
 
