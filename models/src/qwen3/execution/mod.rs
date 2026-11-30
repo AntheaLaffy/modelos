@@ -699,8 +699,7 @@ impl<'a> Native<'a> {
             return Err(Error::Invalid);
         };
         let storage = &self.compiler.storage;
-        let shared = storage.windows.shared;
-        let local_window = storage.windows.local;
+        let windows = storage.windows;
         let local = storage.local;
         let forward = model::Forward {
             config,
@@ -718,10 +717,7 @@ impl<'a> Native<'a> {
                 upload.source,
                 upload.destination,
                 upload.bytes,
-                modelos_core::gpu::entry::DriverWindows {
-                    shared,
-                    local: local_window,
-                },
+                windows,
                 local,
                 self.device.channel().views() > 1,
                 sampled,
@@ -733,44 +729,29 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        self.bind_target_step(
-            preparation,
-            program,
-            slot,
-            upload,
-            batch,
-            id,
-            output,
-            shared,
-            local_window,
-            local,
-            sampled,
-        )
+        self.bind_target_step(program, slot, upload, batch, id, output, sampled)
     }
 
     /// Same slot, writer and device preparation for every retained target Program.
     #[allow(clippy::too_many_arguments)]
     fn bind_target_step(
         &mut self,
-        preparation: &'a preparation::ProgramPreparation<'a>,
         program: modelos_core::model::program::ProgramRef,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         upload: qwen3::program::InputUpload<'a>,
         batch: &'a [Work],
         id: modelos_core::model::program::StepId,
         output: &'a [UnsafeCell<i64>],
-        shared: u64,
-        local_window: u64,
-        local: modelos_core::gpu::launch::LocalStorage,
         sampled: bool,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+        let preparation = self.compiler.stable_preparation;
+        let windows = self.compiler.storage.windows;
+        let local = self.compiler.storage.local;
         let metadata = modelos_core::gpu::program::CopyOperands {
             source: slot.storage().rows.address(),
             destination: upload.destination.address(),
             bytes: upload.bytes,
         };
-        let copies = [metadata];
-        let copy_count = 1;
         let step_layout = preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
         let bound = match unsafe {
@@ -778,11 +759,8 @@ impl<'a> Native<'a> {
                 program,
                 slot,
                 upload.destination,
-                &copies[..copy_count],
-                modelos_core::gpu::entry::DriverWindows {
-                    shared,
-                    local: local_window,
-                },
+                &[metadata],
+                windows,
                 local,
                 self.device.channel().views() > 1,
                 &[],
@@ -816,8 +794,6 @@ impl<'a> Native<'a> {
             },
             after: &[],
         };
-        let nodes = [compute];
-        let count = 1;
         for (work, assignment) in batch.iter().zip(assignments) {
             if let Err(error) = assignment
                 .reservation()
@@ -847,8 +823,8 @@ impl<'a> Native<'a> {
                 .add(step_layout.nodes)
                 .cast::<modelos_core::step::Node<'a>>()
         };
-        unsafe { core::ptr::copy_nonoverlapping(nodes.as_ptr(), destination, count) };
-        let nodes = unsafe { core::slice::from_raw_parts(destination, count) };
+        unsafe { destination.write(compute) };
+        let nodes = unsafe { core::slice::from_raw_parts(destination, 1) };
         let scratch = (
             step_area
                 .sub(step_layout.scratch as u64, step_layout.scratch_bytes as u64)
@@ -860,14 +836,14 @@ impl<'a> Native<'a> {
                 )
             },
         );
-        let ports = [Some(&self.device), None];
+        let ports = [Some(&self.device)];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
             bound.prepare_step(
                 id,
                 nodes,
                 scratch,
                 batch,
-                &ports[..count],
+                &ports,
                 (),
                 sampled.then_some(output),
             )

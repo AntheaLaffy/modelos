@@ -800,10 +800,7 @@ impl<'a> Native<'a> {
             }
         }
         let storage = &self.compiler.storage;
-        let windows = gpu::entry::DriverWindows {
-            shared: storage.windows.shared,
-            local: storage.windows.local,
-        };
+        let windows = storage.windows;
         let local = storage.local;
         let program = match preparation.cached(Geometry::Hybrid(signature.0, signature.1)) {
             Some(program) => program,
@@ -811,10 +808,7 @@ impl<'a> Native<'a> {
                 preparation.recycle_template();
                 let (mut storage, relocations) = preparation.slot_recording_storage(
                     &slot,
-                    gpu::entry::DriverWindows {
-                        shared: windows.shared,
-                        local: windows.local,
-                    },
+                    windows,
                     local,
                     self.device.channel().views() > 1,
                 )?;
@@ -972,19 +966,7 @@ impl<'a> Native<'a> {
             }
         };
         if !mtp {
-            return self.bind_target_step(
-                preparation,
-                program,
-                slot,
-                upload,
-                batch,
-                id,
-                output,
-                windows.shared,
-                windows.local,
-                local,
-                round.sampled,
-            );
+            return self.bind_target_step(program, slot, upload, batch, id, output, round.sampled);
         }
         if cpu.len() < batch.len() * 8 || cpu.as_ptr() as usize % 8 != 0 {
             return Err(Error::Capacity);
@@ -1081,10 +1063,7 @@ impl<'a> Native<'a> {
             slot,
             upload.destination,
             &port_operands[..count],
-            gpu::entry::DriverWindows {
-                shared: windows.shared,
-                local: windows.local,
-            },
+            windows,
             local,
             self.device.channel().views() > 1,
             flags,
