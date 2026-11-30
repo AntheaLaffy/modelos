@@ -83,3 +83,7 @@ in BindingKey. The extra borrowed representation was used by fixtures only.
 C5 replaces the duplicate writer release entries with
 `release_writer_after_fence`. The Qwen input, execution and MTP callers and
 their KV and checkpoint fixtures switch in the same change.
+
+C5 uses one writer classification for append and shadow storage and one
+for writers that can modify the committed bytes. The seal fixture uses
+`WriteKind::Private`; an in-place history writer uses `WriteKind::InPlace`.

@@ -902,13 +902,13 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             work: batch[0],
             lease: &lease,
             tokens: &[17],
-            kind: WriteKind::DraftHistory,
+            kind: WriteKind::InPlace,
         },
         WriteIntent {
             work: batch[1],
             lease: &append,
             tokens: &[18],
-            kind: WriteKind::AppendOnly,
+            kind: WriteKind::Private,
         },
     ];
     let mut writes = StepWrites::begin(&failed_id, &intents).unwrap();

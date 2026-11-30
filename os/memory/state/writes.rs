@@ -14,9 +14,10 @@ use alloc::vec::Vec;
 /// Describes which previous state the bound Program can modify.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteKind {
-    AppendOnly,
-    RecurrentHistory,
-    DraftHistory,
+    /// The bound writer uses new rows or private shadow state.
+    Private,
+    /// A device may change bytes of the committed Version.
+    InPlace,
 }
 
 pub struct WriteIntent<'a> {
@@ -240,7 +241,7 @@ pub enum AbortState {
     Restored,
     /// A recurrent or draft writer may have modified the live Version's
     /// backing. Keep those writers and pins until actual recovery; the
-    /// drained append-only writers have already been released.
+    /// drained private writers have already been released.
     RetainedUnknown,
 }
 
@@ -250,9 +251,9 @@ pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<
         && writes
             .intents
             .iter()
-            .any(|intent| intent.kind != WriteKind::AppendOnly)
+            .any(|intent| intent.kind == WriteKind::InPlace)
     {
-        writes.release_writers(|kind| kind == WriteKind::AppendOnly);
+        writes.release_writers(|kind| kind == WriteKind::Private);
         writes.status = WriteStatus::Unknown;
         return Ok(AbortState::RetainedUnknown);
     }
@@ -309,7 +310,7 @@ impl<'a> StateRecovery<'a> {
         for intent in self
             .writes
             .iter()
-            .filter(|intent| intent.kind != WriteKind::AppendOnly)
+            .filter(|intent| intent.kind == WriteKind::InPlace)
         {
             if intent.lease.writer() != Some(self.failed) {
                 return Err(Error::Stale);
@@ -347,7 +348,7 @@ impl<'a> StateRecovery<'a> {
             return Err(Error::Stale);
         }
         self.check_sources()?;
-        writes.release_writers(|kind| kind != WriteKind::AppendOnly);
+        writes.release_writers(|kind| kind == WriteKind::InPlace);
         writes.status = WriteStatus::Settled;
         Ok(AbortState::Restored)
     }
@@ -541,7 +542,7 @@ mod tests {
             work: batch[0],
             lease: &lease,
             tokens: &[7, 8, 9],
-            kind: WriteKind::AppendOnly,
+            kind: WriteKind::Private,
         }];
         let output = [core::cell::UnsafeCell::new(31)];
         let mut writes = StepWrites::begin(&id, &intents).unwrap();
@@ -610,7 +611,7 @@ mod tests {
             work: new_work,
             lease: &new_lease,
             tokens: &[45],
-            kind: WriteKind::AppendOnly,
+            kind: WriteKind::Private,
         }];
         let abandoned_id = StepId::reserve().unwrap();
         let mut abandoned = StepWrites::begin(&abandoned_id, &new_intents).unwrap();
@@ -637,7 +638,7 @@ mod tests {
                 work: continued,
                 lease: &lease,
                 tokens: &[31],
-                kind: WriteKind::AppendOnly,
+                kind: WriteKind::Private,
             },
             WriteIntent { ..new_intents[0] },
         ];
@@ -710,7 +711,7 @@ mod tests {
             work: next_batch[0],
             lease: &lease,
             tokens: &[31],
-            kind: WriteKind::RecurrentHistory,
+            kind: WriteKind::InPlace,
         }];
         let mut next_writes = StepWrites::begin(&next, &next_intents).unwrap();
         assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));

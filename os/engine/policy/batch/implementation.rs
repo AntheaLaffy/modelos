@@ -1361,7 +1361,7 @@ mod tests {
             work,
             lease: &lease,
             tokens: &[7],
-            kind: WriteKind::AppendOnly,
+            kind: WriteKind::Private,
         }];
         let writes = StepWrites::begin(&id, &intents).unwrap();
         let inputs = CommittedInputs::from_known(&writes).unwrap();
