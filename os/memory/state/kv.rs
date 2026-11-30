@@ -573,12 +573,7 @@ impl<const R: usize> KvPool<R> {
             .checked_add(u64::from(self.granule) - 1)
             .ok_or(Error::Capacity)?
             & !(u64::from(self.granule) - 1);
-        for extent in self.extents.as_slice() {
-            let object = memory.get(extent.id)?;
-            if object.kind != Kind::KvBlock || object.bytes != extent.bytes {
-                return Err(Error::Stale);
-            }
-        }
+        self.extents.current(memory)?;
         let span = match self.ranges.reserve(rounded, u64::from(self.granule)) {
             Ok(span) => span,
             Err(error) => {
@@ -1051,11 +1046,7 @@ impl<'a, const O: usize, const A: usize, const R: usize> PoolSource<'a, O, A, R>
         if memory.is_null() {
             return Err(Error::Invalid);
         }
-        for extent in pool.extents() {
-            if (*memory).get(extent.id)?.kind != Kind::KvBlock {
-                return Err(Error::Invalid);
-            }
-        }
+        pool.extents.current(&*memory)?;
         Ok(Self { memory, pool })
     }
 }
@@ -1483,6 +1474,31 @@ mod reservation_wait_tests {
             generation: 1,
         }
     }
+    #[test]
+    fn a_moved_extent_cannot_admit_requests_to_its_old_pool() {
+        let mut m = memory();
+        let backing = KvBacking::reserve(&mut m, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+        let mut pool = KvPool::<4>::from_backing(&m, backing).unwrap();
+        let extent = pool.extents()[0];
+
+        let movement = m.begin_move(extent.id, Tier::Ram, 4096).unwrap();
+        m.commit_move(movement).unwrap();
+        assert_ne!(m.get(extent.id).unwrap().location, extent.location);
+
+        let logical = pool.token_stats();
+        assert!(matches!(
+            unsafe { PoolSource::after_pool_init(&mut m, &mut pool) },
+            Err(Error::Stale)
+        ));
+        assert!(matches!(
+            pool.reserve(&mut m, handle(0), KvDemand::new(1, 4, 4).unwrap()),
+            Err(Error::Stale)
+        ));
+        assert_eq!(pool.token_stats(), logical);
+        pool.retire(&mut m).ok().unwrap();
+        assert_eq!(m.stats(Tier::Ram).free_bytes, 65536);
+    }
+
     #[test]
     fn logical_fragmentation_and_total_exhaustion_preserve_the_same_grants_and_resume_on_release() {
         let mut m = memory();
