@@ -156,7 +156,9 @@ impl<'a> Trace<'a> {
                     *next = successor;
                     kernels += 1;
                 }
-                RelocationSite::Copy { .. } => {}
+                RelocationSite::Copy { slot, operands } => {
+                    slot.validate(*operands, push_words)?;
+                }
                 RelocationSite::DescriptorUpload(slot) => {
                     slot.validate(
                         CopyOperands {

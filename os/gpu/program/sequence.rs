@@ -1354,10 +1354,11 @@ mod encoding_tests {
         assert_eq!(stage.0, before);
     }
     #[test]
-    fn copy_patch_cannot_rebind_a_different_dependency() {
+    fn a_changed_copy_acquire_prevents_template_retention() {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
+        let mut sites = [RelocationSlot::EMPTY; 8];
         let mut sequence = Sequence::new(
             &mut stage.0,
             0x500000000,
@@ -1368,26 +1369,22 @@ mod encoding_tests {
             91,
             false,
         )
-        .unwrap();
+        .unwrap()
+        .with_relocations(&mut sites);
         let slot = sequence.copy(0x400000000, 0x700000000, 4096, None).unwrap();
-        sequence.finish().unwrap();
-        let operands = CopyOperands {
-            source: 0x400010000,
-            destination: 0x700010000,
-            bytes: 8192,
-        };
-        let another_slot = CopySlot {
-            value: slot.value + 1,
-            ..slot
-        };
-        let before = push;
-        assert_eq!(another_slot.patch(operands, &mut push), Err(Error::Invalid));
-        assert_eq!(push, before);
-        slot.patch(operands, &mut push).unwrap();
-        assert_ne!(&push[3..9], &before[3..9]);
-        assert_eq!(&push[..3], &before[..3]);
-        assert_eq!(push[7], before[7]);
-        assert_eq!(&push[9..], &before[9..]);
+        sequence
+            .kernel(
+                &prototype(),
+                &[0; 0x380 + 1144],
+                &[0; 1144],
+                op.grid,
+                op.block,
+                0,
+                None,
+            )
+            .unwrap();
+        sequence.push[slot.at + 17 + 3] ^= 1;
+        assert!(matches!(sequence.finish_template(), Err(Error::Invalid)));
     }
 
     #[test]

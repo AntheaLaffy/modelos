@@ -103,7 +103,7 @@ impl<'a> ProgramTemplate<'a> {
             .map(|((slot, _), operands)| (slot, operands));
         if !relocated {
             if let Some((slot, operands)) = patch {
-                slot.patch(operands, storage.push_words)?;
+                slot.write(operands, storage.push_words)?;
             }
         }
         if relocated || !workers.is_empty() {
