@@ -599,7 +599,7 @@ impl Filler {
     }
     /// Stage a round's PLE rows (`rows`, token-major, 16 a token) for the
     /// owner to read and decode into `out`, the `ple` port.
-    pub fn begin_ple(&self, rows: &[u32], out: *mut f32) -> Result<()> {
+    pub(crate) fn begin_ple(&self, rows: &[u32], out: *mut f32) -> Result<()> {
         let staged = unsafe { &mut *self.ple_rows.get() };
         if rows.len() > staged.len() || self.inflight.get() == 1 {
             return Err(Error::Capacity);
@@ -647,7 +647,7 @@ impl Filler {
     /// # Safety
     /// Owner core; nothing reads the pool before this returns.
     #[cfg(feature = "kernel")]
-    pub unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
+    pub(crate) unsafe fn release_reader(&self) -> modelos_core::Result<Option<WeightReader>> {
         if (*self.seed.get()).is_some()
             || self.prompt.get().is_some()
             || !self.fills.source.idle()
@@ -667,7 +667,7 @@ impl Filler {
         Ok((*self.reader.get()).take())
     }
     #[cfg(feature = "kernel")]
-    pub unsafe fn adopt(
+    pub(crate) unsafe fn adopt(
         &self,
         model: &super::Model<'_>,
         reader: WeightReader,
@@ -814,7 +814,7 @@ impl Filler {
     /// Activation owner, before binding execution. Retain the Filler through
     /// accepted reads; its ordinary serve path is inactive until completion.
     #[cfg(feature = "kernel")]
-    pub unsafe fn poll_weights(&self, model: &super::Model<'_>) -> Result<bool> {
+    pub(crate) unsafe fn poll_weights(&self, model: &super::Model<'_>) -> Result<bool> {
         if let Some(error) = self.seed_error.get() {
             return Err(error);
         }
@@ -832,14 +832,14 @@ impl Filler {
     /// # Safety
     /// Same exclusive retained owners as poll_weights; no serving reader.
     #[cfg(feature = "kernel")]
-    pub unsafe fn drain_weights(&self) -> Result<bool> {
+    pub(crate) unsafe fn drain_weights(&self) -> Result<bool> {
         if (*self.seed.get()).is_none() {
             return Ok(true);
         }
         let reader = (*self.reader.get()).as_mut().ok_or(Error::State)?;
         self.drain_seed(reader)
     }
-    pub fn ready(&self) -> bool {
+    pub(crate) fn ready(&self) -> bool {
         self.tier.ready()
     }
     unsafe fn check_prompt_sources(
