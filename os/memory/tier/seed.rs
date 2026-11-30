@@ -137,7 +137,6 @@ pub struct Seed<'a> {
     pending: Option<Pending>,
     kept: u32,
     failed: Option<Error>,
-    cancelled: bool,
     done: bool,
 }
 impl<'a> Seed<'a> {
@@ -156,7 +155,6 @@ impl<'a> Seed<'a> {
             pending: None,
             kept: 0,
             failed: None,
-            cancelled: false,
             done: remaining == 0 || keys.is_empty(),
         })
     }
@@ -213,9 +211,6 @@ impl<'a> Seed<'a> {
         reader: &mut impl SlotReads,
         mut parts: impl FnMut(u32, u32) -> Result<[CachePart; 3]>,
     ) -> Result<bool> {
-        if self.cancelled {
-            return Err(Error::State);
-        }
         if let Some(error) = self.failed {
             return Err(error);
         }
@@ -320,7 +315,7 @@ impl<'a> Seed<'a> {
     /// Same retained owners as `poll`; the source must actually drain (or
     /// recover) before its pending target can be released.
     pub unsafe fn cancel(&mut self, tier: &RamTier, reader: &mut impl SlotReads) -> Result<bool> {
-        self.cancelled = true;
+        self.failed = Some(Error::State);
         self.landed(reader)?;
         if reader.busy() {
             return Ok(false);
