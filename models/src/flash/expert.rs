@@ -180,23 +180,6 @@ fn same(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     core::ptr::eq(a.mapping(), b.mapping()) && a.address() == b.address()
 }
 impl<'image> Model<'image> {
-    /// Stage a complete bounded Scan interval, with a tail fence independent
-    /// of its later compute readers. Only this fence permits releasing RAM.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_scan_stage<'a>(
-        &'a self,
-        p: &ScanBatch<'_, 'a, 'image>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            self.scan_stage_sequence(p, registry, &private, batch, operands, sequence)
-        })
-    }
     #[allow(clippy::too_many_arguments)]
     pub(super) fn scan_stage_sequence(
         &self,

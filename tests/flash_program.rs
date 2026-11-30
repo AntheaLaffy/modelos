@@ -1013,32 +1013,6 @@ fn composition_binding(
                 sources: &sources,
                 ring,
             };
-            let reference = model
-                .compile_scan_stage(
-                    &batch,
-                    registry,
-                    staging(
-                        &command_frame,
-                        &mut command_bytes,
-                        &mut push,
-                        &signal,
-                        local,
-                    ),
-                    key,
-                    &work,
-                    &retained,
-                )
-                .unwrap();
-            let expected = reference.push_words().to_vec();
-            assert_eq!(reference.recording().kernels, 0);
-            assert_eq!(reference.recording().copies, count as u32);
-            assert!(
-                !unsafe { reference.submission(&retained) }
-                    .unwrap()
-                    .requires_compute(),
-                "original scan staging contains only copy/acquire commands"
-            );
-            drop(reference);
             let program = {
                 let ops = [ExpertOp::ScanStage(batch)];
                 let plans = [GroupPlan {
@@ -1077,7 +1051,14 @@ fn composition_binding(
                     .unwrap()
             };
             drop(sources); // Source proof arrays are only recording scratch.
-            assert_eq!(program.push_words(), expected);
+            assert_eq!(program.recording().kernels, 0);
+            assert_eq!(program.recording().copies, count as u32);
+            assert!(
+                !unsafe { program.submission(&retained) }
+                    .unwrap()
+                    .requires_compute(),
+                "production scan staging contains only copy/acquire commands"
+            );
             for i in 0..count {
                 let words = program.push_words();
                 // Every original DMA packet has its own release/acquire;
