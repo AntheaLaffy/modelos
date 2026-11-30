@@ -5,8 +5,6 @@ mod prompt;
 /// Flash-owned state schema, live page maps and checkpoint Region planning.
 pub mod state;
 pub use prompt::{Prompt, PromptEntry, PromptMmq, PromptModule, PromptNativeMmvq};
-/// The layer kinds a prompt pass places, and one layer's identity.
-pub mod forward;
 /// Original accepted-prefix state Commit argument data.
 pub mod native_commit;
 /// Original verifier GDN argument data.
@@ -34,9 +32,13 @@ pub mod native_ple;
 /// Original native decode QSA argument layouts.
 pub mod native_qsa;
 
-pub mod prompt_step;
 pub mod runtime;
-pub use prompt_step::{Layer, Stage};
+/// The two recurrence mechanisms selected by the Image's layer geometry.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Layer {
+    Gdn = 2,
+    Qsa = 3,
+}
 
 mod weights;
 pub use weights::{

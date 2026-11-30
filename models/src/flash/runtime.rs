@@ -1,17 +1,11 @@
 // SPDX-License-Identifier: MIT
 //! Flash's implementation of the OS runtime port, in caller-retained storage.
 //!
-//! The round is the model's own: `Forward` names the stages and the Expert
-//! walks, and `prepare` publishes exactly the Ops it emits, in its order.
-//! Nothing here allocates a Step or a transport, and no round is invented
-//! from a caller's configuration.
-use super::forward::{self, Expert, FlashRound, Forward};
+//! Activation binds the actual recorder, mappings, device and worker rings.
+//! Request retention and publication use that one binding throughout drainage.
 use super::program::{packet_run, rank_scan, Program as Compiled, Registry};
-use super::prompt_step::{self, Stage};
 use super::Model;
-use crate::qwen3::execution::Readback;
 use modelos_core::{
-    engine::prompt::{MAX_LAYERS, MAX_STAGES},
     gpu::{
         channel::Channel,
         execution::{GpuDevice, Key},
@@ -20,7 +14,6 @@ use modelos_core::{
     },
     memory::Version,
     model::{self as os_model, program::RetiredStep, ProgramInfo, Runtime},
-    step::ROUND_NODES,
     step::{Node, Op},
     Error, Image, Phase, Result, Work,
 };
@@ -247,7 +240,6 @@ pub(crate) struct FlashSlot<'a> {
     /// The OS's sampled-output cells, bound once at activation: a retained
     /// coherent RAM Object the graph's output role writes into. `None` until
     /// `initialize_output`, which is what `retire(publish)` needs.
-    output: Option<Readback<'a>>,
     /// The virtual address the Image's `out` role starts at; the graph
     /// writes this round's tokens there, one i64 per row.
     output_address: u64,
@@ -262,14 +254,6 @@ pub(crate) struct FlashSlot<'a> {
     /// honestly promise.
     longest_prompt: usize,
     request_capacity: usize,
-    prepared: Option<Forward<'a>>,
-    /// The planner's stage list for a round this slot builds itself, at the
-    /// model-visible bound so no allocation is needed. `Forward` borrows it,
-    /// so it outlives every published node.
-    stages: [Stage; MAX_STAGES],
-    /// One walk per `Layer::Expert` stage, in stage order; a geometry has at
-    /// most one Expert stage per layer.
-    walks: [Expert; MAX_LAYERS],
     serial: u64,
     /// The one recorder's inputs, bound at activation: the activation's
     /// registry, its command and descriptor staging, and every mapping it
@@ -380,30 +364,6 @@ pub const MAX_COPIES: usize = 512;
 /// not fit one Submission's push words, so the owner records them as several
 /// Programs of at most this many rows, in the same order.
 pub(crate) const MTP_ROWS: u32 = 4096;
-
-/// The node a round's `n`th Op waits on: the one before it.
-///
-/// A `Node` borrows its predecessors and the Step copies nodes by value, so
-/// this table is static and as long as the owner's own node bound.
-static PREDECESSORS: [[u16; 1]; ROUND_NODES] = predecessors();
-
-const fn predecessors() -> [[u16; 1]; ROUND_NODES] {
-    let mut table = [[0u16; 1]; ROUND_NODES];
-    let mut index = 1;
-    while index < ROUND_NODES {
-        table[index][0] = (index - 1) as u16;
-        index += 1;
-    }
-    table
-}
-
-/// One walk per `Layer::Expert` stage, in stage order.
-fn walk_count(stages: &[Stage]) -> usize {
-    stages
-        .iter()
-        .filter(|stage| matches!(stage.kind, super::Layer::Expert))
-        .count()
-}
 
 /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
 /// mapped there in place (one of `mappings`), through its Object's direct-map
@@ -600,7 +560,6 @@ impl<'a> FlashSlot<'a> {
         activation_id: u64,
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
-        output: Readback<'a>,
         registry: Registry<'a>,
         storage: Storage<'a>,
         mappings: &'a [&'a Mapping],
@@ -622,19 +581,11 @@ impl<'a> FlashSlot<'a> {
             state_banks,
             resident: Some(resident),
             model: Some(model),
-            output: Some(output),
             output_address: model.live().roles.out.va,
             device: Some(device),
             requests: [const { None }; MAX_REQUESTS],
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
-            prepared: None,
-            stages: [Stage {
-                layer: 0,
-                program: 0,
-                kind: super::Layer::Gdn,
-            }; MAX_STAGES],
-            walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
             registry: Some(registry),
             storage: Some(storage),
@@ -1787,7 +1738,6 @@ impl<'a> FlashSlot<'a> {
             );
             return Err(Error::State);
         }
-        let _ = self.prepared.take();
         let first = batch[0];
         let refuse = |site: u64, code: u64| {
             note(
@@ -2458,19 +2408,11 @@ impl<'a> FlashSlot<'a> {
             state_banks: [None; MAX_REQUESTS],
             resident: None,
             model: Some(model),
-            output: None,
             output_address: model.live().roles.out.va,
             device: None,
             requests: [const { None }; MAX_REQUESTS],
             longest_prompt: MAX_PROMPT,
             request_capacity: MAX_REQUESTS,
-            prepared: None,
-            stages: [Stage {
-                layer: 0,
-                program: 0,
-                kind: super::Layer::Gdn,
-            }; MAX_STAGES],
-            walks: [Expert::EMPTY; MAX_LAYERS],
             serial: 0,
             registry: None,
             storage: None,
@@ -2494,43 +2436,6 @@ impl<'a> FlashSlot<'a> {
             walk_round: 0,
             filler: None,
         }
-    }
-    /// The round this slot builds itself, exactly as the queued one would
-    /// arrive: the planner's stages for this geometry and a walk per Expert
-    /// stage.
-    ///
-    /// The walks are the one part that needs owner-issued state: each is the
-    /// ModelGpu-listed kernel and its arguments, which resolve at runtime.
-    /// Until that resolution exists, the walks here are the zero walk, and
-    /// `prepare` reports the CPU Ops they name.
-    fn build(&mut self, phase: super::forward::Phase, batch: &'a [Work]) -> Result<Forward<'a>> {
-        let geometry = self
-            .model()
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        // The stage and walk buffers sit at fixed addresses inside the slot's
-        // charged frame and the slot does not move while it is bound, so the
-        // round borrows them for `'a` as the trait's `&mut self` cannot say.
-        // One `prepare` at a time is the port's own contract.
-        let stages: &'a mut [Stage; MAX_STAGES] =
-            unsafe { &mut *core::ptr::addr_of_mut!(self.stages) };
-        let walks: &'a [Expert; MAX_LAYERS] = unsafe { &*core::ptr::addr_of!(self.walks) };
-        let planned = prompt_step::stages(&geometry, 1, stages).map_err(|_| Error::Invalid)?;
-        let stages: &'a [Stage] = &stages[..planned];
-        let first = batch.first().ok_or(Error::Invalid)?.position;
-        let count = u32::try_from(batch.len()).map_err(|_| Error::Capacity)?;
-        let rows = modelos_core::engine::step::Rows { first, count };
-        let forward = forward::forward(
-            geometry,
-            unsafe { &mut *core::ptr::addr_of_mut!(self.stages) },
-            &walks[..walk_count(stages)],
-            phase,
-            rows,
-        )
-        .map_err(|_| Error::Invalid)?;
-        Ok(forward.1)
     }
     /// The OS handle over this slot. Refuses a slot with no activation, which
     /// is the one state `Binding::after_retention` cannot express.
@@ -2693,15 +2598,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
-    /// Accept the model's round. It is copied here, by value and by
-    /// reference, so the scheduler's staging buffer is not retained.
-    unsafe fn queue(&mut self, round: os_model::Round<'_, 'a>) -> Result<()> {
-        if self.prepared.is_some() {
-            return Err(Error::State);
-        }
-        let forward = *round.get::<FlashRound>().ok_or(Error::Invalid)?;
-        self.prepared = Some(forward);
-        Ok(())
+    // Flash prepares from its admitted Request and real activation binding.
+    // It has no caller-queued ordinal/zero-walk schema.
+    unsafe fn queue(&mut self, _: os_model::Round<'_, 'a>) -> Result<()> {
+        Err(Error::Invalid)
     }
     /// Where the state lives is the discriminator `Identity` does not carry: a
     /// native Image with these same numbers keeps KV pages, this model keeps a
@@ -3086,14 +2986,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn mixed(&self) -> bool {
         false
     }
-    /// Publish the model's own round: one node per Op `Forward::build` emits,
-    /// in its order, each waiting on the node before it.
-    ///
-    /// The round is a chain: stage `n+1` reads what stage `n` wrote, and an
-    /// Expert stage's own producer flag already names the recurrence before
-    /// it. The predecessor slices live in a table the same length as the
-    /// owner's node bound, because a node borrows its predecessors and the
-    /// Step copies nodes by value.
+    /// Prepare only from the actual activation-bound recorder and device.
     fn prepare(
         &mut self,
         phase: Phase,
@@ -3101,89 +2994,20 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         serial: u64,
         nodes: &mut [Node<'static>],
     ) -> Result<usize> {
-        // Both producers use the same owner and Program/Step machinery.
-        // Activation-bound native storage carries single-sequence windows;
-        // older bindings keep their supported captured templates.
-        if self.registry.is_some() {
-            if self.restore_needed.is_some() {
-                return self.prepare_conversation_restore(phase, batch, serial, nodes);
-            }
-            if self.composed_prefix(batch)? {
-                return self.prepare_prompt(batch, serial, nodes);
-            }
-            if let Some(plan) = self.native_window_plan(batch)? {
-                return self.prepare_native_plan(plan, batch, serial, nodes);
-            }
-            if let Some(plan) = self.native_batch_plan(batch)? {
-                return self.prepare_native_batch(plan, batch, serial, nodes);
-            }
-            return self.prepare_template(batch, serial, nodes);
+        if self.registry.is_none() { return Err(Error::State); }
+        if self.restore_needed.is_some() {
+            return self.prepare_conversation_restore(phase, batch, serial, nodes);
         }
-        let forward = match self.prepared.take() {
-            Some(forward) => forward,
-            None => self.build(crate::flash::forward::Phase::from(phase), batch)?,
-        };
-        if batch.is_empty() {
-            return Err(Error::Invalid);
+        if self.composed_prefix(batch)? {
+            return self.prepare_prompt(batch, serial, nodes);
         }
-        self.serial = serial;
-        let mut index = 0usize;
-        let mut error = None;
-        let emitted = forward.build(|op| {
-            if index >= nodes.len() || index >= PREDECESSORS.len() {
-                error = Some(Error::Capacity);
-                return Err(Error::Capacity);
-            }
-            // A graph round's Ops are a Gpu program or a Cpu walk, and
-            // neither borrows: the model's own words are copied into them.
-            let (device, op) = match op {
-                Op::Cpu {
-                    kernel,
-                    args,
-                    rows,
-                    producer,
-                    release,
-                } => (
-                    1,
-                    Op::Cpu {
-                        kernel,
-                        args,
-                        rows,
-                        producer,
-                        release,
-                    },
-                ),
-                Op::Gpu {
-                    program,
-                    segment,
-                    bindings,
-                } => (
-                    0,
-                    Op::Gpu {
-                        program,
-                        segment,
-                        bindings,
-                    },
-                ),
-                _ => {
-                    error = Some(Error::Invalid);
-                    return Err(Error::Invalid);
-                }
-            };
-            let after: &'static [u16] = if index == 0 {
-                &[]
-            } else {
-                &PREDECESSORS[index]
-            };
-            nodes[index] = Node { device, op, after };
-            index += 1;
-            Ok(())
-        });
-        match (emitted, error) {
-            (Ok(count), None) => Ok(count),
-            (_, Some(error)) => Err(error),
-            (Err(_), None) => Err(Error::Invalid),
+        if let Some(plan) = self.native_window_plan(batch)? {
+            return self.prepare_native_plan(plan, batch, serial, nodes);
         }
+        if let Some(plan) = self.native_batch_plan(batch)? {
+            return self.prepare_native_batch(plan, batch, serial, nodes);
+        }
+        self.prepare_template(batch, serial, nodes)
     }
     fn round_open(&self) -> bool {
         self.native.is_some() || self.restore_step.is_some()
@@ -3205,10 +3029,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Drain the round, and when the caller publishes, read the tokens the
     /// graph left in the `out` role's cells.
     ///
-    /// The cells are the OS's own retained coherent Object; `Readback`
-    /// validates each against the vocabulary before the value is handed out,
-    /// so a graph that wrote a token outside the Image's vocabulary is an
-    /// error rather than a plausible number.
+    /// State and emitted tokens publish only after the matching successful drain.
     fn retire(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
         if self.restore_step.is_some() {
             return self.retire_conversation_restore(proof, out);
@@ -3532,17 +3353,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
             return Ok(());
         }
-        let readback = match self.output.as_ref() {
-            Some(readback) => readback,
-            None => {
-                note(b"ROLE_GRAPH_NO_OUTPUT serial=", &[(b"", self.serial)]);
-                return Err(Error::State);
-            }
-        };
-        let vocab = self.model().image().description().vocab;
-        readback.validate(self.output_address, out.len(), vocab)?;
-        readback.read_validated(self.output_address, out);
-        Ok(())
+        Err(Error::State)
     }
     /// The common prefix-store hook is empty for running-bank Images.
     /// Conversation state restores through this runtime's own Step prefix.
@@ -3582,7 +3393,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {
         if self.program.is_some()
-            || self.prepared.is_some()
             || self.requests.iter().any(Option::is_some)
         {
             return Err(Error::State);
@@ -3598,8 +3408,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         }
     }
     fn is_idle(&self) -> bool {
-        self.prepared.is_none()
-            && self.program.is_none()
+        self.program.is_none()
             && self.native.is_none()
             && self.restore_step.is_none()
     }

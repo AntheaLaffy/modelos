@@ -59,14 +59,6 @@ name = "flash_program"
 path = "../tests/flash_program.rs"
 
 [[test]]
-name = "flash_prompt_step"
-path = "../tests/flash_prompt_step.rs"
-
-[[test]]
-name = "flash_forward"
-path = "../tests/flash_forward.rs"
-
-[[test]]
 name = "flash_validate"
 path = "../tests/flash_validate.rs"
 

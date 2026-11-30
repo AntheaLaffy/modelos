@@ -1052,7 +1052,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             activation.activation_id(),
             &self.model,
             device,
-            output,
             registry,
             storage,
             mappings,

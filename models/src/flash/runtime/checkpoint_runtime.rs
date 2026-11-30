@@ -13,7 +13,6 @@ pub(super) struct RestoreStep<'a> {
 impl<'a> FlashSlot<'a> {
     fn conversation_idle(&self) -> bool {
         self.restore_step.is_none()
-            && self.prepared.is_none()
             && self.program.is_none()
             && self.native.is_none()
             && self.round.is_none()
