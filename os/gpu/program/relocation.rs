@@ -111,7 +111,7 @@ pub(super) fn retain_sites(
     original: &[RelocationSlot],
     worker_sites: usize,
     patch_slots: &[CopySlot],
-) {
+) -> usize {
     retained.copy_from_slice(original);
     // Keep the worker prefix and place declared COPY ports after it. A
     // same-slot bind then touches only the fields that actually change.
@@ -127,6 +127,16 @@ pub(super) fn retain_sites(
             *patch = Some(index);
         }
     }
+    // Data validation walks only the worker and COPY entries. The hardware
+    // command order lives in the pushbuffer and is unaffected by this layout.
+    let mut end = worker_sites + patch_slots.len();
+    for index in end..retained.len() {
+        if matches!(retained[index].0, Some(RelocationSite::Copy { patch: None, .. })) {
+            retained.swap(end, index);
+            end += 1;
+        }
+    }
+    end
 }
 
 pub(super) struct Trace<'a> {
@@ -396,14 +406,14 @@ pub(super) fn validate_copy_workers(
 }
 
 pub(super) fn validate_worker_copies(
-    source: &RecordedProgram<'_>,
+    data_sites: &[RelocationSlot],
     workers: &[&CoherentFlag<'_>],
     copies: &[CopyOperands],
 ) -> Result<()> {
     if workers.is_empty() {
         return Ok(());
     }
-    for site in sites(source.relocations) {
+    for site in sites(data_sites) {
         let operands = match site {
             RelocationSite::Copy { operands, patch, .. } => {
                 patch.map_or(operands, |port| copies[port])

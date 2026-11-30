@@ -335,7 +335,7 @@ impl RecordedProgram<'_> {
         &self,
         storage: TemplateStorage<'a>,
         copy_slots: &[CopySlot],
-    ) -> core::result::Result<RecordedProgram<'a>, (Error, TemplateStorage<'a>)> {
+    ) -> core::result::Result<(RecordedProgram<'a>, usize), (Error, TemplateStorage<'a>)> {
         if self
             .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
             .is_err()
@@ -345,10 +345,10 @@ impl RecordedProgram<'_> {
         }
         let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
         let relocations = &mut storage.relocations[..self.relocations.len()];
-        super::relocation::retain_sites(
+        let data_sites = super::relocation::retain_sites(
             relocations, self.relocations, self.worker_sites, copy_slots,
         );
-        Ok(RecordedProgram {
+        let recorded = RecordedProgram {
             layout: self.layout,
             addresses: self.addresses,
             recording: self.recording,
@@ -357,7 +357,8 @@ impl RecordedProgram<'_> {
             relocations,
             worker_count: self.worker_count,
             worker_sites: self.worker_sites,
-        })
+        };
+        Ok((recorded, data_sites))
     }
 
     fn copy_commands<'a>(
@@ -2010,6 +2011,9 @@ mod encoding_tests {
                 sequence.copy(copy.source, copy.destination, copy.bytes, None).unwrap()
             });
             sequence
+                .copy(fixed_copy.source, fixed_copy.destination, fixed_copy.bytes, None)
+                .unwrap();
+            sequence
                 .copy(
                     fixed_copy.source,
                     fixed_copy.destination,
@@ -2149,7 +2153,7 @@ mod encoding_tests {
             new_copy,
             CopyOperands { source: second_copy.source + 1024, bytes: 2048, ..second_copy },
         ];
-        let copies = 3 + usize::from(upload);
+        let copies = 4 + usize::from(upload);
         let (layout, command_sites) = StagingLayout::for_composition(
             [
                 DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
@@ -2252,7 +2256,7 @@ mod encoding_tests {
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
         assert!(template.recorded_copies().eq(old_copies));
-        assert!(template.fixed_copies().eq([fixed_copy]));
+        assert!(template.fixed_copies().eq([fixed_copy; 2]));
         assert!(fixed_copy.overlaps_address(input.virtual_address(), 4));
         assert!(!fixed_copy.overlaps_address(input.virtual_address() + 4096, 4));
         use crate::gpu::program::WorkerEvent::{Publish, Wait};
@@ -2284,7 +2288,7 @@ mod encoding_tests {
             .unwrap();
         let mut direct = Slot::new();
         let mut direct_slot = direct.storage(&from, initialize, layout);
-        let mut direct_sites = [RelocationSlot::EMPTY; 21];
+        let mut direct_sites = [RelocationSlot::EMPTY; 22];
         let (direct, _) = record(
             &mut direct_slot,
             &mut direct_sites[..capacity],
@@ -2373,7 +2377,7 @@ mod encoding_tests {
 
         let mut fresh = Slot::new();
         let mut fresh_storage = fresh.storage(&to, initialize, layout);
-        let mut fresh_sites = [RelocationSlot::EMPTY; 21];
+        let mut fresh_sites = [RelocationSlot::EMPTY; 22];
         let (fresh, _) = record(
             &mut fresh_storage,
             &mut fresh_sites[..capacity],

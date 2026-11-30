@@ -26,6 +26,7 @@ pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_count: usize,
+    data_sites: usize,
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -47,10 +48,12 @@ impl<'a> ProgramTemplate<'a> {
                 return Err((Error::Invalid, storage));
             }
         }
+        let (original, data_sites) = recorded.retain(storage, copy_slots)?;
         Ok(Self {
             key,
-            original: recorded.retain(storage, copy_slots)?,
+            original,
             copy_count: copy_slots.len(),
+            data_sites,
         })
     }
 
@@ -74,13 +77,10 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Data transfers whose operand addresses cannot change across bindings.
     pub(crate) fn fixed_copies(&self) -> impl Iterator<Item = CopyOperands> + '_ {
-        let variable = self.copy_count + usize::from(self.original.addresses.descriptor_source.is_some());
-        let sites = if self.original.recording().copies as usize > variable {
-            self.original.relocations
-        } else {
-            &[]
-        };
-        relocation::sites(sites).filter_map(|site| match site {
+        let slots = self.original.relocations;
+        let workers = self.original.worker_sites;
+        let fixed = &slots[workers + self.copy_count..self.data_sites];
+        relocation::sites(&slots[..workers]).chain(relocation::sites(fixed)).filter_map(|site| match site {
             RelocationSite::Copy { operands, patch: None, .. }
             | RelocationSite::WorkerCopy { operands, .. } => Some(operands),
             _ => None,
@@ -140,7 +140,7 @@ impl<'a> ProgramTemplate<'a> {
             }
             _ => return Err(Error::Invalid),
         };
-        relocation::validate_worker_copies(&self.original, workers, copies)?;
+        relocation::validate_worker_copies(&self.original.relocations[..self.data_sites], workers, copies)?;
         for ((slot, _), &copy) in self.copy_ports().zip(copies) {
             slot.on_signal(storage.signal.address())?.encode(copy)?;
         }
