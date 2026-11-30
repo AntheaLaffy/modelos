@@ -209,6 +209,13 @@ pub trait Model<'a> {
     }
     /// Match the original uploaded modules to the model's selected entries.
     fn validate_registry(&self, registry: Registry<'_>) -> crate::gpu::Result<()>;
+    /// Expert pool and staging demand retained by this admitted Model.
+    /// Backing and region records borrow the same Image owner as the
+    /// Model, through admission and the lifetime of the resulting grant.
+    /// The query allocates nothing and grants no source readiness.
+    fn expert_requirements(&'a self) -> Result<Option<super::experts::ExpertRequirements<'a>>> {
+        Ok(None)
+    }
     /// State extent requests, without allocating or reserving a Request.
     fn state_layout(&self) -> Result<StateLayout>;
     /// Layout for an owner-selected token capacity, bounded by this Image.

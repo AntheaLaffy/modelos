@@ -825,6 +825,7 @@ mod continuation {
         service_emit: Cell<bool>,
         service_emitted: Cell<bool>,
         fail_service: Cell<bool>,
+        fail_retire: Cell<bool>,
     }
     struct Cpu {
         ticket: Option<Ticket>,
@@ -867,7 +868,145 @@ mod continuation {
         dynamic: bool,
         serial: u64,
         idle: bool,
+        retained: Option<RetainedFixture>,
     }
+
+    struct RetainedFixture {
+        entries: &'static [Option<crate::model::program::InstalledProgram<'static>>],
+        slots: &'static crate::model::program::BindingSlots<'static>,
+        key: crate::model::program::BindingKey<'static>,
+        reference: crate::model::program::ProgramRef,
+        storage: Option<crate::gpu::program::Storage<'static>>,
+        mappings: &'static [&'static crate::gpu::page_tables::Mapping],
+    }
+
+    fn retained_fixture() -> RetainedFixture {
+        use crate::{
+            gpu::{
+                entry::{DriverWindows, Prepared},
+                launch::{ConstantBank, LocalStorage},
+                program::{ProgramTemplate, Sequence, Storage},
+            },
+            memory::{state::transfer::MappedRange, Tier},
+            model::{
+                graph::{ShapeClassId, TemplateKey},
+                program::{
+                    test_support::Owner, BindingDomain, BindingGeneration, BindingKey,
+                    BindingOperands, BindingSlots, ProgramCache, SlotExtras, SlotStorage,
+                },
+            },
+        };
+        use core::cell::UnsafeCell;
+
+        let owner = Box::leak(Box::new(Owner::new()));
+        let mapping: &'static crate::gpu::page_tables::Mapping =
+            Box::leak(Box::new(owner.map_in(Tier::Ram, 0x500000000, 32768)));
+        let range = |offset, size| MappedRange::new(mapping, offset, size).unwrap();
+        let area = SlotStorage {
+            rows: range(0, 4096),
+            descriptor_source: range(4096, 4096),
+            descriptors: range(8192, 4096),
+            push: range(12288, 4096),
+            readback: range(16384, 4),
+            signal: range(16388, 4),
+            extra: SlotExtras::Inline(None),
+        };
+        let slots = Box::leak(Box::new(BindingSlots::new(7, area, None).unwrap()));
+        let windows = DriverWindows {
+            shared: 0x5000000000,
+            local: 0x6000000000,
+        };
+        let local = LocalStorage {
+            address: 0x710000000,
+            bytes: LocalStorage::requirements(256, 512).unwrap().1,
+            bytes_per_thread: 256,
+            tpc_slots: 512,
+        };
+        let mut constants = [ConstantBank::default(); 8];
+        constants[0] = ConstantBank {
+            address: 64,
+            bytes: 0x390,
+        };
+        let ready = Prepared {
+            program: 0x400008000,
+            image_bytes: 8192,
+            constant0_bytes: 0x390,
+            code_bytes: 8192,
+            registers: 32,
+            barriers: 1,
+            shared_section_bytes: 16384,
+            local_bytes: 0,
+            parameter_base: 0x380,
+            parameter_bytes: 16,
+            constants,
+        };
+        let mut descriptors = [0; 4096];
+        let mut words = [0; 256];
+        let mut recorder = Sequence::new(
+            &mut descriptors,
+            area.descriptors.address(),
+            &mut words,
+            &windows,
+            &local,
+            area.signal.address(),
+            91,
+            false,
+        )
+        .unwrap();
+        recorder
+            .upload_descriptors(area.descriptor_source.address())
+            .unwrap();
+        recorder
+            .kernel_with_arguments(&ready, &[0; 0x390], &[0; 16], [1; 3], [256, 1, 1], 0)
+            .unwrap();
+        let recorded = recorder.finish_image().unwrap();
+        let key = TemplateKey {
+            image: mapping.object(),
+            graph_version: 1,
+            shape: ShapeClassId(1),
+            vocabulary_abi: 1,
+        };
+        let version = BindingGeneration::from_object(mapping.object()).unwrap();
+        let binding = BindingKey {
+            domain: BindingDomain::new(7, version, version, version, version).unwrap(),
+            operands: BindingOperands::Borrowed(&[]),
+        };
+        let template = ProgramTemplate::retain(
+            key,
+            &recorded,
+            Box::leak(Box::new([0; 4096])),
+            Box::leak(Box::new([0; 256])),
+            &[],
+        )
+        .unwrap();
+        let entries = Box::leak(Box::new([None]));
+        let reference =
+            unsafe { ProgramCache::new(entries).try_install(key, template, binding, area) }
+                .ok()
+                .unwrap();
+        RetainedFixture {
+            entries,
+            slots,
+            key: binding,
+            reference,
+            storage: Some(Storage {
+                timing: None,
+                descriptors: area.descriptors,
+                descriptor_source: Some(area.descriptor_source),
+                descriptor_bytes: Box::leak(Box::new([0; 4096])),
+                push: area.push,
+                push_words: Box::leak(Box::new([0; 256])),
+                signal: area.signal,
+                signal_cpu: Box::leak(Box::new(UnsafeCell::new(0))),
+                value: 91,
+                windows,
+                local,
+                initialize_context: false,
+            }),
+            mappings: Box::leak(Box::new([mapping])),
+        }
+    }
+
     fn node(after: &'static [u16]) -> Node<'static> {
         Node {
             device: 1,
@@ -924,6 +1063,58 @@ mod continuation {
         }
         fn mixed(&self) -> bool {
             false
+        }
+        fn prepare_program_step(
+            &mut self,
+            _: Phase,
+            batch: &'static [Work],
+            id: StepId,
+        ) -> Result<Option<PreparedProgramStep<'static>>> {
+            use crate::model::program::{ProgramCacheView, StepDeps};
+
+            let Some(frame) = self.retained.as_mut() else {
+                return Ok(None);
+            };
+            let slot = frame.slots.reserve()?.ok_or(Error::Capacity)?;
+            let storage = frame.storage.take().ok_or(Error::State)?;
+            let bound = unsafe {
+                ProgramCacheView::new(frame.entries).bind(
+                    frame.reference,
+                    frame.key,
+                    slot,
+                    storage,
+                    &[],
+                )
+            }?;
+            self.device
+                .prepare(unsafe { bound.submission(frame.mappings) }?)?;
+            let key = bound.key();
+            let nodes = [Node {
+                device: 0,
+                op: Op::Gpu {
+                    program: key.program,
+                    segment: key.segment,
+                    bindings: key.bindings,
+                },
+                after: &[],
+            }];
+            self.serial = id.get();
+            self.idle = false;
+            self.cpu.counts.held.set(true);
+            unsafe {
+                bound.prepare_step(
+                    id,
+                    &nodes,
+                    batch,
+                    &[Some(&self.device)],
+                    StepDeps {
+                        resources: (),
+                        output: None,
+                    },
+                )
+            }
+            .map(Some)
+            .map_err(|(error, ..)| error)
         }
         fn prepare(
             &mut self,
@@ -1024,6 +1215,12 @@ mod continuation {
         ) -> Result<()> {
             assert!(step.is_drained());
             assert_eq!(step.step_id(), self.serial);
+            if self.retained.is_some() {
+                if self.cpu.counts.fail_retire.get() {
+                    return Err(Error::Engine);
+                }
+                self.device.clear_prepared()?;
+            }
             assert!(
                 self.cpu.ticket.is_none(),
                 "accepted readers drain even on cancel/failure"
@@ -1038,6 +1235,9 @@ mod continuation {
             c.status.set(Some(step.status()));
             // Continuation errors must also reach the owner if abort itself
             // succeeds, rather than being swallowed by retire's Ok.
+            if self.retained.is_some() && !publish {
+                return Err(Error::State);
+            }
             Ok(())
         }
         unsafe fn restore(
@@ -1077,6 +1277,13 @@ mod continuation {
         }
     }
     fn fixture(dynamic: bool) -> (Gpu<'static>, &'static Counts) {
+        fixture_with_retained(dynamic, None)
+    }
+
+    fn fixture_with_retained(
+        dynamic: bool,
+        retained: Option<RetainedFixture>,
+    ) -> (Gpu<'static>, &'static Counts) {
         struct Registers {
             fifo: [u64; 8],
             userd: [u32; 36],
@@ -1116,6 +1323,7 @@ mod continuation {
             dynamic,
             serial: 0,
             idle: true,
+            retained,
         }));
         let image = crate::Image::candidate(
             crate::Identity {
@@ -1154,14 +1362,68 @@ mod continuation {
     }
 
     #[test]
+    fn retained_gpu_task_keeps_its_slot_through_model_retire_refusal() {
+        let program = retained_fixture();
+        let slots = program.slots;
+        let signal = program.storage.as_ref().unwrap().signal_cpu;
+        let (mut gpu, counts) = fixture_with_retained(false, Some(program));
+        let floor = 4096;
+        gpu.serial = floor;
+        assert_eq!(gpu.post_gpu(Phase::Decode, &[work()]), Ok(false));
+        assert!(gpu.serial > floor);
+        assert!(matches!(gpu.task.as_ref(), Some(ActiveStep::Program(_))));
+        assert!(slots.reserve().unwrap().is_none());
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 1);
+
+        unsafe { signal.get().write_volatile(91) };
+        counts.fail_retire.set(true);
+        assert_eq!(gpu.poll_gpu(&mut [0]), Err(Error::Quarantined));
+        assert!(slots.reserve().unwrap().is_none());
+        assert_eq!(counts.retired.get(), 0);
+        counts.fail_retire.set(false);
+        let mut output = [0];
+        assert_eq!(gpu.poll_gpu(&mut output), Ok(true));
+        assert_eq!(output, [42]);
+        assert_eq!(counts.retired.get(), 1);
+        assert!(counts.published.get());
+        assert!(gpu.task.is_none());
+        assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 1);
+        assert!(slots.reserve().unwrap().is_some());
+    }
+
+    #[test]
+    fn cancelled_gpu_program_releases_its_slot_after_model_abort() {
+        let program = retained_fixture();
+        let slots = program.slots;
+        let signal = program.storage.as_ref().unwrap().signal_cpu;
+        let (mut gpu, counts) = fixture_with_retained(false, Some(program));
+        assert_eq!(gpu.post_gpu(Phase::Decode, &[work()]), Ok(false));
+        gpu.cancel_step().unwrap();
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
+        assert!(slots.reserve().unwrap().is_none());
+
+        unsafe { signal.get().write_volatile(91) };
+        let mut output = [0];
+        assert_eq!(gpu.poll_gpu(&mut output), Err(Error::State));
+        assert_eq!(output, [0]);
+        assert_eq!(counts.retired.get(), 1);
+        assert_eq!(counts.status.get(), Some(Status::Cancelled));
+        assert!(!counts.published.get());
+        assert!(gpu.task.is_none());
+        assert_eq!(gpu.native.as_mut().unwrap().device_mut().channel().put(), 1);
+        assert!(slots.reserve().unwrap().is_some());
+    }
+
+    #[test]
     fn already_computed_output_retires_an_empty_step_without_any_device_post() {
         let (mut gpu, c) = fixture(false);
         c.held.set(true);
         let batch = [work()];
         let mut output = [u32::MAX];
         assert_eq!(gpu.post_gpu(Phase::Decode, &batch), Ok(false));
-        assert!(gpu.task.as_ref().unwrap().is_drained());
-        assert_eq!(gpu.task.as_ref().unwrap().batch(), &batch);
+        assert!(gpu.task.as_ref().unwrap().incremental().is_drained());
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().batch(), &batch);
         assert_eq!(c.retired.get(), 0);
         assert_eq!(gpu.poll_gpu(&mut output), Ok(true));
         assert_eq!(output, [42]);
@@ -1223,7 +1485,7 @@ mod continuation {
         assert_eq!(Engine::prefill_quantum(&mut gpu, 8, 8, &[work]), Ok(4));
         assert_eq!(work.count, 5, "the scheduler's original Work stays intact");
         assert_eq!(gpu.post_gpu(Phase::Prefill, &[work]), Ok(false));
-        assert_eq!(gpu.task.as_ref().unwrap().batch()[0].count, 4);
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().batch()[0].count, 4);
         assert_eq!(
             gpu.quantum, 4,
             "Flight and the accepted Step consume the same prefix"
@@ -1252,8 +1514,8 @@ mod continuation {
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(false));
         assert_eq!(c.advances.get(), 2);
         assert_eq!(c.posts.get(), 1, "new work posts on the next pass");
-        assert_eq!(gpu.task.as_ref().unwrap().id(), 1);
-        assert_eq!(gpu.task.as_ref().unwrap().count, 2);
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().id(), 1);
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().count, 2);
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
         assert_eq!(c.posts.get(), 2);
         assert_eq!(c.retired.get(), 1);
@@ -1313,8 +1575,8 @@ mod continuation {
             2,
             "service nodes post through the original owner"
         );
-        assert_eq!(gpu.task.as_ref().unwrap().id(), 1);
-        assert_eq!(gpu.task.as_ref().unwrap().count, 2);
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().id(), 1);
+        assert_eq!(gpu.task.as_ref().unwrap().incremental().count, 2);
         assert_eq!(c.retired.get(), 0);
         gpu.cancel_step().unwrap();
         assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
@@ -1327,7 +1589,7 @@ mod continuation {
         gpu.post_gpu(Phase::Prefill, &[work()]).unwrap();
         c.fail_service.set(true);
         assert_eq!(gpu.poll_gpu(&mut [0]), Err(Error::Quarantined));
-        let held = gpu.task.as_ref().unwrap();
+        let held = gpu.task.as_ref().unwrap().incremental();
         assert_eq!(held.status(), Status::Quarantined);
         assert!(!held.is_drained());
         assert_eq!(held.batch(), &[work()]);
@@ -1345,7 +1607,7 @@ mod continuation {
             assert_eq!(gpu.poll_gpu(&mut [0]), Ok(completed == 1600));
             if completed != 1600 {
                 assert_eq!(c.retired.get(), 0);
-                assert_eq!(gpu.task.as_ref().unwrap().id(), 1);
+                assert_eq!(gpu.task.as_ref().unwrap().incremental().id(), 1);
             }
         }
         assert_eq!(c.posts.get(), 1600);

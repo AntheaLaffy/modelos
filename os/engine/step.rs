@@ -8,7 +8,13 @@
 //! An open Step can grow after a routing completion; seal it when this round
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
-use crate::model::runtime::{Binding, Native, ProgramInfo, Round, RoundStage};
+use crate::model::{
+    program::{
+        BoundProgram, LaunchOutcome, PreparedProgramStep, ProgramStepTicket, StepDeviceSet, StepId,
+        StepProgress, WithdrawnStep,
+    },
+    runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
+};
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
 };
@@ -497,6 +503,125 @@ struct Placement {
     complete: bool,
     error: Option<Error>,
 }
+type WithdrawnProgramStep<'a> = WithdrawnStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 1>;
+
+/// A round owns the GPU task slot from preparation through drainage.
+enum ActiveStep<'a> {
+    Incremental(Step<'a, ROUND_NODES>),
+    Program(ProgramRound<'a>),
+}
+
+#[cfg(test)]
+impl<'a> ActiveStep<'a> {
+    fn incremental(&self) -> &Step<'a, ROUND_NODES> {
+        match self {
+            Self::Incremental(step) => step,
+            Self::Program(_) => panic!("expected an incremental Step"),
+        }
+    }
+}
+
+enum ProgramPhase<'a> {
+    Prepared(PreparedProgramStep<'a>),
+    Withdrawn(WithdrawnProgramStep<'a>, Option<Error>),
+    Flight(ProgramStepTicket<'a>),
+}
+
+struct ProgramRound<'a> {
+    phase: Option<ProgramPhase<'a>>,
+    devices: StepDeviceSet,
+}
+
+impl<'a> ProgramRound<'a> {
+    fn cancel(&mut self) {
+        match self.phase.as_mut() {
+            Some(ProgramPhase::Prepared(_)) => {
+                let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
+                    unreachable!("matched the preparation")
+                };
+                self.phase = Some(ProgramPhase::Withdrawn(step.withdraw(), None));
+            }
+            Some(ProgramPhase::Flight(ticket)) => ticket.cancel(),
+            _ => {}
+        }
+    }
+
+    /// The one native GPU adapter stays owned by the same Runtime until this
+    /// Program drains, even if a host-side post or collection errors.
+    fn launch(&mut self, device: &mut dyn Device) -> Result<()> {
+        let Some(ProgramPhase::Prepared(step)) = self.phase.take() else {
+            unreachable!("only the prepared Program is launched")
+        };
+        let (phase, result) = match unsafe { step.launch(&self.devices, &mut [device]) } {
+            LaunchOutcome::Busy(step) => (ProgramPhase::Prepared(step), Ok(())),
+            LaunchOutcome::Rejected(error, step) => (
+                ProgramPhase::Withdrawn(step.withdraw(), Some(error)),
+                Ok(()),
+            ),
+            LaunchOutcome::Accepted(ticket) => (ProgramPhase::Flight(ticket), Ok(())),
+            LaunchOutcome::Quarantined(ticket) => {
+                (ProgramPhase::Flight(ticket), Err(Error::Quarantined))
+            }
+        };
+        self.phase = Some(phase);
+        result
+    }
+
+    fn poll(
+        &mut self,
+        native: &mut Native<'a>,
+        copy_pool: Option<&'a crate::gpu::copy::Pool<'a>>,
+        copy_loan: &mut Option<crate::gpu::copy::Loan<'a>>,
+        output: &mut [u32],
+        busy_ns: &mut u64,
+    ) -> Result<bool> {
+        let (retired, rejection) = match self.phase.as_mut().ok_or(Error::State)? {
+            ProgramPhase::Prepared(_) => {
+                let mut gpu = unsafe {
+                    crate::gpu::copy::Device::new(native.device_mut(), copy_pool, copy_loan)
+                };
+                self.launch(&mut gpu)?;
+                return Ok(false);
+            }
+            ProgramPhase::Withdrawn(step, reason) => {
+                (native.retire(&step.proof(), output, false), *reason)
+            }
+            ProgramPhase::Flight(ticket) => {
+                let progress = {
+                    let mut gpu = unsafe {
+                        crate::gpu::copy::Device::new(native.device_mut(), copy_pool, copy_loan)
+                    };
+                    unsafe { ticket.poll(&self.devices, &mut [&mut gpu]) }?
+                };
+                let retired = match progress {
+                    StepProgress::Pending => return Ok(false),
+                    StepProgress::Complete(done) => native.retire(&done, output, true),
+                    StepProgress::Drained(drained) => native.retire(&drained, output, false),
+                };
+                *busy_ns = ticket.device_busy_ns();
+                (retired, None)
+            }
+        };
+        if !native.is_idle() {
+            return Err(Error::Quarantined);
+        }
+        // A model can report a request error after aborting its writes and
+        // clearing its submission. At idle it no longer needs the storage.
+        match self.phase.take().ok_or(Error::State)? {
+            ProgramPhase::Withdrawn(step, _) => drop(step.retire()),
+            ProgramPhase::Flight(ticket) => match ticket.retire() {
+                Ok(owners) => drop(owners),
+                Err(ticket) => {
+                    self.phase = Some(ProgramPhase::Flight(ticket));
+                    return Err(Error::Quarantined);
+                }
+            },
+            ProgramPhase::Prepared(_) => unreachable!("only drained Programs retire"),
+        }
+        rejection.map_or_else(|| retired.map(|()| true), Err)
+    }
+}
+
 /// One Instance's model binding and the Step each round compiles through the
 /// native Device. A `Gpu` owns at most one Step at a time.
 pub struct Gpu<'a> {
@@ -528,7 +653,7 @@ pub struct Gpu<'a> {
     pub(crate) identity: Option<crate::Identity>,
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
-    task: Option<Step<'a, ROUND_NODES>>,
+    task: Option<ActiveStep<'a>>,
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
@@ -749,7 +874,10 @@ impl<'a> Gpu<'a> {
     }
     /// Cancel the WHOLE current Step logically; accepted device work still drains.
     pub fn cancel_step(&mut self) -> Result<()> {
-        self.task.as_mut().ok_or(Error::State)?.cancel();
+        match self.task.as_mut().ok_or(Error::State)? {
+            ActiveStep::Incremental(step) => step.cancel(),
+            ActiveStep::Program(step) => step.cancel(),
+        }
         Ok(())
     }
     /// The program the bound model currently holds.
@@ -832,6 +960,7 @@ impl<'a> Gpu<'a> {
                 return Err(Error::State);
             }
         };
+        let previous_serial = self.serial;
         self.serial = self.serial.checked_add(1).ok_or(Error::Capacity)?;
         unsafe {
             core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
@@ -839,6 +968,28 @@ impl<'a> Gpu<'a> {
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
+        let id = StepId::reserve_after(previous_serial)?;
+        let serial = id.get();
+        let devices = StepDeviceSet::new()?;
+        if let Some(step) = native.prepare_program_step(phase, batch, id)? {
+            self.serial = serial;
+            self.count = batch.len();
+            self.device_busy_ns = 0;
+            let mut round = ProgramRound {
+                phase: Some(ProgramPhase::Prepared(step)),
+                devices,
+            };
+            let mut gpu = unsafe {
+                crate::gpu::copy::Device::new(
+                    native.device_mut(),
+                    self.copy_pool,
+                    &mut self.copy_loan,
+                )
+            };
+            let result = round.launch(&mut gpu);
+            self.task = Some(ActiveStep::Program(round));
+            return result.map(|_| false);
+        }
         // A native round fills one node; a graph round fills every Op its
         // stages emit. The buffer is at the model-visible bound, and only
         // the filled prefix is read.
@@ -873,8 +1024,10 @@ impl<'a> Gpu<'a> {
         if !native.round_open() {
             task.seal()?;
         }
-        self.task = Some(task);
-        let task = self.task.as_mut().unwrap();
+        let active = self.task.insert(ActiveStep::Incremental(task));
+        let ActiveStep::Incremental(task) = active else {
+            unreachable!("stored the incremental Step")
+        };
         match native.devices_mut() {
             (gpu, Some(cpu)) => {
                 let mut gpu = unsafe {
@@ -935,7 +1088,20 @@ impl<'a> Gpu<'a> {
             }
         };
         let task = match self.task.as_mut() {
-            Some(task) => task,
+            Some(ActiveStep::Incremental(task)) => task,
+            Some(ActiveStep::Program(round)) => {
+                let result = round.poll(
+                    native,
+                    self.copy_pool,
+                    &mut self.copy_loan,
+                    output,
+                    &mut self.device_busy_ns,
+                );
+                if round.phase.is_none() {
+                    self.task = None;
+                }
+                return result;
+            }
             None => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 {

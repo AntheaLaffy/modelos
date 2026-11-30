@@ -1,0 +1,897 @@
+// SPDX-License-Identifier: MIT
+use super::*;
+use crate::gpu::execution::GpuDevice;
+use crate::model::program::{
+    test_support, LaunchOutcome, PreparedProgramStep, PreparedStep, ProgramStepTicket, StepDeps,
+    StepDeviceSet, StepId, StepProgress,
+};
+use crate::step::{Completion, Op, Posted, Ticket};
+use crate::step::{Node, Status};
+use crate::{Device, Work};
+use alloc::rc::Rc;
+use core::cell::Cell;
+
+struct Queue<'a> {
+    ready: &'a Cell<bool>,
+    accepts: usize,
+    busy_first: bool,
+    unknown: bool,
+    ticket: Option<Ticket>,
+}
+
+impl Device for Queue<'_> {
+    fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
+        if core::mem::take(&mut self.busy_first) {
+            return Ok(Posted::Busy);
+        }
+        assert!(self.ticket.replace(ticket).is_none());
+        self.accepts += 1;
+        Ok(Posted::Accepted)
+    }
+
+    fn poll(&mut self) -> Result<Option<Completion>> {
+        if self.unknown {
+            return Err(Error::Engine);
+        }
+        Ok(self.ready.get().then(|| Completion {
+            ticket: self.ticket.take().unwrap(),
+            result: Ok(()),
+            busy_ns: 41,
+        }))
+    }
+}
+
+fn prepare<R>(id: StepId, slot: BindingSlot, resources: R) -> PreparedStep<'static, R, 1> {
+    let node = Node {
+        device: 0,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after: &[],
+    };
+    unsafe {
+        PreparedStep::new(
+            id,
+            slot,
+            &[node],
+            &[],
+            StepDeps {
+                resources,
+                output: None,
+            },
+        )
+        .unwrap()
+    }
+}
+
+#[test]
+fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
+    let ready = Cell::new(false);
+    let mut queue = Queue {
+        ready: &ready,
+        accepts: 0,
+        busy_first: true,
+        unknown: false,
+        ticket: None,
+    };
+    let set = StepDeviceSet::new().unwrap();
+    let mut devices: [&mut dyn Device; 1] = [&mut queue];
+    let held = Rc::new(());
+    let mut memory = test_support::Owner::new();
+    let mapping = memory.map_in(crate::memory::Tier::Ram, 0x500000000, 32768);
+    let slots = BindingSlots::new(1, areas(&mapping), None).unwrap();
+    let slot = slots.reserve().unwrap().unwrap();
+    let floor = 1024;
+    let serial = StepId::reserve_after(floor).unwrap();
+    let id = serial.get();
+    assert!(id > floor);
+    assert!(StepId::reserve_after(floor).unwrap().get() > id);
+    assert!(matches!(
+        StepId::reserve_after(u64::MAX),
+        Err(Error::Capacity)
+    ));
+    let prepared = prepare(serial, slot.identity(), (slot, Rc::clone(&held)));
+    let prepared = match unsafe { prepared.launch(&set, &mut devices) } {
+        LaunchOutcome::Busy(prepared) => prepared,
+        _ => panic!("Busy must return the preparation"),
+    };
+    assert_eq!(prepared.id(), id);
+    assert!(slots.reserve().unwrap().is_none());
+    let mut flight = match unsafe { prepared.launch(&set, &mut devices) } {
+        LaunchOutcome::Accepted(flight) => flight,
+        _ => panic!("the same Program should accept on retry"),
+    };
+    let next = BindingSlot::new(1, 1, 1).unwrap();
+    assert_ne!(next, flight.slot());
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert_eq!(flight.device_busy_ns(), 0);
+    flight.cancel();
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert_eq!(Rc::strong_count(&held), 2);
+    ready.set(true);
+    let stale_set = StepDeviceSet::new().unwrap();
+    assert!(matches!(
+        unsafe { flight.poll(&stale_set, &mut devices) },
+        Err(Error::Stale)
+    ));
+    let mut devices: [&mut dyn Device; 1] = [&mut queue];
+    match unsafe { flight.poll(&set, &mut devices) }.unwrap() {
+        StepProgress::Drained(proof) => {
+            assert_eq!(proof.id(), id);
+            assert_eq!(proof.status(), Status::Cancelled);
+            assert!(proof.was_accepted());
+            let drained: &dyn crate::model::runtime::DrainedStep = &proof;
+            assert!(drained.is_drained());
+            assert_eq!(drained.status(), Status::Cancelled);
+            assert_eq!(drained.step_id(), id);
+        }
+        _ => panic!("cancellation must wait for the accepted ticket"),
+    }
+    assert!(slots.reserve().unwrap().is_none());
+    assert_eq!(flight.device_busy_ns(), 41);
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Drained(_)
+    ));
+    assert_eq!(flight.device_busy_ns(), 41);
+    let owners = flight.retire().ok().unwrap();
+    assert!(slots.reserve().unwrap().is_none());
+    drop(owners);
+    assert!(slots.reserve().unwrap().is_some());
+    assert_eq!(Rc::strong_count(&held), 1);
+    assert_eq!(queue.accepts, 1);
+}
+
+#[test]
+fn device_error_without_completion_retains_the_owners() {
+    let ready = Cell::new(false);
+    let mut queue = Queue {
+        ready: &ready,
+        accepts: 0,
+        busy_first: false,
+        unknown: true,
+        ticket: None,
+    };
+    struct Pin<'a>(&'a Cell<bool>);
+    impl Drop for Pin<'_> {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+    let released = Cell::new(false);
+    let set = StepDeviceSet::new().unwrap();
+    let mut devices: [&mut dyn Device; 1] = [&mut queue];
+    let slot = BindingSlot::new(1, 0, 1).unwrap();
+    let preparation = prepare(StepId::reserve().unwrap(), slot, Pin(&released));
+    let mut flight = match unsafe { preparation.launch(&set, &mut devices) } {
+        LaunchOutcome::Accepted(flight) => flight,
+        _ => panic!("the device accepted before its fence became uncertain"),
+    };
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) },
+        Err(Error::Quarantined)
+    ));
+    drop(flight.retire().err().unwrap());
+    assert!(!released.get());
+    assert_eq!(queue.accepts, 1);
+}
+#[test]
+fn binding_domain_preserves_each_capability_component_and_slot_owner() {
+    let object = ObjectId {
+        namespace: 7,
+        slot: 3,
+        generation: 2,
+    };
+    let live = BindingGeneration::from_object(object).unwrap();
+    let domain = BindingDomain::new(11, live, live, live, live).unwrap();
+    for replacement in [
+        ObjectId {
+            namespace: 8,
+            ..object
+        },
+        ObjectId { slot: 4, ..object },
+        ObjectId {
+            generation: 3,
+            ..object
+        },
+    ] {
+        let changed = BindingGeneration::from_object(replacement).unwrap();
+        for changed_domain in [
+            BindingDomain {
+                instance: changed,
+                ..domain
+            },
+            BindingDomain {
+                space: changed,
+                ..domain
+            },
+            BindingDomain {
+                context: changed,
+                ..domain
+            },
+            BindingDomain {
+                channel: changed,
+                ..domain
+            },
+        ] {
+            assert_ne!(domain, changed_domain);
+        }
+    }
+    assert_ne!(
+        domain,
+        BindingDomain::new(12, live, live, live, live).unwrap()
+    );
+    assert_eq!(
+        BindingGeneration::from_object(ObjectId {
+            generation: 0,
+            ..object
+        }),
+        Err(Error::Invalid)
+    );
+    assert_eq!(
+        BindingDomain::new(0, live, live, live, live),
+        Err(Error::Invalid)
+    );
+}
+
+fn areas(map: &Mapping) -> SlotStorage<'_> {
+    let range = |offset, bytes| MappedRange::new(map, offset, bytes).unwrap();
+    SlotStorage {
+        rows: range(0, 4096),
+        descriptor_source: range(4096, 8192),
+        descriptors: range(12288, 8192),
+        push: range(20480, 4096),
+        readback: range(24576, 4),
+        signal: range(24580, 4),
+        extra: SlotExtras::Inline(Some(range(25088, 32))),
+    }
+}
+
+#[test]
+fn binding_key_rejects_a_different_mapping_at_the_same_va() {
+    use crate::memory::Tier;
+
+    let mut original_space = test_support::Owner::new();
+    let original = original_space.map_in(Tier::Ram, 0x500000000, 32768);
+    let mut other_space = test_support::Owner::new();
+    let remapped = other_space.map_in(Tier::Ram, original.virtual_address(), original.bytes());
+    let capability = BindingGeneration::from_object(original.object()).unwrap();
+    let domain = BindingDomain::new(1, capability, capability, capability, capability).unwrap();
+    let key = BindingKey {
+        domain,
+        operands: BindingOperands::Inline([Some(areas(&original).rows), None, None]),
+    };
+    assert!(
+        key != BindingKey {
+            operands: BindingOperands::Inline([Some(areas(&remapped).rows), None, None]),
+            ..key
+        }
+    );
+}
+
+#[test]
+fn cache_install_refusal_returns_the_template_for_retry() {
+    use crate::{
+        gpu::{entry::DriverWindows, launch::LocalStorage, program::Sequence},
+        memory::Tier,
+        model::graph::ShapeClassId,
+    };
+
+    let mut owner = test_support::Owner::new();
+    let map = owner.map_in(Tier::Ram, 0x500000000, 32768);
+    let area = areas(&map);
+    let capability = BindingGeneration::from_object(map.object()).unwrap();
+    let binding = BindingKey {
+        domain: BindingDomain::new(1, capability, capability, capability, capability).unwrap(),
+        operands: BindingOperands::Inline([Some(area.rows), Some(area.readback), None]),
+    };
+    let windows = DriverWindows {
+        shared: 0x5000000000,
+        local: 0x6000000000,
+    };
+    let local = LocalStorage {
+        address: 0x710000000,
+        bytes: LocalStorage::requirements(256, 512).unwrap().1,
+        bytes_per_thread: 256,
+        tpc_slots: 512,
+    };
+    let mut descriptors = [0u8; 512];
+    let mut words = [0u32; 64];
+    let mut recorder = Sequence::new(
+        &mut descriptors,
+        area.descriptors.address(),
+        &mut words,
+        &windows,
+        &local,
+        area.signal.address(),
+        91,
+        false,
+    )
+    .unwrap();
+    let copy = recorder
+        .copy_slot(area.rows.address(), area.readback.address(), 4)
+        .unwrap();
+    let recorded = recorder.finish_image().unwrap();
+    let key = TemplateKey {
+        image: map.object(),
+        graph_version: 1,
+        shape: ShapeClassId(1),
+        vocabulary_abi: 1,
+    };
+    let mut cpu_source = [0u8; 512];
+    let mut cpu_push = [0u32; 64];
+    let template = ProgramTemplate::retain_with_copy_slot(
+        key,
+        &recorded,
+        &mut cpu_source,
+        &mut cpu_push,
+        Some(copy),
+    )
+    .unwrap();
+    let (error, template) =
+        unsafe { ProgramCache::new(&mut []).try_install(key, template, binding, area) }
+            .err()
+            .unwrap();
+    assert_eq!(error, Error::Capacity);
+
+    let mut entries = [None];
+    let mut cache = ProgramCache::new(&mut entries);
+    let stale = TemplateKey {
+        graph_version: key.graph_version + 1,
+        ..key
+    };
+    let (error, template) = unsafe { cache.try_install(stale, template, binding, area) }
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::Invalid);
+    let overlapping = SlotStorage {
+        rows: area.push,
+        ..area
+    };
+    let (error, template) = unsafe { cache.try_install(key, template, binding, overlapping) }
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::Invalid);
+    assert_eq!(template.key(), key);
+    assert_eq!(template.recording(), recorded.recording());
+    assert_eq!(template.recorded_copies().next().unwrap().unwrap().bytes, 4);
+    let reference = unsafe { cache.try_install(key, template, binding, area) }
+        .ok()
+        .unwrap();
+    assert!(cache.remove(reference).is_ok());
+}
+
+#[test]
+fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() {
+    use crate::{
+        gpu::{
+            channel::{Aliases, Channel, Pending, Table},
+            entry::{DriverWindows, Prepared},
+            execution::Flight,
+            launch::{ConstantBank, LocalStorage},
+            program::{RelocationSlot, Sequence},
+        },
+        memory::Tier,
+        model::graph::ShapeClassId,
+    };
+    use core::cell::UnsafeCell;
+
+    let mut owner = test_support::Owner::new();
+    let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
+    let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
+    let alias = owner.alias(&a, 0x700000000);
+    assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
+    let area = areas(&a);
+    let area_b = areas(&b);
+    let reports = [MappedRange::new(&a, 25088, 32).unwrap()];
+    let borrowed = SlotStorage {
+        extra: SlotExtras::Borrowed(&reports),
+        ..area
+    };
+    assert!(area.same_ranges(borrowed));
+    assert_eq!(area.bytes(), 4096 + 8192 + 8192 + 4096 + 4 + 4 + 32);
+    let no_reports = SlotStorage {
+        extra: SlotExtras::Inline(None),
+        ..area
+    };
+    assert!(!area.same_ranges(no_reports));
+    assert_eq!(area.bytes() - no_reports.bytes(), 32);
+    let aliased_reports = SlotStorage {
+        extra: SlotExtras::Inline(Some(MappedRange::new(&alias, 25088, 32).unwrap())),
+        ..area_b
+    };
+    assert!(BindingSlots::new(1, area, Some(aliased_reports)).is_err());
+    let slots = BindingSlots::new(1, area, Some(area_b)).unwrap();
+    let instance = BindingGeneration::from_object(a.object()).unwrap();
+    let device = BindingGeneration::from_object(b.object()).unwrap();
+    let domain = BindingDomain::new(1, instance, device, device, device).unwrap();
+    let metadata_port = MappedRange::new(&alias, 24580, 256).unwrap();
+    let operands = [area.rows, metadata_port, area.readback];
+    let binding = BindingKey {
+        domain,
+        operands: BindingOperands::Inline(operands.map(Some)),
+    };
+    let borrowed_key = BindingKey {
+        domain,
+        operands: BindingOperands::Borrowed(&operands),
+    };
+    assert!(binding == borrowed_key);
+    let partial_key = BindingKey {
+        operands: BindingOperands::Inline([Some(area.rows), None, Some(area.readback)]),
+        ..binding
+    };
+    assert!(partial_key != borrowed_key);
+    assert!(borrowed_key != partial_key);
+    assert!(
+        partial_key
+            == BindingKey {
+                operands: BindingOperands::Borrowed(&[area.rows, area.readback]),
+                ..binding
+            }
+    );
+    assert!(
+        binding
+            != BindingKey {
+                operands: BindingOperands::Inline([
+                    Some(metadata_port),
+                    Some(area.rows),
+                    Some(area.readback),
+                ]),
+                ..binding
+            }
+    );
+    let wrong_operands = [areas(&b).rows, metadata_port, area.readback];
+    let other_binding = BindingKey {
+        domain,
+        operands: BindingOperands::Borrowed(&wrong_operands),
+    };
+    assert!(binding != other_binding);
+    assert!(
+        binding
+            != BindingKey {
+                domain: BindingDomain {
+                    channel: BindingGeneration::from_object(ObjectId {
+                        generation: b.object().generation + 1,
+                        ..b.object()
+                    })
+                    .unwrap(),
+                    ..domain
+                },
+                ..binding
+            }
+    );
+    let windows = || DriverWindows {
+        shared: 0x5000000000,
+        local: 0x6000000000,
+    };
+    let local = || LocalStorage {
+        address: 0x710000000,
+        bytes: LocalStorage::requirements(256, 512).unwrap().1,
+        bytes_per_thread: 256,
+        tpc_slots: 512,
+    };
+    #[repr(align(256))]
+    struct Descriptors([u8; 8192]);
+    let mut recorded_descriptors = Descriptors([0; 8192]);
+    let mut recorded_push = [0u32; 256];
+    let record_windows = windows();
+    let record_local = local();
+    let mut sites = [RelocationSlot::EMPTY; 16];
+    let mut recorder = Sequence::new(
+        &mut recorded_descriptors.0,
+        area.descriptors.address(),
+        &mut recorded_push,
+        &record_windows,
+        &record_local,
+        area.signal.address(),
+        91,
+        false,
+    )
+    .unwrap()
+    .with_relocations(&mut sites);
+    recorder
+        .upload_descriptors(area.descriptor_source.address())
+        .unwrap();
+    let copy_slots = [recorder
+        .copy_slot(area.rows.address(), metadata_port.address() + 4, 4)
+        .unwrap()];
+    let copy = CopyOperands {
+        source: area.rows.address() + 4,
+        destination: metadata_port.address() + 16,
+        bytes: 4,
+    };
+    let mut constants = [ConstantBank::default(); 8];
+    constants[0] = ConstantBank {
+        address: 64,
+        bytes: 0x390,
+    };
+    let kernel = Prepared {
+        program: 0x400008000,
+        image_bytes: 8192,
+        constant0_bytes: 0x390,
+        code_bytes: 8192,
+        registers: 32,
+        barriers: 1,
+        shared_section_bytes: 16384,
+        local_bytes: 0,
+        parameter_base: 0x380,
+        parameter_bytes: 16,
+        constants,
+    };
+    let arguments = [recorder
+        .kernel_with_arguments(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0)
+        .unwrap()
+        .declare(crate::gpu::Parameter {
+            ordinal: 0,
+            offset: 0,
+            bytes: 16,
+        })
+        .unwrap()];
+    let (recorded, sites) = recorder.finish_relocatable().unwrap();
+    let key = TemplateKey {
+        image: a.object(),
+        graph_version: 1,
+        shape: ShapeClassId(1),
+        vocabulary_abi: 1,
+    };
+    let mut cpu_source = Descriptors([0; 8192]);
+    let mut cpu_push = [0; 256];
+    let mut retained_sites = [RelocationSlot::EMPTY; 16];
+    let template = ProgramTemplate::retain(
+        key,
+        &recorded,
+        &mut cpu_source.0,
+        &mut cpu_push,
+        &copy_slots,
+    )
+    .unwrap()
+    .with_arguments(&arguments)
+    .unwrap()
+    .with_relocations(sites.unwrap(), &mut retained_sites)
+    .unwrap();
+    let mut entries = [None];
+    let mut cache = ProgramCache::new(&mut entries);
+    let reference = unsafe { cache.try_install(key, template, binding, area) }
+        .ok()
+        .unwrap();
+    let view = || ProgramCacheView::new(&entries);
+
+    let signal = UnsafeCell::new(0);
+    fn storage<'a>(
+        area: SlotStorage<'a>,
+        descriptor_bytes: &'a mut [u8],
+        push_words: &'a mut [u32],
+        signal: &'a UnsafeCell<u32>,
+        windows: DriverWindows,
+        local: LocalStorage,
+    ) -> Storage<'a> {
+        Storage {
+            timing: None,
+            descriptors: area.descriptors,
+            descriptor_source: Some(area.descriptor_source),
+            descriptor_bytes,
+            push: area.push,
+            push_words,
+            signal: area.signal,
+            signal_cpu: signal,
+            value: 91,
+            windows,
+            local,
+            initialize_context: false,
+        }
+    }
+    let mut staged = Descriptors([0xff; 8192]);
+    let mut push = [u32::MAX; 256];
+    let first = slots.reserve().unwrap().unwrap();
+    let first_id = first.identity();
+    assert!(matches!(
+        unsafe {
+            view().bind(
+                reference,
+                other_binding,
+                first,
+                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                &[],
+            )
+        },
+        Err(Error::Stale)
+    ));
+    let other_activation = BindingSlots::new(2, area, None).unwrap();
+    let stale_slot = other_activation.reserve().unwrap().unwrap();
+    assert!(matches!(
+        unsafe {
+            view().bind_with_arguments(
+                reference,
+                binding,
+                stale_slot,
+                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                &[copy],
+                &[&[39; 16]],
+            )
+        },
+        Err(Error::Stale)
+    ));
+    let protected = CopyOperands {
+        destination: area.signal.address(),
+        ..copy
+    };
+    let protected_alias = CopyOperands {
+        destination: metadata_port.address(),
+        ..copy
+    };
+    let wrong_port = CopyOperands {
+        destination: area.readback.address(),
+        ..copy
+    };
+    for copy in [protected, protected_alias, wrong_port] {
+        let slot = slots.reserve().unwrap().unwrap();
+        let bind = unsafe {
+            view().bind_with_arguments(
+                reference,
+                binding,
+                slot,
+                storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+                &[copy],
+                &[&[39; 16]],
+            )
+        };
+        assert!(matches!(bind, Err(Error::Invalid)));
+    }
+    assert!(staged.0.iter().all(|&byte| byte == 0xff));
+    assert!(push.iter().all(|&word| word == u32::MAX));
+    let signal_b = UnsafeCell::new(0);
+    let mut staged_b = Descriptors([0xab; 8192]);
+    let mut push_b = [0u32; 256];
+    let copy_b = CopyOperands {
+        source: area_b.rows.address() + 4,
+        ..copy
+    };
+    let mut fifo = [0u64; 2];
+    let mut userd = [0u32; 0x90 / 4];
+    let mut doorbell = [0u32; 0x94 / 4];
+    let mut pending = [Pending::FREE];
+    let channel = unsafe {
+        Channel::inherit_fenced(
+            Aliases {
+                fifo: fifo.as_mut_ptr(),
+                entries: 2,
+                userd: userd.as_mut_ptr(),
+                userd_bytes: 0x90,
+                doorbell: doorbell.as_mut_ptr(),
+                doorbell_bytes: 0x94,
+                token: 7,
+            },
+            Table::from_raw_parts(pending.as_mut_ptr(), pending.len()),
+        )
+    }
+    .unwrap();
+    let mut device_flights = [Flight::FREE];
+    let mut gpu = GpuDevice::new(channel, &[], &mut device_flights)
+        .ok()
+        .unwrap();
+
+    let old = slots.reserve().unwrap().unwrap();
+    assert!(old.identity().generation() > first_id.generation());
+    let bound = unsafe {
+        view().bind_with_arguments(
+            reference,
+            binding,
+            old,
+            storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+            &[copy],
+            &[&[39; 16]],
+        )
+    }
+    .unwrap();
+    let recording = bound.recording();
+    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
+    assert_eq!(
+        &bound.storage.descriptor_bytes[..0x380],
+        &recorded.descriptors()[..0x380]
+    );
+    assert_eq!(
+        &bound.storage.descriptor_bytes[0x390..recording.bytes],
+        &recorded.descriptors()[0x390..]
+    );
+    let mappings = [&a, &alias];
+    let mappings_b = [&b, &alias];
+    gpu.prepare(unsafe { bound.submission(&mappings) }.unwrap())
+        .unwrap();
+    let gpu_key = bound.key();
+    let node = Node {
+        device: 0,
+        op: Op::Gpu {
+            program: gpu_key.program,
+            segment: gpu_key.segment,
+            bindings: gpu_key.bindings,
+        },
+        after: &[],
+    };
+    let id = StepId::reserve().unwrap();
+    let deps = StepDeps {
+        resources: (),
+        output: None,
+    };
+    let doubled =
+        unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], deps) };
+    let (error, id, bound, deps) = doubled.err().unwrap();
+    assert_eq!(error, Error::Invalid);
+    assert_eq!(gpu.channel().put(), 0);
+    let prepared = unsafe { bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], deps) }
+        .ok()
+        .unwrap();
+    let set = StepDeviceSet::new().unwrap();
+    let mut devices: [&mut dyn Device; 1] = [&mut gpu];
+    let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
+    else {
+        panic!("the bound compute Program must post");
+    };
+    let current = flight.slot();
+    let next = slots.reserve().unwrap().unwrap();
+    assert_eq!(next.identity().index(), 1);
+    assert_ne!(current, next.identity());
+    assert!(slots.reserve().unwrap().is_none());
+    assert!(matches!(
+        unsafe {
+            view().bind_with_arguments(
+                reference,
+                binding,
+                next,
+                storage(
+                    area_b,
+                    &mut staged_b.0,
+                    &mut push_b,
+                    &signal_b,
+                    windows(),
+                    local(),
+                ),
+                &[copy],
+                &[&[47; 16]],
+            )
+        },
+        Err(Error::Invalid)
+    ));
+    assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
+    let next = slots.reserve().unwrap().unwrap();
+    assert_eq!(next.identity().index(), 1);
+    let bound_b = unsafe {
+        view().bind_with_arguments(
+            reference,
+            borrowed_key,
+            next,
+            storage(
+                area_b,
+                &mut staged_b.0,
+                &mut push_b,
+                &signal_b,
+                windows(),
+                local(),
+            ),
+            &[copy_b],
+            &[&[47; 16]],
+        )
+    }
+    .unwrap();
+    let recording_b = bound_b.recording();
+    assert_eq!(
+        recording_b.first_root - area_b.descriptors.address(),
+        recording.first_root - area.descriptors.address()
+    );
+    assert_eq!(bound_b.storage.descriptor_bytes[0x380..0x390], [47; 16]);
+    assert_ne!(bound_b.key(), gpu_key);
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Pending
+    ));
+    unsafe { signal.get().write_volatile(91) };
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Complete(_)
+    ));
+    assert!(slots.reserve().unwrap().is_none());
+    let (bound, ()) = flight.retire().ok().unwrap();
+    assert!(slots.reserve().unwrap().is_none());
+    assert_eq!(gpu.channel().put(), 1);
+    gpu.clear_prepared().unwrap();
+    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [39; 16]);
+    let warm = unsafe { bound.refresh(binding, &[copy], &[&[49; 16]]) }.unwrap();
+    assert_eq!(warm.slot().index(), current.index());
+    assert!(warm.slot().generation() > current.generation());
+    assert_eq!(warm.storage.descriptor_bytes[0x380..0x390], [49; 16]);
+    assert_eq!(
+        &warm.storage.descriptor_bytes[0x390..recording.bytes],
+        &recorded.descriptors()[0x390..]
+    );
+    drop(warm);
+
+    gpu.prepare(unsafe { bound_b.submission(&mappings_b) }.unwrap())
+        .unwrap();
+    let key_b = bound_b.key();
+    let op_b = Op::Gpu {
+        program: key_b.program,
+        segment: key_b.segment,
+        bindings: key_b.bindings,
+    };
+    let prepared_b: PreparedProgramStep<'_> = unsafe {
+        bound_b.prepare_step::<_, 1>(
+            StepId::reserve().unwrap(),
+            &[Node { op: op_b, ..node }],
+            &[],
+            &[Some(&gpu)],
+            StepDeps {
+                resources: (),
+                output: None,
+            },
+        )
+    }
+    .ok()
+    .unwrap();
+    let mut devices: [&mut dyn Device; 1] = [&mut gpu];
+    let LaunchOutcome::Accepted(flight_b) = (unsafe { prepared_b.launch(&set, &mut devices) })
+    else {
+        panic!("relocated slot should launch its own compute");
+    };
+    let mut flight_b: ProgramStepTicket<'_> = flight_b;
+    let identity_b = flight_b.slot();
+    assert!(matches!(
+        unsafe { flight_b.poll(&set, &mut devices) }.unwrap(),
+        StepProgress::Pending
+    ));
+    let id_b = flight_b.id();
+    unsafe { signal_b.get().write_volatile(91) };
+    let StepProgress::Complete(done) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
+        panic!("the second slot's device release was visible");
+    };
+    let drained: &dyn crate::model::runtime::DrainedStep = &done;
+    assert!(drained.is_drained());
+    assert_eq!(drained.status(), Status::Complete);
+    assert_eq!(drained.step_id(), id_b);
+    assert!(drained.batch().is_empty());
+    let (bound_b, ()) = flight_b.retire().ok().unwrap();
+    assert_eq!(gpu.channel().put(), 0);
+    gpu.clear_prepared().unwrap();
+    let warm_b = unsafe { bound_b.refresh(binding, &[copy_b], &[&[51; 16]]) }.unwrap();
+    assert_eq!(warm_b.recording(), recording_b);
+    assert_eq!(warm_b.slot().index(), identity_b.index());
+    assert!(warm_b.slot().generation() > identity_b.generation());
+    assert_eq!(warm_b.storage.descriptor_bytes[0x380..0x390], [51; 16]);
+    drop(warm_b);
+
+    staged.0.fill(0xbe);
+    push.fill(u32::MAX);
+    let reused = slots.reserve().unwrap().unwrap();
+    assert_eq!(reused.identity().index(), current.index());
+    assert!(reused.identity().generation() > current.generation());
+    let bound = unsafe {
+        view().bind_with_arguments(
+            reference,
+            binding,
+            reused,
+            storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
+            &[copy],
+            &[&[57; 16]],
+        )
+    }
+    .unwrap();
+    assert_eq!(bound.recording(), recording);
+    assert_eq!(bound.storage.descriptor_bytes[0x380..0x390], [57; 16]);
+    assert_eq!(
+        &bound.storage.descriptor_bytes[..0x380],
+        &recorded.descriptors()[..0x380]
+    );
+    assert_eq!(
+        &bound.storage.descriptor_bytes[0x390..recording.bytes],
+        &recorded.descriptors()[0x390..]
+    );
+    drop(bound);
+    let mut cache = ProgramCache::new(&mut entries);
+    drop(cache.remove(reference).unwrap());
+}
