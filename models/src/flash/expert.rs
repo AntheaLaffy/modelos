@@ -576,21 +576,6 @@ impl<'image> Model<'image> {
         }
         Ok(())
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_expert_group<'a>(
-        &'a self,
-        p: &Group<'_, 'a, 'image>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.group_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn group_calls(
         &self,
         p: &Group<'_, '_, 'image>,

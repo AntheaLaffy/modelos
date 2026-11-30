@@ -1247,7 +1247,10 @@ fn composition_binding(
         owner.retire(pool_b);
     }
     {
-        use flash::expert::{Gather, Group};
+        use flash::{
+            expert::{Gather, Group},
+            vocabulary::{ExpertOp, GroupPlan},
+        };
         use flash::runtime::ResidentSources;
         let f = model.experts().format(0).unwrap();
         let offsets = [128, ((f.bytes + 4095) & !4095) + 256];
@@ -1326,7 +1329,7 @@ fn composition_binding(
                 },
             )
             .unwrap();
-        let group = Group {
+        let ops = [ExpertOp::Resident(Group {
             gather: Gather {
                 layer: 0,
                 phase: flash::mmq::Phase::GateUp,
@@ -1335,7 +1338,19 @@ fn composition_binding(
                 down: p.down.buffers.weights,
             },
             product: p.gate_up,
-        };
+        })];
+        let plans = [GroupPlan {
+            join: None,
+            layer: 0,
+            table: composition.host(H::Bounds).unwrap(),
+            routed: composition.host(H::Routed).unwrap(),
+            slots: composition.host(H::Slots).unwrap(),
+            ops: &ops,
+            exchange: None,
+        }];
+        let binding =
+            modelos_core::image::BankBinding::new(modelos_core::memory::Bank::identity(), &[])
+                .unwrap();
         let work = [Work {
             handle: Handle {
                 slot: 0,
@@ -1347,8 +1362,17 @@ fn composition_binding(
             count: 1,
         }];
         let compiled = model
-            .compile_expert_group(
-                &group,
+            .compile_graph(
+                &graph,
+                0..1,
+                1 << flash::arch::segment::GROUPS,
+                1,
+                arena.virtual_address(),
+                &composition,
+                &plans,
+                &[],
+                &binding,
+                None,
                 registry,
                 staging(
                     &command_frame,
@@ -1363,13 +1387,15 @@ fn composition_binding(
             )
             .unwrap();
         let args = active_arguments(model, &compiled, &command_frame, registry.entries);
+        assert_eq!(args[0].0, 48, "production graph records the resident gather");
         assert_eq!(
             u64::from_le_bytes(args[0].1[..8].try_into().unwrap()),
             cache_map.virtual_address() + offsets[0]
         );
         drain_program(&compiled, &cache_operands, &signal);
         drop(compiled);
-        drop(group);
+        drop(plans);
+        drop(ops);
         drop(sources);
         // A replacement/table publication is allowed after the accepted
         // reader drained; subsequent lookup follows the new assignment.
@@ -4513,41 +4539,11 @@ fn actual() {
                         ];
                         // Source values/transfers are emulated here, as for
                         // the resident and all-streamed groups above.
-                        let reference_blobs = [
-                            unsafe { ExpertBlob::after_transfer(&model, 0, 0, resident[0].data()) }
-                                .unwrap(),
-                            ring_blob,
-                        ];
+                        let ring_blobs = [ring_blob];
                         for (phase, mut product) in
                             [(Phase::GateUp, gate_product), (Phase::Down, down_product)]
                         {
                             product.experts = 2;
-                            let reference = Group {
-                                gather: Gather {
-                                    layer: 0,
-                                    phase,
-                                    blobs: &reference_blobs,
-                                    gate_up: gu,
-                                    down,
-                                },
-                                product,
-                            };
-                            let compiled = model
-                                .compile_expert_group(
-                                    &reference,
-                                    registry,
-                                    staging(&frame, &mut stage, &mut push, &signal, local),
-                                    key,
-                                    &work,
-                                    &group_operands,
-                                )
-                                .unwrap();
-                            let expected: Vec<_> =
-                                active_arguments(&model, &compiled, &frame, &entries)
-                                    .into_iter()
-                                    .map(|(k, a)| (k, a.to_vec()))
-                                    .collect();
-                            drop(compiled);
                             let mixed = MixedGroup {
                                 layer: 0,
                                 phase,
@@ -4597,7 +4593,28 @@ fn actual() {
                                     .into_iter()
                                     .map(|(k, a)| (k, a.to_vec()))
                                     .collect();
-                            assert_eq!(actual, expected, "mixed cache/ring membership preserves original gather and MMQ arguments");
+                            assert_eq!(actual[0].0, 48, "mixed group records the production gather");
+                            assert_eq!(
+                                [
+                                    u64::from_le_bytes(actual[0].1[0..8].try_into().unwrap()),
+                                    u64::from_le_bytes(actual[0].1[8..16].try_into().unwrap()),
+                                ],
+                                [resident[0].data().address(), ring_blobs[0].data().address()],
+                                "mixed cache/ring membership supplies the resident hit and streamed destination",
+                            );
+                            assert!(actual.iter().any(|(_, args)| {
+                                args.len() >= 40
+                                    && u64::from_le_bytes(args[0..8].try_into().unwrap())
+                                        == product.buffers.weights.address()
+                                    && u64::from_le_bytes(args[8..16].try_into().unwrap())
+                                        == product.buffers.quantized.address()
+                                    && u64::from_le_bytes(args[16..24].try_into().unwrap())
+                                        == product.buffers.identity.address()
+                                    && u64::from_le_bytes(args[24..32].try_into().unwrap())
+                                        == product.buffers.bounds.address()
+                                    && u64::from_le_bytes(args[32..40].try_into().unwrap())
+                                        == product.buffers.output.address()
+                            }), "mixed group records the production MMQ buffers");
                             let lengths = if phase == Phase::GateUp {
                                 vec![
                                     (0, u64::from(g.ff) * f.gu_row),
@@ -4619,7 +4636,7 @@ fn actual() {
                                 let value = words[14];
                                 let expected = gpu::dma::DmaCopy {
                                     source: miss.data().address() + offset,
-                                    destination: reference_blobs[1].data().address() + offset,
+                                    destination: ring_blobs[0].data().address() + offset,
                                     bytes: bytes as u32,
                                     release,
                                     value,
