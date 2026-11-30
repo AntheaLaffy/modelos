@@ -476,15 +476,6 @@ impl<'a, 'slots> ProgramCache<'a, 'slots> {
         });
         Ok(reference)
     }
-
-    pub fn remove(&mut self, program: ProgramRef) -> Result<ProgramTemplate<'a>> {
-        let entry = self
-            .entries
-            .iter_mut()
-            .find(|p| p.as_ref().is_some_and(|p| p.reference == program))
-            .ok_or(Error::Stale)?;
-        Ok(entry.take().unwrap().template)
-    }
 }
 
 /// Read-only binding access to an owner's stable Program entries. A bound

@@ -654,7 +654,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let reference = unsafe { cache.try_install(key, template, binding, area) }
         .ok()
         .unwrap();
-    assert!(cache.remove(reference).is_ok());
+    assert_eq!(entries[0].as_ref().unwrap().reference, reference);
 }
 
 #[test]
@@ -1154,6 +1154,5 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         recorded.descriptors()
     );
     drop(bound);
-    let mut cache = ProgramCache::new(&mut entries);
-    drop(cache.remove(reference).unwrap());
+    assert!(slots.reserve().unwrap().is_some());
 }
