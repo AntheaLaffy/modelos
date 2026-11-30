@@ -503,7 +503,7 @@ impl Device for GpuDevice<'_, '_> {
             && _batch.iter().any(|w| w.position == 0)
         {
             crate::log::note(b"ROLE_GPU_POST accepted serial=", &[
-                (b"", ticket.step), (b" op=", u64::from(ticket.op)),
+                (b"", ticket.step), (b" op=", u64::from(ticket.op)), (b" put=", channel.put().into()),
             ]);
         }
         Ok(Posted::Accepted)
