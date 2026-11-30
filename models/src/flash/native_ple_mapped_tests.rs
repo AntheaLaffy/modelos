@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: MIT
 extern crate std;
 use super::*;
-use crate::flash;
-use modelos_core::image::Part;
+use crate::flash::{self, program::Registry};
+use modelos_core::{
+    Work,
+    gpu::{execution::Key, program::Storage},
+    image::Part,
+};
 const COPY_KEY: &str = crate::flash::native_qsa::SNAPSHOT_KEY;
 // The retained reader labels this loaded vector-copy head as scalar copy.
 // Original copy_from_mapped defines its actual 16-byte unit.

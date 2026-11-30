@@ -4,14 +4,13 @@ use super::*;
 use crate::flash::{
     linear::WeightId,
     native_mmvf,
-    program::{self, Call, Program, Registry},
+    program::{self, Call},
     Model,
 };
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 #[derive(Clone, Copy)]
@@ -76,24 +75,6 @@ impl<'image> Model<'image> {
             )?;
         }
         Ok(())
-    }
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_ple<'a>(
-        &'a self,
-        p: &Buffers<'a, '_>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_ple_calls(p, &private, operands, sink)
-        })
     }
     pub(in crate::flash) fn native_ple_calls(
         &self,
