@@ -330,17 +330,19 @@ impl<'a> InstalledProgram<'a> {
         range.sub(offset, u64::from(bytes)).ok()
     }
 
-    fn validate_copies(
+    fn validate_copy(
         &self,
         areas: SlotStorage<'a>,
         relocated: bool,
-        copies: &[CopyOperands],
+        copy: Option<CopyOperands>,
     ) -> Result<()> {
-        let recorded_copies = self.template.recorded_copies();
-        if recorded_copies.len() != copies.len() {
-            return Err(Error::Invalid);
-        }
-        let original = self.recorded_slot;
+        let recorded = self.template.recorded_copy().map_err(|_| Error::Invalid)?;
+        let (recorded, copy) = match (recorded, copy) {
+            (None, None) => return Ok(()),
+            (Some(recorded), Some(copy)) => (recorded, copy),
+            _ => return Err(Error::Invalid),
+        };
+        let original_slot = self.recorded_slot;
         let port = |address: u64, bytes: u32| {
             let range = self
                 .recorded_for
@@ -366,19 +368,16 @@ impl<'a> InstalledProgram<'a> {
                 .iter()
                 .chain(areas.extra.as_slice())
                 .any(|&other| range.overlaps(other))
-                || (relocated && original.ranges().any(|other| range.overlaps(other)))
+                || (relocated && original_slot.ranges().any(|other| range.overlaps(other)))
         };
-        for (original, copy) in recorded_copies.zip(copies) {
-            let original = original.map_err(|_| Error::Invalid)?;
-            let src = port(original.source, original.bytes)
-                .and_then(|range| Self::copy_range(range, copy.source, copy.bytes))
-                .ok_or(Error::Invalid)?;
-            let dst = port(original.destination, original.bytes)
-                .and_then(|range| Self::copy_range(range, copy.destination, copy.bytes))
-                .ok_or(Error::Invalid)?;
-            if src.overlaps(dst) || touches_private(src) || touches_private(dst) {
-                return Err(Error::Invalid);
-            }
+        let src = port(recorded.source, recorded.bytes)
+            .and_then(|range| Self::copy_range(range, copy.source, copy.bytes))
+            .ok_or(Error::Invalid)?;
+        let dst = port(recorded.destination, recorded.bytes)
+            .and_then(|range| Self::copy_range(range, copy.destination, copy.bytes))
+            .ok_or(Error::Invalid)?;
+        if src.overlaps(dst) || touches_private(src) || touches_private(dst) {
+            return Err(Error::Invalid);
         }
         Ok(())
     }
@@ -440,7 +439,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     key: BindingKey<'_>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
-    copies: &[CopyOperands],
+    copy: Option<CopyOperands>,
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let record = entries
         .iter()
@@ -475,11 +474,11 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
-    record.validate_copies(areas, relocated, copies)?;
+    record.validate_copy(areas, relocated, copy)?;
 
     let recording = record
         .template
-        .prepare(&mut storage, copies, relocated)
+        .prepare(&mut storage, copy, relocated)
         .map_err(|_| Error::Invalid)?;
     let bindings = slot.identity().generation();
     Ok(BoundProgram {

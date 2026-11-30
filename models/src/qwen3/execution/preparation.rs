@@ -440,7 +440,7 @@ impl<'a> ProgramPreparation<'a> {
             destination: metadata_destination.address(),
             bytes: metadata_bytes,
         };
-        bind(&*self.entries.get(), program, binding, slot, storage, &[copy])
+        bind(&*self.entries.get(), program, binding, slot, storage, Some(copy))
     }
 
     /// Recover every owner only after all runtime borrows have drained.

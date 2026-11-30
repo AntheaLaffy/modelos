@@ -653,7 +653,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
-    assert_eq!(template.recorded_copies().next().unwrap().unwrap().bytes, 4);
+    assert_eq!(template.recorded_copy().unwrap().unwrap().bytes, 4);
     let reference = unsafe { install(&mut entries, key, template, binding, area) }
         .ok()
         .unwrap();
@@ -853,7 +853,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 other_binding,
                 first,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-                &[],
+                None,
             )
         },
         Err(Error::Stale)
@@ -868,7 +868,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 binding,
                 stale_slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-                &[copy],
+                Some(copy),
             )
         },
         Err(Error::Stale)
@@ -894,7 +894,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 binding,
                 slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-                &[copy],
+                Some(copy),
             )
         };
         assert!(matches!(bind, Err(Error::Invalid)));
@@ -941,7 +941,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             binding,
             old,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-            &[copy],
+            Some(copy),
         )
     }
     .unwrap();
@@ -1007,7 +1007,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            &[copy_b],
+            Some(copy_b),
         )
     };
     assert!(matches!(old_key, Err(Error::Stale)));
@@ -1027,7 +1027,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            &[copy],
+            Some(copy),
         )
     };
     assert!(matches!(old_source, Err(Error::Invalid)));
@@ -1049,7 +1049,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 windows(),
                 local(),
             ),
-            &[copy_b],
+            Some(copy_b),
         )
     }
     .unwrap();
@@ -1135,7 +1135,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             binding,
             reused,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
-            &[copy],
+            Some(copy),
         )
     }
     .unwrap();

@@ -60,12 +60,11 @@ impl<'a> ProgramTemplate<'a> {
         self.key
     }
 
-    /// Original copy data in declaration order. The binder uses it to match
-    /// live values to each port's retained owners before writing a slot.
-    pub(crate) fn recorded_copies(&self) -> impl ExactSizeIterator<Item = Result<CopyOperands>> + '_ {
+    /// The recorded COPY operands for checking the patch's retained Mapping owners.
+    pub(crate) fn recorded_copy(&self) -> Result<Option<CopyOperands>> {
         self.copy_slot
-            .iter()
             .map(|slot| slot.recorded_operands(self.original.push_words()))
+            .transpose()
     }
 
     /// Restore the CPU recording into a charged slot and update its COPY port.
@@ -74,16 +73,16 @@ impl<'a> ProgramTemplate<'a> {
     pub(crate) fn prepare(
         &self,
         storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
+        copy: Option<CopyOperands>,
         relocated: bool,
     ) -> Result<Recording> {
-        if copies.len() != usize::from(self.copy_slot.is_some()) {
+        if copy.is_some() != self.copy_slot.is_some() {
             return Err(Error::Invalid);
         }
         self.original.restore(storage, relocated)?;
         // COPY patching validates the original release before relocation rewrites it.
-        for (slot, operands) in self.copy_slot.iter().zip(copies) {
-            slot.patch(*operands, storage.push_words)?;
+        if let Some((slot, operands)) = self.copy_slot.zip(copy) {
+            slot.patch(operands, storage.push_words)?;
         }
         if relocated {
             relocation::apply(self.relocations, &self.original, storage)

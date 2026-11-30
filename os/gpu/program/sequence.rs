@@ -1646,39 +1646,37 @@ mod encoding_tests {
             timing: None,
             initialize_context: false,
         };
-        let operands = [CopyOperands {
+        let operands = CopyOperands {
             source: 0x420002000,
             destination: 0x710000000,
             bytes: 8192,
-        }];
+        };
         assert_eq!(
-            template.prepare(&mut storage, &operands, false),
+            template.prepare(&mut storage, Some(operands), false),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         assert_eq!(
-            template.prepare(&mut storage, &[], false),
+            template.prepare(&mut storage, None, false),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare(&mut storage, &operands, false)
+            .prepare(&mut storage, Some(operands), false)
             .unwrap();
         assert_eq!(template.key(), key);
-        let mut recorded_copies = template.recorded_copies();
-        assert_eq!(recorded_copies.len(), 1);
         assert_eq!(
-            recorded_copies.next(),
-            Some(Ok(CopyOperands {
+            template.recorded_copy(),
+            Ok(Some(CopyOperands {
                 source: 0x420000000,
                 destination: 0x710000000,
                 bytes: 4096,
             }))
         );
         assert_eq!(&storage.descriptor_bytes[..done.bytes], &before[..done.bytes]);
-        assert_eq!(storage.push_words[23 + 4], operands[0].source as u32);
-        assert_eq!(storage.push_words[23 + 8], operands[0].bytes);
+        assert_eq!(storage.push_words[23 + 4], operands.source as u32);
+        assert_eq!(storage.push_words[23 + 8], operands.bytes);
         assert_eq!(
             &storage.push_words[23 + 9..done.words],
             &original_push[23 + 9..done.words]
@@ -1882,24 +1880,23 @@ mod encoding_tests {
             Ok(template) => template,
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
-        assert_eq!(template.recorded_copies().next(), Some(Ok(old_copy)));
-        assert_eq!(template.recorded_copies().len(), 1);
+        assert_eq!(template.recorded_copy(), Ok(Some(old_copy)));
 
         let mut second = Slot::new();
         let mut target = second.storage(&to);
         assert_eq!(
-            template.prepare(&mut target, &[new_copy], false),
+            template.prepare(&mut target, Some(new_copy), false),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare(&mut target, &[new_copy], true),
+            template.prepare(&mut target, Some(new_copy), true),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         let rebound = template
-            .prepare(&mut target, &[new_copy], true)
+            .prepare(&mut target, Some(new_copy), true)
             .unwrap();
 
         let mut fresh = Slot::new();

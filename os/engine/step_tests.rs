@@ -1123,7 +1123,7 @@ mod continuation {
                     frame.key,
                     slot,
                     storage,
-                    &[],
+                    None,
                 )
             }?;
             self.device
