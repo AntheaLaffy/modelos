@@ -920,7 +920,7 @@ mod pressure_tests {
             page_tokens: 1,
         };
         let mut held = alloc::vec::Vec::new();
-        while memory.occupancy().1 > 9 {
+        while memory.occupancy().1 > 8 {
             held.push(
                 memory
                     .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
@@ -928,7 +928,7 @@ mod pressure_tests {
             );
         }
         let before = (memory.stats(Tier::Vram), memory.occupancy());
-        assert!(Resources::needs_room_in(state.into(),10<<20,true,&memory).unwrap(),"seven original RAM owners, two local pieces and one native destination need ten records");
+        assert!(Resources::needs_room_in(state.into(),10<<20,true,&memory).unwrap(),"six original RAM owners, two local pieces and one native destination need nine records");
         assert_eq!((memory.stats(Tier::Vram), memory.occupancy()), before);
         memory.free(held.pop().unwrap()).unwrap();
         assert!(!Resources::needs_room_in(state.into(), 10 << 20, true, &memory).unwrap());
