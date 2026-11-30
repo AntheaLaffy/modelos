@@ -70,6 +70,14 @@ shared mechanism. The current misses, setup failures and partial receipts
 remain measured at their original source. The design revision supplies no
 new measurements.
 
+### Retained native hybrid shapes, 2026-11-30
+
+| Shape | A: owner replay | B: one compute submission | Evidence boundary |
+|---|---|---|---|
+| MTP decode with all 16 Request slots, in canonical slot order, one uncached input each | Implemented: the complete target is recorded once and later Steps only stage metadata and bind the retained template. | Implemented: one target compute Program; full target occupancy has no proposal rows and the original policy runs no prime/draft passes. | Kernel library compilation only. GPU correctness and performance remain unverified. Attention uses the original valid-mask split launch at its declared capacity. |
+| MTP decode with spare proposal rows, cached accepted outputs, a different Request slot order, or an inherited channel context | Unmet: target/prime/second still use owner continuation. | Unmet: acceptance, promotion and draft metadata need the declared CPU peers and retained pass bindings. | C3 CPU peer support is available; model-side registration and data lifetime migration remain. |
+| Hybrid chunked prefill | Unmet: physical prompt fragments still use owner continuation. | Unmet: target/prime dependencies are not yet one retained Program. | Existing prompt behavior is retained; no new acceptance evidence. |
+
 ### Hardware: implemented is different from exercised
 
 | Mechanism | Source and actual status | Evidence limit / next general checkpoint |

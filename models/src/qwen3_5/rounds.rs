@@ -101,6 +101,53 @@ impl<'a> Rounds<'a> {
             None,
         )
     }
+    /// Full verifier occupancy has no proposal rows and no drafting passes.
+    /// Pad the original split-attention launch to its declared table capacity;
+    /// the original valid mask excludes unused CTAs. Current indptr, indices,
+    /// chunk size and valid entries remain per-Step metadata.
+    pub(crate) unsafe fn prepare_full_target(
+        &self,
+        work: &[Work],
+        prompt_words: &[u32],
+        assignments: &[KvAssignment<'a>],
+        output: MappedRange<'a>,
+    ) -> Result<Prepared<'a>> {
+        if work.len() != super::arch::MTP_TARGET_ROWS as usize
+            || self.model.facts().batch != super::arch::MTP_TARGET_ROWS
+            || work.iter().enumerate().any(|(slot, w)| {
+                w.handle.slot as usize != slot || w.count != 1 || w.position == 0
+            })
+        {
+            return Err(Error::Unsupported);
+        }
+        let mut prepared = self.prepare(
+            work, prompt_words, assignments, work.len() as u32, output,
+        )?;
+        let Recipe::Decode(wave) = &mut prepared.wave else {
+            return Err(Error::Invalid);
+        };
+        let f = self.model.facts();
+        let tile = self.model.compiled()?.attention(false)?.1;
+        let tiles = (f.query_heads / f.kv_heads).div_ceil(tile);
+        // The original binary-search planner fits two CTAs per SM across KV
+        // heads, unless the mandatory one-chunk-per-request floor is wider.
+        // Retain that bound, rather than launching the full context ceiling.
+        let scheduled = self.device.compute_units.checked_mul(2).ok_or(Error::Bounds)?
+            / f.kv_heads / tiles;
+        let partials = f.batch.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
+            .min(scheduled.max(f.batch));
+        let blocks = partials.checked_mul(tiles).ok_or(Error::Bounds)?;
+        if !wave.inputs.summary.partition
+            || wave.inputs.summary.blocks > blocks
+            || wave.inputs.summary.partial_rows > partials
+            || wave.inputs.tables.valid.bytes() < u64::from(blocks)
+        {
+            return Err(Error::Bounds);
+        }
+        wave.inputs.summary.blocks = blocks;
+        wave.inputs.summary.partial_rows = partials;
+        Ok(prepared)
+    }
     /// Same retained owner as prepare; verification IDs are already known
     /// proposals for these exact reservations, not another Work/Step owner.
     pub(crate) unsafe fn prepare_target(

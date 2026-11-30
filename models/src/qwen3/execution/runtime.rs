@@ -174,8 +174,39 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             let Some(preparation) = native.compiler.stable_preparation else {
                 return Ok(None);
             };
-            if native.compiler.model.hybrid()
-                || work.is_empty()
+            if native.compiler.model.hybrid() {
+                if !native.full_target_shape(phase, work)? || work.len() != ready.len() {
+                    return Ok(None);
+                }
+                if demands.len() < work.len() || limits.is_empty() {
+                    return Err(Error::Capacity);
+                }
+                for ((item, request), demand) in work.iter().zip(ready.iter_mut()).zip(demands.iter_mut()) {
+                    if request.key.slot != item.handle.slot
+                        || request.key.generation != item.handle.generation
+                        || request.key.request != item.request
+                    {
+                        return Err(Error::Stale);
+                    }
+                    request.ready_tokens = 1;
+                    request.max_proposals = 0;
+                    *demand = modelos_core::engine::policy::batch::PassDemand {
+                        request: request.key, pass: 0, target_rows: 1, target_query_work: 1,
+                        proposal_rows: 0, proposal_query_work: 0,
+                    };
+                }
+                let rows = work.len() as u32;
+                limits[0] = modelos_core::engine::policy::batch::PassLimit {
+                    pass: 0, physical_rows: rows, query_work: u64::from(rows),
+                    per_request_rows: 1, proposal_rows: 0,
+                };
+                return Ok(Some((work.len(), modelos_core::engine::policy::batch::TokenBudget {
+                    round: modelos_core::engine::policy::StepRound::Window,
+                    useful_tokens: u64::from(rows), passes: &limits[..1],
+                    prefill_quantum: 1, batch_slots: rows,
+                }, modelos_core::engine::policy::batch::SpecCosts::default())));
+            }
+            if work.is_empty()
                 || work.len() != ready.len()
                 || work.len() > native.compiler.model.facts().batch as usize
             {
@@ -252,14 +283,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         let native = self.native();
-        if native.compiler.model.hybrid() {
-            None
-        } else {
-            native
-                .compiler
-                .stable_preparation
-                .map(|preparation| preparation.slots())
-        }
+        native.compiler.stable_preparation.map(|preparation| preparation.slots())
     }
     fn prepare_program_step(
         &mut self,

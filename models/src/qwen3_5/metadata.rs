@@ -673,6 +673,32 @@ impl<'a> Port<'a> {
     pub(crate) fn source(&self) -> MappedRange<'a> {
         self.source
     }
+    /// Copy the current serialized input data into the caller's charged slot.
+    /// CPU request identities remain in this activation's stable metadata frame.
+    /// The caller excludes every old reader until the matching Step drains.
+    pub(crate) unsafe fn copy_source_into(
+        &self,
+        source: MappedRange<'a>,
+        cpu: &[core::cell::UnsafeCell<u8>],
+        bytes: u32,
+    ) -> Result<crate::qwen3::program::InputUpload<'a>> {
+        if u64::from(bytes) > source.bytes()
+            || bytes as usize > cpu.len()
+            || bytes as usize > self.cpu.len()
+            || source.overlaps(self.destination)
+            || source.overlaps(self.source)
+            || source.address() & 15 != 0
+        {
+            return Err(Error::Invalid);
+        }
+        for (target, original) in cpu.iter().zip(self.cpu).take(bytes as usize) {
+            target.get().write(original.get().read());
+        }
+        core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
+        Ok(crate::qwen3::program::InputUpload {
+            source, destination: self.destination, bytes,
+        })
+    }
     pub(crate) fn destination(&self) -> MappedRange<'a> {
         self.destination
     }

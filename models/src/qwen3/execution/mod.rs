@@ -844,6 +844,9 @@ impl<'a> Native<'a> {
         {
             return Err(Error::Stale);
         }
+        if self.compiler.model.hybrid() {
+            return self.prepare_full_target_step(phase, batch, id, slot);
+        }
         if batch.is_empty()
             || self.compiler.model.hybrid()
             || self.current.is_some()
@@ -974,6 +977,25 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
+        self.bind_sample_step(preparation, program, slot, upload, batch, id, output_range, output, shared, local_window, local)
+    }
+
+    /// Same slot, writer and device preparation for every retained sampled Program.
+    #[allow(clippy::too_many_arguments)]
+    fn bind_sample_step(
+        &mut self,
+        preparation: &'a preparation::ProgramPreparation<'a>,
+        program: modelos_core::model::program::ProgramRef,
+        slot: modelos_core::model::program::SlotLease<'a, 'a>,
+        upload: qwen3::program::InputUpload<'a>,
+        batch: &'a [Work],
+        id: modelos_core::model::program::StepId,
+        output_range: MappedRange<'a>,
+        output: &'a [UnsafeCell<i64>],
+        shared: u64,
+        local_window: u64,
+        local: modelos_core::gpu::launch::LocalStorage,
+    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let bound = match unsafe {
             preparation.bind_dense(
                 program,
@@ -993,8 +1015,9 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        let product = Product::Tokens(prepared.config.tokens);
+        let product = Product::Tokens(output_range.address());
         let output = &output[..batch.len()];
+        let assignments = self.compiler.inputs.assignments();
         let submission = match unsafe { bound.submission(self.compiler.mappings) } {
             Ok(submission) => submission,
             Err(error) => {
@@ -1066,6 +1089,74 @@ impl<'a> Native<'a> {
             output,
         });
         Ok(prepared_step)
+    }
+
+    pub(super) fn full_target_shape(&self, phase: Phase, batch: &[Work]) -> Result<bool> {
+        if phase != Phase::Decode || !self.uses_mtp() || self.device.channel().views() > 1
+            || batch.len() != crate::qwen3_5::arch::MTP_TARGET_ROWS as usize
+            || self.compiler.model.facts().batch != crate::qwen3_5::arch::MTP_TARGET_ROWS
+        {
+            return Ok(false);
+        }
+        for (slot, &work) in batch.iter().enumerate() {
+            self.compiler.inputs.validate_work(work)?;
+            if work.handle.slot as usize != slot || work.count != 1 || work.position == 0
+                || (work.position as usize) < self.compiler.inputs.prompt(work)?.len()
+                || self.compiler.inputs.cached(work)?.is_some()
+            {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn prepare_full_target_step(
+        &mut self,
+        phase: Phase,
+        batch: &'a [Work],
+        id: modelos_core::model::program::StepId,
+        slot: modelos_core::model::program::SlotLease<'a, 'a>,
+    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
+        if !self.full_target_shape(phase, batch)? || !self.is_idle() {
+            return Err(Error::State);
+        }
+        let result = (|| {
+            let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
+            let rounds = self.compiler.hybrid.ok_or(Error::State)?;
+            let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.kv()) }?;
+            let (output_range, output) = unsafe { preparation.slot_readback(&slot) }?;
+            if output.len() < batch.len() { return Err(Error::Capacity); }
+            let prepared = unsafe { rounds.prepare_full_target(
+                batch, self.compiler.inputs.words(), assignments, output_range,
+            ) }.map_err(|_| Error::Invalid)?;
+            let crate::qwen3_5::rounds::Recipe::Decode(wave) = prepared.wave else { return Err(Error::Invalid); };
+            let bytes = prepared.upload.ok_or(Error::State)?.bytes;
+            let (source, cpu) = unsafe { preparation.slot_rows(&slot) }?;
+            let upload = unsafe { rounds.metadata.copy_source_into(source, cpu, bytes) }
+                .map_err(|_| Error::Invalid)?;
+            let idle = self.compiler.idle.as_ref().ok_or(Error::State)?;
+            let windows = modelos_core::gpu::entry::DriverWindows {
+                shared: idle.storage.windows.shared, local: idle.storage.windows.local,
+            };
+            let local = idle.storage.local;
+            let program = match preparation.dense_program(Phase::Decode, batch.len() as u32)? {
+                Some(program) => program,
+                None => unsafe { preparation.record_hybrid_target(
+                    rounds.model, &wave, self.compiler.registry, &slot, batch,
+                    self.compiler.mappings, qwen3::program::InputUpload {
+                        source: upload.source, destination: upload.destination, bytes: upload.bytes,
+                    }, modelos_core::gpu::entry::DriverWindows { shared: windows.shared, local: windows.local }, local,
+                ) }?,
+            };
+            self.bind_sample_step(
+                preparation, program, slot, upload, batch, id, output_range, output,
+                windows.shared, windows.local, local,
+            )
+        })();
+        if result.is_err() && self.device.in_flight() == 0 && self.retained.is_none() {
+            unsafe { self.compiler.inputs.clear_assignments() };
+        }
+        result
     }
 
     fn prepare_inner(
@@ -1340,6 +1431,15 @@ impl<'a> Native<'a> {
                 self.in_place_failed = true;
             }
             return Err(error);
+        }
+        if publish && self.compiler.model.hybrid() && retained_output.is_some() {
+            for &work in batch {
+                let mut speculation = self.compiler.inputs.speculation(work)?;
+                speculation.draft_count = 0;
+                speculation.keep = 0;
+                speculation.previous = 0;
+                self.compiler.inputs.set_speculation(work, speculation)?;
+            }
         }
         let result = match (validation, Ok::<(), Error>(())) {
             (Ok(()), Ok(())) => match product {

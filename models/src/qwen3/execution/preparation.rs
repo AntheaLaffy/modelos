@@ -422,6 +422,43 @@ impl<'a> ProgramPreparation<'a> {
         )
     }
 
+    /// Retain the full-occupancy hybrid target. All Request slots are in
+    /// canonical order, so state copies and the fixed split-attention launch
+    /// keep their recorded addresses while metadata changes between Steps.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn record_hybrid_target(
+        &self,
+        model: &crate::qwen3_5::Model<'a>,
+        wave: &crate::qwen3_5::forward::Wave<'_, 'a>,
+        registry: Registry<'a>,
+        slot: &SlotLease<'_, 'a>,
+        batch: &[Work],
+        operands: &[&Mapping],
+        upload: InputUpload<'a>,
+        windows: DriverWindows,
+        local: LocalStorage,
+    ) -> Result<ProgramRef> {
+        let mut architecture = [0; crate::qwen3_5::arch::GRAPH_BYTES];
+        let used = crate::qwen3_5::arch::round(
+            model, &wave.scratch.layout(), true, &mut architecture,
+        )?;
+        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(
+            crate::qwen3_5::arch::hybrid_shapes(true),
+            crate::qwen3_5::arch::HYBRID_GRAPH_VERSION,
+            crate::qwen3_5::arch::HYBRID_VOCABULARY_ABI,
+        )?;
+        let destination = upload.destination;
+        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
+        let (recorded, copy) = model.record_target_relocatable(
+            wave, registry, &mut storage, batch, operands, upload, relocations,
+        ).map_err(retention_error)?;
+        self.retain_and_install(
+            &graph, crate::qwen3_5::arch::HYBRID_FULL_TARGET_CLASS,
+            &recorded, Some(copy), slot, destination,
+            (1, crate::qwen3_5::arch::MTP_TARGET_ROWS),
+        )
+    }
+
     /// Materialize one retained dense Program in the caller's unique slot.
     /// Metadata remains a declared COPY dependency; the returned ticket owns
     /// the slot until its real Step drains or the caller abandons it.

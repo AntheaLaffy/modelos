@@ -14,6 +14,7 @@ pub(crate) const GRAPH_BYTES: usize = 16 << 10;
 pub(crate) const HYBRID_GRAPH_VERSION: u64 = 1;
 pub(crate) const HYBRID_VOCABULARY_ABI: u32 = 1;
 pub const HYBRID_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
+pub(crate) const HYBRID_FULL_TARGET_CLASS: ShapeClassId = ShapeClassId(2);
 pub(crate) const MTP_TARGET_ROWS: u32 = 16;
 const HYBRID_DECODE_PASS: [PassShape; 1] = [PassShape {
     id: 0,
@@ -41,10 +42,13 @@ const HYBRID_SHAPE: [ShapeClass<'static>; 1] = [ShapeClass {
     id: HYBRID_DECODE_CLASS,
     passes: &HYBRID_DECODE_PASS,
 }];
-const HYBRID_MTP_SHAPE: [ShapeClass<'static>; 1] = [ShapeClass {
-    id: HYBRID_DECODE_CLASS,
-    passes: &HYBRID_MTP_PASSES,
+const HYBRID_FULL_TARGET_PASS: [PassShape; 1] = [PassShape {
+    id: 0, rows: MTP_TARGET_ROWS, segments: 1,
 }];
+const HYBRID_MTP_SHAPE: [ShapeClass<'static>; 2] = [
+    ShapeClass { id: HYBRID_DECODE_CLASS, passes: &HYBRID_MTP_PASSES },
+    ShapeClass { id: HYBRID_FULL_TARGET_CLASS, passes: &HYBRID_FULL_TARGET_PASS },
+];
 
 pub(crate) fn hybrid_shapes(mtp: bool) -> &'static [ShapeClass<'static>] {
     if mtp {

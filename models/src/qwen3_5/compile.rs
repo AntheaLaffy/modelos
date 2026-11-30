@@ -7,7 +7,7 @@ use modelos_core::{
     gpu::{
         execution::Key,
         page_tables::Mapping,
-        program::{Sequence, StagingLayout, Storage},
+        program::{CopySlot, RecordedProgram, RelocationSlot, Sequence, StagingLayout, Storage},
         Error, Result,
     },
     image::modules::Registry,
@@ -260,6 +260,52 @@ impl<'image> Model<'image> {
         sample: bool,
         upload: Option<InputUpload<'a>>,
     ) -> Result<Compiled<'a, 'image>> {
+        if key.program != self.facts().key { return Err(Error::Invalid); }
+        let mut storage = storage;
+        let (done, product, _) = self.encode_sequence(
+            recipe, registry, &mut storage, batch, work, operands,
+            sample, upload, None, Sequence::finish,
+        )?;
+        Ok(Compiled::from_recording(
+            Source::Hybrid(self), registry, storage, key, batch, operands, done, product,
+        ))
+    }
+
+    /// Record the complete target with the same validated original encoder.
+    /// The retained slot owns all mutable commands; metadata and readback are
+    /// the only per-Step data ports.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn record_target_relocatable<'s, 'a>(
+        &self,
+        wave: &Wave<'_, 'a>,
+        registry: Registry<'a>,
+        storage: &'s mut Storage<'_>,
+        batch: &[Work],
+        operands: &[&Mapping],
+        upload: InputUpload<'_>,
+        relocations: &'s mut [RelocationSlot],
+    ) -> Result<(RecordedProgram<'s>, CopySlot)> {
+        let (recorded, _, copy) = self.encode_sequence(
+            Recipe::Decode(wave), registry, storage, batch, batch,
+            operands, true, Some(upload), Some(relocations), Sequence::finish_template,
+        )?;
+        Ok((recorded, copy.ok_or(Error::Invalid)?))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn encode_sequence<'s, 'a, T>(
+        &self,
+        recipe: Recipe<'_, '_, 'a>,
+        registry: Registry<'a>,
+        storage: &'s mut Storage<'_>,
+        batch: &[Work],
+        work: &[Work],
+        operands: &[&Mapping],
+        sample: bool,
+        upload: Option<InputUpload<'_>>,
+        relocations: Option<&'s mut [RelocationSlot]>,
+        finish: impl FnOnce(Sequence<'s>) -> Result<T>,
+    ) -> Result<(T, Product, Option<CopySlot>)> {
         let wave = recipe.wave();
         let prompt = recipe.prompt();
         let draft = recipe.draft();
@@ -298,7 +344,6 @@ impl<'image> Model<'image> {
             }
         }
         if !core::ptr::eq(self, wave.model)
-            || key.program != self.facts().key
             || work.iter().any(|w| {
                 !batch
                     .iter()
@@ -379,15 +424,17 @@ impl<'image> Model<'image> {
             }
         }
         if let Some(data) = &upload {
-            data.validate(&storage, operands)?;
+            data.validate(storage, operands)?;
         }
         let descriptors = storage.descriptors;
         let push = storage.push;
         let signal = storage.signal;
+        let descriptor_source = storage.descriptor_source;
+        let timing = storage.timing.map(|timing| timing.range());
         let mut sequence = Sequence::new(
-            storage.descriptor_bytes,
+            &mut *storage.descriptor_bytes,
             descriptors.address(),
-            storage.push_words,
+            &mut *storage.push_words,
             &storage.windows,
             &storage.local,
             signal.address(),
@@ -395,20 +442,26 @@ impl<'image> Model<'image> {
             storage.initialize_context,
         )?;
 
-        if let Some(source) = storage.descriptor_source {
+        let retained = relocations.is_some();
+        if let Some(relocations) = relocations {
+            sequence = sequence.with_relocations(relocations);
+        }
+        if let Some(source) = descriptor_source {
             sequence.upload_descriptors(source.address())?;
         }
-        if let Some(timing) = storage.timing {
-            sequence.time_interval(timing.range().address())?;
+        if let Some(timing) = timing {
+            sequence.time_interval(timing.address())?;
         }
-        if let Some(data) = upload {
-            sequence.copy(
+        let input = if let Some(data) = upload {
+            Some(sequence.copy(
                 data.source.address(),
                 data.destination.address(),
                 data.bytes,
                 None,
-            )?;
-        }
+            )?)
+        } else {
+            None
+        };
         let mut sink = |command: Command<'_>| -> Result<()> {
             if let Command::Copy {
                 source,
@@ -421,14 +474,25 @@ impl<'image> Model<'image> {
                 if a.overlaps(b)
                     || [descriptors, push, signal]
                         .into_iter()
-                        .chain(storage.descriptor_source)
-                        .chain(storage.timing.map(|t| t.range()))
+                        .chain(descriptor_source)
+                        .chain(timing)
                         .any(|p| a.overlaps(p) || b.overlaps(p))
                 {
                     return Err(Error::Invalid);
                 }
             }
-            command.record(self.directory(), registry, &mut sequence)
+            command.record(self.directory(), registry, &mut sequence)?;
+            if let Command::Kernel(kernel) = command {
+                if retained && kernel.op == super::Op::ArgMax {
+                    let output = wave.scratch.get(Buffer::Tokens)?;
+                    sequence.readback_argument(
+                        crate::qwen3::native::tensor::ARGMAX_OUTPUT_OFFSET,
+                        output,
+                        u64::from(wave.scratch.rows()) * 8,
+                    )?;
+                }
+            }
+            Ok(())
         };
         if let Some(d) = draft {
             wave.state_layout
@@ -458,21 +522,12 @@ impl<'image> Model<'image> {
         } else {
             wave.build_hidden(&mut sink)?;
         }
-        let done = sequence.finish()?;
+        let done = finish(sequence)?;
         let product = if sample {
             Product::Tokens(wave.scratch.get(Buffer::Tokens)?.address())
         } else {
             Product::Hidden(wave.scratch.get(Buffer::Hidden)?.address())
         };
-        Ok(Compiled::from_recording(
-            Source::Hybrid(self),
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            done,
-            product,
-        ))
+        Ok((done, product, input))
     }
 }
