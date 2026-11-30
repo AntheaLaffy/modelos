@@ -8,6 +8,8 @@
 //! Alignment belongs to each object/engine; neither size nor alignment is tied
 //! to a page. Metadata capacity is a deployment bound, not a fixed placement.
 
+use core::mem::MaybeUninit;
+
 pub use crate::resources::{
     table, Error, Kind, Location, Move, Object, ObjectId, Range, Result, Tier, TIERS,
 };
@@ -451,6 +453,23 @@ impl From<(u64, u64)> for Ask {
 struct Snapshot<const R: usize> {
     ranges: RangeAllocator<R>,
     records: usize,
+}
+impl<const R: usize> Snapshot<R> {
+    fn initialize<'a>(
+        slot: &'a mut MaybeUninit<Self>,
+        ranges: &RangeAllocator<R>,
+        records: usize,
+    ) -> &'a mut Self {
+        let snapshot = slot.as_mut_ptr();
+        // SAFETY: The final slot and source are distinct. The range ledger
+        // contains only numerical ranges and counts. Both fields are written
+        // before the slot is borrowed as an initialized Snapshot.
+        unsafe {
+            core::ptr::copy_nonoverlapping(ranges, core::ptr::addr_of_mut!((*snapshot).ranges), 1);
+            core::ptr::addr_of_mut!((*snapshot).records).write(records);
+            slot.assume_init_mut()
+        }
+    }
 }
 impl<const R: usize> state::kv::Free for Snapshot<R> {
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
@@ -1038,24 +1057,17 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         asks: impl IntoIterator<Item = Result<Ask>>,
     ) -> Result<bool> {
         let pool = &self.pools[tier as usize];
-        let mut snapshot = Snapshot {
-            ranges: RangeAllocator {
-                regions: pool.regions,
-                region_count: pool.region_count,
-                live: pool.live,
-                live_count: pool.live_count,
-            },
-            records: self.occupancy().1,
-        };
+        let mut slot = MaybeUninit::uninit();
+        let snapshot = Snapshot::initialize(&mut slot, pool, self.occupancy().1);
         for ask in asks {
             let ask = ask?;
             if ask.bytes == 0 {
                 continue;
             }
             let taken = if ask.pieces {
-                state::kv::split(&mut snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
+                state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
             } else {
-                state::kv::Free::take(&mut snapshot, ask.bytes, ask.alignment)
+                state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
             };
             match taken {
                 Ok(()) => {}
@@ -1104,19 +1116,13 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         // Initialize the final slots directly. Returning full snapshots from
         // a closure creates extra ledger-sized stack temporaries. Allocating
         // scratch here could re-enter this same table on heap growth.
-        let mut snapshots = core::mem::MaybeUninit::<[Snapshot<R>; TIERS]>::uninit();
-        let first = snapshots.as_mut_ptr().cast::<Snapshot<R>>();
-        for (index, pool) in self.pools.iter().enumerate() {
-            // SAFETY: Each uninitialized slot is distinct from the original
-            // pool. RangeAllocator contains only numerical ranges and counts.
-            unsafe {
-                let slot = first.add(index);
-                core::ptr::copy_nonoverlapping(pool, core::ptr::addr_of_mut!((*slot).ranges), 1);
-                core::ptr::addr_of_mut!((*slot).records).write(records);
-            }
+        let mut snapshots = [const { MaybeUninit::<Snapshot<R>>::uninit() }; TIERS];
+        for (slot, pool) in snapshots.iter_mut().zip(&self.pools) {
+            Snapshot::initialize(slot, pool, records);
         }
-        // SAFETY: The loop initialized both fields of every slot.
-        let snapshots = unsafe { snapshots.assume_init_mut() };
+        // SAFETY: MaybeUninit has the same layout as its value, and the loop
+        // initialized every slot in the array.
+        let snapshots = unsafe { &mut *snapshots.as_mut_ptr().cast::<[Snapshot<R>; TIERS]>() };
         for entry in self.entries.iter().filter(|entry| peer(entry)) {
             let object = entry.object.unwrap();
             snapshots[object.location.tier as usize]
