@@ -360,6 +360,7 @@ impl<'a> CopyPlan<'a> {
         mut f: impl FnMut(DmaCopy) -> Result<()>,
     ) -> Result<()> {
         for r in self.regions {
+            let mirror = self.direction == Direction::Restore && r.mirror != 0;
             let mut offset = 0;
             while offset < r.bytes {
                 let bytes = (r.bytes - offset).min(COPY_CHUNK_BYTES) as u32;
@@ -368,21 +369,10 @@ impl<'a> CopyPlan<'a> {
                     Direction::Save => (r.address + offset, frame),
                     Direction::Restore => (frame, r.address + offset),
                 };
-                f(DmaCopy {
-                    source,
-                    destination,
-                    release,
-                    bytes,
-                    value,
-                })?;
-                if self.direction == Direction::Restore && r.mirror != 0 {
-                    f(DmaCopy {
-                        source: frame,
-                        destination: r.mirror + offset,
-                        release,
-                        bytes,
-                        value,
-                    })?;
+                let copy = DmaCopy { source, destination, release, bytes, value };
+                f(copy)?;
+                if mirror {
+                    f(DmaCopy { destination: r.mirror + offset, ..copy })?;
                 }
                 offset += bytes as u64;
             }
