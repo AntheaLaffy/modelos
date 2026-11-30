@@ -1001,10 +1001,16 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
         panic!("the exact restore copy fenced");
     };
-    assert_eq!(
+    let Err((crate::memory::Error::Stale, recovery)) = recovery.finish(&done, &mut append_retry)
+    else {
+        panic!("the restore fence belongs to the original in-place writer");
+    };
+    assert_eq!(lease.writer(), Some(failed_serial));
+    assert_eq!(append.writer(), Some(append_step.get()));
+    assert!(matches!(
         recovery.finish(&done, &mut writes),
         Ok(AbortState::Restored)
-    );
+    ));
     flight.retire().ok().unwrap();
     assert_eq!(lease.version(), saved);
     assert_eq!(lease.writer(), None);

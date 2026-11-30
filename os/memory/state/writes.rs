@@ -335,19 +335,23 @@ impl<'a> StateRecovery<'a> {
         Ok(())
     }
 
+    /// Return the same recovery on refusal so the owner can still apply
+    /// the matching restore fence to the original pinned writers.
     pub fn finish(
         self,
         done: &CompletedStep<'_>,
         writes: &mut StepWrites<'a>,
-    ) -> Result<AbortState> {
+    ) -> core::result::Result<AbortState, (Error, Self)> {
         if done.id() != self.restore
             || writes.status != WriteStatus::Unknown
             || writes.step != self.failed
             || !core::ptr::eq(writes.intents, self.writes)
         {
-            return Err(Error::Stale);
+            return Err((Error::Stale, self));
         }
-        self.check_sources()?;
+        if let Err(error) = self.check_sources() {
+            return Err((error, self));
+        }
         writes.release_writers(|kind| kind == WriteKind::InPlace);
         writes.status = WriteStatus::Settled;
         Ok(AbortState::Restored)
