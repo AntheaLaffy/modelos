@@ -386,6 +386,8 @@ pub struct CommittedInput {
 }
 
 impl<'a> CommittedInputs<'a> {
+    /// Match the completed Step to its published batch. Each lookup checks
+    /// whether that Request still has the published Version and no live writer.
     pub fn from_predecessor(
         output: &'a CompletedStep<'_>,
         state: &'a CommittedState<'_>,
@@ -394,7 +396,7 @@ impl<'a> CommittedInputs<'a> {
             return Err(Error::Stale);
         }
         for (work, row) in output.batch().iter().zip(&state.rows) {
-            let version = row.current_version()?;
+            let version = row.version;
             if row.lease.handle() != work.handle
                 || row.lease.request() != work.request
                 || version.position != u64::from(work.position) + u64::from(row.kept)
@@ -521,6 +523,12 @@ mod tests {
         };
         let lease = pool.reserve(&mut memory, handle, 1, 4, 4).unwrap();
         unsafe { lease.initialize_after_fence() }.unwrap();
+        let other_handle = Handle {
+            slot: 2,
+            generation: 1,
+        };
+        let other_lease = pool.reserve(&mut memory, other_handle, 3, 4, 4).unwrap();
+        unsafe { other_lease.initialize_after_fence() }.unwrap();
 
         let node = Node {
             device: 0,
@@ -532,21 +540,41 @@ mod tests {
             after: &[],
         };
         let slot = BindingSlot::new(1, 0, 1).unwrap();
-        let batch = [Work {
-            handle,
-            request: 1,
-            position: 0,
-            token: 7,
-            count: 3,
-        }];
+        let batch = [
+            Work {
+                handle,
+                request: 1,
+                position: 0,
+                token: 7,
+                count: 3,
+            },
+            Work {
+                handle: other_handle,
+                request: 3,
+                position: 0,
+                token: 11,
+                count: 1,
+            },
+        ];
         let id = StepId::reserve().unwrap();
-        let intents = [WriteIntent {
-            work: batch[0],
-            lease: &lease,
-            tokens: &[7, 8, 9],
-            kind: WriteKind::Private,
-        }];
-        let output = [core::cell::UnsafeCell::new(31)];
+        let intents = [
+            WriteIntent {
+                work: batch[0],
+                lease: &lease,
+                tokens: &[7, 8, 9],
+                kind: WriteKind::Private,
+            },
+            WriteIntent {
+                work: batch[1],
+                lease: &other_lease,
+                tokens: &[11],
+                kind: WriteKind::Private,
+            },
+        ];
+        let output = [
+            core::cell::UnsafeCell::new(31),
+            core::cell::UnsafeCell::new(41),
+        ];
         let mut writes = StepWrites::begin(&id, &intents).unwrap();
         let known = CommittedInputs::from_known(&writes).unwrap();
         assert_eq!(known.input_for_work(handle, 1).unwrap().token, Some(7));
@@ -577,7 +605,14 @@ mod tests {
         let Some(Ok(done)) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
             panic!("the device delivered the exact success fence");
         };
-        let committed = commit(&done, &mut writes, &[KeptRows { handle, count: 2 }]).unwrap();
+        let kept = [
+            KeptRows { handle, count: 2 },
+            KeptRows {
+                handle: other_handle,
+                count: 1,
+            },
+        ];
+        let committed = commit(&done, &mut writes, &kept).unwrap();
         let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
         let previous = input.input_for_work(handle, 1).unwrap();
         assert_eq!(previous.version.position, 2);
@@ -751,6 +786,10 @@ mod tests {
             Ok(AbortState::RetainedUnknown)
         );
         assert_eq!(lease.writer(), Some(drained.id()));
-        assert!(CommittedInputs::from_predecessor(&done, &committed).is_err());
+        let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
+        assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
+        let other = input.input_for_work(other_handle, 3).unwrap();
+        assert_eq!(other.version.position, 1);
+        assert_eq!(other.token, Some(41));
     }
 }
