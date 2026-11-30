@@ -207,45 +207,6 @@ fn qmd_bound(launch: &Launch, local_capacity: u32, cluster: Option<Cluster>) -> 
     }
     Ok(q)
 }
-/// Rebind a pristine, caller-owned launch template made by qmd(). Its
-/// geometry, programs, nonzero constant banks and resources remain immutable.
-/// This is a kernel descriptor, never a cached Step or hardware-owned QMD.
-/// The caller copies the result into fresh staging and retains every lease.
-pub fn reuse(q: &[u32; 96], bank0: u64, release: u32, bank: &mut [u8]) -> Result<[u32; 96]> {
-    if (q[14] >> 20) & 15 != 5
-        || q[9] != 11 // release0 enabled, one word, FE_SYSMEMBAR; no release1
-        || q[10] & ((1 << 16) | (1 << 24)) != 0
-        || q[58] & 1 == 0
-        || bank0 == 0 || bank0 & 63 != 0 || bank0 >= 1 << 57 || release == 0
-    {
-        return Err(Error::Invalid);
-    }
-    if bank.len() < 0x380 {
-        return Err(Error::Bounds);
-    }
-    let mut words = *q;
-    set(&mut words, 1375, 1344, (bank0 >> 6) as u32 as u64)?;
-    set(&mut words, 1394, 1376, bank0 >> 38)?;
-    set(&mut words, 575, 544, release as u64)?;
-    let block = [q[34] & 65535, q[34] >> 16, q[35] & 255];
-    let mut grid = [q[39], q[40] & 65535, q[41] & 65535];
-    if q[4] >> 23 & 7 == 3 {
-        let dimensions = [q[64] & 63, (q[64] >> 8) & 63, (q[64] >> 16) & 63];
-        for axis in 0..3 {
-            if dimensions[axis] == 0 {
-                return Err(Error::Invalid);
-            }
-            grid[axis] = grid[axis]
-                .checked_mul(dimensions[axis])
-                .ok_or(Error::Bounds)?;
-        }
-    }
-    write_geometry(bank, block, grid)?;
-    if q[4] >> 23 & 7 == 3 {
-        bank[0x36c..0x370].copy_from_slice(&1u32.to_le_bytes());
-    }
-    Ok(words)
-}
 /// A captured QMD (an Image's own) as one launch of this Program. Its program,
 /// constant banks, geometry and resources stay as captured: they address code
 /// and constants at the alias VAs the Image declares. Its scheduling words
@@ -595,7 +556,7 @@ mod field_tests {
 }
 
 #[cfg(test)]
-mod template_tests {
+mod cluster_tests {
     use super::*;
     fn example() -> Launch {
         let mut l = Launch {
@@ -622,43 +583,7 @@ mod template_tests {
         l
     }
     #[test]
-    fn reused_descriptor_matches_fresh_addresses_geometry_and_releases() {
-        let mut l = example();
-        let template = qmd(&l).unwrap();
-        assert_eq!((template[35] >> 17) & 31, 8);
-        for address in [0x543211000, 0x1abcde001000, (1u64 << 57) - 4096] {
-            for release in [1, 73, u32::MAX] {
-                l.constants[0].address = address;
-                l.release_value = release;
-                let mut bank = [0xa5; 1024];
-                let mut expected = bank;
-                let words = reuse(&template, address, release, &mut bank).unwrap();
-                constant_geometry(&mut expected, &l).unwrap();
-                assert_eq!(words, qmd(&l).unwrap());
-                assert_eq!(bank, expected);
-            }
-        }
-        for (address, release) in [(0, 1), (3, 1), (1u64 << 57, 1), (0x543210000, 0)] {
-            let mut bank = [0xa5; 1024];
-            assert!(reuse(&template, address, release, &mut bank).is_err());
-            assert_eq!(bank, [0xa5; 1024]);
-        }
-        for word in [9, 10, 14, 58] {
-            let mut modified = template;
-            match word {
-                9 => modified[9] |= 1 << 16,
-                10 => modified[10] |= 1 << 16,
-                14 => modified[14] &= !(15 << 20),
-                _ => modified[58] &= !1,
-            };
-            let mut bank = [0xa5; 1024];
-            assert!(reuse(&modified, 0x543210000, 1, &mut bank).is_err());
-            assert_eq!(bank, [0xa5; 1024]);
-        }
-        assert!(reuse(&template, 0x543210000, 1, &mut [0; 64]).is_err());
-    }
-    #[test]
-    fn gpc_cluster_geometry_and_reuse_preserve_cta_builtins() {
+    fn gpc_cluster_geometry_preserves_cta_builtins() {
         let mut l = example();
         l.grid = [6, 10, 14];
         let c = Cluster {
@@ -685,18 +610,7 @@ mod template_tests {
         for (axis, n) in l.grid.into_iter().enumerate() {
             assert_eq!(&bank[0x370 + axis * 4..0x374 + axis * 4], &n.to_le_bytes());
         }
-        l.constants[0].address += 4096;
-        l.release_value += 1;
-        let reused = reuse(
-            &template,
-            l.constants[0].address,
-            l.release_value,
-            &mut bank,
-        )
-        .unwrap();
-        assert_eq!(reused, qmd_cluster_with_local(&l, &local, c).unwrap());
         assert_eq!(&bank[0x36c..0x370], &1u32.to_le_bytes());
-        assert_eq!(&bank[0x370..0x374], &6u32.to_le_bytes());
         for dimensions in [[0, 1, 1], [64, 1, 1], [4, 2, 2]] {
             let c = Cluster { dimensions };
             let original = bank;
