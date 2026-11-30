@@ -141,16 +141,6 @@ pub struct Sizing {
     pub minimum_slots: u32,
 }
 impl Sizing {
-    /// The key, clock and usage tables the pool names its slots in.
-    fn tables(&self) -> crate::Result<u64> {
-        let keys = (self.layers as usize)
-            .checked_mul(self.experts as usize)
-            .ok_or(crate::Error::Capacity)?;
-        if keys == 0 {
-            return Err(crate::Error::Invalid);
-        }
-        Ok(Tables::new(keys).ok_or(crate::Error::Capacity)?.bytes as u64)
-    }
     /// The slots a pool at this sizing guarantees: the Image's own maximum
     /// miss set, up to the address tables' bound (`MAX_POOL`).
     pub fn slots(&self) -> u32 {
@@ -1539,13 +1529,8 @@ mod shrink_tests {
                     .unwrap_or(0)
             );
             // Only the missing chunk and the tables cost new RAM.
-            let tables = Sizing {
-                stride: 4096,
-                ..sizing
-            }
-            .tables()
-            .unwrap();
-            assert_eq!(objects::free_bytes(), before - tables - bytes);
+            let (backings, _, used) = sizing.chunks_at(0).unwrap();
+            assert_eq!(objects::free_bytes(), before - backings[used - 1].bytes - bytes);
             // The pool holds its own pin on the granted Object; the grant's
             // own pin is the caller's to retire.
             tier.retire().unwrap();

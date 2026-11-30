@@ -247,7 +247,8 @@ impl<'a> Bank<'a> {
         if version == 0 {
             return Err(Error::Invalid);
         }
-        self.clear();
+        self.version.get().write_volatile(0);
+        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
         for layer in 0..self.layers as usize {
             let targets = core::slice::from_raw_parts_mut(
                 self.targets
@@ -264,17 +265,11 @@ impl<'a> Bank<'a> {
         self.version.get().write_volatile(version);
         Ok(())
     }
-    /// Version0 selects the model's compatibility publisher.
-    /// # Safety
-    /// Exclusive owner between Steps after every bank reader drained.
-    pub unsafe fn clear(&self) {
-        self.version.get().write_volatile(0);
-        core::sync::atomic::fence(core::sync::atomic::Ordering::SeqCst);
-    }
     /// # Safety
     /// Publication fenced; retain this bank and exclude writes through every
     /// returned table's accepted CPU/GPU/source reader, including drainage.
-    pub unsafe fn layer(&self, layer: u32) -> Result<Option<Table<'a>>> {
+    #[cfg(test)]
+    pub(crate) unsafe fn layer(&self, layer: u32) -> Result<Option<Table<'a>>> {
         if layer >= self.layers {
             return Err(Error::Invalid);
         }
@@ -301,7 +296,7 @@ impl<'a> Bank<'a> {
 mod tests {
     use super::*;
     #[test]
-    fn published_layer_bank_is_data_and_failures_leave_compatibility_selected() {
+    fn published_layer_bank_is_data_and_failures_leave_it_unpublished() {
         let strategies = core::array::from_fn::<_, 3, _>(|_| UnsafeCell::new(0));
         let targets = core::array::from_fn::<_, 12, _>(|_| UnsafeCell::new(0));
         let version = UnsafeCell::new(0);
