@@ -160,10 +160,9 @@ impl<'a> SlotStorage<'a> {
 
     fn port_offset(data: MappedRange<'_>, range: MappedRange<'_>) -> Option<u64> {
         let offset = range.address().checked_sub(data.address())?;
-        data.sub(offset, range.bytes())
-            .ok()?
-            .same_bytes(range)
-            .then_some(offset)
+        let expected = data.sub(offset, range.bytes()).ok()?;
+        let actual = range.head(range.bytes()).ok()?;
+        expected.same_view(actual).then_some(offset)
     }
 
     fn data_offset(self, range: MappedRange<'_>) -> Option<(usize, u64)> {
