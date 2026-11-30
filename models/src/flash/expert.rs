@@ -378,21 +378,6 @@ impl<'image> Model<'image> {
         Ok(())
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_expert_combine<'a>(
-        &'a self,
-        p: &Combine<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.combine_calls(p, &private, batch, operands, sink)
-        })
-    }
     pub(super) fn combine_calls(
         &self,
         p: &Combine<'_>,

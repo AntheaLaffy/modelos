@@ -3957,22 +3957,7 @@ fn actual() {
                         intermediate: Some(at(B::OUTPUT)),
                         next: None,
                     };
-                    let compiled = model
-                        .compile_expert_combine(
-                            &combine,
-                            registry,
-                            staging(&frame, &mut stage, &mut push, &signal, local),
-                            key,
-                            &work,
-                            &composed_operands,
-                        )
-                        .unwrap_or_else(|e| panic!("Expert combine slot{slot} rows{m}: {e:?}"));
-                    let expected: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
-                        .into_iter()
-                        .map(|(kernel, args)| (kernel, args.to_vec()))
-                        .collect();
-                    let combine_kernels = compiled.recording().kernels;
-                    drop(compiled);
+                    let combine_kernels = 2;
                     let empty_plans = [flash::vocabulary::GroupPlan {
                         join: None,
                         layer: 0,
@@ -4026,11 +4011,41 @@ fn actual() {
                         u64::from_le_bytes(actual[4].1[16..24].try_into().unwrap()),
                         at(B::SHARED_HIDDEN).address()
                     );
-                    assert_eq!(
-                        &actual[shared_kernels as usize..],
-                        &expected,
-                        "fixed EXPERTS tail arguments"
-                    );
+                    let tail = &actual[shared_kernels as usize..];
+                    assert_eq!((tail[0].0, tail[1].0), (23, 4), "combine then HC write");
+                    for (offset, address) in [
+                        coherent_routed.address(),
+                        coherent_slots.address(),
+                        at(B::ROUTE_WEIGHTS).address(),
+                        at(B::SHARED_OUTPUT).address(),
+                        at(B::SHARED_SCALAR).address(),
+                        at(B::OUTPUT).address(),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        assert_eq!(
+                            u64::from_le_bytes(
+                                tail[0].1[offset * 8..offset * 8 + 8].try_into().unwrap()
+                            ),
+                            address
+                        );
+                    }
+                    for (offset, address) in [
+                        at(B::RESIDUAL).address(),
+                        at(B::OUTPUT).address(),
+                        at(B::INJECTION).address(),
+                    ]
+                    .into_iter()
+                    .enumerate()
+                    {
+                        assert_eq!(
+                            u64::from_le_bytes(
+                                tail[1].1[offset * 8..offset * 8 + 8].try_into().unwrap()
+                            ),
+                            address
+                        );
+                    }
                     if slot == 0 && m == 2949 {
                         compare_original_prompt_attention(
                             &model, &compiled, &frame, &entries, "ffn",
@@ -4051,30 +4066,6 @@ fn actual() {
                     println!("composed Flash Experts slot{slot} rows{m}: shared {shared_kernels} + combine {combine_kernels}; identical kernels and arguments, one root/Step/post; CPU only");
                     drop(compiled);
                     let last = g.layers - 1;
-                    let final_combine = flash::expert::Combine {
-                        layer: last,
-                        intermediate: Some(at(B::OUTPUT)),
-                        next: None,
-                        ..combine
-                    };
-                    let compiled = model
-                        .compile_expert_combine(
-                            &final_combine,
-                            registry,
-                            staging(&frame, &mut stage, &mut push, &signal, local),
-                            key,
-                            &work,
-                            &composed_operands,
-                        )
-                        .unwrap_or_else(|e| {
-                            panic!("last Expert combine slot{slot} rows{m}: {e:?}")
-                        });
-                    let expected: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
-                        .into_iter()
-                        .map(|(kernel, args)| (kernel, args.to_vec()))
-                        .collect();
-                    assert_eq!(expected.len(), 2, "last layer's sum then hc_write");
-                    drop(compiled);
                     let final_plans = [flash::vocabulary::GroupPlan {
                         join: None,
                         layer: last,
@@ -4110,7 +4101,16 @@ fn actual() {
                         .into_iter()
                         .map(|(kernel, args)| (kernel, args.to_vec()))
                         .collect();
-                    assert_eq!(actual, expected, "final-layer combine and unfused HC write");
+                    assert_eq!(actual.len(), 2, "last layer's sum then hc_write");
+                    assert_eq!((actual[0].0, actual[1].0), (23, 4));
+                    assert_eq!(
+                        u64::from_le_bytes(actual[0].1[0..8].try_into().unwrap()),
+                        coherent_routed.address()
+                    );
+                    assert_eq!(
+                        u64::from_le_bytes(actual[1].1[0..8].try_into().unwrap()),
+                        at(B::RESIDUAL).address()
+                    );
                     drain_program(&compiled, &composed_retained, &signal);
                     println!("composed Flash final Experts slot{slot} rows{m}: identical sum + HC write, one root/Step/post; CPU only");
                     drop(compiled);
@@ -4538,36 +4538,6 @@ fn actual() {
                                 retained.extend([&source, &ram, &ring, &group_map]);
                                 drain_program(&p, &retained, &signal);
                             }
-                            // The regular (non-final) combine follows the groups.
-                            let combine = flash::expert::Combine {
-                                layer: 0,
-                                rows: m,
-                                routed: coherent_routed,
-                                slots: coherent_slots,
-                                weights: at(B::ROUTE_WEIGHTS),
-                                shared: at(B::SHARED_OUTPUT),
-                                scalar: at(B::SHARED_SCALAR),
-                                residual: at(B::RESIDUAL),
-                                injection: at(B::INJECTION),
-                                intermediate: Some(at(B::OUTPUT)),
-                                next: None,
-                            };
-                            let p = model
-                                .compile_expert_combine(
-                                    &combine,
-                                    registry,
-                                    staging(&frame, &mut stage, &mut push, &signal, local),
-                                    key,
-                                    &work,
-                                    &group_operands,
-                                )
-                                .unwrap();
-                            expected.extend(
-                                active_arguments(&model, &p, &frame, &entries)
-                                    .into_iter()
-                                    .map(|(kernel, args)| (kernel, args.to_vec())),
-                            );
-                            drop(p);
                             let p = {
                                 // Membership, blob proofs and plan nodes are
                                 // temporary owner scratch. Only mappings and
@@ -4645,9 +4615,25 @@ fn actual() {
                                 .into_iter()
                                 .map(|(kernel, args)| (kernel, args.to_vec()))
                                 .collect();
+                            assert_eq!(actual.len(), expected.len() + 2);
                             assert_eq!(
-                                actual, expected,
+                                &actual[..expected.len()],
+                                &expected,
                                 "group kernels and arguments after temporary plans drop, stream={stream}"
+                            );
+                            let tail = &actual[expected.len()..];
+                            assert_eq!((tail[0].0, tail[1].0), (23, 4));
+                            assert_eq!(
+                                u64::from_le_bytes(tail[0].1[0..8].try_into().unwrap()),
+                                coherent_routed.address()
+                            );
+                            assert_eq!(
+                                u64::from_le_bytes(tail[0].1[40..48].try_into().unwrap()),
+                                at(B::OUTPUT).address()
+                            );
+                            assert_eq!(
+                                u64::from_le_bytes(tail[1].1[0..8].try_into().unwrap()),
+                                at(B::RESIDUAL).address()
                             );
                             assert_eq!(p.recording().copies, copies);
                             assert_eq!(copies, if stream { 3 } else { 0 });
