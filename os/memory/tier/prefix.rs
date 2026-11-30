@@ -558,15 +558,16 @@ impl Pending {
         Ok(true)
     }
 }
-/// The copy engine a committed checkpoint's shadow moves to RAM on: one
-/// copy channel the activation owner lends each Store in turn. `Absent`
-/// when the GPU gave the owner none: a save then copies to RAM on the
-/// model's own channel.
+/// The copy channel the activation owner lends each Store's shadow saves.
+/// An absent checkout can be retried. A quarantined channel stays with its
+/// original owner, so unstarted shadows must retire and new saves copy
+/// straight to RAM on their model's channel.
 #[cfg(feature = "kernel")]
 pub(crate) enum CopyEngine {
     Absent,
     Free(crate::gpu::device::channels::Taken<'static>),
     Lent,
+    Quarantined,
 }
 /// This handle moves; its live radix headers and Entry/node/key storage never
 /// do. Image lends its original Space and mappings once per owner pass.
@@ -1159,7 +1160,7 @@ impl Store {
                     native,
                     live,
                     serial,
-                    !matches!(copy, CopyEngine::Absent),
+                    matches!(copy, CopyEngine::Free(_) | CopyEngine::Lent),
                 )
             } else {
                 Ok(false)
@@ -1683,7 +1684,7 @@ impl Store {
     /// Once that Move fences, the engine goes back for the other Stores'
     /// saves; this save stays with the failed Store. A channel that reports
     /// an error stays here too, and the other Stores then copy on their
-    /// models' own channels (`CopyEngine::Absent`).
+    /// models' own channels (`CopyEngine::Quarantined`).
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn return_copy(&mut self, copy: &mut CopyEngine) -> bool {
         use crate::gpu::device::channels::Taken;
@@ -1700,7 +1701,7 @@ impl Store {
             crate::log::puts(
                 c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
             );
-            *copy = CopyEngine::Absent;
+            *copy = CopyEngine::Quarantined;
             return true;
         }
         let Some(mover) = op.mover.take() else {
@@ -1730,7 +1731,7 @@ impl Store {
                 crate::log::puts(
                     c"ROLE_PREFIX_COPY failed_owner channel_error; saves_on_model_channels\n",
                 );
-                CopyEngine::Absent
+                CopyEngine::Quarantined
             }
         };
         true
@@ -1755,15 +1756,10 @@ impl Store {
         let f = &mut *self.frames[op.slot];
         if !op.done {
             if op.mover.is_none() {
-                // A cancelled save whose Move never started needs no copy
-                // engine: its shadow goes back and it ends unpublished, as one
-                // whose frame cannot map does. Retirement cancels every
-                // draining save (`invalidate`), so waiting here for the engine
-                // another Store holds kept the Store from retiring (RQ1
-                // count-6 on 5ffb9e6f4: a parked copy's RAM eviction waited on
-                // one such save, eviction_waits_prefix draining=1, from its
-                // park to the end of the run, and an 8B's wake behind it).
-                if op.cancelled {
+                // No Move was accepted. Cancel either on retirement or when
+                // the original COPY channel can no longer be lent.
+                if op.cancelled || matches!(copy, CopyEngine::Quarantined) {
+                    op.cancel();
                     f.refs.clear();
                     if let Some(shadows) = self.shadows.as_mut() {
                         shadows.release(op.ring);
