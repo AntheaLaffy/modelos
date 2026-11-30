@@ -55,3 +55,12 @@ q27 changed C7 Acceptance in the same feature as the Model port: charged
 preparation is initialized before the channel is bound, and the sole
 `bind_execution` call carries no optional preparation. A refused bind reuses
 the already-retained preparation without recreating mutable aliases.
+
+# Flash execution graph, 2026-11-30
+
+`Model::execution_graph` still has an `Unsupported` default solely because the
+Flash `FlashContext` does not implement it. This default is an old-path
+adapter forbidden by quote 535. In the Flash model-side migration, implement
+the real declared graph for each supported `ShapeClassId` in the shared
+Factory registration change. Once that lands, q27 will make the C4 method
+mandatory and delete the default branch in the same caller migration.
