@@ -697,6 +697,10 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     let missing = MappedRange::new(&first, 0, 4096).unwrap();
     assert!(matches!(lease.view(missing), Err(Error::Invalid)));
     let remaining = [&second];
+    let outside = MappedRange::over(&first, &remaining, 0, 4096).unwrap();
+    assert!(matches!(lease.view(outside), Err(Error::Invalid)));
+    let shifted = MappedRange::over(&first, &remaining, 4096, 4096).unwrap();
+    assert!(matches!(lease.view(shifted), Err(Error::Invalid)));
     let range = MappedRange::over(&first, &remaining, 0, 8192).unwrap();
     let view = lease.view(range).unwrap();
     let range = view.range();

@@ -752,7 +752,11 @@ impl KvReservation {
         &'a self,
         range: super::transfer::MappedRange<'a>,
     ) -> crate::gpu::Result<KvView<'a>> {
-        if !self.extents().eq(range.mappings().map(|mapping| mapping.object())) {
+        let end = range.address() + range.bytes();
+        if range.address() != range.mapping().virtual_address()
+            || range.mappings().any(|mapping| mapping.virtual_address() >= end)
+            || !self.extents().eq(range.mappings().map(|mapping| mapping.object()))
+        {
             return Err(crate::gpu::Error::Invalid);
         }
         Ok(KvView(range))
