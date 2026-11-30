@@ -470,6 +470,22 @@ impl<const R: usize> Snapshot<R> {
             slot.assume_init_mut()
         }
     }
+
+    fn needs_room(&mut self, ask: Ask) -> Result<bool> {
+        if ask.bytes == 0 {
+            return Ok(false);
+        }
+        let taken = if ask.pieces {
+            state::kv::split(self, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
+        } else {
+            state::kv::Free::take(self, ask.bytes, ask.alignment)
+        };
+        match taken {
+            Ok(()) => Ok(false),
+            Err(Error::NoSpace | Error::Capacity) => Ok(true),
+            Err(error) => Err(error),
+        }
+    }
 }
 impl<const R: usize> state::kv::Free for Snapshot<R> {
     fn take(&mut self, bytes: u64, alignment: u64) -> Result<()> {
@@ -1060,19 +1076,8 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         let mut slot = MaybeUninit::uninit();
         let snapshot = Snapshot::initialize(&mut slot, pool, self.occupancy().1);
         for ask in asks {
-            let ask = ask?;
-            if ask.bytes == 0 {
-                continue;
-            }
-            let taken = if ask.pieces {
-                state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
-            } else {
-                state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
-            };
-            match taken {
-                Ok(()) => {}
-                Err(Error::NoSpace | Error::Capacity) => return Ok(true),
-                Err(error) => return Err(error),
+            if snapshot.needs_room(ask?)? {
+                return Ok(true);
             }
         }
         Ok(false)
@@ -1133,21 +1138,11 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
             }
             for ask in asks.clone() {
                 let (ask_tier, ask) = ask?;
-                if ask_tier != tier || ask.bytes == 0 {
-                    continue;
-                }
-                snapshot.records = records;
-                let taken = if ask.pieces {
-                    state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
-                } else {
-                    state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
-                };
-                match taken {
-                    Ok(()) => records = snapshot.records,
-                    Err(Error::NoSpace | Error::Capacity) => return Ok(true),
-                    Err(error) => return Err(error),
+                if ask_tier == tier && snapshot.needs_room(ask)? {
+                    return Ok(true);
                 }
             }
+            records = snapshot.records;
         }
         Ok(false)
     }
