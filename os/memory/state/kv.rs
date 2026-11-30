@@ -470,7 +470,6 @@ impl ReservationWait {
 #[must_use = "Retire or retain the actual KV Object owner; dropping is not a device fence"]
 pub struct KvPool<const R: usize> {
     extents: Extents,
-    tokens: u32,
     granule: u32,
     ranges: AddressReservations<R>,
     wait: ReservationWait,
@@ -495,7 +494,6 @@ impl<const R: usize> KvPool<R> {
         }
         Ok(Self {
             extents: backing.extents,
-            tokens: backing.tokens,
             granule: backing.granule,
             ranges,
             wait: ReservationWait::default(),
@@ -532,7 +530,7 @@ impl<const R: usize> KvPool<R> {
     }
     /// Usable logical tokens, excluding native slot-zero sentinel.
     pub fn tokens(&self) -> u32 {
-        self.tokens
+        self.token_stats().total_bytes as u32
     }
     /// Logical token accounting; this is NOT physical byte accounting.
     pub fn token_stats(&self) -> Stats {
