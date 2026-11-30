@@ -93,9 +93,6 @@ impl WmmaGemm {
     /// selected from the live batch/prefill extent, not captured bucket IDs.
     /// Splits>1 writes BF16 partial matrices; run the matching reduction after
     /// its work fence. The owner must supply that workspace as output.
-    pub fn build(&self) -> Result<WmmaLaunch> {
-        self.build_variant(WmmaVariant::Tile16K128TwoStage)
-    }
     pub fn build_variant(&self, variant: WmmaVariant) -> Result<WmmaLaunch> {
         let (tile_m, tile_n, tile_k, delta, steps, epilogue, threads, dynamic_shared) =
             variant.layout();
@@ -218,7 +215,7 @@ impl SplitKLaunch {
 }
 impl WmmaGemm {
     pub fn reduction(&self) -> Result<SplitKLaunch> {
-        let wmma = self.build()?;
+        let wmma = self.build_variant(WmmaVariant::Tile16K128TwoStage)?;
         if self.splits <= 1 {
             return Err(Error::Unsupported);
         }

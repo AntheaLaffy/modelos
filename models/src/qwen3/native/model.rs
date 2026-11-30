@@ -5,7 +5,7 @@
 use crate::qwen3::native::{
     attention::{DecodeAttention, Metadata, MAX_KV_SPLITS},
     extend::ExtendAttention,
-    gemm::WmmaGemm,
+    gemm::{WmmaGemm, WmmaVariant},
     gemv::Gemv,
     helpers::{Helper, ADD_RMS_NORM, KV_STORE, QK_NORM, RMS_NORM, ROPE, SILU_MUL},
     selection::{self, Factory},
@@ -362,7 +362,7 @@ impl Lora<'_> {
             .into_iter()
             .enumerate()
             {
-                let p = g.build()?;
+                let p = g.build_variant(WmmaVariant::Tile16K128TwoStage)?;
                 emit(
                     Role::Gemm,
                     &p.parameters,
