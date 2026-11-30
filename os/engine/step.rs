@@ -379,8 +379,10 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.quarantined {
             Status::Quarantined
         } else if self.cancelled || self.failure.is_some() {
-            let incomplete_cancel =
-                self.declared_peers && self.failure.is_none() && self.done < self.count;
+            let incomplete_cancel = self.declared_peers
+                && self.has_posted_work()
+                && self.failure.is_none()
+                && self.done < self.count;
             if self.flight != 0 || incomplete_cancel {
                 Status::Draining
             } else if let Some(error) = self.failure {
@@ -416,6 +418,10 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     pub(crate) fn has_declared_peers(&self) -> bool {
         self.declared_peers
     }
+
+    pub(crate) fn has_posted_work(&self) -> bool {
+        self.flight != 0 || self.done != 0 || self.first != 0
+    }
     /// A device poll error has no completion fence. Keep reservations until
     /// device recovery outside this graph proves ownership has ended.
     pub fn quarantine(&mut self) {
@@ -429,7 +435,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if (self.cancelled && !self.declared_peers)
+        if (self.cancelled && (!self.declared_peers || !self.has_posted_work()))
             || (self.failure.is_some() && (!self.declared_peers || self.flight == 0))
         {
             return Ok(0);

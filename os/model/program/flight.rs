@@ -230,11 +230,9 @@ pub struct WithdrawnStep<'a, R, const N: usize>(PreparedStep<'a, R, N>);
 
 impl<R, const N: usize> WithdrawnStep<'_, R, N> {
     pub fn proof(&self) -> DrainedProof<'_> {
-        DrainedProof {
-            id: self.0.step.id(),
-            batch: self.0.step.batch(),
-            status: Status::Cancelled,
-            accepted: false,
+        match self.0.step.progress(None) {
+            StepProgress::Drained(proof) => proof,
+            _ => unreachable!("a withdrawn preparation never reached a device"),
         }
     }
 
@@ -330,21 +328,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
                 }
             }
         }
-        let status = flight.step.status();
-        Ok(match status {
-            Status::Complete => StepProgress::Complete(CompletedStep {
-                id: flight.step.id(),
-                batch: flight.step.batch(),
-                output: flight.deps.output,
-            }),
-            Status::Cancelled | Status::Failed(_) => StepProgress::Drained(DrainedProof {
-                id: flight.step.id(),
-                batch: flight.step.batch(),
-                status,
-                accepted: true,
-            }),
-            _ => StepProgress::Pending,
-        })
+        Ok(flight.step.progress(flight.deps.output))
     }
 
     /// Return the retained owners after collection proves no accepted users
@@ -366,6 +350,27 @@ impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
             // An abandoned unknown flight retains its owners. Returning its
             // pins here could recycle memory still named by the device.
             unsafe { ManuallyDrop::drop(&mut self.flight) };
+        }
+    }
+}
+
+impl<const N: usize, const B: usize> Step<'_, N, B> {
+    fn progress<'s>(&'s self, output: Option<&'s [UnsafeCell<i64>]>) -> StepProgress<'s> {
+        match self.status() {
+            Status::Complete => StepProgress::Complete(CompletedStep {
+                id: self.id(),
+                batch: self.batch(),
+                output,
+            }),
+            status @ (Status::Cancelled | Status::Failed(_)) => {
+                StepProgress::Drained(DrainedProof {
+                    id: self.id(),
+                    batch: self.batch(),
+                    status,
+                    accepted: self.has_posted_work(),
+                })
+            }
+            _ => StepProgress::Pending,
         }
     }
 }

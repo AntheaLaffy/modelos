@@ -689,11 +689,14 @@ mod tests {
                     output: None,
                 },
             )
+            .unwrap()
+            .with_declared_rendezvous()
         }
-        .unwrap()
         .withdraw();
+        let drained = cancelled.proof();
+        assert!(!drained.was_accepted());
         assert_eq!(
-            abort(&cancelled.proof(), &mut mixed_writes),
+            abort(&drained, &mut mixed_writes),
             Ok(AbortState::Unchanged)
         );
         assert_eq!(lease.writer(), None);
