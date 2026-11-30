@@ -44,7 +44,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::memory::ObjectId;
     use modelos_core::model::{
         graph::Graph,
-        program::{BindingDomain, BindingGeneration, BindingSlots},
+        program::{BindingDomain, BindingSlots},
         PreparationBinding, ProgramBindingIdentity,
     };
     use modelos_models::qwen3::execution::preparation::ProgramPreparation;
@@ -153,12 +153,11 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         slot: 4,
         generation: 3,
     };
-    let live = BindingGeneration::from_object(ObjectId {
+    let live = ObjectId {
         namespace: 8,
         slot: 5,
         generation: 2,
-    })
-    .unwrap();
+    };
     let domain = BindingDomain::new(41, live, live, live, live).unwrap();
     let identity = ProgramBindingIdentity::new(image, domain).unwrap();
     let preparation =

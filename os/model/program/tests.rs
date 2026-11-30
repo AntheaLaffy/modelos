@@ -442,7 +442,7 @@ fn binding_domain_preserves_each_capability_component_and_slot_owner() {
         slot: 3,
         generation: 2,
     };
-    let live = BindingGeneration::from_object(object).unwrap();
+    let live = object;
     let domain = BindingDomain::new(11, live, live, live, live).unwrap();
     for replacement in [
         ObjectId {
@@ -455,7 +455,7 @@ fn binding_domain_preserves_each_capability_component_and_slot_owner() {
             ..object
         },
     ] {
-        let changed = BindingGeneration::from_object(replacement).unwrap();
+        let changed = replacement;
         for changed_domain in [
             BindingDomain {
                 instance: changed,
@@ -482,10 +482,16 @@ fn binding_domain_preserves_each_capability_component_and_slot_owner() {
         BindingDomain::new(12, live, live, live, live).unwrap()
     );
     assert_eq!(
-        BindingGeneration::from_object(ObjectId {
-            generation: 0,
-            ..object
-        }),
+        BindingDomain::new(
+            11,
+            ObjectId {
+                generation: 0,
+                ..object
+            },
+            live,
+            live,
+            live
+        ),
         Err(Error::Invalid)
     );
     assert_eq!(
@@ -515,7 +521,7 @@ fn binding_key_rejects_a_different_mapping_at_the_same_va() {
     let original = original_space.map_in(Tier::Ram, 0x500000000, 32768);
     let mut other_space = test_support::Owner::new();
     let remapped = other_space.map_in(Tier::Ram, original.virtual_address(), original.bytes());
-    let capability = BindingGeneration::from_object(original.object()).unwrap();
+    let capability = original.object();
     let domain = BindingDomain::new(1, capability, capability, capability, capability).unwrap();
     let key = BindingKey {
         domain,
@@ -544,7 +550,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     let mut owner = test_support::Owner::new();
     let map = owner.map_in(Tier::Ram, 0x500000000, 32768);
     let area = areas(&map);
-    let capability = BindingGeneration::from_object(map.object()).unwrap();
+    let capability = map.object();
     let binding = BindingKey {
         domain: BindingDomain::new(1, capability, capability, capability, capability).unwrap(),
         operands: BindingOperands::Inline([Some(area.rows), Some(area.readback), None]),
@@ -682,8 +688,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     assert!(BindingSlots::new(1, area, Some(aliased_reports)).is_err());
     let slots = BindingSlots::new(1, area, Some(area_b)).unwrap();
-    let instance = BindingGeneration::from_object(a.object()).unwrap();
-    let device = BindingGeneration::from_object(b.object()).unwrap();
+    let instance = a.object();
+    let device = b.object();
     let domain = BindingDomain::new(1, instance, device, device, device).unwrap();
     let metadata_port = MappedRange::new(&alias, 24580, 256).unwrap();
     let operands = [area.rows, metadata_port, area.readback];
@@ -730,11 +736,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         binding
             != BindingKey {
                 domain: BindingDomain {
-                    channel: BindingGeneration::from_object(ObjectId {
+                    channel: ObjectId {
                         generation: b.object().generation + 1,
                         ..b.object()
-                    })
-                    .unwrap(),
+                    },
                     ..domain
                 },
                 ..binding

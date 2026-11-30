@@ -667,14 +667,14 @@ impl Acceptance {
         context_object: crate::memory::ObjectId,
         channel_object: crate::memory::ObjectId,
     ) -> Result<crate::model::ProgramBindingIdentity> {
-        use crate::model::program::{BindingDomain, BindingGeneration};
+        use crate::model::program::BindingDomain;
 
         let domain = BindingDomain::new(
             slot_owner,
-            BindingGeneration::from_object(self.instance_object)?,
-            BindingGeneration::from_object(space_object)?,
-            BindingGeneration::from_object(context_object)?,
-            BindingGeneration::from_object(channel_object)?,
+            self.instance_object,
+            space_object,
+            context_object,
+            channel_object,
         )?;
         crate::model::ProgramBindingIdentity::new(self.image_object, domain)
     }

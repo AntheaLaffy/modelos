@@ -893,8 +893,8 @@ mod continuation {
             model::{
                 graph::{ShapeClassId, TemplateKey},
                 program::{
-                    install, test_support::Owner, BindingDomain, BindingGeneration, BindingKey,
-                    BindingOperands, BindingSlots, SlotStorage,
+                    install, test_support::Owner, BindingDomain, BindingKey, BindingOperands,
+                    BindingSlots, SlotStorage,
                 },
             },
         };
@@ -970,7 +970,7 @@ mod continuation {
             shape: ShapeClassId(1),
             vocabulary_abi: 1,
         };
-        let version = BindingGeneration::from_object(mapping.object()).unwrap();
+        let version = mapping.object();
         let binding = BindingKey {
             domain: BindingDomain::new(7, version, version, version, version).unwrap(),
             operands: BindingOperands::Borrowed(&[]),

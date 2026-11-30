@@ -47,26 +47,12 @@ impl BindingSlot {
     }
 }
 
-/// The complete retained capability of an execution owner.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BindingGeneration(ObjectId);
-
-impl BindingGeneration {
-    /// Retain the actual owner's complete generation-checked capability.
-    pub fn from_object(object: ObjectId) -> Result<Self> {
-        if object.generation == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(Self(object))
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindingDomain {
-    pub instance: BindingGeneration,
-    pub space: BindingGeneration,
-    pub context: BindingGeneration,
-    pub channel: BindingGeneration,
+    instance: ObjectId,
+    space: ObjectId,
+    context: ObjectId,
+    channel: ObjectId,
     slot_owner: u64,
 }
 
@@ -75,12 +61,16 @@ impl BindingDomain {
     /// owner value for the matching `BindingSlots`.
     pub fn new(
         slot_owner: u64,
-        instance: BindingGeneration,
-        space: BindingGeneration,
-        context: BindingGeneration,
-        channel: BindingGeneration,
+        instance: ObjectId,
+        space: ObjectId,
+        context: ObjectId,
+        channel: ObjectId,
     ) -> Result<Self> {
-        if slot_owner == 0 {
+        if slot_owner == 0
+            || [instance, space, context, channel]
+                .iter()
+                .any(|owner| owner.generation == 0)
+        {
             return Err(Error::Invalid);
         }
         Ok(Self {

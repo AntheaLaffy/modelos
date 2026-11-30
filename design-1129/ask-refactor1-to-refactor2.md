@@ -27,3 +27,9 @@ release on an obsolete policy epoch and holds the same slot through its
 accepted Channel ticket. C4 still supplies the live Request snapshot and C8's
 pass declarations. C7 can supply the current grant from its real resource
 owner when those facts reach the production call.
+
+## Use the live Object identities directly
+
+C3 removes BindingGeneration and validates all four owners in
+BindingDomain::new. The Acceptance call and its identity fixture pass
+their original ObjectIds to the constructor in the same change.

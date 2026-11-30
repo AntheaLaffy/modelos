@@ -5,7 +5,7 @@
 use super::activation::{
     PreparationLayout, PreparationRegion, PreparationSlotLayout, PREPARATION_SLOTS,
 };
-use super::program::{BindingDomain, BindingGeneration};
+use super::program::BindingDomain;
 use crate::{
     gpu::program::{overlap, RelocationSlot},
     memory::{state::transfer::MappedRange, ObjectId},
@@ -27,7 +27,9 @@ pub struct ProgramBindingIdentity {
 
 impl ProgramBindingIdentity {
     pub fn new(image: ObjectId, domain: BindingDomain) -> Result<Self> {
-        BindingGeneration::from_object(image)?;
+        if image.generation == 0 {
+            return Err(Error::Invalid);
+        }
         Ok(Self { image, domain })
     }
 
@@ -350,12 +352,11 @@ mod tests {
             slot: 4,
             generation: 3,
         };
-        let owner = BindingGeneration::from_object(ObjectId {
+        let owner = ObjectId {
             namespace: 8,
             slot: 5,
             generation: 2,
-        })
-        .unwrap();
+        };
         let domain = BindingDomain::new(11, owner, owner, owner, owner).unwrap();
         let identity = ProgramBindingIdentity::new(image, domain).unwrap();
         assert_eq!(identity.image(), image);

@@ -77,7 +77,7 @@ fn preparation_mapping_count_is_validated_before_raw_reference_publication() {
 
 #[test]
 fn program_binding_identity_keeps_every_owner_capability() {
-    use crate::model::program::{BindingDomain, BindingGeneration};
+    use crate::model::program::BindingDomain;
 
     let stage = preparation_fixture(7);
     let space = crate::memory::ObjectId {
@@ -103,10 +103,10 @@ fn program_binding_identity_keeps_every_owner_capability() {
         identity.domain(),
         BindingDomain::new(
             13,
-            BindingGeneration::from_object(stage.instance_object()).unwrap(),
-            BindingGeneration::from_object(space).unwrap(),
-            BindingGeneration::from_object(context).unwrap(),
-            BindingGeneration::from_object(channel).unwrap(),
+            stage.instance_object(),
+            space,
+            context,
+            channel,
         )
         .unwrap()
     );
