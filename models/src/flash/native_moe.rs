@@ -17,7 +17,7 @@ pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
 }
 pub(crate) struct Parameters(Arguments);
 impl Parameters {
-    pub fn bytes(&self) -> &[u8] {
+    pub(crate) fn bytes(&self) -> &[u8] {
         self.0.call(0, [1, 1, 1]).parameters
     }
 }
@@ -30,7 +30,7 @@ pub(crate) struct Route {
     pub rows: u32,
 }
 impl Route {
-    pub fn parameters(&self) -> Result<Parameters> {
+    pub(crate) fn parameters(&self) -> Result<Parameters> {
         router_key(self.rows)?;
         let mut a = Arguments::new();
         for v in [self.logits, self.ids, self.weights] {
@@ -105,7 +105,7 @@ pub(crate) struct SwigluQuantize {
     pub elements: u32,
 }
 impl SwigluQuantize {
-    pub fn parameters(&self) -> Parameters {
+    pub(crate) fn parameters(&self) -> Parameters {
         let mut a = Arguments::new();
         a.wide(self.gate);
         a.wide(self.up);
@@ -122,7 +122,7 @@ pub(crate) struct SigmoidScale {
     pub vectors: u32,
 }
 impl SigmoidScale {
-    pub fn parameters(&self) -> Parameters {
+    pub(crate) fn parameters(&self) -> Parameters {
         let mut a = Arguments::new();
         a.wide(self.output);
         a.wide(self.scalar);
@@ -233,7 +233,7 @@ pub(crate) struct ExpertLayout {
     pub signs: u64,
 }
 impl ExpertLayout {
-    pub fn from_format(f: &super::Format) -> Result<Self> {
+    pub(crate) fn from_format(f: &super::Format) -> Result<Self> {
         if (f.n, f.ff) != (2560, 640) || f.hadamard != 0 || f.tail != 0 {
             return Err(Error::Unsupported);
         }
@@ -283,7 +283,7 @@ pub(crate) struct Grouped {
     pub output: u64,
 }
 impl Grouped {
-    pub fn parameters(&self) -> Parameters {
+    pub(crate) fn parameters(&self) -> Parameters {
         let mut a = Arguments::new();
         for v in [
             self.pointers,
@@ -340,7 +340,7 @@ pub(crate) struct ExpertQuantize {
     pub elements: u64,
 }
 impl ExpertQuantize {
-    pub fn parameters(&self) -> Parameters {
+    pub(crate) fn parameters(&self) -> Parameters {
         let mut a = Arguments::new();
         for v in [self.input, self.output, self.elements] {
             a.wide(v);
