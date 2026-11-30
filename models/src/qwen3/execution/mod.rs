@@ -19,7 +19,7 @@ use modelos_core::{
     image::modules::Registry,
     ActivationState, ActivationStep, Error, Image, Phase, Result, Work,
 };
-mod mtp;
+pub(crate) mod mtp;
 pub mod preparation;
 mod runtime;
 pub use runtime::RuntimeSlot;
@@ -140,6 +140,7 @@ struct Compiler<'a> {
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
     hybrid_backing: &'a [MappedRange<'a>],
     stable_preparation: Option<&'a preparation::ProgramPreparation<'a>>,
+    mtp_worker: Option<&'a mtp::MtpWorker<'a>>,
     inputs: Inputs<'a>,
 }
 pub(crate) struct Native<'a> {
@@ -409,6 +410,7 @@ impl<'a> Binding<'a> {
                 hybrid: None,
                 hybrid_backing: &[],
                 stable_preparation: None,
+                mtp_worker: None,
                 inputs,
             },
         })
@@ -1059,12 +1061,53 @@ impl<'a> Native<'a> {
             }
         };
         let serial = id.get();
+        let key = bound.key();
+        let compute = modelos_core::step::Node {
+            device: 0,
+            op: modelos_core::step::Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        };
+        let mut nodes = [compute, compute];
+        let count = if let Some(worker) = self.compiler.mtp_worker {
+            let mut accept = unsafe {
+                bound.cpu_peer(
+                    1,
+                    serial,
+                    modelos_core::step::Rows {
+                        first: 0,
+                        count: batch.len() as u32,
+                    },
+                    None,
+                    None,
+                )
+            }?;
+            // This target-only shape has no later GPU reader. The actual
+            // collected compute ticket is the CPU descriptor's predecessor.
+            if let Err(error) =
+                unsafe { worker.prepare_target(&self.compiler.inputs, batch, serial, output) }
+            {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+            accept.after = &[0];
+            nodes[1] = accept;
+            2
+        } else {
+            1
+        };
         for (work, assignment) in batch.iter().zip(assignments) {
             if let Err(error) = assignment
                 .reservation()
                 .check_begin(serial, work.position, work.count)
                 .map_err(kv_error)
             {
+                if let Some(worker) = self.compiler.mtp_worker {
+                    unsafe { worker.clear() };
+                }
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
@@ -1080,25 +1123,19 @@ impl<'a> Native<'a> {
                 unsafe { assignment.reservation().release_writer_after_fence(serial) }
                     .expect("no Op was posted");
             }
+            if let Some(worker) = self.compiler.mtp_worker {
+                unsafe { worker.clear() };
+            }
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(error);
         }
-        let key = bound.key();
-        let nodes = [modelos_core::step::Node {
-            device: 0,
-            op: modelos_core::step::Op::Gpu {
-                program: key.program,
-                segment: key.segment,
-                bindings: key.bindings,
-            },
-            after: &[],
-        }];
+        let ports = [Some(&self.device), None];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
             bound.prepare_step(
                 id,
-                &nodes,
+                &nodes[..count],
                 batch,
-                &[Some(&self.device)],
+                &ports[..count],
                 (),
                 Some(output),
             )
@@ -1111,6 +1148,9 @@ impl<'a> Native<'a> {
                         .map_err(kv_error)?;
                 }
                 drop(bound);
+                if let Some(worker) = self.compiler.mtp_worker {
+                    unsafe { worker.clear() };
+                }
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
@@ -1126,6 +1166,7 @@ impl<'a> Native<'a> {
 
     pub(super) fn full_target_shape(&self, phase: Phase, batch: &[Work]) -> Result<bool> {
         if phase != Phase::Decode || !self.uses_mtp()
+            || self.compiler.mtp_worker.is_none()
             || batch.len() != crate::qwen3_5::arch::MTP_TARGET_ROWS as usize
             || self.compiler.model.facts().batch != crate::qwen3_5::arch::MTP_TARGET_ROWS
         {
@@ -1434,9 +1475,12 @@ impl<'a> Native<'a> {
             match product {
                 Product::Hidden(_) => Ok(()),
                 Product::Tokens(address) => match retained_output {
-                    Some(cells) => {
-                        Readback::validate_cells(cells, self.compiler.model.facts().vocab)
-                    }
+                    Some(cells) => Readback::validate_cells(cells, self.compiler.model.facts().vocab)
+                        .and_then(|()| {
+                            self.compiler.mtp_worker.map_or(Ok(()), |worker| {
+                                unsafe { worker.completed(step_id, batch) }.map(|_| ())
+                            })
+                        }),
                     None => self.compiler.readback.validate(
                         address,
                         out.len(),
@@ -1477,11 +1521,13 @@ impl<'a> Native<'a> {
             return Err(error);
         }
         if publish && self.compiler.model.hybrid() && retained_output.is_some() {
-            for &work in batch {
-                let mut speculation = self.compiler.inputs.speculation(work)?;
-                speculation.draft_count = 0;
-                speculation.keep = 0;
-                speculation.previous = 0;
+            let states = unsafe {
+                self.compiler
+                    .mtp_worker
+                    .ok_or(Error::State)?
+                    .completed(step_id, batch)
+            }?;
+            for (&work, &speculation) in batch.iter().zip(states) {
                 self.compiler.inputs.set_speculation(work, speculation)?;
             }
         }
@@ -1525,6 +1571,7 @@ impl<'a> Native<'a> {
                 (b" draft_rows=", 0),
                 (b" owner_round_trips=", 0),
                 (b" compute_submissions=", 1),
+                (b" cpu_peers=", 1),
             ]);
         }
         self.device.clear_prepared()?;
@@ -1536,6 +1583,9 @@ impl<'a> Native<'a> {
             self.compiler.idle = Some(idle);
         } else {
             self.retained.take().ok_or(Error::State)?;
+        }
+        if let Some(worker) = self.compiler.mtp_worker {
+            unsafe { worker.clear() };
         }
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]

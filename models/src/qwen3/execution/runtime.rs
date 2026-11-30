@@ -33,13 +33,30 @@ enum State<'a> {
 pub struct RuntimeSlot<'a> {
     activation_id: u64,
     state: State<'a>,
+    cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
+    mtp_worker: Option<&'a super::mtp::MtpWorker<'a>>,
 }
 impl<'a> RuntimeSlot<'a> {
     pub fn new(binding: Binding<'a>) -> Self {
         Self {
             activation_id: binding.activation_id(),
             state: State::Binding(binding),
+            cpu: None,
+            mtp_worker: None,
         }
+    }
+    pub(crate) fn attach_mtp_worker(
+        &mut self,
+        worker: &'a super::mtp::MtpWorker<'a>,
+        cpu: modelos_core::engine::CpuDevice<'a, 1>,
+    ) {
+        if let State::Binding(binding) = &mut self.state {
+            binding.compiler.mtp_worker = Some(worker);
+        } else {
+            unreachable!("initial hybrid binding");
+        }
+        self.mtp_worker = Some(worker);
+        self.cpu = Some(cpu);
     }
     /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
     pub fn binding(&'a mut self) -> Result<os_model::Binding<'a>> {
@@ -97,6 +114,22 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     }
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         &mut self.native_mut().device
+    }
+    fn devices_mut(
+        &mut self,
+    ) -> (
+        &mut GpuDevice<'a, 'a>,
+        Option<&mut dyn modelos_core::Device>,
+    ) {
+        let State::Native(native) = &mut self.state else {
+            panic!("loaded model handle");
+        };
+        (
+            &mut native.device,
+            self.cpu
+                .as_mut()
+                .map(|cpu| cpu as &mut dyn modelos_core::Device),
+        )
     }
     unsafe fn queue(&mut self, round: os_model::Round<'_, 'a>) -> Result<()> {
         let data = round.get::<RoundType>().ok_or(Error::Invalid)?;
@@ -174,9 +207,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         #[cfg(feature = "kernel")]
         {
             let native = self.native();
-            let Some(preparation) = native.compiler.stable_preparation else {
+            if native.compiler.stable_preparation.is_none() {
                 return Ok(None);
-            };
+            }
             if native.compiler.model.hybrid() {
                 if !native.full_target_shape(phase, work)? || work.len() != ready.len() {
                     return Ok(None);
@@ -364,6 +397,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().descriptors()
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
+        if !matches!(&self.state, State::Native(native) if native.is_idle()) {
+            return Err(Error::State);
+        }
+        if let Some(worker) = self.mtp_worker {
+            worker.stop()?;
+        }
         let state = core::mem::replace(&mut self.state, State::Moving);
         match state {
             State::Native(native) => match native.detach() {

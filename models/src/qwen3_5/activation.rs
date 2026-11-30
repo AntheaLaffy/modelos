@@ -39,6 +39,7 @@ struct Context<'a> {
     output: UnsafeCell<Option<Readback<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
     preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
+    mtp_worker: crate::qwen3::execution::mtp::MtpWorker<'a>,
     // Stable COPY backing outside both the movable compiler and its cache.
     execution_backing: UnsafeCell<Option<[MappedRange<'a>; 2]>>,
 }
@@ -94,6 +95,7 @@ pub(crate) unsafe fn bind_native<'a>(
         output: UnsafeCell::new(None),
         arguments: UnsafeCell::new(None),
         preparation: UnsafeCell::new(None),
+        mtp_worker: crate::qwen3::execution::mtp::MtpWorker::new(),
         execution_backing: UnsafeCell::new(None),
     });
     Ok(&*ptr)
@@ -490,6 +492,27 @@ impl<'a> port::Model<'a> for Context<'a> {
         let slot = &mut *runtime;
         debug_assert!(slot.is_none());
         *slot = Some(RuntimeSlot::new(binding));
+        if matches!(self.state_contract.draft, port::HistoryWrites::Shadowed) {
+            let worker = &self.mtp_worker;
+            let cpu = match worker.bind(self.facts.vocab) {
+                Ok(cpu) => cpu,
+                Err(error) => {
+                    return Err(BindFailure::Binding(
+                        error,
+                        slot.as_mut().unwrap().binding().expect("retained binding"),
+                    ))
+                }
+            };
+            slot.as_mut().unwrap().attach_mtp_worker(worker, cpu);
+            // Publish only after the returned Binding owns the device and
+            // worker reference. Even wake refusal keeps that same Binding.
+            if let Err(error) = worker.publish() {
+                return Err(BindFailure::Binding(
+                    error,
+                    slot.as_mut().unwrap().binding().expect("retained binding"),
+                ));
+            }
+        }
         let retained = slot
             .as_mut()
             .unwrap()

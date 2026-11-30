@@ -117,6 +117,37 @@ fn node(key: Key) -> Node<'static> {
     }
 }
 impl<'a> MtpRound<'a> {
+    fn new(batch: &'a [Work], serial: u64, phase: Phase) -> Self {
+        Self {
+            batch,
+            serial,
+            phase,
+            work: [EMPTY; 16],
+            whole_work: [EMPTY; 16],
+            whole_engine: [0; 16],
+            whole_keep: [0; 16],
+            whole_active: 0,
+            first: 0,
+            engine: [0; 16],
+            active: 0,
+            verify: false,
+            sampled: false,
+            keep: [0; 16],
+            answers: [0; 16],
+            next_input: [0; 16],
+            speculation: [Speculation::EMPTY; 16],
+            prompt_tokens: [0; 16],
+            capacity: [0; 16],
+            next_prompt: [0; 16],
+            assignments: &[],
+            known_inputs: [&[]; 16],
+            first_draft: 0,
+            pass: Pass::Target,
+            target: None,
+            previous_hidden: None,
+            promote: false,
+        }
+    }
     /// Decide accepted rows from the original target's fenced samples.
     /// Only this round's data changes; the broker publishes it after Commit.
     fn accept_target(&mut self, samples: &[u32; 16]) -> Result<()> {
@@ -383,6 +414,160 @@ impl<'a> MtpRound<'a> {
         self.work[..request].iter().map(|w| w.count).sum()
     }
 }
+/// The hybrid Context retains the queue, kernel and round independently
+/// of the movable Native compiler. No AP can discover them after stop ack.
+pub(crate) struct MtpWorker<'a> {
+    queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
+    mailbox: UnsafeCell<Option<(MtpRound<'a>, &'a [UnsafeCell<i64>])>>,
+    kernel: UnsafeCell<Option<MtpKernel<'a>>>,
+    assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
+    stopping: core::cell::Cell<bool>,
+    published: core::cell::Cell<bool>,
+}
+struct MtpKernel<'a> {
+    mailbox: &'a UnsafeCell<Option<(MtpRound<'a>, &'a [UnsafeCell<i64>])>>,
+    vocab: u32,
+}
+impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
+    fn run(&mut self, kernel: u64, args: u64, rows: modelos_core::step::Rows) -> Result<()> {
+        // Only the AP accesses round data between this descriptor's post and
+        // completion. Its producer is the same Step's collected target Op.
+        let (round, output) = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        if kernel != 1
+            || args != round.serial
+            || rows.first != 0
+            || rows.count as usize != round.active
+            || output.len() != round.active
+            || round.pass != Pass::Target
+        {
+            return Err(Error::Stale);
+        }
+        super::Readback::validate_cells(output, self.vocab)?;
+        let mut samples = [0; 16];
+        super::Readback::read_cells(output, &mut samples[..round.active]);
+        round.accept_target(&samples)?;
+        if round.pass != Pass::Done {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+}
+impl<'a> MtpWorker<'a> {
+    pub(crate) const fn new() -> Self {
+        Self {
+            queue: UnsafeCell::new(modelos_core::engine::CpuQueue::new()),
+            mailbox: UnsafeCell::new(None),
+            kernel: UnsafeCell::new(None),
+            assignment: UnsafeCell::new(None),
+            stopping: core::cell::Cell::new(false),
+            published: core::cell::Cell::new(false),
+        }
+    }
+    /// # Safety
+    /// This charged Context remains pinned until the AP acknowledges stop.
+    /// Publication is performed separately after the Runtime owns the port.
+    pub(crate) unsafe fn bind(
+        &'a self,
+        vocab: u32,
+    ) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
+        if (*self.assignment.get()).is_some() {
+            return Err(Error::State);
+        }
+        if modelos_core::engine::cpu::dispatch::online_workers() == 0 {
+            return Err(Error::Capacity);
+        }
+        let kernel = (*self.kernel.get()).insert(MtpKernel {
+            mailbox: &self.mailbox,
+            vocab,
+        });
+        let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
+            &mut *self.queue.get(),
+            kernel,
+        )?;
+        *self.assignment.get() = Some(assignment);
+        Ok(device)
+    }
+    pub(crate) unsafe fn publish(&self) -> Result<()> {
+        (&*self.assignment.get())
+            .as_ref()
+            .ok_or(Error::State)?
+            .publish(1)?;
+        self.published.set(true);
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
+        Ok(())
+    }
+    /// Only after all Step receipts drained. Refusal keeps the same Runtime
+    /// and charged Context until the actual AP acknowledgement arrives.
+    pub(crate) fn stop(&self) -> Result<()> {
+        if !self.published.get() {
+            return Ok(());
+        }
+        let Some(assignment) = (unsafe { &*self.assignment.get() }).as_ref() else {
+            return Ok(());
+        };
+        if !self.stopping.get() {
+            unsafe { assignment.stop() }?;
+            self.stopping.set(true);
+        }
+        if !assignment.is_stopped() {
+            return Err(Error::State);
+        }
+        Ok(())
+    }
+    /// # Safety
+    /// The owner has no live old Step/CPU reader. The exact output cells and
+    /// Request assignments are retained until the same Step retires.
+    pub(crate) unsafe fn prepare_target(
+        &self,
+        inputs: &super::Inputs<'a>,
+        batch: &'a [Work],
+        serial: u64,
+        output: &'a [UnsafeCell<i64>],
+    ) -> Result<()> {
+        if (*self.mailbox.get()).is_some()
+            || self.stopping.get()
+            || batch.len() != ROUND_ROWS
+            || output.len() != batch.len()
+        {
+            return Err(Error::State);
+        }
+        let mut round = MtpRound::new(batch, serial, Phase::Decode);
+        round.active = batch.len();
+        round.whole_active = batch.len();
+        round.sampled = true;
+        for (i, &work) in batch.iter().enumerate() {
+            if work.count != 1 {
+                return Err(Error::Invalid);
+            }
+            round.work[i] = work;
+            round.whole_work[i] = work;
+            round.engine[i] = i;
+            round.whole_engine[i] = i;
+            round.speculation[i] = inputs.speculation(work)?;
+            round.prompt_tokens[i] =
+                u32::try_from(inputs.prompt(work)?.len()).map_err(|_| Error::Capacity)?;
+            round.capacity[i] = inputs.reservation(work)?.capacity();
+        }
+        *self.mailbox.get() = Some((round, output));
+        Ok(())
+    }
+    /// # Safety
+    /// The owner collected this exact Step's successful retirement, including
+    /// its CPU peer. AP mailbox access has ended for this descriptor.
+    pub(crate) unsafe fn completed(&self, serial: u64, batch: &[Work]) -> Result<&[Speculation]> {
+        let (round, _) = unsafe { (&*self.mailbox.get()).as_ref() }.ok_or(Error::State)?;
+        if round.serial != serial || round.batch != batch || round.pass != Pass::Done {
+            return Err(Error::Stale);
+        }
+        Ok(&round.speculation[..round.active])
+    }
+    /// # Safety
+    /// Actual Step completion or unaccepted withdrawal excludes all AP readers.
+    pub(crate) unsafe fn clear(&self) {
+        *self.mailbox.get() = None;
+    }
+}
 impl<'a> Native<'a> {
     /// A bounded frontier receipt for the first round of each binding. The
     /// normal per-round ring may not flush before a long request is stopped.
@@ -501,35 +686,7 @@ impl<'a> Native<'a> {
             return Err(Error::State);
         }
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
-        let mut round = MtpRound {
-            batch,
-            serial,
-            phase,
-            work: [EMPTY; 16],
-            whole_work: [EMPTY; 16],
-            whole_engine: [0; 16],
-            whole_keep: [0; 16],
-            whole_active: 0,
-            first: 0,
-            engine: [0; 16],
-            active: 0,
-            verify: false,
-            sampled: false,
-            keep: [0; 16],
-            answers: [0; 16],
-            next_input: [0; 16],
-            speculation: [Speculation::EMPTY; 16],
-            prompt_tokens: [0; 16],
-            capacity: [0; 16],
-            next_prompt: [0; 16],
-            assignments: &[],
-            known_inputs: [&[]; 16],
-            first_draft: 0,
-            pass: Pass::Target,
-            target: None,
-            previous_hidden: None,
-            promote: false,
-        };
+        let mut round = MtpRound::new(batch, serial, phase);
         let mut extend = false;
         for (i, &work) in batch.iter().enumerate() {
             self.compiler.inputs.validate_work(work)?;
@@ -997,6 +1154,45 @@ impl<'a> Native<'a> {
 #[cfg(test)]
 mod round_rows_tests {
     use super::{drafts_read, prime_rows, prime_sample, PRIME_ROWS, ROUND_ROWS};
+
+    #[test]
+    fn target_peer_checks_its_step_and_accepts_the_fenced_samples() {
+        // Host arithmetic fixture; these cells emulate data after a target
+        // fence and do not establish a GPU or AP publication receipt.
+        use super::{MtpKernel, MtpRound, Pass};
+        use core::cell::UnsafeCell;
+        use modelos_core::{engine::CpuKernels, step::Rows, Error, Phase};
+        let batch = core::array::from_fn::<_, ROUND_ROWS, _>(|i| modelos_core::Work {
+            handle: modelos_core::Handle { slot: i as u32, generation: 1 },
+            request: i as u32 + 1, position: 4, count: 1, token: 5
+        });
+        let output = core::array::from_fn::<_, ROUND_ROWS, _>(|i| UnsafeCell::new(i as i64 + 10));
+        let mut round = MtpRound::new(&batch, 7, Phase::Decode);
+        round.work = batch;
+        round.whole_work = batch;
+        round.active = ROUND_ROWS;
+        round.whole_active = ROUND_ROWS;
+        round.prompt_tokens.fill(4);
+        round.capacity.fill(20);
+        for i in 0..ROUND_ROWS { round.engine[i] = i; round.speculation[i].draft_count = 2; }
+        let mailbox = UnsafeCell::new(Some((round, &output[..])));
+        let mut kernel = MtpKernel { mailbox: &mailbox, vocab: 100 };
+        let rows = Rows { first: 0, count: ROUND_ROWS as u32 };
+        assert_eq!(kernel.run(1, 8, rows), Err(Error::Stale));
+        unsafe { *output[0].get() = -1; }
+        assert_eq!(kernel.run(1, 7, rows), Err(Error::Engine));
+        unsafe { *output[0].get() = 10; }
+        assert_eq!(kernel.run(1, 7, rows), Ok(()));
+        let (round, _) = unsafe { (&*mailbox.get()).as_ref().unwrap() };
+        assert_eq!(round.pass, Pass::Done);
+        assert_eq!(round.whole_keep, [1; ROUND_ROWS]);
+        for i in 0..ROUND_ROWS {
+            assert_eq!(round.answers[i], i as u32 + 10);
+            assert_eq!(round.speculation[i].draft_count, 0);
+            assert_eq!(round.speculation[i].previous, 0);
+        }
+        assert_eq!(kernel.run(1, 7, rows), Err(Error::Stale));
+    }
 
     #[test]
     fn a_round_of_sixteen_requests_reads_no_draft_unless_it_promotes() {
