@@ -168,64 +168,6 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     assert_ne!(first.identity().index(), second.identity().index());
     assert!(preparation.slots().reserve().unwrap().is_none());
     drop((first, second));
-    let first = preparation.slots().reserve().unwrap().unwrap();
-    assert!(unsafe { preparation.slot_aliases(&first) }.is_ok());
-    let windows = DriverWindows {
-        shared: 0x5000000000,
-        local: 0x5800000000,
-    };
-    let local = LocalStorage {
-        address: 0x6000000000,
-        bytes: 1 << 20,
-        bytes_per_thread: 16,
-        tpc_slots: 512,
-    };
-    {
-        let (storage, relocations) =
-            unsafe { preparation.slot_recording_storage(&first, windows, local) }.unwrap();
-        assert!(storage.descriptors.same_bytes(first.storage().descriptors));
-        assert!(storage
-            .descriptor_source
-            .unwrap()
-            .same_bytes(first.storage().descriptor_source));
-        assert!(storage.push.same_bytes(first.storage().push));
-        assert!(storage.signal.same_bytes(first.storage().signal));
-        assert!(storage
-            .timing
-            .unwrap()
-            .range()
-            .same_bytes(first.storage().extra.unwrap()));
-        assert_eq!(storage.value, 1);
-        assert!(!storage.initialize_context);
-        assert_eq!(relocations.len(), 2);
-    }
-    let (rows_range, rows) = unsafe { preparation.slot_rows(&first) }.unwrap();
-    assert!(rows_range.same_bytes(first.storage().rows));
-    assert_eq!(rows.len(), ROWS as usize);
-    drop(first);
-    let template_aliases = unsafe { preparation.take_template_aliases() }.unwrap();
-    assert!(unsafe { preparation.take_template_aliases() }.is_err());
-    unsafe { preparation.restore_template_aliases(template_aliases) }.unwrap();
-    let (returned_identity, template, slots, mut aliases, entries, pending) =
-        preparation.into_parts();
-    assert_eq!(returned_identity, identity);
-    assert!(entries.into_iter().all(|entry| entry.is_none()));
-    assert!(pending.is_none());
-    let template = template.unwrap();
-    let (template_descriptors, template_push, template_relocations) = template.into_parts();
-    assert_eq!(template_descriptors.len(), DESCRIPTORS as usize);
-    assert_eq!(template_push.len(), (PUSH / 4) as usize);
-    assert_eq!(template_relocations.len(), 2);
-    let (rows, descriptor_source, push, readback, signal, relocations, extra) =
-        aliases[1].take().unwrap().into_parts();
-    assert_eq!(rows.len(), ROWS as usize);
-    assert_eq!(descriptor_source.len(), DESCRIPTORS as usize);
-    assert_eq!(push.len(), (PUSH / 4) as usize);
-    assert_eq!(readback.len(), (READBACK / 8) as usize);
-    assert_eq!(signal.len(), (SIGNAL / 4) as usize);
-    assert_eq!(relocations.len(), 2);
-    assert_eq!(extra.len(), (EXTRA / 8) as usize);
-    drop(slots);
 }
 struct Scratch {
     base: u64,

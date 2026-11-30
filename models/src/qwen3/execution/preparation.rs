@@ -42,14 +42,8 @@ pub struct ProgramPreparation<'a> {
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
-    pending: UnsafeCell<Option<PendingInstall<'a>>>,
+    pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
-}
-
-struct PendingInstall<'a> {
-    template: ProgramTemplate<'a>,
-    binding: BindingKey<'a>,
-    slot: SlotStorage<'a>,
 }
 
 impl<'a> ProgramPreparation<'a> {
@@ -89,10 +83,10 @@ impl<'a> ProgramPreparation<'a> {
                 extra: extra_range,
             });
             aliases[index] = Some(SlotAliases {
-                rows,
+                _rows: rows,
                 descriptor_source,
                 push,
-                readback,
+                _readback: readback,
                 signal,
                 relocations,
                 extra,
@@ -140,7 +134,7 @@ impl<'a> ProgramPreparation<'a> {
         &self.slots
     }
 
-    pub fn program(&self) -> Option<ProgramRef> {
+    pub(crate) fn program(&self) -> Option<ProgramRef> {
         self.program.get()
     }
 
@@ -150,7 +144,7 @@ impl<'a> ProgramPreparation<'a> {
     /// The caller is the exclusive idle owner. No recorder or cache operation
     /// currently borrows this frame. A refused recorder must restore the
     /// aliases before another attempt.
-    pub unsafe fn take_template_aliases(&self) -> Result<TemplateAliases<'a>> {
+    unsafe fn take_template_aliases(&self) -> Result<TemplateAliases<'a>> {
         (&mut *self.template.get()).take().ok_or(Error::State)
     }
 
@@ -159,7 +153,7 @@ impl<'a> ProgramPreparation<'a> {
     /// # Safety
     /// The aliases came from `take_template_aliases` on this same frame and no
     /// retained template borrows their slices.
-    pub unsafe fn restore_template_aliases(&self, aliases: TemplateAliases<'a>) -> Result<()> {
+    unsafe fn restore_template_aliases(&self, aliases: TemplateAliases<'a>) -> Result<()> {
         let target = &mut *self.template.get();
         if target.is_some() {
             return Err(Error::State);
@@ -173,7 +167,7 @@ impl<'a> ProgramPreparation<'a> {
     /// # Safety
     /// The caller holds `slot`, is the exclusive idle owner for that slot and
     /// keeps the returned aliases inside the lease's lifetime.
-    pub unsafe fn slot_aliases<'s>(
+    unsafe fn slot_aliases<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
     ) -> Result<&'s mut SlotAliases<'a>> {
@@ -186,24 +180,6 @@ impl<'a> ProgramPreparation<'a> {
             .ok_or(Error::State)
     }
 
-    /// Borrow the coherent metadata source paired with one charged slot.
-    ///
-    /// # Safety
-    /// The caller holds `slot`, excludes every other CPU/device writer and
-    /// keeps the alias inside the lease's lifetime. The returned range remains
-    /// owned and mapped by the activation preparation.
-    pub unsafe fn slot_rows<'s>(
-        &'s self,
-        slot: &SlotLease<'s, 'a>,
-    ) -> Result<(MappedRange<'a>, &'s mut [UnsafeCell<u8>])> {
-        let range = slot.storage().rows;
-        let aliases = self.slot_aliases(slot)?;
-        if aliases.rows.len() as u64 != range.bytes() {
-            return Err(Error::Invalid);
-        }
-        Ok((range, aliases.rows))
-    }
-
     /// Materialize the original recorder's private storage from one charged
     /// slot.  The relocation trace is returned beside the storage so the same
     /// lease owns every mutable byte used by `Sequence`.
@@ -213,7 +189,7 @@ impl<'a> ProgramPreparation<'a> {
     /// supplied context windows/local allocation through recording and every
     /// later use of the retained template. No inherited context may use this
     /// recorder; those shapes keep the original initialization path.
-    pub unsafe fn slot_recording_storage<'s>(
+    unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
         windows: DriverWindows,
@@ -267,7 +243,7 @@ impl<'a> ProgramPreparation<'a> {
     /// completed recording. No cache entry, pending template or template-alias
     /// borrow from this frame is live.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn retain_and_install(
+    unsafe fn retain_and_install(
         &self,
         graph: &Graph<'_>,
         shape: ShapeClassId,
@@ -301,11 +277,7 @@ impl<'a> ProgramPreparation<'a> {
                 Ok(reference)
             }
             Err((error, template)) => {
-                *self.pending.get() = Some(PendingInstall {
-                    template,
-                    binding,
-                    slot: recorded_slot,
-                });
+                *self.pending.get() = Some(template);
                 Err(error)
             }
         }
@@ -320,7 +292,7 @@ impl<'a> ProgramPreparation<'a> {
     /// operands, metadata ranges and `slot` are the same live binding; every
     /// backing remains retained through cache removal and all later Flights.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn record_dense(
+    pub(crate) unsafe fn record_dense(
         &self,
         model: &Model<'a>,
         graph: &Graph<'_>,
@@ -382,7 +354,7 @@ impl<'a> ProgramPreparation<'a> {
     /// `program` was installed by this frame, the current domain is unchanged,
     /// and every Mapping remains retained through the returned BoundProgram.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn bind_dense<'s>(
+    pub(crate) unsafe fn bind_dense<'s>(
         &'s self,
         program: ProgramRef,
         slot: SlotLease<'s, 'a>,
@@ -405,44 +377,16 @@ impl<'a> ProgramPreparation<'a> {
         bind(&*self.entries.get(), program, binding, slot, storage, Some(copy))
     }
 
-    /// Recover every owner only after all runtime borrows have drained.
-    pub fn into_parts(
-        self,
-    ) -> (
-        ProgramBindingIdentity,
-        Option<TemplateAliases<'a>>,
-        BindingSlots<'a>,
-        [Option<SlotAliases<'a>>; PREPARATION_SLOTS],
-        [Option<InstalledProgram<'a>>; 1],
-        Option<(ProgramTemplate<'a>, BindingKey<'a>, SlotStorage<'a>)>,
-    ) {
-        let pending = self
-            .pending
-            .into_inner()
-            .map(|pending| (pending.template, pending.binding, pending.slot));
-        (
-            self.identity,
-            self.template.into_inner(),
-            self.slots,
-            self.aliases.map(UnsafeCell::into_inner),
-            self.entries.into_inner(),
-            pending,
-        )
-    }
 }
 
 /// Immutable CPU sources retained for the first complete dense recording.
-pub struct TemplateAliases<'a> {
+struct TemplateAliases<'a> {
     descriptors: &'a mut [u8],
     push: &'a mut [u32],
     relocations: &'a mut [RelocationSlot],
 }
 
 impl<'a> TemplateAliases<'a> {
-    pub fn into_parts(self) -> (&'a mut [u8], &'a mut [u32], &'a mut [RelocationSlot]) {
-        (self.descriptors, self.push, self.relocations)
-    }
-
     fn into_storage(self) -> TemplateStorage<'a> {
         TemplateStorage {
             descriptors: self.descriptors,
@@ -461,39 +405,16 @@ impl<'a> TemplateAliases<'a> {
 }
 
 /// CPU aliases paired with one writable C3 binding slot.
-pub struct SlotAliases<'a> {
-    rows: &'a mut [UnsafeCell<u8>],
+struct SlotAliases<'a> {
+    // Retained to keep the charged CPU aliases exclusive while device ranges
+    // borrow the corresponding Mapping values.
+    _rows: &'a mut [UnsafeCell<u8>],
     descriptor_source: &'a mut [u8],
     push: &'a mut [u32],
-    readback: &'a mut [UnsafeCell<i64>],
+    _readback: &'a mut [UnsafeCell<i64>],
     signal: &'a mut [UnsafeCell<u32>],
     relocations: &'a mut [RelocationSlot],
     extra: &'a mut [UnsafeCell<u64>],
-}
-
-impl<'a> SlotAliases<'a> {
-    #[allow(clippy::type_complexity)]
-    pub fn into_parts(
-        self,
-    ) -> (
-        &'a mut [UnsafeCell<u8>],
-        &'a mut [u8],
-        &'a mut [u32],
-        &'a mut [UnsafeCell<i64>],
-        &'a mut [UnsafeCell<u32>],
-        &'a mut [RelocationSlot],
-        &'a mut [UnsafeCell<u64>],
-    ) {
-        (
-            self.rows,
-            self.descriptor_source,
-            self.push,
-            self.readback,
-            self.signal,
-            self.relocations,
-            self.extra,
-        )
-    }
 }
 
 fn required<'a, T>(
