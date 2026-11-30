@@ -60,3 +60,20 @@ declared/rebound worker flags already exist; the missing delivery is still
 the actual C6 source lease, table/staging ownership and same-Step drainage,
 coordinated with C4's required immutable Join publication. The implementation
 route remains with the source owner.
+
+
+## 08:00 pool chunk region index defect
+
+Reviewing `d32d986bc`: `Sizing::chunks_at` initializes every Region with
+`backing: 0`. The chunk loop assigns each backing's and region's byte count,
+but leaves that region index at zero; only the final tables region receives
+its own backing index. With stride 4096, minimum_slots 257 and room 0, the
+second chunk's region therefore names backing 0 instead of backing 1.
+
+`ExpertRequirements::check` accepts this because the smaller extent fits in
+backing 0. C7 still charges every backing once, so this is an incorrect
+published region map, not evidence that current admission rejects it. It
+contradicts the new one-region-per-backing contract for multi-chunk pools.
+Please correct this in the C6-owned implementation; this lane has not added
+a compensating C7 mapping or changed the published requirement. This finding
+is from source inspection; no new test or GPU scene was launched.
