@@ -98,6 +98,13 @@ unsafe fn edge(n: *const Node, token: u32) -> *const *mut Node {
     p
 }
 /// # Safety
+/// Both keys are live through end and edge matched the token at start.
+unsafe fn edge_prefix_end(n: *const Node, key: *const u32, start: u64, end: u64) -> u64 {
+    (start + 1..end)
+        .find(|&i| ptr::read(key.add(i as usize)) != ptr::read((*n).key.add(i as usize)))
+        .unwrap_or(end)
+}
+/// # Safety
 /// Single owner; immutable keys, payload and arena remain live through remove.
 unsafe fn insert(
     t: *mut Index,
@@ -130,13 +137,7 @@ unsafe fn insert(
             *link = n;
             return Ok(());
         }
-        let mut common = (*parent).length;
-        while common < length
-            && common < (*old).length
-            && ptr::read(key.add(common as usize)) == ptr::read((*old).key.add(common as usize))
-        {
-            common += 1
-        }
+        let common = edge_prefix_end(old, key, (*parent).length, length.min((*old).length));
         if common == (*old).length {
             if common < length {
                 parent = old;
@@ -207,13 +208,7 @@ unsafe fn longest(t: *const Index, key: *const u32, limit: u64) -> *mut Node {
         if n.is_null() || (*n).length > limit {
             break;
         }
-        let mut i = (*parent).length;
-        while i < (*n).length
-            && ptr::read(key.add(i as usize)) == ptr::read((*n).key.add(i as usize))
-        {
-            i += 1
-        }
-        if i < (*n).length {
+        if edge_prefix_end(n, key, (*parent).length, (*n).length) != (*n).length {
             break;
         }
         if !(*n).value.is_null() {
