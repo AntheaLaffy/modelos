@@ -1117,14 +1117,12 @@ impl<'a> Sequence<'a> {
         }
         if self.list.root.is_some() {
             let at = self.list.last.ok_or(Error::Invalid)?;
-            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
-            let mut q = read_qmd(tail);
-            if q[9] & 1 == 0 || q[17] != self.run_value {
+            let tail = self.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?.as_chunks_mut::<4>().0;
+            if tail[9][0] & 1 == 0 || u32::from_le_bytes(tail[17]) != self.run_value {
                 return Err(Error::Invalid);
             }
             if self.timing.is_none() {
-                q[17] = self.final_value;
-                write_qmd(tail, &q);
+                tail[17] = self.final_value.to_le_bytes();
                 self.flush(false)?;
                 return Ok(self.recording());
             }
