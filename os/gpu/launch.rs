@@ -308,47 +308,6 @@ pub fn captured(
     Ok(w)
 }
 
-/// `captured`, with the capture's own address base shifted by `delta` in the
-/// constant-bank base the QMD carries.
-///
-/// A captured QMD's constants name the engine's ports at the addresses the
-/// capture used (`0x7fb300000000` on Flash's Image); the Image places the
-/// same ports one base lower (`0x7fae00000000`), at identical offsets.
-/// Replaying the constants verbatim made every kernel write where nothing
-/// reads and the runtime read a cell nothing wrote: `c0 = 0`, and 128 zero
-/// tokens a stream (jobs …1795211047533183114, …1795213027751199135).
-pub fn captured_at(
-    q: &[u32; 96],
-    release_address: u64,
-    release_value: u32,
-    progress: Option<(u64, u32)>,
-    delta: u64,
-) -> Result<[u32; 96]> {
-    let mut out = captured(q, release_address, release_value, progress)?;
-    if delta != 0 {
-        // `reuse` writes the base as `bank0 >> 6` at bits 1344-1375 and
-        // `bank0 >> 38` at 1376-1394, so the field is read and written the
-        // same way: a 32-bit low part and a 19-bit high part, 6 bits apart.
-        let lo = u64::from(out[42]) & 0xffff_ffff;
-        let hi = u64::from(out[43]) & 0x3ffff;
-        let base = (lo << 6) | (hi << 38);
-        if base != 0 {
-            let shifted = base.checked_add(delta).ok_or(Error::Bounds)?;
-            if shifted >= 1 << 57 {
-                return Err(Error::Invalid);
-            }
-            // `set(1375,1344,..)` writes 32 bits at 1344, i.e. the whole of
-            // word 42; `set(1394,1376,..)` writes 19 bits at 1376, the low
-            // 19 of word 43. Anything else in those words is the capture's
-            // and stays.
-            let lo = (shifted >> 6) as u32;
-            let hi = ((shifted >> 38) & 0x3ffff) as u32;
-            out[42] = lo;
-            out[43] = (out[43] & !0x3ffff) | hi;
-        }
-    }
-    Ok(out)
-}
 /// Link two adjacent compute Ops at the producer's hardware completion.
 /// NVIDIA clcec0qmd.h QMDv5 dependent0 QMD_SCHEDULE: the root's
 /// INVALIDATE_SKED_CACHES already dropped any stale copy of the consumer,
