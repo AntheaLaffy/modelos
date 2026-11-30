@@ -471,7 +471,13 @@ pub unsafe fn bind<'s, 'a, 'd>(
     if relocated {
         if areas
             .ranges()
-            .any(|new| record.recorded_slot.ranges().any(|old| new.overlaps(old)))
+            .any(|new| {
+                record
+                    .recorded_slot
+                    .ranges()
+                    .chain(record.copy_backings.iter().copied())
+                    .any(|retained| new.overlaps(retained))
+            })
             || record.template.fixed_copies().any(|copy| {
                 record.recorded_slot.ranges().chain(areas.ranges()).any(|range| {
                     copy.overlaps_address(range.address(), range.bytes())

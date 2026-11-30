@@ -675,6 +675,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
     let b = owner.map_in(Tier::Ram, 0x600000000, 32768);
     let alias = owner.alias(&a, 0x700000000);
+    let alias_b = owner.alias(&b, 0x800000000);
     assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
     let area = SlotStorage {
         descriptor_source: None,
@@ -1105,27 +1106,31 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert!(matches!(old_key, Err(Error::Stale)));
     drop(old_key);
 
-    // The from-slot flight still owns its rows. A template which left the
-    // metadata copy fixed cannot be materialized over this independent slot.
-    {
-        let mut fixed_descriptors = Descriptors([0; 8192]);
-        let mut fixed_push = [0; 256];
-        let mut fixed_sites = [MaybeUninit::uninit(); 16];
-        let fixed = ProgramTemplate::retain(
+    // The old slot still has an active reader. Neither a fixed old-slot
+    // address nor a stable backing that aliases the new slot may rebind.
+    let alias_backings = [MappedRange::new(&alias_b, 0, 4).unwrap()];
+    for (ports, copies, backings) in [
+        (&[][..], &[][..], &[][..]),
+        (&[copy_slot][..], &[copy_b][..], &alias_backings[..]),
+    ] {
+        let mut rejected_descriptors = Descriptors([0; 8192]);
+        let mut rejected_push = [0; 256];
+        let mut rejected_sites = [MaybeUninit::uninit(); 16];
+        let rejected = ProgramTemplate::retain(
             key,
             &recorded,
-            &[],
+            ports,
             TemplateStorage {
-                descriptors: &mut fixed_descriptors.0,
-                push_words: &mut fixed_push,
-                relocations: RelocationSlot::initialize(&mut fixed_sites),
+                descriptors: &mut rejected_descriptors.0,
+                push_words: &mut rejected_push,
+                relocations: RelocationSlot::initialize(&mut rejected_sites),
             },
         )
         .ok()
         .unwrap();
-        let mut fixed_entries = [None];
-        let fixed_ref = unsafe {
-            install(&mut fixed_entries, key, fixed, binding, area, &[])
+        let mut rejected_entries = [None];
+        let rejected_ref = unsafe {
+            install(&mut rejected_entries, key, rejected, binding, area, backings)
         }
         .ok()
         .unwrap();
@@ -1133,14 +1138,14 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         assert!(matches!(
             unsafe {
                 bind(
-                    &fixed_entries,
-                    fixed_ref,
+                    &rejected_entries,
+                    rejected_ref,
                     target_key,
                     next,
                     storage(
                         area_b, &mut staged_b.0, &mut push_b, &signal_b, timing_b, windows(), local(),
                     ),
-                    &[],
+                    copies,
                     &workers_b,
                 )
             },
