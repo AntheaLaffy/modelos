@@ -12,7 +12,7 @@ use modelos_core::{
 };
 
 /// The schema of copied immutable Qwen round arguments across the OS port.
-pub struct RoundType;
+struct RoundType;
 impl os_model::RoundSchema for RoundType {
     type Data<'a> = Round<'a>;
 }
