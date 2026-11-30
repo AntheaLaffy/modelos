@@ -269,7 +269,7 @@ fn append_prompt_copy<'a, const N: usize>(
     assert!(first.address() + first.bytes() <= second.address());
     if matches!(
         round.phase,
-        super::Phase::GroupGpu | super::Phase::ScanCompute
+        super::Phase::GroupGpu
     ) {
         assert_ne!(
             round.transfer.unwrap().ring,
@@ -792,6 +792,11 @@ fn complete_prompt_prefix_retires_only_after_all_layers_and_mtp_fence() {
             whole_prefix(true, false, false, true);
             whole_prefix(true, true, false, true);
             whole_prefix(true, false, true, true);
+            prefix_body_sources(
+                true, false, false, true, 0, None, None, false, true, false,
+                SourceCase::MmqProbe,
+            );
+
         })
         .unwrap()
         .join()
@@ -804,7 +809,7 @@ fn composed_resident_first_group_keeps_later_probe_sources_without_an_empty_copy
         .spawn(|| {
             prefix_body_sources(
                 true, false, false, true, 0, None, None, false, true, false,
-                SourceCase::MmqProbe,
+                SourceCase::MmqResidentFirst,
             );
         })
         .unwrap()
@@ -897,6 +902,7 @@ enum SourceCase {
     CpuOnly,
     CpuTail,
     MmqProbe,
+    MmqResidentFirst,
 }
 fn prefix_body_configured(
     other_bank: bool,
@@ -939,6 +945,7 @@ fn prefix_body_sources(
 ) {
     let cpu_only = sources == SourceCase::CpuOnly;
     let cpu_tail = sources == SourceCase::CpuTail;
+    let mmq_probe = matches!(sources, SourceCase::MmqProbe | SourceCase::MmqResidentFirst);
     use modelos_core::gpu::{
         channel::{Aliases, Pending},
         entry::DriverWindows,
@@ -948,7 +955,11 @@ fn prefix_body_sources(
     use std::vec::Vec;
     let mut data = super::super::tests::physical_parts().expect("Workspace Flash parts");
     let mut model = Model::parse(&data).unwrap();
-    let fallback_rows = if sources == SourceCase::MmqProbe { 5 } else { model.mtp_group_rows().max(2) };
+    let fallback_rows = match sources {
+        SourceCase::MmqProbe => 4,
+        SourceCase::MmqResidentFirst => 5,
+        _ => model.mtp_group_rows().max(2),
+    };
     if native_rows.is_some() {
         model.prompt = crate::flash::Prompt::parse(catalogue::load()).unwrap();
     }
@@ -1351,9 +1362,6 @@ with patch.object(flash_image,'directory',configured):
         fallback_rows
     };
     let members = native_rows.unwrap_or(fallback_rows) * g.top_k;
-    if sources == SourceCase::MmqProbe {
-        assert!(members > GROUP as u32);
-    }
     if draft_rows > 0 {
         assert!(
             model.prompt().weights().draft_options().is_some(),
@@ -1433,12 +1441,12 @@ with patch.object(flash_image,'directory',configured):
     } else {
         pair
     };
-    let mixed_native = (native_rows.is_some() || sources == SourceCase::MmqProbe)
+    let mixed_native = (native_rows.is_some() || mmq_probe)
         && prepublished && !resident_join && !scan_join;
     // Five-row coverage leaves whole resident groups between Probe groups;
     // one/three-row coverage keeps the original alternating membership.
     let grouped_probes = native_rows == Some(5);
-    let probe_member = |e: u32| mixed_native && if sources == SourceCase::MmqProbe {
+    let probe_member = |e: u32| mixed_native && if sources == SourceCase::MmqResidentFirst {
         e == GROUP as u32
     } else if grouped_probes {
         (e as usize / GROUP) % 2 != 0
@@ -1983,9 +1991,9 @@ with patch.object(flash_image,'directory',configured):
     ];
     if scan_join {
         cancellations = std::vec![
-            Some(super::Phase::ScanSource),
-            Some(super::Phase::ScanStage),
-            Some(super::Phase::ScanCompute),
+            Some(super::Phase::GroupSource),
+            Some(super::Phase::GroupStage),
+            Some(super::Phase::GroupGpu),
             None
         ];
     }
@@ -2010,8 +2018,8 @@ with patch.object(flash_image,'directory',configured):
         }
         if scan_join {
             cancellations = std::vec![
-                Some(super::Phase::ScanStage),
-                Some(super::Phase::ScanStage),
+                Some(super::Phase::GroupStage),
+                Some(super::Phase::GroupStage),
                 None
             ];
         }
@@ -2102,11 +2110,11 @@ with patch.object(flash_image,'directory',configured):
     for (mode, (tail_case, mut cancel_at)) in scenarios.into_iter().enumerate() {
         // Exercise both service-time prefetch and the fenced-source COPY
         // path, including cancellation before its transfer ticket completes.
-        let service_copies = !scan_join || mode == 0;
+        let service_copies = !(scan_join || mmq_probe) || mode == 0;
         copy_pool.set_table(copy::Table {
             independent: matches!(
                 cancel_at,
-                Some(super::Phase::GroupSource | super::Phase::ScanStage)
+                Some(super::Phase::GroupSource | super::Phase::GroupStage)
             ) || mode % 3 != 1,
             preferred: Some(2 + mode % 2),
         });
@@ -2253,7 +2261,7 @@ with patch.object(flash_image,'directory',configured):
         let (mut cpu_device, mut worker) = queue.split().unwrap();
         let mut completed = 0;
         let mut current_nodes = 1;
-        let (mut scan_stages, mut overlaps, mut shared_sources) = (0, 0, 0);
+        let (mut direct_copies, mut overlaps, mut shared_sources) = (0, 0, 0);
         let mut copy_stages = 0;
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
@@ -2275,7 +2283,7 @@ with patch.object(flash_image,'directory',configured):
                     );
                 } else {
                     match round.phase {
-                        super::Phase::ScanStage
+                        super::Phase::GroupStage
                         | super::Phase::NativeReset
                         | super::Phase::NativeSave
                         | super::Phase::NativeRestore
@@ -2286,8 +2294,7 @@ with patch.object(flash_image,'directory',configured):
                             );
                         }
                         super::Phase::Route
-                        | super::Phase::GroupGpu
-                        | super::Phase::ScanCompute => {
+                        | super::Phase::GroupGpu => {
                             assert!(
                                 submission.requires_compute(),
                                 "routing and Expert kernels retain their compute requirement"
@@ -2347,11 +2354,9 @@ with patch.object(flash_image,'directory',configured):
                 overlaps += 1;
                 assert!(matches!(
                     phase,
-                    super::Phase::ScanCompute
-                        | super::Phase::GroupGpu
+                    super::Phase::GroupGpu
                         | super::Phase::GroupSource
                         | super::Phase::CpuSource
-                        | super::Phase::ScanSource
                 ));
                 let round = slot.native.as_ref().unwrap();
                 assert!(round.fill.is_none(), "RAM borrow ends at the copy fence");
@@ -2377,7 +2382,7 @@ with patch.object(flash_image,'directory',configured):
                     cancel_copy = copies != 0
                         && matches!(
                             cancel_at,
-                            Some(super::Phase::GroupSource | super::Phase::ScanStage)
+                            Some(super::Phase::GroupSource | super::Phase::GroupStage)
                         );
                     if cancel_copy {
                         step.cancel();
@@ -2439,14 +2444,14 @@ with patch.object(flash_image,'directory',configured):
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
-                        Some(super::Phase::GroupSource | super::Phase::ScanStage)
+                        Some(super::Phase::GroupSource | super::Phase::GroupStage)
                     );
                 if cancel_copy {
                     step.cancel();
                 }
-            } else if matches!(phase, super::Phase::ScanStage | super::Phase::GroupSource)
-                && slot.native.as_ref().unwrap().transfer.is_some()
-            {
+            } else if phase == super::Phase::GroupStage {
+                // Source may overlap SHARED plus a serviced sidecar COPY.
+                // Only this dedicated CE stage has no primary GPU work.
                 assert!(!slot.device.as_ref().unwrap().copy_prepared().unwrap().requires_compute());
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
                 assert!(!slot.native.as_ref().unwrap().staged);
@@ -2455,7 +2460,7 @@ with patch.object(flash_image,'directory',configured):
                 assert!(slot.native.as_ref().unwrap().fill.is_some());
                 assert!(!slot.native.as_ref().unwrap().staged);
                 copies += 1;
-                scan_stages += usize::from(phase == super::Phase::ScanStage);
+                direct_copies += usize::from(phase == super::Phase::GroupStage);
             } else {
                 assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
                 // Only completion/readback metadata is emulated. No residual,
@@ -2533,8 +2538,7 @@ with patch.object(flash_image,'directory',configured):
                         }
                     }
                     super::Phase::GroupSource
-                    | super::Phase::CpuSource
-                    | super::Phase::ScanSource => {
+                    | super::Phase::CpuSource => {
                         shared_sources += 1;
                         let round = slot.native.as_ref().unwrap();
                         assert!(round.shared_issued);
@@ -2554,7 +2558,7 @@ with patch.object(flash_image,'directory',configured):
                         }
                         assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
                     }
-                    super::Phase::ScanCompute | super::Phase::GroupGpu => {
+                    super::Phase::GroupGpu => {
                         let round = slot.native.as_ref().unwrap();
                         if round.window.is_some() {
                             let program = slot.program.as_ref().unwrap();
@@ -2740,7 +2744,7 @@ with patch.object(flash_image,'directory',configured):
                 cancel_copy = copies != 0
                     && matches!(
                         cancel_at,
-                        Some(super::Phase::GroupSource | super::Phase::ScanStage)
+                        Some(super::Phase::GroupSource | super::Phase::GroupStage)
                     );
                 if cancel_copy {
                     step.cancel();
@@ -2797,7 +2801,7 @@ with patch.object(flash_image,'directory',configured):
             assert!(!step.is_drained());
             let stage = slot.continue_round(serial, completed, &mut nodes).unwrap_or_else(|e| {
             let r=slot.native.as_ref().unwrap();
-            panic!("continuation {phase:?} layer{} scan{} nodes{current_nodes}: {e:?}, fill {:?}, claimed {:?} source {:?}",r.layer,r.scan_first,filler.state(),r.fill,r.source);
+            panic!("continuation {phase:?} layer{} group{} nodes{current_nodes}: {e:?}, fill {:?}, claimed {:?} source {:?}",r.layer,r.group,filler.state(),r.fill,r.source);
         });
             if stage.sealed {
                 step.seal().unwrap();
@@ -3056,11 +3060,11 @@ with patch.object(flash_image,'directory',configured):
                     )
                 );
             }
-            if sources == SourceCase::MmqProbe {
+            if sources == SourceCase::MmqResidentFirst {
                 assert_eq!(copy_stages, g.layers as usize);
             }
             if scan_join {
-                assert_eq!(scan_stages, if service_copies { 0 } else { copy_stages });
+                assert_eq!(direct_copies, if service_copies { 0 } else { copy_stages });
                 assert_eq!(copy_stages, (g.layers * g.experts.div_ceil(16)) as usize);
                 assert_eq!(
                     overlaps, groups,

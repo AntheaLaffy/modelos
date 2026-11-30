@@ -174,7 +174,6 @@ impl<'a> FlashSlot<'a> {
             staged: false,
             compute: None,
             sequence: 0,
-            scan_first: 0,
             quantized: false,
             mtp: 0,
             mtp_end: 0,

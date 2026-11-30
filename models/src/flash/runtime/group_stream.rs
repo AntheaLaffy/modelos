@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Routed native groups reuse the Scan ring and its fenced source lifetime.
+//! One fenced source/COPY/ring pipeline for routed and physical Scan groups.
 use super::*;
 use modelos_core::model::join::Target;
 
@@ -9,17 +9,8 @@ impl<'a> FlashSlot<'a> {
             return Ok(None);
         }
         Ok(match round.phase {
-            Phase::GroupSource | Phase::ScanSource => Some(round.ring),
-            Phase::GroupGpu
-                if round.window.is_some() && round.group + 1 < self.route_sources()?.summary.groups() =>
-            {
-                Some(round.ring ^ 1)
-            }
-            Phase::ScanCompute
-                if round.scan_first + (GROUP as u32) < self.model().experts().experts() =>
-            {
-                Some(round.ring ^ 1)
-            }
+            Phase::GroupSource => Some(round.ring),
+            Phase::GroupGpu if round.group + 1 < self.group_count()? => Some(round.ring ^ 1),
             _ => None,
         })
     }
@@ -59,39 +50,26 @@ impl<'a> FlashSlot<'a> {
         let fill = unsafe { filler.claim_prompt_source(source) }?;
         round.source = None;
         round.fill = Some(fill);
-        let experts = (round.phase == Phase::GroupSource)
-            .then(|| self.group_sources(round.group))
-            .transpose()?;
-        // The composed fill may belong to later groups while this group
-        // already has all its weights in VRAM. Keep that fill claimed.
-        if experts.is_some_and(|experts| experts.is_empty()) {
-            return Ok(0);
-        }
-        Ok(self.prepare_transfer(round, ring, experts, nodes)?.nodes)
+        let stage = self.prepare_transfer(round, ring, nodes)?;
+        Ok(stage.nodes)
     }
 
     pub(super) fn prepare_transfer(
         &mut self,
         round: &mut PromptRound<'a>,
         ring: usize,
-        experts: Option<&[u32]>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
         let model = self.model();
         let filler = self.filler.ok_or(Error::State)?;
         let fill = round.fill.ok_or(Error::State)?;
         let c = self.composition.ok_or(Error::State)?;
-        let count = experts.map_or(fill.count(), <[u32]>::len);
         let mut inputs: [MaybeUninit<MappedRange<'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
+        let count = fill.count();
         let mut bytes = 0u64;
         for (i, out) in inputs[..count].iter_mut().enumerate() {
-            let blob = unsafe {
-                match experts {
-                    Some(experts) => filler.prompt_blob_of(model, fill, experts[i], round.operands),
-                    None => filler.prompt_blob(model, fill, i, round.operands),
-                }
-            }?;
+            let blob = unsafe { filler.prompt_blob(model, fill, i, round.operands) }?;
             let data = blob.weights.data();
             bytes = bytes.checked_add(data.bytes()).ok_or(Error::Capacity)?;
             out.write(data);
@@ -120,34 +98,26 @@ impl<'a> FlashSlot<'a> {
     }
 
     /// Collect a COPY at its fenced prefix before admitting its consumers.
-    pub(super) fn finish_transfer(&mut self, round: &mut PromptRound<'a>) -> Result<bool> {
+    pub(super) fn finish_transfer(&mut self, round: &mut PromptRound<'a>) -> Result<()> {
         let Some(transfer) = round.transfer else {
-            // Scan can stage directly from its already-fenced source Op.
-            return Ok(matches!(round.phase, Phase::ScanSource | Phase::ScanCompute)
-                || self.copy_ring(round)?.is_none());
+            return Ok(());
         };
         self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
-        // Composed groups retain their shared layer fill until final compute.
-        // Streaming and scan release each fill at its actual COPY fence.
-        if round.window.is_some() || round.phase != Phase::GroupSource {
-            unsafe {
-                self.filler
-                    .ok_or(Error::State)?
-                    .end_prompt(round.fill.ok_or(Error::State)?)
-            }?;
-            round.fill = None;
-        }
+        unsafe {
+            self.filler.ok_or(Error::State)?.end_prompt(round.fill.ok_or(Error::State)?)
+        }?;
+        round.fill = None;
         round.transfer = None;
         round.ring = transfer.ring;
         round.staged = true;
-        Ok(true)
+        Ok(())
     }
 
-    fn next_native_source(
+    fn next_group_source(
         &mut self,
         round: &PromptRound<'a>,
     ) -> Result<Option<PromptSource>> {
-        let sources = if round.group + 1 < self.route_sources()?.summary.groups() {
+        let sources = if round.group + 1 < self.group_count()? {
             self.group_sources(round.group + 1)?
         } else {
             self.cpu_share(round)?
@@ -162,19 +132,36 @@ impl<'a> FlashSlot<'a> {
         }?))
     }
 
-    pub(super) fn native_group_after_stage(
+    pub(super) fn prompt_group_stage(
         &mut self,
         round: &mut PromptRound<'a>,
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        // The copy Program drained, or this group has no RAM source at all.
-        // Current compute reads only retained VRAM; RAM may fill the next group.
-        if !core::mem::take(&mut round.staged) && round.window.is_some() {
-            if let Some(fill) = round.fill {
-                unsafe { self.filler.ok_or(Error::State)?.end_prompt(fill) }?;
-                round.fill = None;
-            }
+        if round.staged || round.source.is_none() {
+            return self.group_after_stage(round, nodes);
         }
+        round.fill = Some(unsafe {
+            self.filler.ok_or(Error::State)?.claim_prompt_source(round.source.ok_or(Error::State)?)
+        }?);
+        round.source = None;
+        round.phase = Phase::GroupStage;
+        self.prepare_transfer(round, round.ring, nodes)
+    }
+
+    pub(super) fn group_after_stage(
+        &mut self,
+        round: &mut PromptRound<'a>,
+        nodes: &mut [Node<'static>],
+    ) -> Result<RoundStage> {
+        // The sole source COPY fenced before any ring reader is admitted.
+        round.staged = false;
+        let Some(rows) = self.route_sources()?.groups[round.group] else {
+            // Scan keeps every physical source interval, including intervals
+            // without routed rows. Its completed COPY has no compute consumer.
+            round.group += 1;
+            return self.prompt_next(round, nodes);
+        };
+        round.group_rows = Some(rows);
         let model = self.model();
         let c = self.composition.ok_or(Error::State)?;
         let ring = c.stream_ring(round.ring)?;
@@ -183,7 +170,6 @@ impl<'a> FlashSlot<'a> {
             .format(round.layer)
             .map_err(|_| Error::Invalid)?
             .bytes;
-        let rows = round.group_rows.ok_or(Error::State)?;
         let policy = self.layer_policy()?;
         let mut blobs: [MaybeUninit<ExpertBlob<'a, 'a>>; GROUP] =
             [const { MaybeUninit::uninit() }; GROUP];
@@ -218,13 +204,7 @@ impl<'a> FlashSlot<'a> {
         let blobs = unsafe {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), rows.experts)
         };
-        // A resident layer's fill already holds every group's misses, so
-        // there is no next source to prefetch; a streaming layer prefetches.
-        round.source = if round.window.is_some() {
-            self.next_native_source(round)?
-        } else {
-            None
-        };
+        round.source = self.next_group_source(round)?;
         round.phase = Phase::GroupGpu;
         let mut stage = if round.window.is_some() {
             self.native_group(round, blobs, nodes)?
