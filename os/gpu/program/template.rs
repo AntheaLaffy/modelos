@@ -3,7 +3,7 @@
 use super::{
     flag::worker_ports_alias, relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite,
     RelocationSlot,
-    Storage,
+    Storage, WorkerEvent,
 };
 use crate::{
     gpu::{Error, Result},
@@ -72,15 +72,15 @@ impl<'a> ProgramTemplate<'a> {
         self.copy_ports().map(|(_, operands)| operands)
     }
 
+    /// Borrow dependency events in recording order. A worker COPY publishes
+    /// its port before its own in-stream acquire, so it contributes only Publish.
+    pub(crate) fn worker_events(&self) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {
+        relocation::worker_events(&self.original.relocations[..self.original.worker_sites])
+    }
+
     /// Whether this port is published by the recorded compute or copy stream.
     pub(crate) fn gpu_publishes_worker(&self, port: usize) -> bool {
-        relocation::sites(&self.original.relocations[..self.original.worker_sites]).any(|site| {
-            matches!(
-                site,
-                RelocationSite::WorkerPublish { port: published, .. }
-                    | RelocationSite::WorkerCopy { port: published, .. } if published == port
-            )
-        })
+        self.worker_events().any(|event| event == WorkerEvent::Publish(port))
     }
 
     /// Restore the recording and bind its declared COPY and readback ports.

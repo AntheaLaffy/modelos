@@ -20,6 +20,7 @@ pub use kernel::KernelBinding;
 pub use layout::{DescriptorLayout, StagingLayout};
 use relocation::RelocationSite;
 pub use relocation::RelocationSlot;
+pub(crate) use relocation::WorkerEvent;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};
 pub use storage::Storage;
 pub use template::{ProgramTemplate, TemplateStorage};

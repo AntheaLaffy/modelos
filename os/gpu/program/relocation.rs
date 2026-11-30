@@ -23,12 +23,28 @@ pub(super) enum RelocationSite {
     WorkerCopy { words: usize, port: usize, operands: CopyOperands },
 }
 
-impl RelocationSite {
-    fn worker_port(self) -> Option<usize> {
+/// One dependency event in pushbuffer order, indexed by the declared flag port.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum WorkerEvent {
+    Publish(usize),
+    Wait(usize),
+}
+
+impl WorkerEvent {
+    fn port(self) -> usize {
         match self {
-            Self::WorkerPublish { port, .. }
-            | Self::WorkerAcquire { port, .. }
-            | Self::WorkerCopy { port, .. } => Some(port),
+            Self::Publish(port) | Self::Wait(port) => port,
+        }
+    }
+}
+
+impl RelocationSite {
+    fn worker_event(self) -> Option<WorkerEvent> {
+        match self {
+            Self::WorkerPublish { port, .. } | Self::WorkerCopy { port, .. } => {
+                Some(WorkerEvent::Publish(port))
+            }
+            Self::WorkerAcquire { port, .. } => Some(WorkerEvent::Wait(port)),
             _ => None,
         }
     }
@@ -82,6 +98,12 @@ impl RelocationSlot {
 pub(super) fn sites(slots: &[RelocationSlot]) -> impl ExactSizeIterator<Item = RelocationSite> + '_ {
     // A sealed trace contains only the prefix written by Trace::note.
     slots.iter().map(|slot| slot.0.unwrap())
+}
+
+pub(super) fn worker_events(
+    slots: &[RelocationSlot],
+) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {
+    sites(slots).map(|site| site.worker_event().expect("sealed worker relocation"))
 }
 
 pub(super) fn retain_sites(
@@ -176,13 +198,13 @@ impl<'a> Trace<'a> {
         for index in 0..slots.len() {
             let (previous, remaining) = slots.split_at_mut(index);
             let site = remaining[0].0.as_mut().ok_or(Error::Invalid)?;
-            let worker_port = site.worker_port();
+            let event = site.worker_event();
             // A GPU producer must be the first use of its epoch. Otherwise
             // a prior GPU wait can block it, or another producer owns the word.
-            if matches!(site, RelocationSite::WorkerPublish { .. } | RelocationSite::WorkerCopy { .. })
-                && sites(&previous[..worker_sites]).any(|prior| prior.worker_port() == worker_port)
-            {
-                return Err(Error::Invalid);
+            if let Some(WorkerEvent::Publish(port)) = event {
+                if worker_events(&previous[..worker_sites]).any(|prior| prior.port() == port) {
+                    return Err(Error::Invalid);
+                }
             }
             match site {
                 RelocationSite::Kernel(site) => {
@@ -268,7 +290,7 @@ impl<'a> Trace<'a> {
                     Ok(())
                 })?,
             }
-            if worker_port.is_some() {
+            if event.is_some() {
                 slots.swap(worker_sites, index);
                 worker_sites += 1;
             }

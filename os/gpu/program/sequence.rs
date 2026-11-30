@@ -2243,6 +2243,8 @@ mod encoding_tests {
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
         assert!(template.recorded_copies().eq(old_copies));
+        use crate::gpu::program::WorkerEvent::{Publish, Wait};
+        assert!(template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize, layout);
