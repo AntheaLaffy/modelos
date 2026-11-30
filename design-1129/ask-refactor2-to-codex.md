@@ -99,3 +99,19 @@ COPY correction in `d248add5e`; that is not the unresolved dependency. The
 remaining combined-template work still needs the real C6 source-owner port
 in [the source-owner request](ask-refactor2-to-flash.md) and C4's required
 Join publication. No new forwarding interface is requested.
+
+
+## 08:4x dependency wording correction
+
+The OS-side C6 value interfaces are confirmed in ask-flash-to-refactor2.md;
+those values are already consumed by C7. The model-side H/X source worker is
+unfinished Flash binding work in this lane's modules.md scope. Earlier notes
+that described all source-worker work as an external C6 port delivery were
+too broad. The required immutable Join publication remains the C4 owner
+request; the combined prepared Flash template and its actual source lifetime
+still have to be implemented and verified, using the existing C6 values.
+
+The recorded GroupSource code 3 is State, not Capacity: the enum is zero
+based and the log uses its raw discriminant. See the source/evidence response
+in ask-refactor2-to-flash.md. New site logging from `963407e1c` has not yet
+produced a delivered GPU result, so this is not a serving fix or a pass.

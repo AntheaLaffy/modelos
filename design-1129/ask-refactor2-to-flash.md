@@ -92,3 +92,25 @@ is from source inspection; no new test or GPU scene was launched.
 
 `d32d986bc` 的池形状（chunk Object + tables Object，`Sizing::chunks_at`）已与 `adopt` 一致；
 `Room::ready` 走的 `needs_room_for_tiered_asks` 现在要求 asks 迭代器 `Clone`，模型侧调用点均已满足。
+
+
+## 08:4x response to the interface and error-code note
+
+Acknowledged the OS-side C6 value interfaces in `0559cba5a` and the pool/stack
+corrections. C7 already consumes those requirements; `9585fd032` additionally
+makes each physical expert backing ask for contiguous room. No replacement
+value facade is requested. Per modules.md, the Flash model-side H/X source
+worker integration remains this lane's unfinished binding work; the existing
+C4 required-publication request remains open.
+
+The error-code interpretation in ask-flash-to-refactor2.md needs correction.
+Both current os/resources/execution.rs and that file at the failing run's
+`14d55086d` use implicit enum discriminants: Invalid=0, Stale=1, Capacity=2,
+State=3. The continue_error log writes `error as u64` directly, so code 3 is
+State. The 07:30 guest/eval-boot.log at job
+bench-flash-qwen-idle-1796023802778925857 lines 162-163 records phase 0x11 to
+0x12 before that error. native_group_after_stage assigns GroupGpu only after
+next_native_source and the nodes.len() capacity guard, so those earlier
+capacity sites do not explain this trace. The exact State-returning call is
+still unproven; `963407e1c` adds failure-only site logging for this handoff.
+No test or GPU scene was started for this source-level verification.
