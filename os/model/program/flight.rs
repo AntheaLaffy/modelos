@@ -101,10 +101,8 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                             .and_then(|device| *device)
                             .and_then(|device| device.requires_compute(key))
                             .ok_or(Error::Stale)?;
-                        if role {
-                            if compute.replace(index).is_some() || key != self.key() {
-                                return Err(Error::Invalid);
-                            }
+                        if role && (compute.replace(index).is_some() || key != self.key()) {
+                            return Err(Error::Invalid);
                         }
                     }
                     Op::Cpu { producer, release, .. } if has_cpu && node.device == CPU_PORT => {
@@ -256,7 +254,7 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         let uncertain = match self.step.post_ready(devices) {
             Ok(0) => return LaunchOutcome::Busy(self),
             Ok(_) => false,
-            Err(_) if self.step.status() == Status::Quarantined => true,
+            Err(Error::Quarantined) => true,
             Err(error) => return LaunchOutcome::Rejected(error, self),
         };
         let ticket = StepTicket {
