@@ -465,6 +465,13 @@ struct Pending {
     lent: Option<(u32, u32, Option<crate::gpu::bootstrap::topology::Compute>)>,
 }
 impl Pending {
+    fn cancel(&mut self) {
+        self.cancelled = true;
+        if let Some(step) = self.step.as_mut() {
+            step.cancel();
+        }
+    }
+
     unsafe fn release_prefix(&mut self) -> Result<()> {
         self.lease
             .as_mut()
@@ -1011,19 +1018,13 @@ impl Store {
     }
     /// Request cancellation without retiring accepted copy/mapping readers.
     pub fn cancel(&mut self, ticket: u64) -> Result<()> {
-        if let Some(op) = self.draining.iter_mut().find(|p| p.ticket == ticket) {
-            op.cancelled = true;
-            return Ok(());
-        }
         let op = self
-            .pending
-            .as_mut()
-            .filter(|p| p.ticket == ticket)
+            .draining
+            .iter_mut()
+            .find(|op| op.ticket == ticket)
+            .or_else(|| self.pending.as_mut().filter(|op| op.ticket == ticket))
             .ok_or(Error::Stale)?;
-        op.cancelled = true;
-        if let Some(s) = op.step.as_mut() {
-            s.cancel();
-        }
+        op.cancel();
         if op.done && op.kind == Kind::Save && op.published {
             let f = &mut self.frames[op.slot];
             f.valid = false;
@@ -1049,7 +1050,11 @@ impl Store {
             .find(|p| p.ticket == ticket && p.kind == Kind::Save && !p.answered)
         {
             op.answered = true;
-            return Ok(PrefixPublish::Published);
+            return Ok(if op.cancelled {
+                PrefixPublish::Skipped
+            } else {
+                PrefixPublish::Published
+            });
         }
         let op = self
             .pending
@@ -1110,15 +1115,12 @@ impl Store {
         }
         let pending = self.pending.as_mut().filter(|p| !p.done).map(|p| {
             if p.kind == Kind::Save {
-                p.cancelled = true;
-                if let Some(s) = p.step.as_mut() {
-                    s.cancel();
-                }
+                p.cancel();
             }
             p.slot
         });
-        for d in &mut self.draining {
-            d.cancelled = true;
+        for save in &mut self.draining {
+            save.cancel();
         }
         for (index, f) in self.frames.iter_mut().enumerate() {
             f.valid = false;
@@ -1790,6 +1792,7 @@ impl Store {
                 // one such save, eviction_waits_prefix draining=1, from its
                 // park to the end of the run, and an 8B's wake behind it).
                 if op.cancelled {
+                    f.refs.clear();
                     if let Some(shadows) = self.shadows.as_mut() {
                         shadows.release(op.ring);
                     }
@@ -2000,7 +2003,7 @@ impl Store {
                 Err(_) => return Err(Error::Engine),
             }
             f.refs.clear();
-            // The shadow is in RAM: its slot takes the next save.
+            // The MOVE drained or was withdrawn before using the shadow.
             if let Some(shadows) = self.shadows.as_mut() {
                 shadows.release(op.ring);
             }
@@ -2656,6 +2659,40 @@ mod tests {
             m.free(gpu.prefix.owner).unwrap();
         }
     }
+    #[test]
+    fn cancelling_a_draining_save_withdraws_its_unposted_step() {
+        unsafe {
+            let (mut store, mut memory, slot) = saved();
+            let ticket = 21;
+            store.start_restore(work(), &[9, 10, 11], 7, ticket).unwrap();
+            let mut save = store.pending.take().unwrap();
+            save.release_prefix().unwrap();
+            save.kind = Kind::Save;
+            save.committed = true;
+            save.step = Some(Step::new(
+                ticket,
+                &[Node {
+                    device: 0,
+                    op: Op::Gpu { program: 9, segment: 0, bindings: ticket },
+                    after: &[],
+                }],
+                &[],
+            ).unwrap());
+            store.draining.push(save);
+
+            store.cancel(ticket).unwrap();
+            let step = store.draining[0].step.as_ref().unwrap();
+            assert_eq!(step.status(), Status::Cancelled);
+            assert!(!step.has_posted_work());
+            assert_eq!(store.poll_save(ticket), Ok(PrefixPublish::Skipped));
+
+            store.draining.clear();
+            store.invalidate().unwrap();
+            memory.free(store.frames[slot].snapshot.take().unwrap().into_object()).unwrap();
+            memory.free(store.owner).unwrap();
+        }
+    }
+
     #[test]
     fn flush_hides_future_lookup_while_the_original_reader_keeps_its_frame() {
         unsafe {
