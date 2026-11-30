@@ -244,12 +244,13 @@ fn all_mtp_q8_matrices_compile_through_the_original_entry_registry() {
                 let mut descriptor_bytes = std::vec![0;1<<20];
                 let mut push_words = std::vec![0;1024];
                 let signal = UnsafeCell::new(0);
+                let registry = Registry {
+                    entries: &entries,
+                    functions: &functions,
+                };
                 let program: Program<'_, '_> = model
-                    .record(
-                        Registry {
-                            entries: &entries,
-                            functions: &functions,
-                        },
+                    .record_sequence(
+                        registry,
                         Storage {
                             descriptors: private[0],
                             descriptor_source: None,
@@ -274,7 +275,11 @@ fn all_mtp_q8_matrices_compile_through_the_original_entry_registry() {
                         },
                         &batch,
                         &maps,
-                        |sink| model.native_mmvq_calls(&projection, &private, &maps, sink),
+                        |sequence| {
+                            model.native_mmvq_calls(&projection, &private, &maps, &mut |call| {
+                                model.record_call(registry, sequence, call)
+                            })
+                        },
                     )
                     .unwrap();
                 assert_eq!(program.recording().kernels, 1);

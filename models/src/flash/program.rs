@@ -697,20 +697,6 @@ impl<'image> Model<'image> {
         }
         Ok(rows)
     }
-    #[allow(clippy::too_many_arguments)]
-    pub(super) fn record<'a>(
-        &'a self,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
-    ) -> Result<Program<'a, 'image>> {
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            encode(&mut |call| self.record_call(registry, sequence, call))
-        })
-    }
     /// One invocation of prompt kernel `call.index`: the entry is the one
     /// whose source is that kernel's own binding record. Vocabulary aliases
     /// can share an identical admitted code mapping and constant template.

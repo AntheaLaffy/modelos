@@ -455,12 +455,13 @@ fn dense_mtp_attention_compiles_with_both_original_rotation_settings() {
                     };
                     let private = [storage.descriptors, storage.push, storage.signal];
                     assert_eq!(model.validate_work(&batch).unwrap(), 1);
+                    let registry = Registry {
+                        entries: &entries,
+                        functions: &functions,
+                    };
                     let program = model
-                        .record(
-                            Registry {
-                                entries: &entries,
-                                functions: &functions,
-                            },
+                        .record_sequence(
+                            registry,
                             storage,
                             Key {
                                 program: 1,
@@ -469,7 +470,11 @@ fn dense_mtp_attention_compiles_with_both_original_rotation_settings() {
                             },
                             &batch,
                             &maps,
-                            |sink| model.native_mtp_attention_calls(&p, &private, &maps, sink),
+                            |sequence| {
+                                model.native_mtp_attention_calls(&p, &private, &maps, &mut |call| {
+                                    model.record_call(registry, sequence, call)
+                                })
+                            },
                         )
                         .unwrap();
                     assert_eq!(program.recording().kernels, if rotate { 6 } else { 4 });

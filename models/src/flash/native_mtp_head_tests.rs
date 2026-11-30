@@ -411,12 +411,13 @@ fn mtp_head_tail_compiles_original_entries_and_retains_host_outputs() {
                 };
                 let private = [storage.descriptors, storage.push, storage.signal];
                 assert_eq!(model.validate_work(&batch).unwrap(), p.rows);
+                let registry = Registry {
+                    entries: &entries,
+                    functions: &functions,
+                };
                 let program = model
-                    .record(
-                        Registry {
-                            entries: &entries,
-                            functions: &functions,
-                        },
+                    .record_sequence(
+                        registry,
                         storage,
                         Key {
                             program: 1,
@@ -425,7 +426,11 @@ fn mtp_head_tail_compiles_original_entries_and_retains_host_outputs() {
                         },
                         &batch,
                         &maps,
-                        |sink| model.native_mtp_head_tail_calls(&p, &private, &maps, sink),
+                        |sequence| {
+                            model.native_mtp_head_tail_calls(&p, &private, &maps, &mut |call| {
+                                model.record_call(registry, sequence, call)
+                            })
+                        },
                     )
                     .unwrap();
                 assert_eq!(program.recording().kernels, 3);
