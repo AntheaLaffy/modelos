@@ -1766,7 +1766,7 @@ with patch.object(flash_image,'directory',configured):
     let native_device = native_layout.map(|l| owner.map(0xa700000000, l.device.size() as u64));
     let mtp_layout = tail_case
         .filter(|t| t.mtp && !owned)
-        .map(|_| NativeMtpLayout::new(&model, 170, 64, 3).unwrap());
+        .map(|_| NativeMtpLayout::new(&model, 170, 64, 4).unwrap());
     let mtp_allocation = mtp_layout
         .map(|l| Layout::from_size_align(l.host.size().next_multiple_of(4096), 2 << 20).unwrap());
     let mtp_cpu = mtp_allocation.map(|l| unsafe { alloc_zeroed(l) });
@@ -2540,6 +2540,7 @@ with patch.object(flash_image,'directory',configured):
         let mut copy_stages = 0;
         let (mut routes, mut joins, mut groups, mut tails, mut mtp) = (0, 0, 0, 0, 0);
         let (mut commits, mut catchups, mut drafts) = (0, 0, 0);
+        let mut chain_recording = None;
         let (mut saves, mut restores) = (0, 0);
         let mut output = [0xdeadbeef];
         loop {
@@ -2610,7 +2611,12 @@ with patch.object(flash_image,'directory',configured):
                     })
                 );
             }
-            if cancel_at == Some(phase) {
+            let cancel_phase = cancel_at == Some(phase)
+                && (phase != super::Phase::NativeDraft
+                    || slot.native.as_ref().unwrap().native_tail.as_ref().is_some_and(|tail| {
+                        tail.generated + 1 >= tail.drafts.min(3)
+                    }));
+            if cancel_phase {
                 step.cancel();
                 assert_eq!(step.status(), Status::Draining);
                 assert!(unsafe { step.retirement() }.is_none());
@@ -2888,6 +2894,25 @@ with patch.object(flash_image,'directory',configured):
                             }
                         } else {
                             drafts += 1;
+                            let program = slot.program.as_ref().unwrap();
+                            let key = match program.op() {
+                                Op::Gpu {
+                                    program, segment, bindings,
+                                } => (program, segment, bindings),
+                                _ => unreachable!(),
+                            };
+                            if tail.generated == 1 {
+                                chain_recording = Some((
+                                    key,
+                                    program.descriptor_bytes().to_vec(),
+                                    program.push_words().to_vec(),
+                                ));
+                            } else if tail.generated >= 2 {
+                                let (op, descriptors, push) = chain_recording.as_ref().unwrap();
+                                assert_eq!(key, *op);
+                                assert_eq!(program.descriptor_bytes(), descriptors);
+                                assert_eq!(program.push_words(), push);
+                            }
                             assert_eq!(work.position, start + expected.keep - 1 + tail.generated);
                             assert_eq!(slot.program.as_ref().unwrap().recording().copies, 4);
                         }
@@ -2933,7 +2958,7 @@ with patch.object(flash_image,'directory',configured):
             collect_prompt_copy(&mut slot, &mut step, &mut copy_port);
             copy_stages += copies;
             completed += current_nodes + copies;
-            if cancel_at == Some(phase) || cancel_copy {
+            if cancel_phase || cancel_copy {
                 assert!(step.is_drained());
                 break;
             }
@@ -3654,7 +3679,7 @@ fn native_window_suffix_uses_one_step_for_commit_catchup_and_draft_chain() {
                 Some(3),
                 Some(TailCase {
                     known: false,
-                    drafts: 2,
+                    drafts: 4,
                     keep: 2,
                     mtp: true,
                 }),

@@ -434,79 +434,125 @@ impl<'a> FlashSlot<'a> {
         plans: &[GroupPlan<'_, 'a, 'a>],
         nodes: &mut [Node<'static>],
     ) -> Result<RoundStage> {
-        let c = self.composition.as_ref().ok_or(Error::State)?;
         round.sequence = round.sequence.checked_add(1).ok_or(Error::Capacity)?;
-        let key = Key {
-            program: self.serial.max(1),
-            segment: round.sequence,
-            bindings: self.activation_id,
-        };
-        let bank = self.state_bank(round.bank).ok_or(Error::State)?;
-        let registry = self.registry.ok_or(Error::State)?;
-        let mut storage = self.storage.take().ok_or(Error::State)?;
-        let keep = Keep::snapshot(&mut storage);
-        let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
-            (|| {
-                let tail = round
-                    .native_tail
-                    .as_ref()
-                    .ok_or(modelos_core::gpu::Error::Invalid)?;
-                let frame = tail
-                    .frame
-                    .as_ref()
-                    .ok_or(modelos_core::gpu::Error::Invalid)?;
-                let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
-                // The advancing MTP row is recording input metadata. The
-                // enclosing Step retains its complete batch independently.
-                frame.compile(
-                    self.model(),
-                    input,
-                    bank,
-                    registry,
-                    storage,
-                    key,
-                    round.batch,
-                    round.operands,
-                    round.phase == Phase::NativeDraft,
-                )
-            })()
-        } else if let Some(window) = round.window {
-            let first_bank = self.state_bank(round.bank).ok_or(Error::State)?;
-            let mut group_table = [crate::flash::vocabulary::BankGroup {
-                bank: first_bank,
-                first: 0,
-                rows: 0,
-            }; MAX_REQUESTS];
-            let groups = if let Some(plan) = round.banked.as_ref() {
-                for (slot, group) in group_table
-                    .iter_mut()
-                    .zip(plan.groups[..plan.count].iter().flatten())
-                {
-                    *slot = crate::flash::vocabulary::BankGroup {
-                        bank: self.state_bank(group.bank).ok_or(Error::State)?,
-                        first: group.first,
-                        rows: group.rows,
-                    };
-                }
-                Some(
-                    crate::flash::vocabulary::BankGroups::new(
-                        &group_table[..plan.count],
-                        round.rows,
-                    )
-                    .map_err(|_| Error::Invalid)?,
-                )
-            } else {
-                None
+        if self.program.is_some() {
+            let tail = round.native_tail.as_ref().ok_or(Error::State)?;
+            let frame = tail.frame.as_ref().ok_or(Error::State)?;
+            let input = tail.input.ok_or(Error::State)?;
+            let chain = frame.chain_input()?;
+            if round.phase != Phase::NativeDraft
+                || tail.generated < 2
+                || !input.residual.same_bytes(chain.residual)
+                || !input.token.same_bytes(chain.token)
+            {
+                return Err(Error::State);
+            }
+        } else {
+            let c = self.composition.as_ref().ok_or(Error::State)?;
+            let key = Key {
+                program: self.serial.max(1),
+                segment: round.sequence,
+                bindings: self.activation_id,
             };
-            let compile =
-                |graph, layers, arena, places: &dyn modelos_core::model::graph::Places| {
-                    if let Some(groups) = groups {
-                        let groups = if round.phase == Phase::NativeCommit {
-                            groups.for_commit(window.layout().capacity)?
-                        } else {
-                            groups
+            let bank = self.state_bank(round.bank).ok_or(Error::State)?;
+            let registry = self.registry.ok_or(Error::State)?;
+            let mut storage = self.storage.take().ok_or(Error::State)?;
+            let keep = Keep::snapshot(&mut storage);
+            let compiled = if matches!(round.phase, Phase::NativeFront | Phase::NativeDraft) {
+                (|| {
+                    let tail = round
+                        .native_tail
+                        .as_ref()
+                        .ok_or(modelos_core::gpu::Error::Invalid)?;
+                    let frame = tail
+                        .frame
+                        .as_ref()
+                        .ok_or(modelos_core::gpu::Error::Invalid)?;
+                    let input = tail.input.ok_or(modelos_core::gpu::Error::Invalid)?;
+                    // The advancing MTP row is recording input metadata. The
+                    // enclosing Step retains its complete batch independently.
+                    frame.compile(
+                        self.model(),
+                        input,
+                        bank,
+                        registry,
+                        storage,
+                        key,
+                        round.batch,
+                        round.operands,
+                        round.phase == Phase::NativeDraft,
+                    )
+                })()
+            } else if let Some(window) = round.window {
+                let first_bank = self.state_bank(round.bank).ok_or(Error::State)?;
+                let mut group_table = [crate::flash::vocabulary::BankGroup {
+                    bank: first_bank,
+                    first: 0,
+                    rows: 0,
+                }; MAX_REQUESTS];
+                let groups = if let Some(plan) = round.banked.as_ref() {
+                    for (slot, group) in group_table
+                        .iter_mut()
+                        .zip(plan.groups[..plan.count].iter().flatten())
+                    {
+                        *slot = crate::flash::vocabulary::BankGroup {
+                            bank: self.state_bank(group.bank).ok_or(Error::State)?,
+                            first: group.first,
+                            rows: group.rows,
                         };
-                        return self.model().compile_graph(
+                    }
+                    Some(
+                        crate::flash::vocabulary::BankGroups::new(
+                            &group_table[..plan.count],
+                            round.rows,
+                        )
+                        .map_err(|_| Error::Invalid)?,
+                    )
+                } else {
+                    None
+                };
+                let compile =
+                    |graph, layers, arena, places: &dyn modelos_core::model::graph::Places| {
+                        if let Some(groups) = groups {
+                            let groups = if round.phase == Phase::NativeCommit {
+                                groups.for_commit(window.layout().capacity)?
+                            } else {
+                                groups
+                            };
+                            return self.model().compile_graph(
+                                graph,
+                                layers,
+                                segments,
+                                round.rows,
+                                arena,
+                                places,
+                                plans,
+                                &[],
+                                crate::flash::vocabulary::StateBanks::Groups(groups),
+                                None,
+                                registry,
+                                storage,
+                                key,
+                                round.batch,
+                                round.batch,
+                                round.operands,
+                                if segments & (1 << S::PRELUDE) != 0
+                                    || matches!(
+                                        round.phase,
+                                        Phase::NativeSave
+                                            | Phase::NativeReset
+                                            | Phase::NativeRestore
+                                            | Phase::ConversationSave
+                                    )
+                                {
+                                    &round.copies[..round.copied]
+                                } else {
+                                    &[]
+                                },
+                                MtpRows::all(round.rows),
+                            );
+                        }
+                        self.model().compile_graph(
                             graph,
                             layers,
                             segments,
@@ -515,7 +561,7 @@ impl<'a> FlashSlot<'a> {
                             places,
                             plans,
                             &[],
-                            crate::flash::vocabulary::StateBanks::Groups(groups),
+                            crate::flash::vocabulary::StateBanks::One(bank),
                             None,
                             registry,
                             storage,
@@ -527,9 +573,9 @@ impl<'a> FlashSlot<'a> {
                                 || matches!(
                                     round.phase,
                                     Phase::NativeSave
-                                        | Phase::NativeReset
                                         | Phase::NativeRestore
                                         | Phase::ConversationSave
+                                        | Phase::NativeReset
                                 )
                             {
                                 &round.copies[..round.copied]
@@ -537,19 +583,170 @@ impl<'a> FlashSlot<'a> {
                                 &[]
                             },
                             MtpRows::all(round.rows),
-                        );
+                        )
+                    };
+                match round.phase {
+                    Phase::NativeSave
+                    | Phase::NativeRestore
+                    | Phase::ConversationSave
+                    | Phase::NativeReset => compile(
+                        window.inputs().graph(),
+                        0..1,
+                        window.inputs().arena().address(),
+                        &window.inputs().places(c),
+                    ),
+                    Phase::Prelude => compile(
+                        window.inputs().graph(),
+                        0..1,
+                        window.inputs().arena().address(),
+                        &window.inputs().places(c),
+                    ),
+                    Phase::Ple => compile(
+                        window.ple(),
+                        1..2,
+                        window.ple_arena().address(),
+                        &window.head_places(c),
+                    ),
+                    Phase::NativeCommit => (|| {
+                        if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
+                            let mut keeps = [0; MAX_REQUESTS];
+                            for (n, g) in plan.groups[..plan.count].iter().flatten().enumerate() {
+                                keeps[n] = g.rows;
+                            }
+                            let (places, _) = unsafe {
+                                window.prepare_banked_commit(groups, &keeps[..plan.count], c)
+                            }
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                            return compile(
+                                window.commit(),
+                                0..self.model().experts().layers(),
+                                window.inputs().arena().address(),
+                                &places,
+                            );
+                        }
+                        let keep = round
+                            .native_tail
+                            .as_ref()
+                            .ok_or(modelos_core::gpu::Error::Invalid)?
+                            .keep;
+                        let places = unsafe { window.prepare_commit(keep, c) }
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        compile(
+                            window.commit(),
+                            0..self.model().experts().layers(),
+                            window.inputs().arena().address(),
+                            &places,
+                        )
+                    })(),
+                    Phase::Head => compile(
+                        window.head(),
+                        0..1,
+                        window.head_arena().address(),
+                        &window.head_places(c),
+                    ),
+                    _ => (|| {
+                        let layer = window
+                            .layer(round.layer)
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        let places = window
+                            .places(round.layer, c)
+                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                        compile(
+                            layer.graph(),
+                            round.layer..round.layer + 1,
+                            layer
+                                .arena()
+                                .map_err(|_| modelos_core::gpu::Error::Invalid)?
+                                .address(),
+                            &places,
+                        )
+                    })(),
+                }
+            } else if let Some(draft) = round
+                .draft
+                .as_ref()
+                .filter(|_| round.phase != Phase::ConversationSave)
+            {
+                let weights = self.model().prompt().weights();
+                let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
+                    let w = weights
+                        .draft_tensor(role)
+                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                    let count = u64::from(w.ne0) * u64::from(w.ne1);
+                    let (address, bytes) = match w.kind {
+                        0 => (w.data, count * 4),
+                        30 => (w.data, count * 2),
+                        8 => {
+                            let b = (0..weights.blocks())
+                                .map(|i| weights.block(i))
+                                .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
+                                .ok_or(modelos_core::gpu::Error::Missing)?
+                                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+                            if count % u64::from(b.elements) != 0 {
+                                return Err(modelos_core::gpu::Error::Invalid);
+                            }
+                            (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
+                        }
+                        _ => return Err(modelos_core::gpu::Error::Unsupported),
+                    };
+                    crate::flash::program::locate(round.operands, address, bytes)
+                };
+                // Planning and recording share the same failure cleanup: Keep
+                // below restores the sole retained recording allocation.
+                (|| {
+                    let mut tensors = [tensor(0)?; 10];
+                    for (i, t) in tensors.iter_mut().enumerate().skip(1) {
+                        *t = tensor(i as u32)?;
                     }
+                    let batch = unsafe {
+                        draft.prepare(
+                            crate::flash::mtp::Batch {
+                                first: round.mtp,
+                                rows: round.mtp_end - round.mtp,
+                                position: round.position + round.mtp,
+                            },
+                            tensors,
+                        )
+                    }
+                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
                     self.model().compile_graph(
-                        graph,
-                        layers,
-                        segments,
-                        round.rows,
-                        arena,
-                        places,
-                        plans,
+                        &batch.graph,
+                        0..1,
+                        batch.segments,
+                        batch.work[0].count,
+                        batch.arena.address(),
+                        &batch,
+                        &[],
                         &[],
                         crate::flash::vocabulary::StateBanks::One(bank),
                         None,
+                        registry,
+                        storage,
+                        key,
+                        batch.work,
+                        batch.work,
+                        round.operands,
+                        &[],
+                        crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
+                    )
+                })()
+            } else {
+                (|| {
+                    let inputs = round
+                        .inputs
+                        .as_ref()
+                        .ok_or(modelos_core::gpu::Error::Invalid)?;
+                    self.model().compile_graph(
+                        &c.graph,
+                        round.layer..round.layer + 1,
+                        segments,
+                        round.rows,
+                        c.arena.address(),
+                        c,
+                        plans,
+                        inputs.tokens,
+                        crate::flash::vocabulary::StateBanks::One(bank),
+                        Some(inputs.positions),
                         registry,
                         storage,
                         key,
@@ -569,217 +766,34 @@ impl<'a> FlashSlot<'a> {
                         } else {
                             &[]
                         },
-                        MtpRows::all(round.rows),
-                    )
-                };
-            match round.phase {
-                Phase::NativeSave
-                | Phase::NativeRestore
-                | Phase::ConversationSave
-                | Phase::NativeReset => compile(
-                    window.inputs().graph(),
-                    0..1,
-                    window.inputs().arena().address(),
-                    &window.inputs().places(c),
-                ),
-                Phase::Prelude => compile(
-                    window.inputs().graph(),
-                    0..1,
-                    window.inputs().arena().address(),
-                    &window.inputs().places(c),
-                ),
-                Phase::Ple => compile(
-                    window.ple(),
-                    1..2,
-                    window.ple_arena().address(),
-                    &window.head_places(c),
-                ),
-                Phase::NativeCommit => (|| {
-                    if let (Some(plan), Some(groups)) = (round.banked.as_ref(), groups) {
-                        let mut keeps = [0; MAX_REQUESTS];
-                        for (n, g) in plan.groups[..plan.count].iter().flatten().enumerate() {
-                            keeps[n] = g.rows;
-                        }
-                        let (places, _) = unsafe {
-                            window.prepare_banked_commit(groups, &keeps[..plan.count], c)
-                        }
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        return compile(
-                            window.commit(),
-                            0..self.model().experts().layers(),
-                            window.inputs().arena().address(),
-                            &places,
-                        );
-                    }
-                    let keep = round
-                        .native_tail
-                        .as_ref()
-                        .ok_or(modelos_core::gpu::Error::Invalid)?
-                        .keep;
-                    let places = unsafe { window.prepare_commit(keep, c) }
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    compile(
-                        window.commit(),
-                        0..self.model().experts().layers(),
-                        window.inputs().arena().address(),
-                        &places,
-                    )
-                })(),
-                Phase::Head => compile(
-                    window.head(),
-                    0..1,
-                    window.head_arena().address(),
-                    &window.head_places(c),
-                ),
-                _ => (|| {
-                    let layer = window
-                        .layer(round.layer)
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    let places = window
-                        .places(round.layer, c)
-                        .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                    compile(
-                        layer.graph(),
-                        round.layer..round.layer + 1,
-                        layer
-                            .arena()
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?
-                            .address(),
-                        &places,
-                    )
-                })(),
-            }
-        } else if let Some(draft) = round
-            .draft
-            .as_ref()
-            .filter(|_| round.phase != Phase::ConversationSave)
-        {
-            let weights = self.model().prompt().weights();
-            let tensor = |role| -> modelos_core::gpu::Result<MappedRange<'a>> {
-                let w = weights
-                    .draft_tensor(role)
-                    .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                let count = u64::from(w.ne0) * u64::from(w.ne1);
-                let (address, bytes) = match w.kind {
-                    0 => (w.data, count * 4),
-                    30 => (w.data, count * 2),
-                    8 => {
-                        let b = (0..weights.blocks())
-                            .map(|i| weights.block(i))
-                            .find(|b| b.as_ref().is_ok_and(|b| b.kind == 8))
-                            .ok_or(modelos_core::gpu::Error::Missing)?
-                            .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                        if count % u64::from(b.elements) != 0 {
-                            return Err(modelos_core::gpu::Error::Invalid);
-                        }
-                        (w.native, count / u64::from(b.elements) * u64::from(b.bytes))
-                    }
-                    _ => return Err(modelos_core::gpu::Error::Unsupported),
-                };
-                crate::flash::program::locate(round.operands, address, bytes)
-            };
-            // Planning and recording share the same failure cleanup: Keep
-            // below restores the sole retained recording allocation.
-            (|| {
-                let mut tensors = [tensor(0)?; 10];
-                for (i, t) in tensors.iter_mut().enumerate().skip(1) {
-                    *t = tensor(i as u32)?;
-                }
-                let batch = unsafe {
-                    draft.prepare(
-                        crate::flash::mtp::Batch {
+                        MtpRows {
                             first: round.mtp,
-                            rows: round.mtp_end - round.mtp,
-                            position: round.position + round.mtp,
+                            end: round.mtp_end,
+                            first_needed: round.first_needed,
                         },
-                        tensors,
                     )
+                })()
+            };
+            let compiled = match compiled {
+                Ok(p) => p,
+                Err(error) => {
+                    note(
+                        b"ROLE_GRAPH_COMPOSED compile_error serial=",
+                        &[
+                            (b"", self.serial),
+                            (b" layer=", u64::from(round.layer)),
+                            (b" segments=", u64::from(segments)),
+                            (b" sequence=", u64::from(round.sequence)),
+                            (b" cause=", error as u64),
+                        ],
+                    );
+                    self.storage = Some(unsafe { keep.restore() });
+                    return Err(Error::Invalid);
                 }
-                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                self.model().compile_graph(
-                    &batch.graph,
-                    0..1,
-                    batch.segments,
-                    batch.work[0].count,
-                    batch.arena.address(),
-                    &batch,
-                    &[],
-                    &[],
-                    crate::flash::vocabulary::StateBanks::One(bank),
-                    None,
-                    registry,
-                    storage,
-                    key,
-                    batch.work,
-                    batch.work,
-                    round.operands,
-                    &[],
-                    crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
-                )
-            })()
-        } else {
-            (|| {
-                let inputs = round
-                    .inputs
-                    .as_ref()
-                    .ok_or(modelos_core::gpu::Error::Invalid)?;
-                self.model().compile_graph(
-                    &c.graph,
-                    round.layer..round.layer + 1,
-                    segments,
-                    round.rows,
-                    c.arena.address(),
-                    c,
-                    plans,
-                    inputs.tokens,
-                    crate::flash::vocabulary::StateBanks::One(bank),
-                    Some(inputs.positions),
-                    registry,
-                    storage,
-                    key,
-                    round.batch,
-                    round.batch,
-                    round.operands,
-                    if segments & (1 << S::PRELUDE) != 0
-                        || matches!(
-                            round.phase,
-                            Phase::NativeSave
-                                | Phase::NativeRestore
-                                | Phase::ConversationSave
-                                | Phase::NativeReset
-                        )
-                    {
-                        &round.copies[..round.copied]
-                    } else {
-                        &[]
-                    },
-                    MtpRows {
-                        first: round.mtp,
-                        end: round.mtp_end,
-                        first_needed: round.first_needed,
-                    },
-                )
-            })()
-        };
-        let compiled = match compiled {
-            Ok(p) => p,
-            Err(error) => {
-                note(
-                    b"ROLE_GRAPH_COMPOSED compile_error serial=",
-                    &[
-                        (b"", self.serial),
-                        (b" layer=", u64::from(round.layer)),
-                        (b" segments=", u64::from(segments)),
-                        (b" sequence=", u64::from(round.sequence)),
-                        (b" cause=", error as u64),
-                    ],
-                );
-                self.storage = Some(unsafe { keep.restore() });
-                return Err(Error::Invalid);
-            }
-        };
-        let op = compiled.op();
-        self.program = Some(compiled);
+            };
+            self.program = Some(compiled);
+        }
+        let op = self.program.as_ref().ok_or(Error::State)?.op();
         let prepared = (|| {
             let submission = unsafe {
                 self.program
@@ -1353,7 +1367,19 @@ impl<'a> FlashSlot<'a> {
         if serial != self.serial {
             return Err(Error::Stale);
         }
-        self.reclaim_prompt_program()?;
+        let keep_chain_program = self.native.as_ref().is_some_and(|round| {
+            round.phase == Phase::NativeDraft
+                && round.native_tail.as_ref().is_some_and(|tail| {
+                    tail.generated != 0 && tail.generated + 1 < tail.drafts
+                })
+        });
+        if keep_chain_program {
+            // The completed pass already reads the fixed chain ports. Keep
+            // its commands and release only the device's completed binding.
+            self.device.as_mut().ok_or(Error::State)?.clear_prepared()?;
+        } else {
+            self.reclaim_prompt_program()?;
+        }
         let mut r = self.native.take().ok_or(Error::State)?;
         let phase = r.phase;
         // The stage that fenced, then the owner's own time to the next one:
@@ -1420,7 +1446,11 @@ impl<'a> FlashSlot<'a> {
                     self.native_next_mtp(&mut r, nodes)
                 }
                 Phase::NativeDraft => {
-                    r.native_tail.as_mut().ok_or(Error::State)?.generated += 1;
+                    let tail = r.native_tail.as_mut().ok_or(Error::State)?;
+                    unsafe {
+                        tail.frame.as_ref().ok_or(Error::State)?.collect_output(tail.generated)?;
+                    }
+                    tail.generated += 1;
                     self.native_next_mtp(&mut r, nodes)
                 }
                 Phase::BodyComplete | Phase::NativeComplete => Ok(RoundStage::COMPLETE),

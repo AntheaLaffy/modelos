@@ -27,7 +27,7 @@ pub struct NativeMtpLayout {
     pub host: Layout,
     pub device: Layout,
     graph: Span,
-    graph_index: Span,
+    graph_info: Span,
     work: Span,
     records: Span,
     bounds: Span,
@@ -35,6 +35,8 @@ pub struct NativeMtpLayout {
     zero: Span,
     proposals: Span,
     probabilities: Span,
+    result: Span,
+    probability: Span,
     arena: Span,
     fixup: Span,
     ids: Span,
@@ -59,15 +61,8 @@ impl NativeMtpLayout {
         let mut offsets = [0; MAX_BUFFERS];
         let empty = Layout::from_size_align(0, 256).map_err(|_| Error::Capacity)?;
         let mut host = empty;
-        let graph = append(
-            &mut host,
-            array::<u8>(
-                (arch::GRAPH_BYTES as u64)
-                    .checked_mul(u64::from(outputs))
-                    .ok_or(Error::Capacity)?,
-            )?,
-        )?;
-        let graph_index = append(&mut host, array::<[u32; 2]>(u64::from(outputs))?)?;
+        let graph = append(&mut host, array::<u8>(arch::GRAPH_BYTES as u64)?)?;
+        let graph_info = append(&mut host, Layout::new::<[u32; 2]>())?;
         let work = append(&mut host, Layout::new::<Work>())?;
         let records = append(&mut host, array::<i32>(u64::from(g.heads) + 5)?)?;
         let bounds = append(&mut host, Layout::new::<[i32; 4]>())?;
@@ -75,6 +70,8 @@ impl NativeMtpLayout {
         let zero = append(&mut host, Layout::new::<u32>())?;
         let proposals = append(&mut host, array::<i32>(u64::from(outputs))?)?;
         let probabilities = append(&mut host, array::<f32>(u64::from(outputs))?)?;
+        let result = append(&mut host, Layout::new::<u32>())?;
+        let probability = append(&mut host, Layout::new::<f32>())?;
         let mut device = empty;
         let arena = append(
             &mut device,
@@ -103,7 +100,7 @@ impl NativeMtpLayout {
             host: host.pad_to_align(),
             device: device.pad_to_align(),
             graph,
-            graph_index,
+            graph_info,
             work,
             records,
             bounds,
@@ -111,6 +108,8 @@ impl NativeMtpLayout {
             zero,
             proposals,
             probabilities,
+            result,
+            probability,
             arena,
             fixup,
             ids,
@@ -132,9 +131,7 @@ impl NativeMtpLayout {
         }
         core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
         let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
-        for output in 0..self.outputs {
-            NativeMtpFrame::record_graph(*self, model, output, cpu)?;
-        }
+        NativeMtpFrame::record_graph(*self, model, cpu)?;
         Ok(())
     }
 }
@@ -249,7 +246,7 @@ impl<'a> NativeMtpFrame<'a> {
         })
     }
     /// Advance this same chain without clearing its earlier proposal slots.
-    /// For a fresh chain use initialize, which clears all CPU storage.
+    /// For a fresh chain use bind, which clears only mutable CPU data.
     ///
     /// # Safety
     /// The preceding producer Program and all readers of this frame have
@@ -297,31 +294,29 @@ impl<'a> NativeMtpFrame<'a> {
             .cast::<[i32; 4]>()
             .write([0, 1, 0, hc as i32]);
         let [bytes, top_scratch] = base
-            .add(layout.graph_index.offset as usize)
+            .add(layout.graph_info.offset as usize)
             .cast::<[u32; 2]>()
-            .add(draft as usize)
             .read();
         if bytes == 0 || bytes as usize > arch::GRAPH_BYTES {
             return Err(Error::State);
         }
         let graph = Graph::parse(core::slice::from_raw_parts(
-            base.add(layout.graph.offset as usize + draft as usize * arch::GRAPH_BYTES),
+            base.add(layout.graph.offset as usize),
             bytes as usize,
         ))?;
         Ok((graph, top_scratch))
     }
 
-    /// Build a pass graph once; advance only selects these retained bytes.
+    /// Build one fixed graph. The GPU always writes result port zero;
+    /// fenced owner publication chooses the logical proposal slot.
     unsafe fn record_graph(
         layout: NativeMtpLayout,
         model: &Model<'_>,
-        draft: u32,
         cpu: &'a [UnsafeCell<u8>],
     ) -> Result<()> {
         let base = cpu.as_ptr().cast::<u8>().cast_mut();
         let mut raw = [0; arch::GRAPH_BYTES];
-        let (n, ports) =
-            arch::draft_forward(model, layout.units, layout.capacity, draft, &mut raw)?;
+        let (n, ports) = arch::draft_forward(model, layout.units, layout.capacity, 0, &mut raw)?;
         let mut writer = Writer::<0, 49, 40, 4096>::new([]);
         // Original library iota initializes the full dense row, independently
         // of E9's four hidden-stream MMQ indices. This frame uses dense IDs.
@@ -346,7 +341,7 @@ impl<'a> NativeMtpFrame<'a> {
         let mut buffers = [Operand::default(); 49];
         writer.append(&Graph::parse(&raw[..n])?, &[], &mut buffers)?;
         let output = core::slice::from_raw_parts_mut(
-            base.add(layout.graph.offset as usize + draft as usize * arch::GRAPH_BYTES),
+            base.add(layout.graph.offset as usize),
             arch::GRAPH_BYTES,
         );
         let n = writer.finish(output)?;
@@ -354,9 +349,8 @@ impl<'a> NativeMtpFrame<'a> {
         if graph.layout(1, &mut [0; MAX_BUFFERS])? > layout.arena.bytes {
             return Err(Error::Capacity);
         }
-        base.add(layout.graph_index.offset as usize)
+        base.add(layout.graph_info.offset as usize)
             .cast::<[u32; 2]>()
-            .add(draft as usize)
             .write([
                 u32::try_from(n).map_err(|_| Error::Capacity)?,
                 buffers[ports.top_scratch as usize].index,
@@ -462,9 +456,9 @@ impl<'a> NativeMtpFrame<'a> {
             tensors,
         })
     }
-    /// Record this frame's one-row input while retaining the complete enclosing
-    /// Step batch. `complete` includes the drafter head, counter publication
-    /// and Commit; false records only front catch-up without those readers.
+    /// Record this frame's one-row input; the owner retains the enclosing
+    /// Step batch independently. `complete` includes the drafter head, counter
+    /// publication and Commit; false records only front catch-up without those readers.
     #[allow(clippy::too_many_arguments)]
     pub fn compile<'image>(
         &self,
@@ -507,9 +501,38 @@ impl<'a> NativeMtpFrame<'a> {
             V::MtpRows::all(1),
         )
     }
+    /// Archive the fixed GPU result port into its logical proposal slot.
+    ///
     /// # Safety
-    /// The exact producer Step completed, all mapped writes/system fences
-    /// drained and no writer or reset overlaps these reads. This accessor
+    /// This draft's actual GPU Op completed and every writer drained. The
+    /// owner excludes a subsequent draft until both values have been copied.
+    /// An ordering flag or a pending/cancelled Op is not a completion proof.
+    pub unsafe fn collect_output(&self, index: u32) -> Result<()> {
+        if index >= self.layout.outputs {
+            return Err(Error::Invalid);
+        }
+        let base = self.cpu.as_ptr().cast::<u8>().cast_mut();
+        let token = base
+            .add(self.layout.result.offset as usize)
+            .cast::<u32>()
+            .read_volatile();
+        let probability = base
+            .add(self.layout.probability.offset as usize)
+            .cast::<u32>()
+            .read_volatile();
+        base.add(self.layout.proposals.offset as usize)
+            .cast::<u32>()
+            .add(index as usize)
+            .write(token);
+        base.add(self.layout.probabilities.offset as usize)
+            .cast::<u32>()
+            .add(index as usize)
+            .write(probability);
+        Ok(())
+    }
+    /// # Safety
+    /// The exact producer Step completed, its results were archived by
+    /// collect_output, and no writer or reset overlaps these reads. This accessor
     /// alone proves neither that a slot was produced nor that it was kept.
     pub unsafe fn output(&self, index: u32) -> Result<(u32, f32)> {
         if index >= self.layout.outputs {
@@ -568,8 +591,8 @@ impl Places for NativeMtpPlaces<'_, '_> {
             )?,
             V::NATIVE_MTP_NEXT_RESIDUAL => range(f.device, l.next_residual)?,
             V::NATIVE_MTP_NEXT_TOKEN => range(f.device, l.next_token)?,
-            V::NATIVE_MTP_OUTPUT => range(f.host, l.proposals)?,
-            V::NATIVE_MTP_PROBABILITY => range(f.host, l.probabilities)?,
+            V::NATIVE_MTP_OUTPUT => range(f.host, l.result)?,
+            V::NATIVE_MTP_PROBABILITY => range(f.host, l.probability)?,
             _ => return Err(Error::Invalid),
         };
         Ok((r.address(), r.bytes()))

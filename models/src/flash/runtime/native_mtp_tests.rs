@@ -203,13 +203,15 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     // Codec sentinels only: no device arithmetic or generated
                     // token is emulated. Advancing preserves earlier slots.
                     unsafe {
-                        cpu.add(l.proposals.offset as usize)
+                        cpu.add(l.result.offset as usize)
                             .cast::<u32>()
                             .write(0xdeadbeef);
-                        cpu.add(l.probabilities.offset as usize)
+                        cpu.add(l.probability.offset as usize)
                             .cast::<u32>()
                             .write(0x3f400000);
                     }
+                    unsafe { frame.collect_output(0) }.unwrap();
+                    assert!(unsafe { frame.collect_output(l.outputs) }.is_err());
                     let next = unsafe {
                         frame.advance(
                             &model,
@@ -239,7 +241,8 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                     )
                     .unwrap();
-                    assert_eq!(trace.0.borrow().last().unwrap().1[0].value, 1);
+                    assert_eq!(trace.0.borrow().last().unwrap().1[0].value, 0);
+                    // The logical output slot is owner data, never a recorded scalar.
                     next
                 } else {
                     frame
