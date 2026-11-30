@@ -36,9 +36,6 @@ impl Source<'_, '_> {
     pub(crate) fn same_qwen(&self, model: &Model<'_>) -> bool {
         matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))
     }
-    pub(crate) fn same_hybrid(&self, model: &crate::qwen3_5::Model<'_>) -> bool {
-        matches!(self,Self::Hybrid(m) if core::ptr::eq(*m,model))
-    }
     pub(crate) fn hybrid(&self) -> bool {
         matches!(self, Self::Hybrid(_))
     }

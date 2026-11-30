@@ -156,16 +156,38 @@ struct RetainedRound<'a> {
     product: Product,
 }
 impl<'a> Binding<'a> {
-    /// Attach only hybrid argument data to the same compiler, before load.
-    /// Refusal preserves the original Binding and Channel for recovery.
-    pub fn with_hybrid_rounds(
-        mut self,
+    /// Bind the complete hybrid model and its live round data before load.
+    /// Refusal returns the original Channel; no partial Binding escapes.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) unsafe fn after_hybrid_activation(
+        activation: &(impl ActivationStep + ?Sized),
+        channel: Channel<'a>,
+        queue_id: u32,
+        flights: &'a mut [Flight],
+        model: &'a crate::qwen3_5::Model<'a>,
         rounds: crate::qwen3_5::rounds::Rounds<'a>,
-    ) -> core::result::Result<Self, (Error, Self)> {
+        registry: Registry<'a>,
+        storage: Storage<'a>,
+        mappings: &'a [&'a Mapping],
+        readback: Readback<'a>,
+        inputs: Inputs<'a>,
+    ) -> core::result::Result<Self, (Error, Channel<'a>)> {
+        let mut binding = Self::after_model_activation(
+            activation,
+            channel,
+            queue_id,
+            flights,
+            Source::Hybrid(model),
+            registry,
+            storage,
+            mappings,
+            readback,
+            inputs,
+        )?;
         let result = (|| {
-            if self.compiler.automatic.is_some()
-                || self.compiler.hybrid.is_some()
-                || !self.compiler.model.same_hybrid(rounds.model)
+            if binding.compiler.automatic.is_some()
+                || binding.compiler.hybrid.is_some()
+                || !core::ptr::eq(model, rounds.model)
             {
                 return Err(Error::State);
             }
@@ -175,7 +197,7 @@ impl<'a> Binding<'a> {
                 rounds.metadata.source(),
                 rounds.metadata.destination(),
             ] {
-                self.compiler.validate_input_range(range)?;
+                binding.compiler.validate_input_range(range)?;
             }
             for other in [
                 rounds.state,
@@ -189,10 +211,14 @@ impl<'a> Binding<'a> {
             Ok(())
         })();
         if let Err(e) = result {
-            return Err((e, self));
+            let channel = binding
+                .device
+                .into_channel()
+                .unwrap_or_else(|_| unreachable!("new hybrid device has no accepted work"));
+            return Err((e, channel));
         }
-        self.compiler.hybrid = Some(rounds);
-        Ok(self)
+        binding.compiler.hybrid = Some(rounds);
+        Ok(binding)
     }
     /// The exact completed activation Step retained with this binding.
     pub(crate) fn activation_id(&self) -> u64 {

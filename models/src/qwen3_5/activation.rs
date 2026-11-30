@@ -8,10 +8,7 @@ use super::{
     rounds::Rounds,
     sampling, state, workspace, Model,
 };
-use crate::qwen3::{
-    execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot},
-    program::Source,
-};
+use crate::qwen3::execution::{Binding, Inputs, InputsLayout, Readback, RuntimeSlot};
 use core::{
     alloc::Layout,
     cell::UnsafeCell,
@@ -414,12 +411,13 @@ impl<'a> port::Model<'a> for Context<'a> {
             Ok(p) => p,
             Err(e) => return Err(BindFailure::Channel(e, channel)),
         };
-        let binding = Binding::after_model_activation(
+        let binding = Binding::after_hybrid_activation(
             activation,
             channel,
             queue_id,
             flights,
-            Source::Hybrid(m),
+            m,
+            rounds,
             registry,
             storage,
             mappings,
@@ -427,10 +425,6 @@ impl<'a> port::Model<'a> for Context<'a> {
             inputs,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        let (binding, error) = match binding.with_hybrid_rounds(rounds) {
-            Ok(b) => (b, None),
-            Err((e, b)) => (b, Some(e)),
-        };
         // This is the SAME runtime slot type and owner path used by Qwen.
         let slot = &mut *runtime;
         debug_assert!(slot.is_none());
@@ -440,10 +434,7 @@ impl<'a> port::Model<'a> for Context<'a> {
             .unwrap()
             .binding()
             .expect("initial retained runtime");
-        match error {
-            None => Ok(retained),
-            Some(e) => Err(BindFailure::Binding(e, retained)),
-        }
+        Ok(retained)
     }
 }
 
