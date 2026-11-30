@@ -112,7 +112,7 @@ with patch.object(flash_image,'directory',configured):
         let frontiers:Vec<_>=slot.requests.iter().flatten().map(|r|r.frontier).collect();
         assert_eq!(slot.prepare(Phase::Decode,&batch,72,&mut nodes),Ok(1));
         assert!(matches!(nodes[0].op,Op::Cpu {kernel,..} if kernel==crate::flash::walk::HELD));
-        let mut step=Step::<1,8>::new(72,&nodes,&batch).unwrap();
+        let mut step=Step::<1>::new(72,&nodes,&batch).unwrap();
         let mut answers=[0;8];
         assert!(unsafe { step.retirement() }.is_none());
         let mut unused_gpu=One {ticket:None};

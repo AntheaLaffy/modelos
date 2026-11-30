@@ -252,7 +252,7 @@ pub struct WeightReader {
 pub struct ReaderLane {
     bounce: Option<RamBuffer>,
     plan: Option<RamBuffer>,
-    step: Option<Step<'static, 1, 0>>,
+    step: Option<Step<'static, 1>>,
     pending: Option<(*mut u8, u64, u32)>,
 }
 /// The reader's bounce: a sector of room, the largest read, and its tail.
@@ -657,9 +657,9 @@ impl StepReader {
     ///
     /// # Safety
     /// As `WeightReader::read`; `step` is posted with this disk's devices.
-    pub unsafe fn read<const N: usize, const B: usize>(
+    pub unsafe fn read<const N: usize>(
         &mut self,
-        step: &mut Step<'static, N, B>,
+        step: &mut Step<'static, N>,
         source: FileRange,
         to: *mut u8,
         tag: u32,
@@ -698,9 +698,9 @@ impl StepReader {
     ///
     /// # Safety
     /// Owner core; `step` is the Step `read` appended to.
-    pub unsafe fn landed<const N: usize, const B: usize>(
+    pub unsafe fn landed<const N: usize>(
         &mut self,
-        step: &Step<'static, N, B>,
+        step: &Step<'static, N>,
     ) -> Result<Option<u32>> {
         for lane in 0..LANES {
             let Some(slot) = self.slots[lane].as_mut() else {

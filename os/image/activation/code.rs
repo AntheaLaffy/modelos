@@ -111,7 +111,7 @@ pub struct Code<'c> {
     compute: Option<crate::gpu::bootstrap::topology::Compute>,
     taken: Option<Taken<'c>>,
     device: Option<GpuDevice<'static, 'c>>,
-    step: Option<Step<'static, 1, 0>>,
+    step: Option<Step<'static, 1>>,
     storage: Option<UploadStorage<'static>>,
     failed: Option<Error>,
     mmu_error: Option<memory::Error>,

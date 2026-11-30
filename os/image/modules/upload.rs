@@ -473,9 +473,9 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     pub fn commands(&self) -> &[u32] {
         &self.storage.push_words[..self.modules.layout.push_words]
     }
-    fn check<const N: usize, const B: usize>(
+    fn check<const N: usize>(
         &self,
-        step: &Step<'_, N, B>,
+        step: &Step<'_, N>,
         index: u16,
         device: usize,
     ) -> crate::Result<()> {
@@ -501,9 +501,9 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
         }
     }
     /// `check` for one fenced node, while the rest of the Step may run.
-    fn check_node<const N: usize, const B: usize>(
+    fn check_node<const N: usize>(
         &self,
-        step: &Step<'_, N, B>,
+        step: &Step<'_, N>,
         index: u16,
         device: usize,
     ) -> crate::Result<()> {
@@ -531,9 +531,9 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     /// Reclaim private upload storage after THIS whole Step has drained,
     /// including cancellation/failure. Returns the original plan for retry;
     /// unlike finish, it creates no kernel/function readiness capability.
-    pub fn discard<const N: usize, const B: usize>(
+    pub fn discard<const N: usize>(
         self,
-        step: &Step<'_, N, B>,
+        step: &Step<'_, N>,
         index: u16,
         device: usize,
     ) -> core::result::Result<(Modules<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {
@@ -549,9 +549,9 @@ impl<'a, 'image, 's> Prepared<'a, 'image, 's> {
     /// publish a Registry. Storage
     /// returns only at that fence, so it can be reused by the next original
     /// Program. Module/code/source leases stay with Uploaded.
-    pub fn finish<const N: usize, const B: usize>(
+    pub fn finish<const N: usize>(
         self,
-        step: &Step<'_, N, B>,
+        step: &Step<'_, N>,
         index: u16,
         device: usize,
     ) -> core::result::Result<(Uploaded<'a, 'image>, UploadStorage<'s>), (crate::Error, Self)> {

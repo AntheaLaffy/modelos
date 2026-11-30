@@ -1477,7 +1477,7 @@ pub(crate) struct Resources<'c> {
     mover: Option<crate::gpu::device::mover::Mover<'static, 'c>>,
     /// Those Moves, one a state span, borrowed by the Step until it drains.
     moves: [Option<crate::memory::Move>; retained::SPANS],
-    step: Option<Step<'static, { retained::SPANS }, 0>>,
+    step: Option<Step<'static, { retained::SPANS }>>,
     /// The activation Step a joined native Resources took from the body
     /// once it fenced: the Instance's binding names it.
     activation: Option<Fenced>,

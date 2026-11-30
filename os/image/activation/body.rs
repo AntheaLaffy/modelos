@@ -111,7 +111,7 @@ impl Read {
     /// release those neighbours for the next alias read.
     unsafe fn finish(
         &self,
-        step: &Step<'_, BODY_NODES, 0>,
+        step: &Step<'_, BODY_NODES>,
         target_buffer: &RamBuffer,
         site: &mut u8,
         diagnostic: &mut u64,
@@ -1247,7 +1247,7 @@ pub struct Body {
     /// disk and DMA Ops"): every load is a node of it, appended once it is
     /// safe to post (`append_ready`). Device 0 is the Image's own disk and
     /// the weight disk's lanes follow.
-    step: Option<alloc::boxed::Box<Step<'static, BODY_NODES, 0>>>,
+    step: Option<alloc::boxed::Box<Step<'static, BODY_NODES>>>,
     /// Loads appended to the Step, a prefix of the plan.
     appended: usize,
     /// Whether the Step was sealed after its last load.
@@ -1375,7 +1375,7 @@ const CACHE_RESERVE: u64 = 4 << 30;
 /// A node index is a `u16`, so this is the most one Step can hold.
 pub(crate) const BODY_NODES: usize = 1 << 16;
 /// The body's one activation Step.
-pub(crate) type BodyStep = Step<'static, BODY_NODES, 0>;
+pub(crate) type BodyStep = Step<'static, BODY_NODES>;
 
 /// The cache's immutable layout survives a pre-I/O RAM admission wait.
 /// Retry only the unadmitted suffix; replaying chunk zero into Resident's
@@ -2507,7 +2507,7 @@ impl Body {
     /// overwrote around it and count it landed. `current`, the prefix of
     /// finished loads, is what a reader of the body's payload asks.
     unsafe fn finish_fenced(&mut self, now: u64) -> Result<()> {
-        let step: *const Step<'static, BODY_NODES, 0> =
+        let step: *const Step<'static, BODY_NODES> =
             &**self.step.as_ref().ok_or(Error::State)?;
         for index in self.current..self.appended {
             let read = &mut *self.reads.add(index);

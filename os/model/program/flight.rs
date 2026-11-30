@@ -296,7 +296,7 @@ impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
     }
 }
 
-impl<const N: usize, const B: usize> Step<'_, N, B> {
+impl<const N: usize> Step<'_, N> {
     /// Collect the terminal proof once the exact Step has drained.
     /// # Safety
     /// This is the authoritative Step for its batch and writer ID. Its Ops

@@ -33,8 +33,8 @@ pub const MAX_LAYERS: usize = (MAX_STAGES - 2) / 2;
 /// layer just wrote. The nodes therefore go in one order on one channel, and
 /// the channel's FIFO is the whole dependency chain. That is why no node needs
 /// an `after` edge, and why one post covers the pass.
-pub fn plan<'a, const N: usize, const B: usize>(
-    step: &mut Step<'a, N, B>,
+pub fn plan<'a, const N: usize>(
+    step: &mut Step<'a, N>,
     layers: u32,
     interval: u32,
     first_program: u64,
@@ -119,8 +119,8 @@ pub fn stages(layers: u32, interval: u32, first_program: u64, out: &mut [Stage])
 /// can hand the whole pass over in one call instead of one node per
 /// completed node. An explicit chain would make the host wait per layer -
 /// the cost this removes.
-pub fn place<'a, const N: usize, const B: usize>(
-    step: &mut Step<'a, N, B>,
+pub fn place<'a, const N: usize>(
+    step: &mut Step<'a, N>,
     stages: &[Stage],
 ) -> Result<usize> {
     let total = stages.len();
@@ -147,8 +147,8 @@ pub fn place<'a, const N: usize, const B: usize>(
 /// This is the whole point: the host posts the pass and waits once for it,
 /// where the C posted and waited once per layer. `poll` returns `Some` when
 /// the pass is fenced.
-pub fn run<const N: usize, const B: usize>(
-    step: &mut Step<'_, N, B>,
+pub fn run<const N: usize>(
+    step: &mut Step<'_, N>,
     device: &mut dyn Device,
 ) -> Result<usize> {
     step.seal()?;

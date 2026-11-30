@@ -54,7 +54,7 @@ pub(super) struct CopyProbe {
     /// The channel's queue, handle and compute, to hand it on whole.
     meta: (u32, u32, Option<crate::gpu::bootstrap::topology::Compute>),
     device: Option<GpuDevice<'static, 'static>>,
-    step: Option<Step<'static, 1, 0>>,
+    step: Option<Step<'static, 1>>,
     started: u64,
     done: bool,
     /// When the timed copy was posted, once the page copy matched.

@@ -26,7 +26,7 @@ pub(crate) struct Clear {
     mapping: Allocation,
     taken: Option<Taken<'static>>,
     device: Option<GpuDevice<'static, 'static>>,
-    step: Option<Step<'static, 1, 0>>,
+    step: Option<Step<'static, 1>>,
     version: Option<u64>,
     sequence: u64,
     depth: usize,

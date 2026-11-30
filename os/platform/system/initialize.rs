@@ -29,7 +29,7 @@ pub struct Initialize<'a, S: BlockQueue> {
     prepared: usize,
     first_step: u64,
     current: usize,
-    step: Option<Step<'a, 1, 0>>,
+    step: Option<Step<'a, 1>>,
     verification: Option<Verification<'a>>,
     done: bool,
     failed: Option<Error>,

@@ -38,7 +38,7 @@ pub struct Restore<'a, S: BlockQueue> {
     claim_failure: Option<Failure>,
     channels_taken: bool,
     executor: Option<Executor<'a, Mapped<'a>>>,
-    step: Option<Step<'a, 1, 0>>,
+    step: Option<Step<'a, 1>>,
     booted: Option<Booted<'a, Mapped<'a>>>,
     failed: Option<Error>,
 }

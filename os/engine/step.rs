@@ -22,7 +22,7 @@ pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
 };
 use crate::{ActivationState, ActivationStep, Phase};
-use crate::{Error, Handle, Result, Work};
+use crate::{Error, Result, Work};
 use alloc::vec::Vec;
 use core::mem::MaybeUninit;
 
@@ -75,7 +75,7 @@ enum State {
 /// N bounds storage, not the graph or policy. Nodes are copied as the owner
 /// discovers work; referenced operands/Move plans remain borrowed until fenced.
 /// Empty batches are allowed for activation Steps; empty graphs complete at once.
-pub struct Step<'a, const N: usize, const B: usize = 0> {
+pub struct Step<'a, const N: usize> {
     id: u64,
     nodes: [Option<Node<'a>>; N],
     /// Global ticket index of slot zero, after a successful prefix retires.
@@ -83,8 +83,6 @@ pub struct Step<'a, const N: usize, const B: usize = 0> {
     count: usize,
     sealed: bool,
     batch: &'a [Work],
-    owned_batch: [Work; B],
-    owned_count: usize,
     states: [State; N],
     flight: usize,
     done: usize,
@@ -93,7 +91,7 @@ pub struct Step<'a, const N: usize, const B: usize = 0> {
     failure: Option<Error>,
     quarantined: bool,
 }
-impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
+impl<'a, const N: usize> Step<'a, N> {
     /// Start a routing-dependent round. Poll/post the initial Ops, append
     /// work discovered from their results, then seal once this round is known.
     pub fn open(id: u64, batch: &'a [Work]) -> Result<Self> {
@@ -107,17 +105,6 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             count: 0,
             sealed: false,
             batch,
-            owned_batch: [Work {
-                handle: Handle {
-                    slot: 0,
-                    generation: 0,
-                },
-                request: 0,
-                position: 0,
-                token: 0,
-                count: 0,
-            }; B],
-            owned_count: 0,
             states: [State::Pending; N],
             flight: 0,
             done: 0,
@@ -144,25 +131,11 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
                 nodes.add(i).write(None);
                 states.add(i).write(State::Pending);
             }
-            let owned = core::ptr::addr_of_mut!((*p).owned_batch).cast::<Work>();
-            for i in 0..B {
-                owned.add(i).write(Work {
-                    handle: Handle {
-                        slot: 0,
-                        generation: 0,
-                    },
-                    request: 0,
-                    position: 0,
-                    token: 0,
-                    count: 0,
-                });
-            }
             core::ptr::addr_of_mut!((*p).id).write(id);
             core::ptr::addr_of_mut!((*p).first).write(0);
             core::ptr::addr_of_mut!((*p).count).write(0);
             core::ptr::addr_of_mut!((*p).sealed).write(false);
             core::ptr::addr_of_mut!((*p).batch).write(batch);
-            core::ptr::addr_of_mut!((*p).owned_count).write(0);
             core::ptr::addr_of_mut!((*p).flight).write(0);
             core::ptr::addr_of_mut!((*p).done).write(0);
             core::ptr::addr_of_mut!((*p).cancelled).write(false);
@@ -182,27 +155,9 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         step.seal()?;
         Ok(step)
     }
-    /// Copy this round's Work descriptors into the Step's own bounded storage.
-    /// They stay independent of the caller's admission buffer and survive
-    /// moving the Step. This copies metadata only: object leases referenced by
-    /// Ops remain the owner's responsibility through the completion fences.
-    /// B is metadata capacity, independent of the number of graph nodes N.
-    pub fn new_owned(id: u64, nodes: &[Node<'a>], batch: &[Work]) -> Result<Self> {
-        if batch.len() > B {
-            return Err(Error::Capacity);
-        }
-        let mut step = Self::new(id, nodes, &[])?;
-        step.owned_batch[..batch.len()].copy_from_slice(batch);
-        step.owned_count = batch.len();
-        Ok(step)
-    }
     /// Borrow the same immutable Work for owner-side fenced state publication.
     pub fn batch(&self) -> &[Work] {
-        if self.owned_count == 0 {
-            self.batch
-        } else {
-            &self.owned_batch[..self.owned_count]
-        }
+        self.batch
     }
     /// An exact admitted node after the WHOLE Step drained. A cancelled or
     /// failed node may never have executed; success is checked by the consumer.
@@ -510,7 +465,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     }
 }
 
-impl<const N: usize, const B: usize> crate::model::runtime::RoundStep for Step<'_, N, B> {
+impl<const N: usize> crate::model::runtime::RoundStep for Step<'_, N> {
     fn step_id(&self) -> u64 {
         self.id()
     }
@@ -525,7 +480,7 @@ impl<const N: usize, const B: usize> crate::model::runtime::RoundStep for Step<'
     }
 }
 
-impl<const N: usize, const B: usize> crate::ActivationStep for Step<'_, N, B> {
+impl<const N: usize> crate::ActivationStep for Step<'_, N> {
     fn activation_id(&self) -> u64 {
         self.id
     }
