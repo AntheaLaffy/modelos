@@ -194,18 +194,15 @@ impl Sizing {
             offset: 0,
             bytes: 0,
         }; POOL_CHUNKS + 1];
-        let mut have = 0usize;
-        let mut count = 0usize;
-        while have < want && count < POOL_CHUNKS {
-            let slots = (want - have).min(POOL_CHUNK);
+        let count = want.div_ceil(POOL_CHUNK);
+        for index in 0..count {
+            let slots = (want - index * POOL_CHUNK).min(POOL_CHUNK);
             let bytes = stride
                 .checked_mul(slots as u64)
                 .ok_or(crate::Error::Capacity)?;
-            backings[count].bytes = bytes;
-            regions[count].backing = count as u32;
-            regions[count].bytes = bytes;
-            have += slots;
-            count += 1;
+            backings[index].bytes = bytes;
+            regions[index].backing = index as u32;
+            regions[index].bytes = bytes;
         }
         // The tables the pool names its slots in, in their own page-aligned
         // Object exactly as adoption allocates them.
