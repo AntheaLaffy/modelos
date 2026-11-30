@@ -8,10 +8,13 @@
 //! An open Step can grow after a routing completion; seal it when this round
 //! has no further work to discover. Neither graphs nor placement belong to an
 //! immutable Image. Only the bounded storage capacity N is chosen at build time.
+use crate::engine::policy::batch::{
+    prepare_known, BatchIntent, Planner, PlannerEpoch, ReadySnapshot, SpecCosts, TokenBudget,
+};
 use crate::model::{
     program::{
-        BoundProgram, LaunchOutcome, PreparedProgramStep, ProgramStepTicket, StepDeviceSet, StepId,
-        StepProgress, WithdrawnStep, PROGRAM_NODES,
+        BindingSlot, BoundProgram, LaunchOutcome, PreparedProgramStep, ProgramStepTicket,
+        SlotLease, StepDeviceSet, StepId, StepProgress, WithdrawnStep, PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -663,6 +666,8 @@ pub struct Gpu<'a> {
     pub(crate) name: [u8; 256],
     pub(crate) image_key: u64,
     task: Option<ActiveStep<'a>>,
+    program_planner: Option<Planner>,
+    planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
     count: usize,
     pub(crate) quantum: u32,
@@ -698,6 +703,8 @@ impl<'a> Gpu<'a> {
             name: [0; 256],
             image_key: 0,
             task: None,
+            program_planner: None,
+            planned_slot: None,
             serial: 0,
             count: 0,
             quantum: 0,
@@ -901,6 +908,7 @@ impl<'a> Gpu<'a> {
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
     pub(crate) unsafe fn bind_batch_storage(&mut self, batch: *mut Work, capacity: usize) {
         debug_assert!(self.task.is_none());
+        self.discard_program_plan();
         self.batch = batch;
         self.capacity = capacity;
     }
@@ -936,9 +944,84 @@ impl<'a> Gpu<'a> {
         }
         Ok(quantum)
     }
+    /// The accepted Program's exact Step and charged slot, if one is active.
+    pub(crate) fn in_flight_program(&self) -> Option<(u64, BindingSlot)> {
+        let ActiveStep::Program(round) = self.task.as_ref()? else {
+            return None;
+        };
+        let ProgramPhase::Flight(ticket) = round.phase.as_ref()? else {
+            return None;
+        };
+        Some((ticket.id(), ticket.slot()))
+    }
+
+    /// Freeze one planned batch in the Instance's reusable storage and hold
+    /// its actual slot while the scheduler obtains the committed inputs.
+    pub(crate) fn plan_program_batch(
+        &mut self,
+        ready: &ReadySnapshot<'_, BindingSlot>,
+        budget: TokenBudget<'_>,
+        costs: &SpecCosts,
+    ) -> Result<Option<BatchIntent<'_>>> {
+        if self.planned_slot.is_some() || self.placement.is_some() {
+            return Err(Error::State);
+        }
+        let native = self.native.as_ref().ok_or(Error::State)?;
+        let Some(slots) = native.program_slots() else {
+            return Ok(None);
+        };
+        if native.activation_id() != ready.epoch.activation_generation {
+            return Err(Error::Stale);
+        }
+        let Some(slot) = slots.reserve()? else {
+            return Ok(None);
+        };
+        let entries = self.capacity;
+        let passes = entries
+            .checked_mul(budget.passes.len())
+            .ok_or(Error::Capacity)?;
+        if self.program_planner.as_ref().is_none_or(|planner| {
+            let (old_entries, old_passes) = planner.capacity();
+            old_entries < entries || old_passes < passes
+        }) {
+            self.program_planner = Some(Planner::new(entries, passes)?);
+        }
+        let planner = self.program_planner.as_mut().ok_or(Error::State)?;
+        let intent = planner.plan_next(ready, budget, costs)?;
+        if intent.entries.is_empty() {
+            return Ok(None);
+        }
+        self.planned_slot = Some(slot);
+        Ok(Some(intent))
+    }
+
+    /// Withdraw a plan whose slot has never been handed to a device.
+    pub(crate) fn discard_program_plan(&mut self) {
+        self.planned_slot = None;
+    }
+
+    /// Bind the frozen plan against the current activation and policy epoch.
+    pub(crate) fn post_planned_gpu(
+        &mut self,
+        phase: Phase,
+        work: &[Work],
+        epoch: PlannerEpoch,
+    ) -> Result<bool> {
+        self.post_gpu_inner(phase, work, Some(epoch))
+    }
+
     /// Compile and post one round over `work`, copied into the bound storage.
     /// Returns whether the round already completed.
     pub(crate) fn post_gpu(&mut self, phase: Phase, work: &[Work]) -> Result<bool> {
+        self.post_gpu_inner(phase, work, None)
+    }
+
+    fn post_gpu_inner(
+        &mut self,
+        phase: Phase,
+        work: &[Work],
+        epoch: Option<PlannerEpoch>,
+    ) -> Result<bool> {
         if self.task.is_some() {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {
@@ -977,13 +1060,44 @@ impl<'a> Gpu<'a> {
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
         native.normalize(rows, self.quantum)?;
         let batch: &'a [Work] = rows;
+        let plan = match epoch {
+            Some(epoch) => {
+                let slot = self.planned_slot.take().ok_or(Error::State)?;
+                let planner = self.program_planner.as_ref().ok_or(Error::State)?;
+                let pending = prepare_known(planner.intent()?, slot.identity())?;
+                let intent = pending.intent();
+                if !pending.is_current(epoch, slot.identity())
+                    || intent.entries.len() != batch.len()
+                    || intent.entries.iter().zip(batch).any(|(entry, work)| {
+                        entry.request.slot != work.handle.slot
+                            || entry.request.generation != work.handle.generation
+                            || entry.request.request != work.request
+                            || entry.committed_version.position != u64::from(work.position)
+                    })
+                {
+                    return Err(Error::Stale);
+                }
+                native.plan_round(intent.round);
+                Some((pending, slot))
+            }
+            None if self.planned_slot.is_none() => None,
+            None => return Err(Error::State),
+        };
+        let planned_slot = plan.as_ref().map(|(_, slot)| slot.identity());
         let id = StepId::reserve_after(previous_serial)?;
         let serial = id.get();
         let devices = StepDeviceSet::new()?;
-        if let Some(step) = native.prepare_program_step(phase, batch, id)? {
+        if let Some(step) = native.prepare_program_step(phase, batch, id, plan)? {
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;
+            if planned_slot.is_some_and(|slot| step.slot() != slot) {
+                self.task = Some(ActiveStep::Program(ProgramRound {
+                    phase: Some(ProgramPhase::Withdrawn(step.withdraw(), Some(Error::Stale))),
+                    devices,
+                }));
+                return Ok(false);
+            }
             let mut round = ProgramRound {
                 phase: Some(ProgramPhase::Prepared(step)),
                 devices,
@@ -994,6 +1108,9 @@ impl<'a> Gpu<'a> {
                 });
             self.task = Some(ActiveStep::Program(round));
             return result.map(|_| false);
+        }
+        if planned_slot.is_some() {
+            return Err(Error::State);
         }
         // A native round fills one node; a graph round fills every Op its
         // stages emit. The buffer is at the model-visible bound, and only
@@ -1306,6 +1423,7 @@ impl<'a> Gpu<'a> {
         if self.task.is_some() {
             return Err(Error::State);
         }
+        self.discard_program_plan();
         let native = self.native.take().ok_or(Error::State)?;
         match native.detach() {
             Ok(channel) => {

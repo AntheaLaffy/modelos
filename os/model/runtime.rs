@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{PreparedProgramStep, StepId};
+use super::program::{BindingSlots, PreparedProgramStep, SlotLease, StepId};
 use crate::{
+    engine::policy::batch::PendingStep,
     gpu::execution::{GpuDevice, Key},
     memory::Region,
     memory::SchemaWorkspace,
@@ -317,10 +318,17 @@ pub trait Runtime<'a> {
     }
     /// Whether this model can compose mixed prefill/decode work.
     fn mixed(&self) -> bool;
+    /// The exact charged Program slots in this activation's stable model frame.
+    fn program_slots(&self) -> Option<&'a BindingSlots<'a>> {
+        None
+    }
+
     /// Prepare one retained Program and its declared peers with the owner's StepId.
     /// `None` leaves the binding idle and selects the ordinary `prepare` path.
-    /// On success the returned Step owns the Program, its submission
-    /// dependencies and the charged slot. Only the engine launches or polls
+    /// A planned binding has already rechecked its resource epoch. Bind its
+    /// exact lease after C4 seals the selected rows against real C5 inputs.
+    /// On success the Step owns the Program, dependencies and charged slot.
+    /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
     /// which receives the actual drainage proof before the ticket is retired.
     fn prepare_program_step(
@@ -328,6 +336,7 @@ pub trait Runtime<'a> {
         _phase: Phase,
         _batch: &'a [Work],
         _id: StepId,
+        _plan: Option<(PendingStep<'_>, SlotLease<'a, 'a>)>,
     ) -> Result<Option<PreparedProgramStep<'a>>> {
         Ok(None)
     }

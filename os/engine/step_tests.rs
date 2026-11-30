@@ -1029,7 +1029,11 @@ mod continuation {
     }
     impl Runtime<'static> for Port {
         fn activation_id(&self) -> u64 {
-            1
+            if self.retained.is_some() {
+                7
+            } else {
+                1
+            }
         }
         fn load(&mut self, _: &crate::Image) -> Result<()> {
             Ok(())
@@ -1071,18 +1075,29 @@ mod continuation {
         fn mixed(&self) -> bool {
             false
         }
+        fn program_slots(&self) -> Option<&'static crate::model::program::BindingSlots<'static>> {
+            self.retained.as_ref().map(|frame| frame.slots)
+        }
+
         fn prepare_program_step(
             &mut self,
             _: Phase,
             batch: &'static [Work],
             id: StepId,
+            plan: Option<(
+                crate::engine::policy::batch::PendingStep<'_>,
+                SlotLease<'static, 'static>,
+            )>,
         ) -> Result<Option<PreparedProgramStep<'static>>> {
             use crate::model::program::{ProgramCacheView, StepDeps};
 
             let Some(frame) = self.retained.as_mut() else {
                 return Ok(None);
             };
-            let slot = frame.slots.reserve()?.ok_or(Error::Capacity)?;
+            let slot = match plan {
+                Some((_, slot)) => slot,
+                None => frame.slots.reserve()?.ok_or(Error::Capacity)?,
+            };
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
                 ProgramCacheView::new(frame.entries).bind(
@@ -1366,6 +1381,95 @@ mod continuation {
         let batch = Box::leak(Box::new([work()]));
         unsafe { gpu.bind_batch_storage(batch.as_mut_ptr(), 1) };
         (gpu, counts)
+    }
+
+    #[test]
+    fn frozen_program_plan_uses_its_slot_and_releases_it_if_stale() {
+        use crate::engine::policy::{
+            batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest, RequestKey},
+            StepRound,
+        };
+
+        let program = retained_fixture();
+        let slots = program.slots;
+        let signal = program.storage.as_ref().unwrap().signal_cpu;
+        let (mut gpu, _) = fixture_with_retained(false, Some(program));
+        let row = work();
+        let key = RequestKey {
+            request: row.request,
+            slot: row.handle.slot,
+            generation: row.handle.generation,
+            ..Default::default()
+        };
+        let mut version = crate::memory::Version::default();
+        assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
+        let requests = [ReadyRequest {
+            key,
+            phase: ReadyPhase::Decode,
+            remaining_output: 2,
+            ready_tokens: 1,
+            committed_version: version,
+            ..Default::default()
+        }];
+        let demands = [PassDemand {
+            request: key,
+            target_rows: 1,
+            target_query_work: 1,
+            ..Default::default()
+        }];
+        let ready = ReadySnapshot {
+            epoch: PlannerEpoch {
+                instance: 7,
+                activation_generation: 7,
+                ..Default::default()
+            },
+            ready_requests: &requests,
+            pass_demands: &demands,
+            in_flight: &[],
+        };
+        let budget = TokenBudget {
+            round: StepRound::Slots,
+            useful_tokens: 1,
+            passes: &[PassLimit {
+                physical_rows: 1,
+                query_work: 1,
+                per_request_rows: 1,
+                ..Default::default()
+            }],
+            prefill_quantum: 1,
+            batch_slots: 1,
+        };
+
+        let costs = SpecCosts::default();
+        let intent = gpu
+            .plan_program_batch(&ready, budget, &costs)
+            .unwrap()
+            .unwrap();
+        assert_eq!(intent.entries[0].request, key);
+        assert!(slots.reserve().unwrap().is_none());
+        let stale = PlannerEpoch {
+            policy_epoch: 1,
+            ..ready.epoch
+        };
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Decode, &[row], stale),
+            Err(Error::Stale)
+        );
+        assert!(slots.reserve().unwrap().is_some());
+
+        gpu.plan_program_batch(&ready, budget, &costs)
+            .unwrap()
+            .unwrap();
+        let slot = gpu.planned_slot.as_ref().unwrap().identity();
+        assert_eq!(
+            gpu.post_planned_gpu(Phase::Decode, &[row], ready.epoch),
+            Ok(false)
+        );
+        assert_eq!(gpu.in_flight_program(), Some((gpu.serial, slot)));
+        assert!(slots.reserve().unwrap().is_none());
+        unsafe { signal.get().write_volatile(91) };
+        assert_eq!(gpu.poll_gpu(&mut [0]), Ok(true));
+        assert!(slots.reserve().unwrap().is_some());
     }
 
     #[test]
