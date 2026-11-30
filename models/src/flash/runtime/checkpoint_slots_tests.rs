@@ -60,7 +60,7 @@ fn drain(step: &mut Step<'_, 2>, cancel: bool) {
 }
 fn retired<'a>(cache: &mut ConversationCache<'a>, save: ConversationSave<'a>, step: &Step<'_, 2>) {
     let key = save.checkpoint();
-    match unsafe { save.retire(step, true) } {
+    match unsafe { save.retire(&step.retirement().unwrap()) } {
         Ok(Some(completed)) => cache.saved(completed).unwrap(),
         Ok(None) => cache.cancelled(key).unwrap(),
         Err((e, _)) => panic!("save retirement: {e:?}"),
@@ -167,10 +167,7 @@ pub(in crate::flash::runtime) fn exercise(frame: ConversationFrame<'_>) {
         bad.slot = first.checkpoint().slot;
         assert_eq!(cache.cancelled(bad), Err(Error::Stale));
         let mut step = Step::<2>::new(serial, &nodes, &[]).unwrap();
-        let first = match unsafe { first.retire(&step, true) } {
-            Err((Error::State, save)) => save,
-            _ => panic!("an undrained Step cannot publish a cut"),
-        };
+        assert!(unsafe { step.retirement() }.is_none());
         drain(&mut step, cancel);
         retired(&mut cache, first, &step);
         retired(&mut cache, second, &step);

@@ -4,7 +4,7 @@
 use super::*;
 use crate::gpu::execution::GpuDevice;
 use crate::memory::Version;
-use crate::model::runtime::{Binding as ModelBinding, DrainedStep, ProgramInfo, Round, Runtime};
+use crate::model::runtime::{Binding as ModelBinding, ProgramInfo, Round, Runtime};
 use crate::{
     ActivationState, ActivationStep, Envelope, Identity, Image, Instance, InstanceState,
     InstanceWorkspace, InstanceWorkspaceLayout, Phase, Policy, Work,
@@ -340,7 +340,7 @@ impl<'a> Runtime<'a> for Port<'_> {
     ) -> Result<usize> {
         Err(Error::State)
     }
-    fn retire(&mut self, _: &dyn DrainedStep, _: &mut [u32], _: bool) -> Result<()> {
+    fn retire(&mut self, _: crate::model::program::RetiredStep<'_>, _: &mut [u32]) -> Result<()> {
         Err(Error::State)
     }
     unsafe fn restore(&self, _: Work, _: &Version, _: &dyn ActivationStep) -> Result<()> {

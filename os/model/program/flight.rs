@@ -3,7 +3,7 @@
 use super::binding::{BindingSlot, BoundProgram};
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    model::runtime::{DrainedStep, RoundStep},
+    model::runtime::RoundStep,
     step::{Node, Status, Step},
     Device, Error, Result, Work,
 };
@@ -222,7 +222,8 @@ pub struct WithdrawnStep<'a, R, const N: usize>(PreparedStep<'a, R, N>);
 
 impl<R, const N: usize> WithdrawnStep<'_, R, N> {
     pub fn proof(&self) -> DrainedProof<'_> {
-        match self.0.step.retirement(None) {
+        // A withdrawn preparation never gave descriptors to a device.
+        match unsafe { self.0.step.retirement() } {
             Some(Err(proof)) => proof,
             _ => unreachable!("a withdrawn preparation never reached a device"),
         }
@@ -320,7 +321,12 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
                 }
             }
         }
-        Ok(flight.step.retirement(flight.output))
+        // This flight retains the original Step and every bound output cell.
+        let mut proof = unsafe { flight.step.retirement() };
+        if let Some(Ok(done)) = &mut proof {
+            done.output = flight.output;
+        }
+        Ok(proof)
     }
 
     /// Return the retained owners after collection proves no accepted users
@@ -345,12 +351,16 @@ impl<R, const N: usize> Drop for StepTicket<'_, R, N> {
 }
 
 impl<const N: usize, const B: usize> Step<'_, N, B> {
-    fn retirement<'s>(&'s self, output: Option<&'s [UnsafeCell<i64>]>) -> Option<RetiredStep<'s>> {
+    /// Collect the terminal proof once the exact Step has drained.
+    /// # Safety
+    /// This is the authoritative Step for its batch and writer ID. Its Ops
+    /// covered every device reader and producer, including visibility fences.
+    pub unsafe fn retirement(&self) -> Option<RetiredStep<'_>> {
         match self.status() {
             Status::Complete => Some(Ok(CompletedStep {
                 id: self.id(),
                 batch: self.batch(),
-                output,
+                output: None,
                 accepted: self.has_posted_work(),
             })),
             status @ (Status::Cancelled | Status::Failed(_)) => Some(Err(DrainedProof {
@@ -405,24 +415,6 @@ impl<'a> CompletedStep<'a> {
     }
 }
 
-impl DrainedStep for CompletedStep<'_> {
-    fn step_id(&self) -> u64 {
-        self.id
-    }
-
-    fn batch(&self) -> &[Work] {
-        self.batch
-    }
-
-    fn is_drained(&self) -> bool {
-        true
-    }
-
-    fn status(&self) -> Status {
-        Status::Complete
-    }
-}
-
 /// The failed or withdrawn Step has no outstanding device ownership.
 /// Drain does not prove restoration of state the Step could have changed.
 pub struct DrainedProof<'a> {
@@ -447,23 +439,5 @@ impl DrainedProof<'_> {
 
     pub fn was_accepted(&self) -> bool {
         self.accepted
-    }
-}
-
-impl DrainedStep for DrainedProof<'_> {
-    fn step_id(&self) -> u64 {
-        self.id
-    }
-
-    fn batch(&self) -> &[Work] {
-        self.batch
-    }
-
-    fn is_drained(&self) -> bool {
-        true
-    }
-
-    fn status(&self) -> Status {
-        self.status
     }
 }

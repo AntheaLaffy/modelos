@@ -1749,20 +1749,15 @@ impl<'a> FlashSlot<'a> {
         self.native = Some(r);
         result
     }
-    pub(super) fn retire_prompt(
-        &mut self,
-        step: &dyn DrainedStep,
-        out: &mut [u32],
-        publish: bool,
-    ) -> Result<()> {
-        if !step.is_drained() {
-            return Err(Error::State);
-        }
-        if step.step_id() != self.serial
-            || step.batch() != self.native.as_ref().ok_or(Error::State)?.batch
-        {
+    pub(super) fn retire_prompt(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+        let (serial, batch) = match &proof {
+            Ok(done) => (done.id(), done.batch()),
+            Err(drained) => (drained.id(), drained.batch()),
+        };
+        if serial != self.serial || batch != self.native.as_ref().ok_or(Error::State)?.batch {
             return Err(Error::Stale);
         }
+        let publish = proof.is_ok();
         self.reclaim_prompt_program()?;
         let r = self.native.as_mut().ok_or(Error::State)?;
         // Abort uses the same Step drain as success. Only now may the copy
@@ -1790,14 +1785,8 @@ impl<'a> FlashSlot<'a> {
             return Err(Error::State);
         }
         if publish && r.owned && r.banked.is_some() {
-            if step.status() != modelos_core::resources::Status::Complete {
-                return Err(Error::State);
-            }
             self.publish_native_batch(out)?;
         } else if publish && r.owned {
-            if step.status() != modelos_core::resources::Status::Complete {
-                return Err(Error::State);
-            }
             let pending_key = if let Some(cache) = self.conversation.as_ref() {
                 let frame = self.native_execution.as_ref().ok_or(Error::State)?;
                 let before = frame.saved_for(r.bank as u32).ok_or(Error::State)?.version;
@@ -1851,7 +1840,7 @@ impl<'a> FlashSlot<'a> {
         // Every `prompt_program` call is one fenced Step; `sequence` counts
         // them, so the round's stage count is the number to drive down.
         let stages = u64::from(r.sequence);
-        self.retire_conversation_save(step, publish)?;
+        self.retire_conversation_save(&proof)?;
         self.native = None;
         // The round's walk time beside its retirement, as the graph path's
         // `ROLE_GRAPH_ROUND checks` line gave it: where a composed round's

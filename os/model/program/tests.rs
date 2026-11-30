@@ -131,10 +131,6 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
             assert_eq!(proof.id(), id);
             assert_eq!(proof.status(), Status::Cancelled);
             assert!(proof.was_accepted());
-            let drained: &dyn crate::model::runtime::DrainedStep = &proof;
-            assert!(drained.is_drained());
-            assert_eq!(drained.status(), Status::Cancelled);
-            assert_eq!(drained.step_id(), id);
         }
         _ => panic!("cancellation must wait for the accepted ticket"),
     }
@@ -1097,11 +1093,8 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let Some(Ok(done)) = unsafe { flight_b.poll(&set, &mut devices) }.unwrap() else {
         panic!("the second slot's device release was visible");
     };
-    let drained: &dyn crate::model::runtime::DrainedStep = &done;
-    assert!(drained.is_drained());
-    assert_eq!(drained.status(), Status::Complete);
-    assert_eq!(drained.step_id(), id_b);
-    assert!(drained.batch().is_empty());
+    assert_eq!(done.id(), id_b);
+    assert!(done.batch().is_empty());
     let (bound_b, ()) = flight_b.retire().ok().unwrap();
     assert_eq!(gpu.channel().put(), 0);
     gpu.clear_prepared().unwrap();

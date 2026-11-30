@@ -436,23 +436,15 @@ impl<'a> Inputs<'a> {
             .map_err(kv_error)?;
         self.set_speculation(w, Speculation::EMPTY)
     }
-    pub(super) unsafe fn commit(
-        &mut self,
-        step: &dyn modelos_core::model::DrainedStep,
-    ) -> Result<()> {
-        self.commit_work(step, step.batch(), &[])
-    }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.
     pub(super) unsafe fn commit_work(
         &mut self,
-        step: &dyn modelos_core::model::DrainedStep,
+        done: &modelos_core::model::program::CompletedStep<'_>,
         work: &[Work],
         keeps: &[u32],
     ) -> Result<()> {
-        if step.status() != modelos_core::step::Status::Complete
-            || !step.is_drained()
-            || work.len() != self.assigned
+        if work.len() != self.assigned
             || (!keeps.is_empty() && keeps.len() != work.len())
         {
             return Err(Error::State);
@@ -493,7 +485,7 @@ impl<'a> Inputs<'a> {
             let keep = keeps.get(i).copied().unwrap_or(w.count);
             let record = a
                 .reservation()
-                .commit_item(step.step_id(), tokens, keep)
+                .commit_item(done.id(), tokens, keep)
                 .map_err(kv_error)?;
             records.add(i).write(record);
         }
@@ -503,7 +495,7 @@ impl<'a> Inputs<'a> {
         }
         for a in self.assignments() {
             a.reservation()
-                .release_writer_after_fence(step.step_id())
+                .release_writer_after_fence(done.id())
                 .map_err(kv_error)?;
         }
         Ok(())

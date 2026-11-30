@@ -194,7 +194,7 @@ pub(super) fn checkpoint_serving(
     let done = slot.continue_round(501, 1, &mut nodes).unwrap();
     assert_eq!((done.nodes, done.sealed), (0, true));
     step.seal().unwrap();
-    slot.retire(&step, &mut [0], true).unwrap();
+    slot.retire(unsafe { step.retirement() }.unwrap(), &mut [0]).unwrap();
     assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 1);
     let snapshot = slot
         .conversation
@@ -232,7 +232,7 @@ pub(super) fn checkpoint_serving(
     let mut cancelled = Step::<8>::open(502, &resumed).unwrap();
     cancelled.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut cancelled, signal, true);
-    slot.retire(&cancelled, &mut [123], false).unwrap();
+    slot.retire(unsafe { cancelled.retirement() }.unwrap(), &mut [123]).unwrap();
     assert_eq!(unsafe { record.read() }, before_restore);
     assert_eq!(slot.version(resumed[0]).unwrap().valid, 0);
     assert!(slot.restore_needed.is_some());
@@ -266,7 +266,8 @@ pub(super) fn checkpoint_serving(
         .complete(1, cpu_device.unwrap().poll().unwrap().unwrap())
         .unwrap();
     let mut output = [0];
-    slot.retire(&retry, &mut output, true).unwrap();
+    slot.retire(unsafe { retry.retirement() }.unwrap(), &mut output)
+        .unwrap();
     assert_eq!(output, [7]);
     slot.release(resumed[0]).unwrap();
     // Cancel a later save. The old root survives, and no deadline/frontier or
@@ -281,7 +282,7 @@ pub(super) fn checkpoint_serving(
     let mut abort_save = Step::<8>::open(504, &later).unwrap();
     abort_save.append(nodes[0]).unwrap();
     gpu_complete(&mut slot, &mut abort_save, signal, true);
-    slot.retire(&abort_save, &mut [123], false).unwrap();
+    slot.retire(unsafe { abort_save.retirement() }.unwrap(), &mut [123]).unwrap();
     assert_eq!(unsafe { record.read() }, before);
     assert_eq!(
         slot.conversation

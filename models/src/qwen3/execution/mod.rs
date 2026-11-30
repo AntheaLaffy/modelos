@@ -1239,26 +1239,30 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn retire(
         &mut self,
-        step: &dyn modelos_core::model::DrainedStep,
+        proof: modelos_core::model::program::RetiredStep<'_>,
         out: &mut [u32],
-        publish: bool,
     ) -> Result<()> {
         #[cfg(all(feature = "kernel", target_os = "none"))]
         let cpu_started = modelos_core::platform::envelope::now_ns();
-        if !step.is_drained() || self.device.in_flight() != 0 || self.device.channel().in_flight() {
+        if self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
         if self.mtp.is_some() {
-            return self.retire_mtp(step, out, publish);
+            return self.retire_mtp(proof, out);
         }
         let (id, batch, product) = match (self.current.as_ref(), self.retained.as_ref()) {
             (Some(current), None) => (current.key().bindings, current.work(), current.product()),
             (None, Some(current)) => (current.id, current.batch, current.product),
             _ => return Err(Error::State),
         };
-        if id != step.step_id() || batch != step.batch() || out.len() != step.batch().len() {
+        let (step_id, step_batch) = match &proof {
+            Ok(done) => (done.id(), done.batch()),
+            Err(drained) => (drained.id(), drained.batch()),
+        };
+        if id != step_id || batch != step_batch || out.len() != step_batch.len() {
             return Err(Error::Stale);
         }
+        let publish = proof.is_ok();
         let validation = if publish {
             match product {
                 Product::Hidden(_) => Ok(()),
@@ -1278,14 +1282,18 @@ impl<'a> Native<'a> {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
-        let state = if validation.is_ok() {
-            unsafe { self.compiler.inputs.commit(step) }
-        } else {
-            self.compiler
+        let proof = match (proof, validation) {
+            (Ok(done), Err(error)) => Err(done.reject(error)),
+            (proof, _) => proof,
+        };
+        let state = match proof {
+            Ok(done) => unsafe { self.compiler.inputs.commit_work(&done, done.batch(), &[]) },
+            Err(drained) => self
+                .compiler
                 .inputs
                 .assignments()
                 .iter()
-                .try_for_each(|a| unsafe { abort_kv_for_step(step, a.reservation()) })
+                .try_for_each(|a| unsafe { abort_kv_for_step(&drained, a.reservation()) }),
         };
         // An unknown publication/abort failure retains Compiled, its actual
         // immutable Step and all pins for recovery; it cannot become idle.
@@ -1308,11 +1316,11 @@ impl<'a> Native<'a> {
             },
             (Err(error), _) | (_, Err(error)) => Err(error),
         };
-        if publish && result.is_ok() && step.batch().len() as u32 > self.fenced_peak.0 {
+        if publish && result.is_ok() && batch.len() as u32 > self.fenced_peak.0 {
             self.fenced_peak = (
-                step.batch().len() as u32,
-                step.batch().iter().map(|w| u64::from(w.count)).sum(),
-                step.step_id(),
+                batch.len() as u32,
+                batch.iter().map(|w| u64::from(w.count)).sum(),
+                step_id,
             );
         }
         self.device.clear_prepared()?;
@@ -1334,7 +1342,7 @@ impl<'a> Native<'a> {
             let mut line = [0u8; 192];
             let mut at = 0;
             at = put(&mut line, at, b"ROLE_NATIVE_ROUND fenced serial=");
-            at = put_hex(&mut line, at, step.step_id());
+            at = put_hex(&mut line, at, step_id);
             at = put(&mut line, at, b" published=");
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
             at = put(&mut line, at, b" gpu_ns=");
@@ -1477,43 +1485,26 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
         modelos_core::memory::Error::Uncertain => Error::Quarantined,
     }
 }
-fn kv_work(
-    step: &dyn modelos_core::model::DrainedStep,
+/// Return an append writer only after the original Step has drained.
+/// # Safety
+/// The prepared Step covers the actual producers, readers and visibility
+/// fences for this private append. Its prior committed bytes remain intact.
+unsafe fn abort_kv_for_step(
+    drained: &modelos_core::model::program::DrainedProof<'_>,
     reservation: &modelos_core::memory::KvReservation,
-) -> Result<Work> {
-    if reservation.writer() != Some(step.step_id()) {
+) -> Result<()> {
+    if reservation.writer() != Some(drained.id()) {
         return Err(Error::Stale);
     }
-    let mut matches = step.batch().iter().filter(|work| {
+    let mut matches = drained.batch().iter().filter(|work| {
         work.handle == reservation.handle() && work.request == reservation.request()
     });
-    let work = *matches.next().ok_or(Error::Stale)?;
+    matches.next().ok_or(Error::Stale)?;
     if matches.next().is_some() {
         return Err(Error::Invalid);
     }
-    Ok(work)
-}
-/// Drain an append without publication after a cancelled/failed/successful
-/// Step has actually retired every accepted Op. Unknown ownership stays pinned.
-/// # Safety
-/// Every actual producer, reader and visibility dependency belongs to `step`.
-/// A pending Step is refused, never treated as a fence.
-pub unsafe fn abort_kv_for_step(
-    step: &dyn modelos_core::model::DrainedStep,
-    reservation: &modelos_core::memory::KvReservation,
-) -> Result<()> {
-    if !step.is_drained() {
-        return Err(
-            if step.status() == modelos_core::step::Status::Quarantined {
-                Error::Quarantined
-            } else {
-                Error::State
-            },
-        );
-    }
-    kv_work(step, reservation)?;
     reservation
-        .release_writer_after_fence(step.step_id())
+        .release_writer_after_fence(drained.id())
         .map_err(kv_error)
 }
 

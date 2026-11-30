@@ -49,7 +49,7 @@ fn round_service_view_exposes_a_fenced_source_beside_live_compute() {
         step.complete(1, cpu.poll().unwrap().unwrap()).unwrap();
         let view: &dyn RoundStep = &step;
         assert_eq!(view.status(), Status::Running);
-        assert!(!view.is_drained());
+        assert!(!step.is_drained());
         assert!(matches!(
             view.completed_node(1).unwrap().op,
             Op::Cpu { args: 7, .. }
@@ -563,12 +563,7 @@ fn owned_rounds_keep_their_batch_through_moves_backpressure_and_fences() {
 }
 
 #[test]
-fn a_multi_node_round_reads_through_the_same_drained_view() {
-    // A graph round's node count is larger than a native round's, so retire
-    // must read a finished Step without pinning that count. Two nodes and
-    // two Work in one Step go through the same view a single-node round
-    // goes through.
-    use crate::model::runtime::DrainedStep;
+fn a_multi_node_round_produces_its_exact_terminal_proof() {
     let nodes = [
         Node {
             device: 0,
@@ -616,28 +611,18 @@ fn a_multi_node_round_reads_through_the_same_drained_view() {
         },
     ];
     let mut step = Step::<2, 2>::new(7, &nodes, &work).unwrap();
-    {
-        let view: &dyn DrainedStep = &step;
-        assert_eq!(view.step_id(), 7);
-        assert_eq!(
-            view.batch().len(),
-            2,
-            "the round's own Work, not a fixed one"
-        );
-        // The view is what retire sees; it reports the Step's own
-        // lifecycle, so a round that has not run reads Ready.
-        assert_eq!(view.status(), Status::Ready);
-        assert!(!view.is_drained());
-    }
+    assert!(unsafe { step.retirement() }.is_none());
     let mut a = Queue::default();
     let mut b = Queue::default();
     step.post_ready(&mut [&mut a, &mut b]).unwrap();
     step.complete(0, a.poll().unwrap().unwrap()).unwrap();
     step.post_ready(&mut [&mut a, &mut b]).unwrap();
     step.complete(1, b.poll().unwrap().unwrap()).unwrap();
-    let view: &dyn DrainedStep = &step;
-    assert_eq!(view.status(), Status::Complete);
-    assert!(view.is_drained());
+    let Some(Ok(done)) = (unsafe { step.retirement() }) else {
+        panic!("the owner collected both node fences");
+    };
+    assert_eq!(done.id(), 7);
+    assert_eq!(done.batch(), &work);
 }
 
 /// The model's channel must survive an unload. A park hands its channel to
@@ -728,9 +713,8 @@ fn unload_keeps_the_channel_it_detaches_for_the_rebuild() {
         }
         fn retire(
             &mut self,
-            _: &dyn crate::model::runtime::DrainedStep,
+            _: crate::model::program::RetiredStep<'_>,
             _: &mut [u32],
-            _: bool,
         ) -> Result<()> {
             Err(Error::State)
         }
@@ -810,7 +794,7 @@ mod continuation {
             channel::{Aliases, Channel, Pending},
             execution::{Flight, GpuDevice},
         },
-        model::{Binding, DrainedStep, ProgramInfo, Round, RoundStage, Runtime},
+        model::{program::RetiredStep, Binding, ProgramInfo, Round, RoundStage, Runtime},
         resources::table::Table,
     };
     use core::cell::Cell;
@@ -1248,14 +1232,13 @@ mod continuation {
                 sealed: c.rounds.get() == 0 || completed + 1 == c.rounds.get(),
             })
         }
-        fn retire(
-            &mut self,
-            step: &dyn DrainedStep,
-            output: &mut [u32],
-            publish: bool,
-        ) -> Result<()> {
-            assert!(step.is_drained());
-            assert_eq!(step.step_id(), self.serial);
+        fn retire(&mut self, proof: RetiredStep<'_>, output: &mut [u32]) -> Result<()> {
+            let (id, status) = match proof {
+                Ok(done) => (done.id(), Status::Complete),
+                Err(drained) => (drained.id(), drained.status()),
+            };
+            let publish = status == Status::Complete;
+            assert_eq!(id, self.serial);
             if self.retained.is_some() {
                 if self.cpu.counts.fail_retire.get() {
                     return Err(Error::Engine);
@@ -1273,7 +1256,7 @@ mod continuation {
             }
             c.retired.set(c.retired.get() + 1);
             c.published.set(publish);
-            c.status.set(Some(step.status()));
+            c.status.set(Some(status));
             // Continuation errors must also reach the owner if abort itself
             // succeeds, rather than being swallowed by retire's Ok.
             if self.retained.is_some() && !publish {

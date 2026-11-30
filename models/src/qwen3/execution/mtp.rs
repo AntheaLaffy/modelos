@@ -839,24 +839,28 @@ impl<'a> Native<'a> {
     }
     pub(super) fn retire_mtp(
         &mut self,
-        step: &dyn modelos_core::model::DrainedStep,
+        proof: modelos_core::model::program::RetiredStep<'_>,
         out: &mut [u32],
-        publish: bool,
     ) -> Result<()> {
         let round = self.mtp.as_ref().ok_or(Error::State)?;
-        if round.batch != step.batch()
-            || round.serial != step.step_id()
-            || out.len() != round.batch.len()
-        {
+        let (serial, batch) = match &proof {
+            Ok(done) => (done.id(), done.batch()),
+            Err(drained) => (drained.id(), drained.batch()),
+        };
+        if round.batch != batch || round.serial != serial || out.len() != round.batch.len() {
             return Err(Error::Stale);
         }
-        if !publish || round.pass != Pass::Done {
+        let Ok(done) = proof else {
+            self.in_place_failed = true;
+            return Err(Error::Quarantined);
+        };
+        if round.pass != Pass::Done {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
         if let Err(error) = unsafe {
             self.compiler.inputs.commit_work(
-                step,
+                &done,
                 &round.whole_work[..round.whole_active],
                 &round.whole_keep[..round.whole_active],
             )

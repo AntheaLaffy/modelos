@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Model-independent compiler/device ports. Bindings borrow retained model
 //! storage; the engine owns scheduling, its Step and completion publication.
-use super::program::{BindingSlots, PreparedProgramStep, SlotLease, StepId};
+use super::program::{BindingSlots, PreparedProgramStep, RetiredStep, SlotLease, StepId};
 use crate::{
     engine::policy::batch::{
         PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
@@ -69,41 +69,17 @@ pub struct StateContract {
     pub recurrent: HistoryWrites,
     pub draft: HistoryWrites,
 }
-/// What a model reads from a finished Step, independent of its node budget.
-///
-/// A round's node count is the model's business: a native round is one
-/// dispatch, a graph round is every Op its stages emit. Retire therefore
-/// sees this view rather than a `Step<'_, 1>`, so a model's signature does
-/// not have to pin the owner's const parameter.
-pub trait DrainedStep {
-    fn step_id(&self) -> u64;
-    fn batch(&self) -> &[Work];
-    fn is_drained(&self) -> bool;
-    fn status(&self) -> Status;
-}
 /// Read-only owner view of the current round. A completed node has its actual
 /// Device ticket collected; another node may still own live device readers.
 /// This view neither posts work nor lets a runtime reclaim those readers.
-pub trait RoundStep: DrainedStep {
+pub trait RoundStep {
+    fn step_id(&self) -> u64;
+    fn status(&self) -> Status;
     /// Global indices of the descriptors still retained in this Step.
     fn node_range(&self) -> core::ops::Range<usize>;
     /// Refuse pending, in-flight or reclaimed descriptors. Success describes
     /// a collected Op; check the Step's status before discovering more work.
     fn completed_node(&self, index: u16) -> Result<Node<'_>>;
-}
-impl<const N: usize, const B: usize> DrainedStep for crate::Step<'_, N, B> {
-    fn step_id(&self) -> u64 {
-        self.id()
-    }
-    fn batch(&self) -> &[Work] {
-        self.batch()
-    }
-    fn is_drained(&self) -> bool {
-        self.is_drained()
-    }
-    fn status(&self) -> Status {
-        self.status()
-    }
 }
 
 /// A model-owned immutable argument schema. Its data contains borrowed
@@ -390,7 +366,7 @@ pub trait Runtime<'a> {
         Ok(RoundStage::COMPLETE)
     }
     /// Complete readback and Commit, or abort after real Step drainage.
-    fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()>;
+    fn retire(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()>;
     /// # Safety
     /// The original known-input span and whole Step's data/MMU fences match
     /// this exact private KV reservation; metadata alone supplies no restore.

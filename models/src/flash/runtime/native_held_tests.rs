@@ -114,7 +114,7 @@ with patch.object(flash_image,'directory',configured):
         assert!(matches!(nodes[0].op,Op::Cpu {kernel,..} if kernel==crate::flash::walk::HELD));
         let mut step=Step::<1,8>::new(72,&nodes,&batch).unwrap();
         let mut answers=[0;8];
-        assert_eq!(slot.retire(&step,&mut answers,true),Err(Error::State));
+        assert!(unsafe { step.retirement() }.is_none());
         let mut unused_gpu=One {ticket:None};
         assert_eq!(step.post_ready(&mut [&mut unused_gpu,slot.cpu.as_mut().unwrap()]),Ok(1));
         assert!(unused_gpu.ticket.is_none());
@@ -122,7 +122,8 @@ with patch.object(flash_image,'directory',configured):
         step.complete(1,slot.cpu.as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
         assert_eq!(step.status(),Status::Complete);
         assert_eq!(step.batch(),batch);
-        slot.retire(&step,&mut answers,true).unwrap();
+        slot.retire(unsafe { step.retirement() }.unwrap(), &mut answers)
+            .unwrap();
         assert_eq!(answers,[7,7,7,7,31,32,33,34]);
         assert_eq!(slot.requests.iter().flatten().map(|r|r.frontier).collect::<Vec<_>>(),frontiers);
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());

@@ -12,8 +12,7 @@ use modelos_core::{
         },
         Version,
     },
-    model::DrainedStep,
-    resources::Status,
+    model::program::RetiredStep,
     Error, Result,
 };
 
@@ -162,7 +161,7 @@ impl<'a> ConversationSave<'a> {
     }
     /// Return a retention key only after this exact successful save Step.
     /// A failed/cancelled or nonpublishing drain leaves the old policy intact.
-    /// An unrelated/undrained Step returns this pending record to its owner.
+    /// An unrelated proof returns this pending record to its owner.
     /// # Safety
     /// This exact Step contained and drained the common CopyPlan's SAVE,
     /// including its real device/data fences. All producers, descriptors and
@@ -170,14 +169,17 @@ impl<'a> ConversationSave<'a> {
     /// completion or encoded plan alone does not satisfy this contract.
     pub unsafe fn retire(
         self,
-        step: &dyn DrainedStep,
-        publish: bool,
+        proof: &RetiredStep<'_>,
     ) -> core::result::Result<Option<CachedCheckpoint<'a, ConversationCheckpoint>>, (Error, Self)>
     {
-        if step.step_id() != self.serial || !step.is_drained() {
+        let serial = match proof {
+            Ok(done) => done.id(),
+            Err(drained) => drained.id(),
+        };
+        if serial != self.serial {
             return Err((Error::State, self));
         }
-        if !publish || step.status() != Status::Complete {
+        if proof.is_err() {
             return Ok(None);
         }
         let tokens = match self.frame.tokens(self.checkpoint.slot) {
@@ -218,14 +220,17 @@ impl ConversationRestore<'_> {
     /// preserving the Version here does not repair partially written bytes.
     pub unsafe fn retire(
         self,
-        step: &dyn DrainedStep,
-        publish: bool,
+        proof: &RetiredStep<'_>,
         destination: *mut Version,
     ) -> core::result::Result<bool, (Error, Self)> {
-        if step.step_id() != self.serial || !step.is_drained() {
+        let serial = match proof {
+            Ok(done) => done.id(),
+            Err(drained) => drained.id(),
+        };
+        if serial != self.serial {
             return Err((Error::State, self));
         }
-        if !publish || step.status() != Status::Complete {
+        if proof.is_err() {
             return Ok(false);
         }
         if state::copy_version(destination, &self.checkpoint.version) != 0 {

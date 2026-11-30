@@ -249,8 +249,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
     ) -> Result<os_model::RoundStage> {
         self.native_mut().continue_mtp(serial, nodes)
     }
-    fn retire(&mut self, s: &dyn os_model::DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
-        self.native_mut().retire(s, o, p)
+    fn retire(&mut self, proof: os_model::program::RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+        self.native_mut().retire(proof, out)
     }
     unsafe fn restore(&self, w: Work, v: &Version, s: &dyn ActivationStep) -> Result<()> {
         self.native().restore(w, v, s)

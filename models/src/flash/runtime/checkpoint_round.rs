@@ -64,14 +64,13 @@ impl<'a> FlashSlot<'a> {
     }
     pub(in crate::flash::runtime) fn retire_conversation_save(
         &mut self,
-        step: &dyn DrainedStep,
-        publish: bool,
+        proof: &RetiredStep<'_>,
     ) -> Result<()> {
         let r = self.native.as_mut().ok_or(Error::State)?;
         for pending in &mut r.conversation_saves {
             if let Some(save) = pending.take() {
                 let key = save.checkpoint();
-                match unsafe { save.retire(step, publish) } {
+                match unsafe { save.retire(proof) } {
                     Ok(Some(completed)) => self
                         .conversation
                         .as_mut()
@@ -89,7 +88,7 @@ impl<'a> FlashSlot<'a> {
                 }
             }
         }
-        if publish {
+        if proof.is_ok() {
             if let Some(plan) = r.banked.as_ref() {
                 for g in plan.groups[..plan.count].iter().flatten() {
                     if let Some(request) = self.requests.iter_mut().flatten().find(|q| {

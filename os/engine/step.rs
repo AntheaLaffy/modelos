@@ -508,6 +508,12 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
 }
 
 impl<const N: usize, const B: usize> crate::model::runtime::RoundStep for Step<'_, N, B> {
+    fn step_id(&self) -> u64 {
+        self.id()
+    }
+    fn status(&self) -> Status {
+        self.status()
+    }
     fn node_range(&self) -> core::ops::Range<usize> {
         self.first..self.first + self.count
     }
@@ -627,7 +633,7 @@ impl<'a> ProgramRound<'a> {
         let (retired, rejection) = match self.phase.as_mut().ok_or(Error::State)? {
             ProgramPhase::Prepared(_) => return Ok(false),
             ProgramPhase::Withdrawn(step, reason) => {
-                (native.retire(&step.proof(), output, false), *reason)
+                (native.retire(Err(step.proof()), output), *reason)
             }
             ProgramPhase::Flight(ticket) => {
                 ticket.service(|step| native.service(step, &mut []))?;
@@ -638,10 +644,7 @@ impl<'a> ProgramRound<'a> {
                 else {
                     return Ok(false);
                 };
-                let retired = match proof {
-                    Ok(done) => native.retire(&done, output, true),
-                    Err(drained) => native.retire(&drained, output, false),
-                };
+                let retired = native.retire(proof, output);
                 *busy_ns = ticket.device_busy_ns();
                 (retired, None)
             }
@@ -1375,11 +1378,11 @@ impl<'a> Gpu<'a> {
         let continued = task.continue_round(|serial, completed, nodes| {
             native.continue_round(serial, completed, nodes)
         });
-        if !task.is_drained() {
+        // The Instance owns the exact original task and immutable batch.
+        let Some(proof) = (unsafe { task.retirement() }) else {
             return Ok(false);
-        }
-        let publish = task.status() == Status::Complete;
-        let result = native.retire(task, output, publish).and(continued);
+        };
+        let result = native.retire(proof, output).and(continued);
         if !native.is_idle() {
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             {

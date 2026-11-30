@@ -270,22 +270,25 @@ impl<'a> FlashSlot<'a> {
     }
     pub(super) fn retire_conversation_restore(
         &mut self,
-        step: &dyn DrainedStep,
+        proof: RetiredStep<'_>,
         out: &mut [u32],
-        publish: bool,
     ) -> Result<()> {
         let pending = self.restore_step.as_ref().ok_or(Error::State)?;
-        if step.step_id() != self.serial || step.batch() != pending.batch {
+        let (serial, batch) = match &proof {
+            Ok(done) => (done.id(), done.batch()),
+            Err(drained) => (drained.id(), drained.batch()),
+        };
+        if serial != self.serial || batch != pending.batch {
             return Err(Error::Stale);
         }
-        if !step.is_drained() || publish || out.len() != pending.batch.len() {
+        if proof.is_ok() || out.len() != pending.batch.len() {
             return Err(Error::State);
         }
         self.reclaim_prompt_program()?;
         let pending = self.restore_step.take().ok_or(Error::State)?;
         // Cancellation may have copied only part of the running state.
         // Preserve restore_needed and its immutable slot until retry/reset.
-        match unsafe { pending.transfer.retire(step, false, core::ptr::null_mut()) } {
+        match unsafe { pending.transfer.retire(&proof, core::ptr::null_mut()) } {
             Ok(false) => Ok(()),
             _ => Err(Error::State),
         }

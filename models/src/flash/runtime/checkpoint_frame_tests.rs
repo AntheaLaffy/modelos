@@ -172,7 +172,7 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
     root_step
         .complete(0, port.poll().unwrap().unwrap())
         .unwrap();
-    let root = match unsafe { root.retire(&root_step, true) } {
+    let root = match unsafe { root.retire(&root_step.retirement().unwrap()) } {
         Ok(Some(root)) => root,
         _ => panic!("the completed root precedes the pending saves"),
     };
@@ -186,14 +186,11 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         let save = unsafe { frame.prepare_save(slot, 0, version, &sequence, serial) }.unwrap();
         let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
         let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
-        let save = match unsafe { save.retire(&other, true) } {
+        let save = match unsafe { save.retire(&other.retirement().unwrap()) } {
             Err((Error::State, save)) => save,
             _ => panic!("an unrelated completion cannot publish the save"),
         };
-        let save = match unsafe { save.retire(&step, true) } {
-            Err((Error::State, save)) => save,
-            _ => panic!("the pending Step still owns the slot"),
-        };
+        assert!(unsafe { step.retirement() }.is_none());
         let mut port = Port(None);
         assert_eq!(step.post_ready(&mut [&mut port]).unwrap(), 1);
         if cancel {
@@ -215,7 +212,11 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
                 Status::Complete
             }
         );
-        let completed = match unsafe { save.retire(&step, publish) } {
+        let proof = match unsafe { step.retirement() }.unwrap() {
+            Ok(done) if !publish => Err(done.reject(Error::State)),
+            proof => proof,
+        };
+        let completed = match unsafe { save.retire(&proof) } {
             Ok(completed) => completed,
             Err(_) => panic!("the matching drained Step retires its metadata"),
         };
@@ -268,14 +269,11 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
         let restore = unsafe { frame.prepare_restore(root.snapshot, serial) }.unwrap();
         let mut step = Step::<1>::new(serial, &nodes, &[]).unwrap();
         let other = Step::<1>::new(serial + 100, &[], &[]).unwrap();
-        let restore = match unsafe { restore.retire(&other, true, &mut destination) } {
+        let restore = match unsafe { restore.retire(&other.retirement().unwrap(), &mut destination) } {
             Err((Error::State, restore)) => restore,
             _ => panic!("another Step cannot publish restored lineage"),
         };
-        let restore = match unsafe { restore.retire(&step, true, &mut destination) } {
-            Err((Error::State, restore)) => restore,
-            _ => panic!("restore is still pending"),
-        };
+        assert!(unsafe { step.retirement() }.is_none());
         assert_eq!(destination, before);
         let mut port = Port(None);
         step.post_ready(&mut [&mut port]).unwrap();
@@ -287,7 +285,11 @@ fn save_metadata_follows_the_exact_step(frame: ConversationFrame<'_>) {
             completion.result = Err(Error::Engine);
         }
         step.complete(0, completion).unwrap();
-        let restored = match unsafe { restore.retire(&step, publish, &mut destination) } {
+        let proof = match unsafe { step.retirement() }.unwrap() {
+            Ok(done) if !publish => Err(done.reject(Error::State)),
+            proof => proof,
+        };
+        let restored = match unsafe { restore.retire(&proof, &mut destination) } {
             Ok(restored) => restored,
             Err(_) => panic!("the exact drained restore retires"),
         };
@@ -356,7 +358,7 @@ fn cached_keys_and_the_live_key_rotate_without_overwriting_retained_slots(
         let mut port = Port(None);
         step.post_ready(&mut [&mut port]).unwrap();
         step.complete(0, port.poll().unwrap().unwrap()).unwrap();
-        let completed = match unsafe { save.retire(&step, true) } {
+        let completed = match unsafe { save.retire(&step.retirement().unwrap()) } {
             Ok(Some(completed)) => completed,
             _ => panic!("only a completed save is retained"),
         };

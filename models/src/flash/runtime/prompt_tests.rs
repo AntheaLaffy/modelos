@@ -954,7 +954,10 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                 // whose actual accepted Op could still execute later.
                 let mut foreign = Step::<2>::open(92, &batch).unwrap();
                 foreign.cancel();
-                assert_eq!(slot.retire(&foreign, &mut output, false), Err(Error::Stale));
+                assert_eq!(
+                    slot.retire(unsafe { foreign.retirement() }.unwrap(), &mut output),
+                    Err(Error::Stale)
+                );
                 if mode == 0 {
                     step.cancel();
                 } else {
@@ -985,11 +988,17 @@ fn prompt_inputs_retire_on_the_same_step_without_publishing_an_unfinished_prefix
                         // this is a failure case, never a completed prefix.
                         assert_eq!(slot.continue_round(91, 1, &mut nodes), Err(Error::State));
                         step.seal().unwrap();
-                        assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+                        assert_eq!(
+                            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
+                            Err(Error::State)
+                        );
                     }
                 }
-                assert!(step.is_drained());
-                slot.retire(&step, &mut output, false).unwrap();
+                let proof = match unsafe { step.retirement() }.unwrap() {
+                    Ok(done) => Err(done.reject(Error::State)),
+                    Err(drained) => Err(drained),
+                };
+                slot.retire(proof, &mut output).unwrap();
                 assert_eq!(slot.requests[0].as_ref().unwrap().frontier, 1);
                 assert_eq!(output, [0xdeadbeef]);
                 assert!(slot.is_idle());
@@ -2544,7 +2553,7 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
             assert!(!step.is_drained());
-            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert!(unsafe { step.retirement() }.is_none());
             assert_eq!(output, [0xdeadbeef]);
             let phase = slot.native.as_ref().unwrap().phase;
             if other_bank && !scan_join && phase == super::Phase::GroupGpu {
@@ -2574,7 +2583,7 @@ with patch.object(flash_image,'directory',configured):
             if cancel_at == Some(phase) {
                 step.cancel();
                 assert_eq!(step.status(), Status::Draining);
-                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                assert!(unsafe { step.retirement() }.is_none());
             }
             let cpu_first = sources == SourceCase::Default || mode != 1;
             assert_eq!(
@@ -2615,7 +2624,7 @@ with patch.object(flash_image,'directory',configured):
                         .unwrap();
                     assert!(!step.is_drained());
                     assert!(slot.device.as_mut().unwrap().poll().unwrap().is_none());
-                    assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                    assert!(unsafe { step.retirement() }.is_none());
                     assert_eq!(slot.native.as_ref().unwrap().phase, phase);
                     copies +=
                         append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port);
@@ -2626,7 +2635,7 @@ with patch.object(flash_image,'directory',configured):
                         );
                     if cancel_copy {
                         step.cancel();
-                        assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                        assert!(unsafe { step.retirement() }.is_none());
                     }
                     if copies != 0 && copy_port.loan.is_some() && mode % 2 == 0 {
                         let ring = slot.native.as_ref().unwrap().ring;
@@ -2655,7 +2664,7 @@ with patch.object(flash_image,'directory',configured):
                         );
                         assert!(round.fill.is_some());
                         assert!(!step.is_drained());
-                        assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                        assert!(unsafe { step.retirement() }.is_none());
                     }
                     if mixed_native {
                         assert!(
@@ -2906,7 +2915,7 @@ with patch.object(flash_image,'directory',configured):
                 // still owns the cancelled Step and must actually complete.
                 assert!(!step.is_drained());
                 assert!(cpu_device.poll().unwrap().is_none());
-                assert_eq!(slot.retire(&step, &mut output, false), Err(Error::State));
+                assert!(unsafe { step.retirement() }.is_none());
                 assert!(worker.run_one(&mut Source(&filler)));
                 assert_eq!(
                     append_prompt_copy(&mut slot, &mut step, &mut cpu_device, &mut copy_port),
@@ -2999,7 +3008,10 @@ with patch.object(flash_image,'directory',configured):
             };
             let work = slot.requests[0].as_ref().unwrap().work;
             slot.requests[0].as_mut().unwrap().work.request += 1;
-            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::Stale));
+            assert_eq!(
+                slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
+                Err(Error::Stale)
+            );
             assert_eq!(output, [0xdeadbeef]);
             assert_eq!(
                 unsafe {
@@ -3049,7 +3061,8 @@ with patch.object(flash_image,'directory',configured):
         }
         if cancel_at.is_some() {
             assert_eq!(step.status(), Status::Cancelled);
-            slot.retire(&step, &mut output, false).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output)
+                .unwrap();
             assert_eq!(output, [0xdeadbeef]);
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
@@ -3075,7 +3088,8 @@ with patch.object(flash_image,'directory',configured):
             );
             assert!(restores <= 1);
             assert_eq!(slot.version(batch[0]).unwrap().valid, 0);
-            slot.retire(&step, &mut output, true).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output)
+                .unwrap();
             let v = slot.version(batch[0]).unwrap();
             assert_eq!(v.position, u64::from(start + rows));
             assert_eq!(
@@ -3107,7 +3121,8 @@ with patch.object(flash_image,'directory',configured):
                 )
             );
             assert!(restores <= 1);
-            slot.retire(&step, &mut output, true).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output)
+                .unwrap();
             let v = slot.version(batch[0]).unwrap();
             assert_eq!(v.position, u64::from(start + expected.keep));
             assert_eq!(v.history, if expected.known { [8, 9] } else { [7, 8] });
@@ -3159,9 +3174,14 @@ with patch.object(flash_image,'directory',configured):
             let (_, keep, generated) = slot.native_window_ready().unwrap();
             assert_eq!((keep, generated), (expected.keep, expected.drafts));
             assert_eq!(slot.native_mtp_ready().is_some(), expected.mtp);
-            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert_eq!(
+                slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
+                Err(Error::State)
+            );
             assert_eq!(output, [0xdeadbeef]);
-            slot.retire(&step, &mut output, false).unwrap();
+            let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
+            slot.retire(Err(done.reject(Error::State)), &mut output)
+                .unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else if native_rows.is_some() {
@@ -3181,9 +3201,14 @@ with patch.object(flash_image,'directory',configured):
             assert_eq!(tails, g.layers);
             assert_eq!(mtp, 0);
             assert!(slot.native_body_ready().is_some());
-            assert_eq!(slot.retire(&step, &mut output, true), Err(Error::State));
+            assert_eq!(
+                slot.retire(unsafe { step.retirement() }.unwrap(), &mut output),
+                Err(Error::State)
+            );
             assert_eq!(output, [0xdeadbeef]);
-            slot.retire(&step, &mut output, false).unwrap();
+            let done = unsafe { step.retirement() }.unwrap().ok().unwrap();
+            slot.retire(Err(done.reject(Error::State)), &mut output)
+                .unwrap();
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, prior_bank);
         } else {
@@ -3227,7 +3252,8 @@ with patch.object(flash_image,'directory',configured):
                     "next source fills behind every active ring group in this fixture"
                 );
             }
-            slot.retire(&step, &mut output, true).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut output)
+                .unwrap();
             assert_eq!(output, [7 + rows]);
             assert_eq!(slot.requests[0].as_ref().unwrap().frontier, start + rows);
             assert_eq!(slot.requests[0].as_ref().unwrap().bank, Some(selected));
@@ -3305,7 +3331,8 @@ with patch.object(flash_image,'directory',configured):
                 .unwrap();
             assert_eq!(held.status(), Status::Complete);
             let mut answer = [0xdeadbeef];
-            slot.retire(&held, &mut answer, true).unwrap();
+            slot.retire(unsafe { held.retirement() }.unwrap(), &mut answer)
+                .unwrap();
             assert_eq!(answer, output);
             assert_eq!(slot.version(batch[0]).unwrap(), version);
             assert_eq!(slot.alone_windows, alone);
@@ -4026,7 +4053,8 @@ fn drive_banked<'a>(
         slot.reserve(replacement, &[91, 92, 93], 1).unwrap();
     }
     let mut output = [0xdeadbeef; 2];
-    slot.retire(&step, &mut output, cancel.is_none()).unwrap();
+    slot.retire(unsafe { step.retirement() }.unwrap(), &mut output)
+        .unwrap();
     if cancel.is_some() {
         assert_eq!(slot.conversation.as_ref().unwrap().retained().count(), 0);
         if cancel == Some(super::Phase::ConversationSave) {
@@ -4157,7 +4185,7 @@ fn drive_banked_restore<'a>(
             .unwrap();
         if cancel {
             assert!(step.is_drained());
-            slot.retire(&step, &mut [0], false).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut [0]).unwrap();
             assert_eq!(slot.restore_needed, Some(key));
             assert_eq!(
                 unsafe {
@@ -4184,7 +4212,7 @@ fn drive_banked_restore<'a>(
             step.append(nodes[0]).unwrap();
             step.cancel();
             assert!(step.is_drained());
-            slot.retire(&step, &mut [0], false).unwrap();
+            slot.retire(unsafe { step.retirement() }.unwrap(), &mut [0]).unwrap();
         }
         assert_eq!(slot.native_execution.as_ref().unwrap().version(0), sibling);
         assert!(slot

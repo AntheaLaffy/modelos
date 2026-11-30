@@ -19,7 +19,7 @@ use modelos_core::{
         program::Storage,
     },
     memory::Version,
-    model::{self as os_model, DrainedStep, ProgramInfo, Runtime},
+    model::{self as os_model, program::RetiredStep, ProgramInfo, Runtime},
     step::ROUND_NODES,
     step::{Node, Op},
     ActivationStep, Error, Image, Phase, Result, Work,
@@ -3142,16 +3142,16 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     /// validates each against the vocabulary before the value is handed out,
     /// so a graph that wrote a token outside the Image's vocabulary is an
     /// error rather than a plausible number.
-    fn retire(&mut self, step: &dyn DrainedStep, out: &mut [u32], publish: bool) -> Result<()> {
-        if !step.is_drained() {
-            note(b"ROLE_GRAPH_UNDRAINED serial=", &[(b"", self.serial)]);
-            return Err(Error::State);
-        }
+    fn retire(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
         if self.restore_step.is_some() {
-            return self.retire_conversation_restore(step, out, publish);
+            return self.retire_conversation_restore(proof, out);
         } else if self.native.is_some() {
-            return self.retire_prompt(step, out, publish);
+            return self.retire_prompt(proof, out);
         }
+        let batch = match &proof {
+            Ok(done) => done.batch(),
+            Err(drained) => drained.batch(),
+        };
         // The drained round's Program gives its staging back for the next.
         if self.program.is_some() {
             if let Some(device) = self.device.as_mut() {
@@ -3189,10 +3189,10 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 ],
             );
         }
-        if out.len() != step.batch().len() {
+        if out.len() != batch.len() {
             return Err(Error::Invalid);
         }
-        if !publish {
+        if proof.is_err() {
             return Ok(());
         }
         // A bound slot's round extends its Requests' sequences: a window's
@@ -3385,7 +3385,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 request.draft_count = draft_count;
                 request.drafts_at = request.frontier;
             }
-            for (j, work) in step.batch().iter().enumerate() {
+            for (j, work) in batch.iter().enumerate() {
                 let request = self.requests[self.slot(*work)?]
                     .as_ref()
                     .ok_or(Error::State)?;
