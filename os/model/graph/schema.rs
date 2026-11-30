@@ -179,22 +179,28 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
         segment: u32,
         operands: &[Operand],
     ) -> Result<()> {
-        if operands.len() > OPERANDS || self.stage_count == self.stages.len() {
+        if operands.len() > OPERANDS {
             return Err(Error::Capacity);
         }
-        let op = self.name(op)?;
-        let mut list = [Operand::default(); OPERANDS];
-        list[..operands.len()].copy_from_slice(operands);
-        self.stages[self.stage_count] = StageSpec {
-            op,
+        let mut stage = StageSpec {
             first,
             last,
             every,
             residues,
             segment,
             count: operands.len() as u32,
-            operands: list,
+            ..StageSpec::default()
         };
+        stage.operands[..operands.len()].copy_from_slice(operands);
+        self.push_stage(op, stage)
+    }
+
+    fn push_stage(&mut self, op: &str, mut stage: StageSpec) -> Result<()> {
+        if self.stage_count == self.stages.len() {
+            return Err(Error::Capacity);
+        }
+        stage.op = self.name(op)?;
+        self.stages[self.stage_count] = stage;
         self.stage_count += 1;
         Ok(())
     }
@@ -258,15 +264,8 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
                         *operand
                     };
                 }
-                self.stage(
-                    graph.name(stage.op)?,
-                    stage.first,
-                    stage.last,
-                    stage.every,
-                    stage.residues,
-                    stage.segment,
-                    &stage.operands[..stage.count as usize],
-                )?;
+                stage.operands[stage.count as usize..].fill(Operand::default());
+                self.push_stage(graph.name(stage.op)?, stage)?;
             }
             Ok(())
         })();
@@ -366,9 +365,8 @@ pub struct Graph<'a> {
     vocabulary_abi: u32,
 }
 
-fn read<T: Copy>(data: &[u8], at: usize) -> Result<T> {
-    let end = at.checked_add(size_of::<T>()).ok_or(Error::Invalid)?;
-    let bytes = data.get(at..end).ok_or(Error::Invalid)?;
+fn read<T: Copy>(data: &[u8]) -> Result<T> {
+    let bytes = data.get(..size_of::<T>()).ok_or(Error::Invalid)?;
     // Safety: the slice holds size_of::<T>() bytes, and T is a plain
     // `repr(C)` record of integers, valid for any bit pattern.
     Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<T>()) })
@@ -385,7 +383,7 @@ fn take_records<const WIDTH: usize>(
 
 impl<'a> Graph<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
-        let header: Header = read(data, 0)?;
+        let header: Header = read(data)?;
         if header.magic != MAGIC || header.version != 1 || header.buffers as usize > MAX_BUFFERS {
             return Err(Error::Invalid);
         }
@@ -529,13 +527,13 @@ impl<'a> Graph<'a> {
         self.buffers.len() as u32
     }
     pub fn buffer(&self, index: u32) -> Result<BufferSpec> {
-        read(self.buffers.get(index as usize).ok_or(Error::Invalid)?, 0)
+        read(self.buffers.get(index as usize).ok_or(Error::Invalid)?)
     }
     pub fn stages(&self) -> u32 {
         self.stages.len() as u32
     }
     pub fn stage(&self, index: u32) -> Result<StageSpec> {
-        read(self.stages.get(index as usize).ok_or(Error::Invalid)?, 0)
+        read(self.stages.get(index as usize).ok_or(Error::Invalid)?)
     }
     /// The NUL-terminated name at `offset` in the names.
     pub fn name(&self, offset: u32) -> Result<&'a str> {
