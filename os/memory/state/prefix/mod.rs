@@ -39,8 +39,9 @@ pub enum PrefixPublish {
     Pending(u64),
     Published,
 }
+use super::checked::storage;
 use core::{
-    mem::{align_of, size_of},
+    mem::size_of,
     ptr,
     sync::atomic::{fence, Ordering},
 };
@@ -50,17 +51,6 @@ const SAVING: u32 = 1;
 pub(in crate::memory) const READY: u32 = 2;
 const MOVING: u32 = 3;
 const INVALIDATED: u32 = 4;
-fn storage<T>(p: *const T, n: u64) -> bool {
-    let a = p as usize as u64;
-    let Some(bytes) = n.checked_mul(size_of::<T>() as u64) else {
-        return false;
-    };
-    n == 0
-        || (a != 0
-            && a % align_of::<T>() as u64 == 0
-            && bytes <= isize::MAX as u64
-            && a.checked_add(bytes).is_some())
-}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct Node {
@@ -121,7 +111,7 @@ unsafe fn insert(
     length: u64,
     value: *mut Entry,
 ) -> Result<()> {
-    if !storage(t, 1) || !storage(key, length) || length == 0 || value.is_null() {
+    if storage(t, 1).is_err() || storage(key, length).is_err() || length == 0 || value.is_null() {
         return Err(Error::Invalid);
     }
     let mut parent = ptr::addr_of_mut!((*t).root);
@@ -217,7 +207,7 @@ unsafe fn longest(
     key: *const u32,
     limit: u64,
 ) -> *const Node {
-    if !storage(t, 1) || !storage(key, limit) || limit == 0 {
+    if storage(t, 1).is_err() || storage(key, limit).is_err() || limit == 0 {
         return ptr::null();
     }
     let mut parent = ptr::addr_of!((*t).root);
@@ -379,7 +369,7 @@ pub unsafe fn initialize(
     identity: StateValidity,
     capacity: [u64; TIERS],
 ) -> Result<()> {
-    if !storage(c, 1) {
+    if storage(c, 1).is_err() {
         return Err(Error::Invalid);
     }
     let ram = (size_of::<Cache>() as u64)
@@ -431,7 +421,7 @@ pub(crate) unsafe fn extend_nodes(
     nodes: *mut Node,
     count: u32,
 ) -> Result<()> {
-    if !storage(c, 1) || !storage(nodes, u64::from(count)) || count == 0 {
+    if storage(c, 1).is_err() || storage(nodes, u64::from(count)).is_err() || count == 0 {
         return Err(Error::Invalid);
     }
     let bytes = u64::from(count)
@@ -460,8 +450,8 @@ pub unsafe fn begin_save(
     b: Backing,
 ) -> Result<()> {
     let length = key.len() as u64;
-    if !storage(c, 1)
-        || !storage(e, 1)
+    if storage(c, 1).is_err()
+        || storage(e, 1).is_err()
         || key.is_empty()
         || consumed == 0
         || consumed > length
@@ -532,7 +522,7 @@ unsafe fn erase(e: *mut Entry) {
 /// All accepted users have fenced. A refused preparation may be erased only
 /// before the original frame is visible to a device.
 pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
-    if !storage(e, 1) || (*e).cache.is_null() || (*e).phase != SAVING {
+    if storage(e, 1).is_err() || (*e).cache.is_null() || (*e).phase != SAVING {
         return Err(Error::Invalid);
     }
     if published {
@@ -551,7 +541,7 @@ pub unsafe fn acquire_prefix(
     tokens: &[u32],
     validity: StateValidity,
 ) -> Result<Option<PrefixLease>> {
-    if !storage(c, 1) {
+    if storage(c, 1).is_err() {
         return Err(Error::Invalid);
     }
     if (*c).identity != validity {
@@ -595,7 +585,7 @@ pub unsafe fn acquire_prefix(
 /// # Safety
 /// One owner, same stable Entry and backing; no Move or SAVE is in flight.
 pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
-    if !storage(e, 1) || (*e).cache.is_null() {
+    if storage(e, 1).is_err() || (*e).cache.is_null() {
         return Err(Error::Stale);
     }
     if (*e).phase != READY && (*e).phase != INVALIDATED {
@@ -607,7 +597,7 @@ pub(crate) unsafe fn invalidate_entry(e: *mut Entry) -> Result<()> {
 /// # Safety
 /// No readers/savers/Move may borrow this entry or its actual backing.
 pub unsafe fn remove(e: *mut Entry) -> Result<()> {
-    if !storage(e, 1) || (*e).cache.is_null() {
+    if storage(e, 1).is_err() || (*e).cache.is_null() {
         return Err(Error::Invalid);
     }
     if !matches!((*e).phase, READY | INVALIDATED) || (*e).readers != 0 {
@@ -627,7 +617,7 @@ impl MoveOp {
     /// # Safety
     /// The entry and both backings stay live through the data and flush fence.
     pub(in crate::memory) unsafe fn begin(entry: *mut Entry, target: Backing) -> Result<Self> {
-        if !storage(entry, 1)
+        if storage(entry, 1).is_err()
             || (*entry).cache.is_null()
             || !backing_ok(target, (*entry).payload_bytes)
         {
