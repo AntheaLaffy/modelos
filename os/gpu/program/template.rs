@@ -35,33 +35,25 @@ impl<'a> ProgramTemplate<'a> {
         copy_slot: Option<CopySlot>,
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
-        let validated = (|| {
-            let copy = copy_slot
-                .map(|slot| {
-                    relocation::sites(recorded.relocations)
-                        .find_map(|site| match site {
-                            RelocationSite::Copy { slot: port, operands } if port == slot => {
-                                Some((port, operands))
-                            }
-                            _ => None,
-                        })
-                        .ok_or(Error::Invalid)
-                })
-                .transpose()?;
-            recorded
-                .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())?;
-            if storage.relocations.len() < recorded.relocations.len() {
-                return Err(Error::Bounds);
-            }
-            Ok(copy)
-        })();
-        let copy = match validated {
+        let copy = copy_slot
+            .map(|slot| {
+                relocation::sites(recorded.relocations)
+                    .find_map(|site| match site {
+                        RelocationSite::Copy { slot: port, operands } if port == slot => {
+                            Some((port, operands))
+                        }
+                        _ => None,
+                    })
+                    .ok_or(Error::Invalid)
+            })
+            .transpose();
+        let copy = match copy {
             Ok(copy) => copy,
             Err(error) => return Err((error, storage)),
         };
         Ok(Self {
             key,
-            original: recorded.retain(storage),
+            original: recorded.retain(storage)?,
             copy,
         })
     }

@@ -318,7 +318,7 @@ impl RecordedProgram<'_> {
         self.push_words
     }
 
-    pub(super) fn check_retained_capacity(
+    fn check_retained_capacity(
         &self,
         descriptors: usize,
         push_words: usize,
@@ -329,19 +329,29 @@ impl RecordedProgram<'_> {
         Ok(())
     }
 
-    /// Copy into storage whose lengths were validated before the transaction.
-    pub(super) fn retain<'a>(&self, storage: TemplateStorage<'a>) -> RecordedProgram<'a> {
+    /// Retain all sealed bytes and sites, returning the original storage on refusal.
+    pub(super) fn retain<'a>(
+        &self,
+        storage: TemplateStorage<'a>,
+    ) -> core::result::Result<RecordedProgram<'a>, (Error, TemplateStorage<'a>)> {
+        if self
+            .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
+            .is_err()
+            || storage.relocations.len() < self.relocations.len()
+        {
+            return Err((Error::Bounds, storage));
+        }
         let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
         let relocations = &mut storage.relocations[..self.relocations.len()];
         relocations.copy_from_slice(self.relocations);
-        RecordedProgram {
+        Ok(RecordedProgram {
             layout: self.layout,
             addresses: self.addresses,
             recording: self.recording,
             descriptors,
             push_words,
             relocations,
-        }
+        })
     }
 
     fn copy_commands<'a>(
@@ -1690,39 +1700,43 @@ mod encoding_tests {
             shape: ShapeClassId(3),
             vocabulary_abi: 1,
         };
-        let (short_trace, remaining) = retained.split_at_mut(recording.relocations.len() - 1);
+        for (bytes, words, sites) in [
+            (recording.descriptors().len() - 1, commands.len(), retained.len()),
+            (source.len(), recording.push_words().len() - 1, retained.len()),
+            (source.len(), commands.len(), recording.relocations.len() - 1),
+        ] {
+            let storage = TemplateStorage {
+                descriptors: &mut source[..bytes],
+                push_words: &mut commands[..words],
+                relocations: &mut retained[..sites],
+            };
+            let (descriptors, push, trace) = (
+                storage.descriptors.as_ptr(),
+                storage.push_words.as_ptr(),
+                storage.relocations.as_ptr(),
+            );
+            let refused = match ProgramTemplate::retain_relocatable(
+                key,
+                &recording,
+                Some(copy),
+                storage,
+            ) {
+                Err((Error::Bounds, storage)) => storage,
+                _ => panic!("a short destination must return the unpublished storage"),
+            };
+            assert_eq!(refused.descriptors.as_ptr(), descriptors);
+            assert_eq!(refused.push_words.as_ptr(), push);
+            assert_eq!(refused.relocations.as_ptr(), trace);
+            assert_eq!(refused.descriptors.len(), bytes);
+            assert_eq!(refused.push_words.len(), words);
+            assert_eq!(refused.relocations.len(), sites);
+            assert!(refused.descriptors.iter().all(|&byte| byte == 0));
+            assert!(refused.push_words.iter().all(|&word| word == 0));
+        }
         let storage = TemplateStorage {
             descriptors: &mut source,
             push_words: &mut commands,
-            relocations: short_trace,
-        };
-        let (descriptors, push, trace) = (
-            storage.descriptors.as_ptr(),
-            storage.push_words.as_ptr(),
-            storage.relocations.as_ptr(),
-        );
-        let refused = match ProgramTemplate::retain_relocatable(
-            key,
-            &recording,
-            Some(copy),
-            storage,
-        ) {
-            Err((Error::Bounds, storage)) => storage,
-            _ => panic!("a short trace must return the unpublished storage"),
-        };
-        assert_eq!(refused.descriptors.as_ptr(), descriptors);
-        assert_eq!(refused.push_words.as_ptr(), push);
-        assert_eq!(refused.relocations.as_ptr(), trace);
-        assert_eq!(refused.descriptors.len(), 8192);
-        assert_eq!(refused.push_words.len(), 256);
-        assert_eq!(refused.relocations.len(), recording.relocations.len() - 1);
-        assert!(refused.descriptors.iter().all(|&byte| byte == 0));
-        assert!(refused.push_words.iter().all(|&word| word == 0));
-
-        let storage = TemplateStorage {
-            descriptors: refused.descriptors,
-            push_words: refused.push_words,
-            relocations: remaining,
+            relocations: retained,
         };
         let template = match ProgramTemplate::retain_relocatable(
             key,
