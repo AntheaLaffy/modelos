@@ -333,7 +333,7 @@ pub fn prepare_known<'a>(intent: BatchIntent<'a>, slot: BindingSlot) -> Result<P
 ///
 /// C3 still performs the final bind and returns its `PreparedStep`; this value
 /// only carries C4's immutable intent beside the borrowed C5 proof.
-pub fn seal_inputs<'p, 's, 'i>(
+pub fn seal<'p, 's, 'i>(
     pending: PendingStep<'p>,
     epoch: PlannerEpoch,
     slot: BindingSlot,
@@ -1415,7 +1415,7 @@ mod tests {
     }
 
     #[test]
-    fn seal_inputs_rechecks_handle_request_version_epoch_and_slot() {
+    fn seal_rechecks_handle_request_version_epoch_and_slot() {
         use crate::memory::{
             state::{kv::KvPool, StepWrites, WriteIntent, WriteKind},
             ObjectMemory, Range, Tier,
@@ -1498,8 +1498,7 @@ mod tests {
         let writes = StepWrites::begin(&id, &intents).unwrap();
         let inputs = CommittedInputs::from_known(&writes).unwrap();
 
-        let sealed =
-            seal_inputs(prepare_known(intent, slot).unwrap(), epoch, slot, &inputs).unwrap();
+        let sealed = seal(prepare_known(intent, slot).unwrap(), epoch, slot, &inputs).unwrap();
         assert_eq!(sealed.intent(), intent);
         assert_eq!(sealed.slot(), slot);
         assert_eq!(
@@ -1508,7 +1507,7 @@ mod tests {
         );
 
         assert_eq!(
-            seal_inputs(
+            seal(
                 prepare_known(intent, slot).unwrap(),
                 PlannerEpoch {
                     policy_epoch: epoch.policy_epoch + 1,
@@ -1521,7 +1520,7 @@ mod tests {
             Some(Error::Stale)
         );
         assert_eq!(
-            seal_inputs(
+            seal(
                 prepare_known(intent, slot).unwrap(),
                 epoch,
                 BindingSlot::new(epoch.instance, 0, slot.generation()).unwrap(),
@@ -1539,7 +1538,7 @@ mod tests {
             ..entries[0]
         }];
         assert_eq!(
-            seal_inputs(
+            seal(
                 prepare_known(
                     BatchIntent {
                         entries: &stale_entries,
@@ -1569,7 +1568,7 @@ mod tests {
             ..passes[0]
         }];
         assert_eq!(
-            seal_inputs(
+            seal(
                 prepare_known(
                     BatchIntent {
                         entries: &foreign_entries,
