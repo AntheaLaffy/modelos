@@ -670,11 +670,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         }
     }
 
-    #[cfg(test)]
-    fn recording(&self) -> Recording {
-        self.recording
-    }
-
     pub(super) fn slot(&self) -> BindingSlot {
         self.slot.identity()
     }

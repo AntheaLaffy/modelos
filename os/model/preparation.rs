@@ -72,10 +72,6 @@ impl<'a, T> PreparationAlias<'a, T> {
         Ok(Self { range, cpu })
     }
 
-    pub fn range(&self) -> Option<MappedRange<'a>> {
-        self.range
-    }
-
     /// Return the original owner-backed range and alias without shortening
     /// their lifetime to a borrow of this wrapper.
     pub fn into_parts(self) -> (Option<MappedRange<'a>>, &'a mut [T]) {
@@ -121,9 +117,9 @@ impl<'a> PreparationTemplate<'a> {
 
     fn ranges(&self) -> [Option<MappedRange<'a>>; 3] {
         [
-            self.descriptors.range(),
-            self.push.range(),
-            self.relocations.range(),
+            self.descriptors.range,
+            self.push.range,
+            self.relocations.range,
         ]
     }
 
@@ -200,14 +196,14 @@ impl<'a> PreparationSlot<'a> {
 
     fn ranges(&self) -> [Option<MappedRange<'a>>; 8] {
         [
-            self.rows.range(),
-            self.descriptor_source.range(),
+            self.rows.range,
+            self.descriptor_source.range,
             self.descriptors,
-            self.push.range(),
-            self.readback.range(),
-            self.signal.range(),
-            self.relocations.range(),
-            self.extra.range(),
+            self.push.range,
+            self.readback.range,
+            self.signal.range,
+            self.relocations.range,
+            self.extra.range,
         ]
     }
 

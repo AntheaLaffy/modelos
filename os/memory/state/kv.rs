@@ -349,10 +349,6 @@ impl KvBacking {
     pub fn bytes(&self) -> u64 {
         self.extents.bytes()
     }
-    /// Usable token capacity selected by the model layout.
-    pub fn tokens(&self) -> u32 {
-        self.tokens
-    }
     /// Explicitly return an unused, unmapped reservation; Busy retains the
     /// entire backing.
     pub fn retire<const O: usize, const A: usize>(
@@ -1095,7 +1091,7 @@ mod extent_tests {
         // The held pool's retirement left its extent charged.
         let ids: alloc::vec::Vec<ObjectId> = held.extents().iter().map(|e| e.id).collect();
         let grown = extra.adopt(&memory, &ids, 2 * MIB, 16384, 1).ok().unwrap();
-        assert_eq!((grown.bytes(), grown.tokens()), (16 * MIB, 16384));
+        assert_eq!((grown.bytes(), grown.tokens), (16 * MIB, 16384));
         assert_eq!(grown.extents()[0].id, ids[0]);
         assert_eq!(sizes(grown.extents()), [12 * MIB, 4 * MIB]);
         // It is the one pool the wake builds from.
@@ -1233,7 +1229,7 @@ mod extent_tests {
                 && extent.location.tier == Tier::Vram
                 && extent.location.address % (2 * MIB) == 0));
         assert_eq!(
-            (backing.bytes(), backing.tier(), backing.tokens()),
+            (backing.bytes(), backing.tier(), backing.tokens),
             (40 * MIB, Tier::Vram, 8192)
         );
         assert_eq!(backing.object(), backing.extents()[0].id);

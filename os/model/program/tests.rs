@@ -1026,7 +1026,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         )
     }
     .unwrap();
-    let recording = bound.recording();
+    let recording = bound.recording;
     assert_eq!((recording.kernels, recording.roots), (2, 2));
     assert_eq!(
         &bound.storage.descriptor_bytes[..recording.bytes],
@@ -1236,7 +1236,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         &bound_b.storage.descriptor_bytes[0x388..0x390],
         &parameters[8..]
     );
-    let recording_b = bound_b.recording();
+    let recording_b = bound_b.recording;
     assert_eq!(
         recording_b.first_root - area_b.descriptors.address(),
         recording.first_root - area.descriptors.address()
@@ -1427,7 +1427,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         )
     }
     .unwrap();
-    assert_eq!(bound.recording(), recording);
+    assert_eq!(bound.recording, recording);
     assert_ne!(
         &bound.storage.descriptor_bytes[..recording.bytes],
         recorded.descriptors()
