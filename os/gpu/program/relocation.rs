@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
 use super::{
-    arguments::{constant0_address, seal_qmd}, layout::context_root, sequence::RecordedLayout,
+    arguments::{constant0_address, seal_qmd}, layout::emit_root, sequence::RecordedLayout,
     CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
 };
 use crate::gpu::{dma, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
@@ -63,11 +63,7 @@ impl RelocationSite {
         match self {
             Self::Root { words, descriptor, initialize } => {
                 let qmd = addresses.descriptor(descriptor)?;
-                if initialize {
-                    emit(words, &context_root(qmd, windows, local)?)
-                } else {
-                    emit(words, &launch::pushbuffer(qmd)?)
-                }
+                emit_root(qmd, initialize.then_some((windows, local)), |root| emit(words, root))
             }
             Self::Acquire { words, value } => {
                 emit(words, &launch::acquire_pushbuffer(addresses.signal, value)?)

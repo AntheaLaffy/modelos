@@ -4,7 +4,7 @@
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
     flag::worker_ports_alias,
-    layout::{context_root, DescriptorLayout},
+    layout::{emit_root, DescriptorLayout},
     relocation::{validate_copy_workers, SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage, Timing,
 };
@@ -650,11 +650,8 @@ impl<'a> Sequence<'a> {
         };
         let words = self.words;
         let initialize = self.roots == 0 && self.initialize;
-        if initialize {
-            self.words(&context_root(root, self.windows, self.local)?)?;
-        } else {
-            self.words(&launch::pushbuffer(root)?)?;
-        }
+        let context = initialize.then_some((self.windows, self.local));
+        emit_root(root, context, |root| self.words(root))?;
         if let Some(descriptor) = root
             .checked_sub(self.base)
             .and_then(|n| usize::try_from(n).ok())
@@ -2330,17 +2327,12 @@ mod encoding_tests {
                 .unwrap();
             if changed_root {
                 sequence.flush(false).unwrap();
-                if initialize {
-                    let root = context_root(
-                        sequence.first_root, &op.windows, &op.local,
-                    ).unwrap();
-                    assert_eq!(&sequence.push[..root.len()], &root);
-                    sequence.push[0] ^= 1;
-                } else {
-                    let root = launch::pushbuffer(sequence.first_root).unwrap();
-                    assert_eq!(&sequence.push[..root.len()], &root);
-                    sequence.push[7] ^= 1;
-                }
+                let context = initialize.then_some((&op.windows, &op.local));
+                emit_root(sequence.first_root, context, |root| {
+                    assert_eq!(&sequence.push[..root.len()], root);
+                    Ok(())
+                }).unwrap();
+                sequence.push[if initialize { 0 } else { 7 }] ^= 1;
             }
             assert!(matches!(sequence.finish_template(), Err(error) if error == expected));
         }
