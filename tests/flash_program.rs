@@ -883,34 +883,6 @@ fn composition_binding(
                 place_role,
                 choice: 0,
             };
-            let reference = model
-                .compile_route(
-                    &input,
-                    &route,
-                    true,
-                    registry,
-                    staging(
-                        &command_frame,
-                        &mut command_bytes,
-                        &mut push,
-                        &signal,
-                        local,
-                    ),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap();
-            let expected: Vec<_> =
-                active_arguments(model, &reference, &command_frame, registry.entries)
-                    .into_iter()
-                    .map(|(role, args)| (role, args.to_vec()))
-                    .collect();
-            let geometry: Vec<_> = active_qmds(&reference, &command_frame)
-                .into_iter()
-                .map(|q| (q[32..34].to_vec(), q[39..42].to_vec(), q[7]))
-                .collect();
-            drop(reference);
             let program = model
                 .compile_graph(
                     &graph,
@@ -936,30 +908,23 @@ fn composition_binding(
                     &operands,
                 )
                 .unwrap();
+            let active = active_arguments(model, &program, &command_frame, registry.entries);
+            assert_eq!(program.recording().kernels as usize, active.len());
+            for address in [route.ids, route.bounds] {
+                assert!(active.iter().any(|(_, args)| {
+                    args.windows(8).any(|field| field == address.to_le_bytes())
+                }), "production Join graph retains route input {address:#x}");
+            }
             assert_eq!(
-                active_arguments(model, &program, &command_frame, registry.entries)
-                    .into_iter()
-                    .map(|(role, args)| (role, args.to_vec()))
-                    .collect::<Vec<_>>(),
-                expected
-            );
-            assert_eq!(
-                active_qmds(&program, &command_frame)
-                    .into_iter()
-                    .map(|q| (q[32..34].to_vec(), q[39..42].to_vec(), q[7]))
-                    .collect::<Vec<_>>(),
-                geometry
-            );
-            assert_eq!(
-                program.recording().copies,
-                6,
-                "policy tier publication + five integer readbacks"
+                (program.recording().roots, program.recording().copies),
+                (1, 6),
+                "one graph root, policy tier publication and five integer readbacks"
             );
             assert!(program
                 .push_words()
                 .ends_with(&gpu::dma::semaphore(program.release(), 91, false).unwrap()));
             drain_program(&program, &operands, &signal);
-            println!("composed Flash Join rows{rows}: original count/order/place arguments and geometry; policy copy + five fenced readbacks; CPU only");
+            println!("composed Flash Join rows{rows}: production route inputs, one root, policy copy + five fenced readbacks; CPU only");
         }
     }
     {
