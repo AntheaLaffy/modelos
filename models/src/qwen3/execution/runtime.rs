@@ -4,6 +4,10 @@
 //! loop. Moving an OS handle does not move this model-owned argument frame.
 use super::{Binding, Native};
 use modelos_core::{
+    engine::policy::{
+        batch::{PassDemand, PassLimit, ReadyRequest, SpecCosts, TokenBudget},
+        StepRound,
+    },
     gpu::execution::GpuDevice,
     memory::Version,
     model::{self as os_model, Runtime},
@@ -181,22 +185,12 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         &self,
         phase: Phase,
         work: &[Work],
-        ready: &mut [modelos_core::engine::policy::batch::ReadyRequest],
-        demands: &mut [modelos_core::engine::policy::batch::PassDemand],
-        limits: &'p mut [modelos_core::engine::policy::batch::PassLimit],
-    ) -> Result<
-        Option<(
-            usize,
-            modelos_core::engine::policy::batch::TokenBudget<'p>,
-            modelos_core::engine::policy::batch::SpecCosts,
-        )>,
-    > {
+        ready: &mut [ReadyRequest],
+        demands: &mut [PassDemand],
+        limits: &'p mut [PassLimit],
+    ) -> Result<(usize, TokenBudget<'p>, SpecCosts)> {
         let native = self.native();
         if native.compiler.model.hybrid() {
-            use modelos_core::engine::policy::{
-                batch::{PassDemand, PassLimit, SpecCosts, TokenBudget},
-                StepRound,
-            };
             if work.is_empty() || work.len() != ready.len() || work.len() > 16 {
                 return Err(Error::Invalid);
             }
@@ -280,7 +274,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     proposal_rows: 0,
                 };
             }
-            return Ok(Some((
+            return Ok((
                 used,
                 TokenBudget {
                     round: if work.len() > 1 {
@@ -296,13 +290,13 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                     batch_slots: 16,
                 },
                 SpecCosts::default(),
-            )));
+            ));
         }
         if work.is_empty()
             || work.len() != ready.len()
             || work.len() > native.compiler.model.facts().batch as usize
         {
-            return Ok(None);
+            return Err(Error::Invalid);
         }
         let prompt = phase == Phase::Prefill;
         for (item, request) in work.iter().zip(ready.iter()) {
@@ -326,7 +320,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             sum.checked_add(request.ready_tokens).ok_or(Error::Capacity)
         })?;
         if rows == 0 {
-            return Ok(None);
+            return Err(Error::Invalid);
         }
         let query_work = u64::from(rows);
         if demands.len() < work.len() {
@@ -335,7 +329,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         let limit = limits.first_mut().ok_or(Error::Capacity)?;
         for (request, demand) in ready.iter_mut().zip(demands.iter_mut()) {
             request.max_proposals = 0;
-            *demand = modelos_core::engine::policy::batch::PassDemand {
+            *demand = PassDemand {
                 request: request.key,
                 pass: 0,
                 target_rows: request.ready_tokens,
@@ -344,24 +338,24 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 proposal_query_work: 0,
             };
         }
-        *limit = modelos_core::engine::policy::batch::PassLimit {
+        *limit = PassLimit {
             pass: 0,
             physical_rows: rows,
             query_work,
             per_request_rows: if prompt { rows } else { 1 },
             proposal_rows: 0,
         };
-        Ok(Some((
+        Ok((
             work.len(),
-            modelos_core::engine::policy::batch::TokenBudget {
-                round: modelos_core::engine::policy::StepRound::Slots,
+            TokenBudget {
+                round: StepRound::Slots,
                 useful_tokens: u64::from(rows),
                 passes: &limits[..1],
                 prefill_quantum: if prompt { rows } else { 1 },
                 batch_slots: work.len() as u32,
             },
-            modelos_core::engine::policy::batch::SpecCosts::default(),
-        )))
+            SpecCosts::default(),
+        ))
     }
     fn program_slots(&self) -> Option<&'a os_model::program::BindingSlots<'a>> {
         Some(self.native().compiler.stable_preparation.slots())

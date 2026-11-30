@@ -135,44 +135,36 @@ impl Engine for ModelGpu<'_> {
         live: u32,
         phase: Phase,
         work: &[Work],
-        output: &mut [u32],
+        _output: &mut [u32],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
     ) -> Result<bool> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
-        if self.native.is_none() {
-            let _ = (phase, output);
+        let Some(native) = self.native.as_ref() else {
             return if work.is_empty() || work.len() > u32::MAX as usize {
                 Err(Error::Invalid)
             } else {
                 Err(Error::Engine)
             };
-        }
+        };
         if ready.len() != work.len() {
             return Err(Error::Invalid);
         }
         for (request, work) in ready.iter_mut().zip(work) {
-            request.committed_version = self.request_version(*work)?;
+            request.committed_version = native.version(*work)?;
         }
-        let passes = self
-            .native
-            .as_ref()
-            .ok_or(Error::State)?
-            .program_pass_count();
+        let passes = native.program_pass_count();
         if passes != 0 {
             self.resize_program_facts(passes)?;
             // Planning borrows both slices only while it copies the selected
             // facts to the owner's Planner. Return their storage on every path.
             let mut demands = core::mem::take(&mut self.program_demands);
             let mut limits = core::mem::take(&mut self.program_limits);
-            let planned: Result<Option<_>> = (|| {
-                let Some((demand_count, budget, costs)) = self
+            let planned: Result<_> = (|| {
+                let (demand_count, budget, costs) = self
                     .native
                     .as_ref()
                     .ok_or(Error::State)?
-                    .program_facts(phase, work, ready, &mut demands, &mut limits)?
-                else {
-                    return Ok(None);
-                };
+                    .program_facts(phase, work, ready, &mut demands, &mut limits)?;
                 let mut epoch = self.program_grant.ok_or(Error::State)?;
                 if epoch.instance != instance {
                     return Err(Error::Stale);
@@ -184,13 +176,11 @@ impl Engine for ModelGpu<'_> {
                     pass_demands: demands.get(..demand_count).ok_or(Error::Capacity)?,
                 };
                 self.plan_program_batch(&snapshot, budget, &costs)?;
-                Ok(Some(epoch))
+                Ok(epoch)
             })();
             self.program_demands = demands;
             self.program_limits = limits;
-            if let Some(epoch) = planned? {
-                return self.post_planned_gpu(phase, work, epoch);
-            }
+            return self.post_planned_gpu(phase, work, planned?);
         }
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;

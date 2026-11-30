@@ -253,7 +253,7 @@ pub trait Runtime<'a> {
     /// Fill each candidate's useful progress and proposal capacity there.
     /// Return the filled prefix of `demands`, the selected budget borrowing
     /// the filled limits, and the model's measured speculation costs.
-    /// `None` means the activation has no retained Program for this shape.
+    /// The owner calls this only for a binding that declares retained passes.
     fn program_facts<'p>(
         &self,
         _phase: Phase,
@@ -261,8 +261,8 @@ pub trait Runtime<'a> {
         _ready: &mut [ReadyRequest],
         _demands: &mut [PassDemand],
         _limits: &'p mut [PassLimit],
-    ) -> Result<Option<(usize, TokenBudget<'p>, SpecCosts)>> {
-        Ok(None)
+    ) -> Result<(usize, TokenBudget<'p>, SpecCosts)> {
+        Err(Error::Invalid)
     }
 
     /// The exact charged Program slots in this activation's stable model frame.
@@ -271,8 +271,8 @@ pub trait Runtime<'a> {
     }
 
     /// Prepare one retained Program and its declared peers with the owner's StepId.
-    /// A planned binding has already rechecked its resource epoch. Bind its
-    /// exact lease after C4 seals the selected rows against real C5 inputs.
+    /// The owner has rechecked the resource epoch and exact slot. Recheck the
+    /// selected committed inputs before claiming the model's state writers.
     /// On success the Step owns the Program, dependencies and charged slot.
     /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
