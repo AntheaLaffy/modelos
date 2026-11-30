@@ -37,34 +37,6 @@ pub(crate) fn bank_groups(
     Ok((sizes, groups))
 }
 
-/// One VRAM budget for every group a graph Image places (design.md: "One
-/// VRAM budget arbitrates between groups"): the tensor groups, the program
-/// banks and the expert cache's chunks each ask it in turn. A group of
-/// `bytes` goes to VRAM only while VRAM's largest free 2 MiB extent holds
-/// it, its free bytes still cover `reserve` (what this Instance asks for
-/// next: its Code and its Resources' local memory), and the memory's own
-/// check agrees for the `remaining` allocations after it. `None` leaves
-/// the group in RAM, mapped in place.
-/// Callers hold the owner, which alone touches the memory table.
-pub(crate) unsafe fn place_vram(
-    space: &mut crate::gpu::device::space::Space<'_>,
-    bytes: u64,
-    reserve: u64,
-    remaining: &[Ask],
-) -> Option<crate::memory::ObjectId> {
-    if !crate::platform::objects::with_memory(|memory| fits(memory, bytes, reserve, remaining)) {
-        return None;
-    }
-    space
-        .allocate(
-            crate::memory::Kind::Tensor,
-            crate::memory::Tier::Vram,
-            bytes,
-            2 << 20,
-        )
-        .ok()
-}
-
 fn fits<const O: usize, const R: usize>(
     memory: &crate::memory::ObjectMemory<O, R>,
     bytes: u64,
@@ -145,8 +117,9 @@ pub(crate) fn within_room(groups: &[u64], room: u64) -> usize {
         .count()
 }
 
-/// `place_vram` charged against what is left of the share: a group beyond
-/// it stays in RAM, mapped in place, as one VRAM itself refuses.
+/// Place a graph group within the Instance's remaining VRAM share, leaving
+/// `reserve` and the `remaining` allocation extents available in the same
+/// ledger. A refusal leaves the group in RAM, mapped in place.
 /// Callers hold the owner, which alone touches the memory table.
 pub(crate) unsafe fn place_in_share(
     space: &mut crate::gpu::device::space::Space<'_>,
@@ -155,10 +128,19 @@ pub(crate) unsafe fn place_in_share(
     remaining: &[Ask],
     room: &core::cell::Cell<u64>,
 ) -> Option<crate::memory::ObjectId> {
-    if bytes > room.get() {
+    if bytes > room.get()
+        || !crate::platform::objects::with_memory(|memory| fits(memory, bytes, reserve, remaining))
+    {
         return None;
     }
-    let id = place_vram(space, bytes, reserve, remaining)?;
+    let id = space
+        .allocate(
+            crate::memory::Kind::Tensor,
+            crate::memory::Tier::Vram,
+            bytes,
+            2 << 20,
+        )
+        .ok()?;
     room.set(room.get() - bytes);
     Some(id)
 }
