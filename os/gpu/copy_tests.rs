@@ -81,7 +81,7 @@ fn node(key: Key) -> Node<'static> {
 fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     use crate::{
         gpu::{
-            dma::DmaCopy,
+            dma::{self, DmaCopy},
             program::{CopyOperands, WorkerCopy},
         },
         memory::{state::transfer::MappedRange, Tier},
@@ -107,6 +107,24 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
         value: 0,
     }];
     let mut channel = Registers::channel(Engine::Copy, 2);
+    let short = dma::batch_words(scratch.len()).unwrap() - 1;
+    assert!(matches!(
+        unsafe {
+            WorkerCopy::bind(
+                &mut channel,
+                (push, &mut words[..short]),
+                (signal, &done),
+                &backings,
+                &protected,
+                &mut scratch,
+            )
+        },
+        Err(crate::gpu::Error::Bounds)
+    ));
+    assert_eq!(channel.put(), 0);
+    assert_eq!(unsafe { done.get().read_volatile() }, 0);
+    assert_eq!(words, [u32::MAX; 32]);
+
     let selected = CopyOperands {
         source: data.address() + 256,
         destination: data.address() + 768,

@@ -95,20 +95,28 @@ impl DmaCopy {
     }
 }
 
+const TRANSFER_WORDS: usize = 11;
+const RELEASE_WORDS: usize = 6;
+
+/// Command words for an ordered or pipelined batch with one final release.
+pub fn batch_words(copies: usize) -> Result<usize> {
+    if copies == 0 {
+        return Err(Error::Invalid);
+    }
+    copies
+        .checked_mul(TRANSFER_WORDS)
+        .and_then(|n| n.checked_add(RELEASE_WORDS))
+        .ok_or(Error::Bounds)
+}
+
 /// Ordered transfers in one CE pushbuffer with one final SYS-flushing release.
 /// The final item's completion is the batch completion. Transfers may depend
 /// on earlier transfers (including a download before overwriting its source).
 /// The owner retains every source, destination and command through that fence.
 /// Validation completes before any output is written.
 pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
-    const TRANSFER: usize = 11;
-    const RELEASE: usize = 6;
     let tail = copies.last().ok_or(Error::Invalid)?;
-    let words = copies
-        .len()
-        .checked_mul(TRANSFER)
-        .and_then(|n| n.checked_add(RELEASE))
-        .ok_or(Error::Bounds)?;
+    let words = batch_words(copies.len())?;
     if words > out.len() {
         return Err(Error::Bounds);
     }
@@ -126,9 +134,10 @@ pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     }
     for (i, copy) in copies.iter().enumerate() {
         let packet = completed(copy).build()?;
-        out[i * TRANSFER..(i + 1) * TRANSFER].copy_from_slice(&packet[..TRANSFER]);
+        let at = i * TRANSFER_WORDS;
+        out[at..at + TRANSFER_WORDS].copy_from_slice(&packet[..TRANSFER_WORDS]);
     }
-    out[copies.len() * TRANSFER..words].copy_from_slice(&tail.build()?[TRANSFER..]);
+    out[copies.len() * TRANSFER_WORDS..words].copy_from_slice(&tail.build()?[TRANSFER_WORDS..]);
     Ok(words)
 }
 
@@ -139,7 +148,7 @@ pub fn batch_pipelined(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
     let words = batch(copies, out)?;
     for i in 0..copies.len() {
         // The LAUNCH_DMA word of transfer i: DATA_TRANSFER_TYPE 2 (non-pipelined) becomes 1 (pipelined).
-        let at = i * 11 + 10;
+        let at = (i + 1) * TRANSFER_WORDS - 1;
         out[at] = (out[at] & !3) | 1;
     }
     Ok(words)

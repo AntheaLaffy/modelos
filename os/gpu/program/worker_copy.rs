@@ -26,7 +26,9 @@ pub struct WorkerCopy<'a, 'channel> {
 
 impl<'a, 'channel> WorkerCopy<'a, 'channel> {
     /// Bind an idle, exclusive copy engine before posting the Step. The peer
-    /// fills operands only after acquiring its declared producer.
+    /// fills operands only after acquiring its declared producer. Scratch
+    /// declares the maximum transfers in one batch and the command storage
+    /// must cover that entire batch before the Step can be posted.
     ///
     /// # Safety
     /// These are original fenced Mappings in the channel's address space.
@@ -57,7 +59,12 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         }
         let (commands, words) = commands;
         let (release, completion) = release;
-        let bytes = (words.len() as u64).checked_mul(4).ok_or(Error::Bounds)?;
+        let max_words = dma::batch_words(scratch.len())?;
+        if max_words >= 1 << 21 {
+            return Err(Error::Bounds);
+        }
+        let words = words.get_mut(..max_words).ok_or(Error::Bounds)?;
+        let bytes = max_words as u64 * 4;
         let commands = commands.head(bytes)?;
         let release = release.head(4)?;
         if commands.address() & 3 != 0
