@@ -92,7 +92,7 @@ fn activation_seeds_only_the_actual_gpu_complement_and_retires_rank_storage() {
                     )
                     .unwrap();
                 assert!(filler.tier.kept(slot));
-                let pointer = filler.tier.slot_address(slot, &filler.addresses()).unwrap();
+                let pointer = filler.tier.slot_address(slot).unwrap();
                 assert_eq!(pointer.read(), 0x5a);
             }
             // A later cursor with no remaining keep budget still owns its

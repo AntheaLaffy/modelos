@@ -225,9 +225,6 @@ struct Fills {
     tail_skip: AtomicU32,
     round_tail: AtomicU32,
     tail_skipped: AtomicU64,
-    /// Each pool chunk's CPU address (0: none), `POOL_CHUNK` slots of
-    /// `stride` bytes.
-    chunks: [AtomicU64; POOL_CHUNKS],
     /// The request number once every requested blob is in the pool.
     filled: AtomicU32,
     /// The reader has no remaining writer for this request generation.
@@ -518,7 +515,6 @@ impl Filler {
                 spent_compute: AtomicU64::new(0),
                 spent_gpu: AtomicU64::new(0),
                 spent_first: AtomicU64::new(0),
-                chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_chunks: [const { AtomicU64::new(0) }; POOL_CHUNKS],
                 gpu_shared: AtomicU32::new(0),
                 pcie_num: AtomicU32::new(PCIE_IMAGE),
@@ -631,13 +627,6 @@ impl Filler {
         self.fills.ple_round.store(round, Ordering::Release);
         Ok(())
     }
-    /// The pool chunks' addresses, as the walk's kernels read them.
-    fn addresses(&self) -> modelos_core::memory::tier::ChunkAddresses<'_> {
-        modelos_core::memory::tier::ChunkAddresses {
-            cpu: &self.fills.chunks,
-            gpu: &self.fills.gpu_chunks,
-        }
-    }
     /// Keep the weight source disk and size the tier from the model's grid.
     ///
     /// # Safety
@@ -673,8 +662,7 @@ impl Filler {
         let Ok(sizing) = model.pool_sizing() else {
             return Err(reader);
         };
-        let addresses = self.addresses();
-        if self.tier.adopt(sizing, &mut [], &addresses).is_none() {
+        if self.tier.adopt(sizing, &mut []).is_none() {
             return Err(reader);
         }
         self.read_base.set(reader.reads());
@@ -750,7 +738,7 @@ impl Filler {
             return Ok(true);
         };
         if let Some(seed) = state.cursor.as_mut() {
-            if !seed.poll(&self.tier, &self.addresses(), reader, |layer, expert| {
+            if !seed.poll(&self.tier, reader, |layer, expert| {
                 Ok(model
                     .expert_parts(layer, expert)?
                     .map(|part| modelos_core::model::CachePart {
@@ -1153,8 +1141,7 @@ impl Filler {
     /// # Safety
     /// Owner core, between Rounds: nothing reads the pool while this runs.
     pub(crate) unsafe fn grow(&self) -> u32 {
-        let addresses = self.addresses();
-        let added = self.tier.grow(&addresses);
+        let added = self.tier.grow();
         if added != 0 {
             super::runtime::note(
                 b"ROLE_GRAPH_RAM_TIER grown=",
@@ -1385,8 +1372,7 @@ impl Filler {
     /// Owner core, with no round in flight.
     #[cfg(feature = "kernel")]
     pub(crate) unsafe fn detach_chunks(&self, keep: usize) -> bool {
-        let addresses = self.addresses();
-        unsafe { self.tier.detach(keep, &addresses) }
+        unsafe { self.tier.detach(keep, &self.fills.gpu_chunks) }
     }
     /// Free detached pool chunk `index` (`RamTier::give_back`).
     /// # Safety
@@ -1461,8 +1447,7 @@ impl Filler {
     }
     /// The CPU address of pool slot `slot`.
     fn slot_address(&self, slot: u32) -> Option<*mut u8> {
-        let addresses = self.addresses();
-        self.tier.slot_address(slot, &addresses)
+        self.tier.slot_address(slot)
     }
     /// Give each entry of the request its slot; `need` receives the entry
     /// indexes that need a read, and its length count is the return.
@@ -2045,7 +2030,7 @@ pub(crate) struct Walk<'a> {
     fills: *const Fills,
     /// The RAM tier, read for the blobs it already holds (`slot_of`).
     tier: *const modelos_core::memory::tier::RamTier,
-    /// Bytes between the RAM tier's slots (`Fills::chunks`).
+    /// Bytes between the RAM tier's GPU-mapped slots.
     stride: u64,
     scratch: *mut Scratch,
     /// Helpers that compute the CPU share beside this walk (0: it computes
@@ -2389,19 +2374,8 @@ impl<'a> Walk<'a> {
             return Err(Error::Invalid);
         }
         let blob = unsafe {
-            let fills = &*self.fills;
-            let chunk = fills
-                .chunks
-                .get(slot / POOL_CHUNK)
-                .ok_or(Error::Invalid)?
-                .load(Ordering::Acquire) as *const u8;
-            if chunk.is_null() {
-                return Err(Error::Invalid);
-            }
-            core::slice::from_raw_parts(
-                chunk.add((slot % POOL_CHUNK) * self.stride as usize),
-                layout.blob_bytes,
-            )
+            let blob = (*self.tier).slot_address(slot as u32).ok_or(Error::Invalid)?;
+            core::slice::from_raw_parts(blob, layout.blob_bytes)
         };
         let window = super::cpu_layer::Window {
             ids: self.ids,
@@ -2745,9 +2719,6 @@ impl Walk<'_> {
             .spent_plan
             .fetch_add(planned.saturating_sub(started), Ordering::Relaxed);
         if cpu + fetches != 0 {
-            if fills.chunks[0].load(Ordering::Acquire) == 0 {
-                return Err(Error::Engine);
-            }
             // One request: the PCIe share's claims, then the CPU's reads.
             self.fill(step, &misses[..fetches + cpu])?;
             // The CPU's share is the request's tail: its entries and slots

@@ -246,12 +246,11 @@ impl Filler {
                     minimum_slots,
                 },
                 &mut [],
-                &self.addresses(),
             )
             .unwrap();
         assert_eq!(self.tier.slots(), POOL_CHUNK as u32);
         let range = Range {
-            address: self.fills.chunks[0].load(Ordering::Acquire),
+            address: self.tier.slot_address(0).unwrap() as u64,
             bytes: self.tier.chunk(0).unwrap().1,
         };
         Pool {

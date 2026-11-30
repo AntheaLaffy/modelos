@@ -19,7 +19,7 @@ use crate::{
         simulated::Mmu,
     },
     memory::{
-        tier::{self, shrink_step, ChunkAddresses, RamTier, Shrink, Sizing},
+        tier::{self, shrink_step, RamTier, Shrink, Sizing},
         AddressLease, AddressReservations, Location, Object, ObjectId, Range, Tier,
     },
     platform::objects::{self, HostPool, RamBuffer},
@@ -66,7 +66,6 @@ struct Request {
 }
 struct World {
     tier: RamTier,
-    cpu: [AtomicU64; tier::POOL_CHUNKS],
     gpu: [AtomicU64; tier::POOL_CHUNKS],
     tables: PageTables<64>,
     mmu: Mmu,
@@ -106,7 +105,6 @@ impl World {
         unsafe { objects::with_memory(|m| m.hold(B, WAKE)) }.unwrap();
         Self {
             tier: RamTier::new(),
-            cpu: core::array::from_fn(|_| AtomicU64::new(0)),
             gpu: core::array::from_fn(|_| AtomicU64::new(0)),
             tables: PageTables::new_in(ROOT, managed, Tier::Vram).unwrap(),
             mmu: Mmu::default(),
@@ -118,12 +116,6 @@ impl World {
             body: Vec::new(),
             reused: false,
             _pool: pool,
-        }
-    }
-    fn addresses(&self) -> ChunkAddresses<'_> {
-        ChunkAddresses {
-            cpu: &self.cpu,
-            gpu: &self.gpu,
         }
     }
     fn present(&self) -> usize {
@@ -141,11 +133,13 @@ impl World {
             experts: EXPERTS,
             minimum_slots: 16,
         };
-        unsafe { self.tier.adopt(sizing, &mut [], &self.addresses()) }.expect("A's pool");
+        unsafe { self.tier.adopt(sizing, &mut []) }.expect("A's pool");
         let chunks = self.present();
         for index in 0..chunks {
             let (_, bytes) = self.tier.chunk(index).unwrap();
-            let at = self.cpu[index].load(Ordering::Acquire) as *mut u64;
+            let at = self.tier
+                .slot_address((index * tier::POOL_CHUNK) as u32)
+                .unwrap().cast::<u64>();
             for word in 0..bytes / 8 {
                 unsafe {
                     at.add(word as usize)
@@ -259,7 +253,7 @@ impl World {
     /// (`Walk::grow`), and the request's missed Experts take slots, which
     /// the request pins until it is released.
     fn begin(&mut self, step: u32) -> Request {
-        unsafe { self.tier.grow(&self.addresses()) };
+        unsafe { self.tier.grow() };
         self.tier.reshuffle(step + 1);
         let entries: [u32; 8] = core::array::from_fn(|i| (step * 37 + i as u32 * 61) % EXPERTS);
         let mut request = Request {
@@ -286,7 +280,7 @@ impl World {
             let slot = request.slots[k];
             let at = self
                 .tier
-                .slot_address(slot, &self.addresses())
+                .slot_address(slot)
                 .expect("a pinned slot keeps its chunk")
                 .cast::<u64>();
             for word in 0..STRIDE / 8 {
@@ -352,7 +346,7 @@ impl World {
         match shrink_step(keep, detached, self.maps.len(), self.present()) {
             Shrink::Detach => {
                 if idle {
-                    self.shrinking = unsafe { self.tier.detach(keep, &self.addresses()) }
+                    self.shrinking = unsafe { self.tier.detach(keep, &self.gpu) }
                         .then_some((keep, true));
                 }
             }

@@ -6,7 +6,7 @@
 //! (`policy::Placement::ram_keep`) through one rule, `budget`: the cursor
 //! reads it at its start and at a later table (`Seed::limit`), and a smaller
 //! share gives its surplus back to the clock (`return_surplus`).
-use super::{resident::SlotReads, ChunkAddresses, RamTier, CLASS, KEPT};
+use super::{resident::SlotReads, RamTier, CLASS, KEPT};
 use crate::{image::FileRange, model::CachePart, Error, Result};
 
 #[cfg(feature = "kernel")]
@@ -128,7 +128,7 @@ struct Pending {
 /// One activation's ranked complement, borrowing its charged key metadata.
 ///
 /// The reader retains every accepted disk Step and target pin. Keep this
-/// cursor, the tier, its addresses and the keys until success or cancellation
+/// cursor, the tier and the keys until success or cancellation
 /// has drained. No serving assignment or pool resize runs alongside seeding.
 pub struct Seed<'a> {
     keys: &'a [u32],
@@ -201,14 +201,13 @@ impl<'a> Seed<'a> {
     /// # Safety
     /// Exclusive activation owner. The reader is idle at the first call and
     /// is used only by this seed until completion/cancellation drains. Keep
-    /// the tier, keys and addresses through every accepted read, including
+    /// the tier and keys through every accepted read, including
     /// an error; `cancel` releases a partial slot only after actual drainage.
-    /// Pass the same tier, addresses and reader on every call. `parts`
+    /// Pass the same tier and reader on every call. `parts`
     /// supplies the Image's validated recipe within one pool slot.
     pub unsafe fn poll(
         &mut self,
         tier: &RamTier,
-        addresses: &ChunkAddresses<'_>,
         reader: &mut impl SlotReads,
         mut parts: impl FnMut(u32, u32) -> Result<[CachePart; 3]>,
     ) -> Result<bool> {
@@ -276,7 +275,7 @@ impl<'a> Seed<'a> {
                 let tag = pending.posted;
                 let part = pending.parts[usize::from(tag)];
                 let to = tier
-                    .slot_address(pending.slot, addresses)
+                    .slot_address(pending.slot)
                     .ok_or(Error::State)?
                     .add(usize::try_from(part.destination).map_err(|_| Error::Capacity)?);
                 if !reader.read(
@@ -328,20 +327,13 @@ mod tests {
     use crate::{
         platform::objects,
     };
-    use core::sync::atomic::AtomicU64;
     use std::{collections::VecDeque, vec::Vec};
 
-    fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier, &ChunkAddresses<'_>)) {
+    fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier)) {
         let _pool = objects::HostPool::new(
             super::super::POOL_RESERVE as usize + slots as usize * 4096,
         );
         let free = unsafe { objects::free_bytes() };
-        let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-        let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-        let addresses = ChunkAddresses {
-            cpu: &cpu,
-            gpu: &gpu,
-        };
         let tier = RamTier::new();
         unsafe {
             tier.adopt(
@@ -352,11 +344,10 @@ mod tests {
                     minimum_slots: minimum,
                 },
                 &mut [],
-                &addresses,
             )
             .unwrap();
         }
-        run(&tier, &addresses);
+        run(&tier);
         unsafe {
             tier.retire().unwrap();
         }
@@ -430,24 +421,24 @@ mod tests {
 
     #[test]
     fn ranked_seeding_waits_for_payload_fences_and_leaves_the_whole_miss_set() {
-        pool(512, 509, |tier, addresses| unsafe {
+        pool(512, 509, |tier| unsafe {
             let keys = [5, 5, 100, 511, 60];
             let mut seed = Seed::new(tier, &keys, WHOLE).unwrap();
             let mut reader = Reads::new();
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 2);
             let first = tier.slot_of(0, 5).unwrap();
             assert_eq!(tier.keep(first), Err(Error::State));
             assert_eq!(seed.kept(), 0);
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 2, "busy lanes must not be replayed");
             reader.ready = true;
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert!(!tier.kept(first), "the third part has not landed");
             assert_eq!(reader.accepted, 3);
-            assert!(!seed.poll(tier, addresses, &mut reader, parts).unwrap());
+            assert!(!seed.poll(tier, &mut reader, parts).unwrap());
             assert!(tier.kept(first));
-            assert!((0..32).any(|_| seed.poll(tier, addresses, &mut reader, parts).unwrap()));
+            assert!((0..32).any(|_| seed.poll(tier, &mut reader, parts).unwrap()));
             assert_eq!(seed.kept(), 3);
             assert_eq!(
                 reader.accepted, 9,
@@ -457,7 +448,7 @@ mod tests {
                 let slot = tier.slot_of(0, key).unwrap();
                 assert!(tier.kept(slot));
                 assert_eq!(
-                    core::slice::from_raw_parts(tier.slot_address(slot, addresses).unwrap(), 48),
+                    core::slice::from_raw_parts(tier.slot_address(slot).unwrap(), 48),
                     &[(key % 251) as u8; 48]
                 );
             }
@@ -469,11 +460,11 @@ mod tests {
     #[test]
     fn cancellation_and_a_later_read_refusal_retain_the_accepted_target_until_drainage() {
         for fail_at in [None, Some(1)] {
-            pool(512, 509, |tier, addresses| unsafe {
+            pool(512, 509, |tier| unsafe {
                 let mut seed = Seed::new(tier, &[3, 4], WHOLE).unwrap();
                 let mut reader = Reads::new();
                 reader.fail_at = fail_at;
-                let result = seed.poll(tier, addresses, &mut reader, parts);
+                let result = seed.poll(tier, &mut reader, parts);
                 assert_eq!(
                     result,
                     if fail_at.is_some() {
@@ -493,7 +484,7 @@ mod tests {
                 assert_eq!(tier.slot_of(0, 3), None);
                 assert_eq!(seed.kept(), 0);
                 assert_eq!(
-                    seed.poll(tier, addresses, &mut reader, parts),
+                    seed.poll(tier, &mut reader, parts),
                     Err(Error::State)
                 );
             });
@@ -502,7 +493,7 @@ mod tests {
 
     #[test]
     fn a_later_smaller_share_returns_the_coldest_surplus_and_never_a_pinned_slot() {
-        pool(512, 3, |tier, addresses| {
+        pool(512, 3, |tier| {
             let rank = |key: usize| key as u32;
             let slot = |key: u32| tier.slot_of(0, key).unwrap() as usize;
             let state = |key: u32| tier.tier().unwrap().2[slot(key)];
@@ -511,7 +502,7 @@ mod tests {
             let mut reader = Reads::new();
             reader.ready = true;
             assert!((0..4096).any(|_| unsafe {
-                seed.poll(tier, addresses, &mut reader, parts)
+                seed.poll(tier, &mut reader, parts)
             }.unwrap()));
             assert_eq!(kept_now(tier), 256);
             // A request pins the coldest kept blob, key 255, as a fill does
@@ -549,22 +540,22 @@ mod tests {
 
     #[test]
     fn a_smaller_share_stops_the_cursor_and_drains_the_blob_in_flight() {
-        pool(512, 3, |tier, addresses| unsafe {
+        pool(512, 3, |tier| unsafe {
             let keys: Vec<u32> = (0..512).collect();
             let mut seed = Seed::new(tier, &keys, WHOLE).unwrap();
             let mut reader = Reads::new();
             reader.ready = true;
             while seed.kept() < 2 {
-                assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+                assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             }
             reader.ready = false;
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             assert_eq!(reader.accepted, 8, "two parts of key 2 in flight");
             // The table's share drops to nothing while key 2 is read.
             seed.limit(tier, 0);
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(false));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(false));
             reader.ready = true;
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(true));
             assert_eq!(reader.accepted, 8, "its third part and key 3 start no read");
             assert_eq!(
                 tier.slot_of(0, 2),
@@ -574,7 +565,7 @@ mod tests {
             assert_eq!((seed.kept(), kept_now(tier)), (2, 2));
             // The blobs kept before stay until the surplus goes back.
             assert_eq!(return_surplus(tier, 0, |key| key as u32), 2);
-            assert_eq!(seed.poll(tier, addresses, &mut reader, parts), Ok(true));
+            assert_eq!(seed.poll(tier, &mut reader, parts), Ok(true));
         });
     }
 }
