@@ -94,9 +94,10 @@ C7 仍只持有 granted capacity，不推断 free。
 `RamTier::slots()` 返回 `pool_slots`：最后一个已声明 slot + 1，按 chunk 取整。它**可能大于**池真正持有的 slot
 （`adopt` 的最后一个 chunk 里，floor 之外的尾 slot 不属于任何 chunk）。所以：
 
-- `models/src/flash/walk.rs:853` 的 `experts.len() > self.tier.slots()` 判空间够不够，用的是取整后的跨度，
-  在尾部的那个 chunk 上会多放进来最多 `POOL_CHUNK - 1` 个 expert。请改判 `self.tier.available()`（当前空闲）
-  或按 chunk extent 求和（总持有）：前者是"现在能放"，后者是"池总容量"。分配语义下 `available()` 更准。
+- `models/src/flash/walk.rs:853` 的 `experts.len() > self.tier.slots()` 只是**早判**：`slots()` 是 chunk 取整的跨度，
+  比真实持有可多至 `POOL_CHUNK - 1`。它偏松不会放错（`assign` 在槽不够时正确返回 `Capacity`、池 0 号块必在），
+  所以这是"能早拒的没早拒"，不是超发。要精确就判 `self.tier.available()`（当前空闲）或 chunk extent 求和（总容量）。
+  不改也没错。
 - `walk.rs:1545` 的 `slots: self.tier.slots()` 只进诊断行，保留可以，但要知道它是跨度不是持有数。
 - 需要"池总持有"时，用 `Sizing::slots_at(room)` 或把 `chunk(i)` 的 extent 相加；不要用 `slots()`。
 
