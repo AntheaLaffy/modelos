@@ -672,6 +672,30 @@ impl RamTier {
             .as_ref()
             .map(|buffer| (buffer.object(), buffer.physical().bytes))
     }
+    /// The pool's held Objects in `chunks_at` order (one per chunk, then the
+    /// tables), each with its own placement version. `None` before adoption.
+    /// PoolGeometry names these so a requirement states the real Objects the
+    /// pool holds rather than a shape still to be reserved.
+    ///
+    /// # Safety
+    /// Owner core, as every `objects::with_memory` call.
+    pub unsafe fn held_objects(&self) -> [Option<crate::memory::Object>; POOL_CHUNKS + 1] {
+        if !self.ready() {
+            return [None; POOL_CHUNKS + 1];
+        }
+        let chunks = unsafe { &*self.pool.get() };
+        let tables = unsafe { (*self.tables.get()).as_ref().map(RamBuffer::object) };
+        core::array::from_fn(|index| {
+            let buffer = if index == POOL_CHUNKS {
+                tables
+            } else {
+                chunks
+                    .get(index)
+                    .and_then(|chunk| chunk.as_ref().map(RamBuffer::object))
+            };
+            buffer.and_then(|id| objects::with_memory(|m| m.get(id)).ok())
+        })
+    }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
     /// no claim; `None` when the pool does not hold it. The walk reads it
     /// between its own fill requests, when no assignment runs.
