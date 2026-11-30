@@ -445,6 +445,41 @@ fn committed_answers_keep_acknowledgement_without_opening_another_step() {
 }
 
 #[test]
+fn committed_prefill_advances_only_consumed_rows_without_an_execution_step() {
+    for resumed in [0, 1] {
+        let mut c = instance(Policy::Deadline, 1);
+        let h = c.admit(admission(1, 10), &[3, 4]).unwrap();
+        c.requests[h.slot as usize].as_mut().unwrap().position = resumed;
+        let request = c.requests[h.slot as usize].unwrap();
+        let work = Work { count: 1, ..request.work() };
+        c.engine.committed_output = Some((work, if resumed == 0 {4} else {17}));
+        let ready = c.ready_work();
+        assert_eq!((ready.prefill, ready.decode), (0, 0));
+        assert!(!c.submit_step().unwrap());
+        assert!(crate::engine::owner_loop::Instance::needs_poll(&*c));
+        let mut events = [None; TEST_ROWS];
+        if resumed == 0 {
+            assert_eq!(c.poll_step(&mut events), Ok(Some(0)));
+            assert!(events.iter().all(Option::is_none));
+            assert_eq!(c.request_state(1, h), Ok(RequestState::Prefill));
+            assert_eq!(c.requests[h.slot as usize].unwrap().sequence, 0);
+            assert_eq!(c.ready_work().prefill, 1);
+            let request = c.requests[h.slot as usize].unwrap();
+            c.engine.committed_output = Some((Work {count:1, ..request.work()}, 17));
+        }
+        assert_eq!(c.poll_step(&mut events), Ok(Some(1)));
+        let answer = events[0].unwrap();
+        assert_eq!((answer.handle, answer.token, answer.sequence), (h, 17, 1));
+        assert!(!answer.terminal);
+        assert_eq!(c.requests[h.slot as usize].unwrap().position, 2);
+        assert_eq!(c.accounting().steps, 0);
+        assert!(!c.step_in_flight());
+        c.acknowledge(1, h, 1).unwrap();
+        assert_eq!(c.request_state(1, h), Ok(RequestState::Decode));
+    }
+}
+
+#[test]
 fn identical_engine_different_deadline_batch_choice() {
     for policy in [Policy::Deadline, Policy::RoundRobin] {
         let mut c = instance(policy, 2);

@@ -216,9 +216,6 @@ fn forbidden_late_join(
 }
 impl CpuKernels for Source<'_> {
     fn run(&mut self, kernel: u64, args: u64, _: Rows) -> core::task::Poll<Result<()>> {
-        if kernel == crate::flash::walk::HELD {
-            return core::task::Poll::Ready(Ok(()));
-        }
         assert_eq!(kernel, crate::flash::walk::PROMPT_SOURCE);
         // Same mailbox executed by Walk::run; no PLE payload, Expert
         // arithmetic or GPU result is supplied by this control fixture.
@@ -1956,7 +1953,7 @@ with patch.object(flash_image,'directory',configured):
     .unwrap();
     let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
     let mut held_queue = CpuQueue::<1>::new();
-    let (held_device, mut held_worker) = held_queue.split().unwrap();
+    let (held_device, _) = held_queue.split().unwrap();
     let mut slot = FlashSlot::device_less(73, &model);
     if owned {
         slot.cpu = Some(CpuRings::new(held_device));
@@ -3407,36 +3404,7 @@ with patch.object(flash_image,'directory',configured):
         if owned && cancel_at.is_none() {
             let version = slot.version(batch[0]).unwrap();
             let alone = slot.alone_windows;
-            if batch[0].position as usize >= slot.requests[0].as_ref().unwrap().count {
-                assert_eq!(slot.committed_output(batch[0]).unwrap(), Some(output[0]));
-            } else {
-                let serial = serial + 1000;
-                assert_eq!(
-                    Runtime::prepare(
-                        &mut slot,
-                        modelos_core::Phase::Decode,
-                        &batch,
-                        serial,
-                        &mut nodes
-                    )
-                    .unwrap(),
-                    1
-                );
-                assert_eq!(slot.version(batch[0]).unwrap(), version);
-                let mut held = Step::<1>::new(serial, &nodes[..1], &batch).unwrap();
-                assert_eq!(
-                    held.post_ready(&mut [slot.device.as_mut().unwrap(), slot.cpu.as_mut().unwrap()]),
-                    Ok(1)
-                );
-                assert!(held_worker.run_one(&mut Source(&filler)));
-                held.complete(1, slot.cpu.as_mut().unwrap().poll().unwrap().unwrap())
-                    .unwrap();
-                assert_eq!(held.status(), Status::Complete);
-                let mut answer = [0xdeadbeef];
-                slot.retire(unsafe { held.retirement() }.unwrap(), &mut answer)
-                    .unwrap();
-                assert_eq!(answer, output);
-            }
+            assert_eq!(slot.committed_output(batch[0]).unwrap(), Some(output[0]));
             assert_eq!(slot.version(batch[0]).unwrap(), version);
             assert_eq!(slot.alone_windows, alone);
         }

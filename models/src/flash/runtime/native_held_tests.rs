@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MIT
-//! Request history and CPU/Step lifetime only; no state payload or GPU math.
+//! Request history and committed output queries; no state payload or GPU math.
 use super::*;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::memory::{Kind, Range, Tier};
@@ -14,7 +14,7 @@ use std::{
 mod support;
 
 #[test]
-fn eight_charged_requests_deliver_committed_decode_without_a_step() {
+fn eight_charged_requests_deliver_committed_outputs_without_a_step() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let mut data=physical_parts().unwrap();
         let original=Model::parse(&data).unwrap();
@@ -133,7 +133,13 @@ with patch.object(flash_image,'directory',configured):
         assert_eq!(slot.prepare(Phase::Decode,&batch[4..],71,&mut nodes),Err(Error::State));
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());
         assert_eq!(slot.serial,serial);
-        assert_eq!(slot.committed_output(batch[0]),Ok(None));
+        assert_eq!(slot.prepare(Phase::Prefill,&batch[..4],72,&mut nodes),Err(Error::State));
+        for &work in &batch[..4] {
+            assert_eq!(slot.committed_output(Work {count:1,token:0,..work}),Ok(Some(6)));
+            assert_eq!(slot.committed_output(work),Ok(Some(7)));
+            assert_eq!(slot.committed_output(Work {count:3,..work}),Ok(None));
+            assert_eq!(slot.committed_output(Work {count:0,..work}),Ok(None));
+        }
         assert!(slot.cpu.is_none() && slot.device.is_none());
         assert_eq!(slot.requests.iter().flatten().map(|r|r.frontier).collect::<Vec<_>>(),frontiers);
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());

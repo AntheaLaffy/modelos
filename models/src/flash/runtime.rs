@@ -156,8 +156,6 @@ pub(crate) const fn packet_frame() -> usize {
 struct Round {
     /// The Request's slot in `requests`.
     request: usize,
-    /// Acknowledgement of prompt rows an earlier window already committed.
-    held: bool,
     /// The window's own tokens, from `position`: its real rows.
     tokens: [u32; MAX_PREFILL],
     rows: usize,
@@ -1549,7 +1547,7 @@ impl<'a> FlashSlot<'a> {
         let Some(mut round) = self.round else {
             return Ok(());
         };
-        if round.held || round.decided || !round.meet {
+        if round.decided || !round.meet {
             return Ok(());
         }
         let [forward, verdict] = self.flags()?;
@@ -1749,7 +1747,6 @@ impl<'a> FlashSlot<'a> {
         };
         let mut round = Round {
             request: self.slot(first)?,
-            held: false,
             tokens: [0; MAX_PREFILL],
             rows: 0,
             position: 0,
@@ -1771,43 +1768,14 @@ impl<'a> FlashSlot<'a> {
             lookup_match: 0,
             started: now_ns(),
         };
-        // Only prefill acknowledgements may use a no-op Step. The owner
-        // delivers committed decode outputs through committed_output instead.
-        let mut answered = true;
-        let mut decode = false;
-        for &work in batch {
-            let request = self.requests[self.slot(work)?]
-                .as_ref()
-                .ok_or(Error::State)?;
-            decode |= work.position as usize >= request.count;
-            answered &= self.answer(work)?.is_some();
+        // Already committed answers belong to the owner's output path.
+        // They must never allocate a second, empty execution Step.
+        if batch.iter().try_fold(true, |answered, &work| {
+            Ok::<_, Error>(answered && self.answer(work)?.is_some())
+        })? {
+            return Err(Error::State);
         }
-        if answered {
-            if decode {
-                return Err(Error::State);
-            }
-            let Some(_) = self.cpu.as_ref() else {
-                return Err(Error::State);
-            };
-            round.held = true;
-            self.round = Some(round);
-            self.serial = serial;
-            self.passes = 0;
-            *nodes.first_mut().ok_or(Error::Capacity)? = Node {
-                device: 1,
-                op: Op::Cpu {
-                    kernel: super::walk::HELD,
-                    args: 0,
-                    rows: modelos_core::resources::Rows { first: 0, count: 1 },
-                    producer: modelos_core::resources::Producer::NONE,
-                    release: modelos_core::resources::Release::NONE,
-                },
-                after: &[],
-            };
-            return Ok(1);
-        }
-        // Held answers use Request history only. The captured device row
-        // table below still has its original, smaller state-slot bound.
+        // The captured device row table has its original state-slot bound.
         if batch.len() > MAX_SLOTS {
             return Err(Error::Invalid);
         }
@@ -2748,15 +2716,21 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         let request = self.requests[self.slot(work)?]
             .as_ref()
             .ok_or(Error::State)?;
-        if work.count != 1
-            || (work.position as usize) < request.count
+        let prompt = (work.position as usize) < request.count;
+        if work.count == 0
+            || if prompt {
+                work.position.checked_add(work.count)
+                    .is_none_or(|end| end as usize > request.count)
+            } else {
+                work.count != 1
+            }
             || !self.is_idle()
             || self.round.is_some()
             || self.restore_needed.is_some_and(|key| {
                 request.bank == Some(key.bank as usize)
             })
             || request.packet_cursor != 0
-            || request.prompt.get(work.position as usize).copied() != Some(work.token)
+            || (!prompt && request.prompt.get(work.position as usize).copied() != Some(work.token))
         {
             return Ok(None);
         }
@@ -3057,7 +3031,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         self.prepare_template(batch, serial, nodes)
     }
     fn round_open(&self) -> bool {
-        self.native.is_some() || self.restore_step.is_some()
+        self.native.is_some() || self.restore_step.is_some() && self.restore_needed.is_some()
     }
     fn continue_round(
         &mut self,
@@ -3136,7 +3110,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.registry.is_some() {
             let mut round = self.round.take().ok_or(Error::State)?;
             let vocab = self.model().image().description().vocab;
-            if !round.held && round.slots {
+            if round.slots {
                 // A slot round reads its picks from `out`, as a window round
                 // does. `tok` holds the staged *inputs* (`stage_slots`
                 // writes one token a row), so reading it there answers the
@@ -3161,7 +3135,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                         request.draft_count = 0;
                     }
                 }
-            } else if !round.held {
+            } else {
                 if !round.decided {
                     if round.meet {
                         note(
@@ -3170,7 +3144,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                                 (b"", self.serial),
                                 (b" rows=", round.rows as u64),
                                 (b" prompt=", u64::from(round.prompt)),
-                                (b" held=", u64::from(round.held)),
                             ],
                         );
                         return Err(Error::State);

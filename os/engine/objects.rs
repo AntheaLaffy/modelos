@@ -577,7 +577,7 @@ pub trait Engine {
     fn poll_batch(&mut self, _output: &mut [u32]) -> Result<bool> {
         Err(Error::State)
     }
-    /// Read an already committed answer for one decode input (count = 1).
+    /// Read the next token for one already committed input (count = 1).
     /// This posts no work and creates no new completion or state publication.
     fn committed_output(&self, _work: Work) -> Result<Option<u32>> {
         Ok(None)
@@ -2457,9 +2457,7 @@ impl<E: Engine> Instance<E> {
                 r.state,
                 RequestState::Admitted | RequestState::Prefill | RequestState::Decode
             ) {
-                if r.position < r.prompt {
-                    ready.prefill += 1;
-                } else if self
+                if self
                     .engine
                     .committed_output(Work {
                         count: 1,
@@ -2467,7 +2465,11 @@ impl<E: Engine> Instance<E> {
                     })
                     .is_ok_and(|token| token.is_none())
                 {
-                    ready.decode += 1;
+                    if r.position < r.prompt {
+                        ready.prefill += 1;
+                    } else {
+                        ready.decode += 1;
+                    }
                 }
             }
         }
@@ -2550,14 +2552,13 @@ impl<E: Engine> Instance<E> {
             matches!(
                 r.state,
                 RequestState::Admitted | RequestState::Prefill | RequestState::Decode
-            ) && (r.position < r.prompt
-                || self
-                    .engine
-                    .committed_output(Work {
-                        count: 1,
-                        ..r.work()
-                    })
-                    .is_ok_and(|token| token.is_none()))
+            ) && self
+                .engine
+                .committed_output(Work {
+                    count: 1,
+                    ..r.work()
+                })
+                .is_ok_and(|token| token.is_none())
         };
         let mut first: Option<usize> = None;
         for offset in 0..self.request_slots {
@@ -2927,7 +2928,10 @@ impl<E: Engine> Instance<E> {
             // state, without opening an empty Step or touching device queues.
             for offset in 0..self.request_slots {
                 let slot = (self.cursor + offset) % self.request_slots;
-                let Some(r) = self.requests[slot].filter(|r| r.state == RequestState::Decode)
+                let Some(r) = self.requests[slot].filter(|r| {
+                    r.restoring.is_none() && matches!(r.state,
+                        RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
+                })
                 else {
                     continue;
                 };
@@ -2943,6 +2947,10 @@ impl<E: Engine> Instance<E> {
                 }
                 let r = self.requests[slot].as_mut().unwrap();
                 r.position += 1;
+                if r.position < r.prompt {
+                    r.state = RequestState::Prefill;
+                    continue;
+                }
                 r.sequence += 1;
                 r.token = token;
                 r.state = RequestState::Completing;
@@ -3227,7 +3235,8 @@ impl<E: Engine> crate::engine::owner_loop::Instance for Instance<E> {
                 || self.requests.iter().flatten().any(|r| {
                     r.restoring.is_some()
                         || r.state == RequestState::Cancelling
-                        || (r.state == RequestState::Decode
+                        || (matches!(r.state,
+                            RequestState::Admitted | RequestState::Prefill | RequestState::Decode)
                             && self
                                 .engine
                                 .committed_output(Work {

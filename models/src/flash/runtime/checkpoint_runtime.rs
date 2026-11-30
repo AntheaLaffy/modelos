@@ -272,6 +272,14 @@ impl<'a> FlashSlot<'a> {
         }
         native.published(restored.key.bank);
         self.restore_needed = None;
+        if restored.batch.iter().try_fold(true, |answered, &work| {
+            Ok::<_, Error>(answered && self.answer(work)?.is_some())
+        })? {
+            // The actual COPY already supplied this Work's committed state.
+            // Seal that same Step; retirement delivers its original answers.
+            self.restore_step = Some(restored);
+            return Ok(os_model::RoundStage { nodes: 0, sealed: true });
+        }
         let nodes = self.prepare(restored.phase, restored.batch, serial, nodes)?;
         Ok(os_model::RoundStage {
             nodes,
@@ -291,12 +299,17 @@ impl<'a> FlashSlot<'a> {
         if serial != self.serial || batch != pending.batch {
             return Err(Error::Stale);
         }
-        if proof.is_ok() || out.len() != pending.batch.len() {
+        if out.len() != pending.batch.len() || proof.is_ok() && self.restore_needed.is_some() {
             return Err(Error::State);
         }
         self.reclaim_prompt_program()?;
-        // This exact Step drained above. Cancellation preserves the original
-        // restore_needed key; no second metadata object can publish a Version.
+        if proof.is_ok() {
+            for (&work, output) in self.restore_step.as_ref().unwrap().batch.iter().zip(out) {
+                *output = self.answer(work)?.ok_or(Error::State)?;
+            }
+        }
+        // Cancellation before publication preserves the exact restore key.
+        // Successful COPY retirement needs no empty CPU acknowledgement.
         self.restore_step = None;
         Ok(())
     }

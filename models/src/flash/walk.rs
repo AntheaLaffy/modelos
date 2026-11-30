@@ -57,9 +57,6 @@ use modelos_core::{
 
 /// The walk's kernel id in its own CPU ring.
 pub(crate) const WALK: u64 = 0x464c_5357;
-/// Acknowledge already committed prompt rows without running a window.
-/// Committed decode tokens are delivered by the owner without a Step.
-pub(crate) const HELD: u64 = 0x464c_4844;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// One composed CPU Expert, scattered through the frozen inverse slots.
@@ -2531,9 +2528,6 @@ impl Walk {
         Ok(())
     }
     fn walk_step(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()> {
-        if kernel == HELD {
-            return Ok(());
-        }
         if kernel != WALK {
             return Err(Error::Invalid);
         }

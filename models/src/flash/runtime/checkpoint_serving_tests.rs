@@ -9,7 +9,6 @@ type Owner = support::Owner;
 mod flash_registry;
 use core::cell::UnsafeCell;
 use modelos_core::{
-    engine::CpuKernels,
     gpu::{
         channel::{Aliases, Channel, Pending},
         execution::{Flight, GpuDevice},
@@ -18,7 +17,7 @@ use modelos_core::{
     },
     memory::state::{self, Commit},
     model::Runtime as _,
-    step::{Device, Node, Rows, Status, Step},
+    step::{Device, Node, Status, Step},
     Work,
 };
 
@@ -131,7 +130,7 @@ pub(super) fn checkpoint_serving(
     .unwrap();
     let device = GpuDevice::new(channel, &[], &mut flights).ok().unwrap();
     let mut queue = modelos_core::engine::CpuQueue::<1>::new();
-    let (cpu_device, mut worker) = queue.split().unwrap();
+    let (cpu_device, _) = queue.split().unwrap();
     let filler = crate::flash::walk::Filler::new();
     let mut slot = FlashSlot::device_less(6, model);
     slot.bind_composition(composition);
@@ -254,8 +253,8 @@ pub(super) fn checkpoint_serving(
     assert_eq!(unsafe { record.read() }, before_restore);
     assert_eq!(slot.version(resumed[0]).unwrap().valid, 0);
     assert!(slot.restore_needed.is_some());
-    // Retry the exact copy, then continue the SAME Step through the ordinary
-    // held-answer dispatcher. No fake copy-completion view authorizes Version.
+    // Retry the exact copy and seal that SAME Step without an empty CPU
+    // acknowledgement. Only the actual copy fence authorizes Version.
     slot.prepare(modelos_core::Phase::Decode, &resumed, 503, &mut nodes)
         .unwrap();
     let mut retry = Step::<8>::open(503, &resumed).unwrap();
@@ -264,27 +263,13 @@ pub(super) fn checkpoint_serving(
     assert!(slot.composition.is_none());
     slot.composition = Some(forward);
     let stage = slot.continue_round(503, 1, &mut nodes).unwrap();
-    assert_eq!((stage.nodes, stage.sealed), (1, true));
+    assert_eq!((stage.nodes, stage.sealed), (0, true));
     assert_eq!(unsafe { record.read() }.position, 2);
     assert_eq!(unsafe { record.read() }.epoch, before_restore.epoch + 1);
     assert_eq!(slot.restore_needed, None);
-    retry.append(nodes[0]).unwrap();
+    assert!(!slot.round_open());
     retry.seal().unwrap();
-    let (gpu_device, cpu_device) = slot.devices_mut();
-    let cpu_device = cpu_device.unwrap();
-    retry.post_ready(&mut [gpu_device, cpu_device]).unwrap();
-    struct Held;
-    impl CpuKernels for Held {
-        fn run(&mut self, kernel: u64, _: u64, _: Rows) -> core::task::Poll<modelos_core::Result<()>> {
-            assert_eq!(kernel, crate::flash::walk::HELD);
-            core::task::Poll::Ready(Ok(()))
-        }
-    }
-    assert!(worker.run_one(&mut Held));
-    let (_, cpu_device) = slot.devices_mut();
-    retry
-        .complete(1, cpu_device.unwrap().poll().unwrap().unwrap())
-        .unwrap();
+    assert_eq!(retry.status(), Status::Complete);
     let mut output = [0];
     slot.retire(unsafe { retry.retirement() }.unwrap(), &mut output)
         .unwrap();

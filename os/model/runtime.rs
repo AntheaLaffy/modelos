@@ -232,7 +232,7 @@ pub trait Runtime<'a> {
     fn consumed(&self, work: Work) -> Result<&[u32]> {
         self.prompt(work)
     }
-    /// Read a sampled token from this Work's already committed state.
+    /// Read the next token after this Work's already committed inputs.
     /// A returned token requires the current reservation and no live writer.
     /// This query posts no work. None means the scheduler must plan a Step.
     fn committed_output(&self, _work: Work) -> Result<Option<u32>> {
