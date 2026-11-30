@@ -165,12 +165,11 @@ fn encode_captured(
     progress: Option<(u64, u32)>,
     constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
 ) -> Result<usize> {
-    let constant0_bytes = constant0.as_ref().map(|(bytes, _)| bytes.len());
-    let (bank, qmd, end) = DescriptorLayout::Captured {
-        constant0_bytes: constant0_bytes.unwrap_or(0),
-    }.offsets(stage.len(), list.used)?;
+    let constant0_bytes = constant0.as_ref().map_or(0, |(bytes, _)| bytes.len());
+    let (bank, qmd, end) =
+        DescriptorLayout::Captured { constant0_bytes }.offsets(stage.len(), list.used)?;
     let captured_bytes = (captured[43] >> 19) as usize * 16;
-    if constant0_bytes.is_some_and(|bytes| bytes == 0 || bytes != captured_bytes) {
+    if constant0.is_some() && (constant0_bytes == 0 || constant0_bytes != captured_bytes) {
         return Err(Error::Invalid);
     }
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
@@ -180,8 +179,9 @@ fn encode_captured(
         // fields remain exactly those of the original launch.
         words[42] = (address >> 6) as u32;
         words[43] = (words[43] & !0x7ffff) | (address >> 38) as u32;
-        stage[bank..end].copy_from_slice(bytes);
-        rebind(&mut stage[bank..end])?;
+        let bank = &mut stage[bank..end];
+        bank.copy_from_slice(bytes);
+        rebind(bank)?;
     }
     // Preserve the captured consumer's CWD membar bits.
     list.record(stage, device_va, qmd, end, &mut words, false)?;
