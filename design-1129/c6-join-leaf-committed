@@ -1,1 +1,0 @@
-C6 Join leaf is `os/engine/policy/join.rs`; `policy.rs` re-exports `join_split` until C4 deletes its root copy.
