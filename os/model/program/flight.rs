@@ -123,7 +123,7 @@ impl StepId {
 
 /// Sealed once over immutable Work and a complete dependency list.
 #[must_use]
-pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
+pub struct PreparedStep<'a, R, const N: usize> {
     step: Step<'a, N>,
     resources: R,
     output: Option<&'a [UnsafeCell<i64>]>,
@@ -219,7 +219,7 @@ pub enum LaunchOutcome<'a, R, const N: usize> {
 /// reborrows its device adapters on each pass while this ticket retains the
 /// accepted storage.
 #[must_use]
-pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
+pub struct StepTicket<'a, R, const N: usize> {
     flight: ManuallyDrop<PreparedStep<'a, R, N>>,
     device_count: usize,
     busy_ns: u64,
