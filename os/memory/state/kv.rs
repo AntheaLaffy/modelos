@@ -300,17 +300,17 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> Result<Self> {
+        if sizes.is_empty()
+            || sizes.len() > KV_EXTENTS
+            || tiers.len() != sizes.len()
+            || sizes.contains(&0)
+        {
+            return Err(Error::Invalid);
+        }
         let bytes = sizes
             .iter()
             .try_fold(0u64, |sum, &bytes| sum.checked_add(bytes));
         geometry(bytes.unwrap_or(u64::MAX), tokens, granule)?;
-        if sizes.is_empty()
-            || sizes.len() > KV_EXTENTS
-            || sizes.contains(&0)
-            || tiers.len() != sizes.len()
-        {
-            return Err(Error::Invalid);
-        }
         bytes.ok_or(Error::Capacity)?;
         let mut charge = Charge {
             memory,
