@@ -1,12 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! COPY selected by a CPU peer after it acquires a live Program's dependency.
 use super::CopyOperands;
-use crate::gpu::{
-    channel::Engine,
-    copy::Taken,
-    dma,
-    Error, Result,
-};
+use crate::gpu::{channel::Engine, copy::Taken, dma, Error, Result};
 use crate::memory::state::transfer::MappedRange;
 use core::{cell::UnsafeCell, task::Poll};
 
@@ -134,9 +129,10 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
                 backing.sub(offset, u64::from(bytes)).ok()
             })
             .ok_or(Error::Bounds)?;
-        if range.overlaps(self.commands)
-            || range.overlaps(self.release)
-            || self.protected.iter().any(|&other| range.overlaps(other))
+        if [&self.commands, &self.release]
+            .into_iter()
+            .chain(self.protected)
+            .any(|&other| range.overlaps(other))
         {
             return Err(Error::Invalid);
         }
