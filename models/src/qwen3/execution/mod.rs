@@ -970,6 +970,7 @@ impl<'a> Native<'a> {
                                 local: local_window,
                             },
                             local,
+                            self.device.channel().views() > 1,
                         )
                     }?
                 }
@@ -1011,6 +1012,7 @@ impl<'a> Native<'a> {
                     local: local_window,
                 },
                 local,
+                self.device.channel().views() > 1,
             )
         } {
             Ok(bound) => bound,
@@ -1096,7 +1098,7 @@ impl<'a> Native<'a> {
     }
 
     pub(super) fn full_target_shape(&self, phase: Phase, batch: &[Work]) -> Result<bool> {
-        if phase != Phase::Decode || !self.uses_mtp() || self.device.channel().views() > 1
+        if phase != Phase::Decode || !self.uses_mtp()
             || batch.len() != crate::qwen3_5::arch::MTP_TARGET_ROWS as usize
             || self.compiler.model.facts().batch != crate::qwen3_5::arch::MTP_TARGET_ROWS
         {
@@ -1155,6 +1157,7 @@ impl<'a> Native<'a> {
                     self.compiler.mappings, qwen3::program::InputUpload {
                         source: upload.source, destination: upload.destination, bytes: upload.bytes,
                     }, modelos_core::gpu::entry::DriverWindows { shared: windows.shared, local: windows.local }, local,
+                    self.device.channel().views() > 1,
                 ) }?,
             };
             self.bind_sample_step(
@@ -1472,6 +1475,25 @@ impl<'a> Native<'a> {
                 batch.iter().map(|w| u64::from(w.count)).sum(),
                 step_id,
             );
+        }
+        #[cfg(all(feature = "kernel", target_os = "none"))]
+        if publish && result.is_ok() && retained_output.is_some() && self.compiler.model.hybrid() {
+            // The same StepId is emitted by ROLE_ENGINE_PROGRAM after this
+            // retirement succeeds. Widths describe the actual retained target,
+            // not an inferred MTP verifier or future draft budget.
+            let rows = batch.iter().map(|work| u64::from(work.count)).sum();
+            modelos_core::log::note(b"ROLE_NATIVE_MTP", &[
+                (b" serial=", step_id),
+                (b" verify=", 0),
+                (b" accepted_inputs=", rows),
+                (b" requests=", batch.len() as u64),
+                (b" target_rows=", rows),
+                (b" proposal_rows=", 0),
+                (b" prime_rows=", 0),
+                (b" draft_rows=", 0),
+                (b" owner_round_trips=", 0),
+                (b" compute_submissions=", 1),
+            ]);
         }
         self.device.clear_prepared()?;
         if let Some(current) = self.current.take() {

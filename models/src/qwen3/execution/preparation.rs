@@ -246,13 +246,14 @@ impl<'a> ProgramPreparation<'a> {
     /// # Safety
     /// The caller holds `slot`, is the exclusive idle owner and retains the
     /// supplied context windows/local allocation through recording and every
-    /// later use of the retained template. No inherited context may use this
-    /// recorder; those shapes keep the original initialization path.
+    /// later use of the retained template. `initialize_context` is the real
+    /// Channel view requirement, identical at recording and every binding.
     unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
         windows: DriverWindows,
         local: LocalStorage,
+        initialize_context: bool,
     ) -> Result<(Storage<'s>, &'s mut [RelocationSlot])>
     where
         'a: 's,
@@ -288,7 +289,7 @@ impl<'a> ProgramPreparation<'a> {
             value: 1,
             windows,
             local,
-            initialize_context: false,
+            initialize_context,
         };
         storage.validate().map_err(retention_error)?;
         Ok((storage, aliases.relocations))
@@ -374,6 +375,7 @@ impl<'a> ProgramPreparation<'a> {
         metadata_bytes: u32,
         windows: DriverWindows,
         local: LocalStorage,
+        initialize_context: bool,
     ) -> Result<ProgramRef> {
         let mut rows = 0u32;
         for (index, work) in batch.iter().enumerate() {
@@ -393,7 +395,7 @@ impl<'a> ProgramPreparation<'a> {
         {
             return Err(Error::Invalid);
         }
-        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
+        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
         let upload = InputUpload {
             source: metadata_source,
             destination: metadata_destination,
@@ -437,6 +439,7 @@ impl<'a> ProgramPreparation<'a> {
         upload: InputUpload<'a>,
         windows: DriverWindows,
         local: LocalStorage,
+        initialize_context: bool,
     ) -> Result<ProgramRef> {
         let mut architecture = [0; crate::qwen3_5::arch::GRAPH_BYTES];
         let used = crate::qwen3_5::arch::round(
@@ -448,7 +451,7 @@ impl<'a> ProgramPreparation<'a> {
             crate::qwen3_5::arch::HYBRID_VOCABULARY_ABI,
         )?;
         let destination = upload.destination;
-        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local)?;
+        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
         let (recorded, copy) = model.record_target_relocatable(
             wave, registry, &mut storage, batch, operands, upload, relocations,
         ).map_err(retention_error)?;
@@ -475,13 +478,14 @@ impl<'a> ProgramPreparation<'a> {
         metadata_bytes: u32,
         windows: DriverWindows,
         local: LocalStorage,
+        initialize_context: bool,
     ) -> Result<BoundProgram<'s, 'a, 's>>
     where
         'a: 's,
     {
         let binding = self.binding_key(&slot, metadata_destination)?;
         let source = slot.storage().rows;
-        let (storage, _) = self.slot_recording_storage(&slot, windows, local)?;
+        let (storage, _) = self.slot_recording_storage(&slot, windows, local, initialize_context)?;
         let copy = CopyOperands {
             source: source.address(),
             destination: metadata_destination.address(),

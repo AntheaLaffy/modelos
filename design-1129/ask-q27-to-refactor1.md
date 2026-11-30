@@ -121,3 +121,21 @@ entries to the existing direct `Runtime::program_facts` port. It performs no
 per-Step allocation and introduces no second facts wrapper. The dense one-pass
 producer continues to fill the first entries; C8 can now describe the declared
 target/prime/second MTP passes in the same production call.
+
+
+# CPU peer registration retirement, 2026-11-30
+
+C8's MtpRound now owns accept/keep/proposal decisions independently of the
+input broker. Before its retained activation frame can register an AP worker,
+the existing C3 detach path needs to retain a refused stop handshake:
+`Gpu::release_model` calls `detach_model`, ignores Err, then unconditionally
+sets `self.native = None`. An AP registration must stay alive until its
+Assignment::is_stopped acknowledgement; Native::detach must be able to
+request that stop and return State for the next owner pass without losing
+the runtime handle or the Context frame.
+
+Please make release_model preserve and report the actual detach refusal.
+Keep using the same Model/Runtime/Assignment lifecycle; no new executor,
+poll loop or model callback is needed. C8 will store the mailbox and worker
+in the existing charged hybrid Context, expose its CpuDevice through
+Runtime::devices_mut, and stop that exact registration before Context retire.
