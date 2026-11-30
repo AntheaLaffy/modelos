@@ -297,6 +297,25 @@ fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result
     Ok(())
 }
 
+/// COPY operands were checked when sealed. Only the worker flag address
+/// changes, so detect a new overlap before restoring any writable bytes.
+pub(super) fn validate_worker_copies(
+    source: &RecordedProgram<'_>,
+    workers: &[&CoherentFlag<'_>],
+) -> Result<()> {
+    for site in sites(&source.relocations[..source.worker_sites]) {
+        if let RelocationSite::WorkerCopy { port, operands, .. } = site {
+            let flag = workers[port].range().address();
+            if [operands.source, operands.destination].into_iter().any(|start| {
+                start < flag + 4 && flag < start + u64::from(operands.bytes)
+            }) {
+                return Err(Error::Invalid);
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,

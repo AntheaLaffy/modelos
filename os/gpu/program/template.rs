@@ -96,6 +96,7 @@ impl<'a> ProgramTemplate<'a> {
                 return Err(Error::Invalid);
             }
         }
+        relocation::validate_worker_copies(&self.original, workers)?;
         let patch = self
             .copy
             .zip(copy)
