@@ -156,17 +156,18 @@ fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Resu
         let qmd = descriptors
             .get_mut(view.qmd..view.qmd + 384)
             .ok_or(Error::Bounds)?;
-        let mut words = super::sequence::read_qmd(qmd);
+        let (words, _) = qmd.as_chunks_mut::<4>();
         // QMDv5 release0 and CB0 fields, as written by launch::qmd_bound.
-        words[15] = to.signal as u32;
-        words[16] = (words[16] & !0x1ffffff) | (to.signal >> 32) as u32;
-        words[42] = (bank >> 6) as u32;
-        words[43] = (words[43] & !0x7ffff) | (bank >> 38) as u32;
+        words[15] = (to.signal as u32).to_le_bytes();
+        let release = u32::from_le_bytes(words[16]);
+        words[16] = ((release & !0x1ffffff) | (to.signal >> 32) as u32).to_le_bytes();
+        words[42] = ((bank >> 6) as u32).to_le_bytes();
+        let constant = u32::from_le_bytes(words[43]);
+        words[43] = ((constant & !0x7ffff) | (bank >> 38) as u32).to_le_bytes();
         if let Some(child) = successor {
             // launch::chain already established the scheduling and fence bits.
-            words[12] = (child >> 8) as u32;
+            words[12] = ((child >> 8) as u32).to_le_bytes();
         }
-        super::sequence::write_qmd(qmd, &words);
     }
     let bank_bytes = descriptors.get_mut(view.constant0).ok_or(Error::Bounds)?;
     for (offset, address) in [(0x110, bank), (0x348, params_begin), (0x350, params_end)] {

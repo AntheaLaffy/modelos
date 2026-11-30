@@ -49,14 +49,14 @@ struct Invocation {
     first_root: u32,
 }
 
-pub(super) fn read_qmd(bytes: &[u8]) -> [u32; 96] {
+fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     let mut q = [0; 96];
     for (word, raw) in q.iter_mut().zip(bytes.chunks_exact(4)) {
         *word = u32::from_le_bytes(raw.try_into().unwrap());
     }
     q
 }
-pub(super) fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
+fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
     for (raw, word) in bytes.chunks_exact_mut(4).zip(qmd) {
         raw.copy_from_slice(&word.to_le_bytes());
     }
