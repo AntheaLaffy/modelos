@@ -433,21 +433,6 @@ impl<'a, 'image> Program<'a, 'image> {
         )
     }
 }
-/// Device route outputs, not CPU-ready data or committed model state.
-pub struct Route<'a, 'image> {
-    program: Program<'a, 'image>,
-    pub order: u64,
-    pub flags: u64,
-    pub bounds: u64,
-    pub slot: u64,
-    pub source_rows: u64,
-}
-impl<'a, 'image> core::ops::Deref for Route<'a, 'image> {
-    type Target = Program<'a, 'image>;
-    fn deref(&self) -> &Self::Target {
-        &self.program
-    }
-}
 /// One already-qualified original invocation, consumed immediately by the
 /// sole device recorder. Architecture modules construct it; it is not an
 /// alternate generic request graph or a device implementation.
@@ -611,23 +596,11 @@ impl<'image> Model<'image> {
         key: Key,
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
-    ) -> Result<Route<'a, 'image>> {
+    ) -> Result<Program<'a, 'image>> {
         storage.validate()?;
         let private = [storage.descriptors, storage.push, storage.signal];
-        let program = self.record(registry, storage, key, batch, operands, |sink| {
+        self.record(registry, storage, key, batch, operands, |sink| {
             self.route_calls(input, rows, count_routes, &private, batch, operands, sink)
-        })?;
-        let layout =
-            decision::rows_layout(input.experts, input.entries).map_err(|_| gpu::Error::Invalid)?;
-        let choice = decision::choice_layout(input.experts, input.entries)
-            .map_err(|_| gpu::Error::Invalid)?;
-        Ok(Route {
-            program,
-            order: input.device + layout.order,
-            flags: input.device + choice.device_flags,
-            bounds: rows.bounds,
-            slot: rows.slot,
-            source_rows: rows.src,
         })
     }
     /// Existing route lowerer, shared by standalone Programs and vocabulary.
