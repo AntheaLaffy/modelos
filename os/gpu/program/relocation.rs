@@ -97,9 +97,8 @@ impl RelocationSlot {
     /// borrowing the entries for recording or retaining a manifest.
     pub fn initialize(storage: &mut [MaybeUninit<Self>]) -> &mut [Self] {
         storage.fill(MaybeUninit::new(Self::EMPTY));
-        // Every element has just been initialized, and MaybeUninit has
-        // the same layout as Self. The exclusive borrow covers the table.
-        unsafe { core::slice::from_raw_parts_mut(storage.as_mut_ptr().cast(), storage.len()) }
+        // Every element has just been initialized.
+        unsafe { storage.assume_init_mut() }
     }
 }
 
