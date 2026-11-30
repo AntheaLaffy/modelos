@@ -2027,16 +2027,19 @@ mod encoding_tests {
 
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
-        let overlapping_copy_h = AtomicU32::new(0);
+        let overlap_word = AtomicU32::new(0);
         let overlapping_flag = unsafe {
             CoherentFlag::after_prepare(
                 MappedRange::new(&input, 0, 4).unwrap(),
-                &overlapping_copy_h,
+                &overlap_word,
                 9,
             )
         }
         .unwrap();
-        let overlapping_workers = [&new_h, &new_x, &overlapping_flag];
+        let overlapping_workers = [
+            [&new_h, &new_x, &overlapping_flag],
+            [&new_h, &overlapping_flag, &new_copy_h],
+        ];
         let old_copy = CopyOperands {
             source: input.virtual_address(),
             destination: destination.virtual_address(),
@@ -2174,12 +2177,14 @@ mod encoding_tests {
         );
         assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
         assert!(original_slot.push_words.iter().all(|&word| word == 0));
-        assert_eq!(
-            template.prepare(&mut original_slot, Some(new_copy), false, &overlapping_workers, same_readback),
-            Err(Error::Invalid),
-        );
-        assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
-        assert!(original_slot.push_words.iter().all(|&word| word == 0));
+        for workers in &overlapping_workers {
+            assert_eq!(
+                template.prepare(&mut original_slot, Some(new_copy), false, workers, same_readback),
+                Err(Error::Invalid),
+            );
+            assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
+            assert!(original_slot.push_words.iter().all(|&word| word == 0));
+        }
         let replayed = template
             .prepare(&mut original_slot, Some(new_copy), false, &workers, same_readback)
             .unwrap();
@@ -2242,12 +2247,14 @@ mod encoding_tests {
             template.prepare(&mut target, Some(new_copy), true, &[], moved_readback),
             Err(Error::Invalid)
         );
-        assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true, &overlapping_workers, moved_readback),
-            Err(Error::Invalid),
-        );
-        assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
-        assert!(target.push_words.iter().all(|&word| word == 0));
+        for workers in &overlapping_workers {
+            assert_eq!(
+                template.prepare(&mut target, Some(new_copy), true, workers, moved_readback),
+                Err(Error::Invalid),
+            );
+            assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
+            assert!(target.push_words.iter().all(|&word| word == 0));
+        }
         for readback in [
             None,
             Some((new_readback, new_readback)),
