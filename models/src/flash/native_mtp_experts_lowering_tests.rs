@@ -331,30 +331,32 @@ fn resident_s2_compiles_with_original_entries_and_retains_pool_and_frame() {
                 let mut push_words = std::vec![0;1024];
                 let signal = UnsafeCell::new(0);
                 let p = buffers(rows, &arena);
+                let storage = Storage {
+                    descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                    descriptor_source: None,
+                    descriptor_bytes: &mut descriptor_bytes,
+                    push: MappedRange::new(&frame, 1 << 20, 4096).unwrap(),
+                    push_words: &mut push_words,
+                    signal: MappedRange::new(&frame, (1 << 20) + 4096, 4).unwrap(),
+                    signal_cpu: &signal,
+                    value: 91,
+                    windows: DriverWindows {
+                        shared: windows.shared,
+                        local: windows.local,
+                    },
+                    local,
+                    timing: None,
+                    initialize_context: true,
+                };
+                let private = [storage.descriptors, storage.push, storage.signal];
+                assert_eq!(model.validate_work(&batch).unwrap(), p.rows);
                 let program = model
-                    .compile_native_mtp_experts(
-                        &p,
+                    .record(
                         Registry {
                             entries: &entries,
                             functions: &functions,
                         },
-                        Storage {
-                            descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
-                            descriptor_source: None,
-                            descriptor_bytes: &mut descriptor_bytes,
-                            push: MappedRange::new(&frame, 1 << 20, 4096).unwrap(),
-                            push_words: &mut push_words,
-                            signal: MappedRange::new(&frame, (1 << 20) + 4096, 4).unwrap(),
-                            signal_cpu: &signal,
-                            value: 91,
-                            windows: DriverWindows {
-                                shared: windows.shared,
-                                local: windows.local,
-                            },
-                            local,
-                            timing: None,
-                            initialize_context: true,
-                        },
+                        storage,
                         Key {
                             program: 1,
                             segment: rows,
@@ -362,6 +364,7 @@ fn resident_s2_compiles_with_original_entries_and_retains_pool_and_frame() {
                         },
                         &batch,
                         &maps,
+                        |sink| model.native_mtp_experts_calls(&p, &private, &maps, sink),
                     )
                     .unwrap();
                 assert_eq!(program.recording().kernels, 5);

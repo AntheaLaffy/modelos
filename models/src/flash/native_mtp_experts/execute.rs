@@ -2,16 +2,14 @@
 //! Borrowed resident MTP operands, lowered by the common recorder.
 use super::*;
 use crate::flash::{
-    mmq,
+    Model, mmq,
     native_moe::GroupTables,
-    program::{self, Call, Program, Registry},
-    Model,
+    program::{self, Call},
 };
 use core::alloc::Layout;
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{Error, Result, page_tables::Mapping},
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 /// Original moe_grouped_s2 scratch offsets. Gate/up is first, followed by
@@ -69,25 +67,6 @@ pub struct Buffers<'a> {
 }
 
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_mtp_experts<'a>(
-        &'a self,
-        p: &Buffers<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_mtp_experts_calls(p, &private, operands, sink)
-        })
-    }
-
     pub(in crate::flash) fn native_mtp_experts_calls(
         &self,
         p: &Buffers<'_>,
