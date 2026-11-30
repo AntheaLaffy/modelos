@@ -251,8 +251,7 @@ pub struct Planner {
     proposal_advice: Vec<ProposalAdvice>,
     entry_limit: usize,
     pass_limit: usize,
-    epoch: Option<PlannerEpoch>,
-    round: Option<StepRound>,
+    turn: Option<(PlannerEpoch, StepRound)>,
 }
 
 impl Planner {
@@ -283,8 +282,7 @@ impl Planner {
             proposal_advice,
             entry_limit,
             pass_limit,
-            epoch: None,
-            round: None,
+            turn: None,
         })
     }
 
@@ -297,12 +295,11 @@ impl Planner {
         self.passes.clear();
         self.proposal_demands.clear();
         self.proposal_advice.clear();
-        self.epoch = Some(epoch);
-        self.round = Some(round);
+        self.turn = Some((epoch, round));
     }
 
     fn push(&mut self, entry: PlanEntry) -> Result<()> {
-        if self.epoch.is_none() || self.round.is_none() {
+        if self.turn.is_none() {
             return Err(Error::State);
         }
         if self
@@ -320,7 +317,7 @@ impl Planner {
     }
 
     fn push_pass(&mut self, allocation: PassAllocation) -> Result<()> {
-        if self.epoch.is_none() || self.round.is_none() {
+        if self.turn.is_none() {
             return Err(Error::State);
         }
         if !self
@@ -342,8 +339,7 @@ impl Planner {
     }
 
     pub(crate) fn intent(&self) -> Result<BatchIntent<'_>> {
-        let epoch = self.epoch.ok_or(Error::State)?;
-        let round = self.round.ok_or(Error::State)?;
+        let (epoch, round) = self.turn.ok_or(Error::State)?;
         if self.entries.iter().any(|entry| {
             !self
                 .passes
