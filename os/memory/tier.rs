@@ -184,7 +184,7 @@ impl Sizing {
         crate::model::experts::Backing,
         [crate::model::experts::Region; 2],
     )> {
-        use crate::model::experts::{Backing, Region, RegionRole};
+        use crate::model::experts::{Backing, Region};
         let blobs = self.blobs()?;
         let tables = self.tables()?;
         let backing = Backing {
@@ -198,13 +198,11 @@ impl Sizing {
             backing,
             [
                 Region {
-                    role: RegionRole::Pool,
                     backing: 0,
                     offset: 0,
                     bytes: blobs,
                 },
                 Region {
-                    role: RegionRole::Table,
                     backing: 0,
                     offset: blobs,
                     bytes: tables,

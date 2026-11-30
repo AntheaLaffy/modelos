@@ -62,22 +62,9 @@ pub struct Backing {
 /// `offset` is into the backing, so several regions may name the same one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Region {
-    pub role: RegionRole,
     pub backing: u32,
     pub offset: u64,
     pub bytes: u64,
-}
-
-/// What a region is in the expert path. `Pool` is a source pool slot,
-/// `Staging` a landed fetch waiting for a reader, `Table` the fixed Join
-/// table C2 records, `Routed` the routed membership a Step writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum RegionRole {
-    Pool = 0,
-    Staging = 1,
-    Table = 2,
-    Routed = 3,
 }
 
 /// The requirement C6 publishes to C7 before activation: a generation, the
@@ -187,13 +174,11 @@ impl PoolGeometry {
         },
         regions: [
             Region {
-                role: RegionRole::Pool,
                 backing: 0,
                 offset: 0,
                 bytes: 0,
             },
             Region {
-                role: RegionRole::Table,
                 backing: 0,
                 offset: 0,
                 bytes: 0,
@@ -243,5 +228,70 @@ impl PoolGeometry {
     /// Whether this geometry describes a pool at all.
     pub const fn is_pooled(&self) -> bool {
         self.pooled
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::tier::Sizing;
+
+    #[test]
+    fn a_pool_geometry_publishes_one_backing_and_its_two_ranges() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 4,
+            experts: 8,
+            minimum_slots: 16,
+        };
+        let pool = PoolGeometry::new(7, 6, &sizing).unwrap();
+        let requirements = pool.requirements();
+        assert_eq!((requirements.generation, requirements.slots), (7, 16));
+        assert_eq!(requirements.staging, 6);
+        assert_eq!(requirements.backings.len(), 1);
+        assert_eq!(requirements.regions.len(), 2);
+        // Each range sits inside the one backing and they meet, not overlap.
+        let backing = requirements.backings[0];
+        let (blobs, tables) = (requirements.regions[0], requirements.regions[1]);
+        assert_eq!((blobs.offset, tables.offset), (0, blobs.bytes));
+        assert_eq!(blobs.bytes + tables.bytes, backing.bytes);
+        assert_eq!(requirements.check().unwrap(), backing.bytes);
+        assert_eq!(requirements.bytes(Tier::Ram), backing.bytes);
+        assert_eq!(requirements.bytes(Tier::Vram), 0);
+    }
+
+    #[test]
+    fn an_image_without_a_pool_publishes_the_empty_requirement() {
+        let requirements = PoolGeometry::NONE.requirements();
+        assert!(!PoolGeometry::NONE.is_pooled());
+        assert_eq!(
+            (
+                requirements.generation,
+                requirements.staging,
+                requirements.slots
+            ),
+            (0, 0, 0)
+        );
+        assert!(requirements.backings.is_empty());
+        assert!(requirements.regions.is_empty());
+        assert_eq!(requirements.check().unwrap(), 0);
+    }
+
+    #[test]
+    fn absent_geometry_is_refused_rather_than_published() {
+        let sizing = Sizing {
+            stride: 0,
+            layers: 1,
+            experts: 1,
+            minimum_slots: 1,
+        };
+        assert_eq!(PoolGeometry::new(1, 1, &sizing), Err(Error::Invalid));
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 1,
+            experts: 1,
+            minimum_slots: 1,
+        };
+        assert_eq!(PoolGeometry::new(0, 1, &sizing), Err(Error::Invalid));
     }
 }
