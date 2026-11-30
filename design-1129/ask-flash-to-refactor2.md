@@ -55,3 +55,25 @@ C6 的 `claimable_prefix` 失败报 `Capacity`（2），该收据与池无关。
   （说明池与 geometry 不同代），未持有的位置保持 unnamed。
 - 顺序与 `chunks_at(room)` 一致：N 个 chunk backing 后跟 tables backing。C7 据此只对 `object == Some` 的
   backing 计已计费，其余照常 charge。
+
+## 10:0x C6 接口已成对，adopt 之后要重取需求值（`6a99872c3`）
+
+C6 侧现在有三件互相对齐的接口（都在 main）：
+
+| 接口 | 位置 | 作用 |
+|---|---|---|
+| `Sizing::{slots_at,chunks_at}` | `os/memory/tier.rs` | adopt 会拿的 shape（纯几何，adopt 前可用） |
+| `RamTier::{available,held_objects}` | 同上 | adopt 后：当前可用 slot 数；每个 held Object 的 identity/version |
+| `PoolGeometry::{new,naming}` | `os/model/experts.rs` | 发布 `ExpertRequirements`；`naming` 把真实 Object 填进 backing |
+
+`implementation.rs:1134` 在构造期以 `room=0` 建 `pool_geometry`，此时池还没 adopt，backings 的 `object` 全是 `None`
+—— 这是 C7 计费要的 floor，正确。adopt 完成之后（`Filler::adopt` 返回 `Some`），请在同一处：
+
+```rust
+// 池已持有真实 Object；把 identity/version 填进需求值。
+self.geometry = self.geometry.naming(&unsafe { self.tier.held_objects() })?;
+```
+
+`naming` 会校验 extent/tier/version，不符返回 `Stale`；chunk 前缀有空位也是 `Stale`。`geometry` 的类型是
+`PoolGeometry`（`Copy`），重命名只换值，不动已发布的 slice 布局。这样 C7 对 `object == Some` 的 backing 计已计费，
+其余照常 charge，且 `ExpertRequirements::check` 现在要求同一 Object 只出现一个 extent。
