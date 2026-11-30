@@ -75,9 +75,9 @@ impl<'a> FlashSlot<'a> {
             }?;
             round.fill = None;
         }
-        let c = self.composition.ok_or(Error::State)?;
-        let (_, mut tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        let group = tables.scan_group(round.summary, round.scan_first, count)?;
+        // The accepted route worker materialized all physical intervals and
+        // their disjoint down bounds before any source or GPU reader starts.
+        let group = self.route_sources(round)?.scan_groups[round.scan_first as usize / GROUP];
         if round.scan_first + count < g.experts {
             round.source = Some(self.scan_source(round, round.scan_first + count)?);
         }
@@ -87,6 +87,9 @@ impl<'a> FlashSlot<'a> {
                 round.phase = Phase::ScanSource;
                 return node(nodes, 1, source.op());
             }
+            // The final interval can be empty while an earlier grouped
+            // Program is retained. Its reader fenced before entering here.
+            self.reclaim_prompt_program()?;
             return self.prompt_tail(round, nodes);
         };
         if round.source.is_some() && nodes.len() < 2 {
@@ -130,6 +133,7 @@ impl<'a> FlashSlot<'a> {
             core::slice::from_raw_parts(blobs.as_ptr().cast::<ExpertBlob<'a, 'a>>(), group.experts)
         };
         if round.window.is_some() {
+            round.group_rows = Some(group);
             round.phase = Phase::ScanCompute;
             let mut stage = self.native_group(round, blobs, nodes)?;
             if let Some(source) = round.source {

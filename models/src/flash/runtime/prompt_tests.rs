@@ -1729,6 +1729,11 @@ with patch.object(flash_image,'directory',configured):
         initialize_context: true,
     };
     let filler = crate::flash::walk::Filler::new();
+    let route_expert = |pair: u32| if scan_join && pair >= members.saturating_sub(2) {
+        pair + (2 * GROUP as u32).min(g.experts.saturating_sub(members))
+    } else {
+        pair
+    };
     let mixed_native = native_rows.is_some() && prepublished && !resident_join && !scan_join;
     // Five-row coverage leaves whole resident groups between Probe groups;
     // one/three-row coverage keeps the original alternating membership.
@@ -2752,8 +2757,8 @@ with patch.object(flash_image,'directory',configured):
                 if cancel_copy {
                     step.cancel();
                 }
-            } else if slot.native.as_ref().unwrap().transfer.is_some()
-                && slot.program.is_none()
+            } else if phase == super::Phase::ScanStage
+                && slot.native.as_ref().unwrap().transfer.is_some()
             {
                 assert_eq!(phase, super::Phase::ScanStage);
                 assert!(!slot.device.as_ref().unwrap().copy_prepared().unwrap().requires_compute());
@@ -2801,7 +2806,7 @@ with patch.object(flash_image,'directory',configured):
                                 c.host_pointer(HostBuffer::RouteIds)
                             };
                             for i in 0..batch[0].count * g.top_k {
-                                ids.cast::<i32>().add(i as usize).write(i as i32);
+                                ids.cast::<i32>().add(i as usize).write(route_expert(i) as i32);
                             }
                         }
                     }
@@ -2865,15 +2870,14 @@ with patch.object(flash_image,'directory',configured):
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => {
                         let round = slot.native.as_ref().unwrap();
-                        if phase == super::Phase::GroupGpu && round.window.is_some() {
-                            let width = round.group_rows.unwrap().experts;
+                        if round.window.is_some() {
                             let program = slot.program.as_ref().unwrap();
                             let key = match program.op() {
                                 Op::Gpu { program, segment, bindings } => (program, segment, bindings),
                                 _ => unreachable!(),
                             };
-                            if let Some((layer, previous_width, previous_key, descriptors, push)) = &group_recording {
-                                if *layer == round.layer && *previous_width == width {
+                            if let Some((layer, previous_key, descriptors, push)) = &group_recording {
+                                if *layer == round.layer {
                                     assert_eq!(key, *previous_key);
                                     assert_eq!(program.descriptor_bytes(), descriptors);
                                     assert_eq!(program.push_words(), push);
@@ -2881,7 +2885,7 @@ with patch.object(flash_image,'directory',configured):
                                     assert_ne!(key, *previous_key);
                                 }
                             }
-                            group_recording = Some((round.layer, width, key,
+                            group_recording = Some((round.layer, key,
                                 program.descriptor_bytes().to_vec(), program.push_words().to_vec()));
                         }
                         groups += 1;
@@ -3357,6 +3361,14 @@ with patch.object(flash_image,'directory',configured):
                                 resident_join || (!scan_join && !mixed_native && !cpu_tail);
                             if single {
                                 g.layers
+                            } else if scan_join {
+                                // Count actual id intervals, including gaps;
+                                // Summary.groups is not a Scan schedule.
+                                let active = (0..g.experts.div_ceil(GROUP as u32))
+                                    .filter(|&interval| (0..members)
+                                        .any(|p| route_expert(p) / GROUP as u32 == interval))
+                                    .count() as u32;
+                                g.layers * active
                             } else {
                                 g.layers * members.div_ceil(16)
                             }
@@ -3669,7 +3681,7 @@ fn native_body_uses_the_same_step_sources_join_and_drain_controller() {
         .spawn(|| {
             prefix_body(false, false, false, false, 0, Some(1));
             prefix_body(false, false, false, false, 0, Some(3));
-            // Reuse full-width groups; record the short group's different grid.
+            // Full and short groups retain the same recorded commands.
             prefix_body(false, false, false, false, 0, Some(5));
             prefix_body(false, true, false, true, 0, Some(3));
             prefix_body(false, false, true, true, 0, Some(1));

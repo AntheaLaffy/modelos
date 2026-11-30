@@ -197,6 +197,8 @@ struct RoutePlan<'a> {
     group_ends: [usize; 1 + EXPERTS.div_ceil(GROUP)],
     gpu_sources: usize,
     source_count: usize,
+    // One view per physical Expert-id interval, including empty intervals.
+    scan_groups: [Option<GroupRows>; EXPERTS.div_ceil(GROUP)],
 }
 impl Composition<'_> {
     /// Execute the route kernel on the original accepted CPU queue.
@@ -265,8 +267,12 @@ impl Composition<'_> {
                     return Err(Error::State);
                 }
             }
-        }
-        if policy.table.strategy != Strategy::Scan {
+            for first in (0..g.experts).step_by(GROUP) {
+                let count = (g.experts - first).min(GROUP as u32);
+                task.scan_groups[first as usize / GROUP] =
+                    tables.scan_group(task.summary, first, count)?;
+            }
+        } else {
             let mut used = 0;
             for (group, experts) in tables.order[..task.summary.experts].chunks(GROUP).enumerate() {
                 for &expert in experts {
@@ -595,9 +601,10 @@ impl<'a> FlashSlot<'a> {
             if self.device.as_ref().ok_or(Error::State)?.in_flight() != 0 {
                 return Err(Error::State);
             }
-            if round.phase == Phase::GroupGpu && round.window.is_some() {
-                // Equal-width native groups change only fixed table data.
-                // Both rings and resident sources remain Step operands.
+            if round.window.is_some() && matches!(round.phase, Phase::GroupGpu | Phase::ScanCompute) {
+                // Native membership and Scan intervals change fixed table
+                // data only, including short groups. Both ring halves and
+                // resident backing remain the same declared operands.
                 if segments != 1 << S::GROUPS {
                     return Err(Error::State);
                 }
@@ -1095,6 +1102,7 @@ impl<'a> FlashSlot<'a> {
                 group_ends: [0; 1 + EXPERTS.div_ceil(GROUP)],
                 gpu_sources: 0,
                 source_count: 0,
+                scan_groups: [None; EXPERTS.div_ceil(GROUP)],
             });
         }
         round.phase = Phase::RoutePlan;
@@ -1497,12 +1505,16 @@ impl<'a> FlashSlot<'a> {
         });
         let keep_group_program = self.native.as_ref().is_some_and(|round| {
             round.window.is_some()
-                && round.phase == Phase::GroupGpu
-                && round.group + 1 < round.summary.groups()
-                && round.group_rows.is_some_and(|rows| {
-                    rows.experts
-                        == (round.summary.experts - (round.group + 1) * GROUP).min(GROUP)
-                })
+                && match round.phase {
+                    Phase::GroupGpu => round.group + 1 < round.summary.groups(),
+                    Phase::ScanCompute => {
+                        round.scan_first + (GROUP as u32) < self.model().experts().experts()
+                    }
+                    // A real grouped Program survives source-only/CE stages and
+                    // empty Scan intervals. Initial SHARED work has no group view.
+                    Phase::ScanSource | Phase::ScanStage => round.group_rows.is_some(),
+                    _ => false,
+                }
         });
         if keep_mtp_program || keep_group_program {
             // The previous GPU reader completed. MTP rebinds its COPY ports;
@@ -1611,6 +1623,7 @@ impl<'a> FlashSlot<'a> {
                     r.summary = task.summary;
                     r.scan_first = 0;
                     r.scan_quantized = false;
+                    r.group_rows = None;
                     match policy.table.strategy {
                         modelos_core::model::join::Strategy::Resident => {
                             r.phase = Phase::JoinRows;
@@ -1816,7 +1829,9 @@ impl<'a> FlashSlot<'a> {
         }
         if let Some(filler) = self.filler {
             filler.stage_planned(entered);
-            if result.is_ok() && self.program.is_some() {
+            // A retained allocation alone is not an issued GPU stage: Scan
+            // can keep it while an actual source-only CPU Op or CE runs.
+            if result.is_ok() && self.device.as_ref().is_some_and(|d| d.prepared().is_some()) {
                 filler.stage_issued();
             }
         }
