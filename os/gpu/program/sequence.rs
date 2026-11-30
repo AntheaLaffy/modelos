@@ -356,7 +356,7 @@ impl RecordedProgram<'_> {
 
     pub(super) fn restore_relocated(&self, storage: &mut super::Storage<'_>) -> Result<()> {
         self.check_relocation_storage(storage)?;
-        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        self.copy_into(storage.descriptor_bytes, storage.push_words);
         Ok(())
     }
 
@@ -373,21 +373,7 @@ impl RecordedProgram<'_> {
         {
             return Err(Error::Invalid);
         }
-        if self.recording.bytes > storage.descriptor_bytes.len()
-            || self.recording.words > storage.push_words.len()
-        {
-            return Err(Error::Bounds);
-        }
-        Ok(())
-    }
-
-    pub(super) fn retain<'a>(
-        &self,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-    ) -> Result<RecordedProgram<'a>> {
-        self.check_retained_capacity(descriptors.len(), push_words.len())?;
-        Ok(self.copy_into(descriptors, push_words))
+        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())
     }
 
     pub(super) fn check_retained_capacity(
@@ -421,7 +407,7 @@ impl RecordedProgram<'_> {
 
     pub(super) fn restore(&self, storage: &mut super::Storage<'_>) -> Result<()> {
         self.check_storage(storage)?;
-        self.retain(storage.descriptor_bytes, storage.push_words)?;
+        self.copy_into(storage.descriptor_bytes, storage.push_words);
         Ok(())
     }
 
@@ -439,12 +425,7 @@ impl RecordedProgram<'_> {
         {
             return Err(Error::Invalid);
         }
-        if self.recording.bytes > storage.descriptor_bytes.len()
-            || self.recording.words > storage.push_words.len()
-        {
-            return Err(Error::Bounds);
-        }
-        Ok(())
+        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())
     }
 }
 
@@ -1844,7 +1825,7 @@ mod encoding_tests {
     fn retained_template_restores_descriptors_and_patches_declared_operands() {
         use crate::{
             gpu::{
-                program::{ProgramTemplate, Storage},
+                program::{ProgramTemplate, Storage, TemplateStorage},
                 Parameter,
             },
             memory::{state::transfer::MappedRange, Tier},
@@ -1860,6 +1841,7 @@ mod encoding_tests {
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
         let op = op();
+        let mut trace = [RelocationSlot::EMPTY; 16];
         let mut sequence = Sequence::new(
             &mut stage.0,
             target.virtual_address(),
@@ -1870,7 +1852,8 @@ mod encoding_tests {
             91,
             false,
         )
-        .unwrap();
+        .unwrap()
+        .with_relocations(&mut trace);
         sequence
             .upload_descriptors(source.virtual_address())
             .unwrap();
@@ -1885,10 +1868,10 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let recorded = sequence.finish_image().unwrap();
+        let (recorded, manifest) = sequence.finish_relocatable().unwrap();
         let mut saved_stage = [0; 8192];
         let mut saved_push = [0; 128];
-        let slots = [copy];
+        let mut relocations = [RelocationSlot::EMPTY; 16];
         let cb0 = [args
             .declare(Parameter {
                 ordinal: 0,
@@ -1902,11 +1885,21 @@ mod encoding_tests {
             shape: ShapeClassId(1),
             vocabulary_abi: 1,
         };
-        let template =
-            ProgramTemplate::retain(key, &recorded, &mut saved_stage, &mut saved_push, &slots)
-                .unwrap()
-                .with_arguments(&cb0)
-                .unwrap();
+        let template = ProgramTemplate::retain_relocatable(
+            key,
+            &recorded,
+            &manifest.unwrap(),
+            Some(copy),
+            TemplateStorage {
+                descriptors: &mut saved_stage,
+                push_words: &mut saved_push,
+                relocations: &mut relocations,
+            },
+        )
+        .ok()
+        .unwrap()
+        .with_arguments(&cb0)
+        .unwrap();
         let before = stage.0;
         let original_push = push;
 
@@ -1940,7 +1933,7 @@ mod encoding_tests {
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         assert_eq!(
-            template.prepare_fixed(&mut storage, &operands),
+            template.prepare_fixed_with_arguments(&mut storage, &operands, &[]),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);

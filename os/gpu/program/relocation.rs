@@ -41,15 +41,6 @@ pub struct RecordedRelocations<'a> {
 }
 
 impl RecordedRelocations<'_> {
-    pub(super) fn retain<'a>(
-        &self,
-        source: &RecordedProgram<'_>,
-        slots: &'a mut [RelocationSlot],
-    ) -> Result<&'a [RelocationSlot]> {
-        self.check_retained_source(source, slots.len())?;
-        Ok(self.copy_into(slots))
-    }
-
     pub(super) fn check_retained_source(
         &self,
         source: &RecordedProgram<'_>,

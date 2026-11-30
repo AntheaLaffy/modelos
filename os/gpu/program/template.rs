@@ -9,20 +9,6 @@ use crate::{
     model::graph::TemplateKey,
 };
 
-enum CopySlots<'a> {
-    Borrowed(&'a [CopySlot]),
-    Inline(Option<CopySlot>),
-}
-
-impl CopySlots<'_> {
-    fn as_slice(&self) -> &[CopySlot] {
-        match self {
-            Self::Borrowed(slots) => slots,
-            Self::Inline(slot) => slot.as_slice(),
-        }
-    }
-}
-
 /// The owner's separate CPU destinations for a retained Program.
 pub struct TemplateStorage<'a> {
     pub descriptors: &'a mut [u8],
@@ -37,65 +23,12 @@ pub struct TemplateStorage<'a> {
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
-    copy_slots: CopySlots<'a>,
+    copy_slot: Option<CopySlot>,
     arguments: &'a [ArgumentSlot],
     relocations: Option<&'a [RelocationSlot]>,
 }
 
 impl<'a> ProgramTemplate<'a> {
-    /// Keep the exact completed command spans in caller-charged storage.
-    /// The recorder's temporary storage can be reused after this call.
-    pub fn retain(
-        key: TemplateKey,
-        recorded: &RecordedProgram<'_>,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-        copy_slots: &'a [CopySlot],
-    ) -> Result<Self> {
-        Self::retain_slots(
-            key,
-            recorded,
-            descriptors,
-            push_words,
-            CopySlots::Borrowed(copy_slots),
-        )
-    }
-
-    /// Retain an optional copy port by value. The template can move with
-    /// its owning binding without borrowing a copy port from that binding.
-    pub fn retain_with_copy_slot(
-        key: TemplateKey,
-        recorded: &RecordedProgram<'_>,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-        copy_slot: Option<CopySlot>,
-    ) -> Result<Self> {
-        Self::retain_slots(
-            key,
-            recorded,
-            descriptors,
-            push_words,
-            CopySlots::Inline(copy_slot),
-        )
-    }
-
-    fn retain_slots(
-        key: TemplateKey,
-        recorded: &RecordedProgram<'_>,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-        copy_slots: CopySlots<'a>,
-    ) -> Result<Self> {
-        check_copy_slots(copy_slots.as_slice(), recorded)?;
-        Ok(Self {
-            key,
-            original: recorded.retain(descriptors, push_words)?,
-            copy_slots,
-            arguments: &[],
-            relocations: None,
-        })
-    }
-
     /// Retain the recording, optional COPY port and its relocation manifest
     /// together. On refusal all three exclusive slices return unwritten.
     pub fn retain_relocatable(
@@ -106,7 +39,9 @@ impl<'a> ProgramTemplate<'a> {
         storage: TemplateStorage<'a>,
     ) -> core::result::Result<Self, (Error, TemplateStorage<'a>)> {
         let validated = (|| {
-            check_copy_slots(copy_slot.as_slice(), recorded)?;
+            if let Some(slot) = copy_slot {
+                slot.recorded_operands(recorded.push_words())?;
+            }
             recorded
                 .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())?;
             manifest.check_retained_source(recorded, storage.relocations.len())
@@ -117,7 +52,7 @@ impl<'a> ProgramTemplate<'a> {
         Ok(Self {
             key,
             original: recorded.copy_into(storage.descriptors, storage.push_words),
-            copy_slots: CopySlots::Inline(copy_slot),
+            copy_slot,
             arguments: &[],
             relocations: Some(manifest.copy_into(storage.relocations)),
         })
@@ -125,7 +60,8 @@ impl<'a> ProgramTemplate<'a> {
 
     /// Declare CB0 fields against the retained source before any use.
     /// Two declarations cannot assign different writes to the same bytes.
-    pub fn with_arguments(mut self, slots: &'a [ArgumentSlot]) -> Result<Self> {
+    #[cfg(test)]
+    pub(crate) fn with_arguments(mut self, slots: &'a [ArgumentSlot]) -> Result<Self> {
         for (index, slot) in slots.iter().enumerate() {
             let range = slot.check(self.original.descriptors())?;
             for prior in &slots[..index] {
@@ -136,17 +72,6 @@ impl<'a> ProgramTemplate<'a> {
             }
         }
         self.arguments = slots;
-        Ok(self)
-    }
-
-    /// Retain the original encoder's relocation points alongside its bytes.
-    /// The trace must describe this exact completed command image.
-    pub fn with_relocations(
-        mut self,
-        recorded: RecordedRelocations<'_>,
-        retained: &'a mut [RelocationSlot],
-    ) -> Result<Self> {
-        self.relocations = Some(recorded.retain(&self.original, retained)?);
         Ok(self)
     }
 
@@ -161,13 +86,12 @@ impl<'a> ProgramTemplate<'a> {
     /// Original copy data in declaration order. The binder uses it to match
     /// live values to each port's retained owners before writing a slot.
     pub fn recorded_copies(&self) -> impl ExactSizeIterator<Item = Result<CopyOperands>> + '_ {
-        self.copy_slots
-            .as_slice()
+        self.copy_slot
             .iter()
             .map(|slot| slot.recorded_operands(self.original.push_words()))
     }
 
-    pub fn recording(&self) -> Recording {
+    pub(crate) fn recording(&self) -> Recording {
         self.original.recording()
     }
 
@@ -176,15 +100,6 @@ impl<'a> ProgramTemplate<'a> {
     /// A retry always starts from the same retained source. Actual Mapping
     /// identities and internal/external Step dependencies stay with the
     /// owner, even when all the encoded addresses compare equal here.
-    pub fn prepare_fixed(
-        &self,
-        storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
-    ) -> Result<Recording> {
-        self.prepare_fixed_with_arguments(storage, copies, &[])
-    }
-
-    /// Like prepare_fixed, with one argument value per declared CB0 field.
     pub fn prepare_fixed_with_arguments(
         &self,
         storage: &mut Storage<'_>,
@@ -261,7 +176,7 @@ impl<'a> ProgramTemplate<'a> {
         }
         self.original.check_relocation_storage(storage)?;
         let target = relocation::SlotAddresses::for_storage(storage);
-        for (slot, operands) in self.copy_slots.as_slice().iter().zip(copies) {
+        for (slot, operands) in self.copy_slot.iter().zip(copies) {
             slot.on_signal(target.signal)?
                 .patch(*operands, storage.push_words)?;
         }
@@ -273,7 +188,7 @@ impl<'a> ProgramTemplate<'a> {
     }
 
     fn check_patch_count(&self, copies: &[CopyOperands], arguments: &[&[u8]]) -> Result<()> {
-        if copies.len() != self.copy_slots.as_slice().len()
+        if copies.len() != usize::from(self.copy_slot.is_some())
             || arguments.len() != self.arguments.len()
         {
             return Err(Error::Invalid);
@@ -287,7 +202,7 @@ impl<'a> ProgramTemplate<'a> {
         copies: &[CopyOperands],
         arguments: &[&[u8]],
     ) -> Result<Recording> {
-        for (slot, operands) in self.copy_slots.as_slice().iter().zip(copies) {
+        for (slot, operands) in self.copy_slot.iter().zip(copies) {
             slot.patch(*operands, storage.push_words)?;
         }
         for (slot, bytes) in self.arguments.iter().zip(arguments) {
@@ -295,17 +210,4 @@ impl<'a> ProgramTemplate<'a> {
         }
         Ok(self.recording())
     }
-}
-
-fn check_copy_slots(slots: &[CopySlot], recorded: &RecordedProgram<'_>) -> Result<()> {
-    for (index, slot) in slots.iter().enumerate() {
-        if slots[..index]
-            .iter()
-            .any(|prior| prior.position() == slot.position())
-        {
-            return Err(Error::Invalid);
-        }
-        slot.recorded_operands(recorded.push_words())?;
-    }
-    Ok(())
 }

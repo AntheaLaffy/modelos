@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Declared argument updates to the original CB0 ABI of a recorded kernel.
-use crate::gpu::{Error, Parameter, Result};
+#[cfg(test)]
+use crate::gpu::Parameter;
+use crate::gpu::{Error, Result};
 use core::ops::Range;
 
 /// The parameter area emitted by the existing kernel recorder. Select
@@ -31,7 +33,8 @@ fn qmd_word(qmd: &[u8], at: usize) -> u32 {
 }
 
 impl KernelArguments {
-    pub fn declare(self, parameter: Parameter) -> Result<ArgumentSlot> {
+    #[cfg(test)]
+    pub(crate) fn declare(self, parameter: Parameter) -> Result<ArgumentSlot> {
         let offset = usize::from(parameter.offset);
         let bytes = usize::from(parameter.bytes);
         if bytes == 0 || offset + bytes > self.bytes {
@@ -124,14 +127,14 @@ impl KernelArguments {
 /// A declared parameter in one QMD's argument bank. The binder keeps the
 /// actual code and operand Mapping owners and checks their semantics.
 #[derive(Clone, Copy)]
-pub struct ArgumentSlot {
+pub(crate) struct ArgumentSlot {
     bank: KernelArguments,
     offset: usize,
     bytes: usize,
 }
 
 impl ArgumentSlot {
-    pub fn patch(self, data: &[u8], descriptors: &mut [u8]) -> Result<()> {
+    pub(super) fn patch(self, data: &[u8], descriptors: &mut [u8]) -> Result<()> {
         if data.len() != self.bytes {
             return Err(Error::Arguments);
         }

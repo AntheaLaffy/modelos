@@ -12,7 +12,7 @@ mod storage;
 mod template;
 mod timing;
 
-pub use arguments::ArgumentSlot;
+use arguments::ArgumentSlot;
 use arguments::{KernelArguments, KernelLayout};
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
