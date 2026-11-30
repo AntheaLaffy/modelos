@@ -44,7 +44,6 @@ pub fn join_split(
     }
     // First occurrence orders the misses; duplicates keep the first one's
     // place and never count twice.
-    let mut seen = [false; super::adapt::MAX_EXPERTS];
     let mut misses = [0u32; super::adapt::MAX_EXPERTS];
     let mut count = 0usize;
     out.fill(crate::model::join::Target::Resident as u32);
@@ -53,15 +52,12 @@ pub fn join_split(
         if expert >= entries {
             return Err(crate::Error::Invalid);
         }
-        if seen[expert] {
+        if resident[expert] || out[expert] == crate::model::join::Target::Cpu as u32 {
             continue;
         }
-        seen[expert] = true;
-        if !resident[expert] {
-            misses[count] = expert as u32;
-            count += 1;
-            out[expert] = crate::model::join::Target::Cpu as u32;
-        }
+        misses[count] = expert as u32;
+        count += 1;
+        out[expert] = crate::model::join::Target::Cpu as u32;
     }
     // The table's share of the misses, in the order they first routed, is
     // the set a warm probe source may take; `room` caps how many do.
