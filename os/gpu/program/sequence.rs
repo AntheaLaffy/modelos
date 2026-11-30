@@ -26,26 +26,36 @@ struct Run {
     last: Option<usize>,
 }
 impl Run {
-    fn tail_offset(&self, base: u64) -> Result<Option<usize>> {
-        let Some(root) = self.root else {
-            return self.last.is_none().then_some(None).ok_or(Error::Invalid);
-        };
-        let tail = self.last.ok_or(Error::Invalid)?;
-        let root = root.checked_sub(base).ok_or(Error::Invalid)?;
-        if tail & 255 != 0
-            || tail.checked_add(384).is_none_or(|end| end as u64 > self.used)
-            || root & 255 != 0
-            || root >= self.used
-        {
+    fn record(
+        &mut self,
+        stage: &mut [u8],
+        base: u64,
+        qmd: usize,
+        end: usize,
+        words: &mut [u32; 96],
+        link: impl FnOnce(&mut [u32; 96], u64, &mut [u32; 96]) -> Result<()>,
+    ) -> Result<()> {
+        let address = base + qmd as u64;
+        if let Some(tail) = self.last {
+            let root = self.root.and_then(|root| root.checked_sub(base)).ok_or(Error::Invalid)?;
+            if (tail as u64 | root) & 255 != 0
+                || tail.checked_add(384).is_none_or(|end| end as u64 > self.used)
+                || root >= self.used
+            {
+                return Err(Error::Invalid);
+            }
+            let previous = &mut stage[tail..tail + 384];
+            let mut parent = read_qmd(previous);
+            link(&mut parent, address, words)?;
+            write_qmd(previous, &parent);
+        } else if self.root.is_some() {
             return Err(Error::Invalid);
         }
-        Ok(Some(tail))
-    }
-
-    fn record(&mut self, qmd: usize, address: u64, end: usize) {
+        write_qmd(&mut stage[qmd..qmd + 384], words);
         self.root.get_or_insert(address);
         self.used = end as u64;
         self.last = Some(qmd);
+        Ok(())
     }
 }
 
@@ -97,9 +107,7 @@ fn encode_kernel(
     let (bank, qmd, end) = DescriptorLayout::Native {
         constant0_bytes: prototype.constant0_bytes,
     }.offsets(stage, device_va, list.used)?;
-    let qmd_va = device_va + qmd as u64;
     let bank_va = device_va + bank as u64;
-    let previous = list.tail_offset(device_va)?;
     stage[bank..bank + prototype.constant0_bytes]
         .copy_from_slice(&template[..prototype.constant0_bytes]);
     let entry = entry::rebind(
@@ -142,13 +150,7 @@ fn encode_kernel(
     }
     stage[bank + 0x37c..bank + 0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
-    if let Some(offset) = previous {
-        let mut parent = read_qmd(&stage[offset..offset + 384]);
-        launch::chain_dependent(&mut parent, qmd_va, &mut words)?;
-        write_qmd(&mut stage[offset..offset + 384], &parent);
-    }
-    write_qmd(&mut stage[qmd..end], &words);
-    list.record(qmd, qmd_va, end);
+    list.record(stage, device_va, qmd, end, &mut words, launch::chain_dependent)?;
     Ok(KernelSite {
         bank,
         bank_bytes: prototype.constant0_bytes,
@@ -177,14 +179,12 @@ fn encode_captured(
     let (bank, qmd, end) = DescriptorLayout::Captured {
         constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
     }.offsets(stage, device_va, list.used)?;
-    let qmd_va = device_va + qmd as u64;
     if constant0
         .as_ref()
         .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
     {
         return Err(Error::Invalid);
     }
-    let previous = list.tail_offset(device_va)?;
     let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some((bytes, rebind)) = constant0 {
         let address = device_va + bank as u64;
@@ -195,15 +195,10 @@ fn encode_captured(
         stage[bank..end].copy_from_slice(bytes);
         rebind(&mut stage[bank..end])?;
     }
-    if let Some(offset) = previous {
-        let mut parent = read_qmd(&stage[offset..offset + 384]);
-        // The consumer keeps its captured CWD membar type, as CUDA ran it;
-        // only its producer's link is new.
-        launch::chain(&mut parent, qmd_va)?;
-        write_qmd(&mut stage[offset..offset + 384], &parent);
-    }
-    write_qmd(&mut stage[qmd..bank], &words);
-    list.record(qmd, qmd_va, end);
+    // Preserve the captured consumer's CWD membar bits.
+    list.record(stage, device_va, qmd, end, &mut words, |parent, address, _| {
+        launch::chain(parent, address)
+    })?;
     Ok(qmd)
 }
 
