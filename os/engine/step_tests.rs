@@ -1386,7 +1386,7 @@ mod continuation {
     #[test]
     fn frozen_program_plan_uses_its_slot_and_releases_it_if_stale() {
         use crate::engine::policy::{
-            batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest, RequestKey},
+            batch::{PassDemand, PassLimit, ReadyPhase, ReadyRequest},
             StepRound,
         };
 
@@ -1395,22 +1395,20 @@ mod continuation {
         let signal = program.storage.as_ref().unwrap().signal_cpu;
         let (mut gpu, _) = fixture_with_retained(false, Some(program));
         let row = work();
-        let key = RequestKey {
-            request: row.request,
-            slot: row.handle.slot,
-            generation: row.handle.generation,
-            ..Default::default()
-        };
         let mut version = crate::memory::Version::default();
         assert_eq!(unsafe { crate::memory::initialize(&mut version) }, 0);
-        let requests = [ReadyRequest {
-            key,
+        let mut request = ReadyRequest {
             phase: ReadyPhase::Decode,
             remaining_output: 2,
             ready_tokens: 1,
             committed_version: version,
             ..Default::default()
-        }];
+        };
+        request.key.request = row.request;
+        request.key.slot = row.handle.slot;
+        request.key.generation = row.handle.generation;
+        let key = request.key;
+        let requests = [request];
         let demands = [PassDemand {
             request: key,
             target_rows: 1,

@@ -944,7 +944,7 @@ impl<'a> Gpu<'a> {
         }
         Ok(quantum)
     }
-    /// The accepted Program's exact Step and charged slot, if one is active.
+    /// The submitted Program's Step and charged slot, including an uncertain post.
     pub(crate) fn in_flight_program(&self) -> Option<(u64, BindingSlot)> {
         let ActiveStep::Program(round) = self.task.as_ref()? else {
             return None;

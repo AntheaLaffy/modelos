@@ -501,41 +501,6 @@ pub trait Model<'a> {
     fn release_weights(&self) -> Result<Option<crate::WeightReader>> {
         Ok(None)
     }
-    /// Transfer the same compiler/Channel into the OS runtime interface.
-    /// # Safety
-    /// Original code, state and command aliases are initialized/fenced and kept
-    /// through all accepted work. No other activation writer may access them.
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn bind_execution_with_preparation(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-        preparation: Option<crate::model::PreparationHandoff<'a>>,
-    ) -> core::result::Result<Binding<'a>, BindFailure<'a>> {
-        if preparation.is_some() {
-            return Err(BindFailure::Channel(Error::Invalid, channel));
-        }
-        self.bind_execution(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            registry,
-            storage,
-            mappings,
-            scratch,
-            kv_slots,
-            compute_units,
-        )
-    }
     /// Transfer the execution binding with any charged Program preparation
     /// and the live capabilities used by its cache.
     /// # Safety
@@ -572,9 +537,7 @@ pub trait Model<'a> {
             compute_units,
         )
     }
-    /// Transfer the same compiler without fixed preparation storage. New
-    /// callers use `bind_execution_with_preparation`; this method preserves
-    /// every existing model implementation and compatibility fixture.
+    /// Bind a model that owns no charged Program preparation.
     /// # Safety
     /// The same resource, fence and exclusion contract applies.
     #[allow(clippy::too_many_arguments)]
