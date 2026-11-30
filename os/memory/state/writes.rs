@@ -45,34 +45,10 @@ enum WriteStatus {
 
 impl<'a> StepWrites<'a> {
     pub fn begin(step: &StepId, intents: &'a [WriteIntent<'a>]) -> Result<Self> {
-        let mut writes = Self {
-            step: step.get(),
-            intents: &[],
-            status: WriteStatus::Writing,
-        };
-        writes.extend(step, intents)?;
-        Ok(writes)
-    }
-
-    /// Add the dependent rows after seal while preserving the known writers.
-    /// Holding the unconsumed StepId ensures this happens before preparation.
-    /// The final order follows the Step's batch, even if known rows moved.
-    pub fn extend(&mut self, step: &StepId, intents: &'a [WriteIntent<'a>]) -> Result<()> {
-        self.check_pending(step)?;
         if intents.is_empty() {
             return Err(Error::Invalid);
         }
-        for known in self.intents {
-            if !intents.iter().any(|intent| {
-                intent.work == known.work
-                    && core::ptr::eq(intent.lease, known.lease)
-                    && intent.tokens == known.tokens
-                    && intent.kind == known.kind
-            }) {
-                return Err(Error::Stale);
-            }
-        }
-        let already_claimed = |handle| self.intents.iter().any(|i| i.work.handle == handle);
+        let step = step.get();
         for (index, intent) in intents.iter().enumerate() {
             let work = intent.work;
             let rows = u32::try_from(intent.tokens.len()).map_err(|_| Error::Capacity)?;
@@ -87,23 +63,19 @@ impl<'a> StepWrites<'a> {
             {
                 return Err(Error::Invalid);
             }
-            if !already_claimed(work.handle) {
-                intent
-                    .lease
-                    .check_begin(self.step, work.position, rows)?;
-            }
+            intent.lease.check_begin(step, work.position, rows)?;
         }
-        for intent in intents
-            .iter()
-            .filter(|intent| !already_claimed(intent.work.handle))
-        {
+        for intent in intents {
             intent
                 .lease
-                .begin_write(self.step, intent.work.position, intent.tokens.len() as u32)
+                .begin_write(step, intent.work.position, intent.tokens.len() as u32)
                 .expect("all writers were validated before claiming any");
         }
-        self.intents = intents;
-        Ok(())
+        Ok(Self {
+            step,
+            intents,
+            status: WriteStatus::Writing,
+        })
     }
 
     /// Give back writers for a candidate discarded before preparation.
@@ -274,16 +246,15 @@ pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<
     Ok(AbortState::Unchanged)
 }
 
-/// Inputs a scheduler can use to seal a Step. A batch can contain both
-/// predecessor rows and the new Requests' already leased inputs.
-pub struct CommittedInputs<'a> {
-    previous: Option<Predecessor<'a>>,
-    known: Option<&'a StepWrites<'a>>,
-}
+/// Inputs a scheduler can use to seal a Step.
+pub struct CommittedInputs<'a>(InputSource<'a>);
 
-struct Predecessor<'a> {
-    output: &'a CompletedStep<'a>,
-    state: &'a CommittedState<'a>,
+enum InputSource<'a> {
+    Predecessor {
+        output: &'a CompletedStep<'a>,
+        state: &'a CommittedState<'a>,
+    },
+    Known(&'a StepWrites<'a>),
 }
 
 /// Which actual Step warrants a row. A planner can match a deferred input
@@ -322,61 +293,36 @@ impl<'a> CommittedInputs<'a> {
                 return Err(Error::Stale);
             }
         }
-        Ok(Self {
-            previous: Some(Predecessor { output, state }),
-            known: None,
-        })
+        Ok(Self(InputSource::Predecessor { output, state }))
     }
 
     pub fn from_known(writes: &'a StepWrites<'_>) -> Result<Self> {
-        Self {
-            previous: None,
-            known: None,
-        }
-        .with_known(writes)
-    }
-
-    /// Add already leased inputs for independent Requests. Each Request
-    /// has one source across the pending batch.
-    pub fn with_known(mut self, writes: &'a StepWrites<'_>) -> Result<Self> {
-        if writes.status != WriteStatus::Writing
-            || self.known.is_some()
-            || self.previous.as_ref().is_some_and(|previous| {
-                previous.output.batch().iter().any(|work| {
-                    writes
-                        .intents
-                        .iter()
-                        .any(|intent| intent.work.handle == work.handle)
-                })
-            })
-        {
+        if writes.status != WriteStatus::Writing {
             return Err(Error::Stale);
         }
-        self.known = Some(writes);
-        Ok(self)
+        Ok(Self(InputSource::Known(writes)))
     }
 
     /// Resolve the row only if its Handle generation and Request number are
     /// both the ones the planner observed.
     pub fn input_for_work(&self, handle: Handle, request: u32) -> Result<CommittedInput> {
         let matches = |work: &Work| work.handle == handle && work.request == request;
-        if let Some(previous) = &self.previous {
-            if let Some(row) = previous.output.batch().iter().position(matches) {
+        let writes = match &self.0 {
+            InputSource::Predecessor { output, state } => {
+                let row = output.batch().iter().position(matches).ok_or(Error::Stale)?;
                 let committed = if row == 0 {
-                    &previous.state.first
+                    &state.first
                 } else {
-                    &previous.state.remaining[row - 1]
+                    &state.remaining[row - 1]
                 };
                 return Ok(CommittedInput {
                     version: committed.current_version()?,
-                    token: previous.output.token(row),
-                    origin: CommittedInputOrigin::Predecessor {
-                        step: previous.output.id(),
-                    },
+                    token: output.token(row),
+                    origin: CommittedInputOrigin::Predecessor { step: output.id() },
                 });
             }
-        }
-        let writes = self.known.ok_or(Error::Stale)?;
+            InputSource::Known(writes) => writes,
+        };
         let intent = writes
             .intents
             .iter()
@@ -588,7 +534,6 @@ mod tests {
         assert_eq!(new_lease.version().position, 0);
         assert!(CommittedInputs::from_known(&abandoned).is_err());
         let next_id = StepId::reserve_after(0).unwrap();
-        let mut mixed_writes = StepWrites::begin(&next_id, &new_intents).unwrap();
         let continued = Work {
             position: 2,
             count: 1,
@@ -605,42 +550,7 @@ mod tests {
             },
             WriteIntent { ..new_intents[0] },
         ];
-        {
-            let mixed = CommittedInputs::from_predecessor(&done, &committed)
-                .unwrap()
-                .with_known(&mixed_writes)
-                .unwrap();
-            let previous = mixed.input_for_work(handle, 1).unwrap();
-            assert_eq!(
-                previous.origin,
-                CommittedInputOrigin::Predecessor { step: done.id() }
-            );
-            assert_eq!(previous.version.position, 2);
-            assert_eq!(previous.token, Some(31));
-            let known = mixed.input_for_work(new_handle, 2).unwrap();
-            assert_eq!(
-                known.origin,
-                CommittedInputOrigin::Known {
-                    step: next_id.get()
-                }
-            );
-            assert_eq!(known.version.position, 0);
-            assert_eq!(known.token, Some(45));
-            assert_eq!(mixed.input_for_work(new_handle, 1), Err(Error::Stale));
-        }
-        let other_id = StepId::reserve_after(0).unwrap();
-        assert_eq!(
-            mixed_writes.extend(&other_id, &mixed_intents),
-            Err(Error::Stale)
-        );
-        assert_eq!(
-            mixed_writes.extend(&next_id, &mixed_intents[..1]),
-            Err(Error::Stale)
-        );
-        assert_eq!(lease.writer(), None);
-        assert_eq!(new_lease.writer(), Some(next_id.get()));
-        mixed_writes.extend(&next_id, &mixed_intents).unwrap();
-        assert_eq!(lease.writer(), Some(next_id.get()));
+        let mut next_writes = StepWrites::begin(&next_id, &mixed_intents).unwrap();
         let cancelled = unsafe {
             PreparedStep::<_, 1>::new(
                 next_id,
@@ -655,7 +565,7 @@ mod tests {
         let drained = cancelled.proof();
         assert!(!drained.was_accepted());
         assert_eq!(
-            abort(&drained, &mut mixed_writes),
+            abort(&drained, &mut next_writes),
             Ok(AbortState::Unchanged)
         );
         assert_eq!(lease.writer(), None);

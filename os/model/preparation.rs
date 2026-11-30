@@ -76,10 +76,6 @@ impl<'a, T> PreparationAlias<'a, T> {
         self.range
     }
 
-    pub fn cpu(&mut self) -> &mut [T] {
-        self.cpu
-    }
-
     /// Return the original owner-backed range and alias without shortening
     /// their lifetime to a borrow of this wrapper.
     pub fn into_parts(self) -> (Option<MappedRange<'a>>, &'a mut [T]) {
