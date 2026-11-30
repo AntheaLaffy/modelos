@@ -351,6 +351,23 @@ struct Arena {
 }
 #[cfg(feature = "kernel")]
 impl Arena {
+    unsafe fn retire(
+        slot: &mut Option<Box<Self>>,
+        space: &mut Space<'_>,
+        serial: &mut u64,
+    ) -> Result<bool> {
+        if let Some(arena) = slot.as_mut() {
+            if arena.mapping.mapped.is_some() {
+                *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
+            }
+            if !arena.mapping.retire(space, serial, &mut arena.last)? {
+                return Ok(false);
+            }
+            objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
+            *slot = None;
+        }
+        Ok(true)
+    }
     /// Where a frame's copies start here, after its command words.
     fn copies(frame: &crate::memory::state::abi::FrameLayout) -> u64 {
         (u64::from(frame.command_capacity) * 4 + 15) & !15
@@ -382,35 +399,26 @@ impl Arena {
                     space.domain().is_ok(),
                 );
             }
-            if arena.mapping.mapped.is_some() {
-                *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
-            }
-            if !arena.mapping.retire(space, serial, &mut arena.last)? {
+            if !Self::retire(slot, space, serial)? {
                 return Ok(false);
             }
-            objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
-            *slot = None;
         }
         let buffer = RamBuffer::allocate(4, (bytes.max(64 << 10) + 4095) & !4095, 4096)
             .map_err(|_| Error::Capacity)?;
-        let reservation = match space.reserve_object(buffer.object(), 4096) {
+        let mut mapping = Allocation::new();
+        mapping.id = Some(buffer.object());
+        mapping.reservation = Some(match space.reserve_object(buffer.object(), 4096) {
             Ok(reservation) => reservation,
             Err(_) => {
-                if buffer.retire().is_err() {
-                    return Err(Error::Engine);
-                }
+                buffer.retire().map_err(|_| Error::Engine)?;
                 return Err(Error::Capacity);
             }
-        };
-        let mut arena = Box::new(Arena {
-            buffer: None,
-            mapping: Allocation::new(),
-            last: None,
         });
-        arena.mapping.id = Some(buffer.object());
-        arena.mapping.reservation = Some(reservation);
-        arena.buffer = Some(buffer);
-        *slot = Some(arena);
+        *slot = Some(Box::new(Self {
+            buffer: Some(buffer),
+            mapping,
+            last: None,
+        }));
         Ok(false)
     }
 }
@@ -1150,21 +1158,11 @@ impl Store {
             f.snapshot = None;
         }
         if retired {
-            if !self.draining.is_empty() {
+            if !self.draining.is_empty()
+                || !Shadows::retire(&mut self.shadows, space, serial)?
+                || !Arena::retire(&mut self.arena, space, serial)?
+            {
                 return Ok(true);
-            }
-            if !Shadows::retire(&mut self.shadows, space, serial)? {
-                return Ok(true);
-            }
-            if let Some(arena) = self.arena.as_mut() {
-                if arena.mapping.mapped.is_some() {
-                    *serial = serial.checked_add(1).ok_or(Error::Capacity)?;
-                }
-                if !arena.mapping.retire(space, serial, &mut arena.last)? {
-                    return Ok(true);
-                }
-                objects::retire_buffer(&mut arena.buffer).map_err(|_| Error::Engine)?;
-                self.arena = None;
             }
             self.scopes.clear();
             self.frames.clear();
