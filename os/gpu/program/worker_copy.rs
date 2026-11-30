@@ -21,7 +21,6 @@ pub struct WorkerCopy<'a, 'channel> {
     completion: &'a UnsafeCell<u32>,
     backings: &'a [MappedRange<'a>],
     protected: &'a [MappedRange<'a>],
-    max_copies: usize,
     ticket: Option<u64>,
 }
 
@@ -89,7 +88,6 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             completion,
             backings,
             protected,
-            max_copies,
             ticket: None,
         })
     }
@@ -101,10 +99,8 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         if self.ticket.is_some() {
             return Err(Error::Busy);
         }
-        if copies.is_empty() {
-            return Err(Error::Invalid);
-        }
-        if copies.len() > self.max_copies {
+        let limit = self.commands.bytes() as usize / size_of::<u32>();
+        if dma::batch_words(copies.len())? > limit {
             return Err(Error::Bounds);
         }
         let release = self.release.address();
@@ -124,7 +120,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             release,
             value: DONE,
         });
-        let words = dma::encode_batch(copies, false, self.words)?;
+        let words = dma::encode_batch(copies, false, &mut self.words[..limit])?;
         let words = u32::try_from(words).map_err(|_| Error::Bounds)?;
         let ticket = unsafe {
             self.taken
@@ -171,9 +167,9 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
         Poll::Ready(Ok(()))
     }
 
-    /// Recover the checkout and the entire charged command alias after COPY
-    /// drains. The owner must also establish Step drainage and stop the AP
-    /// before restoring the lease or rebinding the alias for another Step.
+    /// Recover the checkout and full command alias after COPY drains.
+    /// Before reusing either, drain the Step, collect its CPU completions
+    /// and ensure no AP reference to this payload survives. The AP may stay registered.
     pub fn into_parts(self) -> core::result::Result<(Taken<'channel>, &'a mut [u32]), Self> {
         if self.ticket.is_some() || self.taken.channel.in_flight() {
             return Err(self);

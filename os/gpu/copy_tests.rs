@@ -92,13 +92,13 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     let mirror = owner.alias(&commands, 0x20000);
     let state = owner.map(0x30000, 4096);
     let data = MappedRange::new(&state, 0, 4096).unwrap();
-    let push = MappedRange::new(&commands, 0, 128).unwrap();
+    let push = MappedRange::new(&commands, 0, 192).unwrap();
     let signal = MappedRange::new(&commands, 256, 4).unwrap();
     let external = MappedRange::new(&commands, 512, 4).unwrap();
     let backings = [data, MappedRange::new(&mirror, 0, 4096).unwrap()];
     let protected = [external];
     let done = UnsafeCell::new(0);
-    let mut words = [u32::MAX; 32];
+    let mut words = [u32::MAX; 48];
     let original = words.as_ptr();
     let pool = pool();
     let mut lease = unsafe { pool.take(false) }.unwrap();
@@ -126,7 +126,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     assert_eq!(taken.id, id);
     assert_eq!(taken.channel.put(), 0);
     assert_eq!(unsafe { done.get().read_volatile() }, 0);
-    assert_eq!(words, [u32::MAX; 32]);
+    assert_eq!(words, [u32::MAX; 48]);
 
     let selected = CopyOperands {
         source: data.address() + 256,
@@ -157,6 +157,7 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
             bytes: 4,
             ..selected
         };
+        assert_eq!(peer.post(&[selected; 3]), Err(crate::gpu::Error::Bounds));
         assert_eq!(
             peer.post(&[selected, alias]),
             Err(crate::gpu::Error::Invalid)
@@ -177,12 +178,12 @@ fn worker_selected_copy_respects_protected_aliases_and_drains_its_ticket() {
     assert_eq!(taken.id, id);
     assert!(!taken.channel.in_flight());
     assert_eq!(taken.channel.put(), 1);
-    assert_eq!((words.as_ptr(), words.len()), (original, 32));
+    assert_eq!((words.as_ptr(), words.len()), (original, 48));
     unsafe { lease.restore(taken) }.ok().unwrap();
     unsafe { lease.release() }.ok().unwrap();
     let returned = unsafe { pool.take_matching(false, |candidate| candidate.id == id) }.unwrap();
     unsafe { returned.release() }.ok().unwrap();
-    let mut expected = [u32::MAX; 32];
+    let mut expected = [u32::MAX; 48];
     let copies = copies.map(|copy| DmaCopy {
         source: copy.source,
         destination: copy.destination,
