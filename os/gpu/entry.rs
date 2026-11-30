@@ -7,6 +7,7 @@ use super::{
     Error, Result,
 };
 #[repr(C)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct DriverWindows {
     pub shared: u64,
     pub local: u64,

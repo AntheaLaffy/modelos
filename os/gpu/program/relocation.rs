@@ -64,7 +64,7 @@ impl RelocationSite {
             Self::Root { words, descriptor, initialize } => {
                 let qmd = addresses.descriptor(descriptor)?;
                 if initialize {
-                    emit(words, &context_root(qmd, layout.windows, &layout.local)?)
+                    emit(words, &context_root(qmd, &layout.windows, &layout.local)?)
                 } else {
                     emit(words, &launch::pushbuffer(qmd)?)
                 }

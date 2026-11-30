@@ -61,7 +61,6 @@ struct Invocation {
     local: launch::LocalStorage,
     release_address: u64,
     release_value: u32,
-    first_root: u32,
 }
 
 fn read_qmd(bytes: &[u8]) -> [u32; 96] {
@@ -91,8 +90,7 @@ fn encode_kernel(
     parameters: &[u8],
     op: &Invocation,
 ) -> Result<KernelSite> {
-    if op.first_root > 1
-        || op.parameter_used > prototype.parameter_bytes
+    if op.parameter_used > prototype.parameter_bytes
         || prototype.parameter_bytes as usize > parameters.len()
         || prototype.constant0_bytes > template.len()
     {
@@ -148,10 +146,8 @@ fn encode_kernel(
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
     if let Some(offset) = previous {
         let mut parent = read_qmd(&stage[offset..offset + 384]);
-        launch::chain_dependent(&mut parent, qmd_va, &mut words, false)?;
+        launch::chain_dependent(&mut parent, qmd_va, &mut words)?;
         write_qmd(&mut stage[offset..offset + 384], &parent);
-    } else if op.first_root == 0 {
-        launch::immutable_inputs(&mut words, false)?;
     }
     write_qmd(&mut stage[qmd..end], &words);
     list.record(qmd, qmd_va, end);
@@ -244,19 +240,10 @@ pub struct RecordedProgram<'a> {
 #[derive(Clone, Copy)]
 pub(super) struct RecordedLayout {
     release_value: u32,
-    pub(super) windows: (u64, u64),
+    pub(super) windows: DriverWindows,
     pub(super) local: LocalStorage,
     pub(super) readback: Option<(u64, u64)>,
     initialize_context: bool,
-}
-
-fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
-    (
-        local.address,
-        local.bytes,
-        local.bytes_per_thread,
-        local.tpc_slots,
-    )
 }
 
 impl RecordedProgram<'_> {
@@ -339,8 +326,8 @@ impl RecordedProgram<'_> {
         let addresses = SlotAddresses::for_storage(storage);
         if storage.initialize_context != layout.initialize_context
             || layout.release_value != storage.value
-            || layout.windows != (storage.windows.local, storage.windows.shared)
-            || local_layout(&layout.local) != local_layout(&storage.local)
+            || layout.windows != storage.windows
+            || layout.local != storage.local
         {
             return Err(Error::Invalid);
         }
@@ -723,8 +710,7 @@ impl<'a> Sequence<'a> {
         let words = self.words;
         let initialize = self.roots == 0 && self.initialize;
         if initialize {
-            let windows = (self.windows.local, self.windows.shared);
-            self.words(&context_root(root, windows, self.local)?)?;
+            self.words(&context_root(root, self.windows, self.local)?)?;
         } else {
             self.words(&launch::pushbuffer(root)?)?;
         }
@@ -781,14 +767,10 @@ impl<'a> Sequence<'a> {
                     block,
                     dynamic_shared: shared,
                     cluster,
-                    windows: DriverWindows {
-                        local: sequence.windows.local,
-                        shared: sequence.windows.shared,
-                    },
+                    windows: *sequence.windows,
                     local: *sequence.local,
                     release_address: sequence.signal,
                     release_value: sequence.run_value,
-                    first_root: 1,
                 },
             )?;
             sequence.kernels = count;
@@ -1129,7 +1111,7 @@ impl<'a> Sequence<'a> {
         let push_words = &self.push[..recording.words];
         let layout = RecordedLayout {
             release_value: self.final_value,
-            windows: (self.windows.local, self.windows.shared),
+            windows: *self.windows,
             local: *self.local,
             readback: self.readback,
             initialize_context: self.initialize,
@@ -1259,7 +1241,6 @@ mod encoding_tests {
             },
             release_address: 0x60000a000,
             release_value: 91,
-            first_root: 1,
         }
     }
     #[test]
@@ -1310,7 +1291,6 @@ mod encoding_tests {
         assert_eq!(child[14] & (63 << 24), 15 << 24);
         assert_eq!(child[19] >> 16 & 3, 3);
         list = Run { used: list.used, ..Run::default() };
-        op.first_root = 0;
         op.release_value = 92;
         encode_kernel(
             &mut list,
@@ -1323,8 +1303,8 @@ mod encoding_tests {
         )
         .unwrap();
         let later = read_qmd(&stage.0[7168..7552]);
-        assert_eq!(later[14] & (63 << 24), 15 << 24);
-        assert_eq!(later[19] >> 16 & 3, 3);
+        assert_eq!(later[14] & (63 << 24), 63 << 24);
+        assert_eq!(later[19] >> 16 & 3, 1);
         assert_eq!(later[17], 92);
         assert_eq!(launch::pushbuffer(list.root.unwrap()).unwrap()[5], 0x1011);
         let before = stage.0;
@@ -2435,7 +2415,7 @@ mod encoding_tests {
                 sequence.flush(false).unwrap();
                 if initialize {
                     let root = context_root(
-                        sequence.first_root, (op.windows.local, op.windows.shared), &op.local,
+                        sequence.first_root, &op.windows, &op.local,
                     ).unwrap();
                     assert_eq!(&sequence.push[..root.len()], &root);
                     sequence.push[0] ^= 1;

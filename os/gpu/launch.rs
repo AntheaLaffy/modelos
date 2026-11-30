@@ -353,14 +353,13 @@ pub fn immutable_inputs(qmd: &mut [u32; 96], system_dependency: bool) -> Result<
 
 /// Link unpublished descriptors, preserving each real completion release.
 /// Neither descriptor changes if validation fails.
-pub fn chain_dependent(
+pub(super) fn chain_dependent(
     parent: &mut [u32; 96],
     address: u64,
     child: &mut [u32; 96],
-    system_dependency: bool,
 ) -> Result<()> {
     let mut next = *child;
-    immutable_inputs(&mut next, system_dependency)?;
+    immutable_inputs(&mut next, false)?;
     chain(parent, address)?;
     *child = next;
     Ok(())
@@ -512,7 +511,7 @@ fn write_geometry(bank: &mut [u8], block: [u32; 3], grid: [u32; 3]) -> Result<()
 /// QMD fields: NVIDIA clcec0qmd.h LOW_SIZE_SHIFTED4 bits1199:1184.
 /// Sizing/binding follows Mesa nvk_device.c/nvk_queue.c at 794cd9d33458.
 #[repr(C)]
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct LocalStorage {
     pub address: u64,
     pub bytes: u64,

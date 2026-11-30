@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 use super::{CopySlot, Timing};
-use crate::gpu::{cubin::align, launch::{self, LocalStorage}, Error, Result};
+use crate::gpu::{cubin::align, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
 
 /// The CB0 placement of a launch in a complete composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,11 +36,11 @@ const CONTEXT_ROOT_WORDS: usize = 23;
 
 pub(super) fn context_root(
     descriptor: u64,
-    windows: (u64, u64),
+    windows: &DriverWindows,
     local: &LocalStorage,
 ) -> Result<[u32; CONTEXT_ROOT_WORDS]> {
     let local = launch::local_pushbuffer(local)?;
-    let root = launch::pushbuffer_with_windows(descriptor, windows.0, windows.1)?;
+    let root = launch::pushbuffer_with_windows(descriptor, windows.local, windows.shared)?;
     let mut words = [0; CONTEXT_ROOT_WORDS];
     words[..local.len()].copy_from_slice(&local);
     words[local.len()..].copy_from_slice(&root);
