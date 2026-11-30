@@ -1377,17 +1377,17 @@ impl Filler {
     /// # Safety
     /// Called for this retained Filler's staged descriptor in the same Step;
     /// its buffers and reader stay owned until the real CPU completion drains.
-    pub unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
+    pub(crate) unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
         self.fills.source.run(&self.fills, args)
     }
     /// The pool's chunk `index`: its Object and bytes (`RamTier::chunk`).
     #[cfg(feature = "kernel")]
-    pub fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
+    pub(crate) fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
         self.tier.chunk(index)
     }
     /// Chunk `index`'s GPU address once the activation mapped it (0: none).
     #[cfg(feature = "kernel")]
-    pub fn set_gpu_chunk(&self, index: usize, va: u64) {
+    pub(crate) fn set_gpu_chunk(&self, index: usize, va: u64) {
         if let Some(chunk) = self.fills.gpu_chunks.get(index) {
             chunk.store(va, Ordering::Release);
         }
@@ -1395,14 +1395,14 @@ impl Filler {
     /// The leading pool chunks to keep when the pool holds more than its
     /// share of RAM (`RamTier::surplus`).
     #[cfg(feature = "kernel")]
-    pub fn ram_tier_surplus(&self) -> Option<usize> {
+    pub(crate) fn ram_tier_surplus(&self) -> Option<usize> {
         self.tier.surplus()
     }
     /// Stop naming pool chunks `keep..` (`RamTier::detach`).
     /// # Safety
     /// Owner core, with no round in flight.
     #[cfg(feature = "kernel")]
-    pub unsafe fn detach_chunks(&self, keep: usize) -> bool {
+    pub(crate) unsafe fn detach_chunks(&self, keep: usize) -> bool {
         let addresses = self.addresses();
         unsafe { self.tier.detach(keep, &addresses) }
     }
@@ -1410,7 +1410,7 @@ impl Filler {
     /// # Safety
     /// Its GPU mapping, if it had one, was retired and fenced.
     #[cfg(feature = "kernel")]
-    pub unsafe fn give_back_chunk(&self, index: usize) -> Result<()> {
+    pub(crate) unsafe fn give_back_chunk(&self, index: usize) -> Result<()> {
         unsafe { self.tier.give_back(index) }
     }
     /// After a round fenced: the swaps it fetched take their slots, since a
@@ -1419,7 +1419,7 @@ impl Filler {
     /// choice, which the placement policy makes between Steps
     /// (`policy::PlacementState::observe`). The outgoing Expert stays
     /// resident until its slot is overwritten. Returns the swaps landed.
-    pub fn land_swaps(&self, decode: bool) -> u32 {
+    pub(crate) fn land_swaps(&self, decode: bool) -> u32 {
         let f = &self.fills;
         let table = f.residency_at.load(Ordering::Relaxed) as *mut i32;
         let experts = f.geometry.load(Ordering::Relaxed) as u32;
@@ -1455,26 +1455,26 @@ impl Filler {
         u32::try_from(unsafe { *table.add((layer * experts + expert) as usize) }).ok()
     }
     /// Swaps the adaptive tier landed since the Instance started.
-    pub fn swapped(&self) -> u64 {
+    pub(crate) fn swapped(&self) -> u64 {
         self.fills.swapped.load(Ordering::Relaxed)
     }
     /// The CPU pool's wall time and missed Experts since the Instance started.
-    pub fn pool_counters(&self) -> (u64, u64) {
+    pub(crate) fn pool_counters(&self) -> (u64, u64) {
         (
             self.fills.pool_ns.load(Ordering::Relaxed),
             self.fills.pool_jobs.load(Ordering::Relaxed),
         )
     }
     /// The Image's captured PCIe share, as `pcie_num`.
-    pub fn pcie_image(&self) -> u32 {
+    pub(crate) fn pcie_image(&self) -> u32 {
         self.fills.pcie_image.load(Ordering::Relaxed)
     }
     /// Decode windows since the Instance started.
-    pub fn decode_windows(&self) -> u64 {
+    pub(crate) fn decode_windows(&self) -> u64 {
         u64::from(self.fills.windows.load(Ordering::Relaxed))
     }
     /// An Expert blob's bytes: the pool's stride.
-    pub fn blob_bytes(&self) -> u64 {
+    pub(crate) fn blob_bytes(&self) -> u64 {
         self.tier.stride()
     }
     /// The CPU address of pool slot `slot`.
@@ -1579,7 +1579,7 @@ impl Filler {
     /// # Safety
     /// Owner core.
     #[cfg(not(feature = "kernel"))]
-    pub unsafe fn serve(&self, _model: &super::Model<'_>) -> Result<()> {
+    pub(crate) unsafe fn serve(&self, _model: &super::Model<'_>) -> Result<()> {
         Ok(())
     }
     /// Count the reads that landed since the last pass: a PLE row or the
@@ -1836,7 +1836,7 @@ impl Filler {
     /// # Safety
     /// Owner core.
     #[cfg(feature = "kernel")]
-    pub unsafe fn serve(&self, model: &super::Model<'_>) -> Result<()> {
+    pub(crate) unsafe fn serve(&self, model: &super::Model<'_>) -> Result<()> {
         let Some(reader) = (*self.reader.get()).as_mut() else {
             return Ok(());
         };
