@@ -109,5 +109,5 @@
     <rect x="770" y="538" width="140" height="40" rx="8" fill="#e2e8f0" stroke="#64748b"/><text x="840" y="563">NIC</text>
   </g>
   <text x="480" y="608" text-anchor="middle" font-size="13" fill="#475569">bare metal, or a KVM guest with the GPU through VFIO</text>
-  <text x="480" y="632" text-anchor="middle" font-size="13" fill="#475569">built to change fast: ~230k lines of Rust · host tests and null-GPU replay · one module per component</text>
+  <text x="480" y="632" text-anchor="middle" font-size="13" fill="#475569">design for OS level RSI</text>
 </svg>

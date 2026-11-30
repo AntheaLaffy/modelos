@@ -15,15 +15,7 @@ unchanged from production binaries (cuBLAS, Strata, SGLang), and answers
 HTTP/SSE requests with tokenization, batching and GPU launch all on one core.
 
 Give it a GPU, on bare metal or in a KVM guest with the GPU passed through,
-and boot it.
-
-ModelOS is also built to be changed quickly, so that agents can improve the OS
-themselves. It is about 230,000 lines of Rust in one repository. The OS library
-is tested on the host, recorded GPU Steps replay on a null GPU
-([`eval/replay/`](eval/replay/)), each execution component is one module behind
-one interface, and a guest booted from a new build streams its first token about
-5 s after it starts. A change goes from edit to a checked, booted system in a
-short loop.
+and boot it. It is designed for OS-level RSI (recursive self-improvement).
 
 <p align="center">
   <img src="docs/architecture.svg" alt="ModelOS architecture" width="860">
