@@ -4,7 +4,7 @@ use crate::gpu::{cubin::align, launch::{self, LocalStorage}, Error, Result};
 
 /// The CB0 placement of a launch in a complete composition.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum DescriptorLayout {
+pub(super) enum DescriptorLayout {
     Native { constant0_bytes: usize },
     Captured { constant0_bytes: usize },
 }
@@ -28,7 +28,6 @@ impl DescriptorLayout {
     }
 }
 
-pub(super) const ROOT_WORDS: usize = 10;
 const CONTEXT_ROOT_WORDS: usize = 23;
 
 pub(super) fn context_root(
@@ -91,57 +90,10 @@ impl StagingLayout {
         })
     }
 
-    /// Exact command geometry for a complete composition.
-    /// Give each launch's CB0 layout in recording order. A captured launch
-    /// whose bank stays in the Image has zero recorded CB0 bytes. Count each
-    /// emitted root, each separate native or worker acquire, every COPY
-    /// including descriptor upload, and every standalone CE release or report.
-    /// A worker publication occupies a QMD field and one relocation site.
-    /// Include context setup when the first root programs local storage and
-    /// address-space windows. Add a relocation slot to the returned site
-    /// count for each explicit `Sequence::readback_argument` declaration.
-    pub fn for_composition(
-        launches: impl IntoIterator<Item = DescriptorLayout>,
-        roots: usize,
-        acquires: usize,
-        copies: usize,
-        semaphores: usize,
-        worker_publications: usize,
-        initialize_context: bool,
-    ) -> Result<(Self, usize)> {
-        let mut descriptors = 0;
-        let mut kernels = 0usize;
-        for launch in launches {
-            (_, _, descriptors) = launch.offsets(descriptors)?;
-            kernels = kernels.checked_add(1).ok_or(Error::Bounds)?;
-        }
-        if roots == 0 || roots > kernels || worker_publications > roots {
-            return Err(Error::Invalid);
-        }
-        let mut push_words = if initialize_context { CONTEXT_ROOT_WORDS - ROOT_WORDS } else { 0 };
-        let mut sites = kernels.checked_add(worker_publications).ok_or(Error::Bounds)?;
-        for (count, words) in [
-            (roots, ROOT_WORDS),
-            (acquires, 6),
-            (copies, CopySlot::WORDS),
-            (semaphores, 8),
-        ] {
-            push_words = count.checked_mul(words)
-                .and_then(|extent| push_words.checked_add(extent))
-                .ok_or(Error::Bounds)?;
-            sites = sites.checked_add(count).ok_or(Error::Bounds)?;
-        }
-        if push_words >= 1 << 21 || descriptors > isize::MAX as usize {
-            return Err(Error::Bounds);
-        }
-        Ok((Self { descriptors, push_words, kernels }, sites))
-    }
-
     /// Bound relocation sites in an ordinary recording without QMD worker
     /// publications. Each kernel has one site in descriptors. Pushbuffer
-    /// sites occupy at least six words each. For compositions with worker
-    /// publications, charge the exact command site count from `for_composition`.
-    /// Add a slot for each explicit `Sequence::readback_argument` declaration.
+    /// sites occupy at least six words each. Add a slot per worker
+    /// publication and per explicit readback argument declaration.
     pub fn relocation_slots(self) -> Result<usize> {
         self.kernels
             .checked_add(self.push_words / 6)

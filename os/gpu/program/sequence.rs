@@ -1796,7 +1796,7 @@ mod encoding_tests {
             gpu::{
                 page_tables::Mapping,
                 program::{
-                    compose_program, ProgramTemplate, StagingLayout, Storage, TemplateStorage, Timing,
+                    compose_program, ProgramTemplate, Storage, TemplateStorage, Timing,
                 },
             },
             memory::{state::transfer::MappedRange, Tier},
@@ -1827,7 +1827,6 @@ mod encoding_tests {
                 &'a mut self,
                 maps: &'a (Mapping, Option<Mapping>, Mapping),
                 initialize: bool,
-                layout: StagingLayout,
             ) -> Storage<'a> {
                 let op = op();
                 let (descriptor, source, commands) = maps;
@@ -1837,9 +1836,9 @@ mod encoding_tests {
                     timing: Some(timing),
                     descriptors: MappedRange::new(descriptor, 0, 8192).unwrap(),
                     descriptor_source: source.as_ref().map(|range| MappedRange::new(range, 0, 8192).unwrap()),
-                    descriptor_bytes: &mut self.descriptor.0[..layout.descriptors],
+                    descriptor_bytes: &mut self.descriptor.0,
                     push: MappedRange::new(commands, 0, 1024).unwrap(),
-                    push_words: &mut self.commands[..layout.push_words],
+                    push_words: &mut self.commands,
                     signal: MappedRange::new(commands, 1024, 4).unwrap(),
                     signal_cpu: &self.signal,
                     value: 91,
@@ -2105,26 +2104,10 @@ mod encoding_tests {
             new_copy,
             CopyOperands { source: second_copy.source + 1024, bytes: 2048, ..second_copy },
         ];
-        let copies = 4 + usize::from(upload);
-        let (layout, command_sites) = StagingLayout::for_composition(
-            [
-                DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
-                DescriptorLayout::Captured { constant0_bytes: 0 },
-                DescriptorLayout::Captured { constant0_bytes: 2048 },
-                DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
-            ],
-            2,
-            4,
-            copies,
-            4,
-            1,
-            initialize,
-        ).unwrap();
-        let capacity = command_sites + 2; // The tail declares two output fields.
         let mut first = Slot::new();
-        let mut storage = first.storage(&from, initialize, layout);
+        let mut storage = first.storage(&from, initialize);
         let mut sites = [MaybeUninit::uninit(); 64];
-        let sites = RelocationSlot::initialize(&mut sites[..capacity]);
+        let sites = RelocationSlot::initialize(&mut sites);
         {
             let mut aliased = Sequence::new(
                 storage.descriptor_bytes,
@@ -2143,14 +2126,12 @@ mod encoding_tests {
         let (recording, ports) = record(
             &mut storage, sites, &old_workers, old_copies, fixed_copy, argument, old_readback,
         );
-        assert_eq!(recording.descriptors.len(), layout.descriptors);
-        assert_eq!(recording.push_words.len(), layout.push_words);
-        assert_eq!(recording.recording.kernels as usize, layout.kernels);
-        assert_eq!(recording.relocations.len(), capacity);
+        assert_eq!(recording.recording.kernels, 4);
+        let capacity = recording.relocations.len();
         let mut source = [0; 8192];
         let mut commands = [0; 256];
-        let source = &mut source[..layout.descriptors];
-        let commands = &mut commands[..layout.push_words];
+        let source = &mut source[..recording.descriptors().len()];
+        let commands = &mut commands[..recording.push_words().len()];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
         let key = TemplateKey {
@@ -2215,7 +2196,7 @@ mod encoding_tests {
         assert!(template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
 
         let mut reused = Slot::new();
-        let mut original_slot = reused.storage(&from, initialize, layout);
+        let mut original_slot = reused.storage(&from, initialize);
         let invalid_copy = CopyOperands {
             source: original_slot.signal.address(),
             bytes: 4,
@@ -2239,7 +2220,7 @@ mod encoding_tests {
             .prepare(&mut original_slot, &new_copies, false, &workers, same_readback)
             .unwrap();
         let mut direct = Slot::new();
-        let mut direct_slot = direct.storage(&from, initialize, layout);
+        let mut direct_slot = direct.storage(&from, initialize);
         let mut direct_sites = [RelocationSlot::EMPTY; 22];
         let (direct, _) = record(
             &mut direct_slot,
@@ -2258,7 +2239,7 @@ mod encoding_tests {
         assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words());
 
         let mut second = Slot::new();
-        let mut target = second.storage(&to, initialize, layout);
+        let mut target = second.storage(&to, initialize);
         assert_eq!(
             template.prepare(&mut target, &new_copies, false, &workers, same_readback),
             Err(Error::Invalid),
@@ -2328,7 +2309,7 @@ mod encoding_tests {
             .unwrap();
 
         let mut fresh = Slot::new();
-        let mut fresh_storage = fresh.storage(&to, initialize, layout);
+        let mut fresh_storage = fresh.storage(&to, initialize);
         let mut fresh_sites = [RelocationSlot::EMPTY; 22];
         let (fresh, _) = record(
             &mut fresh_storage,
@@ -2339,7 +2320,10 @@ mod encoding_tests {
             argument,
             new_readback,
         );
-        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 4, copies as u32));
+        assert_eq!(
+            (rebound.roots, rebound.kernels, rebound.copies),
+            (2, 4, 4 + u32::from(upload)),
+        );
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],
@@ -2375,7 +2359,7 @@ mod encoding_tests {
             ..fixed_copy
         };
         let mut worker_slot = Slot::new();
-        let mut worker_target = worker_slot.storage(&to, initialize, layout);
+        let mut worker_target = worker_slot.storage(&to, initialize);
         let moved = worker_template
             .prepare(&mut worker_target, &[new_copies[1], worker_data], true, &workers, moved_readback)
             .unwrap();

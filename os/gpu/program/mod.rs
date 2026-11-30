@@ -18,7 +18,7 @@ use arguments::KernelSite;
 pub use compose::compose_program;
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
-pub use layout::{DescriptorLayout, StagingLayout};
+pub use layout::StagingLayout;
 use relocation::RelocationSite;
 pub use relocation::RelocationSlot;
 pub(crate) use relocation::WorkerEvent;
