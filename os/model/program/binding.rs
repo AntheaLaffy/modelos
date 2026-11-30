@@ -472,6 +472,11 @@ pub unsafe fn bind<'s, 'a, 'd>(
         if areas
             .ranges()
             .any(|new| record.recorded_slot.ranges().any(|old| new.overlaps(old)))
+            || record.template.fixed_copies().any(|copy| {
+                record.recorded_slot.ranges().chain(areas.ranges()).any(|range| {
+                    copy.overlaps_address(range.address(), range.bytes())
+                })
+            })
         {
             return Err(Error::Invalid);
         }

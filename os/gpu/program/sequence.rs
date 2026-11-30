@@ -413,6 +413,15 @@ pub struct CopyOperands {
     pub bytes: u32,
 }
 
+impl CopyOperands {
+    pub(crate) fn overlaps_address(self, address: u64, bytes: u64) -> bool {
+        let end = address.saturating_add(bytes);
+        [self.source, self.destination].into_iter().any(|start| {
+            start < end && address < start.saturating_add(u64::from(self.bytes))
+        })
+    }
+}
+
 /// One encoded CE copy/acquire in an unpublished Program. It is command
 /// metadata, never a completion or permission to reuse storage.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2243,6 +2252,9 @@ mod encoding_tests {
             Err((error, _)) => panic!("retry with sufficient storage failed: {error:?}"),
         };
         assert!(template.recorded_copies().eq(old_copies));
+        assert!(template.fixed_copies().eq([fixed_copy]));
+        assert!(fixed_copy.overlaps_address(input.virtual_address(), 4));
+        assert!(!fixed_copy.overlaps_address(input.virtual_address() + 4096, 4));
         use crate::gpu::program::WorkerEvent::{Publish, Wait};
         assert!(template.worker_events().eq([Publish(0), Wait(1), Publish(2)]));
 

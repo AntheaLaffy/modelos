@@ -72,6 +72,21 @@ impl<'a> ProgramTemplate<'a> {
         self.copy_ports().map(|(_, operands)| operands)
     }
 
+    /// Data transfers whose operand addresses cannot change across bindings.
+    pub(crate) fn fixed_copies(&self) -> impl Iterator<Item = CopyOperands> + '_ {
+        let variable = self.copy_count + usize::from(self.original.addresses.descriptor_source.is_some());
+        let sites = if self.original.recording().copies as usize > variable {
+            self.original.relocations
+        } else {
+            &[]
+        };
+        relocation::sites(sites).filter_map(|site| match site {
+            RelocationSite::Copy { operands, patch: None, .. }
+            | RelocationSite::WorkerCopy { operands, .. } => Some(operands),
+            _ => None,
+        })
+    }
+
     /// Borrow dependency events in recording order. A worker COPY publishes
     /// its port before its own in-stream acquire, so it contributes only Publish.
     pub(crate) fn worker_events(&self) -> impl ExactSizeIterator<Item = WorkerEvent> + '_ {

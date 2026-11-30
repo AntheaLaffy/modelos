@@ -386,13 +386,11 @@ pub(super) fn validate_copy_workers(
     operands: CopyOperands,
     workers: &[&CoherentFlag<'_>],
 ) -> Result<()> {
-    for flag in workers {
-        let address = flag.range().address();
-        for start in [operands.source, operands.destination] {
-            if start < address + 4 && address < start.saturating_add(u64::from(operands.bytes)) {
-                return Err(Error::Invalid);
-            }
-        }
+    if workers
+        .iter()
+        .any(|flag| operands.overlaps_address(flag.range().address(), flag.range().bytes()))
+    {
+        return Err(Error::Invalid);
     }
     Ok(())
 }
