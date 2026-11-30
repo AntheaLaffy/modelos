@@ -66,6 +66,12 @@ pub const POOL_RESERVE: u64 = 1 << 30;
 /// Flash pool adopted every free byte, and the 27B's wake beside it waited
 /// out its 120 s RAM admission (`q27-shared-agent-full-context-functional`,
 /// R5).
+/// The stride every pool Object is allocated at: the largest blob rounded
+/// up to a 4 KiB sector, as `adopt`, `grow`, `slots_at` and `chunks_at`
+/// all use it. `None` when the rounding overflows.
+fn sector_stride(stride: u64) -> Option<u64> {
+    stride.checked_add(4095).map(|n| n & !4095)
+}
 fn pool_slots(room: u64, stride: u64, minimum: usize) -> usize {
     ((room / stride) as usize).max(minimum).min(MAX_POOL)
 }
@@ -138,11 +144,7 @@ impl Sizing {
     /// The RAM the pool's blobs take at this sizing: every slot at
     /// `stride`, sector rounded.
     fn blobs(&self) -> crate::Result<u64> {
-        let stride = self
-            .stride
-            .checked_add(4095)
-            .ok_or(crate::Error::Capacity)?
-            & !4095;
+        let stride = sector_stride(self.stride).ok_or(crate::Error::Capacity)?;
         if stride == 0 || self.layers == 0 || self.experts == 0 || self.minimum_slots == 0 {
             return Err(crate::Error::Invalid);
         }
@@ -181,7 +183,7 @@ impl Sizing {
     /// and floor `grow` uses (`pool_slots`), so a room check before
     /// activation sees the count adoption will take.
     pub fn slots_at(&self, room: u64) -> u32 {
-        let stride = self.stride.saturating_add(4095) & !4095;
+        let stride = sector_stride(self.stride).unwrap_or(0);
         match (stride, self.minimum_slots) {
             (0, _) | (_, 0) => 0,
             _ => pool_slots(room, stride, self.slots() as usize) as u32,
@@ -202,11 +204,7 @@ impl Sizing {
         usize,
     )> {
         use crate::model::experts::{Backing, Region};
-        let stride = self
-            .stride
-            .checked_add(4095)
-            .ok_or(crate::Error::Capacity)?
-            & !4095;
+        let stride = sector_stride(self.stride).ok_or(crate::Error::Capacity)?;
         let keys = (self.layers as usize)
             .checked_mul(self.experts as usize)
             .ok_or(crate::Error::Capacity)?;
@@ -404,7 +402,7 @@ impl RamTier {
         granted: &mut [Option<RamBuffer>],
         addresses: &ChunkAddresses<'_>,
     ) -> Option<u32> {
-        let stride = sizing.stride.checked_add(4095)? & !4095;
+        let stride = sector_stride(sizing.stride)?;
         let experts = sizing.experts;
         let keys = (sizing.layers as usize).checked_mul(experts as usize)?;
         let minimum = sizing.minimum_slots as usize;
