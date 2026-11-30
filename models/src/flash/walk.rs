@@ -56,27 +56,27 @@ use modelos_core::{
 };
 
 /// The walk's kernel id in its own CPU ring.
-pub const WALK: u64 = 0x464c_5357;
+pub(crate) const WALK: u64 = 0x464c_5357;
 /// A round whose token a window already accepted: its Step's one Op, which
 /// runs nothing (`FlashSlot::prepare_template`).
-pub const HELD: u64 = 0x464c_4844;
+pub(crate) const HELD: u64 = 0x464c_4844;
 /// Accepted source preparation on the existing walk's CPU ring.
-pub const PROMPT_SOURCE: u64 = 0x464c_5053;
+pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;
 /// One composed CPU Expert, scattered through the frozen inverse slots.
-pub const PROMPT_COMPUTE: u64 = 0x464c_5043;
+pub(crate) const PROMPT_COMPUTE: u64 = 0x464c_5043;
 /// A helper's Op for one round: it computes the missed Experts the walk puts
 /// on the board until the walk has run the round's last step. `args` is the
 /// helper's index (bits 48 up), the round (bits 16 to 47) and the round's
 /// steps (bits 0 to 15).
-pub const ASSIST: u64 = 0x464c_4153;
+pub(crate) const ASSIST: u64 = 0x464c_4153;
 /// A round's whole walk as one Op on the walk's AP: for each step it waits
 /// for the step's doorbell (`seq` reaches k + 1), runs the step and raises
 /// `flag` to k + 1 itself, so no step waits for the owner's pass to post it
 /// (design B: no per-layer host wait in the pass). `args` is the round (bits
 /// 16 up) and the round's steps (bits 0 to 15).
-pub const ROUND: u64 = 0x464c_524e;
+pub(crate) const ROUND: u64 = 0x464c_524e;
 /// Helper cores beside the walk's own: every other online AP, up to this.
-pub const MAX_HELPERS: usize = 15;
+pub(crate) const MAX_HELPERS: usize = 15;
 /// What a weight read in flight is for, as its tag comes back from the reader.
 #[cfg(feature = "kernel")]
 const PLE_LANES: usize = modelos_core::disk::weights::LANES;
@@ -87,7 +87,7 @@ const TAG_PART: u32 = 2;
 const TAG_PROBE: u32 = 3;
 /// Distinct Experts a Flash prompt layer can miss. Window lists still
 /// contain only their own routed pairs (`plan.cap`).
-pub const MAX_MISSES: usize = 512;
+pub(crate) const MAX_MISSES: usize = 512;
 /// A pending swap of the adaptive tier, packed in one word: valid, landed
 /// (its fetch is in a published round), layer, incoming and outgoing
 /// Experts, and the VRAM slot the incoming one takes.
@@ -123,7 +123,7 @@ impl Pending {
 /// The policy table names no PCIe share: the Image's captured one holds.
 const PCIE_IMAGE: u32 = u32::MAX;
 /// Tokens a window computes on the CPU at once (`plan.cap / top_k`).
-pub const MAX_ROWS: usize = 8;
+pub(crate) const MAX_ROWS: usize = 8;
 /// The RAM tier's chunk layout, as the walk's kernels index its words.
 const POOL_CHUNK: usize = modelos_core::memory::tier::POOL_CHUNK;
 const POOL_CHUNKS: usize = modelos_core::memory::tier::POOL_CHUNKS;
@@ -155,7 +155,7 @@ mod host_clock {
 }
 
 /// The walk's request for missed Experts' blobs, and the owner's answer.
-pub struct Fills {
+struct Fills {
     /// The walk's request number, its layer, and `entries[..count]`, the
     /// layer's missed Experts. A number, not the step: two rounds' requests
     /// for the same layer must not look answered.
@@ -2010,7 +2010,7 @@ struct LayerFormat {
 /// `Q2_BYTES`; `graph-native-route-r34` refused layer 1 with 1 KiB a row), so
 /// each quantized row has 8 KiB.
 #[repr(C, align(64))]
-pub struct Scratch {
+pub(crate) struct Scratch {
     /// The routed tokens' MoE inputs, gathered into consecutive rows.
     pub(super) input: [f32; MAX_ROWS * 4096],
     pub(super) activation: [u8; MAX_ROWS * 4096],
@@ -2020,7 +2020,7 @@ pub struct Scratch {
 }
 
 #[derive(Clone)]
-pub struct Walk {
+pub(crate) struct Walk {
     join: WindowJoin,
     ids: *const i32,
     residency: *const i32,
@@ -2076,7 +2076,11 @@ pub struct Walk {
 /// misses, in the table's RAM copy, before the activation copies the
 /// VRAM-tier banks up (`Model::initial_content`): those slots hold no
 /// Expert.
-pub fn mark_misses(model: &super::Model<'_>, mappings: &[&Mapping], filled: u32) -> Result<()> {
+pub(crate) fn mark_misses(
+    model: &super::Model<'_>,
+    mappings: &[&Mapping],
+    filled: u32,
+) -> Result<()> {
     let residency = &model.live().residency;
     let entries = u64::from(residency.layers) * u64::from(residency.experts);
     if entries == 0 || entries * 4 > residency.bytes {
@@ -2288,14 +2292,14 @@ impl Walk {
         }
     }
     /// A helper's walk: the same views, its own scratch.
-    pub fn helper(&self, scratch: *mut Scratch) -> Self {
+    pub(crate) fn helper(&self, scratch: *mut Scratch) -> Self {
         let mut walk = self.clone();
         walk.scratch = scratch;
         walk.helpers = 0;
         walk
     }
     /// How many helpers take the CPU share with this walk.
-    pub fn set_helpers(&mut self, helpers: u32) {
+    pub(crate) fn set_helpers(&mut self, helpers: u32) {
         self.helpers = helpers;
     }
     /// Put a step's missed Experts on the board, take entries with the
