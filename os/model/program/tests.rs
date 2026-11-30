@@ -268,7 +268,7 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     let mut cpu = BusyOnce { cpu, attempts: 0 };
     let held = Rc::new(());
     let set = StepDeviceSet::new().unwrap();
-    let id = StepId::reserve().unwrap();
+    let id = StepId::reserve_after(0).unwrap();
     let slot = BindingSlot::new(1, 0, 1).unwrap();
     let prepared = unsafe {
         PreparedStep::<_, 2>::new(
@@ -349,7 +349,7 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
     let set = StepDeviceSet::new().unwrap();
     let prepared = unsafe {
         PreparedStep::<_, 4>::new(
-            StepId::reserve().unwrap(),
+            StepId::reserve_after(0).unwrap(),
             BindingSlot::new(1, 0, 1).unwrap(),
             &nodes,
             &[],
@@ -410,7 +410,7 @@ fn device_error_without_completion_retains_the_owners() {
     let set = StepDeviceSet::new().unwrap();
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
     let slot = BindingSlot::new(1, 0, 1).unwrap();
-    let preparation = prepare(StepId::reserve().unwrap(), slot, Pin(&released));
+    let preparation = prepare(StepId::reserve_after(0).unwrap(), slot, Pin(&released));
     let mut flight = match unsafe { preparation.launch(&set, &mut devices) } {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the device accepted before its fence became uncertain"),
@@ -950,7 +950,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         },
         after: &[],
     };
-    let id = StepId::reserve().unwrap();
+    let id = StepId::reserve_after(0).unwrap();
     let doubled =
         unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], (), None) };
     let (error, id, bound, resources) = doubled.err().unwrap();
@@ -1067,7 +1067,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         bindings: key_b.bindings,
     };
     let identity_b = bound_b.slot();
-    let serial_b = StepId::reserve().unwrap();
+    let serial_b = StepId::reserve_after(0).unwrap();
     let id_b = serial_b.get();
     let prepared_b: PreparedProgramStep<'_> = unsafe {
         bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(

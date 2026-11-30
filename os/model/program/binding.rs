@@ -241,7 +241,7 @@ impl<'a> BindingSlots<'a> {
             if slot.held.get() {
                 continue;
             }
-            let identity = BindingSlot::new(self.owner, index as u8, next_id()?)?;
+            let identity = BindingSlot::new(self.owner, index as u8, next_id(0)?)?;
             slot.held.set(true);
             return Ok(Some(SlotLease { slot, identity }));
         }
@@ -407,7 +407,7 @@ pub unsafe fn install<'a>(
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         recorded_slot.validate()?;
-        Ok((empty, ProgramRef(next_id()?)))
+        Ok((empty, ProgramRef(next_id(0)?)))
     })();
     let (empty, reference) = match validated {
         Ok(ready) => ready,

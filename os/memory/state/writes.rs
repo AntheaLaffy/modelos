@@ -581,7 +581,7 @@ mod tests {
                 count: 1,
             },
         ];
-        let id = StepId::reserve().unwrap();
+        let id = StepId::reserve_after(0).unwrap();
         let intents = [
             WriteIntent {
                 work: batch[0],
@@ -672,10 +672,10 @@ mod tests {
             tokens: &[45],
             kind: WriteKind::Private,
         }];
-        let abandoned_id = StepId::reserve().unwrap();
+        let abandoned_id = StepId::reserve_after(0).unwrap();
         let mut abandoned = StepWrites::begin(&abandoned_id, &new_intents).unwrap();
         assert_eq!(
-            abandoned.withdraw(&StepId::reserve().unwrap()),
+            abandoned.withdraw(&StepId::reserve_after(0).unwrap()),
             Err(Error::Stale)
         );
         assert_eq!(new_lease.writer(), Some(abandoned_id.get()));
@@ -683,7 +683,7 @@ mod tests {
         assert_eq!(new_lease.writer(), None);
         assert_eq!(new_lease.version().position, 0);
         assert!(CommittedInputs::from_known(&abandoned).is_err());
-        let next_id = StepId::reserve().unwrap();
+        let next_id = StepId::reserve_after(0).unwrap();
         let mut mixed_writes = StepWrites::begin(&next_id, &new_intents).unwrap();
         let continued = Work {
             position: 2,
@@ -724,7 +724,7 @@ mod tests {
             assert_eq!(known.token, Some(45));
             assert_eq!(mixed.input_for_work(new_handle, 1), Err(Error::Stale));
         }
-        let other_id = StepId::reserve().unwrap();
+        let other_id = StepId::reserve_after(0).unwrap();
         assert_eq!(
             mixed_writes.extend(&other_id, &mixed_intents),
             Err(Error::Stale)
@@ -760,7 +760,7 @@ mod tests {
         assert_eq!(new_lease.writer(), None);
         pool.release(&mut memory, new_lease).ok().unwrap();
 
-        let next = StepId::reserve().unwrap();
+        let next = StepId::reserve_after(0).unwrap();
         let next_batch = [Work {
             position: 2,
             token: 31,

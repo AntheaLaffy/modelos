@@ -117,7 +117,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     }];
     let slot = BindingSlot::new(1, 0, 1).unwrap();
     let set = StepDeviceSet::new().unwrap();
-    let id = StepId::reserve().unwrap();
+    let id = StepId::reserve_after(0).unwrap();
     let serial = id.get();
     let consumed = [10, 11, 12];
     let intents = [WriteIntent {
@@ -172,7 +172,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     ticket.retire().ok().unwrap();
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
 
-    let keep_zero = StepId::reserve().unwrap().get();
+    let keep_zero = StepId::reserve_after(0).unwrap().get();
     assert_eq!(r.begin_write(keep_zero, 3, 1), Err(Error::Stale));
     r.begin_write(keep_zero, 2, 1).unwrap();
     let before = r.version();
@@ -188,7 +188,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         count: 2,
         ..work[0]
     }];
-    let cancel_id = StepId::reserve().unwrap();
+    let cancel_id = StepId::reserve_after(0).unwrap();
     let cancel_serial = cancel_id.get();
     let cancel_intents = [WriteIntent {
         work: cancel_work[0],

@@ -1296,7 +1296,7 @@ mod tests {
             token: 7,
             count: 1,
         };
-        let id = StepId::reserve().unwrap();
+        let id = StepId::reserve_after(0).unwrap();
         let intents = [WriteIntent {
             work,
             lease: &lease,

@@ -897,7 +897,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         core::cell::UnsafeCell::new(-1),
         core::cell::UnsafeCell::new(23),
     ];
-    let failed_id = StepId::reserve().unwrap();
+    let failed_id = StepId::reserve_after(0).unwrap();
     let failed_serial = failed_id.get();
     let batch = [
         Work {
@@ -962,7 +962,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     assert_eq!(lease.writer(), Some(failed_serial));
     assert_eq!(append.writer(), None);
     assert_eq!(append.version(), append_version);
-    let append_step = StepId::reserve().unwrap();
+    let append_step = StepId::reserve_after(0).unwrap();
     let mut append_retry = StepWrites::begin(&append_step, &intents[1..]).unwrap();
 
     let restore_plan = CopyPlan::new(&regions, &mappings, payload, Direction::Restore).unwrap();
@@ -970,7 +970,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     restore_plan
         .descriptors(&mut descriptors, release, 2)
         .unwrap();
-    let restore_id = StepId::reserve().unwrap();
+    let restore_id = StepId::reserve_after(0).unwrap();
     let wrong_direction = [RecoverySource {
         handle,
         snapshot: &snapshot,

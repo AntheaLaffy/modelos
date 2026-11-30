@@ -78,11 +78,7 @@ pub(crate) const PROGRAM_NODES: usize = 3;
 /// One bound compute Program and its declared worker or copy peers.
 pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
 
-pub(super) fn next_id() -> Result<u64> {
-    next_id_after(0)
-}
-
-fn next_id_after(floor: u64) -> Result<u64> {
+pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
     let minimum = floor.checked_add(1).ok_or(Error::Capacity)?;
     NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |next| {
@@ -97,14 +93,10 @@ fn next_id_after(floor: u64) -> Result<u64> {
 pub struct StepId(u64);
 
 impl StepId {
-    pub fn reserve() -> Result<Self> {
-        Self::reserve_after(0)
-    }
-
     /// Reserve a unique Step serial after the owner's last activation,
     /// placement or execution serial. Use this same value for state writers.
     pub fn reserve_after(floor: u64) -> Result<Self> {
-        next_id_after(floor).map(Self)
+        next_id(floor).map(Self)
     }
 
     pub fn get(&self) -> u64 {
@@ -119,7 +111,7 @@ pub struct StepDeviceSet(u64);
 
 impl StepDeviceSet {
     pub fn new() -> Result<Self> {
-        next_id().map(Self)
+        next_id(0).map(Self)
     }
 }
 
