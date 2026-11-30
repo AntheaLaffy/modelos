@@ -349,17 +349,15 @@ impl CopySlot {
         for (index, (slot, operands)) in patches.iter().enumerate() {
             let (copy, wait) = slot.encode(*operands)?;
             let packet = push.get(slot.packet_range()?).ok_or(Error::Bounds)?;
+            let (command, acquire) = packet.split_at(copy.len());
             // Addresses at words 3–6 and transfer size at word 8 are data.
-            if packet[..3] != copy[..3]
-                || packet[7] != copy[7]
-                || packet[9..17] != copy[9..]
-                || packet[17..] != wait
-            {
-                return Err(Error::Invalid);
-            }
-            if patches[..index]
-                .iter()
-                .any(|(prior, _)| prior.at.abs_diff(slot.at) < Self::WORDS)
+            if command[..3] != copy[..3]
+                || command[7] != copy[7]
+                || command[9..] != copy[9..]
+                || acquire != wait
+                || patches[..index]
+                    .iter()
+                    .any(|(prior, _)| prior.at.abs_diff(slot.at) < Self::WORDS)
             {
                 return Err(Error::Invalid);
             }
