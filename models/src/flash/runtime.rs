@@ -406,7 +406,7 @@ fn walk_count(stages: &[Stage]) -> usize {
 /// The CPU view of `bytes` at the Image VA `va`: a RAM bank the activation
 /// mapped there in place (one of `mappings`), through its Object's direct-map
 /// alias.
-pub fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
+fn ram_view(mappings: &[&Mapping], va: u64, bytes: u64) -> Result<*mut u8> {
     let mapping = mappings
         .iter()
         .find(|m| {
@@ -456,7 +456,7 @@ fn staging<'m>(
 
 /// For `bytes` at `va` inside a VRAM-tier bank (`tier` 1), the GPU address of
 /// that bank's initial content in its staging arena; `None` for any other VA.
-pub fn staging_address(
+fn staging_address(
     model: &super::Model<'_>,
     mappings: &[&Mapping],
     va: u64,
@@ -594,7 +594,7 @@ pub const MAX_REQUESTS: usize = 8;
 impl<'a> FlashSlot<'a> {
     /// A slot for the model an admitted context parsed. No device is bound
     /// and nothing is published; `load` is the first thing that can refuse.
-    pub fn new(
+    pub(crate) fn new(
         activation_id: u64,
         model: &'a Model<'a>,
         device: GpuDevice<'a, 'a>,
@@ -651,31 +651,25 @@ impl<'a> FlashSlot<'a> {
         }
     }
     /// Bind activation-owned composition views before the first round.
-    pub fn bind_composition(&mut self, composition: Composition<'a>) {
+    pub(crate) fn bind_composition(&mut self, composition: Composition<'a>) {
         self.composition = Some(composition);
     }
     /// Retain the activation's charged native views before native Request
     /// admission and Step preparation.
     /// Binding storage does not select native serving or initialize state.
-    pub fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
+    pub(crate) fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
         self.conversation = Some(frame.conversation().cache());
         self.native_execution = Some(frame);
     }
-    pub fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
+    pub(crate) fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
         self.native_execution.as_ref()
     }
     pub fn bind_join_writer(&mut self, write: JoinWriter) {
         self.join_writer = Some(write);
     }
-    pub fn composition(&self) -> Option<&Composition<'a>> {
-        self.composition.as_ref()
-    }
     /// Bind the already admitted current cache view before the first round.
-    pub fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
+    pub(crate) fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
         self.resident = Some(resident);
-    }
-    pub fn resident_sources(&self) -> Option<&ResidentSources<'a, 'a>> {
-        self.resident.as_ref()
     }
     /// Activation-owned state bindings, kept in the stable charged context.
     pub fn bind_state_banks(
@@ -692,11 +686,14 @@ impl<'a> FlashSlot<'a> {
     /// Instance's Space, retaining them through each snapshot's Step. It clears
     /// after readers drain and before retirement. This cell belongs to the
     /// stable context, so publication never aliases a mutable Runtime borrow.
-    pub unsafe fn bind_pool_mappings(&mut self, mappings: &'a core::cell::Cell<&'a [&'a Mapping]>) {
+    pub(crate) unsafe fn bind_pool_mappings(
+        &mut self,
+        mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
+    ) {
         self.pool_mappings = Some(mappings);
     }
     /// A helper's ring, beside the walk's.
-    pub fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
+    pub(crate) fn add_helper(&mut self, ring: modelos_core::engine::CpuDevice<'a, 1>) -> Result<()> {
         let rings = self.cpu.as_mut().ok_or(Error::State)?;
         let (index, free) = rings
             .rings
