@@ -133,21 +133,16 @@ fn encode_kernel(
         release_address: op.release_address,
         release_value: op.release_value,
     };
+    let constants = &mut stage[bank..qmd];
     let mut words = if let Some(cluster) = op.cluster {
-        launch::qmd_cluster_with_local(&config, &op.local, cluster)?
+        let words = launch::qmd_cluster_with_local(&config, &op.local, cluster)?;
+        launch::constant_geometry_cluster(constants, &config, cluster, op.dynamic_shared)?;
+        words
     } else {
-        launch::qmd_with_local(&config, &op.local)?
+        let words = launch::qmd_with_local(&config, &op.local)?;
+        launch::constant_geometry(constants, &config)?;
+        words
     };
-    if let Some(cluster) = op.cluster {
-        launch::constant_geometry_cluster(
-            &mut stage[bank..qmd],
-            &config,
-            cluster,
-            op.dynamic_shared,
-        )?;
-    } else {
-        launch::constant_geometry(&mut stage[bank..qmd], &config)?;
-    }
     stage[bank + 0x37c..bank + 0x380]
         .copy_from_slice(&(config.local_bytes.div_ceil(16) * 16).to_le_bytes());
     list.record(stage, device_va, qmd, end, &mut words, true)?;
