@@ -1672,6 +1672,23 @@ impl Store {
         };
         true
     }
+    #[cfg(feature = "kernel")]
+    unsafe fn finish_shadow_copy(
+        f: &mut Frame,
+        op: &mut Pending,
+        shadows: Option<&mut Shadows>,
+        complete: bool,
+    ) -> Result<u64> {
+        if let Some(shadows) = shadows {
+            shadows.release(op.ring);
+        }
+        let completion = op.completion.ok_or(Error::State)?;
+        let current = op.shadow_version.ok_or(Error::State)?;
+        Self::finish_save(f, op, completion, current, complete)?;
+        op.done = true;
+        Ok(completion.busy_ns)
+    }
+
     /// Move committed saves' shadows to RAM on the copy engine, in order and
     /// one at a time; then publish each, and release its shadow and its
     /// frame's temporary mapping.
@@ -1697,13 +1714,7 @@ impl Store {
                 if op.cancelled || matches!(copy, CopyEngine::Quarantined) {
                     op.cancel();
                     f.refs.clear();
-                    if let Some(shadows) = self.shadows.as_mut() {
-                        shadows.release(op.ring);
-                    }
-                    let completion = op.completion.ok_or(Error::State)?;
-                    let current = op.shadow_version.ok_or(Error::State)?;
-                    Self::finish_save(f, op, completion, current, false)?;
-                    op.done = true;
+                    Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), false)?;
                     return Ok(true);
                 }
                 let CopyEngine::Free(taken) = copy else {
@@ -1719,13 +1730,7 @@ impl Store {
                         if f.mapping.pending.is_none() && f.mapping.mapped.is_none() =>
                     {
                         op.cancelled = true;
-                        if let Some(shadows) = self.shadows.as_mut() {
-                            shadows.release(op.ring);
-                        }
-                        let completion = op.completion.ok_or(Error::State)?;
-                        let current = op.shadow_version.ok_or(Error::State)?;
-                        Self::finish_save(f, op, completion, current, false)?;
-                        op.done = true;
+                        Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), false)?;
                         return Ok(true);
                     }
                     Err(error) => return Err(error),
@@ -1902,15 +1907,8 @@ impl Store {
             }
             f.refs.clear();
             // The MOVE drained or was withdrawn before using the shadow.
-            if let Some(shadows) = self.shadows.as_mut() {
-                shadows.release(op.ring);
-            }
-            let completion = op.completion.ok_or(Error::State)?;
-            let current = op.shadow_version.ok_or(Error::State)?;
-            Self::finish_save(f, op, completion, current, complete)?;
+            op.device_ns = Self::finish_shadow_copy(f, op, self.shadows.as_deref_mut(), complete)?;
             op.copied = clock();
-            op.device_ns = completion.busy_ns;
-            op.done = true;
             return Ok(true);
         }
         if f.mapping_retained() && !f.retire_mapping(space, serial)? {
