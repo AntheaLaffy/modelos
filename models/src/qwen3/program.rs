@@ -218,6 +218,7 @@ impl<'a, 'image> Compiled<'a, 'image> {
     }
     /// Used descriptor bytes transferred from the retained CPU source by this
     /// same Program; zero when descriptors already have coherent CPU aliases.
+    #[cfg(all(feature = "kernel", target_os = "none"))]
     pub(crate) fn descriptor_upload_bytes(&self) -> usize {
         if self.storage.descriptor_source.is_some() {
             self.encoding.used
