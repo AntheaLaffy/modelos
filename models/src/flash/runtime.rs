@@ -605,14 +605,20 @@ impl<'a> FlashSlot<'a> {
         cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
         filler: Option<&'a super::walk::Filler>,
         join_writer: JoinWriter,
+        composition: Composition<'a>,
+        native_execution: NativeExecutionFrame<'a>,
+        resident: ResidentSources<'a, 'a>,
+        pool_mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
+        state_banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) -> Self {
+        let conversation = Some(native_execution.conversation().cache());
         Self {
             activation_id,
-            composition: None,
-            native_execution: None,
+            composition: Some(composition),
+            native_execution: Some(native_execution),
             join_writer,
-            state_banks: [None; MAX_REQUESTS],
-            resident: None,
+            state_banks,
+            resident: Some(resident),
             model: Some(model),
             output: Some(output),
             output_address: model.live().roles.out.va,
@@ -631,7 +637,7 @@ impl<'a> FlashSlot<'a> {
             registry: Some(registry),
             storage: Some(storage),
             mappings,
-            pool_mappings: None,
+            pool_mappings: Some(pool_mappings),
             program: None,
             passes: 0,
             uploaded: core::cell::Cell::new(false),
@@ -641,7 +647,7 @@ impl<'a> FlashSlot<'a> {
             lookup: None,
             planned: modelos_core::engine::policy::StepRound::Window,
             alone_windows: 0,
-            conversation: None,
+            conversation,
             restore_needed: None,
             restore_step: None,
             cpu: cpu.map(CpuRings::new),
@@ -651,13 +657,11 @@ impl<'a> FlashSlot<'a> {
             filler,
         }
     }
-    /// Bind activation-owned composition views before the first round.
+    #[cfg(test)]
     pub(crate) fn bind_composition(&mut self, composition: Composition<'a>) {
         self.composition = Some(composition);
     }
-    /// Retain the activation's charged native views before native Request
-    /// admission and Step preparation.
-    /// Binding storage does not select native serving or initialize state.
+    #[cfg(test)]
     pub(crate) fn bind_native_execution(&mut self, frame: NativeExecutionFrame<'a>) {
         self.conversation = Some(frame.conversation().cache());
         self.native_execution = Some(frame);
@@ -665,25 +669,21 @@ impl<'a> FlashSlot<'a> {
     pub(crate) fn native_execution(&self) -> Option<&NativeExecutionFrame<'a>> {
         self.native_execution.as_ref()
     }
-    /// Bind the already admitted current cache view before the first round.
+    #[cfg(test)]
     pub(crate) fn bind_resident_sources(&mut self, resident: ResidentSources<'a, 'a>) {
         self.resident = Some(resident);
     }
-    /// Activation-owned state bindings, kept in the stable charged context.
-    pub fn bind_state_banks(
+    #[cfg(test)]
+    fn bind_state_banks(
         &mut self,
         banks: [Option<&'a modelos_core::image::BankBinding<'a>>; MAX_REQUESTS],
     ) {
         self.state_banks = banks;
     }
-    pub fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
+    fn state_bank(&self, slot: usize) -> Option<&'a modelos_core::image::BankBinding<'a>> {
         self.state_banks.get(slot).copied().flatten()
     }
-    /// # Safety
-    /// The activation owner publishes only actual fenced mappings in this
-    /// Instance's Space, retaining them through each snapshot's Step. It clears
-    /// after readers drain and before retirement. This cell belongs to the
-    /// stable context, so publication never aliases a mutable Runtime borrow.
+    #[cfg(test)]
     pub(crate) unsafe fn bind_pool_mappings(
         &mut self,
         mappings: &'a core::cell::Cell<&'a [&'a Mapping]>,
@@ -2384,7 +2384,8 @@ impl<'a> FlashSlot<'a> {
         }
         Ok(1 + walks + helpers)
     }
-    pub fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
+    #[cfg(test)]
+    pub(crate) fn device_less(activation_id: u64, model: &'a Model<'a>) -> Self {
         Self {
             activation_id,
             composition: None,

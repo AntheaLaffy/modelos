@@ -1006,13 +1006,13 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             Some(cpu),
             Some(&self.filler),
             modelos_core::engine::policy::join_split,
+            composition,
+            native,
+            resident,
+            &self.pool_mappings,
+            core::array::from_fn(|i| banks[i].as_ref()),
         ));
         if let Some(bound) = slot.as_mut() {
-            bound.bind_pool_mappings(&self.pool_mappings);
-            bound.bind_state_banks(core::array::from_fn(|i| banks[i].as_ref()));
-            bound.bind_composition(composition);
-            bound.bind_native_execution(native);
-            bound.bind_resident_sources(resident);
             for device in (*self.helper_devices.get()).iter_mut() {
                 if let Some(device) = device.take() {
                     if bound.add_helper(device).is_err() {

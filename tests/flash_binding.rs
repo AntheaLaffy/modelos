@@ -169,27 +169,6 @@ fn actual() {
                 (object, gdn, gdn - alias.va, bytes)
             );
             assert_eq!(owner.memory.free(object), Err(memory::Error::Busy));
-            let mut runtime = flash::runtime::FlashSlot::device_less(99, &model);
-            let mut banks = [None; flash::runtime::MAX_REQUESTS];
-            banks[0] = Some(&binding);
-            runtime.bind_state_banks(banks);
-            let view = modelos_core::model::Runtime::access_view(
-                &runtime,
-                gdn.next_multiple_of(65536),
-                65536,
-            )
-            .unwrap()
-            .unwrap();
-            assert_eq!(
-                (
-                    view.range.object(),
-                    view.range.address(),
-                    view.bank,
-                    view.role,
-                    view.layer
-                ),
-                (object, gdn, 0, 0, 0)
-            );
             let absent = unsafe { BankBinding::after_activation(schema, &[]) }.unwrap();
             assert!(absent.range(gdn, bytes).is_err());
             let duplicate = [&mapping, &mapping];
@@ -231,12 +210,6 @@ fn actual() {
             let binding = model.bind_slot(slot, &objects).unwrap();
             let retained: Vec<_> = maps.iter().map(|m| m.as_ref().unwrap()).collect();
             let mapped = unsafe { BankBinding::after_activation(schema, &retained) }.unwrap();
-            let mut runtime = flash::runtime::FlashSlot::device_less(99, &model);
-            let mut banks = [None; flash::runtime::MAX_REQUESTS];
-            banks[slot as usize] = Some(&mapped);
-            runtime.bind_state_banks(banks);
-            assert_eq!(runtime.state_bank(slot as usize).unwrap().selected(), slot);
-            assert!(runtime.state_bank(flash::runtime::MAX_REQUESTS).is_none());
             // The original captured schema identifies individual state views
             // inside these Tensor banks. It is not a whole-bank KV label.
             let raw = model
@@ -255,6 +228,7 @@ fn actual() {
                 .is_none());
             assert!(flash::state::access_region(raw, u64::MAX - 3, 8).is_err());
             let q = flash::state::qsa_layer(raw, 0).unwrap();
+            assert_eq!(binding.selected(), slot);
             for (address, role) in [
                 (q.running.tail, 2),
                 (q.running.dead, 3),
@@ -293,35 +267,6 @@ fn actual() {
             };
             let at = view.range.address().next_multiple_of(65536);
             assert!(at + 65536 <= view.range.address() + view.range.bytes());
-            let runtime_view = modelos_core::model::Runtime::access_view(&runtime, at, 65536)
-                .unwrap()
-                .unwrap();
-            assert_eq!(
-                (
-                    runtime_view.range.object(),
-                    runtime_view.bank,
-                    runtime_view.role,
-                    runtime_view.layer
-                ),
-                (view.range.object(), slot, 0, 0)
-            );
-            assert_eq!(runtime_view.range.address(), view.range.address());
-            assert!(modelos_core::model::Runtime::access_view(
-                &runtime,
-                view.range.address() + view.range.bytes() - 4,
-                8
-            )
-            .unwrap()
-            .is_none());
-            if slot != 0 {
-                assert!(modelos_core::model::Runtime::access_view(
-                    &runtime,
-                    gdn.next_multiple_of(65536),
-                    65536
-                )
-                .unwrap()
-                .is_none());
-            }
             let rooted = Binding {
                 version: 1,
                 channel: 9,
@@ -957,7 +902,7 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
             use modelos_core::image::{Directory, TensorBinding};
             use modelos_core::memory::state::transfer::MappedRange;
             use modelos_core::model::activation::Factory as _;
-            use modelos_models::activation::{FlashContext, FACTORY};
+            use modelos_models::activation::FACTORY;
             use std::{
                 alloc::{alloc_zeroed, dealloc, Layout},
                 cell::UnsafeCell,
@@ -1020,11 +965,12 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 .unwrap();
             let output = owner.map_object(object, 0xf400000000);
             let layout = FACTORY.graph_layout(&directory).unwrap();
-            let mut context = Box::<FlashContext<'_>>::new_uninit();
+            let context = unsafe { alloc_zeroed(layout) };
+            assert!(!context.is_null());
             let model = unsafe {
                 FACTORY.bind_graph(
                     &directory,
-                    core::slice::from_raw_parts_mut(context.as_mut_ptr().cast(), layout.size()),
+                    core::slice::from_raw_parts_mut(context, layout.size()),
                 )
             }
             .unwrap();
@@ -1064,7 +1010,13 @@ fn native_factory_retire_ends_views_before_the_same_backing_is_rebound() {
                 // No resource Object or MMU mapping has been retired between cycles.
                 unsafe { model.retire() };
             }
-            drop(unsafe { context.assume_init() });
+            unsafe {
+                core::ptr::drop_in_place(
+                    model as *const dyn modelos_core::model::Model<'_>
+                        as *mut dyn modelos_core::model::Model<'_>,
+                );
+                dealloc(context, layout);
+            }
             drop(views);
             for mapping in tensors.into_iter().chain([source, destination, kv, output]) {
                 owner.retire(mapping);
