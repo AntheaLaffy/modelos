@@ -9,7 +9,6 @@ use super::{
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
-    cubin::align,
     dma::{self, DmaCopy},
     entry::{self, DriverWindows, Prepared},
     launch::{self, LocalStorage},
@@ -106,7 +105,7 @@ fn encode_kernel(
     }
     let (bank, qmd, end) = DescriptorLayout::Native {
         constant0_bytes: prototype.constant0_bytes,
-    }.offsets(stage, device_va, list.used)?;
+    }.aligned_offsets(stage, device_va, list.used)?;
     let bank_va = device_va + bank as u64;
     stage[bank..bank + prototype.constant0_bytes]
         .copy_from_slice(&template[..prototype.constant0_bytes]);
@@ -178,7 +177,7 @@ fn encode_captured(
 ) -> Result<usize> {
     let (bank, qmd, end) = DescriptorLayout::Captured {
         constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
-    }.offsets(stage, device_va, list.used)?;
+    }.aligned_offsets(stage, device_va, list.used)?;
     if constant0
         .as_ref()
         .is_some_and(|(bytes, _)| bytes.is_empty() || bytes.len() != (captured[43] >> 19) as usize * 16)
@@ -904,24 +903,13 @@ impl<'a> Sequence<'a> {
         root_argument: usize,
         body: Option<usize>,
     ) -> Result<u64> {
-        const QMD_WORDS: usize = 96;
         let Some(start) = body else {
             return Ok(u64::from(words[root_argument]) << 8);
         };
-        let used = usize::try_from(self.list.used).map_err(|_| Error::Bounds)?;
-        let qmd = align(used, 256)?;
-        let end = qmd.checked_add(QMD_WORDS * 4).ok_or(Error::Bounds)?;
-        if end > self.stage.len() {
-            return Err(Error::Bounds);
-        }
-        let address = self.base.checked_add(qmd as u64).ok_or(Error::Bounds)?;
-        if address & 255 != 0 || address >= 1 << 40 {
-            return Err(Error::Invalid);
-        }
-        let body = words
-            .get(start..)
-            .and_then(|tail| tail.first_chunk::<QMD_WORDS>())
-            .ok_or(Error::Bounds)?;
+        let (_, qmd, end) = DescriptorLayout::Captured { constant0_bytes: 0 }
+            .offsets(self.stage.len(), self.base, self.list.used)?;
+        let address = self.base + qmd as u64;
+        let body = words.get(start..).and_then(|tail| tail.first_chunk()).ok_or(Error::Bounds)?;
         let output = &mut self.stage[qmd..end];
         write_qmd(output, body);
         // Release at system scope so the Channel can observe completion.
@@ -2527,8 +2515,9 @@ mod encoding_tests {
         let mut push = [0; 128];
         let op = op();
         let base = 0x500000000;
+        // An inline QMD can use an unaligned CPU alias.
         let mut sequence = Sequence::new(
-            &mut stage.0,
+            &mut stage.0[1..],
             base,
             &mut push,
             &op.windows,
@@ -2546,7 +2535,7 @@ mod encoding_tests {
         let mut descriptor: [u32; 96] = packet[3..99].try_into().unwrap();
         descriptor[9] |= 0x8;
         descriptor[10] &= 0x7f << 23;
-        assert_eq!(read_qmd(&stage.0[..done.bytes]), descriptor);
+        assert_eq!(read_qmd(&stage.0[1..1 + done.bytes]), descriptor);
 
         packet[100] = (base >> 8) as u32;
         assert!(push[..done.words]
