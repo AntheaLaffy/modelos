@@ -740,10 +740,7 @@ impl Store {
         if let Some(pin) = pin {
             let frame = &mut self.frames[slot];
             match super::RamBuffer::from_lease(pin) {
-                Ok(buffer) => {
-                    frame.mapping.id = Some(buffer.object());
-                    frame.buffer = Some(buffer);
-                }
+                Ok(buffer) => frame.buffer = Some(buffer),
                 Err((_, pin)) => {
                     // Retain the original pin even if recovery cannot build a
                     // CPU owner; reset, never a guessed free, resolves it.

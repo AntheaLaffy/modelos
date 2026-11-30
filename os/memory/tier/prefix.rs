@@ -202,7 +202,6 @@ impl Frame {
                 }
                 _ => Error::Engine,
             })?;
-            self.mapping.id = Some(b.object());
             self.buffer = Some(b);
         }
         Ok(())
@@ -212,7 +211,6 @@ impl Frame {
         self.backed()?;
         let buffer = self.buffer.as_ref().ok_or(Error::State)?;
         let object = buffer.object();
-        self.mapping.id = Some(object);
         if self.mapping.mapped.is_some() {
             return Ok(true);
         }
@@ -230,6 +228,7 @@ impl Frame {
                         .reserve_object(object, alignment)
                         .map_err(|error| Self::admission_error(error, space.domain().is_ok()))?,
                 );
+                self.mapping.id = Some(object);
             }
             self.mapping.map_step(space).map_err(|(error, _)| {
                 crate::image::activation::retirement::refusal(
