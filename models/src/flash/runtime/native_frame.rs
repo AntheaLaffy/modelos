@@ -202,9 +202,6 @@ impl<'a> NativeLayerFrame<'a> {
     pub fn layout(&self) -> NativeLayerLayout {
         self.layout
     }
-    pub fn rows(&self) -> u32 {
-        self.rows
-    }
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }

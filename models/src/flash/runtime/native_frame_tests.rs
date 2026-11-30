@@ -185,7 +185,7 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                             )
                         }
                         .unwrap();
-                        assert_eq!(frame.rows(), rows);
+                        assert_eq!(frame.rows, rows);
                         assert_eq!(
                             unsafe { frame.host_pointer(NativeHost::Keep).cast::<u32>().read() },
                             1
