@@ -79,3 +79,7 @@ identity keeps the same validation, and the native fixture uses the new API.
 
 The Qwen preparation supplies its existing three Mapping ports directly
 in BindingKey. The extra borrowed representation was used by fixtures only.
+
+C5 replaces the duplicate writer release entries with
+`release_writer_after_fence`. The Qwen input, execution and MTP callers and
+their KV and checkpoint fixtures switch in the same change.

@@ -263,7 +263,7 @@ fn pending_writer_foreign_mapping_aliases_and_short_buffers_cannot_project_state
     source.begin_write(42, 128, 1).unwrap();
     assert!(KvCheckpoint::new(range, &layers, 1, 2, &source, StateCopy::Save, &[7; 128]).is_err());
     unsafe {
-        source.abort_after_fence(42).unwrap();
+        source.release_writer_after_fence(42).unwrap();
     }
     let foreign = owner.map(0x300000000, 16384);
     let wrong = MappedRange::new(&foreign, 0, foreign.bytes()).unwrap();

@@ -972,7 +972,7 @@ impl<'a> Native<'a> {
         }
         if let Err(error) = self.device.prepare(submission) {
             for assignment in assignments {
-                unsafe { assignment.reservation().abort_after_fence(serial) }
+                unsafe { assignment.reservation().release_writer_after_fence(serial) }
                     .expect("no Op was posted");
             }
             unsafe { self.compiler.inputs.clear_assignments() };
@@ -1008,7 +1008,7 @@ impl<'a> Native<'a> {
             Err((error, _, bound, _)) => {
                 self.device.clear_prepared()?;
                 for assignment in assignments {
-                    unsafe { assignment.reservation().abort_after_fence(serial) }
+                    unsafe { assignment.reservation().release_writer_after_fence(serial) }
                         .map_err(kv_error)?;
                 }
                 drop(bound);
@@ -1199,7 +1199,7 @@ impl<'a> Native<'a> {
         self.current = Some(compiled);
         if let Err(error) = self.device.prepare(submission) {
             for a in assignments {
-                unsafe { a.reservation().abort_after_fence(serial) }.expect("no Op was posted");
+                unsafe { a.reservation().release_writer_after_fence(serial) }.expect("no Op was posted");
             }
             let compiled = self.current.take().unwrap();
             self.compiler.idle = Some(unsafe { compiled.into_idle() });
@@ -1518,7 +1518,7 @@ pub unsafe fn abort_kv_for_step(
     }
     kv_work(step, reservation)?;
     reservation
-        .abort_after_fence(step.step_id())
+        .release_writer_after_fence(step.step_id())
         .map_err(kv_error)
 }
 

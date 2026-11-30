@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Fenced state publication over the existing private KV writer and Version ABI.
 use super::{
-    commit_batch, kv::KvReservation, prefix::snapshot::Snapshot, transfer::CopyPlan, Commit, Version,
+    commit_batch, kv::KvReservation, prefix::snapshot::Snapshot, transfer::CopyPlan, Commit,
+    Version,
 };
 use crate::{
     memory::{Error, Result},
@@ -127,7 +128,8 @@ impl<'a> StepWrites<'a> {
 
     fn release_writers(&self, release: impl Fn(WriteKind) -> bool) {
         for intent in self.intents.iter().filter(|intent| release(intent.kind)) {
-            unsafe { intent.lease.abort_after_fence(self.step) }.expect("proved exclusive writer");
+            unsafe { intent.lease.release_writer_after_fence(self.step) }
+                .expect("proved exclusive writer");
         }
     }
 
@@ -215,7 +217,8 @@ pub fn commit<'a>(
         });
     }
     for (intent, kept) in writes.intents.iter().zip(keep) {
-        unsafe { intent.lease.finish_commit(done.id()) }.expect("proved exclusive writer");
+        unsafe { intent.lease.release_writer_after_fence(done.id()) }
+            .expect("proved exclusive writer");
         rows.push(CommittedRow {
             lease: intent.lease,
             kept: kept.count,

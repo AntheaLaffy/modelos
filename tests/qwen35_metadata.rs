@@ -188,7 +188,7 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
     reservations[15].begin_write(500, 2, 1).unwrap();
     assert!(round(&work, 8).write(&layout, &mut out).is_err());
     assert_eq!(out, old);
-    unsafe { reservations[15].abort_after_fence(500) }.unwrap();
+    unsafe { reservations[15].release_writer_after_fence(500) }.unwrap();
     let mut short = vec![0x77; layout.bytes() as usize - 1];
     assert!(round(&work, 8).write(&layout, &mut short).is_err());
     assert!(short.iter().all(|b| *b == 0x77));
@@ -676,7 +676,7 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         .write(&layout, &mut out)
         .is_err());
         assert_eq!(out, before);
-        unsafe { reservations[0].abort_after_fence(999) }.unwrap();
+        unsafe { reservations[0].release_writer_after_fence(999) }.unwrap();
         assert!(Round {
             common: common(&work),
             kv: whole(&map),
@@ -1165,7 +1165,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         .unwrap();
     assert_eq!((next.summary.rows, next.physical_rows), (1, 1));
     assert_eq!(reservation.writer(), Some(77));
-    unsafe { reservation.abort_after_fence(77) }.unwrap();
+    unsafe { reservation.release_writer_after_fence(77) }.unwrap();
     drop(assignments);
     pool.release(&mut owner.memory, reservation).ok().unwrap();
     owner.unmap(map);
@@ -1331,7 +1331,7 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
     assert!(ordinary.summary.partial_rows > 64);
     assert!(ordinary.summary.partial_rows <= f.attention_maximum);
     reservation.begin_write(78, 262141, 3).unwrap();
-    unsafe { reservation.abort_after_fence(78) }.unwrap();
+    unsafe { reservation.release_writer_after_fence(78) }.unwrap();
     drop(assignments);
     pool.release(&mut owner.memory, reservation).ok().unwrap();
     owner.unmap(map);

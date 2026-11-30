@@ -179,7 +179,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     );
     unsafe { modelos_models::qwen3::execution::abort_kv_for_step(&cancelled, &r) }.unwrap();
     assert_eq!(r.version(), before);
-    assert_eq!(unsafe { r.abort_after_fence(83) }, Err(Error::Stale));
+    assert_eq!(unsafe { r.release_writer_after_fence(83) }, Err(Error::Stale));
     pool.release(&mut m, r).ok().unwrap();
     pool.retire(&mut m).ok().unwrap();
 }

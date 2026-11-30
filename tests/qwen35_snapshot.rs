@@ -245,7 +245,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
     );
     assert!(short_header.iter().all(|&b| b == 0xa5));
     assert!(unchanged.iter().all(|r| *r == sentinel));
-    unsafe { source.abort_after_fence(42) }.unwrap();
+    unsafe { source.release_writer_after_fence(42) }.unwrap();
     if roundtrip {
         let frame = modelos_core::memory::state::transfer::frame_layout(l.space).unwrap();
         let frame_map = owner.map_in(Tier::Ram, 0x2400000000, frame.bytes);

@@ -1021,17 +1021,6 @@ impl KvReservation {
         }
         Ok(item)
     }
-    /// Release this writer after canonical WHOLE-batch publication succeeded.
-    /// # Safety
-    /// The matching producing/visibility fences and the complete canonical batch
-    /// publication have succeeded. No accepted reader may observe an early release.
-    pub unsafe fn finish_commit(&self, step: u64) -> Result<()> {
-        if self.writer.get().is_none_or(|writer| writer.step != step) {
-            return Err(Error::Stale);
-        }
-        self.writer.set(None);
-        Ok(())
-    }
     /// Adopt an already copied known-input prefix into a fresh private span.
     /// # Safety
     /// The actual state copy/init/MMU/visibility fences have drained. source is
@@ -1074,14 +1063,14 @@ impl KvReservation {
                 Error::Invalid
             });
         }
-        self.finish_commit(step)
+        self.release_writer_after_fence(step)
     }
-    /// Cancel only after ALL accepted users have drained or actual reset proves
-    /// ownership ended. Append-only writes never touched committed prefix rows;
-    /// a live-state writer additionally requires actual restoration of its bytes.
+    /// Release this exact writer once publication or recovery is settled.
     /// # Safety
-    /// Same complete drain/visibility/exclusive-owner proof as commit_after_fence.
-    pub unsafe fn abort_after_fence(&self, step: u64) -> Result<()> {
+    /// All accepted users have drained or an actual reset ended their ownership.
+    /// The owner has published the whole committed batch, preserved the original
+    /// committed bytes, or restored those bytes after an in-place write.
+    pub unsafe fn release_writer_after_fence(&self, step: u64) -> Result<()> {
         if self.writer.get().is_none_or(|w| w.step != step) {
             return Err(Error::Stale);
         }

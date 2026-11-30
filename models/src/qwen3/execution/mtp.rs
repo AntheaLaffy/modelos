@@ -389,7 +389,7 @@ impl<'a> Native<'a> {
         self.mtp = Some(round);
         if let Err(error) = self.device.prepare(submission) {
             for a in assignments {
-                unsafe { a.reservation().abort_after_fence(serial) }.expect("not posted");
+                unsafe { a.reservation().release_writer_after_fence(serial) }.expect("not posted");
             }
             self.compiler.idle = Some(unsafe { self.current.take().unwrap().into_idle() });
             self.mtp = None;

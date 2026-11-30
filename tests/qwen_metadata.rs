@@ -179,7 +179,7 @@ fn late_stale_alias_token_and_extent_errors_never_change_private_payload() {
     a.begin_write(34, 2, 1).unwrap();
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&b| b == 0xa5));
-    unsafe { a.abort_after_fence(34) }.unwrap();
+    unsafe { a.release_writer_after_fence(34) }.unwrap();
     drop(metadata);
     prompts[11] = 50; // Last prefill token, after an otherwise valid decode.
     let metadata = Metadata {

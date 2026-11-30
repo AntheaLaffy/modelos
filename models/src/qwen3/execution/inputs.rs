@@ -503,7 +503,7 @@ impl<'a> Inputs<'a> {
         }
         for a in self.assignments() {
             a.reservation()
-                .finish_commit(step.step_id())
+                .release_writer_after_fence(step.step_id())
                 .map_err(kv_error)?;
         }
         Ok(())
