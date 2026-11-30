@@ -1035,6 +1035,18 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         after: &[],
     };
     let id = StepId::reserve_after(0).unwrap();
+    let batch = [Work {
+        handle: crate::Handle { slot: 0, generation: 1 },
+        request: 1,
+        position: 0,
+        count: 1,
+        token: 9,
+    }];
+    let short = unsafe {
+        bound.prepare_step::<_, 1>(id, &[node], &batch, &[Some(&gpu)], (), Some(&[]))
+    };
+    let (error, id, bound, ()) = short.err().unwrap();
+    assert_eq!(error, Error::Capacity);
     let doubled =
         unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], (), None) };
     let (error, id, bound, resources) = doubled.err().unwrap();

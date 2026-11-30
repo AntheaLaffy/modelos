@@ -80,6 +80,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         output: Option<&'d [UnsafeCell<i64>]>,
     ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, R)> {
         let validated = (|| {
+            if output.is_some_and(|cells| cells.len() < batch.len()) {
+                return Err(Error::Capacity);
+            }
             let mut compute = false;
             let has_cpu = matches!(gpu_ports.get(CPU_PORT), Some(None));
             for (index, node) in nodes.iter().enumerate() {
