@@ -165,8 +165,11 @@ impl Places for Fixed {
     fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         Ok((0x1000_0000 + u64::from(layer) * 0x100 + u64::from(role), 64))
     }
-    fn state(&self, _group: u32) -> Result<(u64, u64)> {
-        Err(Error::Invalid)
+    fn state(&self, group: u32) -> Result<(u64, u64)> {
+        match group {
+            7 => Ok((0x3000_0000, 128)),
+            _ => Err(Error::Invalid),
+        }
     }
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)> {
         Ok((0x2000_0000 + u64::from(layer) * 0x100 + u64::from(role), 4))
@@ -704,7 +707,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
 }
 
 #[test]
-fn declared_ports_follow_the_same_shape_layer_and_segment_selection() {
+fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
     let mut writer = Builder::default();
     writer.stage("fixed", 0, 1, 1, 1, &[weight(9)]);
     writer.stage(
@@ -736,23 +739,19 @@ fn declared_ports_follow_the_same_shape_layer_and_segment_selection() {
         .unwrap()
         .with_shape_classes(&declarations, 1, 1)
         .unwrap();
-    let mut ports = Vec::new();
-    visit_declared_ports(&graph, class, 6, 1..2, |layer, role| {
-        ports.push((layer, role));
-        Ok(())
-    })
-    .unwrap();
+    let pass = graph.shape_class(class).unwrap().passes[0];
+    let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        ports,
+        compose(&graph, &record, &Fixed, 1..2, pass.segments, pass.rows, 0),
+        Ok(1)
+    );
+    let emitted = record.0.borrow();
+    assert_eq!((emitted[0].0.as_str(), emitted[0].1), ("joined", 1));
+    assert_eq!(
+        emitted[0].2,
         [
-            (1, live(4)),
-            (
-                1,
-                Operand {
-                    kind: Operand::STATE,
-                    index: 7
-                }
-            ),
-        ]
+            Resolved { kind: Operand::LIVE, value: 0x2000_0104, bytes: 4 },
+            Resolved { kind: Operand::STATE, value: 0x3000_0000, bytes: 128 },
+        ],
     );
 }

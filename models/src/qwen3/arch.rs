@@ -227,7 +227,7 @@ pub fn dense_decode(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use modelos_core::model::graph::{visit_declared_ports, Graph};
+    use modelos_core::model::graph::Graph;
 
     #[test]
     fn dense_decode_declares_the_complete_one_row_native_pass() {
@@ -249,12 +249,5 @@ mod tests {
         assert_eq!(key.graph_version, DENSE_GRAPH_VERSION);
         assert_eq!(key.vocabulary_abi, DENSE_VOCABULARY_ABI);
 
-        let mut ports = 0;
-        visit_declared_ports(&graph, DENSE_DECODE_CLASS, 0, 0..33, |_, _| {
-            ports += 1;
-            Ok(())
-        })
-        .unwrap();
-        assert!(ports > graph.stages() as usize);
     }
 }
