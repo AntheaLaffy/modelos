@@ -364,7 +364,7 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         timing: None,
         initialize_context: true,
     };
-    assert_eq!(storage.validate(), Ok(44));
+    assert_eq!(storage.validate(), Ok(()));
     storage.descriptors = MappedRange::new(&alias, 0, 8192).unwrap();
     assert_eq!(storage.validate(), Err(Error::Invalid));
     storage.descriptors = MappedRange::new(&target, 0, 8192).unwrap();
@@ -397,10 +397,11 @@ fn descriptor_source_checks_actual_object_alias_and_extent() {
         }
         .unwrap(),
     );
-    assert_eq!(
-        storage.validate(),
-        Ok(44 + modelos_core::gpu::program::Timing::PUSH_WORDS)
-    );
+    let words = 44 + modelos_core::gpu::program::Timing::PUSH_WORDS;
+    storage.push_words = &mut storage.push_words[..words];
+    assert_eq!(storage.validate(), Ok(()));
+    storage.push_words = &mut storage.push_words[..words - 1];
+    assert_eq!(storage.validate(), Err(Error::Bounds));
 }
 
 #[test]

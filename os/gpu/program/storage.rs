@@ -27,7 +27,7 @@ pub struct Storage<'a> {
     pub initialize_context: bool,
 }
 impl Storage<'_> {
-    pub fn validate(&self) -> Result<usize> {
+    pub fn validate(&self) -> Result<()> {
         if self.descriptor_bytes.len() as u64 > self.descriptors.bytes()
             || self.descriptors.address() & 255 != 0
             || self.descriptors.address() + self.descriptors.bytes() > 1 << 40
@@ -76,6 +76,6 @@ impl Storage<'_> {
         if self.push_words.len() < words {
             return Err(Error::Bounds);
         }
-        Ok(words)
+        Ok(())
     }
 }

@@ -794,20 +794,6 @@ impl<'a> Sequence<'a> {
             .map(|_| ())
     }
 
-    /// Record an original non-cluster launch and return its declared
-    /// argument bank in the same private descriptor storage.
-    #[cfg(test)]
-    pub(crate) fn kernel_with_arguments(
-        &mut self,
-        entry: &Prepared,
-        template: &[u8],
-        parameters: &[u8],
-        grid: [u32; 3],
-        block: [u32; 3],
-        shared: u32,
-    ) -> Result<KernelArguments> {
-        self.kernel_configured(entry, template, parameters, grid, block, shared, None)
-    }
     /// Append an original kernel with CUDA's explicit GPC cluster geometry.
     pub fn kernel_cluster(
         &mut self,
@@ -1549,23 +1535,25 @@ mod encoding_tests {
         .unwrap()
         .with_relocations(&mut sites);
         let arguments = sequence
-            .kernel_with_arguments(
+            .kernel_configured(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0x44; 1144],
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         let second = sequence
-            .kernel_with_arguments(
+            .kernel_configured(
                 &prototype(),
                 &[0; 0x380 + 1144],
                 &[0x55; 1144],
                 op.grid,
                 op.block,
                 0,
+                None,
             )
             .unwrap();
         let (image, _) = sequence.finish_relocatable().unwrap();
@@ -2214,13 +2202,14 @@ mod encoding_tests {
         let parameters = [0; 1144];
         let constants = [0; 0x380 + 1144];
         let kernel = |sequence: &mut Sequence<'_>| {
-            sequence.kernel_with_arguments(
+            sequence.kernel_configured(
                 &prototype(),
                 &constants,
                 &parameters,
                 op.grid,
                 op.block,
                 0,
+                None,
             )
         };
         kernel(&mut sequence).unwrap();
