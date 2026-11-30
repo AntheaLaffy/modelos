@@ -169,7 +169,7 @@ impl<'a> MappedRange<'a> {
         self.sub(0, bytes)
     }
     /// The first Mapping and the rest of this view's retained Mapping list.
-    pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + 'a {
+    pub fn mappings(self) -> impl Iterator<Item = &'a Mapping> + Clone + 'a {
         core::iter::once(self.mapping).chain(self.more.iter().copied())
     }
     pub fn is_retained_by(self, owners: &[&Mapping]) -> bool {
@@ -184,14 +184,18 @@ impl<'a> MappedRange<'a> {
         a.address() == b.address()
             && a.bytes == b.bytes
             && a.more.len() == b.more.len()
-            && a.mappings().zip(b.mappings()).all(|(x, y)| core::ptr::eq(x, y))
+            && a.mappings()
+                .zip(b.mappings())
+                .all(|(x, y)| core::ptr::eq(x, y))
     }
     /// Intersect VA or actual Object bytes, including two VAs that alias
     /// the same Object. The VA check also covers sparse ranges.
     pub fn overlaps(self, other: MappedRange<'_>) -> bool {
         let va = self.address() < other.address() + other.bytes
             && other.address() < self.address() + self.bytes;
-        va || self.backing_pieces().any(|a| other.backing_pieces().any(|b| aliases(a, b)))
+        va || self
+            .backing_pieces()
+            .any(|a| other.backing_pieces().any(|b| aliases(a, b)))
     }
 
     fn backing_pieces(self) -> impl Iterator<Item = Backing> + 'a {
@@ -247,12 +251,7 @@ impl<'a> MappedRange<'a> {
         Self::over(first, more, 0, bytes)
     }
     fn pieces(&self) -> Result<Pieces> {
-        Pieces::of(self.address(), self.bytes, |at| {
-            core::iter::once(self.mapping)
-                .chain(self.more.iter().copied())
-                .find(|m| contains(m, at))
-                .ok_or(Error::Missing)
-        })
+        Pieces::of(self.mappings(), self.address(), self.bytes)
     }
 }
 #[derive(Clone, Copy)]
@@ -274,22 +273,38 @@ struct Pieces {
     count: usize,
 }
 impl Pieces {
-    /// `find` names the Mapping holding each address the walk reaches.
     fn of<'m>(
+        mappings: impl Iterator<Item = &'m Mapping> + Clone,
         address: u64,
         bytes: u64,
-        mut find: impl FnMut(u64) -> Result<&'m Mapping>,
     ) -> Result<Self> {
         extent(address, bytes)?;
         let (mut at, mut left) = (address, bytes);
         let mut pieces: Option<Self> = None;
         while left != 0 {
-            let m = find(at)?;
+            let mut found = None;
+            let mut next_start = at + left;
+            for m in mappings.clone() {
+                if contains(m, at) {
+                    if found.replace(m).is_some() {
+                        return Err(Error::Invalid);
+                    }
+                } else if m.virtual_address() > at {
+                    next_start = next_start.min(m.virtual_address());
+                }
+            }
+            let m = found.ok_or(Error::Missing)?;
             let inside = at - m.virtual_address();
+            let bytes = left.min(m.bytes() - inside);
+            // A second Mapping may start inside the piece we would skip.
+            // Adjacent extents and mappings outside the region remain valid.
+            if next_start < at + bytes {
+                return Err(Error::Invalid);
+            }
             let piece = Backing {
                 object: m.object(),
                 offset: m.object_offset() + inside,
-                bytes: left.min(m.bytes() - inside),
+                bytes,
             };
             match pieces.as_mut() {
                 None => {
@@ -329,18 +344,7 @@ fn extent(address: u64, bytes: u64) -> Result<()> {
 /// so a region across a KV's extents resolves through each extent's
 /// Mapping. Two Mappings holding one address are refused.
 fn locate<'m>(mappings: &[&'m Mapping], address: u64, bytes: u64) -> Result<Pieces> {
-    Pieces::of(address, bytes, |at| {
-        let mut found = None;
-        for &m in mappings {
-            if contains(m, at) {
-                if found.is_some() {
-                    return Err(Error::Invalid);
-                }
-                found = Some(m);
-            }
-        }
-        found.ok_or(Error::Missing)
-    })
+    Pieces::of(mappings.iter().copied(), address, bytes)
 }
 /// The canonical schema/page-map decoder supplies Regions. Before constructing
 /// this plan, the owner has fenced actual map readback, decoded it with the model's

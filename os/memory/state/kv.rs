@@ -400,7 +400,9 @@ impl KvBacking {
     /// An extension (`reserve_extension`) with the held KV's extents `held`
     /// put before its own, in VA order, backing `tokens` of `granule`: the
     /// held pool's retirement unmapped them, retired their VA and left them
-    /// charged (`Allocation::keep_backing`). On an error nothing changed.
+    /// charged (`Allocation::keep_backing`). The held and added extents
+    /// belong to the same tier and each Object appears once. On error the
+    /// caller keeps the held extents and receives the original extension.
     pub fn adopt<const O: usize, const A: usize>(
         mut self,
         memory: &ObjectMemory<O, A>,
@@ -409,21 +411,32 @@ impl KvBacking {
         tokens: u32,
         granule: u32,
     ) -> core::result::Result<Self, (Error, Self)> {
-        let count = held.len() + self.extents.count;
-        if held.is_empty() || count > KV_EXTENTS {
+        if held.is_empty()
+            || self.extents.count == 0
+            || held.len() > KV_EXTENTS - self.extents.count
+            || !alignment.is_power_of_two()
+        {
             return Err((Error::Invalid, self));
         }
+        let count = held.len() + self.extents.count;
+        let tier = self.tier();
         let mut objects = [self.extents.objects[0]; KV_EXTENTS];
         for (k, &id) in held.iter().enumerate() {
-            match memory.get(id) {
-                // Every held extent is now followed by another, so each is
-                // a whole number of the alignment.
-                Ok(object) if object.kind == Kind::KvBlock && object.bytes % alignment == 0 => {
-                    objects[k] = object
-                }
-                Ok(_) => return Err((Error::Invalid, self)),
+            let object = match memory.get(id) {
+                Ok(object) => object,
                 Err(error) => return Err((error, self)),
+            };
+            // Every held extent is followed by another. Repeating an Object
+            // could map stale state twice and leave retirement with two owners.
+            if object.kind != Kind::KvBlock
+                || object.location.tier != tier
+                || object.bytes % alignment != 0
+                || held[..k].contains(&id)
+                || self.extents.as_slice().iter().any(|added| added.id == id)
+            {
+                return Err((Error::Invalid, self));
             }
+            objects[k] = object;
         }
         objects[held.len()..count].copy_from_slice(self.extents.as_slice());
         let extents = Extents { objects, count };
@@ -670,17 +683,6 @@ impl<const R: usize> KvPool<R> {
             readers: Cell::new(0),
         })
     }
-    /// Admit a private paged or contiguous view using the same reservation
-    /// path as the original native ABI.
-    pub fn reserve_lease<const O: usize, const A: usize>(
-        &mut self,
-        memory: &mut ObjectMemory<O, A>,
-        handle: Handle,
-        demand: KvDemand,
-    ) -> Result<KvLease> {
-        self.reserve(memory, handle, demand.request, demand.prompt, demand.output)
-    }
-
     /// Return a drained Request reservation. Pending writers retain the exact
     /// owner on error; a timeout supplies neither drain proof nor reusable KV.
     pub fn release<const O: usize, const A: usize>(
@@ -752,20 +754,10 @@ pub struct KvReservation {
     writer: Cell<Option<Writer>>,
     readers: Cell<u32>,
 }
-/// A lease is the original exclusive reservation and its exact extent pins.
-pub type KvLease = KvReservation;
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KvDemand {
-    pub request: u32,
-    pub prompt: u32,
-    pub output: u32,
-}
-
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
 pub struct KvView<'a> {
-    lease: &'a KvLease,
+    lease: &'a KvReservation,
     range: super::transfer::MappedRange<'a>,
 }
 
@@ -789,7 +781,9 @@ impl<'a> KvView<'a> {
     /// One logical page as the original kernel's slot table addresses it.
     /// Its borrowed reservation keeps every backing extent pinned.
     pub fn page(&self, index: u32) -> Result<KvPage<'a>> {
-        let first = index.checked_mul(self.page_tokens()).ok_or(Error::Capacity)?;
+        let first = index
+            .checked_mul(self.page_tokens())
+            .ok_or(Error::Capacity)?;
         let first_slot = self.slot(first)?;
         Ok(KvPage {
             lease: self.lease,
@@ -806,14 +800,30 @@ impl<'a> KvView<'a> {
         if self.lease.writer().is_some() {
             return Err(Error::Busy);
         }
-        let version = self.lease.version().checkpoint().map_err(|_| Error::Stale)?;
+        let version = self
+            .lease
+            .version()
+            .checkpoint()
+            .map_err(|_| Error::Stale)?;
         let start = u64::from(index) * u64::from(self.page_tokens());
-        let committed = version.position.checked_sub(start).filter(|&n| n != 0)
+        let committed = version
+            .position
+            .checked_sub(start)
+            .filter(|&n| n != 0)
             .ok_or(Error::Stale)?;
         page.tokens = committed.min(u64::from(page.tokens)) as u32;
-        let readers = self.lease.readers.get().checked_add(1).ok_or(Error::Capacity)?;
+        let readers = self
+            .lease
+            .readers
+            .get()
+            .checked_add(1)
+            .ok_or(Error::Capacity)?;
         self.lease.readers.set(readers);
-        Ok(KvPageReader { page, version, range: self.range })
+        Ok(KvPageReader {
+            page,
+            version,
+            range: self.range,
+        })
     }
 }
 
@@ -848,7 +858,7 @@ impl Drop for KvPageReader<'_> {
 }
 
 pub struct KvPage<'a> {
-    lease: &'a KvLease,
+    lease: &'a KvReservation,
     first_slot: u32,
     tokens: u32,
 }
@@ -1040,8 +1050,10 @@ impl KvReservation {
     /// concurrent reader or writer. This method copies metadata; the actual
     /// restore copied into this private reservation before this call.
     pub unsafe fn restore_after_fence(&self, source: &Version) -> Result<()> {
-        if !self.pins.held() || self.writer.get().is_some()
-            || self.readers.get() != 0 || self.version().position != 0
+        if !self.pins.held()
+            || self.writer.get().is_some()
+            || self.readers.get() != 0
+            || self.version().position != 0
         {
             return Err(Error::Busy);
         }
@@ -1244,6 +1256,62 @@ mod extent_tests {
         extra.retire(&mut memory).ok().unwrap();
         memory.free(other).unwrap();
         assert_eq!(memory.stats(Tier::Ram).free_bytes, 32 * MIB);
+    }
+    #[test]
+    fn growth_adoption_keeps_the_same_delta_on_invalid_held_extents() {
+        let mut memory = ObjectMemory::<16, 16>::new(211);
+        for tier in [Tier::Ram, Tier::Vram] {
+            memory
+                .add_range(
+                    tier,
+                    Range {
+                        address: 2 * MIB,
+                        bytes: 16 * MIB,
+                    },
+                )
+                .unwrap();
+        }
+        let held = KvBacking::reserve(&mut memory, Tier::Ram, 4 * MIB, 2 * MIB, 4096, 1).unwrap();
+        let foreign =
+            KvBacking::reserve(&mut memory, Tier::Vram, 4 * MIB, 2 * MIB, 4096, 1).unwrap();
+        let mut extra =
+            KvBacking::reserve_extension(&mut memory, Tier::Ram, 2 * MIB, 2 * MIB, 1).unwrap();
+        let (old, added) = (held.object(), extra.object());
+        let before = (
+            memory.stats(Tier::Ram),
+            memory.stats(Tier::Vram),
+            memory.occupancy(),
+        );
+
+        for (objects, alignment) in [
+            (&[old, old][..], 2 * MIB),
+            (&[added][..], 2 * MIB),
+            (&[foreign.object()][..], 2 * MIB),
+            (&[old][..], 0),
+        ] {
+            let (error, returned) = extra
+                .adopt(&memory, objects, alignment, 8192, 1)
+                .unwrap_err();
+            assert_eq!(error, Error::Invalid);
+            assert_eq!((returned.object(), returned.bytes()), (added, 2 * MIB));
+            assert_eq!(
+                (
+                    memory.stats(Tier::Ram),
+                    memory.stats(Tier::Vram),
+                    memory.occupancy()
+                ),
+                before
+            );
+            extra = returned;
+        }
+
+        let grown = extra.adopt(&memory, &[old], 2 * MIB, 8192, 1).unwrap();
+        assert_eq!((grown.extents()[0].id, grown.extents()[1].id), (old, added));
+        assert_eq!(grown.bytes(), 6 * MIB);
+        grown.retire(&mut memory).unwrap();
+        foreign.retire(&mut memory).unwrap();
+        assert_eq!(memory.stats(Tier::Ram).free_bytes, 16 * MIB);
+        assert_eq!(memory.stats(Tier::Vram).free_bytes, 16 * MIB);
     }
     /// VRAM whose 48 MiB free is three 16 MiB holes between live neighbours.
     fn fragmented() -> ObjectMemory<64, 64> {

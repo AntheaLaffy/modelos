@@ -2417,13 +2417,12 @@ mod tests {
     }
 }
 
+#[path = "state/prefix/mod.rs"]
 pub mod prefix;
-pub use prefix::{acquire_prefix, PrefixLease, StateValidity};
 
 pub mod state;
-pub use state::abi as state_abi;
 pub use state::kv::{
-    KvBacking, KvDemand, KvLease, KvPage, KvPageReader, KvPool, KvReservation, KvView, PoolSource, ReservationSource,
+    KvBacking, KvPool, KvReservation, PoolSource, ReservationSource,
 };
 /// The state layer's names, at the root a model reads them by: a model
 /// speaks of Banks, Regions and Versions, not of the module that holds them.

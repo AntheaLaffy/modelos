@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Fenced state publication over the existing private KV writer and Version ABI.
-use super::{commit_batch, kv::KvLease, transfer::CopyPlan, Commit, Version};
+use super::{commit_batch, kv::KvReservation, transfer::CopyPlan, Commit, Version};
 use crate::{
     memory::{prefix::snapshot::Snapshot, Error, Result},
     model::program::{CompletedStep, DrainedProof, StepId},
@@ -18,7 +18,7 @@ pub enum WriteKind {
 
 pub struct WriteIntent<'a> {
     pub work: Work,
-    pub lease: &'a KvLease,
+    pub lease: &'a KvReservation,
     /// Original input rows, in the order the bound Program consumes them.
     pub tokens: &'a [i32],
     pub kind: WriteKind,
@@ -105,7 +105,8 @@ impl<'a> StepWrites<'a> {
     /// The matching StepId is still unconsumed, so no writer reached a device.
     pub fn withdraw(&mut self, step: &StepId) -> Result<()> {
         self.check_pending(step)?;
-        self.release_writers();
+        self.release_writers(|_| true);
+        self.status = WriteStatus::Settled;
         Ok(())
     }
 
@@ -122,11 +123,10 @@ impl<'a> StepWrites<'a> {
         Ok(())
     }
 
-    fn release_writers(&mut self) {
-        for intent in self.intents {
+    fn release_writers(&self, release: impl Fn(WriteKind) -> bool) {
+        for intent in self.intents.iter().filter(|intent| release(intent.kind)) {
             unsafe { intent.lease.abort_after_fence(self.step) }.expect("proved exclusive writer");
         }
-        self.status = WriteStatus::Settled;
     }
 
     fn check(&self, step: u64, batch: &[Work]) -> Result<()> {
@@ -153,7 +153,7 @@ pub struct KeptRows {
 }
 
 struct CommittedRow<'a> {
-    lease: &'a KvLease,
+    lease: &'a KvReservation,
     kept: u32,
     version: Version,
 }
@@ -243,7 +243,8 @@ pub enum AbortState {
     /// The exact restore Step fenced all affected state before release.
     Restored,
     /// A recurrent or draft writer may have modified the live Version's
-    /// backing. Keep its writer and pins until actual recovery proves it safe.
+    /// backing. Keep those writers and pins until actual recovery; the
+    /// drained append-only writers have already been released.
     RetainedUnknown,
 }
 
@@ -255,10 +256,12 @@ pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<
             .iter()
             .any(|intent| intent.kind != WriteKind::AppendOnly)
     {
+        writes.release_writers(|kind| kind == WriteKind::AppendOnly);
         writes.status = WriteStatus::Unknown;
         return Ok(AbortState::RetainedUnknown);
     }
-    writes.release_writers();
+    writes.release_writers(|_| true);
+    writes.status = WriteStatus::Settled;
     Ok(AbortState::Unchanged)
 }
 
@@ -307,12 +310,13 @@ impl<'a> StateRecovery<'a> {
 
     fn check_sources(&self) -> Result<()> {
         let mut sources = self.sources.iter();
-        for intent in self.writes {
+        for intent in self
+            .writes
+            .iter()
+            .filter(|intent| intent.kind != WriteKind::AppendOnly)
+        {
             if intent.lease.writer() != Some(self.failed) {
                 return Err(Error::Stale);
-            }
-            if intent.kind == WriteKind::AppendOnly {
-                continue;
             }
             let source = sources.next().ok_or(Error::Invalid)?;
             let snapshot = source.snapshot;
@@ -347,7 +351,8 @@ impl<'a> StateRecovery<'a> {
             return Err(Error::Stale);
         }
         self.check_sources()?;
-        writes.release_writers();
+        writes.release_writers(|kind| kind != WriteKind::AppendOnly);
+        writes.status = WriteStatus::Settled;
         Ok(AbortState::Restored)
     }
 }
@@ -433,13 +438,6 @@ impl<'a> CommittedInputs<'a> {
         Ok(self)
     }
 
-    /// Actual Version and optional next token. A no-output predecessor can
-    /// advance state for the next known prompt chunk without sampling.
-    pub fn for_request(&self, handle: Handle) -> Result<(Version, Option<u32>)> {
-        let input = self.lookup(handle, None)?;
-        Ok((input.version, input.token))
-    }
-
     /// Resolve the row only if its Handle generation and Request number are
     /// both the ones the planner observed.
     pub fn for_work(&self, handle: Handle, request: u32) -> Result<(Version, Option<u32>)> {
@@ -448,13 +446,7 @@ impl<'a> CommittedInputs<'a> {
     }
 
     pub fn input_for_work(&self, handle: Handle, request: u32) -> Result<CommittedInput> {
-        self.lookup(handle, Some(request))
-    }
-
-    fn lookup(&self, handle: Handle, request: Option<u32>) -> Result<CommittedInput> {
-        let matches = |work: &Work| {
-            work.handle == handle && request.is_none_or(|request| work.request == request)
-        };
+        let matches = |work: &Work| work.handle == handle && work.request == request;
         if let Some(previous) = &self.previous {
             if let Some(row) = previous.output.batch().iter().position(matches) {
                 return Ok(CommittedInput {
@@ -571,14 +563,6 @@ mod tests {
             kind: WriteKind::AppendOnly,
         }];
         let mut writes = StepWrites::begin(&id, &intents).unwrap();
-        assert_eq!(
-            CommittedInputs::from_known(&writes)
-                .unwrap()
-                .for_request(handle)
-                .unwrap()
-                .1,
-            Some(7)
-        );
         let known = CommittedInputs::from_known(&writes).unwrap();
         assert_eq!(known.for_work(handle, 1).unwrap().1, Some(7));
         assert_eq!(known.for_work(handle, 2), Err(Error::Stale));
@@ -611,16 +595,20 @@ mod tests {
         };
         let committed = commit(&done, &mut writes, &[KeptRows { handle, count: 2 }]).unwrap();
         let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
-        assert_eq!(input.for_request(handle).unwrap().0.position, 2);
-        assert_eq!(input.for_request(handle).unwrap().0.history, [7, 8]);
-        assert_eq!(input.for_request(handle).unwrap().1, Some(31));
+        let previous = input.input_for_work(handle, 1).unwrap();
+        assert_eq!(previous.version.position, 2);
+        assert_eq!(previous.version.history, [7, 8]);
+        assert_eq!(previous.token, Some(31));
         assert_eq!(input.for_work(handle, 1).unwrap().1, Some(31));
         assert_eq!(input.for_work(handle, 2), Err(Error::Stale));
         assert_eq!(
-            input.for_request(Handle {
-                generation: 2,
-                ..handle
-            }),
+            input.input_for_work(
+                Handle {
+                    generation: 2,
+                    ..handle
+                },
+                1,
+            ),
             Err(Error::Stale)
         );
 
@@ -744,7 +732,7 @@ mod tests {
             kind: WriteKind::RecurrentHistory,
         }];
         let mut next_writes = StepWrites::begin(&next, &next_intents).unwrap();
-        assert_eq!(input.for_request(handle), Err(Error::Stale));
+        assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 next,

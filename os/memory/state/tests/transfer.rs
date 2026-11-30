@@ -618,9 +618,62 @@ fn subrange_crosses_retained_contiguous_extents_and_rejects_sparse_holes() {
         .same_bytes(MappedRange::new(&far, 0, 16).unwrap()));
 }
 #[test]
+fn copy_plan_rejects_a_second_mapping_starting_inside_a_piece() {
+    let mut world = World::new();
+    let start = 4 << 30;
+    let main = world.map_at(start, 8192, Tier::Ram);
+    let payload = world.map(1, 8192, Tier::Ram);
+    let frame = MappedRange::new(&payload, 0, 8192).unwrap();
+
+    // A second retained address space can hold a different Object under
+    // part of the same numeric VA. Both pins are real.
+    let mut other = PageTables::<8>::new_in(
+        Location {
+            tier: Tier::Ram,
+            address: 0x2000,
+        },
+        Range {
+            address: start,
+            bytes: 16 << 20,
+        },
+        Tier::Ram,
+    )
+    .unwrap();
+    let id = world
+        .memory
+        .allocate(Kind::Tensor, Tier::Ram, 4096, 4096)
+        .unwrap();
+    let quiet = unsafe { Quiescent::after_work_fence() };
+    let overlap = other
+        .map(&mut world.memory, &mut world.hw, id, start + 4096, &quiet)
+        .unwrap()
+        .finish(&mut other, &mut world.hw)
+        .ok()
+        .unwrap();
+    let owners = [&main, &overlap];
+    let mut regions = [Region {
+        address: start,
+        bytes: 4096,
+        ..Default::default()
+    }];
+    assert!(CopyPlan::new(&regions, &owners, frame, Direction::Save).is_ok());
+    regions[0].bytes += 1;
+    assert!(matches!(
+        CopyPlan::new(&regions, &owners, frame, Direction::Save),
+        Err(Error::Invalid)
+    ));
+    let sparse = MappedRange::sparse(&main, &owners[1..], 8192).unwrap();
+    regions[0].address = payload.virtual_address();
+    assert!(matches!(
+        CopyPlan::new(&regions, &[&payload], sparse, Direction::Restore),
+        Err(Error::Invalid)
+    ));
+}
+
+#[test]
 fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
     use crate::{
-        memory::{KvBacking, KvDemand, KvPool},
+        memory::{KvBacking, KvPool},
         Handle,
     };
 
@@ -636,17 +689,7 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
         slot: 0,
         generation: 1,
     };
-    let lease = pool
-        .reserve_lease(
-            &mut world.memory,
-            handle,
-            KvDemand {
-                request: 1,
-                prompt: 5,
-                output: 2,
-            },
-        )
-        .unwrap();
+    let lease = pool.reserve(&mut world.memory, handle, 1, 5, 2).unwrap();
     let mappings = [&first, &second];
     let view = lease.view(&mappings).unwrap();
     assert_eq!(view.range().bytes(), 8192);
@@ -676,17 +719,15 @@ fn kv_pages_keep_slots_and_pins_over_the_original_contiguous_va() {
     assert_eq!(lease.check_begin(12, 5, 1), Err(crate::memory::Error::Busy));
 
     let private = pool
-        .reserve_lease(
+        .reserve(
             &mut world.memory,
             Handle {
                 slot: 1,
                 generation: 1,
             },
-            KvDemand {
-                request: 2,
-                prompt: 5,
-                output: 2,
-            },
+            2,
+            5,
+            2,
         )
         .unwrap();
     assert!(private.slot(0).unwrap() > reader_a.page().first_slot());
@@ -739,6 +780,17 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     let lease = pool.reserve(&mut world.memory, handle, 1, 4, 4).unwrap();
     unsafe { lease.initialize_after_fence() }.unwrap();
     let saved = lease.version();
+    let mut append_pool =
+        KvPool::<8>::allocate(&mut world.memory, Tier::Ram, 4096, 4096, 32, 1).unwrap();
+    let append_handle = Handle {
+        slot: 1,
+        generation: 4,
+    };
+    let append = append_pool
+        .reserve(&mut world.memory, append_handle, 2, 4, 4)
+        .unwrap();
+    unsafe { append.initialize_after_fence() }.unwrap();
+    let append_version = append.version();
 
     let frame_layout = frame_layout(SchemaWorkspace {
         records: 8,
@@ -831,19 +883,36 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
 
     let failed_id = StepId::reserve().unwrap();
     let failed_serial = failed_id.get();
-    let batch = [Work {
-        handle,
-        request: 1,
-        position: 0,
-        token: 17,
-        count: 1,
-    }];
-    let intents = [WriteIntent {
-        work: batch[0],
-        lease: &lease,
-        tokens: &[17],
-        kind: WriteKind::DraftHistory,
-    }];
+    let batch = [
+        Work {
+            handle,
+            request: 1,
+            position: 0,
+            token: 17,
+            count: 1,
+        },
+        Work {
+            handle: append_handle,
+            request: 2,
+            position: 0,
+            token: 18,
+            count: 1,
+        },
+    ];
+    let intents = [
+        WriteIntent {
+            work: batch[0],
+            lease: &lease,
+            tokens: &[17],
+            kind: WriteKind::DraftHistory,
+        },
+        WriteIntent {
+            work: batch[1],
+            lease: &append,
+            tokens: &[18],
+            kind: WriteKind::AppendOnly,
+        },
+    ];
     let mut writes = StepWrites::begin(&failed_id, &intents).unwrap();
     let slot = BindingSlot::new(1, 0, 1).unwrap();
     let prepared = unsafe {
@@ -871,6 +940,11 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     };
     assert_eq!(abort(&failed, &mut writes), Ok(AbortState::RetainedUnknown));
     flight.retire().ok().unwrap();
+    assert_eq!(lease.writer(), Some(failed_serial));
+    assert_eq!(append.writer(), None);
+    assert_eq!(append.version(), append_version);
+    let append_step = StepId::reserve().unwrap();
+    let mut append_retry = StepWrites::begin(&append_step, &intents[1..]).unwrap();
 
     let restore_plan = CopyPlan::new(&regions, &mappings, payload, Direction::Restore).unwrap();
     assert!(!save_plan.restores(snapshot.object(), frame_layout.payload, 4096));
@@ -927,5 +1001,8 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
     flight.retire().ok().unwrap();
     assert_eq!(lease.version(), saved);
     assert_eq!(lease.writer(), None);
+    assert_eq!(append.version(), append_version);
+    assert_eq!(append.writer(), Some(append_step.get()));
+    append_retry.withdraw(&append_step).unwrap();
     assert!(bytes[0].1.iter().all(|&byte| byte == 12));
 }

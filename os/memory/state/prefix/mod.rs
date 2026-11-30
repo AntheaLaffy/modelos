@@ -358,9 +358,6 @@ pub struct Lease {
     pub entry: *mut Entry,
     pub epoch: u64,
 }
-/// The complete scope, model, layout and storage identity of a valid prefix.
-pub type StateValidity = Identity;
-
 /// A reader of one published radix entry. The stable entry and its actual
 /// state backing stay held until an explicit release.
 #[must_use]
@@ -406,7 +403,7 @@ impl PrefixLease {
 pub unsafe fn acquire_prefix(
     cache: *mut Cache,
     tokens: &[u32],
-    validity: StateValidity,
+    validity: Identity,
 ) -> super::Result<Option<PrefixLease>> {
     let mut raw = Lease {
         entry: ptr::null_mut(),
