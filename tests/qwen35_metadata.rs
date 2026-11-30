@@ -211,22 +211,10 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         )
     }
     .unwrap();
-    let prepared = unsafe { port.prepare(round(&work, 8).common, None) }.unwrap();
-    let modelos_models::qwen3_5::commands::Command::Copy {
-        source: src,
-        destination: dst,
-        bytes: n,
-    } = prepared.publication.unwrap()
-    else {
-        panic!("Distinct destination requires the same Program's CE publication")
-    };
+    let bound = unsafe { port.prepare(round(&work, 8).common, None) }.unwrap();
+    assert!(bound.initial_slots.is_empty());
     assert_eq!(
-        (src, dst, n as u64),
-        (source.virtual_address(), dest.address(), prepared.bytes)
-    );
-    assert!(prepared.bound.initial_slots.is_empty());
-    assert_eq!(
-        prepared.bound.inputs.ids.mapping().object(),
+        bound.inputs.ids.mapping().object(),
         destination.object()
     );
     println!("real_requests=16 cold_indices=16 warm_indices=48 blocks=16 metadata_capacity={} known_prompt/decode/MRoPE/GDN_slots agree; EMULATED data fences, no GPU",layout.bytes());

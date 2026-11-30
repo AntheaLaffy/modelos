@@ -669,8 +669,8 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         };
         assert!(round(first).write(&layout, &mut out).is_err());
         round(kv).write(&layout, &mut out).unwrap();
-        let prepared = unsafe { port.prepare(common(), None) }.unwrap();
-        assert!(prepared.bytes > 0);
+        let bound = unsafe { port.prepare(common(), None) }.unwrap();
+        assert_eq!(bound.inputs.requests.len(), work.len());
         // The Request's checkpoint resolves through every extent.
         let mut regions = vec![Region::default(); 1024];
         let (count, payload) = state

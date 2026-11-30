@@ -656,11 +656,6 @@ pub struct Port<'a> {
     cpu: &'a [core::cell::UnsafeCell<u8>],
     kv: MappedRange<'a>,
 }
-pub struct Prepared<'a> {
-    pub bound: Bound<'a>,
-    pub publication: Option<super::commands::Command<'a>>,
-    pub bytes: u64,
-}
 impl<'a> Port<'a> {
     pub(crate) fn source(&self) -> MappedRange<'a> {
         self.source
@@ -754,7 +749,7 @@ impl<'a> Port<'a> {
         &self,
         common: common::Metadata<'_>,
         chunk: Option<u32>,
-    ) -> Result<Prepared<'a>> {
+    ) -> Result<Bound<'a>> {
         self.prepare_inner(common, chunk, None, None)
     }
     /// # Safety
@@ -765,7 +760,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         verification: Verification<'_>,
         chunk: Option<u32>,
-    ) -> Result<Prepared<'a>> {
+    ) -> Result<Bound<'a>> {
         self.prepare_inner(common, chunk, Some(verification), None)
     }
     /// # Safety
@@ -775,7 +770,7 @@ impl<'a> Port<'a> {
         &self,
         common: common::Metadata<'_>,
         draft: Draft<'_>,
-    ) -> Result<Prepared<'a>> {
+    ) -> Result<Bound<'a>> {
         self.prepare_inner(common, None, None, Some(draft))
     }
     unsafe fn prepare_inner(
@@ -784,7 +779,7 @@ impl<'a> Port<'a> {
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
         draft: Option<Draft<'_>>,
-    ) -> Result<Prepared<'a>> {
+    ) -> Result<Bound<'a>> {
         let out =
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());
         let round = Round {
@@ -800,21 +795,6 @@ impl<'a> Port<'a> {
         out[written.bytes as usize..].fill(0);
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        let same = core::ptr::eq(self.source.mapping(), self.destination.mapping())
-            && self.source.address() == self.destination.address();
-        let publication = if same {
-            None
-        } else {
-            Some(super::commands::Command::Copy {
-                source: self.source.address(),
-                destination: self.destination.address(),
-                bytes: u32::try_from(written.bytes).map_err(|_| Error::Bounds)?,
-            })
-        };
-        Ok(Prepared {
-            bound,
-            publication,
-            bytes: written.bytes,
-        })
+        Ok(bound)
     }
 }

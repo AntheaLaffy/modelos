@@ -129,11 +129,10 @@ impl<'a> Rounds<'a> {
                 self.device.compute_units,
             )?)
         };
-        let prepared = match verification {
+        let b = match verification {
             Some(v) => self.metadata.prepare_verification(common, v, chunk)?,
             None => self.metadata.prepare(common, chunk)?,
         };
-        let b = prepared.bound;
         let scratch = match b.prompt.as_ref() {
             Some(p) => Scratch::bind_prompt(
                 self.model,
@@ -203,14 +202,13 @@ impl<'a> Rounds<'a> {
             prompt_stride: f.sequence,
             assignments: assignment,
         };
-        let prepared = self.metadata.prepare_draft(
+        let b = self.metadata.prepare_draft(
             common,
             super::metadata::Draft {
                 tokens,
                 step: serial,
             },
         )?;
-        let b = prepared.bound;
         if shape_rows < b.physical_rows {
             return Err(Error::Bounds);
         }
