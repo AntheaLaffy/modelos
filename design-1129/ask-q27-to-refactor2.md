@@ -65,6 +65,14 @@ the real declared graph for each supported `ShapeClassId` in the shared
 Factory registration change. Once that lands, q27 will make the C4 method
 mandatory and delete the default branch in the same caller migration.
 
+## refactor2 outcome, 2026-11-30 03:1x UTC
+
+Flash now publishes its generated `prompt_pass` graph through
+`execution_graph(EXECUTION_CLASS)`. The retained shape uses this Image's
+actual execution-row capacity and the graph's exact segment mask; unknown
+classes return `Unsupported`. C4 can delete the trait default without a Flash
+exception.
+
 # Acceptance layout callers, 2026-11-30
 
 q27 changed the C7-owned `os/image/activation/acceptance.rs` call sites to read

@@ -250,6 +250,32 @@ fn the_flash_context_reports_the_images_own_facts_body() {
     assert_eq!(facts.family, 2, "the graph family, not a native one");
     assert!(facts.layers > 0 && facts.hidden > 0, "geometry is read");
     assert!(facts.batch > 0, "the Live port's row count");
+    let execution = model
+        .execution_graph(flash::arch::EXECUTION_CLASS)
+        .expect("Flash declares its actual execution graph");
+    assert_eq!(execution.shape().id, flash::arch::EXECUTION_CLASS);
+    assert_eq!(execution.shape().passes.len(), 1);
+    assert_eq!(execution.shape().passes[0].id, 0);
+    assert_eq!(
+        execution.shape().passes[0].rows,
+        original
+            .prompt()
+            .chunk()
+            .max(flash::native_hc::MAX_ROWS as u32)
+    );
+    assert_eq!(
+        execution.shape().passes[0].segments,
+        flash::arch::EXECUTION_SEGMENTS
+    );
+    let mut graph_bytes = vec![0; flash::arch::GRAPH_BYTES];
+    let graph_bytes_used = flash::arch::prompt_pass(&original, &mut graph_bytes).unwrap();
+    let declared_graph =
+        modelos_core::model::graph::Graph::parse(&graph_bytes[..graph_bytes_used]).unwrap();
+    assert_eq!(execution.graph().stages(), declared_graph.stages());
+    assert!(matches!(
+        model.execution_graph(modelos_core::model::graph::ShapeClassId(u32::MAX)),
+        Err(modelos_core::gpu::Error::Unsupported)
+    ));
     eprintln!(
         "facts: key={} vocab={} layers={} hidden={} batch={}",
         facts.key, facts.vocab, facts.layers, facts.hidden, facts.batch

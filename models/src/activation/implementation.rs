@@ -72,6 +72,8 @@ pub struct FlashContext<'a> {
     state_contract: modelos_core::model::StateContract,
     architecture: [u8; flash::arch::GRAPH_BYTES],
     architecture_bytes: usize,
+    execution_pass: modelos_core::model::graph::PassShape,
+    execution_shape: modelos_core::model::graph::ShapeClass<'a>,
     composition_layout: core::cell::Cell<Option<flash::runtime::NativeExecutionLayout>>,
     composition_frame: UnsafeCell<Option<flash::runtime::NativeExecutionArguments<'a>>>,
     state_banks:
@@ -205,6 +207,22 @@ impl<'a> FlashContext<'a> {
 impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     fn facts(&self) -> Header {
         self.model.facts()
+    }
+    fn execution_graph(
+        &self,
+        shape: modelos_core::model::graph::ShapeClassId,
+    ) -> modelos_core::gpu::Result<modelos_core::model::ModelGraphBinding<'_>> {
+        let graph =
+            modelos_core::model::graph::Graph::parse(&self.architecture[..self.architecture_bytes])
+                .and_then(|graph| {
+                    graph.with_shape_classes(
+                        core::slice::from_ref(&self.execution_shape),
+                        flash::arch::EXECUTION_GRAPH_VERSION,
+                        flash::arch::EXECUTION_VOCABULARY_ABI,
+                    )
+                })
+                .map_err(|_| modelos_core::gpu::Error::Invalid)?;
+        modelos_core::model::ModelGraphBinding::new(graph, shape)
     }
     fn state_contract(&self) -> modelos_core::model::StateContract {
         self.state_contract
@@ -1086,12 +1104,22 @@ impl modelos_core::model::Factory for Models {
         }
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         let state_contract = flash_state_contract(model.composed_draft_declared()?);
+        let execution_rows = model.execution_rows();
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,
             state_contract,
             architecture: [0; flash::arch::GRAPH_BYTES],
             architecture_bytes: 0,
+            execution_pass: modelos_core::model::graph::PassShape {
+                id: 0,
+                rows: execution_rows,
+                segments: flash::arch::EXECUTION_SEGMENTS,
+            },
+            execution_shape: modelos_core::model::graph::ShapeClass {
+                id: flash::arch::EXECUTION_CLASS,
+                passes: &[],
+            },
             composition_layout: core::cell::Cell::new(None),
             composition_frame: UnsafeCell::new(None),
             state_banks: UnsafeCell::new([const { None }; flash::runtime::MAX_REQUESTS]),
@@ -1119,6 +1147,10 @@ impl modelos_core::model::Factory for Models {
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
         });
+        // The context is pinned in its charged owner frame for `'a`. Point
+        // the Image's one shape at the pass stored in that same frame.
+        let pass: &'a modelos_core::model::graph::PassShape = &(*context).execution_pass;
+        (*context).execution_shape.passes = core::slice::from_ref(pass);
         (*context).architecture_bytes =
             flash::arch::prompt_pass(&(*context).model, &mut (*context).architecture)?;
         core::ptr::write_bytes((*(*context).scratch.get()).as_mut_ptr(), 0, 1);

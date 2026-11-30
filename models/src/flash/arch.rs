@@ -11,11 +11,19 @@
 //! layer 1, as in Strata Prefill::run_impl. The
 //! operations are registered in `flash::vocabulary`.
 use super::Model;
-use modelos_core::model::graph::{Operand, Term};
+use modelos_core::model::graph::{Operand, ShapeClassId, Term};
 use modelos_core::{Error, Result};
 
 /// Bytes a Flash graph takes, with room to grow.
 pub const GRAPH_BYTES: usize = 16 << 10;
+/// Revision of the Flash graph contract retained by the shared compiler.
+pub const EXECUTION_GRAPH_VERSION: u64 = 1;
+/// Revision of the Flash Live/weight vocabulary consumed by that graph.
+pub const EXECUTION_VOCABULARY_ABI: u32 = 1;
+/// The Image's complete Flash execution graph at its declared row capacity.
+pub const EXECUTION_CLASS: ShapeClassId = ShapeClassId(1);
+/// `prompt_pass` declares every segment from ATTENTION through WINDOW_JOIN.
+pub const EXECUTION_SEGMENTS: u32 = (1 << (segment::WINDOW_JOIN + 1)) - 1;
 
 #[path = "native_ffn.rs"]
 mod native_ffn;
