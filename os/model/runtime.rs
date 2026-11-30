@@ -11,7 +11,12 @@ use crate::{
     step::Node,
     ActivationStep, Error, Image, Phase, Result, Work,
 };
-use core::{any::TypeId, marker::PhantomData, ptr::NonNull};
+use core::{
+    any::TypeId,
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+    ptr::NonNull,
+};
 
 /// An Image's parsed architecture and one shape the producer declared in it.
 /// Stage operands remain the original Graph declarations. Instance Mapping,
@@ -442,176 +447,33 @@ pub(crate) struct Native<'a> {
     port: &'a mut dyn Runtime<'a>,
 }
 impl<'a> Native<'a> {
-    pub(crate) fn activation_id(&self) -> u64 {
-        self.port.activation_id()
-    }
     pub(crate) fn detach(self) -> core::result::Result<crate::Channel<'a>, (Error, Self)> {
         match self.port.detach() {
             Ok(channel) => Ok(channel),
             Err(error) => Err((error, self)),
         }
     }
-    pub(crate) fn queue_id(&self) -> u32 {
-        self.port.queue_id()
-    }
+
     pub(crate) fn into_binding(self, activation_id: u64) -> Binding<'a> {
         self.port.retain_binding(activation_id);
         Binding { port: self.port }
     }
-    pub(crate) fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
-        self.port.device_mut()
-    }
-    pub(crate) fn devices_mut(
-        &mut self,
-    ) -> (&mut GpuDevice<'a, 'a>, Option<&mut dyn crate::Device>) {
-        self.port.devices_mut()
-    }
-    pub(crate) fn service(
-        &mut self,
-        step: &dyn RoundStep,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        self.port.service(step, nodes)
-    }
-    pub(crate) unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()> {
-        self.port.queue(round)
-    }
-    pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
-        self.port.validate_image(image)
-    }
-    pub(crate) fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
-        self.port.reserve(w, p, b)
-    }
-    pub(crate) fn resumed(&self, w: Work) -> u32 {
-        self.port.resumed(w)
-    }
-    pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
-        self.port.prompt(w)
-    }
-    pub(crate) fn consumed(&self, w: Work) -> Result<&[u32]> {
-        self.port.consumed(w)
-    }
-    pub(crate) fn release(&mut self, w: Work) -> Result<()> {
-        self.port.release(w)
-    }
-    pub(crate) fn normalize(&self, b: &mut [Work], q: u32) -> Result<()> {
-        self.port.normalize(b, q)
-    }
-    pub(crate) fn shape(&self) -> crate::engine::policy::Shape {
-        self.port.shape()
-    }
-    pub(crate) fn plan_round(&mut self, round: crate::engine::policy::StepRound) {
-        self.port.plan_round(round)
-    }
-    pub(crate) fn set_placement(&mut self, table: crate::engine::policy::Placement) {
-        self.port.set_placement(table)
-    }
-    /// The same retained model's Join bank for the owner's policy adapter.
-    /// Publication still requires the Bank's exclusive between-Step contract.
-    pub(crate) fn join_policy(&self) -> Option<super::join::Bank<'_>> {
-        self.port.join_policy()
-    }
-    pub(crate) fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
-        self.port.join_source(layer, key)
-    }
-    pub(crate) fn access_view(
-        &self,
-        address: u64,
-        bytes: u64,
-    ) -> Result<Option<crate::memory::access::StateView<'_>>> {
-        self.port.access_view(address, bytes)
-    }
-    pub(crate) fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
-        self.port.state_counts()
-    }
-    pub(crate) fn placement_counters(&self) -> Option<crate::engine::policy::Counters> {
-        self.port.placement_counters()
-    }
-    pub(crate) fn swap_table(&self) -> Option<&dyn crate::engine::policy::SwapTable> {
-        self.port.swap_table()
-    }
-    pub(crate) fn draft_table(&mut self) -> Option<&mut dyn crate::engine::policy::DraftTable> {
-        self.port.draft_table()
-    }
-    pub(crate) fn preferred_prefix_tokens(
-        &self,
-        position: u32,
-        maximum: u32,
-    ) -> Result<Option<u32>> {
-        self.port.preferred_prefix_tokens(position, maximum)
-    }
-    pub(crate) fn mixed(&self) -> bool {
-        self.port.mixed()
-    }
-    pub(crate) fn prepare_program_step(
-        &mut self,
-        phase: Phase,
-        batch: &'a [Work],
-        id: StepId,
-    ) -> Result<Option<PreparedProgramStep<'a>>> {
-        self.port.prepare_program_step(phase, batch, id)
-    }
-    pub(crate) fn prepare(
-        &mut self,
-        p: Phase,
-        b: &'a [Work],
-        s: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        self.port.prepare(p, b, s, nodes)
-    }
-    pub(crate) fn round_open(&self) -> bool {
-        self.port.round_open()
-    }
-    pub(crate) fn continue_round(
-        &mut self,
-        serial: u64,
-        completed: usize,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        self.port.continue_round(serial, completed, nodes)
-    }
-    pub(crate) fn retire(&mut self, s: &dyn DrainedStep, o: &mut [u32], p: bool) -> Result<()> {
-        self.port.retire(s, o, p)
-    }
-    pub(crate) unsafe fn restore(
-        &self,
-        w: Work,
-        v: &Version,
-        s: &dyn ActivationStep,
-    ) -> Result<()> {
-        self.port.restore(w, v, s)
-    }
-    pub(crate) fn version(&self, w: Work) -> Result<Version> {
-        self.port.version(w)
-    }
-    pub(crate) fn checkpoint_layout(
-        &self,
-        w: Work,
-        copy: StateCopy,
-    ) -> Result<Option<CheckpointLayout>> {
-        self.port.checkpoint_layout(w, copy)
-    }
-    pub(crate) fn checkpoint(
-        &self,
-        w: Work,
-        copy: StateCopy,
-        schema: &mut [u8],
-        regions: &mut [Region],
-    ) -> Result<CheckpointLayout> {
-        self.port.checkpoint(w, copy, schema, regions)
-    }
+}
 
-    pub(crate) fn info(&self) -> Option<ProgramInfo> {
-        self.port.info()
-    }
-    pub(crate) fn descriptors(&self) -> Option<&[u8]> {
-        self.port.descriptors()
-    }
-    pub(crate) fn is_idle(&self) -> bool {
-        self.port.is_idle()
+impl<'a> Deref for Native<'a> {
+    type Target = dyn Runtime<'a> + 'a;
+
+    fn deref(&self) -> &Self::Target {
+        self.port
     }
 }
+
+impl DerefMut for Native<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.port
+    }
+}
+
 #[cfg(test)]
 mod serving_contract_tests {
     use super::*;

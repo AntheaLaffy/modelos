@@ -226,13 +226,6 @@ impl<'a> SlotStorage<'a> {
                 .zip(other.ranges())
                 .all(|(a, b)| a.same_bytes(b))
     }
-
-    pub fn bytes(self) -> u64 {
-        // Each range is bounded by the GPU address space and was charged
-        // by the caller. This is metadata for the existing resource plan.
-        self.ranges()
-            .fold(0, |total, area| total.saturating_add(area.bytes()))
-    }
 }
 
 struct SlotCell<'a> {
@@ -253,7 +246,8 @@ impl<'a> SlotCell<'a> {
 /// same interface runs serially. Reserving it changes only slot metadata.
 pub struct BindingSlots<'a> {
     owner: u64,
-    slots: [Option<SlotCell<'a>>; 2],
+    first: SlotCell<'a>,
+    second: Option<SlotCell<'a>>,
 }
 
 impl<'a> BindingSlots<'a> {
@@ -277,13 +271,16 @@ impl<'a> BindingSlots<'a> {
         }
         Ok(Self {
             owner,
-            slots: [Some(SlotCell::new(first)), second.map(SlotCell::new)],
+            first: SlotCell::new(first),
+            second: second.map(SlotCell::new),
         })
     }
 
     pub fn reserve(&self) -> Result<Option<SlotLease<'_, 'a>>> {
-        for (index, slot) in self.slots.iter().enumerate() {
-            let Some(slot) = slot else { continue };
+        for (index, slot) in core::iter::once(&self.first)
+            .chain(&self.second)
+            .enumerate()
+        {
             if slot.held.get() {
                 continue;
             }

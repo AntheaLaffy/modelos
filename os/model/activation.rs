@@ -536,9 +536,8 @@ pub trait Model<'a> {
             compute_units,
         )
     }
-    /// Transfer a fixed preparation together with every live capability used
-    /// by the shared Program cache. Existing callers retain the preceding
-    /// storage-only entry until their owner can supply this complete value.
+    /// Transfer the execution binding with any charged Program preparation
+    /// and the live capabilities used by its cache.
     /// # Safety
     /// The same resource, fence and exclusion contract applies. Every identity
     /// belongs to this activation and remains live through the returned Binding.
@@ -560,7 +559,7 @@ pub trait Model<'a> {
         if preparation.is_some() {
             return Err(BindFailure::Channel(Error::Invalid, channel));
         }
-        self.bind_execution_with_preparation(
+        self.bind_execution(
             activation,
             channel,
             queue_id,
@@ -571,7 +570,6 @@ pub trait Model<'a> {
             scratch,
             kv_slots,
             compute_units,
-            None,
         )
     }
     /// Transfer the same compiler without fixed preparation storage. New

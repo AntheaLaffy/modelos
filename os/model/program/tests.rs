@@ -595,19 +595,6 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     assert!(BindingSlots::new(1, areas(&a), Some(areas(&alias))).is_err());
     let area = areas(&a);
     let area_b = areas(&b);
-    let reports = [MappedRange::new(&a, 25088, 32).unwrap()];
-    let borrowed = SlotStorage {
-        extra: SlotExtras::Borrowed(&reports),
-        ..area
-    };
-    assert!(area.same_ranges(borrowed));
-    assert_eq!(area.bytes(), 4096 + 8192 + 8192 + 4096 + 4 + 4 + 32);
-    let no_reports = SlotStorage {
-        extra: SlotExtras::Inline(None),
-        ..area
-    };
-    assert!(!area.same_ranges(no_reports));
-    assert_eq!(area.bytes() - no_reports.bytes(), 32);
     let aliased_reports = SlotStorage {
         extra: SlotExtras::Inline(Some(MappedRange::new(&alias, 25088, 32).unwrap())),
         ..area_b
