@@ -701,7 +701,7 @@ impl Store {
     /// The RAM its Instance's RAM share leaves this Store, written each
     /// pass from the one ledger (`ObjectMemory::cache_room` plus the RAM
     /// the Store holds): a save is admitted only within it, never from all
-    /// free RAM (`admits`), and `shed` gives back what a smaller share no
+    /// free RAM, and `shed` gives back what a smaller share no
     /// longer covers. The radix's own capacity stays the Instance's
     /// RAM headroom: a save admitted under a larger share must still
     /// enter the radix at its commit. rq1-count-2's 8B lost its Store, and
@@ -716,11 +716,9 @@ impl Store {
     fn ram_capacity(&self) -> u64 {
         self.capacity[Tier::Ram as usize].min(self.share)
     }
-    /// Whether a save of `estimate` more bytes stays within that capacity.
-    fn admits(&self, estimate: u64) -> bool {
-        self.bytes()
-            .checked_add(estimate)
-            .is_some_and(|bytes| bytes <= self.ram_capacity())
+    /// Additional bytes a save may charge within the current share.
+    fn save_room(&self) -> Option<u64> {
+        self.ram_capacity().checked_sub(self.bytes())
     }
     /// Set provider headroom for this tier. Transport and ObjectMemory grant
     /// write authority independently of this radix accounting.
@@ -872,6 +870,7 @@ impl Store {
         } else {
             position.min(prompt.len().saturating_sub(1) as u32)
         };
+        let room = self.save_room();
         let mut consumed = false;
         while n != 0 {
             let Some((at, layout)) =
@@ -897,7 +896,7 @@ impl Store {
                 + u64::from(layout.space.region_capacity)
                     * size_of::<crate::memory::Region>() as u64
                 + layout.schema_bytes as u64;
-            if self.admits(estimate) {
+            if room.is_some_and(|room| estimate <= room) {
                 let scope = self.scope(scope)?;
                 let c = &mut *self.scopes[scope];
                 if unsafe { index::contains(c, &sequence[..n as usize]) } {
@@ -2183,9 +2182,8 @@ mod tests {
             assert!(a.frames[2].valid && a.frames[3].valid);
             assert!(a.frames[0].entry.cache.is_null());
             // No save takes a Store past its share.
-            assert!(!a.admits(1));
-            assert!(b.admits(frame));
-            assert!(!b.admits(2 * frame + 1));
+            assert_eq!(a.save_room().unwrap_or(0), 0);
+            assert!((frame..=2 * frame).contains(&b.save_room().unwrap()));
             // A frame a reader holds is never given back.
             b.frames[0].entry.readers = 1;
             assert_eq!(b.shed(0).unwrap(), 3 * frame);
