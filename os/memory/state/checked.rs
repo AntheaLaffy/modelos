@@ -12,6 +12,9 @@ pub(crate) fn mul(a: u64, b: u64) -> Result<u64> {
 pub(crate) fn overlap(a: u64, n: u64, b: u64, m: u64) -> bool {
     n != 0 && m != 0 && (a as u128) < b as u128 + m as u128 && (b as u128) < a as u128 + n as u128
 }
+pub(super) fn va_end(address: u64, bytes: u64) -> Option<u64> {
+    address.checked_add(bytes).filter(|&end| address != 0 && bytes != 0 && end <= 1 << 57)
+}
 pub(crate) fn storage<T>(p: *const T, n: u64) -> Result<()> {
     let address = p as usize as u64;
     let bytes = mul(n, size_of::<T>() as u64)?;

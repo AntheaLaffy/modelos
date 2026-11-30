@@ -2,7 +2,7 @@
 //! One checked state-transfer plan over real retained Mapping owners.
 //! No channel/callback/phase loop: the Engine posts the encoded Program with
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
-use super::abi::FrameLayout;
+use super::{abi::FrameLayout, checked::va_end};
 use crate::gpu::{
     dma::{self, DmaCopy},
     page_tables::Mapping,
@@ -58,7 +58,7 @@ impl<'a> MappedRange<'a> {
             offset,
             bytes,
         };
-        extent(range.address(), bytes)?;
+        va_end(range.address(), bytes).ok_or(Error::Bounds)?;
         Ok(range)
     }
     /// A range of `bytes` from `first`'s VA over Mappings that each lie
@@ -84,7 +84,7 @@ impl<'a> MappedRange<'a> {
             offset: 0,
             bytes,
         };
-        extent(range.address(), bytes)?;
+        va_end(range.address(), bytes).ok_or(Error::Bounds)?;
         Ok(range)
     }
     /// The Mapping of this range that holds `address`, if one does.
@@ -207,7 +207,7 @@ impl Pieces {
         address: u64,
         bytes: u64,
     ) -> Result<Self> {
-        extent(address, bytes)?;
+        va_end(address, bytes).ok_or(Error::Bounds)?;
         let (mut at, mut left) = (address, bytes);
         let mut pieces: Option<Self> = None;
         while left != 0 {
@@ -261,13 +261,6 @@ impl Pieces {
 }
 fn contains(m: &Mapping, address: u64) -> bool {
     address >= m.virtual_address() && address - m.virtual_address() < m.bytes()
-}
-fn extent(address: u64, bytes: u64) -> Result<()> {
-    if address == 0 || bytes == 0 || address.checked_add(bytes).is_none_or(|e| e > 1 << 57) {
-        Err(Error::Bounds)
-    } else {
-        Ok(())
-    }
 }
 const COPY_CHUNK_BYTES: u64 = 1 << 30;
 

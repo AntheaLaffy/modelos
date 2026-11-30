@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Checked borrowed bank projection. Pure metadata, not mapping ownership.
 //! The Image retains its original row bytes; no raw descriptor or C adapter.
+use super::checked::va_end;
 /// Bank row/extent errors are metadata failures, never device fences.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BankError {
@@ -22,13 +23,6 @@ pub struct BankRange {
     pub canonical: u64,
     pub selected: u64,
     pub bytes: u64,
-}
-fn extent(address: u64, bytes: u64) -> Result<(), BankError> {
-    if address == 0 || bytes == 0 || address.checked_add(bytes).is_none_or(|e| e > 1 << 57) {
-        Err(BankError::Invalid)
-    } else {
-        Ok(())
-    }
 }
 impl<'a> Bank<'a> {
     pub const fn identity() -> Self {
@@ -62,13 +56,13 @@ impl<'a> Bank<'a> {
             let n = b.word(r, 0);
             for s in 0..slots {
                 let address = b.word(r, s + 1);
-                extent(address, n)?;
+                let end = va_end(address, n).ok_or(BankError::Invalid)?;
                 for pr in 0..=r {
                     let pn = b.word(pr, 0);
                     let prior_slots = if pr == r { s } else { slots };
                     for ps in 0..prior_slots {
                         let p = b.word(pr, ps + 1);
-                        if address < p + pn && p < address + n {
+                        if address < p + pn && p < end {
                             return Err(BankError::Invalid);
                         }
                     }
@@ -107,7 +101,7 @@ impl<'a> Bank<'a> {
         })
     }
     pub fn locate(&self, address: u64, bytes: u64) -> Result<(u32, u64), BankError> {
-        extent(address, bytes)?;
+        va_end(address, bytes).ok_or(BankError::Invalid)?;
         for i in 0..self.ranges {
             let canonical = self.word(i, 1);
             let region_bytes = self.word(i, 0);
@@ -121,7 +115,7 @@ impl<'a> Bank<'a> {
     }
     pub fn address(&self, address: u64, bytes: u64) -> Result<u64, BankError> {
         if self.ranges == 0 {
-            extent(address, bytes)?;
+            va_end(address, bytes).ok_or(BankError::Invalid)?;
             return Ok(address);
         }
         let (i, offset) = self.locate(address, bytes)?;
