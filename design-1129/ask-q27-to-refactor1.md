@@ -98,3 +98,17 @@ reservation. Expose that actual committed-input proof from its C5 owner (or
 move the reservation under the existing write owner), without copying Version
 into an adapter. q27 will then call `seal` before C3 bind and delete the
 duplicate position-only checks in the same feature.
+
+# Multi-pass Program fact storage, 2026-11-30 04:0x UTC
+
+The production caller in `os/engine/owner/mod.rs::submit_batch` still lends
+`Runtime::program_facts` exactly one `PassDemand` and one `PassLimit`. A 27B
+MTP Program needs one demand per selected Request for each declared
+target/prime/second pass; Flash also cannot describe its worker passes through
+that one-element storage.
+
+Please move this scratch into the retained `Gpu`/owner frame and size/reuse it
+from the real batch capacity and declared Program pass count, then lend the
+filled prefix to C4 `ReadySnapshot`. Do not allocate per Step and do not add a
+second facts wrapper. Q27 will fill the exact hybrid pass facts and consume the
+resulting `BatchIntent` once the retained MTP Program is recordable.
