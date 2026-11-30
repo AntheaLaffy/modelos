@@ -4,12 +4,14 @@ use super::*;
 use modelos_core::model::join::Target;
 
 impl<'a> FlashSlot<'a> {
-    fn copy_ring(&self, round: &PromptRound<'a>) -> Option<usize> {
-        round.source?;
-        match round.phase {
+    fn copy_ring(&self, round: &PromptRound<'a>) -> Result<Option<usize>> {
+        if round.source.is_none() {
+            return Ok(None);
+        }
+        Ok(match round.phase {
             Phase::GroupSource | Phase::ScanSource => Some(round.ring),
             Phase::GroupGpu
-                if round.window.is_some() && round.group + 1 < round.summary.groups() =>
+                if round.window.is_some() && round.group + 1 < self.route_sources(round)?.summary.groups() =>
             {
                 Some(round.ring ^ 1)
             }
@@ -19,7 +21,7 @@ impl<'a> FlashSlot<'a> {
                 Some(round.ring ^ 1)
             }
             _ => None,
-        }
+        })
     }
 
     /// Service emits a real node only after the owner collected this exact
@@ -33,7 +35,7 @@ impl<'a> FlashSlot<'a> {
         if round.transfer.is_some() || nodes.is_empty() {
             return Ok(0);
         }
-        let Some(ring) = self.copy_ring(round) else {
+        let Some(ring) = self.copy_ring(round)? else {
             return Ok(0);
         };
         let source = round.source.ok_or(Error::State)?;
@@ -129,7 +131,7 @@ impl<'a> FlashSlot<'a> {
         let Some(transfer) = round.transfer else {
             // Scan can stage directly from its already-fenced source Op.
             return Ok(matches!(round.phase, Phase::ScanSource | Phase::ScanCompute)
-                || self.copy_ring(round).is_none());
+                || self.copy_ring(round)?.is_none());
         };
         self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
         // Composed groups retain their shared layer fill until final compute.
@@ -152,7 +154,7 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &PromptRound<'a>,
     ) -> Result<Option<PromptSource>> {
-        let sources = if round.group + 1 < round.summary.groups() {
+        let sources = if round.group + 1 < self.route_sources(round)?.summary.groups() {
             self.group_sources(round, round.group + 1)?
         } else {
             self.cpu_share(round)?

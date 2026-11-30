@@ -3160,8 +3160,8 @@ with patch.object(flash_image,'directory',configured):
         }
         if cpu_only {
             let round = slot.native.as_ref().unwrap();
-            assert_eq!(round.summary.experts, 0);
-            assert_eq!(round.summary.cpu_rows, rows * g.top_k);
+            assert_eq!(slot.route_sources(round).unwrap().summary.experts, 0);
+            assert_eq!(slot.route_sources(round).unwrap().summary.cpu_rows, rows * g.top_k);
             assert!(round.group_rows.is_none());
             assert!(round.fill.is_none());
             assert!(round.source.is_some());
@@ -3183,8 +3183,8 @@ with patch.object(flash_image,'directory',configured):
         }
         if cpu_tail {
             let round = slot.native.as_ref().unwrap();
-            assert_eq!(round.summary.experts, members as usize - 1);
-            assert_eq!(round.summary.cpu_rows, 1);
+            assert_eq!(slot.route_sources(round).unwrap().summary.experts, members as usize - 1);
+            assert_eq!(slot.route_sources(round).unwrap().summary.cpu_rows, 1);
             assert_eq!(
                 (routes, shared_sources, overlaps, groups),
                 (1, 1, 2, 1)

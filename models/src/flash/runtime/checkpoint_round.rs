@@ -201,11 +201,6 @@ impl<'a> FlashSlot<'a> {
             layer: 0,
             shared_issued: false,
             policy: None,
-            summary: Summary {
-                experts: 0,
-                gpu_rows: 0,
-                cpu_rows: 0,
-            },
             group: 0,
             cpu: 0,
             group_rows: None,

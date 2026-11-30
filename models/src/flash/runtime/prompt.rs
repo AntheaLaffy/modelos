@@ -83,7 +83,6 @@ pub(super) struct PromptRound<'a> {
     layer: u32,
     /// Submitted for this layer; only the Step's actual GPU completion grants readiness.
     shared_issued: bool,
-    summary: Summary,
     group: usize,
     cpu: usize,
     group_rows: Option<GroupRows>,
@@ -490,11 +489,6 @@ impl<'a> FlashSlot<'a> {
             phase: Phase::Inputs,
             layer: 0,
             shared_issued: false,
-            summary: Summary {
-                experts: 0,
-                gpu_rows: 0,
-                cpu_rows: 0,
-            },
             group: 0,
             cpu: 0,
             group_rows: None,
@@ -1112,7 +1106,7 @@ impl<'a> FlashSlot<'a> {
                 rows: round.rows,
                 serial: self.serial,
                 policy: None,
-                summary: round.summary,
+                summary: Summary { experts: 0, gpu_rows: 0, cpu_rows: 0 },
                 on_cpu: [false; EXPERTS],
                 source_ids: [0; EXPERTS],
                 group_ends: [0; 1 + EXPERTS.div_ceil(GROUP)],
@@ -1136,7 +1130,8 @@ impl<'a> FlashSlot<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let filler = self.filler.ok_or(Error::State)?;
-        if round.group < round.summary.groups() {
+        let summary = self.route_sources(round)?.summary;
+        if round.group < summary.groups() {
             let rows = self.route_sources(round)?.groups[round.group].ok_or(Error::State)?;
             round.group_rows = Some(rows);
             let missing = self.group_sources(round, round.group)?.len();
@@ -1145,8 +1140,8 @@ impl<'a> FlashSlot<'a> {
             }
             if round.window.is_none()
                 && round.group == 0
-                && round.summary.experts != 0
-                && round.summary.cpu_rows == 0
+                && summary.experts != 0
+                && summary.cpu_rows == 0
                 && self.route_sources(round)?.gpu_sources == 0
             {
                 return self.prompt_gpu_layer(round, nodes);
@@ -1382,7 +1377,7 @@ impl<'a> FlashSlot<'a> {
             .weights()
             .geometry()
             .map_err(|_| Error::Invalid)?;
-        let groups = round.summary.groups();
+        let groups = self.route_sources(round)?.summary.groups();
         if groups == 0 || groups > GROUPS_MAX {
             return Err(Error::Invalid);
         }
@@ -1504,19 +1499,19 @@ impl<'a> FlashSlot<'a> {
                         _ => false,
                     })
         });
-        let keep_group_program = self.native.as_ref().is_some_and(|round| {
-            round.window.is_some()
-                && match round.phase {
-                    Phase::GroupGpu => round.group + 1 < round.summary.groups(),
-                    Phase::ScanCompute => {
-                        round.scan_first + (GROUP as u32) < self.model().experts().experts()
-                    }
-                    // A real grouped Program survives source-only/CE stages and
-                    // empty Scan intervals. Initial SHARED work has no group view.
-                    Phase::ScanSource | Phase::ScanStage => round.group_rows.is_some(),
-                    _ => false,
+        let keep_group_program = if let Some(round) = self.native.as_ref().filter(|r| r.window.is_some()) {
+            match round.phase {
+                Phase::GroupGpu => round.group + 1 < self.route_sources(round)?.summary.groups(),
+                Phase::ScanCompute => {
+                    round.scan_first + (GROUP as u32) < self.model().experts().experts()
                 }
-        });
+                // Initial SHARED work has no actual grouped Program to keep.
+                Phase::ScanSource | Phase::ScanStage => round.group_rows.is_some(),
+                _ => false,
+            }
+        } else {
+            false
+        };
         if keep_mtp_program || keep_group_program {
             // The previous GPU reader completed. MTP rebinds its COPY ports;
             // native groups update only their fixed tables before resubmission.
@@ -1621,7 +1616,6 @@ impl<'a> FlashSlot<'a> {
                     r.group = 0;
                     r.cpu = 0;
                     r.policy = Some((r.layer, policy));
-                    r.summary = task.summary;
                     r.scan_first = 0;
                     r.scan_quantized = false;
                     r.group_rows = None;
@@ -1676,11 +1670,10 @@ impl<'a> FlashSlot<'a> {
                     // A streaming group's fill ended at its own copy fence
                     // (`finish_transfer`), so this only meets a resident
                     // layer's fill, at its last GPU group.
-                    if let Some(fill) = r.fill.take() {
-                        if r.window.is_some() || r.group == r.summary.groups() {
+                    if let Some(fill) = r.fill {
+                        if r.window.is_some() || r.group == self.route_sources(&r)?.summary.groups() {
                             unsafe { filler.end_prompt(fill) }?;
-                        } else {
-                            r.fill = Some(fill);
+                            r.fill = None;
                         }
                     }
                     self.prompt_next(&mut r, nodes)
