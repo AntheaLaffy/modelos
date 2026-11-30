@@ -312,23 +312,40 @@ fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result
     Ok(())
 }
 
-/// Worker COPY data addresses stay fixed as the flag words move.
-/// Refuse overlaps with any rebound worker flag before restoring the slot.
-pub(super) fn validate_worker_copies(
-    source: &RecordedProgram<'_>,
+/// Worker flags are synchronization words, outside every CE data transfer.
+pub(super) fn validate_copy_workers(
+    operands: CopyOperands,
     workers: &[&CoherentFlag<'_>],
 ) -> Result<()> {
-    for site in sites(&source.relocations[..source.worker_sites]) {
-        if let RelocationSite::WorkerCopy { operands, .. } = site {
-            if workers.iter().any(|flag| {
-                let address = flag.range().address();
-                [operands.source, operands.destination].into_iter().any(|start| {
-                    start < address + 4 && address < start + u64::from(operands.bytes)
-                })
-            }) {
+    for flag in workers {
+        let address = flag.range().address();
+        for start in [operands.source, operands.destination] {
+            if start < address + 4 && address < start.saturating_add(u64::from(operands.bytes)) {
                 return Err(Error::Invalid);
             }
         }
+    }
+    Ok(())
+}
+
+pub(super) fn validate_worker_copies(
+    source: &RecordedProgram<'_>,
+    workers: &[&CoherentFlag<'_>],
+    patch: Option<(CopySlot, CopyOperands)>,
+) -> Result<()> {
+    if workers.is_empty() {
+        return Ok(());
+    }
+    for site in sites(source.relocations) {
+        let operands = match site {
+            RelocationSite::Copy { slot, operands } => match patch {
+                Some((patched, replacement)) if patched == slot => replacement,
+                _ => operands,
+            },
+            RelocationSite::WorkerCopy { operands, .. } => operands,
+            _ => continue,
+        };
+        validate_copy_workers(operands, workers)?;
     }
     Ok(())
 }

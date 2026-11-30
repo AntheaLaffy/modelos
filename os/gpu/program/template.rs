@@ -112,11 +112,10 @@ impl<'a> ProgramTemplate<'a> {
             }
             _ => return Err(Error::Invalid),
         };
-        relocation::validate_worker_copies(&self.original, workers)?;
-        let patch = self
-            .copy
-            .zip(copy)
-            .map(|((slot, _), operands)| {
+        let copy = self.copy.zip(copy).map(|((slot, _), operands)| (slot, operands));
+        relocation::validate_worker_copies(&self.original, workers, copy)?;
+        let patch = copy
+            .map(|(slot, operands)| {
                 let command = slot.on_signal(storage.signal.address())?.encode(operands)?;
                 Ok::<_, Error>((slot, command))
             })

@@ -5,7 +5,7 @@
 use super::{
     flag::worker_ports_alias,
     layout::{context_root, DescriptorLayout},
-    relocation::{SlotAddresses, Trace as RelocationTrace},
+    relocation::{validate_copy_workers, SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
 use crate::gpu::{
@@ -1071,6 +1071,7 @@ impl<'a> Sequence<'a> {
                 destination,
                 bytes,
             };
+            validate_copy_workers(operands, sequence.workers)?;
             slot.write(operands, sequence.push)?;
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
@@ -2038,9 +2039,19 @@ mod encoding_tests {
             )
         }
         .unwrap();
+        let patch_overlap_word = AtomicU32::new(0);
+        let patch_overlap_flag = unsafe {
+            CoherentFlag::after_prepare(
+                MappedRange::new(&input, 4096, 4).unwrap(),
+                &patch_overlap_word,
+                9,
+            )
+        }
+        .unwrap();
         let overlapping_workers = [
             [&new_h, &new_x, &overlapping_flag],
             [&new_h, &overlapping_flag, &new_copy_h],
+            [&new_h, &patch_overlap_flag, &new_copy_h],
         ];
         let old_copy = CopyOperands {
             source: input.virtual_address(),
