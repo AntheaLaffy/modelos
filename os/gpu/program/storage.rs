@@ -26,7 +26,14 @@ pub struct Storage<'a> {
     /// that context's existing windows/local pool instead of rewriting it.
     pub initialize_context: bool,
 }
-impl Storage<'_> {
+impl<'a> Storage<'a> {
+    pub(super) fn ranges(&self) -> impl Iterator<Item = MappedRange<'a>> + Clone {
+        [self.descriptors, self.push, self.signal]
+            .into_iter()
+            .chain(self.descriptor_source)
+            .chain(self.timing.map(|timing| timing.range()))
+    }
+
     pub fn validate(&self) -> Result<()> {
         if self.descriptor_bytes.len() as u64 > self.descriptors.bytes()
             || self.descriptors.address() & 255 != 0
@@ -37,42 +44,22 @@ impl Storage<'_> {
             || self.signal.bytes() != 4
             || self.signal.address() & 3 != 0
             || self.value == 0
-            || self.descriptors.overlaps(self.push)
-            || self.descriptors.overlaps(self.signal)
-            || self.push.overlaps(self.signal)
+            || self.descriptor_source.is_some_and(|source| {
+                self.descriptor_bytes.len() as u64 > source.bytes()
+            })
         {
             return Err(Error::Invalid);
         }
-        if let Some(timing) = self.timing {
-            if [self.descriptors, self.push, self.signal]
-                .into_iter()
-                .chain(self.descriptor_source)
-                .any(|range| range.overlaps(timing.range()))
-            {
+        let ranges = self.ranges();
+        for (index, range) in ranges.clone().enumerate() {
+            if ranges.clone().take(index).any(|prior| range.overlaps(prior)) {
                 return Err(Error::Invalid);
             }
         }
-        if let Some(source) = self.descriptor_source {
-            if self.descriptor_bytes.len() as u64 > source.bytes()
-                || source.overlaps(self.descriptors)
-                || source.overlaps(self.push)
-                || source.overlaps(self.signal)
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        let words = if self.initialize_context { 21 } else { 8 };
-        let words = words
-            + if self.descriptor_source.is_some() {
-                super::CopySlot::WORDS
-            } else {
-                0
-            }
-            + if self.timing.is_some() {
-                super::Timing::PUSH_WORDS
-            } else {
-                0
-            };
+        let base_words = if self.initialize_context { 21 } else { 8 };
+        let words = base_words
+            + usize::from(self.descriptor_source.is_some()) * super::CopySlot::WORDS
+            + usize::from(self.timing.is_some()) * super::Timing::PUSH_WORDS;
         if self.push_words.len() < words {
             return Err(Error::Bounds);
         }

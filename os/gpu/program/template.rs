@@ -114,11 +114,7 @@ impl<'a> ProgramTemplate<'a> {
         }
         for flag in workers {
             if !flag.pending()
-                || [storage.descriptors, storage.push, storage.signal]
-                    .into_iter()
-                    .chain(storage.descriptor_source)
-                    .chain(storage.timing.map(|timing| timing.range()))
-                    .any(|range| range.overlaps(flag.range()))
+                || storage.ranges().any(|range| range.overlaps(flag.range()))
             {
                 return Err(Error::Invalid);
             }
