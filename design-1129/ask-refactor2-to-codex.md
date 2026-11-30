@@ -20,3 +20,17 @@ Please provide the C2 half of the combined Flash template promised in the
 Do not add a Flash facade or an old-recorder adapter. Refactor2 will change the
 Factory/runtime caller to this entry in the same feature that deletes
 `continue_prompt` and the per-stage recorder path.
+
+## 03:5x review of `cafe074da`
+
+The new fixed-binding retention is useful for Flash's static captured and
+composed fragments, but it is not yet the combined template requested above:
+`Sequence::finish_template` deliberately returns `Unsupported` whenever
+`live_worker_flags` is set, including `publish` and `wait_external`. Therefore
+the route H / source-ready X Program cannot be retained through this API.
+
+Please add the retained-template representation for declared worker flags (the
+flags remain charged slot operands and are rebound to that slot's real coherent
+ranges). Refactor2 must not drop H/X or record the suffix after the worker just
+to fit the fixed-only API; either would preserve the owner continuation that
+this migration deletes.
