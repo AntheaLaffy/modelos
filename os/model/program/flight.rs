@@ -64,7 +64,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             Ok(step) => Ok(PreparedStep {
                 step,
                 slot: self.slot(),
-                rendezvous: false,
                 deps: StepDeps {
                     resources: (self, deps.resources),
                     output: deps.output,
@@ -146,7 +145,6 @@ impl StepDeviceSet {
 pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     step: Step<'a, N>,
     slot: BindingSlot,
-    rendezvous: bool,
     deps: StepDeps<'a, R>,
 }
 
@@ -172,7 +170,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         Ok(Self {
             step: Step::new(id.0, nodes, batch)?,
             slot,
-            rendezvous: false,
             deps,
         })
     }
@@ -181,10 +178,12 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     /// # Safety
     /// Every node belongs to the same immutable rendezvous. Peers release
     /// one another through the recorded Producer/Release protocol, including
-    /// on worker failure. The table can run them concurrently, and all nodes
-    /// write exclusively to the state this Step owns.
+    /// on worker failure. While an accepted Op drains, independent pending
+    /// peers may still post, so they must be safe to run after another peer's
+    /// failure. The table can run them concurrently, and all nodes write
+    /// exclusively to the state this Step owns.
     pub unsafe fn with_declared_rendezvous(mut self) -> Self {
-        self.rendezvous = true;
+        self.step.require_declared_peers();
         self
     }
 
@@ -225,7 +224,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
                     device_set: set.0,
                     device_count: devices.len(),
                     busy_ns: 0,
-                    cancelled: false,
                 };
                 if uncertain {
                     LaunchOutcome::Quarantined(ticket)
@@ -272,7 +270,6 @@ pub struct StepTicket<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     device_set: u64,
     device_count: usize,
     busy_ns: u64,
-    cancelled: bool,
 }
 
 impl<R, const N: usize> StepTicket<'_, R, N> {
@@ -290,14 +287,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
     }
 
     pub fn cancel(&mut self) {
-        if self.flight.step.is_drained() {
-            return;
-        }
-        if self.flight.rendezvous {
-            // A peer whose post returned Busy can still release an accepted
-            // consumer. Continue posting its declared nodes until drainage.
-            self.cancelled = true;
-        } else {
+        if !self.flight.step.is_drained() {
             self.flight.step.cancel();
         }
     }
@@ -309,7 +299,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         run: impl FnOnce(&dyn RoundStep) -> Result<usize>,
     ) -> Result<()> {
         let flight = &mut *self.flight;
-        if !flight.rendezvous || flight.step.is_drained() {
+        if !flight.step.has_declared_peers() || flight.step.is_drained() {
             return Ok(());
         }
         if flight.step.status() == Status::Quarantined || !matches!(run(&flight.step), Ok(0)) {
@@ -350,10 +340,7 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
                 }
             }
         }
-        let status = match flight.step.status() {
-            Status::Complete if self.cancelled => Status::Cancelled,
-            status => status,
-        };
+        let status = flight.step.status();
         Ok(match status {
             Status::Complete => StepProgress::Complete(CompletedStep {
                 id: flight.step.id(),

@@ -44,6 +44,7 @@ enum State {
     Pending,
     Posted,
     Complete,
+    Failed,
 }
 
 /// N bounds storage, not the graph or policy. Nodes are copied as the owner
@@ -63,6 +64,7 @@ pub struct Step<'a, const N: usize, const B: usize = 0> {
     flight: usize,
     done: usize,
     cancelled: bool,
+    declared_peers: bool,
     failure: Option<Error>,
     quarantined: bool,
 }
@@ -95,6 +97,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             flight: 0,
             done: 0,
             cancelled: false,
+            declared_peers: false,
             failure: None,
             quarantined: false,
         })
@@ -138,6 +141,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
             core::ptr::addr_of_mut!((*p).flight).write(0);
             core::ptr::addr_of_mut!((*p).done).write(0);
             core::ptr::addr_of_mut!((*p).cancelled).write(false);
+            core::ptr::addr_of_mut!((*p).declared_peers).write(false);
             core::ptr::addr_of_mut!((*p).failure).write(None);
             core::ptr::addr_of_mut!((*p).quarantined).write(false);
             Ok(slot.assume_init())
@@ -198,7 +202,7 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         let i = (index as usize)
             .checked_sub(self.first)
             .ok_or(Error::Stale)?;
-        if i >= self.count || self.states[i] != State::Complete {
+        if i >= self.count || !matches!(self.states[i], State::Complete | State::Failed) {
             return Err(Error::State);
         }
         self.nodes[i].ok_or(Error::Stale)
@@ -360,7 +364,9 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.quarantined {
             Status::Quarantined
         } else if self.cancelled || self.failure.is_some() {
-            if self.flight != 0 {
+            let incomplete_cancel =
+                self.declared_peers && self.failure.is_none() && self.done < self.count;
+            if self.flight != 0 || incomplete_cancel {
                 Status::Draining
             } else if let Some(error) = self.failure {
                 Status::Failed(error)
@@ -381,10 +387,19 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
     pub fn failure(&self) -> Option<Error> {
         self.failure
     }
-    /// Accept no further Ops and post nothing new. Ops already in flight still
-    /// complete and must be polled until `is_drained`.
+    /// Cancel the result and drain accepted Ops. A declared rendezvous
+    /// continues its peer protocol until no accepted Op can still use it.
     pub fn cancel(&mut self) {
         self.cancelled = true;
+    }
+
+    pub(crate) fn require_declared_peers(&mut self) {
+        debug_assert!(self.sealed);
+        self.declared_peers = true;
+    }
+
+    pub(crate) fn has_declared_peers(&self) -> bool {
+        self.declared_peers
     }
     /// A device poll error has no completion fence. Keep reservations until
     /// device recovery outside this graph proves ownership has ended.
@@ -399,7 +414,9 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         if self.quarantined {
             return Err(Error::Quarantined);
         }
-        if self.cancelled || self.failure.is_some() {
+        if (self.cancelled && !self.declared_peers)
+            || (self.failure.is_some() && (!self.declared_peers || self.flight == 0))
+        {
             return Ok(0);
         }
         if self.nodes[..self.count]
@@ -456,12 +473,15 @@ impl<'a, const N: usize, const B: usize> Step<'a, N, B> {
         {
             return Err(Error::Stale);
         }
-        self.states[i] = State::Complete;
         self.flight -= 1;
         self.done += 1;
-        if let Err(error) = completion.result {
-            self.failure = Some(error);
-        }
+        self.states[i] = match completion.result {
+            Ok(()) => State::Complete,
+            Err(error) => {
+                self.failure = Some(error);
+                State::Failed
+            }
+        };
         Ok(())
     }
 }

@@ -14,14 +14,16 @@ use core::cell::Cell;
 struct Queue<'a> {
     ready: &'a Cell<bool>,
     accepts: usize,
-    busy_first: bool,
+    busy_posts: usize,
+    result: Result<()>,
     unknown: bool,
     ticket: Option<Ticket>,
 }
 
 impl Device for Queue<'_> {
     fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> Result<Posted> {
-        if core::mem::take(&mut self.busy_first) {
+        if self.busy_posts != 0 {
+            self.busy_posts -= 1;
             return Ok(Posted::Busy);
         }
         assert!(self.ticket.replace(ticket).is_none());
@@ -38,7 +40,7 @@ impl Device for Queue<'_> {
         }
         Ok(self.ticket.take().map(|ticket| Completion {
             ticket,
-            result: Ok(()),
+            result: self.result,
             busy_ns: 41,
         }))
     }
@@ -75,7 +77,8 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
     let mut queue = Queue {
         ready: &ready,
         accepts: 0,
-        busy_first: true,
+        busy_posts: 1,
+        result: Ok(()),
         unknown: false,
         ticket: None,
     };
@@ -263,7 +266,8 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     let mut gpu = Queue {
         ready: &compute_done,
         accepts: 0,
-        busy_first: false,
+        busy_posts: 0,
+        result: Ok(()),
         unknown: false,
         ticket: None,
     };
@@ -328,12 +332,83 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
 }
 
 #[test]
+fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
+    let compute_done = Cell::new(false);
+    let peer_done = Cell::new(true);
+    let queue = |ready, busy_posts, result| Queue {
+        ready,
+        accepts: 0,
+        busy_posts,
+        result,
+        unknown: false,
+        ticket: None,
+    };
+    let mut compute = queue(&compute_done, 0, Ok(()));
+    let mut worker = queue(&peer_done, 0, Err(Error::Engine));
+    let mut copy = queue(&peer_done, 2, Ok(()));
+    let node = |device, after| Node {
+        device,
+        op: Op::Gpu {
+            program: 1,
+            segment: 0,
+            bindings: 0,
+        },
+        after,
+    };
+    let nodes = [node(0, &[]), node(1, &[]), node(2, &[]), node(2, &[1])];
+    let set = StepDeviceSet::new().unwrap();
+    let prepared = unsafe {
+        PreparedStep::<_, 4>::new(
+            StepId::reserve().unwrap(),
+            BindingSlot::new(1, 0, 1).unwrap(),
+            &nodes,
+            &[],
+            StepDeps {
+                resources: (),
+                output: None,
+            },
+        )
+        .unwrap()
+        .with_declared_rendezvous()
+    };
+    let LaunchOutcome::Accepted(mut flight) =
+        (unsafe { prepared.launch(&set, &mut [&mut compute, &mut worker, &mut copy]) })
+    else {
+        panic!("the compute and its worker must post");
+    };
+
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert!(worker.ticket.is_none());
+    assert_eq!(copy.accepts, 0);
+    assert!(matches!(
+        unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap(),
+        StepProgress::Pending
+    ));
+    assert_eq!(copy.accepts, 1);
+    assert!(copy.ticket.is_none());
+
+    compute_done.set(true);
+    let StepProgress::Drained(proof) =
+        (unsafe { flight.poll(&set, &mut [&mut compute, &mut worker, &mut copy]) }.unwrap())
+    else {
+        panic!("the accepted consumer has drained");
+    };
+    assert_eq!(proof.status(), Status::Failed(Error::Engine));
+    assert_eq!(copy.accepts, 1);
+    assert!(flight.retire().is_ok());
+}
+
+#[test]
 fn device_error_without_completion_retains_the_owners() {
     let ready = Cell::new(false);
     let mut queue = Queue {
         ready: &ready,
         accepts: 0,
-        busy_first: false,
+        busy_posts: 0,
+        result: Ok(()),
         unknown: true,
         ticket: None,
     };
