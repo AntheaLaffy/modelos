@@ -640,10 +640,7 @@ impl<const R: usize> KvPool<R> {
             if self.ranges.get(reservation.span.ticket)? != reservation.span.range {
                 return Err(Error::Stale);
             }
-            for extent in self.extents.as_slice() {
-                memory.get(extent.id)?;
-            }
-            Ok(())
+            self.extents.current(memory)
         })();
         if let Err(error) = valid {
             return Err((error, reservation));
