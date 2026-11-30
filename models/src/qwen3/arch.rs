@@ -6,11 +6,11 @@ use modelos_core::{
     Error, Result,
 };
 
-pub const GRAPH_BYTES: usize = 8 << 10;
+pub(crate) const GRAPH_BYTES: usize = 8 << 10;
 /// Revision of the dense graph contract used to retain a recorded Program.
-pub const DENSE_GRAPH_VERSION: u64 = 1;
+pub(crate) const DENSE_GRAPH_VERSION: u64 = 1;
 /// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
-pub const DENSE_VOCABULARY_ABI: u32 = 1;
+pub(crate) const DENSE_VOCABULARY_ABI: u32 = 1;
 /// The complete one-row dense decode and sampling pass already implemented by
 /// the original native Program. Wider and prompt geometries keep their current
 /// complete path until their fixed binding is installed as well.
@@ -26,7 +26,7 @@ const DENSE_SHAPES: [ShapeClass<'static>; 1] = [ShapeClass {
     passes: &DENSE_DECODE_PASSES,
 }];
 
-pub fn dense_shapes() -> &'static [ShapeClass<'static>] {
+pub(crate) fn dense_shapes() -> &'static [ShapeClass<'static>] {
     &DENSE_SHAPES
 }
 pub(super) mod live {
@@ -201,7 +201,7 @@ pub fn forward(config: &ForwardConfig, outputs: u32, out: &mut [u8]) -> Result<u
 /// Emit the fixed graph declaration for the dense B1 decode shape. Addresses,
 /// mappings and writable slots remain runtime operands; these bytes contain
 /// only Image geometry and external role declarations.
-pub fn dense_decode(
+pub(crate) fn dense_decode(
     layers: u32,
     hidden: u32,
     intermediate: u32,
