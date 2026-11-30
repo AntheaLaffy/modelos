@@ -179,11 +179,21 @@ native_flash={
 for owner,prefix in [('attn_hyper_connection','hc_attn'),('mlp_hyper_connection','hc_ffn')]:
  for suffix,end in [('hc_norm','norm'),('input_mix_weight_down','down'),('input_mix_weight_up','up'),('block_inject_weight','inject')]:native_flash[owner+'.'+suffix+'.weight']=[prefix+'_'+end+'.weight']
 flash_builders={
- 'embedding':'Model.compile_embedding','positions_and_mask':'qsa::PositionRows::write_positions and caller Live metadata','rotary':'Model.compile_qsa retained rotary entries',
- 'hc_read':'Model.compile_hc_read','hc_write':'Model.compile_hc_write','hc_output':'Model.compile_hc_output','gdn':'Model.compile_gdn','qsa':'Model.compile_qsa','ple':'Model.compile_ple',
- 'router':'Model.compile_scan_stage / vocabulary router+route_readback','shared':'Model.compile_shared_expert',
- 'routed_experts':'Model.compile_expert_group/compile_mixed_expert_group/compile_streamed_expert_group',
- 'combine_shared_routed':'Model.compile_expert_combine','combine':'Model.compile_expert_combine','logits':'Model.compile_graph original head/greedy entries'}
+ 'embedding':'Model.embedding_calls',
+ 'positions_and_mask':'qsa::PositionRows::write_positions and caller Live metadata',
+ 'rotary':'Model.qsa_calls / original retained rotary entries',
+ 'hc_read':'Model.hc_read_calls',
+ 'hc_write':'Model.hc_write_calls',
+ 'hc_output':'Model.hc_output_calls',
+ 'gdn':'Model.gdn_calls',
+ 'qsa':'Model.qsa_calls',
+ 'ple':'Model.ple_calls',
+ 'router':'vocabulary router / Model.route_calls in join_rows',
+ 'shared':'Model.shared_calls',
+ 'routed_experts':'Model.group_calls / Model.mixed_group_sequence / Model.streamed_group_sequence',
+ 'combine_shared_routed':'Model.combine_calls',
+ 'combine':'Model.combine_calls',
+ 'logits':'Model.compile_graph original head/greedy entries'}
 types={'torch.bfloat16':'BF16','torch.float32':'F32','torch.int64':'I64','torch.float16':'F16','torch.uint8':'U8'}
 def enrich(family,entry):
  w=dict(entry);target=w['target'];key=w['key'];layer=w['layer']
