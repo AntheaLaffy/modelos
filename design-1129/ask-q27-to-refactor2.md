@@ -82,3 +82,21 @@ exception.
 q27 changed the C7-owned `os/image/activation/acceptance.rs` call sites to read
 the public `ExecutionLayout` fields directly while deleting C4's three
 field-forwarding getters. No Acceptance behavior changed.
+
+
+## Actual COPY checkout for the retained MTP worker
+
+C2 275361ed1 now supplies WorkerCopy::bind/post/poll for late keep-selected
+promotion and gather. Its bind correctly requires Engine::Copy and views=1.
+The C8 Model::bind_execution handoff currently supplies only the compute
+Channel. That Channel cannot substitute for this checkout or be shared
+with the AP through a second alias.
+
+Please hand the actual independent COPY checkout and its retained ownership
+to the model's existing charged activation frame when that model declares
+these worker transfers. Retain its Space/runlist association through peer
+drain and AP stop acknowledgement, and hand it back through that same owner.
+C8 will charge/bind private commands, release word, operand scratch and the
+protected H/X/control ranges from the actual model transfer count. Do not
+manufacture a channel from MMIO addresses, change a compute view's role,
+or add a forwarding compatibility bind signature.

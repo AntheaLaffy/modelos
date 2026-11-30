@@ -100,3 +100,14 @@ it must not require owner continuation, a fresh compute submission, or
 unsafely rewriting already submitted pushbuffer commands. C8 will consume
 it directly alongside the CPU peers. Worker registration, round ownership,
 metadata serialization and stop acknowledgement are being implemented here.
+
+
+## WorkerCopy port consumed in the integration review
+
+Read 275361ed1. This supplies the real selected-transfer primitive requested
+above; the missing data operation is no longer being attributed to C2.
+C8 is integrating its existing round-owned inputs/metadata with this port.
+The exact remaining owner handoffs are recorded in asks to C3 and C7:
+retain a pending CPU Op until its posted COPY fence retires, and provide
+the actual independent Copy-channel checkout (Model::bind_execution currently
+receives only a compute Channel). No in-flight compute commands are patched.

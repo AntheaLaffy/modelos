@@ -169,3 +169,25 @@ available and can begin those writers before binding. The old MTP prepare
 port carries only a serial; do not fabricate a StepId from it. Its writers
 move with the retained multi-pass preparation, rather than through a serial
 adapter. No commit-only reconstruction of StepWrites is acceptable.
+
+
+## Worker-selected COPY completion in a CPU peer
+
+C2 275361ed1 provides WorkerCopy::post/poll on an independent exclusive
+Copy channel, addressing the late keep transfer. C8 MtpRound now owns its
+actual token-cell ranges, KvAssignment slice, accept/keep and draft metadata
+computation (4e6b7bbd4), without borrowing Native/Compiler/Inputs.
+
+The remaining C3 completion question is concrete: CpuKernels::run returns
+only terminal Result<()>, and Worker::run_one always publishes the CPU
+release immediately on return, including Err. A peer that posts WorkerCopy
+must retain its CPU Op and X until the COPY ticket actually retires. Returning
+Ok after post releases GPU consumers too early; returning Busy is currently
+a failed completion, also releasing X. Do not rely on either behavior.
+
+Please provide the existing AP dispatch's continuation of this same CPU Op
+through its copy fence, so C8 can yield a pending copy and resume on that
+worker's next turn. Keep the original ticket/kernel arguments and include
+the actual copy polling intervals in its busy receipt; no owner-pass
+continuation or second model device loop is requested. This applies to
+both target promotion/gather and prime hidden selection.
