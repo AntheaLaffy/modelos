@@ -3058,79 +3058,8 @@ fn actual() {
             println!("actual Flash GDN slot{slot} rows{m}: {} original kernels/one root/21PBwords/Step/post; selected state/drain CPU only",record.kernels);
             drop(submissions);
             drop(compiled);
-            // Complete original GDN attention half, no intermediate Program,
-            // separate ticket or host post. Views must match actual producers.
-            let d = u64::from(g.n) * u64::from(g.hc);
-            let residual = take(row * d * 4);
-            let scales = take(row * u64::from(g.hc) * 4);
-            let normalized = take(row * d * 2);
-            let injection = take(row * 8 * 4);
-            let read = HcRead {
-                layer: 0,
-                half: Half::Attention,
-                rows: m,
-                normalized: false,
-                buffers: HcBuffers {
-                    residual,
-                    scales,
-                    normalized,
-                    low_rank: take(row * u64::from(g.lr) * 4),
-                    low_rank_bf16: take(row * u64::from(g.lr) * 2),
-                    gated: if m < 33 {
-                        Some(take(row * d * 4))
-                    } else {
-                        None
-                    },
-                    mixed: take(row * u64::from(g.n) * 4),
-                    mixed_bf16: p.buffers.mixed_bf16,
-                    mixed_f16: p.buffers.mixed_f16,
-                    mixed_low: p.buffers.mixed_low.unwrap(),
-                    injection,
-                },
-            };
-            let write = flash::hc::Write {
-                layer: 0,
-                half: Half::Attention,
-                rows: m,
-                residual,
-                value: p.buffers.output,
-                injection,
-                next: Some(flash::hc::Next {
-                    layer: 0,
-                    half: Half::Ffn,
-                    scales,
-                    normalized,
-                }),
-            };
-            let mut half = flash::gdn::GdnHalf {
-                read,
-                gdn: p,
-                write,
-            };
-            let compiled = model
-                .compile_gdn_half(
-                    &half,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap_or_else(|e| panic!("actual GDN half slot{slot} rows{m}: {e:?}"));
+            // The complete attention half uses the production architecture graph.
             let total = count + if m < 33 { 6 } else { 5 } + 1;
-            assert_eq!(
-                (
-                    compiled.recording().kernels,
-                    compiled.recording().roots,
-                    compiled.recording().words
-                ),
-                (total, 1, 23)
-            );
-            drain_program(&compiled, &retained, &signal);
-            println!("actual Flash complete GDN half slot{slot} rows{m}: {total} original kernels/one root/Step/post; CPU only");
-            drop(compiled);
-            // The same half through the OS's one composer, from Flash's
-            // architecture graph (docs/todo.md item 4).
             {
                 use modelos_core::model::graph::{Graph, Places, MAX_BUFFERS};
                 struct Nowhere;
@@ -3321,13 +3250,50 @@ fn actual() {
                             composed.recording().words
                         ),
                         (total, 1, 23),
-                        "the graph composes the same launches as the GDN half"
+                        "the production attention graph records HC read, GDN and fused HC write"
                     );
                     if slot == 0 && m == 2949 {
                         compare_original_prompt_attention(
                             &model, &composed, &frame, &entries, "gdn",
                         );
                     }
+                    let attention = active_arguments(&model, &composed, &frame, &entries);
+                    let tail = attention.last().unwrap();
+                    assert_eq!(tail.0, 5, "attention ends with the fused HC write");
+                    for (field, buffer) in [
+                        (0, flash::arch::buffer::RESIDUAL),
+                        (8, flash::arch::buffer::OUTPUT),
+                        (16, flash::arch::buffer::INJECTION),
+                    ] {
+                        assert_eq!(
+                            u64::from_le_bytes(tail.1[field..field + 8].try_into().unwrap()),
+                            composed_arena.virtual_address() + offsets[buffer as usize],
+                            "HC write uses the production graph's declared buffer"
+                        );
+                    }
+                    let mut attention_retained = retained.clone();
+                    attention_retained.push(&composed_arena);
+                    drain_program(&composed, &attention_retained, &signal);
+                    drop(composed);
+                    assert!(model
+                        .compile_graph(
+                            &graph,
+                            0..1,
+                            1 << flash::arch::segment::ATTENTION,
+                            m,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &[],
+                            &[],
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &operands,
+                        )
+                        .is_err(), "attention cannot record without retaining its arena operand");
                     println!("composed Flash GDN half slot{slot} rows{m}: {total} kernels from the architecture graph");
                     // The feed-forward read and the router: the segment whose
                     // result the host reads before the Experts' segment.
@@ -4593,19 +4559,6 @@ fn actual() {
                 owner.retire(routed_map);
                 owner.retire(composed_arena);
             }
-            half.write.value = half.gdn.buffers.value;
-            assert!(matches!(
-                model.compile_gdn_half(
-                    &half,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands
-                ),
-                Err(gpu::Error::Invalid)
-            ));
-            let p = half.gdn;
             // QSA layers, oversized batches, missing chunk workspace and
             // aliased output must never produce a submit-ready object.
             let too_many = prompt.chunk().checked_add(1).unwrap();

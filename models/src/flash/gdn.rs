@@ -40,50 +40,12 @@ pub struct Gdn<'a> {
     pub bank: &'a BankBinding<'a>,
     pub buffers: Buffers<'a>,
 }
-/// The original attention half around one GDN state update, with exact
-/// producer/consumer views. This is not an arbitrary request graph.
-pub struct GdnHalf<'a> {
-    pub read: super::hc::Read<'a>,
-    pub gdn: Gdn<'a>,
-    pub write: super::hc::Write<'a>,
-}
 fn checked_product(parts: &[u64]) -> Result<u64> {
     parts
         .iter()
         .try_fold(1u64, |n, &p| n.checked_mul(p).ok_or(gpu::Error::Bounds))
 }
 impl<'image> Model<'image> {
-    /// Norm/read -> complete GDN -> write/next norm, one recorder, tail
-    /// release, native ticket and bank borrow. No temporary stage Program.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_gdn_half<'a>(
-        &'a self,
-        p: &GdnHalf<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let (read, gdn, write) = (&p.read, &p.gdn, &p.write);
-        super::hc::attention_views(
-            read,
-            write,
-            gdn.layer,
-            gdn.rows,
-            gdn.buffers.mixed_bf16,
-            gdn.buffers.mixed_f16,
-            gdn.buffers.mixed_low,
-            gdn.buffers.output,
-        )?;
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.hc_read_calls(read, &private, batch, operands, sink)?;
-            self.gdn_calls(gdn, &private, batch, operands, sink)?;
-            self.hc_write_calls(write, &private, batch, operands, sink)
-        })
-        .map(|program| program.with_bank(gdn.bank))
-    }
     /// One Request's selected bank. A multi-Request Step appends independent
     /// bank-bound Ops without host waits. Work position/Commit remain Engine's.
     #[allow(clippy::too_many_arguments)]
