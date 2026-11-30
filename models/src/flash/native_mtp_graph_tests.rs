@@ -577,7 +577,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         let mut push_words = std::vec![0;4096];
                         let signal = UnsafeCell::new(0);
                         let p = model
-                            .compile_graph_with_copies(
+                            .compile_graph(
                                 &graph,
                                 0..1,
                                 mask,
@@ -586,7 +586,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                 &ports,
                                 &[],
                                 &[],
-                                &bank,
+                                crate::flash::vocabulary::StateBanks::One(&bank),
                                 None,
                                 Registry {
                                     entries: &entries,
@@ -614,6 +614,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                                     segment: mask,
                                     bindings: 1,
                                 },
+                                &batch,
                                 &batch,
                                 &maps,
                                 &copies,
@@ -829,7 +830,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 let selected = [work];
                 let places = mtp.places(&model, &maps, input).unwrap();
                 model
-                    .compile_graph_with_input_work(
+                    .compile_graph(
                         mtp.graph(),
                         0..1,
                         u32::MAX,
@@ -838,7 +839,7 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                         &places,
                         &[],
                         &[],
-                        &bank,
+                        crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         Registry {
                             entries: &entries,

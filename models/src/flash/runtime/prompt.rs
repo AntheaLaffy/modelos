@@ -518,7 +518,7 @@ impl<'a> FlashSlot<'a> {
                         } else {
                             groups
                         };
-                        return self.model().compile_graph_banked_with_copies(
+                        return self.model().compile_graph(
                             graph,
                             layers,
                             segments,
@@ -527,11 +527,12 @@ impl<'a> FlashSlot<'a> {
                             places,
                             plans,
                             &[],
-                            groups,
+                            crate::flash::vocabulary::StateBanks::Groups(groups),
                             None,
                             registry,
                             storage,
                             key,
+                            round.batch,
                             round.batch,
                             round.operands,
                             if segments & (1 << S::PRELUDE) != 0
@@ -550,7 +551,7 @@ impl<'a> FlashSlot<'a> {
                             MtpRows::all(round.rows),
                         );
                     }
-                    self.model().compile_graph_with_copies(
+                    self.model().compile_graph(
                         graph,
                         layers,
                         segments,
@@ -559,11 +560,12 @@ impl<'a> FlashSlot<'a> {
                         places,
                         plans,
                         &[],
-                        bank,
+                        crate::flash::vocabulary::StateBanks::One(bank),
                         None,
                         registry,
                         storage,
                         key,
+                        round.batch,
                         round.batch,
                         round.operands,
                         if segments & (1 << S::PRELUDE) != 0
@@ -714,7 +716,7 @@ impl<'a> FlashSlot<'a> {
                     .inputs
                     .as_ref()
                     .ok_or(modelos_core::gpu::Error::Invalid)?;
-                self.model().compile_graph_with_copies(
+                self.model().compile_graph(
                     &c.graph,
                     round.layer..round.layer + 1,
                     segments,
@@ -723,11 +725,12 @@ impl<'a> FlashSlot<'a> {
                     c,
                     plans,
                     inputs.tokens,
-                    bank,
+                    crate::flash::vocabulary::StateBanks::One(bank),
                     Some(inputs.positions),
                     registry,
                     storage,
                     key,
+                    round.batch,
                     round.batch,
                     round.operands,
                     if segments & (1 << S::PRELUDE) != 0

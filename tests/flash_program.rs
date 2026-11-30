@@ -869,7 +869,7 @@ fn composition_binding(
                     &composition,
                     &[],
                     &[],
-                    &bank,
+                    modelos_models::flash::vocabulary::StateBanks::One(&bank),
                     None,
                     registry,
                     staging(
@@ -881,7 +881,10 @@ fn composition_binding(
                     ),
                     key,
                     &work,
+                    &work,
                     &operands,
+                    &[],
+                    modelos_models::flash::vocabulary::MtpRows::all(rows),
                 )
                 .unwrap();
             let active = active_arguments(model, &program, &command_frame, registry.entries);
@@ -925,7 +928,7 @@ fn composition_binding(
                         &composition,
                         &[],
                         &[],
-                        &bank,
+                        modelos_models::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         registry,
                         staging(
@@ -937,7 +940,10 @@ fn composition_binding(
                         ),
                         key,
                         &work,
+                        &work,
                         operands,
+                        &[],
+                        modelos_models::flash::vocabulary::MtpRows::all(rows),
                     )
                     .is_err(), "production Join cannot record without its entries and operands");
             }
@@ -1017,7 +1023,7 @@ fn composition_binding(
                         &composition,
                         &plans,
                         &[],
-                        &bank,
+                        modelos_models::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         registry,
                         staging(
@@ -1029,7 +1035,10 @@ fn composition_binding(
                         ),
                         key,
                         &work,
+                        &work,
                         &retained,
+                        &[],
+                        modelos_models::flash::vocabulary::MtpRows::all(2),
                     )
                     .unwrap()
             };
@@ -1121,7 +1130,7 @@ fn composition_binding(
                         16,
                     )];
                     model
-                        .compile_graph_with_copies(
+                        .compile_graph(
                             &graph,
                             0..1,
                             1 << flash::arch::segment::INPUT,
@@ -1130,7 +1139,7 @@ fn composition_binding(
                             &composition,
                             &[],
                             &[],
-                            &bank,
+                            modelos_models::flash::vocabulary::StateBanks::One(&bank),
                             None,
                             registry,
                             staging(
@@ -1141,6 +1150,7 @@ fn composition_binding(
                                 local,
                             ),
                             key,
+                            &work,
                             &work,
                             retained,
                             &copies,
@@ -1335,7 +1345,7 @@ fn composition_binding(
                 &composition,
                 &plans,
                 &[],
-                &binding,
+                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                 None,
                 registry,
                 staging(
@@ -1347,7 +1357,10 @@ fn composition_binding(
                 ),
                 key,
                 &work,
+                &work,
                 &cache_operands,
+                &[],
+                modelos_models::flash::vocabulary::MtpRows::all(1),
             )
             .unwrap();
         let args = active_arguments(model, &compiled, &command_frame, registry.entries);
@@ -2523,13 +2536,16 @@ fn actual() {
                                 &places,
                                 &[],
                                 &tokens,
-                                &binding,
+                                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                 None,
                                 registry,
                                 staging(&frame, &mut stage, &mut push, &signal, local),
                                 key,
                                 &work,
+                                &work,
                                 &prelude_operands,
+                                &[],
+                                modelos_models::flash::vocabulary::MtpRows::all(m),
                             )
                             .unwrap_or_else(|e| {
                                 panic!("composed prelude slot{slot} rows{m}: {e:?}")
@@ -2552,13 +2568,16 @@ fn actual() {
                                 &places,
                                 &[],
                                 &tokens[..tokens.len() - 1],
-                                &binding,
+                                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                 None,
                                 registry,
                                 staging(&frame, &mut stage, &mut push, &signal, local),
                                 key,
                                 &work,
-                                &prelude_operands
+                                &work,
+                                &prelude_operands,
+                                &[],
+                                modelos_models::flash::vocabulary::MtpRows::all(m)
                             )
                             .is_err());
                         // Layer 1's attention segment includes PLE before its
@@ -2573,13 +2592,16 @@ fn actual() {
                                 &places,
                                 &[],
                                 &[],
-                                &binding,
+                                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                 None,
                                 registry,
                                 staging(&frame, &mut stage, &mut push, &signal, local),
                                 key,
                                 &work,
+                                &work,
                                 &prelude_operands,
+                                &[],
+                                modelos_models::flash::vocabulary::MtpRows::all(m),
                             )
                             .unwrap();
                         assert_eq!(p.recording().roots, 1);
@@ -2598,13 +2620,16 @@ fn actual() {
                             &Nowhere,
                             &[],
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &composed_operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         )
                         .unwrap_or_else(|e| panic!("composed GDN half slot{slot} rows{m}: {e:?}"));
                     assert_eq!(
@@ -2666,13 +2691,16 @@ fn actual() {
                             &Nowhere,
                             &[],
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         )
                         .is_err(), "attention cannot record without retaining its arena operand");
                     let too_many = prompt.chunk().checked_add(1).unwrap();
@@ -2693,13 +2721,16 @@ fn actual() {
                             &Nowhere,
                             &[],
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             work,
+                            work,
                             operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(rows),
                         ).is_err(), "GDN graph requires admitted rows and retained selected state");
                     }
                     if m >= 128 {
@@ -2720,13 +2751,16 @@ fn actual() {
                             &Nowhere,
                             &[],
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &short_operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         ).is_err(), "GDN graph requires its complete recurrence workspace");
                         drop(short_operands);
                         owner.unmap(short);
@@ -2749,13 +2783,16 @@ fn actual() {
                         &Nowhere,
                         &[],
                         &[],
-                        &binding,
+                        modelos_models::flash::vocabulary::StateBanks::One(&binding),
                         None,
                         registry,
                         alias_storage,
                         key,
                         &work,
+                        &work,
                         &alias_operands,
+                        &[],
+                        modelos_models::flash::vocabulary::MtpRows::all(m),
                     ), Err(gpu::Error::Invalid)),
                         "HC data cannot physically alias the production Program's descriptors");
                     drop(alias_operands);
@@ -2773,13 +2810,16 @@ fn actual() {
                             &route_places,
                             &[],
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &composed_operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         )
                         .unwrap_or_else(|e| panic!("composed route slot{slot} rows{m}: {e:?}"));
                     if slot == 0 && m == 2949 {
@@ -2856,13 +2896,16 @@ fn actual() {
                                 &Nowhere,
                                 &[],
                                 &[],
-                                &binding,
+                                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                 None,
                                 registry,
                                 staging(&frame, &mut stage, &mut push, &signal, local),
                                 key,
                                 &work,
+                                &work,
                                 &composed_operands,
+                                &[],
+                                modelos_models::flash::vocabulary::MtpRows::all(m),
                             )
                             .unwrap_or_else(|e| {
                                 panic!("composed output HC slot{slot} rows{m}: {e:?}")
@@ -3152,7 +3195,7 @@ fn actual() {
                                 &places,
                                 &[],
                                 &[],
-                                &binding,
+                                modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                 None,
                                 registry,
                                 staging_layout(
@@ -3166,7 +3209,10 @@ fn actual() {
                                 ),
                                 key,
                                 &work,
+                                &work,
                                 &operands,
+                                &[],
+                                modelos_models::flash::vocabulary::MtpRows::all(m),
                             )
                             .unwrap_or_else(|e| panic!("composed MTP prompt rows{m}: {e:?}"));
                         if let Some(reference) = reference {
@@ -3273,13 +3319,16 @@ fn actual() {
                             &Nowhere,
                             &empty_plans,
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &composed_operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         )
                         .unwrap_or_else(|e| panic!("composed Experts slot{slot} rows{m}: {e:?}"));
                     let actual: Vec<_> = active_arguments(&model, &compiled, &frame, &entries)
@@ -3380,13 +3429,16 @@ fn actual() {
                             &Nowhere,
                             &final_plans,
                             &[],
-                            &binding,
+                            modelos_models::flash::vocabulary::StateBanks::One(&binding),
                             None,
                             registry,
                             staging(&frame, &mut stage, &mut push, &signal, local),
                             key,
                             &work,
+                            &work,
                             &composed_operands,
+                            &[],
+                            modelos_models::flash::vocabulary::MtpRows::all(m),
                         )
                         .unwrap_or_else(|e| {
                             panic!("composed last Experts slot{slot} rows{m}: {e:?}")
@@ -3468,13 +3520,16 @@ fn actual() {
                                     &Nowhere,
                                     &plans,
                                     &[],
-                                    &binding,
+                                    modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                     None,
                                     registry,
                                     staging(&frame, &mut stage, &mut push, &signal, local),
                                     key,
                                     &work,
+                                    &work,
                                     &exchange_operands,
+                                    &[],
+                                    modelos_models::flash::vocabulary::MtpRows::all(m),
                                 )
                                 .unwrap_or_else(|e| {
                                     panic!("composed exchange slot{slot} rows{m}: {e:?}")
@@ -3681,13 +3736,16 @@ fn actual() {
                                         &Nowhere,
                                         &plans,
                                         &[],
-                                        &binding,
+                                        modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                         None,
                                         registry,
                                         staging(&frame, &mut stage, &mut push, &signal, local),
                                         key,
                                         &work,
+                                        &work,
                                         &group_operands,
+                                        &[],
+                                        modelos_models::flash::vocabulary::MtpRows::all(m),
                                     )
                                     .unwrap();
                                 let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
@@ -3780,13 +3838,16 @@ fn actual() {
                                         &Nowhere,
                                         &plans,
                                         &[],
-                                        &binding,
+                                        modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                         None,
                                         registry,
                                         staging(&frame, &mut stage, &mut push, &signal, local),
                                         key,
                                         &work,
+                                        &work,
                                         &group_operands,
+                                        &[],
+                                        modelos_models::flash::vocabulary::MtpRows::all(m),
                                     )
                                     .unwrap_or_else(|e| {
                                         panic!(
@@ -3896,13 +3957,16 @@ fn actual() {
                                     &Nowhere,
                                     &mixed_plans,
                                     &[],
-                                    &binding,
+                                    modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                     None,
                                     registry,
                                     staging(&frame, &mut stage, &mut push, &signal, local),
                                     key,
                                     &work,
+                                    &work,
                                     &group_operands,
+                                    &[],
+                                    modelos_models::flash::vocabulary::MtpRows::all(m),
                                 )
                                 .unwrap();
                             let actual: Vec<_> =
@@ -4004,13 +4068,16 @@ fn actual() {
                                     &Nowhere,
                                     &bad_plans,
                                     &[],
-                                    &binding,
+                                    modelos_models::flash::vocabulary::StateBanks::One(&binding),
                                     None,
                                     registry,
                                     staging(&frame, &mut stage, &mut push, &signal, local),
                                     key,
                                     &work,
-                                    &bad_operands),
+                                    &work,
+                                    &bad_operands,
+                                    &[],
+                                    modelos_models::flash::vocabulary::MtpRows::all(m)),
                                     Err(gpu::Error::Invalid)), "a streamed miss cannot overwrite a retained cache hit through a physical alias");
                                 owner.unmap(alias);
                             }
@@ -4180,13 +4247,16 @@ fn actual() {
                     &Nowhere,
                     &[],
                     &[],
-                    &binding,
+                    modelos_models::flash::vocabulary::StateBanks::One(&binding),
                     Some(positions),
                     registry,
                     staging(&frame, &mut stage, &mut push, &signal, local),
                     key,
                     &work,
+                    &work,
                     &operands,
+                    &[],
+                    modelos_models::flash::vocabulary::MtpRows::all(m),
                 )
                 .unwrap_or_else(|e| panic!("composed QSA half layer{layer} rows{m}: {e:?}"));
             assert_eq!(composed.recording().roots, 1);
@@ -4696,10 +4766,10 @@ fn composed_decode_inputs_match_the_captured_launches() {
             let mut descriptors = vec![0; 1 << 20]; let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
             let program = model.compile_graph(&graph, 0..1, 1 << arch::segment::PRELUDE,
-                rows, arena.virtual_address(), &OriginalPorts(&model), &[], &[], &bank, None,
+                rows, arena.virtual_address(), &OriginalPorts(&model), &[], &[], modelos_models::flash::vocabulary::StateBanks::One(&bank), None,
                 Registry { entries: &entries, functions: &functions },
                 staging(&frame, &mut descriptors, &mut push, &signal, local),
-                Key { program: 700, segment: 0, bindings: 0 }, &work, &operands).unwrap();
+                Key { program: 700, segment: 0, bindings: 0 }, &work, &work, &operands, &[], modelos_models::flash::vocabulary::MtpRows::all(rows)).unwrap();
             let actual = active_arguments(&model, &program, &frame, &entries);
             let actual_qmds = active_qmds(&program, &frame);
             assert_eq!(actual.len(), 3);
@@ -4830,7 +4900,7 @@ print(json.dumps(result))
         for (rows,position,setup) in [(1728,1,true),(1221,1729,false)] {
             let work=[Work{handle:Handle{slot:0,generation:1},request:1,position,token:7,count:rows}];
             let input=Inputs{model:&model,ports:&ports,rows};
-            let p=model.compile_graph(&graph,0..1,(1<<flash::arch::segment::MTP)|if setup {1<<flash::arch::segment::MTP_SETUP}else{0},rows,arena.virtual_address(),&input,&[],&[],&bank,None,registry,staging(&frame,&mut stage,&mut push,&signal,local),Key{program:1,segment:position,bindings:1},&work,&operands).unwrap();
+            let p=model.compile_graph(&graph,0..1,(1<<flash::arch::segment::MTP)|if setup {1<<flash::arch::segment::MTP_SETUP}else{0},rows,arena.virtual_address(),&input,&[],&[],modelos_models::flash::vocabulary::StateBanks::One(&bank),None,registry,staging(&frame,&mut stage,&mut push,&signal,local),Key{program:1,segment:position,bindings:1},&work,&work,&operands,&[],modelos_models::flash::vocabulary::MtpRows::all(rows)).unwrap();
             let actual=active_arguments(&model,&p,&frame,&entries);let qmds=active_qmds(&p,&frame);
             let mut used=std::collections::BTreeSet::new();
             for (i,(index,args)) in actual.iter().enumerate() {

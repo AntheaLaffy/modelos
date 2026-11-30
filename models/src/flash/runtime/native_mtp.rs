@@ -498,7 +498,7 @@ impl<'a> NativeMtpFrame<'a> {
             .places(model, operands, input)
             .map_err(|_| gpu::Error::Invalid)?;
         let copies = self.counter_copy().map_err(|_| gpu::Error::Invalid)?;
-        model.compile_graph_with_input_work(
+        model.compile_graph(
             &self.graph,
             0..1,
             if complete {
@@ -511,7 +511,7 @@ impl<'a> NativeMtpFrame<'a> {
             &places,
             &[],
             &[],
-            bank,
+            crate::flash::vocabulary::StateBanks::One(bank),
             None,
             registry,
             storage,

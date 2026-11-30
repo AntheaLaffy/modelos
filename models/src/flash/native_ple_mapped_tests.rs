@@ -496,7 +496,7 @@ fn native_ple_graph_records_original_entries_with_charged_history_snapshots() {
                         &places,
                         &[],
                         &[],
-                        &bank,
+                        crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         Registry {
                             entries: &entries,
@@ -525,7 +525,10 @@ fn native_ple_graph_records_original_entries_with_charged_history_snapshots() {
                             bindings: 1,
                         },
                         &batch,
+                        &batch,
                         &maps,
+                        &[],
+                        crate::flash::vocabulary::MtpRows::all(rows),
                     )
                     .unwrap();
                 assert_eq!(program.recording().kernels, 3 + 8 * rows);

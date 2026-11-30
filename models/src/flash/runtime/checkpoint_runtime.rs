@@ -175,7 +175,7 @@ impl<'a> FlashSlot<'a> {
         let registry = self.registry.ok_or(Error::State)?;
         let mut storage = self.storage.take().ok_or(Error::State)?;
         let keep = Keep::snapshot(&mut storage);
-        let compiled = self.model().compile_graph_with_copies(
+        let compiled = self.model().compile_graph(
             &composition.graph,
             0..1,
             0,
@@ -184,7 +184,7 @@ impl<'a> FlashSlot<'a> {
             composition,
             &[],
             &[],
-            bank,
+            crate::flash::vocabulary::StateBanks::One(bank),
             None,
             registry,
             storage,
@@ -193,6 +193,7 @@ impl<'a> FlashSlot<'a> {
                 segment: 0,
                 bindings: self.activation_id,
             },
+            batch,
             batch,
             mappings,
             &copies[..count],

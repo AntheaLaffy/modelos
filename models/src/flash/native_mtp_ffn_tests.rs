@@ -424,7 +424,7 @@ fn mtp_ffn_compiles_in_the_common_vocabulary_with_retained_assets_and_segments()
                         &Port(&mixed),
                         &[],
                         &[],
-                        &bank,
+                        crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         Registry {
                             entries: &entries,
@@ -453,7 +453,10 @@ fn mtp_ffn_compiles_in_the_common_vocabulary_with_retained_assets_and_segments()
                             bindings: 1,
                         },
                         &batch,
+                        &batch,
                         &maps,
+                        &[],
+                        crate::flash::vocabulary::MtpRows::all(1),
                     )
                     .unwrap();
                 assert_eq!(p.recording().kernels, count);

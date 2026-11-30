@@ -62,13 +62,16 @@ impl<'a> DraftBatch<'a> {
             self,
             &[],
             &[],
-            bank,
+            crate::flash::vocabulary::StateBanks::One(bank),
             None,
             registry,
             storage,
             key,
             self.work,
+            self.work,
             operands,
+            &[],
+            crate::flash::vocabulary::MtpRows::all(self.work[0].count),
         )
     }
 }

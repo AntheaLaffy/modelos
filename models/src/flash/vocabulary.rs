@@ -488,7 +488,7 @@ impl<'plan, 'a> BankGroups<'plan, 'a> {
     }
 }
 #[derive(Clone, Copy)]
-enum StateBanks<'plan, 'a> {
+pub enum StateBanks<'plan, 'a> {
     One(&'a BankBinding<'a>),
     Groups(BankGroups<'plan, 'a>),
 }
@@ -2215,186 +2215,11 @@ impl<'image> Model<'image> {
     /// PRELUDE takes the exact `tokens` for these rows and the prepared PLE
     /// input through `Places::live` role PLE_INPUT. ROUTE copies ids to
     /// ROUTE_READBACK after the router, before its completion is published.
+    /// `input_work` supplies kernel input metadata; `batch` retains the whole
+    /// enclosing Step. Planned copies precede the graph in the same Program.
+    /// Grouped banks must cover exactly the graph's row count.
     #[allow(clippy::too_many_arguments)]
     pub fn compile_graph<'a>(
-        &'a self,
-        graph: &Graph<'_>,
-        layers: core::ops::Range<u32>,
-        segments: u32,
-        rows: u32,
-        arena: u64,
-        places: &dyn Places,
-        plans: &[GroupPlan<'_, 'a, 'image>],
-        tokens: &[u32],
-        bank: &'a BankBinding<'a>,
-        positions: Option<PositionRows<'a>>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_graph_with_copies(
-            graph,
-            layers,
-            segments,
-            rows,
-            arena,
-            places,
-            plans,
-            tokens,
-            bank,
-            positions,
-            registry,
-            storage,
-            key,
-            batch,
-            operands,
-            &[],
-            MtpRows::all(rows),
-        )
-    }
-    /// Same composer, preceded by the owner's already-planned state copies.
-    /// Copy records are borrowed only during recording; their actual mappings
-    /// remain in the same Step's operands through every accepted reader.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_graph_with_copies<'a>(
-        &'a self,
-        graph: &Graph<'_>,
-        layers: core::ops::Range<u32>,
-        segments: u32,
-        rows: u32,
-        arena: u64,
-        places: &dyn Places,
-        plans: &[GroupPlan<'_, 'a, 'image>],
-        tokens: &[u32],
-        bank: &'a BankBinding<'a>,
-        positions: Option<PositionRows<'a>>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        copies: &[(u64, u64, u64)],
-        mtp: MtpRows,
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_graph_banks(
-            graph,
-            layers,
-            segments,
-            rows,
-            arena,
-            places,
-            plans,
-            tokens,
-            StateBanks::One(bank),
-            positions,
-            registry,
-            storage,
-            key,
-            batch,
-            batch,
-            operands,
-            copies,
-            mtp,
-        )
-    }
-    /// Same architecture graph and recorder, with an immutable bank-group row
-    /// table. The complete engine batch remains the Program's retirement proof.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_graph_banked_with_copies<'a>(
-        &'a self,
-        graph: &Graph<'_>,
-        layers: core::ops::Range<u32>,
-        segments: u32,
-        rows: u32,
-        arena: u64,
-        places: &dyn Places,
-        plans: &[GroupPlan<'_, 'a, 'image>],
-        tokens: &[u32],
-        banks: BankGroups<'_, 'a>,
-        positions: Option<PositionRows<'a>>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-        copies: &[(u64, u64, u64)],
-        mtp: MtpRows,
-    ) -> gpu::Result<Program<'a, 'image>> {
-        if banks.rows() != rows {
-            return Err(gpu::Error::Invalid);
-        }
-        self.compile_graph_banks(
-            graph,
-            layers,
-            segments,
-            rows,
-            arena,
-            places,
-            plans,
-            tokens,
-            StateBanks::Groups(banks),
-            positions,
-            registry,
-            storage,
-            key,
-            batch,
-            batch,
-            operands,
-            copies,
-            mtp,
-        )
-    }
-    /// Record kernels from explicit input Work metadata while retaining the
-    /// complete enclosing Step batch as the Program's retirement proof.
-    /// Input Work is consumed during recording; its mapped data and every bank
-    /// remain in the retained operands. No completed Program is retagged.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_graph_with_input_work<'a>(
-        &'a self,
-        graph: &Graph<'_>,
-        layers: core::ops::Range<u32>,
-        segments: u32,
-        rows: u32,
-        arena: u64,
-        places: &dyn Places,
-        plans: &[GroupPlan<'_, 'a, 'image>],
-        tokens: &[u32],
-        bank: &'a BankBinding<'a>,
-        positions: Option<PositionRows<'a>>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        input_work: &[Work],
-        operands: &'a [&'a Mapping],
-        copies: &[(u64, u64, u64)],
-        mtp: MtpRows,
-    ) -> gpu::Result<Program<'a, 'image>> {
-        self.compile_graph_banks(
-            graph,
-            layers,
-            segments,
-            rows,
-            arena,
-            places,
-            plans,
-            tokens,
-            StateBanks::One(bank),
-            positions,
-            registry,
-            storage,
-            key,
-            batch,
-            input_work,
-            operands,
-            copies,
-            mtp,
-        )
-    }
-    #[allow(clippy::too_many_arguments)]
-    fn compile_graph_banks<'a>(
         &'a self,
         graph: &Graph<'_>,
         layers: core::ops::Range<u32>,
@@ -2415,6 +2240,11 @@ impl<'image> Model<'image> {
         copies: &[(u64, u64, u64)],
         mtp: MtpRows,
     ) -> gpu::Result<Program<'a, 'image>> {
+        if let StateBanks::Groups(groups) = banks {
+            if groups.rows() != rows {
+                return Err(gpu::Error::Invalid);
+            }
+        }
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
             .record_sequence(registry, storage, key, batch, operands, |sequence| {

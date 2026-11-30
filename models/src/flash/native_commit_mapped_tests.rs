@@ -242,7 +242,7 @@ fn native_commit_graph_records_every_retained_layer_before_version_publication()
                         let mut push_words = std::vec![0;16384/4];
                         let signal = UnsafeCell::new(0);
                         let p = model
-                            .compile_graph_with_copies(
+                            .compile_graph(
                                 window.commit(),
                                 0..g.layers,
                                 1 << arch::segment::COMMIT,
@@ -251,7 +251,7 @@ fn native_commit_graph_records_every_retained_layer_before_version_publication()
                                 &places,
                                 &[],
                                 &[],
-                                &bank,
+                                crate::flash::vocabulary::StateBanks::One(&bank),
                                 None,
                                 Registry {
                                     entries: &entries,
@@ -281,6 +281,7 @@ fn native_commit_graph_records_every_retained_layer_before_version_publication()
                                     segment: keep,
                                     bindings: 1,
                                 },
+                                &batch,
                                 &batch,
                                 &maps,
                                 &[],

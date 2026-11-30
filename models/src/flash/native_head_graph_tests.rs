@@ -427,7 +427,7 @@ fn full_head_compiles_through_original_entry_registry_and_retains_mappings() {
                         &Ports(&residual),
                         &[],
                         &[],
-                        &bank,
+                        crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         Registry {
                             entries: &entries,
@@ -456,7 +456,10 @@ fn full_head_compiles_through_original_entry_registry_and_retains_mappings() {
                             bindings: 1,
                         },
                         &work,
+                        &work,
                         &operands,
+                        &[],
+                        crate::flash::vocabulary::MtpRows::all(rows),
                     )
                     .unwrap();
                 assert_eq!(p.recording().kernels, if rows == 1 { 5 } else { 6 });

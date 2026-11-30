@@ -459,7 +459,7 @@ fn banked_gdn(
         let program = {
             let table = groups.groups().to_vec();
             model
-                .compile_graph_banked_with_copies(
+                .compile_graph(
                     &graph,
                     0..1,
                     1 << arch::segment::ATTENTION,
@@ -468,7 +468,7 @@ fn banked_gdn(
                     &Ports(&inputs),
                     &[],
                     &[],
-                    BankGroups::new(&table, 3).unwrap(),
+                    crate::flash::vocabulary::StateBanks::Groups(BankGroups::new(&table, 3).unwrap()),
                     None,
                     crate::flash::program::Registry {
                         entries: &entries,
@@ -501,6 +501,7 @@ fn banked_gdn(
                         segment: 1,
                         bindings: 1,
                     },
+                    &works,
                     &works,
                     &maps,
                     &[],
@@ -1307,7 +1308,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
             let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
             let program = model
-                .compile_graph_banked_with_copies(
+                .compile_graph(
                     &graph,
                     layer..layer + 1,
                     1 << arch::segment::ATTENTION,
@@ -1316,7 +1317,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                     &ports,
                     &[],
                     &[],
-                    groups,
+                    crate::flash::vocabulary::StateBanks::Groups(groups),
                     None,
                     crate::flash::program::Registry {
                         entries: &entries,
@@ -1349,6 +1350,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
                         segment: 1,
                         bindings: 1,
                     },
+                    &works,
                     &works,
                     &maps,
                     &[],

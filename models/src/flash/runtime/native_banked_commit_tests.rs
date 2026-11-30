@@ -482,7 +482,7 @@ pub(super) fn exercise(
             let mut push = vec![0; 1024];
             let signal = UnsafeCell::new(0);
             let program = model
-                .compile_graph_banked_with_copies(
+                .compile_graph(
                     graph,
                     0..g.layers,
                     segments,
@@ -491,7 +491,7 @@ pub(super) fn exercise(
                     places,
                     &[],
                     &[],
-                    groups,
+                    crate::flash::vocabulary::StateBanks::Groups(groups),
                     None,
                     crate::flash::program::Registry {
                         entries: &entries,
@@ -524,6 +524,7 @@ pub(super) fn exercise(
                         segment: 1,
                         bindings: 1,
                     },
+                    &works,
                     &works,
                     &maps,
                     &[],

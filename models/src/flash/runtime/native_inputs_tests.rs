@@ -471,7 +471,7 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                         &places,
                         &[],
                         &[],
-                        &bank,
+                        crate::flash::vocabulary::StateBanks::One(&bank),
                         None,
                         flash::program::Registry {
                             entries: &entries,
@@ -500,7 +500,10 @@ fn native_input_copies_compile_without_any_captured_live_mapping() {
                             bindings: 1,
                         },
                         &works,
+                        &works,
                         &maps,
+                        &[],
+                        crate::flash::vocabulary::MtpRows::all(3),
                     )
                     .unwrap();
                 assert_eq!(program.recording().kernels, 3);
