@@ -165,6 +165,10 @@ impl<'a> SlotStorage<'a> {
         expected.same_view(actual).then_some(offset)
     }
 
+    fn contains_extra(self, range: MappedRange<'_>) -> bool {
+        self.extra.is_some_and(|extra| Self::port_offset(extra, range).is_some())
+    }
+
     fn data_offset(self, range: MappedRange<'_>) -> Option<(usize, u64)> {
         self.data_ports()
             .into_iter()
@@ -489,12 +493,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
         || !descriptor_source_matches
         || !areas.push.same_bytes(storage.push)
         || !areas.signal.same_bytes(storage.signal)
-        || extra_ports.any(|port| {
-            areas
-                .extra
-                .and_then(|extra| SlotStorage::port_offset(extra, port))
-                .is_none()
-        })
+        || extra_ports.any(|port| !areas.contains_extra(port))
     {
         return Err(Error::Invalid);
     }
@@ -553,7 +552,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     pub(super) fn validate_step_scratch(&self, range: MappedRange<'_>, bytes: usize) -> Result<()> {
         if range.bytes() != bytes as u64
             || range.address() & (core::mem::align_of::<u64>() as u64 - 1) != 0
-            || self.slot.storage().extra.is_none_or(|extra| SlotStorage::port_offset(extra, range).is_none())
+            || !self.slot.storage().contains_extra(range)
             || self.workers.iter().any(|flag| flag.range().overlaps(range))
             || self.storage.timing.is_some_and(|timing| timing.range().overlaps(range))
         {
