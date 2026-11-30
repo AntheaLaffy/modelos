@@ -48,3 +48,19 @@ have no production constructor outside C4 itself. C7 can supply exact
 committed C5 Version or C8 per-pass costs from `Work`. Please land the C4/C8
 production snapshot producer before asking C7 to delete `legacy_step`; C7 will
 then call the single C3 planner port and will not synthesize these values.
+
+## 2026-11-30 quote 535: remove the model-bind compatibility chain
+
+C7 Acceptance still passes `Option<PreparationBinding>` to
+`Model::bind_execution_with_program_preparation`, whose default implementation
+forwards to the old `bind_execution` signature. The Model trait also defaults
+`preparation_layout*` and eager shape to the old path. Under quote 535 this
+cannot remain. In the same C8 feature, make the new preparation/bind contract
+the sole signature, update every model implementation/caller, and delete the
+old `bind_execution` method and default forwarding body. Then notify C7 so
+Acceptance can delete its `None` branch rather than adapting it.
+
+The other required same-feature deletion remains the C4 production snapshot:
+construct real ready requests, committed Versions and pass demands before
+selection, switch the C7 caller to C3's retained planner/slot, and delete
+`legacy_step` plus the old `step_plan` path. No intermediate adapter is valid.
