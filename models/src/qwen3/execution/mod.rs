@@ -905,8 +905,8 @@ impl<'a> Native<'a> {
                         &mut architecture,
                     )?;
                     let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
-                        .with_shape_classes(qwen3::arch::dense_shapes())?
-                        .with_template_revision(
+                        .with_shape_classes(
+                            qwen3::arch::dense_shapes(),
                             qwen3::arch::DENSE_GRAPH_VERSION,
                             qwen3::arch::DENSE_VOCABULARY_ABI,
                         )?;

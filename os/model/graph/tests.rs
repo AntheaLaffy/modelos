@@ -529,7 +529,7 @@ fn shape_declarations_define_passes_and_template_identity() {
     };
     let declared = [shape];
     let ambiguous = [shape, shape];
-    let bound = graph.with_shape_classes(&declared).unwrap();
+    let bound = graph.with_shape_classes(&declared, 5, 9).unwrap();
 
     assert_eq!(bound.shape_class(shape.id), Ok(shape));
     assert_eq!(bound.shape_class(ShapeClassId(8)), Err(Error::Invalid));
@@ -541,17 +541,16 @@ fn shape_declarations_define_passes_and_template_identity() {
         slot: 6,
         generation: 3,
     };
-    assert_eq!(bound.template_key(image, shape.id), None);
+    assert_eq!(graph.template_key(image, shape.id), None);
     assert!(matches!(
-        bound.with_template_revision(0, 9),
+        graph.with_shape_classes(&declared, 0, 9),
         Err(Error::Invalid)
     ));
     assert!(matches!(
-        bound.with_template_revision(5, 0),
+        graph.with_shape_classes(&declared, 5, 0),
         Err(Error::Invalid)
     ));
-    let versioned = bound.with_template_revision(5, 9).unwrap();
-    let key = versioned.template_key(image, shape.id).unwrap();
+    let key = bound.template_key(image, shape.id).unwrap();
     assert_eq!(
         key,
         TemplateKey {
@@ -561,9 +560,9 @@ fn shape_declarations_define_passes_and_template_identity() {
             vocabulary_abi: 9
         }
     );
-    assert_eq!(versioned.template_key(image, ShapeClassId(8)), None);
+    assert_eq!(bound.template_key(image, ShapeClassId(8)), None);
     assert_ne!(
-        versioned.template_key(
+        bound.template_key(
             crate::resources::ObjectId {
                 generation: 4,
                 ..image
@@ -573,21 +572,21 @@ fn shape_declarations_define_passes_and_template_identity() {
         Some(key),
     );
     assert_ne!(
-        bound
-            .with_template_revision(6, 9)
+        graph
+            .with_shape_classes(&declared, 6, 9)
             .unwrap()
             .template_key(image, shape.id),
         Some(key)
     );
     assert_ne!(
-        bound
-            .with_template_revision(5, 10)
+        graph
+            .with_shape_classes(&declared, 5, 10)
             .unwrap()
             .template_key(image, shape.id),
         Some(key)
     );
     assert!(matches!(
-        graph.with_shape_classes(&ambiguous),
+        graph.with_shape_classes(&ambiguous, 5, 9),
         Err(Error::Invalid)
     ));
 }
@@ -727,7 +726,7 @@ fn declared_ports_follow_the_same_shape_layer_and_segment_selection() {
     }];
     let graph = Graph::parse(&bytes)
         .unwrap()
-        .with_shape_classes(&declarations)
+        .with_shape_classes(&declarations, 1, 1)
         .unwrap();
     let mut ports = Vec::new();
     visit_declared_ports(&graph, class, 6, 1..2, |layer, role| {

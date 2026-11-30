@@ -235,9 +235,7 @@ mod tests {
         let used = dense_decode(32, 4096, 11_008, 32, 8, 128, &mut bytes).unwrap();
         let graph = Graph::parse(&bytes[..used])
             .unwrap()
-            .with_shape_classes(dense_shapes())
-            .unwrap()
-            .with_template_revision(DENSE_GRAPH_VERSION, DENSE_VOCABULARY_ABI)
+            .with_shape_classes(dense_shapes(), DENSE_GRAPH_VERSION, DENSE_VOCABULARY_ABI)
             .unwrap();
         let shape = graph.shape_class(DENSE_DECODE_CLASS).unwrap();
         assert_eq!(shape.passes, &DENSE_DECODE_PASSES);

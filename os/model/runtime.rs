@@ -513,7 +513,7 @@ mod serving_contract_tests {
             id,
             passes: &[pass],
         }];
-        let graph = graph.with_shape_classes(&shapes).unwrap();
+        let graph = graph.with_shape_classes(&shapes, 1, 1).unwrap();
         let binding = ModelGraphBinding::new(graph, id).unwrap();
         assert_eq!(binding.shape(), shapes[0]);
         assert_eq!(binding.graph().stage(0).unwrap().operands[0], operand);

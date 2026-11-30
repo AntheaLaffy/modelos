@@ -168,9 +168,8 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let used = qwen3::arch::dense_decode(32, 4096, 11_008, 32, 8, 128, &mut graph_bytes).unwrap();
     let graph = Graph::parse(&graph_bytes[..used])
         .unwrap()
-        .with_shape_classes(qwen3::arch::dense_shapes())
-        .unwrap()
-        .with_template_revision(
+        .with_shape_classes(
+            qwen3::arch::dense_shapes(),
             qwen3::arch::DENSE_GRAPH_VERSION,
             qwen3::arch::DENSE_VOCABULARY_ABI,
         )
