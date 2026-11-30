@@ -121,6 +121,15 @@ pub struct ClassReply {
     pub accepted: bool,
     pub error: u32,
 }
+/// The control operation runs once. A short transport write keeps its reply.
+#[derive(Clone, Copy)]
+pub enum ControlResponse {
+    Management(ControlReply),
+    Activation(crate::Result<crate::engine::LoadOperation>),
+    Policy(PolicyReply),
+    Class(ClassReply),
+    Attach(crate::Result<AttachedPolicy>),
+}
 /// Owner-private connection state. Storage lives in the owner, not here.
 #[derive(Clone, Copy)]
 pub struct Connection {
@@ -181,20 +190,7 @@ pub struct Connection {
     pub text_id: u32,
     /// Held this admission pass, so a Model's waiters keep arrival order.
     pub held: u64,
-    /// Frozen management reply across partial transport writes.
-    pub control_reply: Option<ControlReply>,
-    /// Immutable per-response snapshot; partial writes cannot post twice or
-    /// change the length when the activation advances on a later pass.
-    pub activation_reply: Option<crate::Result<crate::engine::LoadOperation>>,
-    /// The policy reply, frozen when the route answered. It carries the name
-    /// and the table a scene records, which `ControlReply` does not, and it is
-    /// a copy so a later pass cannot change a body already on the wire.
-    pub policy_reply: Option<PolicyReply>,
-    pub class_reply: Option<ClassReply>,
-    /// The answer to a policy object's attachment (`policy-object`): the
-    /// Instance, the object's bytes and ABI version, and the table its
-    /// mechanism reads afterwards. Frozen for the same reason.
-    pub attach_reply: Option<crate::Result<AttachedPolicy>>,
+    pub control: Option<ControlResponse>,
     /// Terminal publication awaiting transport flush and the separate Request release.
     pub retiring: Option<crate::Event>,
     pub retiring_more: [Option<crate::Event>; crate::server::body::MAX_REQUESTS - 1],
@@ -262,11 +258,7 @@ impl Connection {
         cancelled: false,
         text_id: 0,
         held: 0,
-        control_reply: None,
-        policy_reply: None,
-        class_reply: None,
-        attach_reply: None,
-        activation_reply: None,
+        control: None,
         retiring: None,
         retiring_more: [None; crate::server::body::MAX_REQUESTS - 1],
         framed_rows: [None; crate::server::body::MAX_REQUESTS],

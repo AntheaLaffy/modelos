@@ -492,7 +492,9 @@ fn copy_and_unheld_load_receipts_post_once_and_survive_short_writes() {
     };
     let mut out = std::vec![0u8; 512];
     assert_eq!(control_reply(&mut t, &mut c, &mut input, &mut out), Ok(0));
-    let op = c[0].activation_reply.unwrap().unwrap();
+    let Some(ControlResponse::Activation(Ok(op))) = c[0].control else {
+        panic!("copy operation must stay queued");
+    };
     assert_eq!(op.class, crate::engine::policy::schedule::Class::Batch);
     assert_eq!(op.vram_share, Some(u64::MAX));
     unsafe {
@@ -1563,7 +1565,7 @@ fn a_policy_object_body_waits_for_its_whole_object_then_attaches() {
     let mut t = wired(b"");
     control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
     assert!(
-        c[0].attach_reply.is_none(),
+        c[0].control.is_none(),
         "a declared byte is still missing"
     );
     assert_eq!(c[0].tx_sent, 0);
@@ -1661,7 +1663,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
     c[0].used = true;
     c[0].phase = Phase::Body;
     c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
-    c[0].attach_reply = Some(Ok(crate::server::stage::AttachedPolicy {
+    c[0].control = Some(ControlResponse::Attach(Ok(crate::server::stage::AttachedPolicy {
         instance: 3,
         bytes: 8192,
         version: 1,
@@ -1673,7 +1675,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
             tail_skip: 0,
             ram_keep: 0,
         },
-    }));
+    })));
     let mut input = std::vec![std::vec::Vec::new(); 1];
     let mut t = wired(b"");
     let mut out = std::vec![0u8; 1024];
@@ -1706,7 +1708,7 @@ fn a_policy_object_reply_parses_as_the_json_the_client_reads() {
     c[0].used = true;
     c[0].phase = Phase::Body;
     c[0].route = crate::server::http::Route::PolicyObject { instance: 3 };
-    c[0].attach_reply = Some(Err(Error::Invalid));
+    c[0].control = Some(ControlResponse::Attach(Err(Error::Invalid)));
     let mut t = wired(b"");
     for _ in 0..100 {
         control_reply(&mut t, &mut c, &mut input, &mut out).unwrap();
@@ -1736,13 +1738,13 @@ fn a_policy_reply_parses_as_the_json_the_client_reads() {
         instance: 3,
         policy: crate::engine::Policy::Lru,
     };
-    c[0].policy_reply = Some(crate::server::stage::PolicyReply {
+    c[0].control = Some(ControlResponse::Policy(crate::server::stage::PolicyReply {
         instance: 3,
         policy: crate::engine::Policy::Lru,
         placement: crate::engine::Policy::Lru.placement(),
         accepted: true,
         error: 0,
-    });
+    }));
     let mut t = wired(b"");
     let mut out = std::vec![0u8; 1024];
     for _ in 0..100 {

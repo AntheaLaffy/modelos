@@ -136,32 +136,7 @@ impl Route {
     /// `Unknown`, is answered here: a client that gets no answer waits, and a
     /// client that gets 200 believes the verb happened.
     pub fn control_plane(self) -> bool {
-        match self {
-            Route::Generate(_) => false,
-            Route::Control(_)
-            | Route::Park(_)
-            | Route::Activate(_)
-            | Route::Instance(_)
-            | Route::PrefixFlush(_)
-            | Route::PrefixSpill(_)
-            | Route::Load(_)
-            | Route::Copy(_)
-            | Route::CopyClass { .. }
-            | Route::CopyConfigured { .. }
-            | Route::LoadOperation(_)
-            | Route::Unload(_)
-            | Route::Stats
-            | Route::ProfileReset { .. }
-            | Route::GpuPath(_)
-            | Route::Policy { .. }
-            | Route::Class { .. }
-            | Route::VramShare { .. }
-            | Route::PolicyObject { .. }
-            | Route::FlushCache
-            | Route::CopyProbe
-            | Route::ServerInfo
-            | Route::Unknown => true,
-        }
+        !matches!(self, Route::Generate(_))
     }
 
     /// Whether this build serves this route. `Unknown` and a `control/` path

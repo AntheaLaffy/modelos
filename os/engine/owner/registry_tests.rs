@@ -610,8 +610,11 @@ fn workload_class_belongs_to_the_logical_instance_and_survives_owner_passes() {
             crate::server::serve::control_reply(&mut t, &mut c, &mut input, &mut out),
             Ok(0)
         );
-        assert_eq!(c[0].class_reply.unwrap().class, Some(Class::Batch));
-        assert_eq!(c[0].class_reply.unwrap().vram_share, Some(9 << 30));
+        let Some(crate::server::stage::ControlResponse::Class(reply)) = c[0].control else {
+            panic!("short write must retain the class reply");
+        };
+        assert_eq!(reply.class, Some(Class::Batch));
+        assert_eq!(reply.vram_share, Some(9 << 30));
         crate::engine::set_instance_vram_share(id, 8 << 30).unwrap();
         crate::engine::owner::set_instance_class(id, Class::Latency).unwrap();
         for _ in 0..200 {
