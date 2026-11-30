@@ -143,19 +143,6 @@ impl ArgumentSlot {
         Ok(())
     }
 
-    /// Reuse the original range while expecting the relocated CB0 pointer.
-    pub(super) fn at_base(mut self, descriptor_base: u64) -> Result<Self> {
-        let address = descriptor_base
-            .checked_add(self.bank.bank as u64)
-            .ok_or(Error::Bounds)?;
-        if address == 0 || address & 63 != 0 || address >= 1 << 40 {
-            return Err(Error::Invalid);
-        }
-        self.bank.constant0[0] = (address >> 6) as u32;
-        self.bank.constant0[1] = (self.bank.constant0[1] & !0x7ffff) | (address >> 38) as u32;
-        Ok(self)
-    }
-
     pub(super) fn check(self, descriptors: &[u8]) -> Result<Range<usize>> {
         self.bank.checked_qmd(descriptors)?;
         let start = self.bank.start + self.offset;

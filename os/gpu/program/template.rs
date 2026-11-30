@@ -126,59 +126,6 @@ impl<'a> ProgramTemplate<'a> {
         relocation::apply(self.relocations, &self.original, storage)
     }
 
-    /// Reuse a populated CPU slot whose original Program uploads descriptors
-    /// to its distinct GPU destination. Only declared data fields are written.
-    ///
-    /// # Safety
-    /// Storage is the same slot populated by this template, with unchanged
-    /// command bytes except its declared patches and with all earlier users
-    /// actually drained. The CPU descriptor source has no device writer.
-    /// The caller verifies the unchanged Space, Context, Channel and
-    /// Mapping owners and retains all current operands through drainage.
-    pub unsafe fn refresh_fixed_slot(
-        &self,
-        storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
-        arguments: &[&[u8]],
-    ) -> Result<Recording> {
-        self.check_patch_count(copies, arguments)?;
-        if storage.descriptor_source.is_none() || storage.initialize_context {
-            return Err(Error::Invalid);
-        }
-        self.original.check_storage(storage)?;
-        self.patch(storage, copies, arguments)
-    }
-
-    /// Reuse an already materialized second slot without rebuilding its
-    /// command addresses or restoring its CPU descriptor image.
-    ///
-    /// # Safety
-    /// As for refresh_fixed_slot, but the slot was materialized by this
-    /// template at its current relocation binding. Keep the actual
-    /// Mapping, operands and exclusive drained CPU storage alive.
-    pub unsafe fn refresh_relocated_slot(
-        &self,
-        storage: &mut Storage<'_>,
-        copies: &[CopyOperands],
-        arguments: &[&[u8]],
-    ) -> Result<Recording> {
-        self.check_patch_count(copies, arguments)?;
-        if storage.descriptor_source.is_none() {
-            return Err(Error::Invalid);
-        }
-        self.original.check_relocation_storage(storage)?;
-        let target = relocation::SlotAddresses::for_storage(storage);
-        for (slot, operands) in self.copy_slot.iter().zip(copies) {
-            slot.on_signal(target.signal)?
-                .patch(*operands, storage.push_words)?;
-        }
-        for (slot, bytes) in self.arguments.iter().zip(arguments) {
-            slot.at_base(target.descriptors)?
-                .patch(bytes, storage.descriptor_bytes)?;
-        }
-        relocation::recording_for(&self.original, target)
-    }
-
     fn check_patch_count(&self, copies: &[CopyOperands], arguments: &[&[u8]]) -> Result<()> {
         if copies.len() != usize::from(self.copy_slot.is_some())
             || arguments.len() != self.arguments.len()

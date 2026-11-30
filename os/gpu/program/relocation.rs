@@ -280,11 +280,6 @@ pub(super) fn apply(
             )?,
         }
     }
-    recording_for(source, new)
-}
-
-pub(super) fn recording_for(source: &RecordedProgram<'_>, new: SlotAddresses) -> Result<Recording> {
-    let old = source.slot_addresses();
     let mut recording = source.recording();
     let root = recording
         .first_root

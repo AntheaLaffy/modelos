@@ -1765,26 +1765,6 @@ mod encoding_tests {
             &storage.push_words[23 + 9..done.words],
             &original_push[23 + 9..done.words]
         );
-
-        assert_eq!(&storage.push_words[..23], &original_push[..23]);
-        let new_arg = 23_u64.to_le_bytes();
-        let new_copy = [CopyOperands {
-            bytes: 2048,
-            ..operands[0]
-        }];
-        // Only the CPU source is edited. The published Program already
-        // transfers it before its first root.
-        assert_eq!(
-            unsafe { template.refresh_fixed_slot(&mut storage, &new_copy, &[&new_arg]) },
-            Ok(done),
-        );
-        assert_eq!(&storage.descriptor_bytes[..0x380], &before[..0x380]);
-        assert_eq!(&storage.descriptor_bytes[0x380..0x388], &new_arg);
-        assert_eq!(
-            &storage.descriptor_bytes[0x388..done.bytes],
-            &before[0x388..done.bytes]
-        );
-        assert_eq!(storage.push_words[23 + 8], 2048);
         assert_eq!(&storage.push_words[..23], &original_push[..23]);
     }
 
@@ -2025,33 +2005,6 @@ mod encoding_tests {
             fresh.descriptors()
         );
         assert_eq!(&target.push_words[..rebound.words], fresh.push_words());
-
-        let next_argument = 0x2478_u64.to_le_bytes();
-        let next_copy = CopyOperands {
-            bytes: 2048,
-            ..new_copy
-        };
-        // This fixture never submitted the slot. Its CPU command source
-        // still holds this template's exact relocation binding.
-        let refreshed = unsafe {
-            template.refresh_relocated_slot(&mut target, &[next_copy], &[&next_argument])
-        }
-        .unwrap();
-        let mut third = Slot::new();
-        let mut fresh_storage = third.storage(&to);
-        let mut third_sites = [RelocationSlot::EMPTY; 20];
-        let (third, _, _, _) = record(
-            &mut fresh_storage,
-            &mut third_sites,
-            next_copy,
-            next_argument,
-        );
-        assert_eq!(refreshed, third.recording());
-        assert_eq!(
-            &target.descriptor_bytes[..refreshed.bytes],
-            third.descriptors()
-        );
-        assert_eq!(&target.push_words[..refreshed.words], third.push_words());
     }
 
     #[test]
