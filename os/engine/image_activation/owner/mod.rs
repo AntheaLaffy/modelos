@@ -3218,7 +3218,14 @@ mod cold_tests {
                 bytes: 302149632,
             });
             let mut queue = Queue::new();
-            assert_eq!(queue.copy(Some(2)), Err(crate::Error::Stale));
+            assert_eq!(
+                queue.copy_configured(
+                    Some(2),
+                    crate::engine::policy::schedule::Class::default(),
+                    None
+                ),
+                Err(crate::Error::Stale)
+            );
             // RQ1-large count-2 advertised source 2 before register() had
             // published its key/name. copies/post/2 then returned Stale and
             // all five Flash requests went to /generate/unregistered-1.
@@ -3243,7 +3250,13 @@ mod cold_tests {
                 (source.slot, source.device, source.bytes),
                 (1, 3, 302149632)
             );
-            let copy = queue.copy(Some(source.slot + 1)).unwrap();
+            let copy = queue
+                .copy_configured(
+                    Some(source.slot + 1),
+                    crate::engine::policy::schedule::Class::default(),
+                    None,
+                )
+                .unwrap();
             assert_eq!(copy.source, 2);
             assert_eq!(copy.state, crate::engine::owner::loading::State::Queued);
             assert_eq!(copy.instance, 0, "metadata registration is not Ready");
@@ -3676,7 +3689,13 @@ mod cold_tests {
                 Site::Resources,
                 Site::Acceptance,
             ] {
-                let op = queue.copy(Some(2797)).unwrap();
+                let op = queue
+                    .copy_configured(
+                        Some(2797),
+                        crate::engine::policy::schedule::Class::default(),
+                        None,
+                    )
+                    .unwrap();
                 queue.begin(op.operation).unwrap();
                 let id = queue
                     .register(

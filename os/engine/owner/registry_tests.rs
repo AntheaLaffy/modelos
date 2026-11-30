@@ -263,7 +263,14 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
         queue.publish(3, 18, b"other-image").unwrap();
         let before = crate::platform::objects::free_bytes();
         assert_eq!(queue.load(Select::Key(99)), Err(Error::Stale));
-        assert_eq!(queue.copy(Some(99)), Err(Error::Stale));
+        assert_eq!(
+            queue.copy_configured(
+                Some(99),
+                crate::engine::policy::schedule::Class::default(),
+                None
+            ),
+            Err(Error::Stale)
+        );
         assert_eq!(crate::platform::objects::free_bytes(), before);
         for copy in [false, true] {
             // No registry Instance holds this published Image at entry.
@@ -339,7 +346,13 @@ fn copies_and_load_of_an_unheld_image_register_before_the_actual_activation_fenc
             get(id).unwrap().retire().unwrap();
             destroy(id).unwrap();
         }
-        let failed = queue.copy(Some(3)).unwrap();
+        let failed = queue
+            .copy_configured(
+                Some(3),
+                crate::engine::policy::schedule::Class::default(),
+                None,
+            )
+            .unwrap();
         queue.begin(failed.operation).unwrap();
         assert_eq!(
             queue.register(

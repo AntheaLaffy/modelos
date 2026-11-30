@@ -71,16 +71,6 @@ impl Queue {
         self.images.push(Image { source, key, name });
         Ok(())
     }
-    pub fn copy(&mut self, source: Option<u64>) -> Result<Operation> {
-        self.copy_classified(source, crate::engine::policy::schedule::Class::default())
-    }
-    pub fn copy_classified(
-        &mut self,
-        source: Option<u64>,
-        class: crate::engine::policy::schedule::Class,
-    ) -> Result<Operation> {
-        self.copy_configured(source, class, None)
-    }
     pub fn copy_configured(
         &mut self,
         source: Option<u64>,
@@ -230,13 +220,19 @@ pub(crate) unsafe fn publish(source: u64, key: u64, name: &'static [u8]) -> Resu
     (&mut *core::ptr::addr_of_mut!(QUEUE)).publish(source, key, name)
 }
 pub fn post_image_copy(source: Option<u64>) -> Result<Operation> {
-    unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy(source) }
+    unsafe {
+        (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(
+            source,
+            crate::engine::policy::schedule::Class::default(),
+            None,
+        )
+    }
 }
 pub fn post_image_copy_classified(
     source: Option<u64>,
     class: crate::engine::policy::schedule::Class,
 ) -> Result<Operation> {
-    unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_classified(source, class) }
+    unsafe { (&mut *core::ptr::addr_of_mut!(QUEUE)).copy_configured(source, class, None) }
 }
 pub fn post_image_copy_configured(
     source: Option<u64>,
