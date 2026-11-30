@@ -1,20 +1,31 @@
 // SPDX-License-Identifier: MIT
-//! MTP passes on the existing native Step and GPU device. No post/poll loop.
-//! The engine Work stays fixed; candidate rows are metadata over its leases.
-use super::{kv_error, Native};
-use core::{cell::UnsafeCell, task::Poll};
+//! Retained hybrid passes and data-only peers in the engine's original Step.
+use super::{kv_error, preparation::StepStorage, Native, Readback, RetainedRound};
 use crate::{
-    qwen3::program::Product,
-    qwen3_5::{self, rounds::Recipe, workspace::Buffer},
+    qwen3::{
+        native::metadata::KvAssignment,
+        program::{InputUpload, Product},
+    },
+    qwen3_5::{self, compile::Recipe, rounds::Rounds, speculation::Speculation, workspace::Buffer},
 };
-use crate::qwen3_5::speculation::Speculation;
+use core::{
+    cell::{Cell, UnsafeCell},
+    mem::MaybeUninit,
+    sync::atomic::{AtomicU32, Ordering},
+    task::Poll,
+};
 use modelos_core::{
-    gpu::execution::Key,
+    gpu::{
+        self,
+        program::{CoherentFlag, CopyOperands, CopySlot, Sequence, WorkerCopy},
+    },
     memory::state::transfer::MappedRange,
-    model::RoundStage,
-    step::{Node, Op},
+    model::program::{PreparedProgramStep, RetiredStep, SlotLease, StepId},
+    step::{Node, Op, Rows},
     Error, Phase, Result, Work,
 };
+const ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
+const FLAGS: usize = 4 * ROWS;
 const EMPTY: Work = Work {
     handle: modelos_core::Handle {
         slot: 0,
@@ -25,428 +36,385 @@ const EMPTY: Work = Work {
     count: 0,
     token: 0,
 };
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Pass {
-    Target,
-    Prime {
-        request: usize,
-        first: u32,
-        count: u32,
-    },
-    Second {
-        request: usize,
-    },
-    Done,
+fn invalid(_: gpu::Error) -> Error {
+    Error::Invalid
 }
-pub(super) struct MtpRound<'a> {
+fn shape_rows(n: u32) -> Result<u32> {
+    if n > 16 {
+        qwen3_5::workspace::prompt_rows(n)
+    } else {
+        qwen3_5::workspace::padded_rows(n)
+    }
+    .map_err(invalid)
+}
+struct MtpRound<'a> {
     batch: &'a [Work],
+    work: [Work; ROWS],
     serial: u64,
     phase: Phase,
-    work: [Work; 16],
-    whole_work: [Work; 16],
-    whole_engine: [usize; 16],
-    whole_keep: [u32; 16],
-    whole_active: usize,
-    first: usize,
-    engine: [usize; 16],
-    active: usize,
     verify: bool,
     sampled: bool,
-    keep: [u32; 16],
-    answers: [u32; 16],
-    next_input: [u32; 16],
-    // The same Step owns these decisions until its real Commit. CPU peers can
-    // update them without borrowing the movable compiler or its input broker.
-    speculation: [Speculation; 16],
-    prompt_tokens: [u32; 16],
-    capacity: [u32; 16],
-    next_prompt: [u32; 16],
-    // Immutable for each target/prime frontier, with the same lifetime as its
-    // Request lease. UnsafeCell permits Commit only after the peers drained.
-    assignments: &'a [crate::qwen3::native::metadata::KvAssignment<'a>],
-    known_inputs: [&'a [UnsafeCell<u32>]; 16],
-    first_draft: u32,
-    pass: Pass,
+    keep: [u32; ROWS],
+    answers: [u32; ROWS],
+    next: [u32; ROWS],
+    states: [Speculation; ROWS],
+    prompt: [u32; ROWS],
+    capacity: [u32; ROWS],
+    known: [&'a [UnsafeCell<u32>]; ROWS],
+    assignments: &'a [KvAssignment<'a>],
     target: Option<MappedRange<'a>>,
-    previous_hidden: Option<MappedRange<'a>>,
-    promote: bool,
-}
-/// Rows of one MTP round: its Requests' inputs and the proposals it verifies.
-const ROUND_ROWS: usize = qwen3_5::arch::MTP_TARGET_ROWS as usize;
-// The Image already carries the large-row tensor projections. Prime uses
-// those over known shifted inputs; verification still has sixteen rows.
-const PRIME_ROWS: u32 = qwen3_5::workspace::PROMPT_WAVE_ROWS;
-fn prime_rows(remaining: u32) -> u32 {
-    remaining.min(PRIME_ROWS)
-}
-fn prime_sample(count: u32) -> (usize, usize) {
-    if count > ROUND_ROWS as u32 {
-        (1, 0)
-    } else {
-        (count as usize, count as usize - 1)
-    }
-}
-
-/// Whether a round's prime and draft passes feed a round that verifies them.
-/// The next round verifies a proposal in a row beside its Requests' own inputs
-/// (`spare` in `prepare_mtp_inner`), and a round of `ROUND_ROWS` Requests has
-/// no such row. A verifying round's first draft pass also promotes its kept
-/// histories (`promote`), so that pass runs whatever the Request count.
-fn drafts_read(requests: usize, promote: bool) -> bool {
-    promote || requests < ROUND_ROWS
-}
-
-fn view<'a>(range: MappedRange<'a>, first: u64, bytes: u64) -> Result<MappedRange<'a>> {
-    if first
-        .checked_add(bytes)
-        .is_none_or(|end| end > range.bytes())
-    {
-        return Err(Error::Capacity);
-    }
-    range.sub(first, bytes).map_err(|_| Error::Invalid)
-}
-fn node(key: Key) -> Node<'static> {
-    Node {
-        device: 0,
-        op: Op::Gpu {
-            program: key.program,
-            segment: key.segment,
-            bindings: key.bindings,
-        },
-        after: &[],
-    }
+    previous: Option<MappedRange<'a>>,
+    first_draft: u32,
 }
 impl<'a> MtpRound<'a> {
-    fn new(batch: &'a [Work], serial: u64, phase: Phase) -> Self {
-        Self {
-            batch,
-            serial,
-            phase,
-            work: [EMPTY; 16],
-            whole_work: [EMPTY; 16],
-            whole_engine: [0; 16],
-            whole_keep: [0; 16],
-            whole_active: 0,
-            first: 0,
-            engine: [0; 16],
-            active: 0,
-            verify: false,
-            sampled: false,
-            keep: [0; 16],
-            answers: [0; 16],
-            next_input: [0; 16],
-            speculation: [Speculation::EMPTY; 16],
-            prompt_tokens: [0; 16],
-            capacity: [0; 16],
-            next_prompt: [0; 16],
-            assignments: &[],
-            known_inputs: [&[]; 16],
-            first_draft: 0,
-            pass: Pass::Target,
-            target: None,
-            previous_hidden: None,
-            promote: false,
-        }
+    fn room(&self, i: usize) -> u32 {
+        self.capacity[i] - self.work[i].position - self.keep[i]
     }
-    /// Decide accepted rows from the original target's fenced samples.
-    /// Only this round's data changes; the broker publishes it after Commit.
-    fn accept_target(&mut self, samples: &[u32; 16]) -> Result<()> {
+    fn proposes(&self, i: usize) -> bool {
+        self.work[i].position + self.keep[i] >= self.prompt[i] && self.room(i) >= 2
+    }
+    fn accept(&mut self, samples: &[u32; ROWS]) -> Result<()> {
         let mut row = 0;
-        for i in 0..self.active {
+        for i in 0..self.batch.len() {
             let w = self.work[i];
-            let index = self.first + i;
-            let prompt_tokens = self.prompt_tokens[index];
             let keep = if self.verify {
-                let state = self.speculation[index];
                 qwen3_5::rounds::accepted_prefix(
-                    &state.proposals(w.position, w.token)[..w.count as usize - 1],
+                    &self.states[i].proposals(w.position, w.token)[..w.count as usize - 1],
                     &samples[row..row + w.count as usize],
                 )
-                .map_err(|_| Error::Invalid)?
+                .map_err(invalid)?
             } else {
                 w.count
             };
             self.keep[i] = keep;
-            self.whole_keep[self.first + i] += keep;
+            let at = if self.verify { row } else { i };
             let end = w.position + keep;
-            let mut state = self.speculation[index];
-            state.draft_count = 0;
-            state.keep = 0;
-            if end >= prompt_tokens {
-                let at = if self.verify { row } else { i };
-                self.answers[self.engine[i]] = samples[at];
-                self.next_input[i] =
-                    samples[at + if self.verify { keep as usize - 1 } else { 0 }];
-                if w.position >= prompt_tokens {
-                    state.kept_at = w.position;
-                    state.keep = keep;
-                    state.kept[..keep as usize].copy_from_slice(&samples[at..at + keep as usize]);
+            self.states[i].draft_count = 0;
+            self.states[i].keep = 0;
+            self.states[i].previous = if self.verify { keep } else { 0 };
+            if end >= self.prompt[i] {
+                self.answers[i] = samples[at];
+                self.next[i] = samples[at + if self.verify { keep as usize - 1 } else { 0 }];
+                if w.position >= self.prompt[i] {
+                    self.states[i].kept_at = w.position;
+                    self.states[i].keep = keep;
+                    self.states[i].kept[..keep as usize]
+                        .copy_from_slice(&samples[at..at + keep as usize]);
                 }
-            } else {
-                self.next_input[i] = self.next_prompt[i];
             }
-            state.previous = if self.verify { keep } else { 0 };
-            self.speculation[index] = state;
             row += w.count as usize;
         }
-        self.promote = self.verify;
-        if drafts_read(self.whole_active, self.promote) {
-            self.pass = Pass::Prime {
-                request: 0,
-                first: 0,
-                count: 0,
-            };
+        Ok(())
+    }
+    fn second(&mut self, i: usize, sample: u32) {
+        if self.proposes(i) {
+            let count = if self.room(i) >= 3 { 2 } else { 1 };
+            self.states[i].drafts_at = self.work[i].position + self.keep[i];
+            self.states[i].draft_input = self.next[i];
+            self.states[i].draft_count = count;
+            self.states[i].drafts = [self.first_draft, sample];
+        }
+    }
+    fn prime_sample(&self, i: usize) -> bool {
+        let w = self.work[i];
+        let end = w.position + w.count;
+        (self.verify && w.count > 1) || (end >= self.prompt[i] && self.capacity[i] - end >= 2)
+    }
+    fn second_pass(&self, i: usize) -> bool {
+        let w = self.work[i];
+        let end = w.position + w.count;
+        (self.verify && w.count > 1) || (end >= self.prompt[i] && self.capacity[i] - end >= 3)
+    }
+    fn signature(&self) -> (u32, [u64; ROWS]) {
+        let mut rows = [0; ROWS];
+        for (i, w) in self.work[..self.batch.len()].iter().enumerate() {
+            rows[i] = u64::from(w.count)
+                | (u64::from(w.position + w.count >= self.prompt[i]) << 32)
+                | (u64::from(self.prime_sample(i)) << 33)
+                | (u64::from(self.second_pass(i)) << 34)
+                | (if w.position == 0 {
+                    u64::from(w.handle.slot) + 1
+                } else {
+                    0
+                }) << 40;
+        }
+        (
+            u32::from(self.phase == Phase::Decode) | (u32::from(self.verify) << 1),
+            rows,
+        )
+    }
+}
+#[derive(Clone, Copy)]
+enum Pass {
+    Target,
+    Prime(usize),
+    Second(usize),
+}
+struct Flight<'a> {
+    round: MtpRound<'a>,
+    rounds: Rounds<'a>,
+    output: &'a [UnsafeCell<i64>],
+    output_range: MappedRange<'a>,
+    receipt: &'a [UnsafeCell<i64>],
+    copy: Option<WorkerCopy<'a, 'a>>,
+    lease: Option<gpu::copy::Lease<'a>>,
+    operands: *mut CopyOperands,
+    max_copies: usize,
+    next_peer: usize,
+    pending: Option<usize>,
+    stages: [Pass; 1 + 2 * ROWS],
+    stage_count: usize,
+    copy_posts: u32,
+    copy_bytes: u64,
+}
+impl<'a> Flight<'a> {
+    fn samples(&self, bank: usize, count: usize) -> Result<[u32; ROWS]> {
+        let mut samples = [0; ROWS];
+        let cells = self
+            .output
+            .get(bank * ROWS..bank * ROWS + count)
+            .ok_or(Error::Capacity)?;
+        Readback::validate_cells(cells, self.rounds.model.facts().vocab)?;
+        Readback::read_cells(cells, &mut samples[..count]);
+        Ok(samples)
+    }
+    fn collect_second(&mut self, i: usize) -> Result<()> {
+        let token = if self.round.proposes(i) && self.round.room(i) >= 3 {
+            self.samples(2, 1)?[0]
         } else {
-            // Every Request's speculation was emptied above, so the next
-            // round samples one input each and this target pass carries the
-            // round: 16-request rounds of the 27B ran 33 fenced Steps for one
-            // token a Request (17.59 s for 128 tokens at 16 requests against
-            // 3.295 s on 11-22 without MTP rounds,
-            // bench-qwen38-27b-nvfp4-modelos-1795908279658329773).
-            self.advance(self.active.saturating_sub(1));
-        }
+            0
+        };
+        self.round.second(i, token);
         Ok(())
     }
-    fn prime_proposes(&self, request: usize, first: u32, count: u32) -> bool {
-        let w = self.work[request];
-        let end = w.position + self.keep[request];
-        let index = self.first + request;
-        first + count == self.keep[request]
-            && end >= self.prompt_tokens[index]
-            && self.capacity[index] - end >= 2
-    }
-    fn accept_prime(
-        &mut self, request: usize, first: u32, count: u32, samples: &[u32; 16],
-    ) -> Result<()> {
-        if first + count < self.keep[request] {
-            self.pass = Pass::Prime {
-                request,
-                first: first + count,
-                count: 0,
-            };
-            return Ok(());
-        }
-        let w = self.work[request];
-        let end = w.position + self.keep[request];
-        let remaining = self.capacity[self.first + request] - end;
-        if self.prime_proposes(request, first, count) {
-            let (_, last) = prime_sample(count);
-            self.first_draft = samples[last];
-            if remaining >= 3 {
-                self.pass = Pass::Second { request };
-                return Ok(());
-            }
-            self.keep_drafts(request, &[self.first_draft])?;
-        }
-        self.advance(request);
-        Ok(())
-    }
-    fn keep_drafts(&mut self, request: usize, drafts: &[u32]) -> Result<()> {
-        let w = self.work[request];
-        let index = self.first + request;
-        let state = &mut self.speculation[index];
-        if drafts.len() > state.drafts.len() { return Err(Error::Capacity); }
-        state.drafts_at = w.position + self.keep[request];
-        state.draft_input = self.next_input[request];
-        state.draft_count = drafts.len() as u32;
-        state.drafts[..drafts.len()].copy_from_slice(drafts);
-        Ok(())
-    }
-    /// Select shifted known inputs and the true hidden source using only this
-    /// round. The worker needs no reference to Native, Compiler or Inputs.
-    fn prepare_draft(
-        &mut self,
-        rounds: qwen3_5::rounds::Rounds<'a>,
-        output: MappedRange<'a>,
-        ids: &mut [u32],
-    ) -> Result<(
-        qwen3_5::mtp::Draft<'a, 'a>,
-        Option<crate::qwen3::program::InputUpload<'a>>,
-        MappedRange<'a>,
-    )> {
-        let row_bytes = rounds.geometry().hidden_row_bytes();
-        let (request, work, source) = match self.pass {
-            Pass::Prime { request, first, .. } => {
-                let w = *self
-                    .work
-                    .get(request)
-                    .filter(|_| request < self.active)
-                    .ok_or(Error::State)?;
-                let remaining = self.keep[request].checked_sub(first).ok_or(Error::State)?;
-                let count = prime_rows(remaining);
-                if count == 0 || ids.len() < count as usize {
-                    return Err(Error::Capacity);
-                }
-                let known = self.known_inputs[request];
-                if known.len() != w.count as usize || self.keep[request] > w.count {
-                    return Err(Error::Stale);
-                }
-                for t in 0..count {
-                    let index = first + t + 1;
-                    ids[t as usize] = if index < self.keep[request] {
-                        // Target publication and its real H producer precede
-                        // this peer. These exact input rows remain reserved.
-                        unsafe { core::ptr::read_volatile(known[index as usize].get()) }
-                    } else {
-                        self.next_input[request]
-                    };
-                }
-                let target = self.target.ok_or(Error::State)?;
-                let source = view(
-                    target,
-                    u64::from(self.row(request) + first) * row_bytes,
-                    u64::from(count) * row_bytes,
-                )?;
-                self.pass = Pass::Prime {
-                    request,
-                    first,
-                    count,
+    fn collect(&mut self, index: usize) -> Result<()> {
+        match self.stages[index] {
+            Pass::Target => {
+                let count = if self.round.verify {
+                    self.round.work[..self.round.batch.len()]
+                        .iter()
+                        .map(|w| w.count as usize)
+                        .sum()
+                } else {
+                    self.round.batch.len()
                 };
-                Ok((
-                    request,
-                    Work {
-                        position: w.position + first,
-                        count,
-                        token: ids[0],
-                        ..w
-                    },
-                    source,
-                ))
+                let samples = if self.round.sampled {
+                    self.samples(0, count)?
+                } else {
+                    [0; ROWS]
+                };
+                self.round.accept(&samples)?;
+                // The target's initial COPY is fenced before this peer. Its
+                // now-unused row snapshot becomes the batch-ordered pending
+                // input receipt. Later passes upload from the metadata port,
+                // not from this snapshot. The CPU peer's real ticket covers
+                // these stores as well as accept/keep and selected COPY.
+                for (cell, &token) in self.receipt.iter().zip(&self.round.next) {
+                    unsafe {
+                        core::ptr::write_volatile(cell.get(), i64::from(token));
+                    }
+                }
             }
-            Pass::Second { request } => {
-                let w = *self
-                    .work
-                    .get(request)
-                    .filter(|_| request < self.active)
-                    .ok_or(Error::State)?;
-                *ids.first_mut().ok_or(Error::Capacity)? = self.first_draft;
-                Ok((
-                    request,
-                    Work {
-                        position: w.position + self.keep[request],
-                        count: 1,
-                        token: self.first_draft,
-                        ..w
-                    },
-                    self.previous_hidden.ok_or(Error::State)?,
-                ))
+            Pass::Prime(i) => {
+                let n = self.round.keep[i];
+                self.round.first_draft = if self.round.proposes(i) {
+                    self.samples(1, if n > 16 { 1 } else { n as usize })?
+                        [if n > 16 { 0 } else { n as usize - 1 }]
+                } else {
+                    0
+                };
+                if !matches!(self.stages.get(index+1).filter(|_|index+1<self.stage_count),Some(Pass::Second(j)) if *j==i)
+                {
+                    self.round.second(i, 0);
+                }
             }
-            _ => Err(Error::State),
-        }?;
-        let index = self.first.checked_add(request).ok_or(Error::Capacity)?;
-        let assignment = self.assignments.get(index..index + 1).ok_or(Error::State)?;
-        // The matching Step still owns these exact reservations. The GPU's
-        // declared H/X boundary excludes prior metadata readers before reuse.
-        let (draft, upload) = unsafe {
-            rounds.prepare_draft(
-                work,
-                assignment,
-                &ids[..work.count as usize],
-                self.serial,
+            Pass::Second(i) => self.collect_second(i)?,
+        }
+        Ok(())
+    }
+    fn data(&mut self, peer: usize) -> Result<usize> {
+        self.collect(peer)?;
+        if peer + 1 == self.stage_count {
+            return Ok(0);
+        }
+        let pass = self.stages[peer + 1];
+        let (i, prime) = match pass {
+            Pass::Prime(i) => (i, true),
+            Pass::Second(i) => (i, false),
+            Pass::Target => return Err(Error::State),
+        };
+        let w = self.round.work[i];
+        let count = if prime { self.round.keep[i] } else { 1 };
+        let position = w.position + if prime { 0 } else { self.round.keep[i] };
+        let mut ids = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
+        for t in 0..count as usize {
+            ids[t] = if !prime {
+                self.round.first_draft
+            } else if t + 1 < count as usize {
+                unsafe { core::ptr::read_volatile(self.round.known[i][t + 1].get()) }
+            } else {
+                self.round.next[i]
+            };
+        }
+        let source = if prime {
+            let first: u64 = self.round.work[..i]
+                .iter()
+                .map(|w| u64::from(w.count))
+                .sum();
+            self.round
+                .target
+                .ok_or(Error::State)?
+                .sub(
+                    first * self.rounds.geometry().hidden_row_bytes(),
+                    u64::from(count) * self.rounds.geometry().hidden_row_bytes(),
+                )
+                .map_err(invalid)?
+        } else {
+            self.round.previous.ok_or(Error::State)?
+        };
+        let bank = if prime { 1 } else { 2 };
+        let output = self
+            .output_range
+            .sub((bank * ROWS * 8) as u64, (ROWS * 8) as u64)
+            .map_err(invalid)?;
+        let (draft, _) = unsafe {
+            self.rounds.prepare_draft(
+                Work {
+                    position,
+                    count,
+                    token: ids[0],
+                    ..w
+                },
+                &self.round.assignments[i..i + 1],
+                &ids[..count as usize],
+                self.round.serial,
                 output,
+                shape_rows(if prime { w.count } else { 1 })?,
             )
         }
-        .map_err(|_| Error::Invalid)?;
-        self.previous_hidden = Some(view(
+        .map_err(invalid)?;
+        let hidden = draft.hidden;
+        self.round.previous = Some(
             draft
                 .wave
                 .scratch
                 .get(Buffer::Hidden)
-                .map_err(|_| Error::Invalid)?,
-            u64::from(work.count - 1) * row_bytes,
-            row_bytes,
-        )?);
-        Ok((draft, upload, source))
-    }
-    pub(super) fn retains(&self, handle: modelos_core::Handle) -> bool {
-        self.batch.iter().any(|work| work.handle == handle)
-    }
-    fn key(&self, program: u64) -> Key {
-        Key {
-            program,
-            segment: self.phase as u32,
-            bindings: self.serial,
-        }
-    }
-    fn advance(&mut self, request: usize) {
-        self.pass = if request + 1 < self.active {
-            Pass::Prime {
-                request: request + 1,
-                first: 0,
-                count: 0,
+                .map_err(invalid)?
+                .sub(
+                    u64::from(count - 1) * self.rounds.geometry().hidden_row_bytes(),
+                    self.rounds.geometry().hidden_row_bytes(),
+                )
+                .map_err(invalid)?,
+        );
+        let mut copies = 0;
+        let operands = self.operands;
+        let maximum = self.max_copies;
+        let mut append = |command: qwen3_5::commands::Command<'_>| -> gpu::Result<()> {
+            let qwen3_5::commands::Command::Copy {
+                source,
+                destination,
+                bytes,
+            } = command
+            else {
+                return Err(gpu::Error::Invalid);
+            };
+            if copies == maximum {
+                return Err(gpu::Error::Bounds);
             }
-        } else if self.phase == Phase::Prefill
-            && self.whole_work[..self.whole_active]
-                .iter()
-                .zip(self.whole_keep)
-                .any(|(work, keep)| work.count > keep)
-        {
-            Pass::Target
-        } else {
-            Pass::Done
+            unsafe {
+                operands.add(copies).write(CopyOperands {
+                    source,
+                    destination,
+                    bytes,
+                });
+            }
+            copies += 1;
+            Ok(())
         };
-    }
-    // A Step's budget is logical rows. Each fenced target pass uses only
-    // original matrix shapes and primes its true hidden before scratch reuse.
-    fn target(&mut self, rows: u32) {
-        self.first = self.whole_work[..self.whole_active]
-            .iter()
-            .zip(self.whole_keep)
-            .position(|(work, keep)| work.count > keep)
-            .expect("a target pass has unconsumed inputs");
-        self.active = 0;
-        let mut left = rows;
-        for i in self.first..self.whole_active {
-            if left == 0 {
-                break;
-            }
-            let mut work = self.whole_work[i];
-            work.position += self.whole_keep[i];
-            work.count = (work.count - self.whole_keep[i]).min(left);
-            self.work[self.active] = work;
-            self.engine[self.active] = self.whole_engine[i];
-            left -= work.count;
-            self.active += 1;
+        if prime && self.round.verify {
+            self.rounds
+                .geometry()
+                .promote_mtp(
+                    self.rounds.model.schema(),
+                    self.rounds.state,
+                    &[(w.handle.slot, self.round.keep[i])],
+                    &mut append,
+                )
+                .map_err(invalid)?;
         }
-        self.keep.fill(0);
-    }
-    fn row(&self, request: usize) -> u32 {
-        self.work[..request].iter().map(|w| w.count).sum()
+        if source.address() != hidden.address() {
+            append(qwen3_5::commands::Command::Copy {
+                source: source.address(),
+                destination: hidden.address(),
+                bytes: u32::try_from(source.bytes()).map_err(|_| Error::Capacity)?,
+            })
+            .map_err(invalid)?;
+        }
+        Ok(copies)
     }
 }
-/// The hybrid Context retains the queue, kernel and round independently
-/// of the movable Native compiler. No AP can discover them after stop ack.
+// The Context owns these AP-facing objects at fixed charged addresses.
 pub(crate) struct MtpWorker<'a> {
     queue: UnsafeCell<modelos_core::engine::CpuQueue<1>>,
-    mailbox: UnsafeCell<Option<(MtpRound<'a>, &'a [UnsafeCell<i64>])>>,
+    mailbox: UnsafeCell<Option<Flight<'a>>>,
     kernel: UnsafeCell<Option<MtpKernel<'a>>>,
     assignment: UnsafeCell<Option<modelos_core::engine::cpu::dispatch::Assignment<'a, 'a>>>,
-    stopping: core::cell::Cell<bool>,
-    published: core::cell::Cell<bool>,
+    stopping: Cell<bool>,
+    published: Cell<bool>,
+    flags: UnsafeCell<[MaybeUninit<CoherentFlag<'a>>; FLAGS]>,
+    flag_refs: UnsafeCell<[MaybeUninit<&'a CoherentFlag<'a>>; FLAGS]>,
+    protected: UnsafeCell<[MaybeUninit<MappedRange<'a>>; 8]>,
 }
 struct MtpKernel<'a> {
-    mailbox: &'a UnsafeCell<Option<(MtpRound<'a>, &'a [UnsafeCell<i64>])>>,
-    vocab: u32,
+    mailbox: &'a UnsafeCell<Option<Flight<'a>>>,
 }
 impl modelos_core::engine::CpuKernels for MtpKernel<'_> {
-    fn run(&mut self, kernel: u64, args: u64, rows: modelos_core::step::Rows) -> Poll<Result<()>> {
-        // Only the AP accesses round data between this descriptor's post and
-        // completion. Its producer is the same Step's collected target Op.
-        let (round, output) = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
-        if kernel != 1
-            || args != round.serial
-            || rows.first != 0
-            || rows.count as usize != round.active
-            || output.len() != round.active
-            || round.pass != Pass::Target
-        {
-            return Poll::Ready(Err(Error::Stale));
-        }
-        super::Readback::validate_cells(output, self.vocab)?;
-        let mut samples = [0; 16];
-        super::Readback::read_cells(output, &mut samples[..round.active]);
-        round.accept_target(&samples)?;
-        Poll::Ready(if round.pass == Pass::Done { Ok(()) } else { Err(Error::State) })
+    fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Poll<Result<()>> {
+        let result = (|| {
+            let flight = unsafe { (&mut *self.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+            if args != flight.round.serial
+                || kernel != flight.next_peer as u64 + 1
+                || rows.first != 0
+                || rows.count as usize != flight.round.batch.len()
+            {
+                return Err(Error::Stale);
+            }
+            // A refused post retains both the selected metadata and COPY
+            // operands. Retrying the same CPU descriptor must not accept or
+            // mutate the round a second time.
+            if flight.pending.is_none() {
+                let count = flight.data(flight.next_peer)?;
+                if count != 0 {
+                    flight.pending = Some(count);
+                }
+            }
+            if let Some(count) = flight.pending {
+                if count != 0 {
+                    let operands = unsafe { core::slice::from_raw_parts(flight.operands, count) };
+                    match flight.copy.as_mut().ok_or(Error::State)?.post(operands) {
+                        Ok(()) => {}
+                        Err(gpu::Error::Busy) => return Ok(Poll::Pending),
+                        Err(error) => return Err(invalid(error)),
+                    }
+                    flight.copy_posts += 1;
+                    flight.copy_bytes += operands
+                        .iter()
+                        .map(|copy| u64::from(copy.bytes))
+                        .sum::<u64>();
+                    flight.pending = Some(0);
+                }
+                match flight.copy.as_mut().ok_or(Error::State)?.poll() {
+                    Poll::Pending => return Ok(Poll::Pending),
+                    Poll::Ready(result) => result?,
+                }
+                flight.pending = None;
+            }
+            flight.next_peer += 1;
+            Ok(Poll::Ready(Ok(())))
+        })();
+        // Failed metadata cannot release a live GPU consumer. Pending COPY
+        // stays the same CPU descriptor; only its exact fence publishes X.
+        result.unwrap_or(Poll::Ready(Err(Error::Quarantined)))
     }
 }
 impl<'a> MtpWorker<'a> {
@@ -456,16 +424,16 @@ impl<'a> MtpWorker<'a> {
             mailbox: UnsafeCell::new(None),
             kernel: UnsafeCell::new(None),
             assignment: UnsafeCell::new(None),
-            stopping: core::cell::Cell::new(false),
-            published: core::cell::Cell::new(false),
+            stopping: Cell::new(false),
+            published: Cell::new(false),
+            flags: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
+            flag_refs: UnsafeCell::new([const { MaybeUninit::uninit() }; FLAGS]),
+            protected: UnsafeCell::new([const { MaybeUninit::uninit() }; 8]),
         }
     }
-    /// # Safety
-    /// This charged Context remains pinned until the AP acknowledges stop.
-    /// Publication is performed separately after the Runtime owns the port.
     pub(crate) unsafe fn bind(
         &'a self,
-        vocab: u32,
+        _vocab: u32,
     ) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
         if (*self.assignment.get()).is_some() {
             return Err(Error::State);
@@ -475,7 +443,6 @@ impl<'a> MtpWorker<'a> {
         }
         let kernel = (*self.kernel.get()).insert(MtpKernel {
             mailbox: &self.mailbox,
-            vocab,
         });
         let (device, assignment) = modelos_core::engine::cpu::dispatch::Assignment::with_kernels(
             &mut *self.queue.get(),
@@ -494,580 +461,721 @@ impl<'a> MtpWorker<'a> {
         modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
         Ok(())
     }
-    /// Only after all Step receipts drained. Refusal keeps the same Runtime
-    /// and charged Context until the actual AP acknowledgement arrives.
     pub(crate) fn stop(&self) -> Result<()> {
         if !self.published.get() {
             return Ok(());
         }
-        let Some(assignment) = (unsafe { &*self.assignment.get() }).as_ref() else {
-            return Ok(());
-        };
+        let assignment = unsafe { (&*self.assignment.get()).as_ref() }.ok_or(Error::State)?;
         if !self.stopping.get() {
             unsafe { assignment.stop() }?;
             self.stopping.set(true);
         }
-        if !assignment.is_stopped() {
-            return Err(Error::State);
+        if assignment.is_stopped() {
+            Ok(())
+        } else {
+            Err(Error::State)
         }
-        Ok(())
     }
-    /// # Safety
-    /// The owner has no live old Step/CPU reader. The exact output cells and
-    /// Request assignments are retained until the same Step retires.
-    pub(crate) unsafe fn prepare_target(
-        &self,
-        inputs: &super::Inputs<'a>,
-        batch: &'a [Work],
-        serial: u64,
-        output: &'a [UnsafeCell<i64>],
-    ) -> Result<()> {
-        if (*self.mailbox.get()).is_some()
-            || self.stopping.get()
-            || batch.len() != ROUND_ROWS
-            || output.len() != batch.len()
-        {
-            return Err(Error::State);
+    unsafe fn flags(
+        &'a self,
+        range: MappedRange<'a>,
+        cpu: *mut u8,
+        offset: usize,
+        count: usize,
+    ) -> Result<&'a [&'a CoherentFlag<'a>]> {
+        for i in 0..count {
+            let atom = &*cpu.add(offset + 4 * i).cast::<AtomicU32>();
+            atom.store(0, Ordering::Release);
+            let flag = &*(*self.flags.get())[i].write(
+                CoherentFlag::after_prepare(
+                    range.sub((offset + 4 * i) as u64, 4).map_err(invalid)?,
+                    atom,
+                    1,
+                )
+                .map_err(invalid)?,
+            );
+            (*self.flag_refs.get())[i].write(flag);
         }
-        let mut round = MtpRound::new(batch, serial, Phase::Decode);
-        round.active = batch.len();
-        round.whole_active = batch.len();
-        round.sampled = true;
-        for (i, &work) in batch.iter().enumerate() {
-            if work.count != 1 {
-                return Err(Error::Invalid);
+        Ok(core::slice::from_raw_parts(
+            self.flag_refs.get().cast::<&CoherentFlag>(),
+            count,
+        ))
+    }
+    pub(super) fn active(&self) -> bool {
+        unsafe { (&*self.mailbox.get()).is_some() }
+    }
+
+    unsafe fn reclaim_copy(&self) -> Result<()> {
+        let Some(flight) = (&mut *self.mailbox.get()).as_mut() else {
+            return Ok(());
+        };
+        if let Some(copy) = flight.copy.take() {
+            match copy.into_parts() {
+                Ok((taken, _words)) => flight
+                    .lease
+                    .as_mut()
+                    .ok_or(Error::State)?
+                    .restore(taken)
+                    .unwrap_or_else(|_| unreachable!("original COPY checkout")),
+                Err(copy) => {
+                    flight.copy = Some(copy);
+                    return Err(Error::Quarantined);
+                }
             }
-            round.work[i] = work;
-            round.whole_work[i] = work;
-            round.engine[i] = i;
-            round.whole_engine[i] = i;
-            round.speculation[i] = inputs.speculation(work)?;
-            round.prompt_tokens[i] =
-                u32::try_from(inputs.prompt(work)?.len()).map_err(|_| Error::Capacity)?;
-            round.capacity[i] = inputs.reservation(work)?.capacity();
         }
-        *self.mailbox.get() = Some((round, output));
         Ok(())
     }
-    /// # Safety
-    /// The owner collected this exact Step's successful retirement, including
-    /// its CPU peer. AP mailbox access has ended for this descriptor.
-    pub(crate) unsafe fn completed(&self, serial: u64, batch: &[Work]) -> Result<&[Speculation]> {
-        let (round, _) = unsafe { (&*self.mailbox.get()).as_ref() }.ok_or(Error::State)?;
-        if round.serial != serial || round.batch != batch || round.pass != Pass::Done {
-            return Err(Error::Stale);
+    unsafe fn clear(&self) -> Result<()> {
+        self.reclaim_copy()?;
+        if let Some(flight) = (&mut *self.mailbox.get()).as_mut() {
+            if let Some(lease) = flight.lease.take() {
+                if let Err(lease) = lease.release() {
+                    flight.lease = Some(lease);
+                    return Err(Error::Quarantined);
+                }
+            }
         }
-        Ok(&round.speculation[..round.active])
-    }
-    /// # Safety
-    /// Actual Step completion or unaccepted withdrawal excludes all AP readers.
-    pub(crate) unsafe fn clear(&self) {
         *self.mailbox.get() = None;
+        Ok(())
     }
 }
 impl<'a> Native<'a> {
-    /// A bounded frontier receipt for the first round of each binding. The
-    /// normal per-round ring may not flush before a long request is stopped.
-    fn note_first_mtp(&self, label: &[u8], round: &MtpRound<'_>) {
-        let Some(rounds) = self.compiler.hybrid else {
-            return;
-        };
-        let kv = rounds.kv();
-        // Mapping count alone does not distinguish fragmented one-tier KV
-        // from mixed backing. Read each retained Object's actual aperture.
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        let backing = unsafe {
-            modelos_core::platform::objects::with_memory(|memory| {
-                let mut bytes = [0u64; 3];
-                for mapping in core::iter::once(kv.mapping()).chain(kv.more().iter().copied()) {
-                    let at = match memory.get(mapping.object()) {
-                        Ok(object) if object.location.tier == modelos_core::memory::Tier::Vram => 0,
-                        Ok(object) if object.location.tier == modelos_core::memory::Tier::Ram => 1,
-                        _ => 2,
-                    };
-                    bytes[at] = bytes[at].saturating_add(mapping.bytes());
-                }
-                bytes
-            })
-        };
-        #[cfg(not(all(feature = "kernel", target_os = "none")))]
-        let backing = [0u64; 3];
-        modelos_core::log::note(
-            label,
-            &[
-                (b" key=", rounds.model.facts().key),
-                (b" serial=", round.serial),
-                (b" phase=", round.phase as u64),
-                (b" kv_bytes=", kv.bytes()),
-                (b" kv_maps=", 1 + kv.more().len() as u64),
-                (b" kv_vram=", backing[0]),
-                (b" kv_ram=", backing[1]),
-                (b" kv_unknown=", backing[2]),
-                (b" first_position=", round.whole_work[0].position as u64),
-                (b" requests=", round.whole_active as u64),
-                (
-                    b" accepted_inputs=",
-                    round.whole_keep[..round.whole_active]
-                        .iter()
-                        .map(|&n| u64::from(n))
-                        .sum(),
-                ),
-            ],
-        );
-    }
-    /// Later prompt Steps must remain observable after the binding's first
-    /// Step retired. Decode and the initial prompt keep their original log.
-    fn note_prompt_frontier(&self, label: &[u8], serial: u64, work: &[Work], accepted: u64) {
-        let Some(first) = work.first().filter(|w| w.position != 0) else {
-            return;
-        };
-        modelos_core::log::note(
-            label,
-            &[
-                (b" now_ns=", modelos_core::platform::envelope::now_ns()),
-                (b" key=", self.compiler.model.facts().key),
-                (b" serial=", serial),
-                (b" request=", u64::from(first.request)),
-                (b" position=", u64::from(first.position)),
-                (b" inputs=", work.iter().map(|w| u64::from(w.count)).sum()),
-                (b" accepted=", accepted),
-                (b" requests=", work.len() as u64),
-            ],
-        );
-    }
     pub(super) fn uses_mtp(&self) -> bool {
         self.compiler.hybrid.is_some_and(|r| r.geometry().has_mtp())
     }
-    pub(super) fn prepare_mtp(
+    pub(super) fn mtp_rows(&self, work: Work, spare: &mut usize) -> Result<u32> {
+        let state = self.compiler.inputs.speculation(work)?;
+        let capacity = self
+            .compiler
+            .inputs
+            .reservation(work)?
+            .capacity()
+            .saturating_sub(1 + work.position);
+        let extra = state
+            .proposals(work.position, work.token)
+            .len()
+            .min(*spare)
+            .min(capacity.saturating_sub(1) as usize);
+        *spare -= extra;
+        Ok(1 + extra as u32)
+    }
+    /// All original passes are recorded before the Step is accepted. Peers
+    /// subsequently publish only metadata, keep counts and selected data COPY.
+    pub(super) fn prepare_mtp_program(
         &mut self,
         phase: Phase,
         batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        if phase == Phase::Prefill {
-            self.note_prompt_frontier(b"ROLE_NATIVE_MTP_PROMPT preparing", serial, batch, 0);
+        id: StepId,
+        plan: (
+            modelos_core::engine::policy::batch::PendingStep<'_>,
+            SlotLease<'a, 'a>,
+        ),
+        checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
+    ) -> Result<PreparedProgramStep<'a>> {
+        if !self.is_idle() || batch.is_empty() || batch.len() > ROWS {
+            return Err(Error::State);
         }
-        let result = self.prepare_mtp_inner(phase, batch, serial, nodes);
-        if result.is_ok() && phase == Phase::Prefill {
-            // This is CPU preparation, not a device post or fence.
-            self.note_prompt_frontier(b"ROLE_NATIVE_MTP_PROMPT prepared", serial, batch, 0);
+        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
+        if unsafe { (&*worker.mailbox.get()).is_some() } || worker.stopping.get() {
+            return Err(Error::State);
         }
-        if result.is_ok() && self.first_mtp.is_none() {
-            if let Some(round) = self.mtp.as_ref() {
-                self.first_mtp = Some((serial, false));
-                // Prepared does not claim a device post or completion.
-                self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST prepared", round);
+        let serial = id.get();
+        let result = unsafe { self.prepare_mtp_program_inner(phase, batch, id, plan, checkout) };
+        if result.is_err() && self.retained.is_none() && self.device.in_flight() == 0 {
+            self.device.clear_prepared()?;
+            unsafe { worker.clear() }?;
+            for a in self.compiler.inputs.assignments() {
+                if a.reservation().writer() == Some(serial) {
+                    unsafe { a.reservation().release_writer_after_fence(serial) }
+                        .map_err(kv_error)?;
+                }
             }
-        }
-        if result.is_err()
-            && self.current.is_none()
-            && self.device.in_flight() == 0
-            && !self.device.channel().in_flight()
-        {
             unsafe { self.compiler.inputs.clear_assignments() };
-            if self.compiler.idle.is_none() {
-                self.in_place_failed = true;
-            }
         }
         result
     }
-    fn prepare_mtp_inner(
+    unsafe fn prepare_mtp_program_inner(
         &mut self,
         phase: Phase,
         batch: &'a [Work],
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<usize> {
-        if !self.is_idle() || batch.is_empty() || batch.len() > ROUND_ROWS {
-            return Err(Error::State);
-        }
+        id: StepId,
+        (pending, slot): (
+            modelos_core::engine::policy::batch::PendingStep<'_>,
+            SlotLease<'a, 'a>,
+        ),
+        checkout: &mut dyn FnMut() -> Option<gpu::copy::Lease<'a>>,
+    ) -> Result<PreparedProgramStep<'a>> {
+        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
+        let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
         let rounds = self.compiler.hybrid.ok_or(Error::State)?;
-        let mut round = MtpRound::new(batch, serial, phase);
-        let mut extend = false;
-        for (i, &work) in batch.iter().enumerate() {
-            self.compiler.inputs.validate_work(work)?;
-            let prompt = self.compiler.inputs.prompt(work)?;
-            if (work.position as usize) < prompt.len() {
-                extend = true;
-            } else {
-                if extend {
-                    return Err(Error::Invalid);
-                }
+        let mut round = MtpRound {
+            batch,
+            work: [EMPTY; ROWS],
+            serial: id.get(),
+            phase,
+            verify: false,
+            sampled: false,
+            keep: [0; ROWS],
+            answers: [0; ROWS],
+            next: [0; ROWS],
+            states: [Speculation::EMPTY; ROWS],
+            prompt: [0; ROWS],
+            capacity: [0; ROWS],
+            known: [&[]; ROWS],
+            assignments: &[],
+            target: None,
+            previous: None,
+            first_draft: 0,
+        };
+        let mut decode = 0;
+        for (i, &w) in batch.iter().enumerate() {
+            self.compiler.inputs.validate_work(w)?;
+            let prompt = self.compiler.inputs.prompt(w)?;
+            round.prompt[i] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
+            round.capacity[i] = self.compiler.inputs.reservation(w)?.capacity();
+            let rows = pending.target_rows(w.handle, w.request)?;
+            if phase == Phase::Decode {
+                self.compiler.inputs.stage_candidates(w, rows)?;
+                round.verify |= rows > 1;
+            } else if rows != w.count {
+                return Err(Error::Stale);
             }
-            round.speculation[round.active] = self.compiler.inputs.speculation(work)?;
-            round.prompt_tokens[round.active] = u32::try_from(prompt.len()).map_err(|_| Error::Capacity)?;
-            round.capacity[round.active] = self.compiler.inputs.reservation(work)?.capacity();
-            round.engine[round.active] = i;
-            round.work[round.active] = work;
-            round.active += 1;
-            round.sampled |= self.compiler.inputs.needs_sample(work)?;
+            let input = Work { count: rows, ..w };
+            round.work[i] = input;
+            round.states[i] = self.compiler.inputs.speculation(w)?;
+            round.known[i] = self.compiler.inputs.round_tokens(input)?;
+            let end = input.position + input.count;
+            round.next[i] = prompt.get(end as usize).copied().unwrap_or(0);
+            round.sampled |= end >= round.prompt[i];
+            decode += u32::from(w.position >= round.prompt[i]);
         }
-        if (phase == Phase::Prefill) != extend {
-            return Err(Error::Invalid);
-        }
-        if nodes.is_empty() {
+        let assignments = self
+            .compiler
+            .inputs
+            .prepare_assignments(batch, rounds.kv())?;
+        round.assignments = assignments;
+        let (readback, output) = preparation.slot_readback(&slot)?;
+        if output.len() < ROWS * 3 {
             return Err(Error::Capacity);
         }
-        let original = round.work;
-        let mut spare = ROUND_ROWS - round.active;
-        // Mixed EXTEND consumes one pending decode input per running Request,
-        // as SGLang's mix_with_running does. Its canonical GDN state is already
-        // committed; the following pure-decode round can verify proposals.
-        if phase == Phase::Decode {
-            for i in 0..round.active {
-                let work = original[i];
-                let state = round.speculation[i];
-                // The final sampled answer is returned without consuming it.
-                // Keep state within the emitted sequence even when proposals
-                // reach the Request's remaining output budget.
-                let capacity =
-                    self.compiler.inputs.reservation(work)?.capacity() - 1 - work.position;
-                let proposals = state.proposals(work.position, work.token);
-                let count = 1 + proposals
-                    .len()
-                    .min(spare)
-                    .min(capacity.saturating_sub(1) as usize);
-                self.compiler.inputs.stage_candidates(work, count as u32)?;
-                round.speculation[i].staged_at = work.position;
-                round.speculation[i].staged = count as u32;
-                round.work[i].count = count as u32;
-                spare -= count - 1;
-                round.verify |= count > 1;
-            }
-        }
-        let assignments = unsafe {
-            self.compiler
-                .inputs
-                .prepare_assignments(&original[..round.active], rounds.kv())
-        }?;
-        round.assignments = assignments;
-        round.whole_work = round.work;
-        round.whole_engine = round.engine;
-        round.whole_active = round.active;
-        let compiled = self.compile_mtp_target(&mut round, None)?;
-        let submission = unsafe { compiled.owner_submission(self.compiler.mappings) }?;
-        for (w, a) in round.whole_work[..round.whole_active]
-            .iter()
-            .zip(assignments)
-        {
-            a.reservation()
-                .check_begin(serial, w.position, w.count)
-                .map_err(kv_error)?;
-        }
-        for (w, a) in round.whole_work[..round.whole_active]
-            .iter()
-            .zip(assignments)
-        {
-            a.reservation()
-                .begin_write(serial, w.position, w.count)
-                .expect("validated target writer");
-        }
-        let key = round.key(rounds.model.facts().key);
-        self.current = Some(compiled);
-        self.mtp = Some(round);
-        if let Err(error) = self.device.prepare(submission) {
-            for a in assignments {
-                unsafe { a.reservation().release_writer_after_fence(serial) }.expect("not posted");
-            }
-            self.compiler.idle = Some(unsafe { self.current.take().unwrap().into_idle() });
-            self.mtp = None;
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(error);
-        }
-        nodes[0] = node(key);
-        Ok(1)
-    }
-    fn compile_mtp_target(
-        &mut self,
-        round: &mut MtpRound<'a>,
-        step: Option<u64>,
-    ) -> Result<super::Compiled<'a, 'a>> {
-        let rounds = self.compiler.hybrid.ok_or(Error::State)?;
-        round.target(
-            rounds
-                .model
-                .facts()
-                .rows
-                .min(qwen3_5::workspace::PROMPT_WAVE_ROWS),
-        );
-        round.sampled = false;
-        let mut decode_rows = 0;
-        let mut tokens = [0; 16];
-        let mut previous = [None; 16];
-        let mut row = 0;
-        for (i, &work) in round.work[..round.active].iter().enumerate() {
-            let end = work.position.checked_add(work.count).ok_or(Error::Capacity)?;
-            round.known_inputs[i] = unsafe { self.compiler.inputs.round_tokens(work) }?;
-            round.next_prompt[i] = self.compiler.inputs.prompt(work)?.get(end as usize).copied().unwrap_or(0);
-            round.sampled |= self.compiler.inputs.needs_sample(work)?;
-            if work.position as usize >= self.compiler.inputs.prompt(work)?.len() {
-                decode_rows += 1;
-            }
+        let bank = |i: usize| {
+            readback
+                .sub((i * ROWS * 8) as u64, (ROWS * 8) as u64)
+                .map_err(invalid)
+        };
+        let mut tokens = [0; ROWS];
+        let mut previous = [None; ROWS];
+        let mut rows = 0;
+        for i in 0..batch.len() {
             if round.verify {
-                let state = round.speculation[round.first + i];
-                previous[i] = (state.previous != 0).then_some(state.previous);
-                let base = work.handle.slot as usize * self.compiler.inputs.sequence()
-                    + work.position as usize;
-                tokens[row..row + work.count as usize].copy_from_slice(
-                    &self.compiler.inputs.words()[base..base + work.count as usize],
-                );
-                row += work.count as usize;
+                for cell in round.known[i] {
+                    tokens[rows] = core::ptr::read_volatile(cell.get());
+                    rows += 1;
+                }
+                previous[i] = (round.states[i].previous != 0).then_some(round.states[i].previous);
             }
         }
-        let assignments =
-            &self.compiler.inputs.assignments()[round.first..round.first + round.active];
-        let prepared = unsafe {
-            rounds.prepare_target(
-                &round.work[..round.active],
+        let mut target = rounds
+            .prepare_target(
+                &round.work[..batch.len()],
                 self.compiler.inputs.words(),
                 assignments,
-                decode_rows,
-                self.compiler.readback.range,
-                if round.verify {
-                    Some(qwen3_5::metadata::Verification {
-                        tokens: &tokens[..row],
-                        previous: &previous[..round.active],
-                    })
-                } else {
-                    None
-                },
-                step,
+                decode,
+                bank(0)?,
+                round.verify.then_some(qwen3_5::metadata::Verification {
+                    tokens: &tokens[..rows],
+                    previous: &previous[..batch.len()],
+                }),
+                None,
             )
-        }
-        .map_err(|_| Error::Invalid)?;
-        round.target = Some(
-            match &prepared.wave {
-                Recipe::Decode(w) => w.scratch.get(Buffer::MtpTarget),
-                Recipe::Prompt(w) => w.wave.scratch.get(Buffer::MtpTarget),
-            }
-            .map_err(|_| Error::Invalid)?,
-        );
-        let mut idle = self.compiler.idle.take().ok_or(Error::State)?;
-        if self.device.channel().views() > 1 {
-            idle.storage.initialize_context = true;
-        }
-        let key = round.key(rounds.model.facts().key);
-        let c = &self.compiler;
-        let compiled = match &prepared.wave {
-            Recipe::Decode(w) => rounds.model.prepare_wave(
-                w,
-                c.registry,
-                idle,
-                key,
-                round.batch,
-                &round.work[..round.active],
-                c.mappings,
-                round.sampled,
-                prepared.upload,
-            ),
-            Recipe::Prompt(w) => rounds.model.prepare_prompt(
-                w,
-                c.registry,
-                idle,
-                key,
-                round.batch,
-                &round.work[..round.active],
-                c.mappings,
-                round.sampled,
-                prepared.upload,
-            ),
-        }
-        .map_err(|_| Error::Invalid)?;
-        Ok(compiled)
-    }
-    pub(super) fn mtp_open(&self) -> bool {
-        self.mtp.as_ref().is_some_and(|r| r.pass != Pass::Done)
-    }
-    fn read_mtp_pass(&self, count: usize, out: &mut [u32; 16]) -> Result<()> {
-        let Product::Tokens(address) = self.current.as_ref().ok_or(Error::State)?.product() else {
-            return Err(Error::State);
+            .map_err(invalid)?;
+        let wave = match &mut target.wave {
+            qwen3_5::rounds::Recipe::Decode(w) => w,
+            qwen3_5::rounds::Recipe::Prompt(p) => &mut p.wave,
         };
-        self.compiler
-            .readback
-            .validate(address, count, self.compiler.model.facts().vocab)?;
-        self.compiler
-            .readback
-            .read_validated(address, &mut out[..count]);
-        Ok(())
-    }
-    pub(super) fn continue_mtp(
-        &mut self,
-        serial: u64,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        let Some(mut round) = self.mtp.take() else {
-            return Ok(RoundStage::COMPLETE);
-        };
-        let result = (|| {
-            if serial != round.serial
-                || self.device.in_flight() != 0
-                || self.device.channel().in_flight()
-            {
-                return Err(Error::State);
-            }
-            match round.pass {
-                Pass::Target => {
-                    if self.first_mtp == Some((serial, false)) {
-                        self.first_mtp = Some((serial, true));
-                        // The original owner calls continue only after collecting
-                        // this target's device ticket; no polling or timer proof.
-                        self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST target_collected", &round);
-                    }
-                    if round.phase == Phase::Prefill
-                        && round.whole_keep[..round.whole_active]
-                            .iter()
-                            .all(|&n| n == 0)
-                    {
-                        // continue_mtp is entered only after collecting the
-                        // original target ticket. Later prime work still owns
-                        // this same Step; this is not its retirement.
-                        self.note_prompt_frontier(
-                            b"ROLE_NATIVE_MTP_PROMPT target_collected",
-                            serial,
-                            &round.whole_work[..round.whole_active],
-                            0,
-                        );
-                    }
-                    let mut samples = [0; 16];
-                    if round.sampled {
-                        let count = if round.verify {
-                            round.work[..round.active].iter().map(|w| w.count as usize).sum()
-                        } else { round.active };
-                        self.read_mtp_pass(count, &mut samples)?;
-                    }
-                    round.accept_target(&samples)?;
-                }
-                Pass::Prime {
-                    request,
-                    first,
-                    count,
-                } => {
-                    let mut samples = [0; 16];
-                    if round.prime_proposes(request, first, count) {
-                        self.read_mtp_pass(prime_sample(count).0, &mut samples)?;
-                    }
-                    round.accept_prime(request, first, count, &samples)?;
-                },
-                Pass::Second { request } => {
-                    let mut samples = [0; 16];
-                    self.read_mtp_pass(1, &mut samples)?;
-                    round.keep_drafts(request, &[round.first_draft, samples[0]])?;
-                    round.advance(request);
-                }
-                Pass::Done => return Ok(RoundStage::COMPLETE),
-            }
-            if round.pass == Pass::Done {
-                return Ok(RoundStage::COMPLETE);
-            }
-            if nodes.is_empty() {
+        // These kernels already consume valid/total_rows. Pad their launch
+        // bound while keeping the same per-Step causal tables and chunk plan.
+        if wave.inputs.summary.partition {
+            let tile = rounds
+                .model
+                .compiled()
+                .map_err(invalid)?
+                .attention(round.verify)
+                .map_err(invalid)?
+                .1;
+            let partials = wave.scratch.rows() * rounds.model.facts().attention_maximum;
+            let blocks = partials
+                * (rounds.model.facts().query_heads / rounds.model.facts().kv_heads).div_ceil(tile);
+            if u64::from(blocks) > wave.inputs.tables.valid.bytes() {
                 return Err(Error::Capacity);
             }
-            self.device.clear_prepared()?;
-            let mut idle = unsafe { self.current.take().ok_or(Error::State)?.into_idle() };
-            idle.storage.initialize_context = self.device.channel().views() > 1;
-            let rounds = self.compiler.hybrid.ok_or(Error::State)?;
-            if round.pass == Pass::Target {
-                self.compiler.idle = Some(idle);
-                let compiled = self.compile_mtp_target(&mut round, Some(serial))?;
-                let submission = unsafe { compiled.owner_submission(self.compiler.mappings) }?;
-                self.current = Some(compiled);
-                self.device.prepare(submission)?;
-                nodes[0] = node(round.key(rounds.model.facts().key));
-                return Ok(RoundStage {
-                    nodes: 1,
-                    sealed: false,
-                });
-            }
-            let mut ids = [0; PRIME_ROWS as usize];
-            let (draft, upload, source) = round.prepare_draft(
-                rounds, self.compiler.readback.range, &mut ids,
-            )?;
-            let mut keeps = [(0, 0); 16];
-            let promote = if round.promote {
-                for (i, item) in keeps[..round.active].iter_mut().enumerate() {
-                    *item = (round.work[i].handle.slot, round.keep[i]);
-                }
-                round.promote = false;
-                &keeps[..round.active]
-            } else {
-                &[]
-            };
-            // Known prompt fragments still fill every MTP KV row. Only a
-            // terminal fragment with room for a proposal needs the lm_head.
-            let sample = match round.pass {
-                Pass::Prime {
-                    request,
-                    first,
-                    count,
-                } => round.prime_proposes(request, first, count),
-                Pass::Second { .. } => true,
-                _ => return Err(Error::State),
-            };
-            let key = round.key(rounds.model.facts().key);
-            let c = &self.compiler;
-            let compiled = rounds
-                .model
-                .prepare_draft(
-                    &draft,
-                    c.registry,
-                    idle,
-                    key,
-                    round.batch,
-                    c.mappings,
-                    upload,
-                    promote,
-                    source,
-                    sample,
-                )
-                .map_err(|_| Error::Invalid)?;
-            let submission = unsafe { compiled.owner_submission(c.mappings) }?;
-            self.current = Some(compiled);
-            self.device.prepare(submission)?;
-            nodes[0] = node(key);
-            Ok(RoundStage {
-                nodes: 1,
-                sealed: false,
-            })
-        })();
-        self.mtp = Some(round);
-        if result.is_err() {
-            self.in_place_failed = true;
+            wave.inputs.summary.partial_rows = partials;
+            wave.inputs.summary.blocks = blocks;
         }
-        result
-    }
-    pub(super) fn retire_mtp(
-        &mut self,
-        proof: modelos_core::model::program::RetiredStep<'_>,
-        out: &mut [u32],
-    ) -> Result<()> {
-        let round = self.mtp.as_ref().ok_or(Error::State)?;
-        let (serial, batch) = match &proof {
-            Ok(done) => (done.id(), done.batch()),
-            Err(drained) => (drained.id(), drained.batch()),
+        round.target = Some(wave.scratch.get(Buffer::MtpTarget).map_err(invalid)?);
+        let metadata_bytes = u32::try_from(rounds.metadata.bytes()).map_err(|_| Error::Capacity)?;
+        let (source, cpu) = preparation.slot_rows(&slot)?;
+        let upload = rounds
+            .metadata
+            .copy_source_into(source, cpu, metadata_bytes)
+            .map_err(invalid)?;
+        if cpu.len() < batch.len() * 8 || cpu.as_ptr() as usize % 8 != 0 {
+            return Err(Error::Capacity);
+        }
+        let receipt =
+            core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<i64>>(), batch.len());
+        let mut stages = [Pass::Target; 1 + 2 * ROWS];
+        let mut stage_count = 1;
+        if batch.len() < ROWS || round.verify {
+            for i in 0..batch.len() {
+                stages[stage_count] = Pass::Prime(i);
+                stage_count += 1;
+                if round.second_pass(i) {
+                    stages[stage_count] = Pass::Second(i);
+                    stage_count += 1;
+                }
+            }
+        }
+        let peers = if stage_count == 1 { 1 } else { stage_count - 1 };
+        let flag_count = if stage_count == 1 { 0 } else { 2 * peers };
+        let max_copies = 2 * rounds.geometry().layer_counts()[0] as usize + 2;
+        if max_copies > preparation.worker_copy_max() {
+            return Err(Error::Capacity);
+        }
+        let capacity = rounds.model.facts().batch as usize;
+        let layout = StepStorage::new(1 + 2 * capacity, 4 * capacity, max_copies)?;
+        let (extra, extra_cpu) = preparation.step_storage(&slot, &layout)?;
+        let flags = worker.flags(extra, extra_cpu, layout.flags, flag_count)?;
+        let mut port_operands = [CopyOperands {
+            source: upload.source.address(),
+            destination: upload.destination.address(),
+            bytes: metadata_bytes,
+        }; ROWS + 1];
+        let mut count = 1;
+        let mut row = 0;
+        for i in 0..batch.len() {
+            let w = round.work[i];
+            let columns = if round.verify { w.count } else { 1 };
+            for column in 0..columns {
+                let index = if round.verify {
+                    row + column
+                } else {
+                    row + w.count - 1
+                };
+                let destination = rounds
+                    .geometry()
+                    .mtp_row(
+                        rounds.model.schema(),
+                        rounds.state,
+                        w.handle.slot,
+                        column,
+                        qwen3_5::state::MtpField::TargetHidden,
+                    )
+                    .map_err(invalid)?;
+                port_operands[count] = CopyOperands {
+                    source: round.target.unwrap().address()
+                        + u64::from(index) * rounds.geometry().hidden_row_bytes(),
+                    destination: destination.address(),
+                    bytes: destination.bytes() as u32,
+                };
+                count += 1;
+            }
+            row += w.count;
+        }
+        let signature = round.signature();
+        // Claim all target writers before preparing any declared draft data.
+        for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
+            a.reservation()
+                .check_begin(round.serial, w.position, w.count)
+                .map_err(kv_error)?;
+        }
+        for (w, a) in round.work[..batch.len()].iter().zip(assignments) {
+            a.reservation()
+                .begin_write(round.serial, w.position, w.count)
+                .map_err(kv_error)?;
+        }
+        let idle = self.compiler.idle.as_ref().ok_or(Error::State)?;
+        let windows = gpu::entry::DriverWindows {
+            shared: idle.storage.windows.shared,
+            local: idle.storage.windows.local,
         };
-        if round.batch != batch || round.serial != serial || out.len() != round.batch.len() {
+        let local = idle.storage.local;
+        let program = match preparation.hybrid_program(signature)? {
+            Some(program) => program,
+            None => {
+                preparation.recycle_template();
+                let (mut storage, relocations) = preparation.slot_recording_storage(
+                    &slot,
+                    gpu::entry::DriverWindows {
+                        shared: windows.shared,
+                        local: windows.local,
+                    },
+                    local,
+                    self.device.channel().views() > 1,
+                )?;
+                let protected = storage.ranges();
+                let timing = storage.timing;
+                // Worker flags must be declared before the descriptor-upload
+                // packet. Storage::record has already emitted that packet.
+                let mut sequence = Sequence::new(
+                    &mut *storage.descriptor_bytes,
+                    storage.descriptors.address(),
+                    &mut *storage.push_words,
+                    &storage.windows,
+                    &storage.local,
+                    storage.signal.address(),
+                    storage.value,
+                    storage.initialize_context,
+                )
+                .map_err(invalid)?
+                .with_relocations(relocations);
+                if !flags.is_empty() {
+                    sequence.declare_worker_flags(flags).map_err(invalid)?;
+                }
+                if let Some(source) = storage.descriptor_source {
+                    sequence
+                        .upload_descriptors(source.address())
+                        .map_err(invalid)?;
+                }
+                if let Some(timing) = timing {
+                    sequence
+                        .time_interval(timing.range().address())
+                        .map_err(invalid)?;
+                }
+                let recipe = match &target.wave {
+                    qwen3_5::rounds::Recipe::Decode(w) => Recipe::Decode(w),
+                    qwen3_5::rounds::Recipe::Prompt(p) => Recipe::Prompt(p),
+                };
+                let mut ports = [MaybeUninit::<CopySlot>::uninit(); ROWS + 1];
+                let (_, used) = rounds
+                    .model
+                    .append_recipe(
+                        recipe,
+                        self.compiler.registry,
+                        &mut sequence,
+                        batch,
+                        &round.work[..batch.len()],
+                        self.compiler.mappings,
+                        round.sampled,
+                        Some(InputUpload {
+                            source: upload.source,
+                            destination: upload.destination,
+                            bytes: metadata_bytes,
+                        }),
+                        true,
+                        protected.clone(),
+                        readback,
+                        &mut ports,
+                        if !round.sampled && !flags.is_empty() {
+                            Some(flags[0])
+                        } else {
+                            None
+                        },
+                    )
+                    .map_err(invalid)?;
+                if used != count {
+                    return Err(Error::State);
+                }
+                for (peer, pass) in stages[1..stage_count].iter().copied().enumerate() {
+                    if peer != 0 || round.sampled {
+                        sequence.publish(flags[2 * peer]).map_err(invalid)?;
+                    }
+                    sequence
+                        .wait_external(flags[2 * peer + 1])
+                        .map_err(invalid)?;
+                    let (i, prime) = match pass {
+                        Pass::Prime(i) => (i, true),
+                        Pass::Second(i) => (i, false),
+                        Pass::Target => unreachable!(),
+                    };
+                    let w = round.work[i];
+                    let sample = round.prime_sample(i);
+                    let n = if prime { w.count } else { 1 };
+                    let input = Work {
+                        position: w.position + if prime { 0 } else { w.count },
+                        count: n,
+                        token: 0,
+                        ..w
+                    };
+                    let zeros = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
+                    let (mut draft, _) = rounds
+                        .prepare_draft(
+                            input,
+                            &assignments[i..i + 1],
+                            &zeros[..n as usize],
+                            round.serial,
+                            bank(if prime { 1 } else { 2 })?,
+                            shape_rows(n)?,
+                        )
+                        .map_err(invalid)?;
+                    if draft.wave.inputs.summary.partition {
+                        return Err(Error::State);
+                    }
+                    let tile = rounds
+                        .model
+                        .compiled()
+                        .map_err(invalid)?
+                        .attention(true)
+                        .map_err(invalid)?
+                        .1;
+                    draft.wave.inputs.summary.blocks = (n
+                        * (rounds.model.facts().query_heads / rounds.model.facts().kv_heads))
+                        .div_ceil(tile);
+                    rounds
+                        .model
+                        .append_recipe(
+                            Recipe::Draft(&draft),
+                            self.compiler.registry,
+                            &mut sequence,
+                            batch,
+                            core::slice::from_ref(&input),
+                            self.compiler.mappings,
+                            sample,
+                            (!rounds
+                                .metadata
+                                .source()
+                                .same_bytes(rounds.metadata.destination()))
+                            .then_some(InputUpload {
+                                source: rounds.metadata.source(),
+                                destination: rounds.metadata.destination(),
+                                bytes: metadata_bytes,
+                            }),
+                            true,
+                            protected.clone(),
+                            readback,
+                            &mut [],
+                            None,
+                        )
+                        .map_err(invalid)?;
+                }
+                let recorded = sequence.finish_template().map_err(invalid)?;
+                let wave = match &target.wave {
+                    qwen3_5::rounds::Recipe::Decode(w) => w,
+                    qwen3_5::rounds::Recipe::Prompt(p) => &p.wave,
+                };
+                let mut architecture = [0; qwen3_5::arch::GRAPH_BYTES];
+                let used = qwen3_5::arch::round(
+                    rounds.model,
+                    &wave.scratch.layout(),
+                    round.sampled,
+                    &mut architecture,
+                )?;
+                let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
+                    .with_shape_classes(
+                        qwen3_5::arch::hybrid_shapes(true),
+                        qwen3_5::arch::HYBRID_GRAPH_VERSION,
+                        qwen3_5::arch::HYBRID_VOCABULARY_ABI,
+                    )?;
+                let ports = core::slice::from_raw_parts(ports.as_ptr().cast::<CopySlot>(), count);
+                let reference = preparation.retain_and_install(
+                    &graph,
+                    if phase == Phase::Prefill {
+                        qwen3_5::arch::HYBRID_PREFILL_CLASS
+                    } else if stage_count > 1 {
+                        qwen3_5::arch::HYBRID_DECODE_CLASS
+                    } else {
+                        qwen3_5::arch::HYBRID_FULL_TARGET_CLASS
+                    },
+                    &recorded,
+                    ports,
+                    self.compiler.hybrid_backing,
+                    &slot,
+                    upload.destination,
+                    (u32::from(phase == Phase::Decode), row),
+                    round.sampled,
+                )?;
+                preparation.remember_hybrid(signature);
+                reference
+            }
+        };
+        let areas = slot.storage();
+        let mut lease = None;
+        let copy = if stage_count > 1 {
+            let ranges = [
+                areas.descriptors,
+                areas.push,
+                areas.signal,
+                areas.descriptor_source.ok_or(Error::State)?,
+                extra.head(32).map_err(invalid)?,
+                extra
+                    .sub(layout.flags as u64, (4 * capacity * 4) as u64)
+                    .map_err(invalid)?,
+                extra
+                    .sub(
+                        layout.nodes as u64,
+                        ((1 + 2 * capacity) * core::mem::size_of::<Node>()) as u64,
+                    )
+                    .map_err(invalid)?,
+                extra
+                    .sub(layout.scratch as u64, layout.scratch_bytes as u64)
+                    .map_err(invalid)?,
+            ];
+            for (i, range) in ranges.into_iter().enumerate() {
+                (*worker.protected.get())[i].write(range);
+            }
+            let protected =
+                core::slice::from_raw_parts(worker.protected.get().cast::<MappedRange>(), 8);
+            let words = core::slice::from_raw_parts_mut(
+                extra_cpu.add(layout.commands).cast::<u32>(),
+                layout.command_words,
+            );
+            // Derive every fallible span before acquiring the channel. After
+            // take(), bind either installs the mailbox or returns that exact
+            // Taken, with no intervening error path that could lose it.
+            let commands = extra
+                .sub(layout.commands as u64, (layout.command_words * 4) as u64)
+                .map_err(invalid)?;
+            let release = extra.sub(layout.release as u64, 4).map_err(invalid)?;
+            let release_cpu = &*extra_cpu.add(layout.release).cast::<UnsafeCell<u32>>();
+            lease = Some(checkout().ok_or(Error::State)?);
+            let loan = lease.as_mut().unwrap();
+            let taken = loan
+                .take()
+                .unwrap_or_else(|| unreachable!("fresh COPY checkout"));
+            match WorkerCopy::bind(
+                taken,
+                (commands, words),
+                (release, release_cpu),
+                self.compiler.hybrid_backing,
+                protected,
+                max_copies,
+            ) {
+                Ok(copy) => Some(copy),
+                Err((error, taken, _)) => {
+                    loan.restore(taken)
+                        .unwrap_or_else(|_| unreachable!("original refused COPY checkout"));
+                    if let Some(lease) = lease.take() {
+                        lease
+                            .release()
+                            .unwrap_or_else(|_| unreachable!("idle unposted COPY checkout"));
+                    }
+                    return Err(invalid(error));
+                }
+            }
+        } else {
+            None
+        };
+        *worker.mailbox.get() = Some(Flight {
+            round,
+            rounds,
+            output,
+            output_range: readback,
+            receipt,
+            copy,
+            lease,
+            operands: extra_cpu.add(layout.operands).cast(),
+            max_copies,
+            next_peer: 0,
+            pending: None,
+            stages,
+            stage_count,
+            copy_posts: 0,
+            copy_bytes: 0,
+        });
+        let bound = preparation.bind_program(
+            program,
+            slot,
+            upload.destination,
+            &port_operands[..count],
+            gpu::entry::DriverWindows {
+                shared: windows.shared,
+                local: windows.local,
+            },
+            local,
+            self.device.channel().views() > 1,
+            flags,
+            (&*worker.mailbox.get()).as_ref().unwrap().round.sampled,
+        )?;
+        let submission = bound.submission(self.compiler.mappings)?;
+        self.device.prepare(submission)?;
+        let key = bound.key();
+        let destination = extra_cpu.add(layout.nodes).cast::<Node<'a>>();
+        destination.write(Node {
+            device: 0,
+            op: Op::Gpu {
+                program: key.program,
+                segment: key.segment,
+                bindings: key.bindings,
+            },
+            after: &[],
+        });
+        for peer in 0..peers {
+            let mut node = bound.cpu_peer(
+                peer as u64 + 1,
+                id.get(),
+                Rows {
+                    first: 0,
+                    count: batch.len() as u32,
+                },
+                (stage_count > 1).then_some(2 * peer),
+                (stage_count > 1).then_some(2 * peer + 1),
+            )?;
+            if stage_count == 1 {
+                node.after = &[0];
+            }
+            destination.add(peer + 1).write(node);
+        }
+        let nodes = core::slice::from_raw_parts(destination, peers + 1);
+        let scratch = (
+            extra
+                .sub(layout.scratch as u64, layout.scratch_bytes as u64)
+                .map_err(invalid)?,
+            core::slice::from_raw_parts_mut(
+                extra_cpu.add(layout.scratch).cast(),
+                layout.scratch_bytes / 8,
+            ),
+        );
+        let ports = [Some(&self.device), None];
+        let sampled = (&*worker.mailbox.get()).as_ref().unwrap().round.sampled;
+        let step = bound
+            .prepare_step(
+                id,
+                nodes,
+                scratch,
+                batch,
+                &ports,
+                (),
+                sampled.then_some(receipt),
+            )
+            .map_err(|(e, _, _, _)| e)?;
+        self.retained = Some(RetainedRound {
+            id: (&*worker.mailbox.get()).as_ref().unwrap().round.serial,
+            batch,
+            product: if sampled {
+                Product::Tokens(readback.address())
+            } else {
+                Product::Hidden(readback.address())
+            },
+            output: &output[..batch.len()],
+        });
+        Ok(step)
+    }
+    pub(super) fn retire_mtp(&mut self, proof: RetiredStep<'_>, out: &mut [u32]) -> Result<()> {
+        let worker = self.compiler.mtp_worker.ok_or(Error::State)?;
+        let serial = match &proof {
+            Ok(done) => done.id(),
+            Err(done) => done.id(),
+        };
+        let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        let batch = flight.round.batch;
+        if serial != flight.round.serial
+            || match &proof {
+                Ok(done) => done.batch() != batch,
+                Err(done) => done.batch() != batch,
+            }
+            || out.len() != batch.len()
+        {
             return Err(Error::Stale);
         }
         let done = match proof {
             Ok(done) => done,
             Err(drained) if !drained.was_accepted() => {
-                // Every writer was claimed before launch, but no device or
-                // CPU peer accepted this preparation. Its real withdrawal
-                // proof permits returning these unchanged reservations.
-                let abort = self.compiler.inputs.assignments().iter().try_for_each(|a| unsafe {
-                    super::abort_kv_for_step(&drained, a.reservation())
-                });
-                if let Err(error) = abort.and_then(|()| self.device.clear_prepared()) {
-                    self.in_place_failed = true;
-                    return Err(error);
+                for a in self.compiler.inputs.assignments() {
+                    unsafe { super::abort_kv_for_step(&drained, a.reservation()) }?;
                 }
-                if let Some(current) = self.current.take() {
-                    self.compiler.idle = Some(unsafe { current.into_idle() });
-                }
-                // The round borrows the actual assignment records. Release
-                // it before those initialized records are cleared.
-                self.mtp = None;
+                self.device.clear_prepared()?;
+                unsafe { worker.clear() }?;
+                self.retained = None;
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(Error::State);
             }
@@ -1076,152 +1184,184 @@ impl<'a> Native<'a> {
                 return Err(Error::Quarantined);
             }
         };
-        if round.pass != Pass::Done {
+        if flight.next_peer
+            != if flight.stage_count == 1 {
+                1
+            } else {
+                flight.stage_count - 1
+            }
+        {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
-        if let Err(error) = unsafe {
+        if flight.stage_count > 1 {
+            flight.collect(flight.stage_count - 1)?;
+        }
+        // Every descriptor has completed, so no AP can still borrow transport
+        // words or its mailbox payload. The registration itself stays pinned.
+        unsafe { worker.reclaim_copy() }?;
+        let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        unsafe {
             self.compiler.inputs.commit_work(
                 &done,
-                &round.whole_work[..round.whole_active],
-                &round.whole_keep[..round.whole_active],
+                &flight.round.work[..batch.len()],
+                &flight.round.keep[..batch.len()],
             )
-        } {
-            self.in_place_failed = true;
-            return Err(error);
+        }?;
+        for (i, &work) in flight.round.work[..batch.len()].iter().enumerate() {
+            self.compiler
+                .inputs
+                .set_speculation(work, flight.round.states[i])?;
         }
-        for (&work, &state) in round.whole_work[..round.whole_active]
-            .iter().zip(&round.speculation[..round.whole_active])
-        {
-            self.compiler.inputs.set_speculation(work, state)?;
+        if batch.len() as u32 > self.fenced_peak.0 {
+            self.fenced_peak = (
+                batch.len() as u32,
+                flight.round.work[..batch.len()]
+                    .iter()
+                    .map(|w| u64::from(w.count))
+                    .sum(),
+                serial,
+            );
         }
-        out.copy_from_slice(&round.answers[..out.len()]);
         self.device.clear_prepared()?;
-        if let Some(current) = self.current.take() {
-            let mut idle = unsafe { current.into_idle() };
-            idle.storage.initialize_context = false;
-            self.compiler.idle = Some(idle);
-        }
+        out.copy_from_slice(&flight.round.answers[..batch.len()]);
         #[cfg(all(feature = "kernel", target_os = "none"))]
-        {
-            use modelos_core::log::{put, put_hex, ring};
-            let mut line = [0u8; 192];
-            let mut at = put(&mut line, 0, b"ROLE_NATIVE_MTP serial=");
-            at = put_hex(&mut line, at, round.serial);
-            at = put(&mut line, at, b" verify=");
-            at = put_hex(&mut line, at, u64::from(round.verify));
-            at = put(&mut line, at, b" accepted_inputs=");
-            at = put_hex(
-                &mut line,
-                at,
-                round.whole_keep[..round.whole_active]
-                    .iter()
-                    .map(|&n| u64::from(n))
-                    .sum(),
-            );
-            at = put(&mut line, at, b" requests=");
-            at = put_hex(&mut line, at, round.whole_active as u64);
-            at = put(&mut line, at, b"\n");
-            ring::record(&line[..at]);
-        }
-        if self
-            .first_mtp
-            .is_some_and(|(first, _)| first == round.serial)
-        {
-            // All producing passes drained and the canonical Commit succeeded.
-            self.note_first_mtp(b"ROLE_NATIVE_MTP_FIRST retired", round);
-        }
-        if round.phase == Phase::Prefill {
-            self.note_prompt_frontier(
-                b"ROLE_NATIVE_MTP_PROMPT retired",
-                round.serial,
-                &round.whole_work[..round.whole_active],
-                round.whole_keep[..round.whole_active]
-                    .iter()
-                    .map(|&n| u64::from(n))
-                    .sum(),
-            );
-        }
-        self.mtp = None;
+        modelos_core::log::defer_note(
+            b"ROLE_NATIVE_MTP",
+            &[
+                (b" serial=", serial),
+                (b" verify=", u64::from(flight.round.verify)),
+                (
+                    b" accepted_inputs=",
+                    flight.round.keep[..batch.len()]
+                        .iter()
+                        .map(|&n| u64::from(n))
+                        .sum(),
+                ),
+                (b" requests=", batch.len() as u64),
+                (
+                    b" target_rows=",
+                    flight.round.work[..batch.len()]
+                        .iter()
+                        .map(|w| u64::from(w.count))
+                        .sum(),
+                ),
+                (
+                    b" prime_rows=",
+                    flight.stages[..flight.stage_count]
+                        .iter()
+                        .filter_map(|p| {
+                            if let Pass::Prime(i) = p {
+                                Some(u64::from(flight.round.keep[*i]))
+                            } else {
+                                None
+                            }
+                        })
+                        .sum(),
+                ),
+                (
+                    b" draft_rows=",
+                    flight.stages[..flight.stage_count]
+                        .iter()
+                        .filter(|p| matches!(p, Pass::Second(_)))
+                        .count() as u64,
+                ),
+                (b" cpu_peers=", flight.next_peer as u64),
+                (b" copy_posts=", u64::from(flight.copy_posts)),
+                (b" copy_bytes=", flight.copy_bytes),
+            ],
+        );
+        unsafe { worker.clear() }?;
+        self.retained = None;
         unsafe { self.compiler.inputs.clear_assignments() };
         Ok(())
     }
 }
 
 #[cfg(test)]
-mod round_rows_tests {
-    use super::{drafts_read, prime_rows, prime_sample, PRIME_ROWS, ROUND_ROWS};
-
-    #[test]
-    fn target_peer_checks_its_step_and_accepts_the_fenced_samples() {
-        // Host arithmetic fixture; these cells emulate data after a target
-        // fence and do not establish a GPU or AP publication receipt.
-        use super::{MtpKernel, MtpRound, Pass, Poll};
-        use core::cell::UnsafeCell;
-        use modelos_core::{engine::CpuKernels, step::Rows, Error, Phase};
-        let batch = core::array::from_fn::<_, ROUND_ROWS, _>(|i| modelos_core::Work {
-            handle: modelos_core::Handle { slot: i as u32, generation: 1 },
-            request: i as u32 + 1, position: 4, count: 1, token: 5
-        });
-        let output = core::array::from_fn::<_, ROUND_ROWS, _>(|i| UnsafeCell::new(i as i64 + 10));
-        let mut round = MtpRound::new(&batch, 7, Phase::Decode);
-        round.work = batch;
-        round.whole_work = batch;
-        round.active = ROUND_ROWS;
-        round.whole_active = ROUND_ROWS;
-        round.prompt_tokens.fill(4);
-        round.capacity.fill(20);
-        for i in 0..ROUND_ROWS { round.engine[i] = i; round.speculation[i].draft_count = 2; }
-        let mailbox = UnsafeCell::new(Some((round, &output[..])));
-        let mut kernel = MtpKernel { mailbox: &mailbox, vocab: 100 };
-        let rows = Rows { first: 0, count: ROUND_ROWS as u32 };
-        assert_eq!(kernel.run(1, 8, rows), Poll::Ready(Err(Error::Stale)));
-        unsafe { *output[0].get() = -1; }
-        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Err(Error::Engine)));
-        unsafe { *output[0].get() = 10; }
-        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Ok(())));
-        let (round, _) = unsafe { (&*mailbox.get()).as_ref().unwrap() };
-        assert_eq!(round.pass, Pass::Done);
-        assert_eq!(round.whole_keep, [1; ROUND_ROWS]);
-        for i in 0..ROUND_ROWS {
-            assert_eq!(round.answers[i], i as u32 + 10);
-            assert_eq!(round.speculation[i].draft_count, 0);
-            assert_eq!(round.speculation[i].previous, 0);
-        }
-        assert_eq!(kernel.run(1, 7, rows), Poll::Ready(Err(Error::Stale)));
+mod tests {
+    use super::*;
+    fn round<'a>(batch: &'a [Work], count: u32, prompt: u32, capacity: u32) -> MtpRound<'a> {
+        let mut work = [EMPTY; ROWS];
+        work[0] = Work { count, ..batch[0] };
+        let mut result = MtpRound {
+            batch,
+            work,
+            serial: 1,
+            phase: Phase::Decode,
+            verify: count > 1,
+            sampled: true,
+            keep: [0; ROWS],
+            answers: [0; ROWS],
+            next: [0; ROWS],
+            states: [Speculation::EMPTY; ROWS],
+            prompt: [0; ROWS],
+            capacity: [0; ROWS],
+            known: [&[]; ROWS],
+            assignments: &[],
+            target: None,
+            previous: None,
+            first_draft: 0,
+        };
+        result.prompt[0] = prompt;
+        result.capacity[0] = capacity;
+        result
     }
-
-    #[test]
-    fn a_round_of_sixteen_requests_reads_no_draft_unless_it_promotes() {
-        assert!(!drafts_read(ROUND_ROWS, false));
-        assert!(drafts_read(ROUND_ROWS, true));
-        assert!(drafts_read(ROUND_ROWS - 1, false));
-        assert!(drafts_read(1, false));
+    fn input(position: u32) -> Work {
+        Work {
+            handle: modelos_core::Handle {
+                slot: 0,
+                generation: 1,
+            },
+            request: 1,
+            position,
+            count: 1,
+            token: 100,
+        }
     }
     #[test]
-    fn prime_covers_shifted_prompt_rows_in_large_waves_and_reads_only_the_tail() {
-        for keep in [1, 2, 16, 17, 127, 128, 129, 2048, 2049, 4096] {
-            let mut first = 0;
-            let mut passes = 0;
-            let mut shifted = 0;
-            while first < keep {
-                let count = prime_rows(keep - first);
-                assert!(count > 0 && count <= PRIME_ROWS);
-                let (samples, last) = prime_sample(count);
-                assert_eq!(last, samples - 1);
-                assert_eq!(samples, if count > 16 { 1 } else { count as usize });
-                for row in first + 1..=first + count {
-                    shifted += 1;
-                    assert_eq!(row, shifted, "shifted inputs remain gap-free and ordered");
-                }
-                first += count;
-                passes += 1;
-            }
-            assert_eq!(shifted, keep);
-            assert_eq!(passes, keep.div_ceil(PRIME_ROWS));
-        }
-        assert_eq!(prime_rows(2048), 2048);
-        assert_eq!(prime_rows(2049), 2048);
-        assert_eq!(prime_sample(128), (1, 0));
+    fn accepted_inputs_keep_only_the_matching_prefix_and_exact_cached_answer() {
+        // Pure peer data: no device fence, Version or GPU result is emulated.
+        let batch = [input(4)];
+        let mut r = round(&batch, 3, 2, 8);
+        r.states[0].drafts_at = 4;
+        r.states[0].draft_input = 100;
+        r.states[0].drafts = [101, 102];
+        r.states[0].draft_count = 2;
+        let mut samples = [0; ROWS];
+        samples[..3].copy_from_slice(&[101, 999, 103]);
+        r.accept(&samples).unwrap();
+        assert_eq!((r.keep[0], r.answers[0], r.next[0]), (2, 101, 999));
+        assert_eq!(r.states[0].cached(5, 101), Some(999));
+        assert_eq!(r.states[0].cached(5, 102), None);
+        r.first_draft = 777;
+        r.second(0, 888);
+        assert_eq!(r.states[0].proposals(6, 999), &[777]);
+        assert!(r.states[0].proposals(6, 100).is_empty());
+    }
+    #[test]
+    fn terminal_budget_omits_a_second_pass_before_recording() {
+        let batch = [input(4)];
+        let r = round(&batch, 1, 2, 5);
+        assert!(!r.prime_sample(0));
+        assert!(!r.second_pass(0));
+        let ready = round(&batch, 1, 2, 9);
+        assert!(ready.prime_sample(0));
+        assert!(ready.second_pass(0));
+        assert_ne!(ready.signature(), r.signature());
+    }
+    #[test]
+    fn nonterminal_prompt_primes_known_inputs_without_a_sample_or_second_pass() {
+        let batch = [input(0)];
+        let mut r = round(&batch, 128, 256, 260);
+        r.phase = Phase::Prefill;
+        r.verify = false;
+        r.sampled = false;
+        r.next[0] = 55;
+        assert!(!r.prime_sample(0));
+        assert!(!r.second_pass(0));
+        r.accept(&[0; ROWS]).unwrap();
+        assert_eq!((r.keep[0], r.next[0], r.states[0].keep), (128, 55, 0));
+        assert!(!r.proposes(0));
     }
 }

@@ -360,8 +360,10 @@ fn a_ready_cpu_waiter_cannot_block_its_pending_fifo_producer() {
             },
             after: &[1],
         },
+        Node { after: &[3], ..gate(0) },
     ];
-    let mut step = Step::<4>::new(31, &nodes, &[]).unwrap();
+    let mut states = [State::Pending; 5];
+    let mut step = Step::new_in(31, &nodes, &mut states, &[]).unwrap();
     step.bind_declared_peers(false);
     let mut slow = Queue::default();
     let mut fast = Queue::default();
@@ -377,6 +379,10 @@ fn a_ready_cpu_waiter_cannot_block_its_pending_fifo_producer() {
         assert_eq!(completion.ticket.op, op);
         step.complete(2, completion).unwrap();
     }
+    assert_eq!(step.post_ready(&mut [&mut slow, &mut fast, &mut cpu]), Ok(1));
+    let completion = slow.poll().unwrap().unwrap();
+    assert_eq!(completion.ticket.op, 4);
+    step.complete(0, completion).unwrap();
     assert_eq!(step.status(), Status::Complete);
 }
 
@@ -971,7 +977,7 @@ mod continuation {
             push: range(12288, 4096),
             readback: range(16384, 4),
             signal: range(16388, 4),
-            extra: None,
+            extra: Some(range(16392, 8)),
         };
         let slots = Box::leak(Box::new(BindingSlots::new(7, area, None).unwrap()));
         let windows = DriverWindows {
@@ -1160,11 +1166,13 @@ mod continuation {
                 crate::engine::policy::batch::PendingStep<'_>,
                 SlotLease<'static, 'static>,
             ),
+            _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'static>>,
         ) -> Result<PreparedProgramStep<'static>> {
             use crate::model::program::bind;
 
             let frame = self.retained.as_mut().ok_or(Error::State)?;
             let (_, slot) = plan;
+            let scratch_range = slot.storage().extra.ok_or(Error::State)?;
             let storage = frame.storage.take().ok_or(Error::State)?;
             let bound = unsafe {
                 bind(
@@ -1180,7 +1188,7 @@ mod continuation {
             self.device
                 .prepare(unsafe { bound.submission(frame.mappings) }?)?;
             let key = bound.key();
-            let nodes = [Node {
+            let nodes = alloc::boxed::Box::leak(alloc::boxed::Box::new([Node {
                 device: 0,
                 op: Op::Gpu {
                     program: key.program,
@@ -1188,7 +1196,10 @@ mod continuation {
                     bindings: key.bindings,
                 },
                 after: &[],
-            }];
+            }]));
+            let scratch = alloc::boxed::Box::leak(alloc::boxed::Box::new([
+                core::cell::UnsafeCell::new(0),
+            ]));
             let id = if self.cpu.counts.wrong_step.get() {
                 StepId::reserve_after(id.get())?
             } else {
@@ -1200,7 +1211,8 @@ mod continuation {
             unsafe {
                 bound.prepare_step(
                     id,
-                    &nodes,
+                    nodes,
+                    (scratch_range, scratch),
                     batch,
                     &[Some(&self.device)],
                     (),

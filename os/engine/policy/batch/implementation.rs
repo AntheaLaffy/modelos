@@ -229,6 +229,21 @@ pub struct PendingStep<'a> {
 }
 
 impl<'a> PendingStep<'a> {
+    /// Exact physical target rows already charged for this selected input.
+    /// C8 consumes the frozen allocation instead of replanning after selection.
+    pub fn target_rows(&self, handle: Handle, request: u32) -> Result<u32> {
+        self.intent
+            .passes
+            .iter()
+            .find(|p| {
+                p.pass == 0
+                    && p.request.slot == handle.slot
+                    && p.request.generation == handle.generation
+                    && p.request.request == request
+            })
+            .map(|p| p.target_rows)
+            .ok_or(Error::Stale)
+    }
     pub fn intent(&self) -> BatchIntent<'a> {
         self.intent
     }

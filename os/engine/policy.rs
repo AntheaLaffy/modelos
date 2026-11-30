@@ -591,7 +591,8 @@ pub enum StepRound {
     Window,
     /// One Request's rows in the model's prefill round.
     Prefill,
-    /// Several live Requests in the model's shared round, a row each.
+    /// Several live Requests in one shared round. Their exact useful tokens
+    /// and independent physical pass rows come from the supplied facts.
     Slots,
 }
 

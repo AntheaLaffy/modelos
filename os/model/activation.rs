@@ -80,6 +80,34 @@ pub struct PreparationLayout {
     pub template_push: PreparationRegion,
     pub template_relocations: PreparationRegion,
     pub slots: [Option<PreparationSlotLayout>; PREPARATION_SLOTS],
+    /// Peak selected transfers in one CPU peer batch. A nonzero count
+    /// uses one exclusive copy channel shared by the shape's successive peers.
+    pub worker_copy_max: usize,
+}
+impl PreparationLayout {
+    /// Command bytes and one coherent completion word in the existing extra
+    /// slot. The model lays out its flags and any alignment padding separately.
+    pub fn worker_copy_bytes(copies: usize) -> Result<u64> {
+        if copies == 0 {
+            return Ok(0);
+        }
+        let words = crate::gpu::dma::batch_words(copies).map_err(|_| Error::Capacity)?;
+        words.checked_add(1)
+            .and_then(|words| words.checked_mul(core::mem::size_of::<u32>()))
+            .and_then(|bytes| u64::try_from(bytes).ok())
+            .ok_or(Error::Capacity)
+    }
+
+    pub fn validate_worker_copy(&self) -> Result<()> {
+        let bytes = Self::worker_copy_bytes(self.worker_copy_max)?;
+        if bytes != 0
+            && (self.slots[0].is_none()
+                || self.slots.iter().flatten().any(|slot| slot.extra.bytes < bytes))
+        {
+            return Err(Error::Capacity);
+        }
+        Ok(())
+    }
 }
 /// A resident cache filled from the weight source disk. `blob` is the largest
 /// slot; a model may supply packed chunks and per-slot offsets. A zero `va`

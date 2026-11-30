@@ -44,6 +44,7 @@ pub(crate) fn preparation_layout(
     {
         return Err(Error::Invalid);
     }
+    let extra_bytes = extra_bytes.max(super::preparation::StepStorage::new(1, 0, 0)?.bytes as u64);
     let descriptors = u64::try_from(staging.descriptors).map_err(|_| Error::Capacity)?;
     let push_words = u64::try_from(staging.push_words).map_err(|_| Error::Capacity)?;
     let push = push_words.checked_mul(4).ok_or(Error::Capacity)?;
@@ -71,6 +72,7 @@ pub(crate) fn preparation_layout(
         template_push: region(push, 4),
         template_relocations: region(relocation_bytes, relocation_alignment),
         slots: [Some(slot), Some(slot)],
+        worker_copy_max: 0,
     })
 }
 

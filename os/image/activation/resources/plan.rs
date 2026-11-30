@@ -180,6 +180,7 @@ pub(super) struct PrepareRequirements {
     /// Retained sites of the sealed template, never reused as recording scratch.
     pub template_relocations: RegionRequirement,
     pub slots: [Option<SlotRequirements>; PREPARE_SLOTS],
+    worker_copy_max: usize,
     pub backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
 }
 
@@ -206,6 +207,7 @@ impl PrepareRequirements {
             template_push: region(self.template_push),
             template_relocations: region(self.template_relocations),
             slots: self.slots.map(|value| value.map(slot)),
+            worker_copy_max: self.worker_copy_max,
         }
     }
 
@@ -214,6 +216,7 @@ impl PrepareRequirements {
     /// regions and relocation tables stay in RAM; device descriptor targets
     /// alone use VRAM. Every logical region remains separately borrowable.
     pub(super) fn from_layout(layout: PreparationLayout) -> Result<Self> {
+        layout.validate_worker_copy()?;
         const RAM: u8 = 0;
         const VRAM: u8 = 1;
         let (mut ram_bytes, mut ram_alignment) = (0, 0);
@@ -278,6 +281,7 @@ impl PrepareRequirements {
             template_push,
             template_relocations,
             slots,
+            layout.worker_copy_max,
             backings,
         )
     }
@@ -289,6 +293,7 @@ impl PrepareRequirements {
         template_push: RegionRequirement,
         template_relocations: RegionRequirement,
         slots: [Option<SlotRequirements>; PREPARE_SLOTS],
+        worker_copy_max: usize,
         backings: [Option<BackingRequirement>; PREPARE_BACKINGS],
     ) -> Result<Self> {
         let value = Self {
@@ -298,6 +303,7 @@ impl PrepareRequirements {
             template_push,
             template_relocations,
             slots,
+            worker_copy_max,
             backings,
         };
         value.validate()?;
@@ -1320,13 +1326,14 @@ mod tests {
             readback: region(8, 8),
             signal: region(4, 4),
             relocations,
-            extra: region(16, 16),
+            extra: region(160, 16),
         };
         let declared = PreparationLayout {
             template_descriptors: region(4096, 256),
             template_push: region(512, 4),
             template_relocations: relocations,
             slots: [Some(slot), Some(slot)],
+            worker_copy_max: 3,
         };
         let prepare = PrepareRequirements::from_layout(declared).unwrap();
         assert_eq!(prepare.layout(), declared);
@@ -1350,6 +1357,9 @@ mod tests {
         assert_eq!(second.relocations.backing, 0);
         assert_ne!(first.relocations.offset, second.relocations.offset);
 
+        let mut invalid = declared;
+        invalid.slots[1].as_mut().unwrap().extra.bytes -= 1;
+        assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Capacity));
         let mut invalid = declared;
         invalid.template_push.bytes = 3;
         assert_eq!(PrepareRequirements::from_layout(invalid), Err(Error::Invalid));
@@ -1671,6 +1681,7 @@ mod tests {
             region(0, 4096, 512, 4),
             template_relocations,
             [Some(slot), None],
+            0,
             backings,
         )
         .unwrap();
@@ -1766,6 +1777,7 @@ mod tests {
             region(0, 4096, 512, 4),
             RegionRequirement::default(),
             [Some(slot), None],
+            0,
             backings,
         )
         .unwrap();
@@ -1812,6 +1824,7 @@ mod tests {
                 region(0, 4096, 512, 4),
                 RegionRequirement::default(),
                 [Some(slot), None],
+                0,
                 wrong_tier,
             ),
             Err(Error::Invalid)
@@ -1854,6 +1867,7 @@ mod tests {
             region(0, 4096, 512, 4),
             RegionRequirement::default(),
             [Some(slot), None],
+            0,
             backings,
         )
         .unwrap();

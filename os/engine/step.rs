@@ -14,7 +14,6 @@ use crate::engine::policy::batch::{
 use crate::model::{
     program::{
         BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepId, StepTicket,
-        PROGRAM_NODES,
     },
     runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
 };
@@ -81,7 +80,8 @@ impl<'a> Node<'a> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum State {
+#[repr(u8)]
+pub(crate) enum State {
     Pending,
     Posted,
     Complete,
@@ -100,6 +100,7 @@ pub struct Step<'a, const N: usize> {
     sealed: bool,
     batch: &'a [Work],
     states: [State; N],
+    charged: Option<(&'a [Node<'a>], &'a mut [State])>,
     flight: usize,
     done: usize,
     cancelled: bool,
@@ -143,6 +144,7 @@ impl<'a, const N: usize> Step<'a, N> {
             core::ptr::addr_of_mut!((*p).id).write(id);
             core::ptr::addr_of_mut!((*p).first).write(0);
             core::ptr::addr_of_mut!((*p).count).write(0);
+            core::ptr::addr_of_mut!((*p).charged).write(None);
             core::ptr::addr_of_mut!((*p).sealed).write(false);
             core::ptr::addr_of_mut!((*p).batch).write(batch);
             core::ptr::addr_of_mut!((*p).flight).write(0);
@@ -181,7 +183,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if i >= self.count {
             return Err(Error::Stale);
         }
-        self.nodes[i].ok_or(Error::Stale)
+        self.node(i).copied().ok_or(Error::Stale)
     }
     /// One node once its own Op fenced, while the rest of the Step may still
     /// run: the owner finishes what that Op wrote before the Step drains.
@@ -190,10 +192,10 @@ impl<'a, const N: usize> Step<'a, N> {
         let i = (index as usize)
             .checked_sub(self.first)
             .ok_or(Error::Stale)?;
-        if i >= self.count || !matches!(self.states[i], State::Complete | State::Failed) {
+        if i >= self.count || !matches!(self.states()[i], State::Complete | State::Failed) {
             return Err(Error::State);
         }
-        self.nodes[i].ok_or(Error::Stale)
+        self.node(i).copied().ok_or(Error::Stale)
     }
     /// Append one node and return the index later nodes use as a predecessor.
     /// Requires an open Step with storage left and every `after` entry below
@@ -203,7 +205,7 @@ impl<'a, const N: usize> Step<'a, N> {
         if self.sealed || self.cancelled || self.failure.is_some() || self.quarantined {
             return Err(Error::State);
         }
-        if self.count == N || self.first + self.count > u16::MAX as usize {
+        if self.charged.is_some() || self.count == N || self.first + self.count > u16::MAX as usize {
             return Err(Error::Capacity);
         }
         node.validate(self.first + self.count)?;
@@ -377,12 +379,33 @@ impl<'a, const N: usize> Step<'a, N> {
     pub(crate) fn bind_declared_peers(&mut self, recorded_workers: bool) {
         debug_assert!(self.sealed);
         self.declared_peers = recorded_workers
-            || self.nodes[..self.count].iter().flatten().any(|node| {
+            || (0..self.count).filter_map(|i| self.node(i)).any(|node| {
                 matches!(
                     node.op,
                     Op::Cpu { producer, release, .. } if !producer.is_none() || !release.is_none()
                 )
             });
+    }
+
+    fn node(&self, i: usize) -> Option<&Node<'a>> {
+        match &self.charged {
+            Some((nodes, _)) => nodes.get(i),
+            None => self.nodes.get(i).and_then(Option::as_ref),
+        }
+    }
+
+    fn states(&self) -> &[State] {
+        match &self.charged {
+            Some((_, states)) => states,
+            None => &self.states[..self.count],
+        }
+    }
+
+    pub(crate) fn states_mut(&mut self) -> &mut [State] {
+        match &mut self.charged {
+            Some((_, states)) => states,
+            None => &mut self.states[..self.count],
+        }
     }
 
     pub(crate) fn has_posted_work(&self) -> bool {
@@ -406,26 +429,26 @@ impl<'a, const N: usize> Step<'a, N> {
         {
             return Ok(0);
         }
-        if self.nodes[..self.count]
-            .iter()
-            .flatten()
-            .any(|n| n.device >= devices.len())
+        if (0..self.count).filter_map(|i| self.node(i)).any(|n| n.device >= devices.len())
         {
             return Err(Error::Invalid);
         }
         let mut posted = 0;
-        for (i, node) in self.nodes[..self.count].iter().flatten().enumerate() {
-            if self.states[i] != State::Pending
+        for i in 0..self.count {
+            let node = self.node(i).ok_or(Error::State)?;
+            let states = self.states();
+            if states[i] != State::Pending
                 || node.after.iter().any(|p| {
                     (*p as usize) >= self.first
-                        && self.states[*p as usize - self.first] != State::Complete
+                        && states[*p as usize - self.first] != State::Complete
                 })
             {
                 continue;
             }
             if self.declared_peers && node.waits_for_cpu_publisher(
-                self.nodes[..self.count].iter().flatten().zip(&self.states)
-                    .filter_map(|(other, &state)| (state == State::Pending).then_some(other)),
+                states.iter().enumerate().filter_map(|(j, &state)| {
+                    (state == State::Pending).then(|| self.node(j)).flatten()
+                }),
             ) {
                 continue;
             }
@@ -437,7 +460,7 @@ impl<'a, const N: usize> Step<'a, N> {
             if matches!(result, Ok(Posted::Busy)) {
                 continue;
             }
-            self.states[i] = State::Posted;
+            self.states_mut()[i] = State::Posted;
             self.flight += 1;
             if let Err(error) = result {
                 // The device may have accepted the Op. Retain its memory.
@@ -457,14 +480,14 @@ impl<'a, const N: usize> Step<'a, N> {
             .ok_or(Error::Stale)?;
         if completion.ticket.step != self.id
             || i >= self.count
-            || self.nodes[i].unwrap().device != device
-            || self.states[i] != State::Posted
+            || self.node(i).is_none_or(|node| node.device != device)
+            || self.states()[i] != State::Posted
         {
             return Err(Error::Stale);
         }
         self.flight -= 1;
         self.done += 1;
-        self.states[i] = match completion.result {
+        self.states_mut()[i] = match completion.result {
             Ok(()) => State::Complete,
             Err(error) => {
                 self.failure = Some(error);
@@ -472,6 +495,28 @@ impl<'a, const N: usize> Step<'a, N> {
             }
         };
         Ok(())
+    }
+}
+
+impl<'a> Step<'a, 0> {
+    /// Keep the caller's sealed descriptors in the original charged slot.
+    pub(crate) fn new_in(
+        id: u64,
+        nodes: &'a [Node<'a>],
+        states: &'a mut [State],
+        batch: &'a [Work],
+    ) -> Result<Self> {
+        if nodes.len() != states.len() || nodes.len() > usize::from(u16::MAX) + 1 {
+            return Err(Error::Capacity);
+        }
+        let mut step = Self::open(id, batch)?;
+        for (i, node) in nodes.iter().enumerate() {
+            node.validate(i)?;
+        }
+        step.count = nodes.len();
+        step.charged = Some((nodes, states));
+        step.seal()?;
+        Ok(step)
     }
 }
 
@@ -541,7 +586,7 @@ impl<'a> ActiveStep<'a> {
 enum ProgramRound<'a> {
     Prepared(PreparedProgramStep<'a>),
     Withdrawn(PreparedProgramStep<'a>, Option<Error>),
-    Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>),
+    Flight(StepTicket<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>),
     Retired,
 }
 
@@ -1140,7 +1185,25 @@ impl<'a> Gpu<'a> {
             let planned_slot = slot.identity();
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
-            let step = native.prepare_program_step(phase, batch, id, (pending, slot))?;
+            let mut pool = self.copy_pool;
+            let mut checkout_worker_copy = || {
+                let pool = pool.take()?;
+                // The model asks only for a shape with worker-selected
+                // transfers. The pool keeps this exclusive view checked out
+                // until the serialized owner gets it back after drainage.
+                unsafe {
+                    pool.take_matching(false, |taken| {
+                        taken.channel.views() == 1 && !taken.channel.in_flight()
+                    })
+                }
+            };
+            let step = native.prepare_program_step(
+                phase,
+                batch,
+                id,
+                (pending, slot),
+                &mut checkout_worker_copy,
+            )?;
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;

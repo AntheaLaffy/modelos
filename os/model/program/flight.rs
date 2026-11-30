@@ -3,7 +3,8 @@
 use super::binding::{BindingSlot, BoundProgram};
 use crate::{
     gpu::execution::{GpuDevice, Key},
-    step::{Node, Op, Producer, Release, Rows, Status, Step},
+    memory::state::transfer::MappedRange,
+    step::{Node, Op, Producer, Release, Rows, State, Status, Step},
     Device, Error, Result, Work,
 };
 use core::{
@@ -60,6 +61,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `gpu_ports` corresponds to the actual launch device table, including
     /// wrappers that preserve the underlying GPU submission key and role.
     /// Device 1 must be present as None when a CPU peer or RAM Move uses it.
+    /// Scratch's CPU alias is the exact range in the charged slot's extra
+    /// region. Keep it exclusive through drainage, including quarantine.
+    /// The borrowed nodes and their predecessor slices stay live through drain.
     /// The binder retains the exact initialized operands and outputs in
     /// `resources`, including allocations named by borrowed or raw
     /// node metadata. Those owners must pin their storage independently of
@@ -72,15 +76,16 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// Fenced worker failures release consumers. Report unresolved device
     /// ownership with `Error::Quarantined` to withhold the release and retain
     /// the Step until recovery.
-    pub unsafe fn prepare_step<R, const N: usize>(
+    pub unsafe fn prepare_step<R>(
         self,
         id: StepId,
-        nodes: &[Node<'d>],
+        nodes: &'d [Node<'d>],
+        scratch: (MappedRange<'d>, &'d mut [UnsafeCell<u64>]),
         batch: &'d [Work],
         gpu_ports: &[Option<&GpuDevice<'_, '_>>],
         resources: R,
         output: Option<&'d [UnsafeCell<i64>]>,
-    ) -> core::result::Result<PreparedStep<'d, (Self, R), N>, (Error, StepId, Self, R)> {
+    ) -> core::result::Result<PreparedStep<'d, (Self, R), 0>, (Error, StepId, Self, R)> {
         let validated = (|| {
             if output.is_some_and(|cells| cells.len() < batch.len()) {
                 return Err(Error::Capacity);
@@ -127,8 +132,22 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 }
             }
             let compute = compute.ok_or(Error::Invalid)?;
-            let mut step = Step::new(id.0, nodes, batch)?;
-            self.validate_worker_order::<N>(nodes, compute)?;
+            let (scratch_range, scratch) = scratch;
+            let bytes = step_storage_bytes(nodes.len())?;
+            if scratch.len() < bytes as usize / core::mem::size_of::<u64>() {
+                return Err(Error::Capacity);
+            }
+            self.validate_step_scratch(scratch_range, core::mem::size_of_val(scratch))?;
+            let fifo = scratch.as_mut_ptr().cast::<u16>();
+            let states = fifo.add(nodes.len()).cast::<State>();
+            states.write_bytes(State::Pending as u8, nodes.len());
+            let queue = core::slice::from_raw_parts_mut(fifo, nodes.len());
+            let mut step = Step::new_in(
+                id.0, nodes, core::slice::from_raw_parts_mut(states, nodes.len()), batch,
+            )?;
+            let states = step.states_mut();
+            self.validate_worker_order(nodes, compute, states, queue)?;
+            states.fill(State::Pending);
             step.bind_declared_peers(!self.workers.is_empty());
             Ok(step)
         })();
@@ -144,11 +163,17 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 }
 
 const CPU_PORT: usize = 1;
-// One compute submission, two CPU rendezvous, and a separately fenced promotion.
-pub(crate) const PROGRAM_NODES: usize = 4;
+/// Bytes in the charged slot for C3's states and FIFO validation indices.
+pub fn step_storage_bytes(nodes: usize) -> Result<u64> {
+    if nodes == 0 || nodes > usize::from(u16::MAX) + 1 {
+        return Err(Error::Capacity);
+    }
+    let bytes = nodes * (core::mem::size_of::<u16>() + core::mem::size_of::<State>());
+    Ok(bytes.next_multiple_of(core::mem::size_of::<u64>()) as u64)
+}
 
 /// One bound compute Program and its declared worker or copy peers.
-pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
+pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>;
 
 impl PreparedProgramStep<'_> {
     pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {

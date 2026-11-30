@@ -25,7 +25,7 @@ pub use binding::Model;
 pub(crate) mod activation;
 pub mod checkpoint;
 pub mod commands;
-mod compile;
+pub(crate) mod compile;
 pub mod forward;
 pub mod layers;
 pub mod metadata;

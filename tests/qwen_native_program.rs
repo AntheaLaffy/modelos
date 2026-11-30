@@ -71,6 +71,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         template_push: region(PUSH, 4),
         template_relocations: region(RELOCATIONS, core::mem::align_of::<RelocationSlot>() as u64),
         slots: [Some(slot_layout), Some(slot_layout)],
+        worker_copy_max: 0,
     };
 
     struct SlotCpu {

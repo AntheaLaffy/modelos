@@ -224,6 +224,7 @@ impl<'a> PreparationSlot<'a> {
 pub struct PreparationHandoff<'a> {
     template: PreparationTemplate<'a>,
     slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
+    worker_copy_max: usize,
 }
 
 /// Retained preparation storage paired with the capabilities that own it.
@@ -251,6 +252,7 @@ impl<'a> PreparationHandoff<'a> {
         template: PreparationTemplate<'a>,
         slots: [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
     ) -> Result<Self> {
+        layout.validate_worker_copy()?;
         if !template.matches(layout)
             || slots
                 .iter()
@@ -278,7 +280,7 @@ impl<'a> PreparationHandoff<'a> {
                 return Err(Error::Invalid);
             }
         }
-        Ok(Self { template, slots })
+        Ok(Self { template, slots, worker_copy_max: layout.worker_copy_max })
     }
 
     pub fn into_parts(
@@ -286,8 +288,9 @@ impl<'a> PreparationHandoff<'a> {
     ) -> (
         PreparationTemplate<'a>,
         [Option<PreparationSlot<'a>>; PREPARATION_SLOTS],
+        usize,
     ) {
-        (self.template, self.slots)
+        (self.template, self.slots, self.worker_copy_max)
     }
 }
 

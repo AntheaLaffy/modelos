@@ -41,10 +41,8 @@ struct Context<'a> {
     preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
     mtp_worker: crate::qwen3::execution::mtp::MtpWorker<'a>,
     // Stable COPY backing outside both the movable compiler and its cache.
-    execution_backing: UnsafeCell<Option<[MappedRange<'a>; 2]>>,
+    execution_backing: UnsafeCell<Option<[MappedRange<'a>; 3]>>,
 }
-
-const MTP_WORKER_FLAG_BYTES: u64 = 8;
 
 const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
     port::StateContract {
@@ -271,23 +269,33 @@ impl<'a> port::Model<'a> for Context<'a> {
         state: port::StateLayout,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        if shape != super::arch::HYBRID_DECODE_CLASS
+        if !super::arch::hybrid_shapes(true)
+            .iter()
+            .any(|class| class.id == shape)
             || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
         {
             return Ok(None);
         }
-        let extra = modelos_core::gpu::program::Timing::BYTES
-            .checked_add(MTP_WORKER_FLAG_BYTES)
-            .ok_or(Error::Capacity)?;
-        crate::qwen3::execution::activation::preparation_layout(
+        let copies = 2 * state::Layout::for_tokens(self.live()?.schema(), 1)
+            .map_err(invalid)?
+            .layer_counts()[0] as usize
+            + 2;
+        let extra = crate::qwen3::execution::preparation::StepStorage::new(
+            1 + 2 * self.facts.batch as usize,
+            4 * self.facts.batch as usize,
+            copies,
+        )?
+        .bytes as u64;
+        let mut layout = crate::qwen3::execution::activation::preparation_layout(
             self.live()?
                 .mtp_program_staging_layout(registry)
                 .map_err(invalid)?,
             state.metadata_bytes,
-            self.facts.batch,
+            self.facts.batch * 3,
             extra,
-        )
-        .map(Some)
+        )?;
+        layout.worker_copy_max = copies;
+        Ok(Some(layout))
     }
     fn preparation_layout_before_code(
         &self,
@@ -296,23 +304,33 @@ impl<'a> port::Model<'a> for Context<'a> {
         bank: usize,
         _: u32,
     ) -> Result<Option<port::PreparationLayout>> {
-        if shape != super::arch::HYBRID_DECODE_CLASS
+        if !super::arch::hybrid_shapes(true)
+            .iter()
+            .any(|class| class.id == shape)
             || !matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
         {
             return Ok(None);
         }
-        let extra = modelos_core::gpu::program::Timing::BYTES
-            .checked_add(MTP_WORKER_FLAG_BYTES)
-            .ok_or(Error::Capacity)?;
-        crate::qwen3::execution::activation::preparation_layout(
+        let copies = 2 * state::Layout::for_tokens(self.live()?.schema(), 1)
+            .map_err(invalid)?
+            .layer_counts()[0] as usize
+            + 2;
+        let extra = crate::qwen3::execution::preparation::StepStorage::new(
+            1 + 2 * self.facts.batch as usize,
+            4 * self.facts.batch as usize,
+            copies,
+        )?
+        .bytes as u64;
+        let mut layout = crate::qwen3::execution::activation::preparation_layout(
             self.live()?
                 .mtp_program_staging_layout_for_bank(bank)
                 .map_err(invalid)?,
             state.metadata_bytes,
-            self.facts.batch,
+            self.facts.batch * 3,
             extra,
-        )
-        .map(Some)
+        )?;
+        layout.worker_copy_max = copies;
+        Ok(Some(layout))
     }
     fn eager_preparation_shape(&self) -> Option<modelos_core::model::graph::ShapeClassId> {
         matches!(self.state_contract.draft, port::HistoryWrites::Shadowed)
@@ -470,8 +488,10 @@ impl<'a> port::Model<'a> for Context<'a> {
         {
             return Err(BindFailure::Channel(Error::State, channel));
         }
-        *self.execution_backing.get() = Some([scratch, rounds.state]);
-        let backing = (&*self.execution_backing.get()).as_ref().expect("initialized execution backing");
+        *self.execution_backing.get() = Some([scratch, rounds.state, rounds.metadata.source()]);
+        let backing = (&*self.execution_backing.get())
+            .as_ref()
+            .expect("initialized execution backing");
         let binding = Binding::after_hybrid_activation(
             activation,
             channel,

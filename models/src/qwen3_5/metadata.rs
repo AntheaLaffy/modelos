@@ -696,8 +696,13 @@ impl<'a> Port<'a> {
         }
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         Ok(crate::qwen3::program::InputUpload {
-            source, destination: self.destination, bytes,
+            source,
+            destination: self.destination,
+            bytes,
         })
+    }
+    pub(crate) fn bytes(&self) -> u64 {
+        self.layout.bytes
     }
     pub(crate) fn destination(&self) -> MappedRange<'a> {
         self.destination
@@ -813,6 +818,7 @@ impl<'a> Port<'a> {
                 None => round.write(&self.layout, out)?,
             },
         };
+        out[written.bytes as usize..].fill(0);
         let bound = written.bind(&self.layout, out, self.destination)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let same = core::ptr::eq(self.source.mapping(), self.destination.mapping())

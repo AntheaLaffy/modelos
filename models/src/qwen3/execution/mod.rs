@@ -149,10 +149,8 @@ pub(crate) struct Native<'a> {
     compiler: Compiler<'a>,
     current: Option<Compiled<'a, 'a>>,
     retained: Option<RetainedRound<'a>>,
-    mtp: Option<mtp::MtpRound<'a>>,
     /// First MTP serial and whether its first target was collected. Diagnostic
     /// only, reset with this binding; later rounds keep the deferred log path.
-    first_mtp: Option<(u64, bool)>,
     fenced_peak: (u32, u64, u64),
     /// Last peak actually accepted by the diagnostic ring, not a Request.
     reported_peak: Option<(u32, u64, u64)>,
@@ -281,13 +279,14 @@ impl<'a> Binding<'a> {
             inputs,
         )?;
         let result = (|| {
-            if binding.compiler.hybrid.is_some()
-                || !binding.compiler.model.same_qwen(rounds.model)
+            if binding.compiler.hybrid.is_some() || !binding.compiler.model.same_qwen(rounds.model)
             {
                 return Err(Error::State);
             }
             binding.compiler.validate_input_range(rounds.workspace)?;
-            binding.compiler.validate_input_range(rounds.inputs.range())?;
+            binding
+                .compiler
+                .validate_input_range(rounds.inputs.range())?;
             binding
                 .compiler
                 .validate_input_range(rounds.inputs.source_range())?;
@@ -403,8 +402,6 @@ impl<'a> Binding<'a> {
             compiler: self.compiler,
             current: None,
             retained: None,
-            mtp: None,
-            first_mtp: None,
             fenced_peak: (0, 0, 0),
             reported_peak: None,
             in_place_failed: false,
@@ -526,8 +523,6 @@ impl<'a> Native<'a> {
             compiler,
             current,
             retained,
-            mtp,
-            first_mtp,
             fenced_peak,
             reported_peak,
             in_place_failed,
@@ -545,8 +540,6 @@ impl<'a> Native<'a> {
                     compiler,
                     current,
                     retained,
-                    mtp,
-                    first_mtp,
                     fenced_peak,
                     reported_peak,
                     in_place_failed,
@@ -580,13 +573,9 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn release(&mut self, w: Work) -> Result<()> {
         if self
-            .mtp
+            .current
             .as_ref()
-            .is_some_and(|round| round.retains(w.handle))
-            || self
-                .current
-                .as_ref()
-                .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
+            .is_some_and(|p| p.work().iter().any(|old| old.handle == w.handle))
             || self
                 .retained
                 .as_ref()
@@ -649,7 +638,11 @@ impl<'a> Native<'a> {
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         if self.compiler.model.hybrid() {
-            self.compiler.model.facts().rows
+            self.compiler
+                .model
+                .facts()
+                .rows
+                .min(crate::qwen3_5::workspace::PROMPT_WAVE_ROWS)
         } else {
             u32::MAX
         }
@@ -802,6 +795,7 @@ impl<'a> Native<'a> {
             modelos_core::engine::policy::batch::PendingStep<'_>,
             modelos_core::model::program::SlotLease<'a, 'a>,
         ),
+        checkout: &mut dyn FnMut() -> Option<modelos_core::gpu::copy::Lease<'a>>,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
         let (pending, slot) = plan;
@@ -821,13 +815,16 @@ impl<'a> Native<'a> {
             return Err(Error::Stale);
         }
         if self.compiler.model.hybrid() {
-            return self.prepare_full_target_step(phase, batch, id, slot);
+            return self.prepare_mtp_program(phase, batch, id, (pending, slot), checkout);
         }
         if batch.is_empty()
             || self.compiler.model.hybrid()
             || self.current.is_some()
             || self.retained.is_some()
-            || self.mtp.is_some()
+            || self
+                .compiler
+                .mtp_worker
+                .is_some_and(|worker| worker.active())
             || self.device.in_flight() != 0
         {
             return Err(Error::Invalid);
@@ -904,49 +901,52 @@ impl<'a> Native<'a> {
         let local_window = idle.storage.windows.local;
         let local = idle.storage.local;
         let program = match (|| {
-            Ok(match preparation.dense_program(phase, prepared.config.rows)? {
-                Some(program) => program,
-                None => {
-                    let mut architecture = [0; qwen3::arch::GRAPH_BYTES];
-                    let used = qwen3::arch::forward(
-                        &prepared.config,
-                        prepared.config.outputs,
-                        &mut architecture,
-                    )?;
-                    let graph = modelos_core::model::graph::Graph::parse(&architecture[..used])?
-                        .with_shape_classes(
-                            qwen3::arch::dense_shapes(),
-                            qwen3::arch::DENSE_GRAPH_VERSION,
-                            qwen3::arch::DENSE_VOCABULARY_ABI,
+            Ok(
+                match preparation.dense_program(phase, prepared.config.rows)? {
+                    Some(program) => program,
+                    None => {
+                        let mut architecture = [0; qwen3::arch::GRAPH_BYTES];
+                        let used = qwen3::arch::forward(
+                            &prepared.config,
+                            prepared.config.outputs,
+                            &mut architecture,
                         )?;
-                    let forward = model::Forward {
-                        config: prepared.config,
-                        layers: plan.forward.layers,
-                    };
-                    unsafe {
-                        preparation.record_dense(
-                            model,
-                            &graph,
-                            qwen3::arch::DENSE_SAMPLE_CLASS,
-                            &forward,
-                            plan.last_rows,
-                            self.compiler.registry,
-                            &slot,
-                            batch,
-                            self.compiler.mappings,
-                            upload.source,
-                            upload.destination,
-                            upload.bytes,
-                            modelos_core::gpu::entry::DriverWindows {
-                                shared,
-                                local: local_window,
-                            },
-                            local,
-                            self.device.channel().views() > 1,
-                        )
-                    }?
-                }
-            })
+                        let graph =
+                            modelos_core::model::graph::Graph::parse(&architecture[..used])?
+                                .with_shape_classes(
+                                    qwen3::arch::dense_shapes(),
+                                    qwen3::arch::DENSE_GRAPH_VERSION,
+                                    qwen3::arch::DENSE_VOCABULARY_ABI,
+                                )?;
+                        let forward = model::Forward {
+                            config: prepared.config,
+                            layers: plan.forward.layers,
+                        };
+                        unsafe {
+                            preparation.record_dense(
+                                model,
+                                &graph,
+                                qwen3::arch::DENSE_SAMPLE_CLASS,
+                                &forward,
+                                plan.last_rows,
+                                self.compiler.registry,
+                                &slot,
+                                batch,
+                                self.compiler.mappings,
+                                upload.source,
+                                upload.destination,
+                                upload.bytes,
+                                modelos_core::gpu::entry::DriverWindows {
+                                    shared,
+                                    local: local_window,
+                                },
+                                local,
+                                self.device.channel().views() > 1,
+                            )
+                        }?
+                    }
+                },
+            )
         })() {
             Ok(program) => program,
             Err(error) => {
@@ -954,7 +954,19 @@ impl<'a> Native<'a> {
                 return Err(error);
             }
         };
-        self.bind_sample_step(preparation, program, slot, upload, batch, id, output_range, output, shared, local_window, local)
+        self.bind_sample_step(
+            preparation,
+            program,
+            slot,
+            upload,
+            batch,
+            id,
+            output_range,
+            output,
+            shared,
+            local_window,
+            local,
+        )
     }
 
     /// Same slot, writer and device preparation for every retained sampled Program.
@@ -974,30 +986,16 @@ impl<'a> Native<'a> {
         local: modelos_core::gpu::launch::LocalStorage,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let metadata = modelos_core::gpu::program::CopyOperands {
-            source: slot.storage().rows.address(), destination: upload.destination.address(), bytes: upload.bytes,
+            source: slot.storage().rows.address(),
+            destination: upload.destination.address(),
+            bytes: upload.bytes,
         };
-        let mut copies = [metadata; crate::qwen3_5::arch::MTP_TARGET_ROWS as usize + 1];
-        let copy_count = if let Some(rounds) = self.compiler.hybrid {
-            let layout = crate::qwen3_5::workspace::Layout::for_rows(rounds.model.schema(), batch.len() as u32)
-                .map_err(|_| Error::Invalid)?;
-            let target = layout.view(rounds.workspace, crate::qwen3_5::workspace::Buffer::MtpTarget)
-                .map_err(|_| Error::Invalid)?;
-            let geometry = rounds.geometry();
-            let bytes = u32::try_from(geometry.hidden_row_bytes()).map_err(|_| Error::Capacity)?;
-            for (index, work) in batch.iter().enumerate() {
-                let destination = geometry.mtp_row(
-                    rounds.model.schema(), rounds.state, work.handle.slot, 0,
-                    crate::qwen3_5::state::MtpField::TargetHidden,
-                ).map_err(|_| Error::Invalid)?;
-                copies[index + 1] = modelos_core::gpu::program::CopyOperands {
-                    source: target.address() + index as u64 * u64::from(bytes),
-                    destination: destination.address(), bytes,
-                };
-            }
-            batch.len() + 1
-        } else { 1 };
+        let copies = [metadata];
+        let copy_count = 1;
+        let step_layout = preparation::StepStorage::new(1, 0, 0)?;
+        let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
         let bound = match unsafe {
-            preparation.bind_dense(
+            preparation.bind_program(
                 program,
                 slot,
                 upload.destination,
@@ -1008,6 +1006,8 @@ impl<'a> Native<'a> {
                 },
                 local,
                 self.device.channel().views() > 1,
+                &[],
+                true,
             )
         } {
             Ok(bound) => bound,
@@ -1037,43 +1037,14 @@ impl<'a> Native<'a> {
             },
             after: &[],
         };
-        let mut nodes = [compute, compute];
-        let count = if let Some(worker) = self.compiler.mtp_worker {
-            let mut accept = unsafe {
-                bound.cpu_peer(
-                    1,
-                    serial,
-                    modelos_core::step::Rows {
-                        first: 0,
-                        count: batch.len() as u32,
-                    },
-                    None,
-                    None,
-                )
-            }?;
-            // This target-only shape has no later GPU reader. The actual
-            // collected compute ticket is the CPU descriptor's predecessor.
-            if let Err(error) =
-                unsafe { worker.prepare_target(&self.compiler.inputs, batch, serial, output) }
-            {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-            accept.after = &[0];
-            nodes[1] = accept;
-            2
-        } else {
-            1
-        };
+        let nodes = [compute];
+        let count = 1;
         for (work, assignment) in batch.iter().zip(assignments) {
             if let Err(error) = assignment
                 .reservation()
                 .check_begin(serial, work.position, work.count)
                 .map_err(kv_error)
             {
-                if let Some(worker) = self.compiler.mtp_worker {
-                    unsafe { worker.clear() };
-                }
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
@@ -1089,22 +1060,30 @@ impl<'a> Native<'a> {
                 unsafe { assignment.reservation().release_writer_after_fence(serial) }
                     .expect("no Op was posted");
             }
-            if let Some(worker) = self.compiler.mtp_worker {
-                unsafe { worker.clear() };
-            }
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(error);
         }
+        let destination = unsafe {
+            step_cpu
+                .add(step_layout.nodes)
+                .cast::<modelos_core::step::Node<'a>>()
+        };
+        unsafe { core::ptr::copy_nonoverlapping(nodes.as_ptr(), destination, count) };
+        let nodes = unsafe { core::slice::from_raw_parts(destination, count) };
+        let scratch = (
+            step_area
+                .sub(step_layout.scratch as u64, step_layout.scratch_bytes as u64)
+                .map_err(|_| Error::Invalid)?,
+            unsafe {
+                core::slice::from_raw_parts_mut(
+                    step_cpu.add(step_layout.scratch).cast(),
+                    step_layout.scratch_bytes / 8,
+                )
+            },
+        );
         let ports = [Some(&self.device), None];
         let prepared_step: modelos_core::model::program::PreparedProgramStep<'a> = match unsafe {
-            bound.prepare_step(
-                id,
-                &nodes[..count],
-                batch,
-                &ports[..count],
-                (),
-                Some(output),
-            )
+            bound.prepare_step(id, nodes, scratch, batch, &ports[..count], (), Some(output))
         } {
             Ok(step) => step,
             Err((error, _, bound, _)) => {
@@ -1114,9 +1093,6 @@ impl<'a> Native<'a> {
                         .map_err(kv_error)?;
                 }
                 drop(bound);
-                if let Some(worker) = self.compiler.mtp_worker {
-                    unsafe { worker.clear() };
-                }
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
@@ -1128,81 +1104,6 @@ impl<'a> Native<'a> {
             output,
         });
         Ok(prepared_step)
-    }
-
-    pub(super) fn full_target_shape(&self, phase: Phase, batch: &[Work]) -> Result<bool> {
-        if phase != Phase::Decode || !self.uses_mtp()
-            || self.compiler.mtp_worker.is_none()
-            || batch.len() != crate::qwen3_5::arch::MTP_TARGET_ROWS as usize
-            || self.compiler.model.facts().batch != crate::qwen3_5::arch::MTP_TARGET_ROWS
-        {
-            return Ok(false);
-        }
-        for &input in batch {
-            if input.position == 0
-                || (input.position as usize) < self.compiler.inputs.prompt(input)?.len()
-            {
-                return Ok(false);
-            }
-            // Planner facts precede normalize: the engine still carries the
-            // original prompt length in count. This action consumes one row.
-            let work = Work { count: 1, ..input };
-            self.compiler.inputs.validate_work(work)?;
-            if self.compiler.inputs.cached(work)?.is_some() {
-                return Ok(false);
-            }
-        }
-        Ok(true)
-    }
-
-    fn prepare_full_target_step(
-        &mut self,
-        phase: Phase,
-        batch: &'a [Work],
-        id: modelos_core::model::program::StepId,
-        slot: modelos_core::model::program::SlotLease<'a, 'a>,
-    ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
-        if !self.full_target_shape(phase, batch)? || !self.is_idle() {
-            return Err(Error::State);
-        }
-        let result = (|| {
-            let preparation = self.compiler.stable_preparation.ok_or(Error::State)?;
-            let rounds = self.compiler.hybrid.ok_or(Error::State)?;
-            let assignments = unsafe { self.compiler.inputs.prepare_assignments(batch, rounds.kv()) }?;
-            let (output_range, output) = unsafe { preparation.slot_readback(&slot) }?;
-            if output.len() < batch.len() { return Err(Error::Capacity); }
-            let prepared = unsafe { rounds.prepare_full_target(
-                batch, self.compiler.inputs.words(), assignments, output_range,
-            ) }.map_err(|_| Error::Invalid)?;
-            let crate::qwen3_5::rounds::Recipe::Decode(wave) = prepared.wave else { return Err(Error::Invalid); };
-            let bytes = prepared.upload.ok_or(Error::State)?.bytes;
-            let (source, cpu) = unsafe { preparation.slot_rows(&slot) }?;
-            let upload = unsafe { rounds.metadata.copy_source_into(source, cpu, bytes) }
-                .map_err(|_| Error::Invalid)?;
-            let idle = self.compiler.idle.as_ref().ok_or(Error::State)?;
-            let windows = modelos_core::gpu::entry::DriverWindows {
-                shared: idle.storage.windows.shared, local: idle.storage.windows.local,
-            };
-            let local = idle.storage.local;
-            let program = match preparation.dense_program(Phase::Decode, batch.len() as u32)? {
-                Some(program) => program,
-                None => unsafe { preparation.record_hybrid_target(
-                    rounds.model, &wave, self.compiler.registry, &slot, batch,
-                    self.compiler.mappings, qwen3::program::InputUpload {
-                        source: upload.source, destination: upload.destination, bytes: upload.bytes,
-                    }, self.compiler.hybrid_backing, modelos_core::gpu::entry::DriverWindows { shared: windows.shared, local: windows.local }, local,
-                    self.device.channel().views() > 1,
-                ) }?,
-            };
-            self.bind_sample_step(
-                preparation, program, slot, upload, batch, id, output_range, output,
-                windows.shared, windows.local, local,
-            )
-        })();
-        if result.is_err() && self.device.in_flight() == 0 && self.retained.is_none() {
-            unsafe { self.compiler.inputs.clear_assignments() };
-        }
-        result
     }
 
     fn prepare_inner(
@@ -1380,7 +1281,8 @@ impl<'a> Native<'a> {
         self.current = Some(compiled);
         if let Err(error) = self.device.prepare(submission) {
             for a in assignments {
-                unsafe { a.reservation().release_writer_after_fence(serial) }.expect("no Op was posted");
+                unsafe { a.reservation().release_writer_after_fence(serial) }
+                    .expect("no Op was posted");
             }
             let compiled = self.current.take().unwrap();
             self.compiler.idle = Some(unsafe { compiled.into_idle() });
@@ -1406,7 +1308,11 @@ impl<'a> Native<'a> {
         if self.device.in_flight() != 0 || self.device.channel().in_flight() {
             return Err(Error::State);
         }
-        if self.mtp.is_some() {
+        if self
+            .compiler
+            .mtp_worker
+            .is_some_and(|worker| worker.active())
+        {
             return self.retire_mtp(proof, out);
         }
         let (id, batch, product, retained_output) =
@@ -1441,12 +1347,9 @@ impl<'a> Native<'a> {
             match product {
                 Product::Hidden(_) => Ok(()),
                 Product::Tokens(address) => match retained_output {
-                    Some(cells) => Readback::validate_cells(cells, self.compiler.model.facts().vocab)
-                        .and_then(|()| {
-                            self.compiler.mtp_worker.map_or(Ok(()), |worker| {
-                                unsafe { worker.completed(step_id, batch) }.map(|_| ())
-                            })
-                        }),
+                    Some(cells) => {
+                        Readback::validate_cells(cells, self.compiler.model.facts().vocab)
+                    }
                     None => self.compiler.readback.validate(
                         address,
                         out.len(),
@@ -1486,17 +1389,6 @@ impl<'a> Native<'a> {
             }
             return Err(error);
         }
-        if publish && self.compiler.model.hybrid() && retained_output.is_some() {
-            let states = unsafe {
-                self.compiler
-                    .mtp_worker
-                    .ok_or(Error::State)?
-                    .completed(step_id, batch)
-            }?;
-            for (&work, &speculation) in batch.iter().zip(states) {
-                self.compiler.inputs.set_speculation(work, speculation)?;
-            }
-        }
         let result = match (validation, Ok::<(), Error>(())) {
             (Ok(()), Ok(())) => match product {
                 Product::Hidden(_) => {
@@ -1520,26 +1412,6 @@ impl<'a> Native<'a> {
                 step_id,
             );
         }
-        #[cfg(all(feature = "kernel", target_os = "none"))]
-        if publish && result.is_ok() && retained_output.is_some() && self.compiler.model.hybrid() {
-            // The same StepId is emitted by ROLE_ENGINE_PROGRAM after this
-            // retirement succeeds. Widths describe the actual retained target,
-            // not an inferred MTP verifier or future draft budget.
-            let rows = batch.iter().map(|work| u64::from(work.count)).sum();
-            modelos_core::log::note(b"ROLE_NATIVE_MTP", &[
-                (b" serial=", step_id),
-                (b" verify=", 0),
-                (b" accepted_inputs=", rows),
-                (b" requests=", batch.len() as u64),
-                (b" target_rows=", rows),
-                (b" proposal_rows=", 0),
-                (b" prime_rows=", 0),
-                (b" draft_rows=", 0),
-                (b" owner_round_trips=", 0),
-                (b" compute_submissions=", 1),
-                (b" cpu_peers=", 1),
-            ]);
-        }
         self.device.clear_prepared()?;
         if let Some(current) = self.current.take() {
             let mut idle = unsafe { current.into_idle() };
@@ -1549,9 +1421,6 @@ impl<'a> Native<'a> {
             self.compiler.idle = Some(idle);
         } else {
             self.retained.take().ok_or(Error::State)?;
-        }
-        if let Some(worker) = self.compiler.mtp_worker {
-            unsafe { worker.clear() };
         }
         unsafe { self.compiler.inputs.clear_assignments() };
         #[cfg(all(feature = "kernel", target_os = "none"))]
@@ -1568,11 +1437,7 @@ impl<'a> Native<'a> {
             at = put(&mut line, at, b" published=");
             at = put_hex(&mut line, at, u64::from(result.is_ok() && publish));
             at = put(&mut line, at, b" gpu_ns=");
-            at = put_hex(
-                &mut line,
-                at,
-                self.device.last_duration_ns().unwrap_or(0),
-            );
+            at = put_hex(&mut line, at, self.device.last_duration_ns().unwrap_or(0));
             at = put(&mut line, at, b" cpu_ns=");
             at = put_hex(&mut line, at, cpu_elapsed);
             at = put(&mut line, at, b"; original_commit_and_readback\n");
@@ -1684,7 +1549,10 @@ impl<'a> Native<'a> {
     pub(crate) fn is_idle(&self) -> bool {
         self.current.is_none()
             && self.retained.is_none()
-            && self.mtp.is_none()
+            && self
+                .compiler
+                .mtp_worker
+                .is_none_or(|worker| !worker.active())
             && !self.in_place_failed
             && self.device.in_flight() == 0
             && !self.device.channel().in_flight()

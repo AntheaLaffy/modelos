@@ -1055,27 +1055,46 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         count: 1,
         token: 9,
     }];
+    let scratch_range = area.extra.unwrap().sub(16, 16).unwrap();
+    let short_range = scratch_range.head(8).unwrap();
+    let single = [node];
+    let duplicated = [node, node];
+    let mut short_storage = [const { core::cell::UnsafeCell::new(0) }; 1];
+    let mut duplicated_storage = [const { core::cell::UnsafeCell::new(0) }; 1];
+    let mut absent_storage = [];
+    let mut aliased_storage = [UnsafeCell::new(0)];
     let short = unsafe {
-        bound.prepare_step::<_, 1>(id, &[node], &batch, &[Some(&gpu)], (), Some(&[]))
+        bound.prepare_step(id, &single, (short_range, &mut short_storage), &batch, &[Some(&gpu)], (), Some(&[]))
     };
     let (error, id, bound, ()) = short.err().unwrap();
     assert_eq!(error, Error::Capacity);
     let doubled =
-        unsafe { bound.prepare_step::<_, 2>(id, &[node, node], &[], &[Some(&gpu)], (), None) };
+        unsafe { bound.prepare_step(id, &duplicated, (short_range, &mut duplicated_storage), &[], &[Some(&gpu)], (), None) };
     let (error, id, bound, resources) = doubled.err().unwrap();
     assert_eq!(error, Error::Invalid);
     assert_eq!(gpu.channel().put(), 0);
     let current = bound.slot();
     let missing = unsafe {
-        bound.prepare_step::<_, 1>(id, &[node], &[], &[Some(&gpu)], resources, None)
+        bound.prepare_step(id, &single, (short_range, &mut absent_storage), &[], &[Some(&gpu)], resources, None)
     };
     let (error, id, bound, ()) = missing.err().unwrap();
+    assert_eq!(error, Error::Capacity);
+    let overlap = unsafe {
+        bound.prepare_step(
+            id, &single, (area.extra.unwrap().head(8).unwrap(), &mut aliased_storage),
+            &[], &[Some(&gpu)], (), None,
+        )
+    };
+    let (error, id, bound, ()) = overlap.err().unwrap();
     assert_eq!(error, Error::Invalid);
+    assert_eq!(gpu.channel().put(), 0);
     let rows = Rows { first: 0, count: 1 };
     let target = unsafe { bound.cpu_peer(1, 100, rows, Some(0), Some(1)) }.unwrap();
     let prime = unsafe { bound.cpu_peer(2, 200, rows, Some(2), Some(3)) }.unwrap();
+    let nodes = [node, target, prime];
+    let mut worker_scratch = [const { core::cell::UnsafeCell::new(0) }; 2];
     let prepared = unsafe {
-        bound.prepare_step::<_, 3>(id, &[node, target, prime], &[], &[Some(&gpu), None], (), None)
+        bound.prepare_step(id, &nodes, (scratch_range, &mut worker_scratch), &[], &[Some(&gpu), None], (), None)
     }
     .ok()
     .unwrap();
@@ -1302,9 +1321,11 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             after: &[2],
         },
     ];
+    let scratch_range_b = area_b.extra.unwrap().sub(16, 16).unwrap();
+    let mut nodes_storage = [const { core::cell::UnsafeCell::new(0) }; 2];
     let rejected = unsafe {
-        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
-            serial_b, &nodes, &[], &[Some(&gpu)], (), None,
+        bound_b.prepare_step(
+            serial_b, &nodes, (scratch_range_b, &mut nodes_storage), &[], &[Some(&gpu)], (), None,
         )
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
@@ -1312,9 +1333,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let waits_for_prime = unsafe { bound_b.cpu_peer(1, 100, rows, Some(3), Some(1)) }.unwrap();
     let waits_for_target = unsafe { bound_b.cpu_peer(2, 200, rows, Some(1), Some(3)) }.unwrap();
     let cycle = [nodes[0], waits_for_prime, waits_for_target, nodes[3]];
+    let mut cycle_storage = [const { core::cell::UnsafeCell::new(0) }; 2];
     let rejected = unsafe {
-        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
-            serial_b, &cycle, &[], &[Some(&gpu), None], (), None,
+        bound_b.prepare_step(
+            serial_b, &cycle, (scratch_range_b, &mut cycle_storage), &[], &[Some(&gpu), None], (), None,
         )
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
@@ -1322,9 +1344,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     // The GPU waits for flag 1 before it publishes flag 2.
     let mixed_wait = unsafe { bound_b.cpu_peer(1, 100, rows, Some(2), Some(1)) }.unwrap();
     let mixed = [nodes[0], mixed_wait, prime, nodes[3]];
+    let mut mixed_storage = [const { core::cell::UnsafeCell::new(0) }; 2];
     let rejected = unsafe {
-        bound_b.prepare_step::<_, { super::super::PROGRAM_NODES }>(
-            serial_b, &mixed, &[], &[Some(&gpu), None], (), None,
+        bound_b.prepare_step(
+            serial_b, &mixed, (scratch_range_b, &mut mixed_storage), &[], &[Some(&gpu), None], (), None,
         )
     };
     let (error, serial_b, bound_b, ()) = rejected.err().unwrap();
@@ -1332,11 +1355,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     // The earlier waiter must stay off the FIFO until its publisher queues.
     let ready_prime = unsafe { bound_b.cpu_peer(2, 200, rows, None, Some(3)) }.unwrap();
     let reversed = [nodes[0], waits_for_prime, ready_prime, nodes[3]];
-    unsafe { bound_b.validate_worker_order::<{ super::super::PROGRAM_NODES }>(&reversed, 0) }
+    unsafe { bound_b.validate_worker_order(&reversed, 0, &mut [State::Pending; 4], &mut [0; 4]) }
         .unwrap();
     assert_eq!(gpu.channel().put(), 1);
+    let mut storage_b = [const { core::cell::UnsafeCell::new(0) }; 2];
     let prepared_b: PreparedProgramStep<'_> = unsafe {
-        bound_b.prepare_step(serial_b, &nodes, &[], &[Some(&gpu), None], (), None)
+        bound_b.prepare_step(serial_b, &nodes, (scratch_range_b, &mut storage_b), &[], &[Some(&gpu), None], (), None)
     }
     .ok()
     .unwrap();

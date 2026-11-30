@@ -333,12 +333,16 @@ pub trait Runtime<'a> {
     /// Only the engine launches or polls
     /// it. The model keeps its Work/readback/state owners through `retire`,
     /// which receives the actual drainage proof before the ticket is retired.
+    /// Shapes using independently selected COPY may check out one idle
+    /// channel. Keep the returned lease and original channel together until
+    /// the same owner can return them after a proved refusal or drainage.
     fn prepare_program_step(
         &mut self,
         _phase: Phase,
         _batch: &'a [Work],
         _id: StepId,
         _plan: (PendingStep<'_>, SlotLease<'a, 'a>),
+        _checkout_worker_copy: &mut dyn FnMut() -> Option<crate::gpu::copy::Lease<'a>>,
     ) -> Result<PreparedProgramStep<'a>> {
         Err(Error::State)
     }

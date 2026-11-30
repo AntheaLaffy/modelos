@@ -5,7 +5,7 @@
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
 use crate::qwen3::{native::model, program::InputUpload, Model};
-use core::{cell::{Cell, UnsafeCell}, mem::MaybeUninit};
+use core::cell::{Cell, UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
@@ -13,8 +13,8 @@ use modelos_core::{
         launch::LocalStorage,
         page_tables::Mapping,
         program::{
-            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram,
-            RelocationSlot, Storage, TemplateStorage, Timing,
+            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, Storage,
+            TemplateStorage, Timing,
         },
     },
     image::modules::Registry,
@@ -22,8 +22,8 @@ use modelos_core::{
     model::{
         graph::{Graph, ShapeClassId},
         program::{
-            bind, install, BindingKey, BindingSlots, BoundProgram,
-            InstalledProgram, ProgramRef, SlotLease, SlotStorage,
+            bind, install, BindingKey, BindingSlots, BoundProgram, InstalledProgram, ProgramRef,
+            SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
     },
@@ -37,6 +37,7 @@ use modelos_core::{
 /// through its device fence.
 pub struct ProgramPreparation<'a> {
     owner: u64,
+    worker_copy_max: usize,
     identity: ProgramBindingIdentity,
     template: UnsafeCell<Option<TemplateAliases<'a>>>,
     // The original charged CPU arenas. Only the exclusive owner reborrows
@@ -48,12 +49,71 @@ pub struct ProgramPreparation<'a> {
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
     dense_geometry: Cell<Option<(u32, u32)>>,
+    hybrid_geometry: Cell<Option<(u32, [u64; 16])>>,
 }
 
+/// Regions simultaneously owned by a prepared Program and its CPU peers.
+pub(crate) struct StepStorage {
+    pub flags: usize,
+    pub commands: usize,
+    pub command_words: usize,
+    pub release: usize,
+    pub operands: usize,
+    pub nodes: usize,
+    pub scratch: usize,
+    pub scratch_bytes: usize,
+    pub bytes: usize,
+}
+impl StepStorage {
+    pub(crate) fn new(nodes: usize, flags: usize, copies: usize) -> Result<Self> {
+        fn add(at: &mut usize, bytes: usize, alignment: usize) -> Result<usize> {
+            let start = at.checked_add(alignment - 1).ok_or(Error::Capacity)? & !(alignment - 1);
+            *at = start.checked_add(bytes).ok_or(Error::Capacity)?;
+            Ok(start)
+        }
+        let mut at = Timing::BYTES as usize;
+        let flag_at = add(&mut at, flags.checked_mul(4).ok_or(Error::Capacity)?, 4)?;
+        let words = if copies == 0 {
+            0
+        } else {
+            gpu::dma::batch_words(copies).map_err(retention_error)?
+        };
+        let commands = add(&mut at, words * 4, 8)?;
+        let release = add(&mut at, if copies == 0 { 0 } else { 4 }, 4)?;
+        let operands = add(
+            &mut at,
+            copies
+                .checked_mul(core::mem::size_of::<CopyOperands>())
+                .ok_or(Error::Capacity)?,
+            8,
+        )?;
+        let node_at = add(
+            &mut at,
+            nodes
+                .checked_mul(core::mem::size_of::<modelos_core::step::Node>())
+                .ok_or(Error::Capacity)?,
+            core::mem::align_of::<modelos_core::step::Node>(),
+        )?;
+        let scratch_bytes = modelos_core::model::program::step_storage_bytes(nodes)? as usize;
+        let scratch = add(&mut at, scratch_bytes, 8)?;
+        let bytes = add(&mut at, 0, 8)?;
+        Ok(Self {
+            flags: flag_at,
+            commands,
+            command_words: words,
+            release,
+            operands,
+            nodes: node_at,
+            scratch,
+            scratch_bytes,
+            bytes,
+        })
+    }
+}
 impl<'a> ProgramPreparation<'a> {
     pub fn new(owner: u64, preparation: PreparationBinding<'a>) -> Result<Self> {
         let (handoff, identity) = preparation.into_parts();
-        let (template, supplied_slots) = handoff.into_parts();
+        let (template, supplied_slots, worker_copy_max) = handoff.into_parts();
         let (descriptors, push, relocations) = template.into_parts();
         let (_, descriptors) = required(descriptors)?;
         let (_, push) = required(push)?;
@@ -104,6 +164,7 @@ impl<'a> ProgramPreparation<'a> {
         let slots = BindingSlots::new(owner, storage[0].ok_or(Error::Invalid)?, storage[1])?;
         Ok(Self {
             owner,
+            worker_copy_max,
             identity,
             template: UnsafeCell::new(Some(template)),
             template_memory,
@@ -113,6 +174,7 @@ impl<'a> ProgramPreparation<'a> {
             pending: UnsafeCell::new(None),
             program: Cell::new(None),
             dense_geometry: Cell::new(None),
+            hybrid_geometry: Cell::new(None),
         })
     }
 
@@ -121,6 +183,7 @@ impl<'a> ProgramPreparation<'a> {
         &self,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
+        sampled: bool,
     ) -> Result<BindingKey<'a>> {
         if slot.identity().owner() != self.owner {
             return Err(Error::Stale);
@@ -131,7 +194,7 @@ impl<'a> ProgramPreparation<'a> {
             operands: [
                 Some(storage.rows),
                 Some(metadata_destination),
-                Some(storage.readback),
+                sampled.then_some(storage.readback),
             ],
         })
     }
@@ -140,6 +203,19 @@ impl<'a> ProgramPreparation<'a> {
         &self.slots
     }
 
+    pub(super) fn worker_copy_max(&self) -> usize {
+        self.worker_copy_max
+    }
+    pub(super) fn hybrid_program(&self, signature: (u32, [u64; 16])) -> Result<Option<ProgramRef>> {
+        Ok(if self.hybrid_geometry.get() == Some(signature) {
+            self.program.get()
+        } else {
+            None
+        })
+    }
+    pub(super) fn remember_hybrid(&self, signature: (u32, [u64; 16])) {
+        self.hybrid_geometry.set(Some(signature));
+    }
     pub(crate) fn dense_program(&self, phase: Phase, rows: u32) -> Result<Option<ProgramRef>> {
         if rows == 0 {
             return Err(Error::Invalid);
@@ -147,7 +223,10 @@ impl<'a> ProgramPreparation<'a> {
         match (self.program.get(), self.dense_geometry.get()) {
             (None, None) => Ok(None),
             (Some(program), Some(geometry))
-                if geometry == (u32::from(phase == Phase::Decode), rows) => Ok(Some(program)),
+                if geometry == (u32::from(phase == Phase::Decode), rows) =>
+            {
+                Ok(Some(program))
+            }
             // A different admitted shape is a cold recording, not permission
             // to call a second execution path. The old ticket must retire
             // before the caller can replace this immutable cache entry.
@@ -160,12 +239,13 @@ impl<'a> ProgramPreparation<'a> {
     /// The owner has retired every ticket and dropped every BoundProgram
     /// borrowing this cache. A current unbound slot lease may remain held.
     /// Device idleness alone does not discharge an accepted reader.
-    unsafe fn recycle_template(&self) {
+    pub(super) unsafe fn recycle_template(&self) {
         *self.entries.get() = [None];
         *self.pending.get() = None;
         *self.template.get() = None;
         self.program.set(None);
         self.dense_geometry.set(None);
+        self.hybrid_geometry.set(None);
         let (descriptors, push, relocations) = self.template_memory;
         *self.template.get() = Some(TemplateAliases {
             descriptors: &mut *descriptors,
@@ -267,7 +347,7 @@ impl<'a> ProgramPreparation<'a> {
     /// supplied context windows/local allocation through recording and every
     /// later use of the retained template. `initialize_context` is the real
     /// Channel view requirement, identical at recording and every binding.
-    unsafe fn slot_recording_storage<'s>(
+    pub(super) unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
         windows: DriverWindows,
@@ -314,6 +394,22 @@ impl<'a> ProgramPreparation<'a> {
         Ok((storage, aliases.relocations))
     }
 
+    /// # Safety
+    /// Caller holds this slot and excludes every old Program and AP reader.
+    /// The resulting node/scratch aliases stay inside that same Step ticket.
+    pub(crate) unsafe fn step_storage(
+        &self,
+        slot: &SlotLease<'_, 'a>,
+        layout: &StepStorage,
+    ) -> Result<(MappedRange<'a>, *mut u8)> {
+        let area = slot.storage().extra.ok_or(Error::State)?;
+        let aliases = self.slot_aliases(slot)?;
+        if area.bytes() < layout.bytes as u64 || aliases.extra.len() * 8 < layout.bytes {
+            return Err(Error::Capacity);
+        }
+        Ok((area, aliases.extra.as_mut_ptr().cast()))
+    }
+
     /// Retain one complete recording and publish it in the stable cache.
     ///
     /// A retain refusal restores all three charged template aliases. An
@@ -327,7 +423,7 @@ impl<'a> ProgramPreparation<'a> {
     /// completed recording. No cache entry, pending template or template-alias
     /// borrow from this frame is live.
     #[allow(clippy::too_many_arguments)]
-    unsafe fn retain_and_install(
+    pub(super) unsafe fn retain_and_install(
         &self,
         graph: &Graph<'_>,
         shape: ShapeClassId,
@@ -337,6 +433,7 @@ impl<'a> ProgramPreparation<'a> {
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
         dense_geometry: (u32, u32),
+        sampled: bool,
     ) -> Result<ProgramRef> {
         if (&*self.pending.get()).is_some() {
             return Err(Error::State);
@@ -344,22 +441,25 @@ impl<'a> ProgramPreparation<'a> {
         let key = graph
             .template_key(self.identity.image(), shape, None)
             .ok_or(Error::Invalid)?;
-        let binding = self.binding_key(slot, metadata_destination)?;
+        let binding = self.binding_key(slot, metadata_destination, sampled)?;
         let recorded_slot = slot.storage();
         let aliases = self.take_template_aliases()?;
-        let template = match ProgramTemplate::retain(
+        let template =
+            match ProgramTemplate::retain(key, recorded, copy_slots, aliases.into_storage()) {
+                Ok(template) => template,
+                Err((error, storage)) => {
+                    self.restore_template_aliases(TemplateAliases::from_storage(storage))?;
+                    return Err(retention_error(error));
+                }
+            };
+        match install(
+            &mut *self.entries.get(),
             key,
-            recorded,
-            copy_slots,
-            aliases.into_storage(),
+            template,
+            binding,
+            recorded_slot,
+            backing,
         ) {
-            Ok(template) => template,
-            Err((error, storage)) => {
-                self.restore_template_aliases(TemplateAliases::from_storage(storage))?;
-                return Err(retention_error(error));
-            }
-        };
-        match install(&mut *self.entries.get(), key, template, binding, recorded_slot, backing) {
             Ok(reference) => {
                 self.dense_geometry.set(Some(dense_geometry));
                 self.program.set(Some(reference));
@@ -422,7 +522,8 @@ impl<'a> ProgramPreparation<'a> {
         if self.program.get().is_some() || (&*self.pending.get()).is_some() {
             self.recycle_template();
         }
-        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
+        let (mut storage, relocations) =
+            self.slot_recording_storage(slot, windows, local, initialize_context)?;
         let upload = InputUpload {
             source: metadata_source,
             destination: metadata_destination,
@@ -449,58 +550,11 @@ impl<'a> ProgramPreparation<'a> {
             slot,
             metadata_destination,
             (plan.config.phase, plan.config.rows),
+            true,
         )
     }
 
-    /// Retain the full-occupancy hybrid target. The temporal-history
-    /// destinations are declared COPY ports, so a new Request order changes
-    /// only metadata and the bound operand list, never the recorded graph.
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn record_hybrid_target(
-        &self,
-        model: &crate::qwen3_5::Model<'a>,
-        wave: &crate::qwen3_5::forward::Wave<'_, 'a>,
-        registry: Registry<'a>,
-        slot: &SlotLease<'_, 'a>,
-        batch: &[Work],
-        operands: &[&Mapping],
-        upload: InputUpload<'a>,
-        backing: &'a [MappedRange<'a>],
-        windows: DriverWindows,
-        local: LocalStorage,
-        initialize_context: bool,
-    ) -> Result<ProgramRef> {
-        let mut architecture = [0; crate::qwen3_5::arch::GRAPH_BYTES];
-        let used = crate::qwen3_5::arch::round(
-            model, &wave.scratch.layout(), true, &mut architecture,
-        )?;
-        let graph = Graph::parse(&architecture[..used])?.with_shape_classes(
-            crate::qwen3_5::arch::hybrid_shapes(true),
-            crate::qwen3_5::arch::HYBRID_GRAPH_VERSION,
-            crate::qwen3_5::arch::HYBRID_VOCABULARY_ABI,
-        )?;
-        let destination = upload.destination;
-        let (mut storage, relocations) = self.slot_recording_storage(slot, windows, local, initialize_context)?;
-        let mut copies = [MaybeUninit::uninit(); crate::qwen3_5::arch::MTP_TARGET_ROWS as usize + 1];
-        let (recorded, count) = model.record_target_relocatable(
-            wave, registry, &mut storage, batch, operands, upload, relocations, &mut copies,
-        ).map_err(retention_error)?;
-        // The encoder initialized only this returned prefix in operation order.
-        let copies = core::slice::from_raw_parts(copies.as_ptr().cast::<CopySlot>(), count);
-        let expected = [wave.scratch.range(), wave.state];
-        if backing.len() != expected.len()
-            || backing.iter().zip(expected).any(|(actual, expected)| !actual.same_bytes(expected))
-        {
-            return Err(Error::Stale);
-        }
-        self.retain_and_install(
-            &graph, crate::qwen3_5::arch::HYBRID_FULL_TARGET_CLASS,
-            &recorded, copies, backing, slot, destination,
-            (1, crate::qwen3_5::arch::MTP_TARGET_ROWS),
-        )
-    }
-
-    /// Materialize one retained dense Program in the caller's unique slot.
+    /// Materialize the retained Program in the caller's unique slot.
     /// Metadata remains a declared COPY dependency; the returned ticket owns
     /// the slot until its real Step drains or the caller abandons it.
     ///
@@ -508,7 +562,7 @@ impl<'a> ProgramPreparation<'a> {
     /// `program` was installed by this frame, the current domain is unchanged,
     /// and every Mapping remains retained through the returned BoundProgram.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) unsafe fn bind_dense<'s>(
+    pub(crate) unsafe fn bind_program<'s>(
         &'s self,
         program: ProgramRef,
         slot: SlotLease<'s, 'a>,
@@ -517,15 +571,25 @@ impl<'a> ProgramPreparation<'a> {
         windows: DriverWindows,
         local: LocalStorage,
         initialize_context: bool,
+        workers: &'s [&'s gpu::program::CoherentFlag<'a>],
+        sampled: bool,
     ) -> Result<BoundProgram<'s, 'a, 's>>
     where
         'a: 's,
     {
-        let binding = self.binding_key(&slot, metadata_destination)?;
-        let (storage, _) = self.slot_recording_storage(&slot, windows, local, initialize_context)?;
-        bind(&*self.entries.get(), program, binding, slot, storage, copies, &[])
+        let binding = self.binding_key(&slot, metadata_destination, sampled)?;
+        let (storage, _) =
+            self.slot_recording_storage(&slot, windows, local, initialize_context)?;
+        bind(
+            &*self.entries.get(),
+            program,
+            binding,
+            slot,
+            storage,
+            copies,
+            workers,
+        )
     }
-
 }
 
 /// Immutable CPU sources retained for the first complete dense recording.

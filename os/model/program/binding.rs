@@ -9,7 +9,7 @@ use crate::{
     },
     memory::{state::transfer::MappedRange, ObjectId},
     model::graph::TemplateKey,
-    step::{Node, Op, Release},
+    step::{Node, Op, Release, State},
     Error, Result,
 };
 use core::cell::Cell;
@@ -550,12 +550,26 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self.workers.get(port).ok_or(Error::Invalid)?.cpu_release()
     }
 
+    pub(super) fn validate_step_scratch(&self, range: MappedRange<'_>, bytes: usize) -> Result<()> {
+        if range.bytes() != bytes as u64
+            || range.address() & (core::mem::align_of::<u64>() as u64 - 1) != 0
+            || self.slot.storage().extra.is_none_or(|extra| SlotStorage::port_offset(extra, range).is_none())
+            || self.workers.iter().any(|flag| flag.range().overlaps(range))
+            || self.storage.timing.is_some_and(|timing| timing.range().overlaps(range))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+
     /// Replay the declared waits to prove each node can reach its fence.
     /// The caller has validated the node indices and CPU flag ownership.
-    pub(super) unsafe fn validate_worker_order<const N: usize>(
+    pub(super) unsafe fn validate_worker_order(
         &self,
         nodes: &[Node<'d>],
         compute: usize,
+        states: &mut [State],
+        cpu_queue: &mut [u16],
     ) -> Result<()> {
         if self.workers.is_empty() && nodes.len() == 1 {
             return Ok(());
@@ -565,48 +579,45 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         let template = &self.record.template;
         let mut events = template.worker_events().peekable();
         let mut gpu_progress = 0;
-        let mut completed = [false; N];
-        let mut queued = [false; N];
-        let mut cpu_queue = [0; N];
         let mut cpu_head = 0;
         let mut cpu_tail = 0;
         let cpu = |op| matches!(op, Op::Cpu { .. } | Op::Move { .. });
-        let published = |port, gpu_progress, completed: &[bool; N]| {
+        let published = |port, gpu_progress, states: &[State]| {
             template.worker_events().take(gpu_progress).any(|event| event == Publish(port))
                 || self.workers[port].cpu_release().is_ok_and(|flag| {
-                    nodes.iter().zip(completed).any(|(node, &complete)| {
-                        complete && matches!(node.op, Op::Cpu { release, .. } if release == flag)
+                    nodes.iter().zip(states).any(|(node, &state)| {
+                        state == State::Complete && matches!(node.op, Op::Cpu { release, .. } if release == flag)
                     })
                 })
         };
 
-        while !completed[..nodes.len()].iter().all(|&done| done) {
+        while states.iter().any(|&state| state != State::Complete) {
             let mut progressed = false;
             // Post ready CPU work in descriptor order, before collecting
             // this pass's fences. The worker can run only the ring's head.
             for (i, node) in nodes.iter().enumerate() {
                 if cpu(node.op)
-                    && !queued[i]
-                    && node.after.iter().all(|&j| completed[usize::from(j)])
+                    && states[i] == State::Pending
+                    && node.after.iter().all(|&j| states[usize::from(j)] == State::Complete)
                     && !node.waits_for_cpu_publisher(
-                        nodes.iter().zip(&queued).filter_map(|(other, &posted)| (!posted).then_some(other))
+                        nodes.iter().zip(&*states).filter_map(|(other, &state)| (state == State::Pending).then_some(other))
                     )
                 {
-                    queued[i] = true;
-                    cpu_queue[cpu_tail] = i;
+                    states[i] = State::Posted;
+                    cpu_queue[cpu_tail] = i as u16;
                     cpu_tail += 1;
                 }
             }
             for (i, node) in nodes.iter().enumerate() {
                 if cpu(node.op)
-                    || completed[i]
-                    || node.after.iter().any(|&j| !completed[usize::from(j)])
+                    || states[i] == State::Complete
+                    || node.after.iter().any(|&j| states[usize::from(j)] != State::Complete)
                 {
                     continue;
                 }
                 if i == compute {
                     while let Some(&event) = events.peek() {
-                        if matches!(event, Wait(port) if !published(port, gpu_progress, &completed)) {
+                        if matches!(event, Wait(port) if !published(port, gpu_progress, states)) {
                             break;
                         }
                         events.next();
@@ -617,11 +628,11 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                         continue;
                     }
                 }
-                completed[i] = true;
+                states[i] = State::Complete;
                 progressed = true;
             }
             if cpu_head < cpu_tail {
-                let i = cpu_queue[cpu_head];
+                let i = usize::from(cpu_queue[cpu_head]);
                 let ready = match nodes[i].op {
                     Op::Cpu { producer, .. } if !producer.is_none() => {
                         let port = self
@@ -629,12 +640,12 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                             .iter()
                             .position(|flag| flag.cpu_producer() == Ok(producer))
                             .ok_or(Error::Invalid)?;
-                        published(port, gpu_progress, &completed)
+                        published(port, gpu_progress, states)
                     }
                     _ => true,
                 };
                 if ready {
-                    completed[i] = true;
+                    states[i] = State::Complete;
                     cpu_head += 1;
                     progressed = true;
                 }
