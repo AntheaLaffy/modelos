@@ -114,13 +114,6 @@ pub struct ReadySnapshot<'a> {
     pub pass_demands: &'a [PassDemand],
 }
 
-impl ReadySnapshot<'_> {
-    /// Whether a later seal still observes the generations this snapshot did.
-    pub fn is_current(&self, current: PlannerEpoch) -> bool {
-        self.epoch == current
-    }
-}
-
 #[cfg(feature = "kernel")]
 impl<'a> ReadySnapshot<'a> {
     /// Build a planner view only from an exact, activation-owned resource
@@ -137,18 +130,6 @@ impl<'a> ReadySnapshot<'a> {
             ready_requests,
             pass_demands,
         })
-    }
-
-    /// Recheck the exact grant and budget generation before sealing this
-    /// snapshot. A new activation or policy plan makes the view stale.
-    pub fn remains_ready(
-        &self,
-        current: &crate::image::activation::resources::ReadyFacts,
-        requirements: &crate::image::activation::resources::Requirements,
-        policy_epoch: u64,
-    ) -> bool {
-        PlannerEpoch::from_ready_facts(current, requirements, policy_epoch)
-            .is_ok_and(|epoch| self.epoch == epoch)
     }
 }
 
@@ -850,21 +831,6 @@ mod tests {
                 policy_epoch: 7,
             }
         );
-        assert!(snapshot.remains_ready(&ready, &requirements, 7));
-
-        let mut changed_budget = ready;
-        changed_budget
-            .grant
-            .as_mut()
-            .unwrap()
-            .plan
-            .budget_generation = 8;
-        assert!(!snapshot.remains_ready(&changed_budget, &requirements, 7));
-
-        let mut waiting = ready;
-        waiting.unmet = Dependencies::STATE;
-        assert!(!snapshot.remains_ready(&waiting, &requirements, 7));
-
         let changed_requirements = Requirements::new(
             RequirementIdentity::new(10).unwrap(),
             [EMPTY; 7],
