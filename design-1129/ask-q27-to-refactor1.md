@@ -61,3 +61,16 @@ longer reserves a second slot. Per quote 535, please now delete the C3-owned
 `bind_execution_with_program_preparation`. C8's Flash and Qwen complete-method
 bodies are already in place; after the trait deletion q27 will remove their
 two required forwarding implementations in the same integration turn.
+
+## Production planner needs the model's exact pass facts
+
+`ModelGpu` can currently ask the C3 `Runtime` only for `program_slots()` and a
+coarse `Shape`. That is insufficient for C4 to construct `PassDemand`,
+`PassLimit`, and `SpecCosts` without guessing one row/query, which the current
+dense increment incorrectly does. Add one direct Runtime port through which
+the C8 implementation fills those existing C4 batch values from its selected
+shape and retained model measurements. It must cover the whole ready batch,
+not only decode B1, and return unavailable for a shape that has no retained
+Program. Do not add a wrapper type or default that reconstructs values from
+`Work`; q27 will consume the direct values and delete `plan_step`, the optional
+single request, and the `post_gpu` fallback in the same integration.
