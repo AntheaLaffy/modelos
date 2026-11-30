@@ -818,7 +818,6 @@ impl<'a> Native<'a> {
             return self.prepare_mtp_program(phase, batch, id, (pending, slot), checkout);
         }
         if batch.is_empty()
-            || self.compiler.model.hybrid()
             || self.current.is_some()
             || self.retained.is_some()
             || self
@@ -1381,22 +1380,13 @@ impl<'a> Native<'a> {
             }
             return Err(error);
         }
-        let result = match (validation, Ok::<(), Error>(())) {
-            (Ok(()), Ok(())) => match product {
-                Product::Hidden(_) => {
-                    out.fill(0);
-                    Ok(())
-                }
-                Product::Tokens(address) => {
-                    match retained_output {
-                        Some(cells) => Readback::read_cells(cells, out),
-                        None => self.compiler.readback.read_validated(address, out),
-                    }
-                    Ok(())
-                }
+        let result = validation.map(|()| match product {
+            Product::Hidden(_) => out.fill(0),
+            Product::Tokens(address) => match retained_output {
+                Some(cells) => Readback::read_cells(cells, out),
+                None => self.compiler.readback.read_validated(address, out),
             },
-            (Err(error), _) | (_, Err(error)) => Err(error),
-        };
+        });
         if publish && result.is_ok() && batch.len() as u32 > self.fenced_peak.0 {
             self.fenced_peak = (
                 batch.len() as u32,
