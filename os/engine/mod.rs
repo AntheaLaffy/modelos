@@ -8,7 +8,6 @@ pub mod cpu;
 pub(crate) mod image_activation;
 pub mod objects;
 pub mod owner_loop;
-pub mod prompt;
 pub mod step;
 pub mod training;
 pub mod worker;

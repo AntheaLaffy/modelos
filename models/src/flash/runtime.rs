@@ -237,9 +237,6 @@ pub(crate) struct FlashSlot<'a> {
     /// The context's own parsed model, borrowed: one parse of the Image
     /// serves both the activation port and this runtime.
     model: Option<&'a Model<'a>>,
-    /// The OS's sampled-output cells, bound once at activation: a retained
-    /// coherent RAM Object the graph's output role writes into. `None` until
-    /// `initialize_output`, which is what `retire(publish)` needs.
     /// The virtual address the Image's `out` role starts at; the graph
     /// writes this round's tokens there, one i64 per row.
     output_address: u64,
