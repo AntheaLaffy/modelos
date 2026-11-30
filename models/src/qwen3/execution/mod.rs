@@ -1493,38 +1493,11 @@ fn kv_work(
     }
     Ok(work)
 }
-/// Publish private KV only at the SAME completed Step and exact immutable Work.
-/// Pending/failed/cancelled/quarantined Steps cannot publish a Version.
-/// # Safety
-/// Every actual KV producer/reader/visibility dependency is represented by this
-/// Step and its Device tickets; tokens are its CONSUMED known inputs. Resource,
-/// initialization and actual device-completion contracts still hold. Passing a
-/// pending Step is permitted: this function refuses it before touching Memory.
-pub unsafe fn commit_kv_for_step<const N: usize, const B: usize>(
-    step: &modelos_core::step::Step<'_, N, B>,
-    reservation: &modelos_core::memory::KvReservation,
-    tokens: &[i32],
-    keep: u32,
-) -> Result<()> {
-    match step.status() {
-        modelos_core::step::Status::Complete => {}
-        modelos_core::step::Status::Quarantined => return Err(Error::Quarantined),
-        _ => return Err(Error::State),
-    }
-    let work = kv_work(step, reservation)?;
-    if work.position as u64 != reservation.version().position || work.count as usize != tokens.len()
-    {
-        return Err(Error::Invalid);
-    }
-    reservation
-        .commit_after_fence(step.id(), tokens, keep)
-        .map_err(kv_error)
-}
 /// Drain an append without publication after a cancelled/failed/successful
 /// Step has actually retired every accepted Op. Unknown ownership stays pinned.
 /// # Safety
-/// Same actual producer/reader/visibility scope and initialized resource proof
-/// as commit_kv_for_step. A pending Step is refused, never treated as a fence.
+/// Every actual producer, reader and visibility dependency belongs to `step`.
+/// A pending Step is refused, never treated as a fence.
 pub unsafe fn abort_kv_for_step(
     step: &dyn modelos_core::model::DrainedStep,
     reservation: &modelos_core::memory::KvReservation,
