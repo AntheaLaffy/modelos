@@ -961,7 +961,7 @@ impl<'a> Sequence<'a> {
 
     fn packet(&mut self, words: &mut [u32]) -> Result<()> {
         self.fixed_only();
-        let root_argument = Self::packet_root_argument(words)?;
+        let (root_argument, inline_qmd) = Self::packet_layout(words)?;
         self.flush(true)?;
         // A packet names its own launches (`0x2b4`) but, as captured, no
         // root: the capture's driver appended it to a stream whose root
@@ -974,7 +974,7 @@ impl<'a> Sequence<'a> {
         // descriptor itself travels inline in the packet. Place that
         // descriptor in this recorder's staging and point the root at
         // it, which is what `encode_captured` does for a window launch.
-        let root = self.stage_packet_qmd(words, root_argument)?;
+        let root = self.stage_packet_qmd(words, root_argument, inline_qmd)?;
         // Every packet names a root of its own, and its words follow
         // that root's descriptor entry in the same push buffer. Rooting
         // only the first packet left packets 1..n published with no root
@@ -1001,52 +1001,14 @@ impl<'a> Sequence<'a> {
         self.kernels = self.kernels.checked_add(1).ok_or(Error::Bounds)?;
         Ok(())
     }
-    /// Place a replayed packet's inline descriptor in this recorder's staging
-    /// and return the address its root must name.
-    ///
-    /// A captured packet carries its launch descriptor inline (`0x1b0`, one
-    /// argument: the descriptor's word count) and roots at the capture's own
-    /// staging slot for it. Nothing maps those slots here, so the descriptor
-    /// is copied into `stage` at the run's free tail and the root rewritten.
-    fn stage_packet_qmd(&mut self, words: &mut [u32], root_argument: usize) -> Result<u64> {
+    /// Stage the inline descriptor when the capture supplies one before its payload.
+    fn stage_packet_qmd(
+        &mut self,
+        words: &mut [u32],
+        root_argument: usize,
+        body: Option<usize>,
+    ) -> Result<u64> {
         const QMD_WORDS: usize = 96;
-        let mut at = 0;
-        let mut body = None;
-        while at < words.len() {
-            let h = words[at];
-            let n = ((h >> 16) & 0x1fff) as usize;
-            if h == 0 {
-                at += 1;
-                continue;
-            }
-            // A packet may end in a group whose arguments run past its last
-            // word (the test's eight-word packet keeps only three of the
-            // wait's four). Stop there: the launch descriptor is what this
-            // looks for, and it is earlier.
-            if h >> 29 != 1 || n == 0 {
-                break;
-            }
-            if n > words.len() - at - 1 {
-                break;
-            }
-            // The descriptor travels as a `0x318 n=98` group: the header,
-            // a 64-bit address, then the 96-word QMD. (`0x1b0 n=1` also
-            // appears, at word 12, with 360 words after it — a placeholder
-            // region whose QMD fields are all zero, so it is not the
-            // descriptor.)
-            if (h & 8191) * 4 == 0x318 && n == 98 && at + 3 + QMD_WORDS <= words.len() {
-                let q = at + 3;
-                if (words[q + 14] >> 20) & 15 == 5 && words[q + 9] & 1 != 0 {
-                    body = Some(q);
-                }
-            }
-            // `0x1b0` ends the group list: its argument is a word count and
-            // the packet's remaining words are payload, not headers.
-            if (h & 8191) * 4 == 0x1b0 && n == 1 {
-                break;
-            }
-            at += n + 1;
-        }
         let Some(start) = body else {
             return Ok(u64::from(words[root_argument]) << 8);
         };
@@ -1067,9 +1029,7 @@ impl<'a> Sequence<'a> {
         // writes 11, which is what makes the release visible to the Channel
         // that waits on it. Without it the flight never completes: `seq=0`,
         // `completed=0`, `flight=1` over 65,536 passes.
-        if body[9] & 1 != 0 {
-            body[9] |= 0x8;
-        }
+        body[9] |= 0x8;
         // `launch::captured` keeps only `q[10] & (0x7f << 23)` at word 10,
         // clearing the dependent-QMD bits (16 and 24) a capture set to chain
         // its own publications. Every replayed publication carries them
@@ -1104,28 +1064,51 @@ impl<'a> Sequence<'a> {
         Ok(address)
     }
 
-    /// Locate the first launch's 256-byte QMD address in the command groups.
-    fn packet_root_argument(words: &[u32]) -> Result<usize> {
+    /// Locate the first PCAS address and the last releasing inline QMD
+    /// before the capture's payload marker.
+    fn packet_layout(words: &[u32]) -> Result<(usize, Option<usize>)> {
         let mut at = 0;
+        let mut root = None;
+        let mut body = None;
+        let mut inline = true;
         while at < words.len() {
-            let h = words[at];
-            let n = ((h >> 16) & 0x1fff) as usize;
-            if h == 0 {
+            let header = words[at];
+            if header == 0 {
                 at += 1;
                 continue;
             }
-            if h >> 29 != 1 || n == 0 || n > words.len() - at - 1 {
-                return Err(Error::Invalid);
+            let count = ((header >> 16) & 0x1fff) as usize;
+            if header >> 29 != 1 || count == 0 || count > words.len() - at - 1 {
+                // The capture may truncate a trailing wait after the first launch.
+                if root.is_none() {
+                    return Err(Error::Invalid);
+                }
+                break;
             }
-            if (h & 8191) * 4 == 0x2b4 && n == 1 {
+            let method = (header & 8191) * 4;
+            if root.is_none() && method == 0x2b4 && count == 1 {
                 if words[at + 1] == 0 {
                     return Err(Error::Invalid);
                 }
-                return Ok(at + 1);
+                root = Some(at + 1);
             }
-            at += n + 1;
+            if inline {
+                if method == 0x1b0 && count == 1 {
+                    inline = false;
+                } else if method == 0x318 && count == 98 {
+                    // The two address words precede the 96-word QMD.
+                    let qmd = at + 3;
+                    if (words[qmd + 14] >> 20) & 15 == 5 && words[qmd + 9] & 1 != 0 {
+                        body = Some(qmd);
+                    }
+                }
+            }
+            if root.is_some() && !inline {
+                break;
+            }
+            at += count + 1;
         }
-        Err(Error::Missing)
+        Ok((root.ok_or(Error::Missing)?, body))
     }
     /// Record through the same copy path and retain its operand update slot.
     /// Only unpublished/drained command storage may later be refreshed.
