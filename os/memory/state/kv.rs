@@ -170,37 +170,6 @@ impl Extents {
             result => result,
         }
     }
-    /// Exactly these extent sizes in order, each first-fit in its own tier:
-    /// the split a parked KV had (a KV may span VRAM and RAM), so a
-    /// restore's room check and its allocation agree.
-    fn reserve_split<const O: usize, const A: usize>(
-        memory: &mut ObjectMemory<O, A>,
-        tiers: &[Tier],
-        sizes: &[u64],
-        alignment: u64,
-    ) -> Result<Self> {
-        if sizes.is_empty()
-            || sizes.len() > KV_EXTENTS
-            || sizes.contains(&0)
-            || tiers.len() != sizes.len()
-        {
-            return Err(Error::Invalid);
-        }
-        sizes
-            .iter()
-            .try_fold(0u64, |sum, &bytes| sum.checked_add(bytes))
-            .ok_or(Error::Capacity)?;
-        let mut charge = Charge {
-            memory,
-            tier: tiers[0],
-            extents: None,
-        };
-        let result = sizes.iter().zip(tiers).try_for_each(|(&bytes, &tier)| {
-            charge.tier = tier;
-            charge.take(bytes, alignment)
-        });
-        charge.finish(result)
-    }
     /// Each extent is the exact Object this backing charged.
     fn current<const O: usize, const A: usize>(&self, memory: &ObjectMemory<O, A>) -> Result<()> {
         for object in self.as_slice() {
@@ -338,10 +307,27 @@ impl KvBacking {
     ) -> Result<Self> {
         let bytes = sizes
             .iter()
-            .fold(0u64, |sum, &bytes| sum.saturating_add(bytes));
-        geometry(bytes, tokens, granule)?;
+            .try_fold(0u64, |sum, &bytes| sum.checked_add(bytes));
+        geometry(bytes.unwrap_or(u64::MAX), tokens, granule)?;
+        if sizes.is_empty()
+            || sizes.len() > KV_EXTENTS
+            || sizes.contains(&0)
+            || tiers.len() != sizes.len()
+        {
+            return Err(Error::Invalid);
+        }
+        bytes.ok_or(Error::Capacity)?;
+        let mut charge = Charge {
+            memory,
+            tier: tiers[0],
+            extents: None,
+        };
+        let result = sizes.iter().zip(tiers).try_for_each(|(&bytes, &tier)| {
+            charge.tier = tier;
+            charge.take(bytes, alignment)
+        });
         Ok(Self {
-            extents: Extents::reserve_split(memory, tiers, sizes, alignment)?,
+            extents: charge.finish(result)?,
             tokens,
             granule,
         })
@@ -1400,6 +1386,27 @@ mod extent_tests {
             ),
             Err(Error::Invalid)
         ));
+        let before = (
+            memory.stats(Tier::Vram),
+            memory.stats(Tier::Ram),
+            memory.occupancy(),
+        );
+        assert_eq!(
+            KvBacking::reserve_split(
+                &mut memory,
+                &[Tier::Vram, Tier::Ram],
+                &[16 * MIB, 512 * MIB],
+                2 * MIB,
+                8192,
+                1,
+            )
+            .unwrap_err(),
+            Error::NoSpace
+        );
+        assert_eq!(
+            (memory.stats(Tier::Vram), memory.stats(Tier::Ram), memory.occupancy()),
+            before
+        );
     }
     #[test]
     fn kv_backing_keeps_one_extent_when_one_holds_it() {
