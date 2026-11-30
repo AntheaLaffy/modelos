@@ -355,7 +355,7 @@ impl<'image> Model<'image> {
                     call.shared
                 };
                 sequence.kernel(
-                    &entry.resources(),
+                    entry.resources(),
                     entry.template(),
                     call.parameters,
                     call.grid,

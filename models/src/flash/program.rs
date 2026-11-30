@@ -812,7 +812,7 @@ impl<'image> Model<'image> {
             return Err(gpu::Error::Arguments);
         }
         sequence.kernel(
-            &e.resources(),
+            e.resources(),
             e.template(),
             call.parameters,
             call.grid,

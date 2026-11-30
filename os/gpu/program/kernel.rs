@@ -65,8 +65,8 @@ impl<'a> KernelBinding<'a> {
         self.code
     }
     /// The original entry's admitted launch and parameter requirements.
-    pub fn resources(&self) -> Prepared {
-        self.resources
+    pub fn resources(&self) -> &Prepared {
+        &self.resources
     }
     /// The retained initial constant bytes for this original entry.
     pub fn template(&self) -> &'a [u8] {

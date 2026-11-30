@@ -147,7 +147,7 @@ impl<'a> Entry<'a> {
         self.kernel.code()
     }
     /// Original entry requirements checked against the unchanged CUBIN.
-    pub fn resources(&self) -> Prepared {
+    pub fn resources(&self) -> &Prepared {
         self.kernel.resources()
     }
     /// The same retained original constant template used by all model builders.

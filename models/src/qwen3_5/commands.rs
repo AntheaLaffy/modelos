@@ -51,7 +51,7 @@ impl Command<'_> {
                     return Err(Error::Arguments);
                 }
                 sequence.kernel(
-                    &entry.resources(),
+                    entry.resources(),
                     entry.template(),
                     k.parameters,
                     k.grid,

@@ -136,7 +136,7 @@ impl<const N: usize> Invocation<N> {
             return Err(Error::Arguments);
         }
         sequence.kernel(
-            &entry.resources(),
+            entry.resources(),
             entry.template(),
             self.parameters(),
             self.grid,
