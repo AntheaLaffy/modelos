@@ -305,7 +305,7 @@ fn local_layout(local: &LocalStorage) -> (u64, u64, u32, u32) {
 }
 
 impl RecordedProgram<'_> {
-    pub fn recording(&self) -> Recording {
+    pub(super) fn recording(&self) -> Recording {
         self.recording
     }
 
