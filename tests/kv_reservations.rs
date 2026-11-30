@@ -8,7 +8,7 @@ use modelos_core::{
         state::{
             abort, commit,
             kv::{KvBacking, KvPool},
-            AbortState, CommittedInputs, KeptRows, StepWrites, WriteIntent, WriteKind,
+            AbortState, KeptRows, StepWrites, WriteIntent, WriteKind,
         },
         Error, ObjectMemory, Range, Tier,
     },
@@ -167,12 +167,8 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         }],
     )
     .unwrap();
-    let previous = CommittedInputs::from_predecessor(&done, &committed)
-        .unwrap()
-        .input_for_work(r.handle(), r.request())
-        .unwrap();
-    assert_eq!(previous.version, r.version());
-    assert_eq!(previous.token, None);
+    assert_eq!(committed.version_for(r.handle(), r.request()).unwrap(), r.version());
+    assert_eq!(done.token(0), None);
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
 
     let keep_zero = StepId::reserve_after(0).unwrap().get();

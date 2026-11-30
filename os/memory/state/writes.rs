@@ -118,24 +118,27 @@ pub struct KeptRows {
 
 struct CommittedRow<'a> {
     lease: &'a KvReservation,
-    kept: u32,
     version: Version,
-}
-
-impl CommittedRow<'_> {
-    fn current_version(&self) -> Result<Version> {
-        if self.lease.writer().is_some() || self.lease.version() != self.version {
-            return Err(Error::Stale);
-        }
-        Ok(self.version)
-    }
 }
 
 /// Whole-batch publication of the actual Version for every writing Request.
 pub struct CommittedState<'a> {
-    step: u64,
     first: CommittedRow<'a>,
     remaining: Vec<CommittedRow<'a>>,
+}
+
+impl CommittedState<'_> {
+    /// Read the batch's Version while the Request still has it and no live writer.
+    pub fn version_for(&self, handle: Handle, request: u32) -> Result<Version> {
+        let row = core::iter::once(&self.first)
+            .chain(&self.remaining)
+            .find(|row| row.lease.handle() == handle && row.lease.request() == request)
+            .ok_or(Error::Stale)?;
+        if row.lease.writer().is_some() || row.lease.version() != row.version {
+            return Err(Error::Stale);
+        }
+        Ok(row.version)
+    }
 }
 
 /// Publish one canonical batch after the linked Program and all declared
@@ -186,12 +189,11 @@ pub fn commit<'a>(
             Error::Invalid
         });
     }
-    let mut published = writes.intents.iter().zip(keep).map(|(intent, kept)| {
+    let mut published = writes.intents.iter().map(|intent| {
         unsafe { intent.lease.release_writer_after_fence(done.id()) }
             .expect("proved exclusive writer");
         CommittedRow {
             lease: intent.lease,
-            kept: kept.count,
             version: intent.lease.version(),
         }
     });
@@ -199,7 +201,6 @@ pub fn commit<'a>(
     remaining.extend(published);
     writes.status = WriteStatus::Settled;
     Ok(CommittedState {
-        step: done.id(),
         first,
         remaining,
     })
@@ -230,102 +231,6 @@ pub fn abort(drained: &DrainedProof<'_>, writes: &mut StepWrites<'_>) -> Result<
     writes.release_writers(|_| true);
     writes.status = WriteStatus::Settled;
     Ok(AbortState::Unchanged)
-}
-
-/// Inputs a scheduler can use to seal a Step.
-pub struct CommittedInputs<'a>(InputSource<'a>);
-
-enum InputSource<'a> {
-    Predecessor {
-        output: &'a CompletedStep<'a>,
-        state: &'a CommittedState<'a>,
-    },
-    Known(&'a StepWrites<'a>),
-}
-
-/// Which actual Step warrants a row. A planner can match a deferred input
-/// to the specific Step it waited for, separately from comparing its Version.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum CommittedInputOrigin {
-    Known { step: u64 },
-    Predecessor { step: u64 },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CommittedInput {
-    pub version: Version,
-    pub token: Option<u32>,
-    pub origin: CommittedInputOrigin,
-}
-
-impl<'a> CommittedInputs<'a> {
-    /// Match the completed Step to its published batch. Each lookup checks
-    /// whether that Request still has the published Version and no live writer.
-    pub fn from_predecessor(
-        output: &'a CompletedStep<'_>,
-        state: &'a CommittedState<'_>,
-    ) -> Result<Self> {
-        if output.id() != state.step || output.batch().len() != 1 + state.remaining.len() {
-            return Err(Error::Stale);
-        }
-        let rows = core::iter::once(&state.first).chain(&state.remaining);
-        for (work, row) in output.batch().iter().zip(rows) {
-            let version = row.version;
-            if row.lease.handle() != work.handle
-                || row.lease.request() != work.request
-                || version.position != u64::from(work.position) + u64::from(row.kept)
-                || version.checkpoint().is_err()
-            {
-                return Err(Error::Stale);
-            }
-        }
-        Ok(Self(InputSource::Predecessor { output, state }))
-    }
-
-    pub fn from_known(writes: &'a StepWrites<'_>) -> Result<Self> {
-        if writes.status != WriteStatus::Writing {
-            return Err(Error::Stale);
-        }
-        Ok(Self(InputSource::Known(writes)))
-    }
-
-    /// Resolve the row only if its Handle generation and Request number are
-    /// both the ones the planner observed.
-    pub fn input_for_work(&self, handle: Handle, request: u32) -> Result<CommittedInput> {
-        let matches = |work: &Work| work.handle == handle && work.request == request;
-        let writes = match &self.0 {
-            InputSource::Predecessor { output, state } => {
-                let row = output.batch().iter().position(matches).ok_or(Error::Stale)?;
-                let committed = if row == 0 {
-                    &state.first
-                } else {
-                    &state.remaining[row - 1]
-                };
-                return Ok(CommittedInput {
-                    version: committed.current_version()?,
-                    token: output.token(row),
-                    origin: CommittedInputOrigin::Predecessor { step: output.id() },
-                });
-            }
-            InputSource::Known(writes) => writes,
-        };
-        let intent = writes
-            .intents
-            .iter()
-            .find(|intent| matches(&intent.work))
-            .ok_or(Error::Stale)?;
-        let version = intent.lease.version();
-        if intent.lease.writer() != Some(writes.step)
-            || version.position != u64::from(intent.work.position)
-        {
-            return Err(Error::Stale);
-        }
-        Ok(CommittedInput {
-            version,
-            token: intent.tokens.first().map(|token| *token as u32),
-            origin: CommittedInputOrigin::Known { step: writes.step },
-        })
-    }
 }
 
 #[cfg(test)]
@@ -430,9 +335,6 @@ mod tests {
             core::cell::UnsafeCell::new(41),
         ];
         let mut writes = StepWrites::begin(&id, &intents).unwrap();
-        let known = CommittedInputs::from_known(&writes).unwrap();
-        assert_eq!(known.input_for_work(handle, 1).unwrap().token, Some(7));
-        assert_eq!(known.input_for_work(handle, 2), Err(Error::Stale));
         // The successful verify keeps the original input and one proposal.
         let kept = [
             KeptRows { handle, count: 2 },
@@ -472,14 +374,13 @@ mod tests {
             panic!("the device delivered the exact success fence");
         };
         let committed = commit(&done, &mut writes, &kept).unwrap();
-        let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
-        let previous = input.input_for_work(handle, 1).unwrap();
-        assert_eq!(previous.version.position, 2);
-        assert_eq!(previous.version.history, [7, 8]);
-        assert_eq!(previous.token, Some(31));
-        assert_eq!(input.input_for_work(handle, 2), Err(Error::Stale));
+        let previous = committed.version_for(handle, 1).unwrap();
+        assert_eq!(previous.position, 2);
+        assert_eq!(previous.history, [7, 8]);
+        assert_eq!(done.token(0), Some(31));
+        assert_eq!(committed.version_for(handle, 2), Err(Error::Stale));
         assert_eq!(
-            input.input_for_work(
+            committed.version_for(
                 Handle {
                     generation: 2,
                     ..handle
@@ -518,7 +419,6 @@ mod tests {
         abandoned.withdraw(&abandoned_id).unwrap();
         assert_eq!(new_lease.writer(), None);
         assert_eq!(new_lease.version().position, 0);
-        assert!(CommittedInputs::from_known(&abandoned).is_err());
         let next_id = StepId::reserve_after(0).unwrap();
         let continued = Work {
             position: 2,
@@ -565,7 +465,7 @@ mod tests {
         ];
         let private_version = new_lease.version();
         let mut next_writes = StepWrites::begin(&next, &next_intents).unwrap();
-        assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
+        assert_eq!(committed.version_for(handle, 1), Err(Error::Stale));
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 next,
@@ -597,10 +497,8 @@ mod tests {
         assert_eq!(new_lease.writer(), None);
         assert_eq!(new_lease.version(), private_version);
         pool.release(&mut memory, new_lease).ok().unwrap();
-        let input = CommittedInputs::from_predecessor(&done, &committed).unwrap();
-        assert_eq!(input.input_for_work(handle, 1), Err(Error::Stale));
-        let other = input.input_for_work(other_handle, 3).unwrap();
-        assert_eq!(other.version.position, 1);
-        assert_eq!(other.token, Some(41));
+        assert_eq!(committed.version_for(handle, 1), Err(Error::Stale));
+        assert_eq!(committed.version_for(other_handle, 3).unwrap().position, 1);
+        assert_eq!(done.token(1), Some(41));
     }
 }

@@ -299,11 +299,10 @@ C8 rechecks each retained Request reservation's complete committed Version befor
 Request, launch and state owners supply the matching completed output and
 committed Version. C3 creates `CompletedStep` or `DrainedProof` from actual ticket collection.
 C5 produces `CommittedState` from a successful completion and the unique
-write lease. The state owner uses
-`CommittedInputs::from_predecessor<'a>(output: &'a CompletedStep<'_>, state: &'a CommittedState) -> Result<CommittedInputs<'a>>`
-to check matching Step, Request generation and committed Version. A new
-Request uses its own leased input. `RetainedUnknown` retains the affected
-pins and cannot supply committed inputs.
+write lease. `CommittedState::version_for` checks that the exact Request
+still has the Version published by that batch and holds no writer. Output
+comes from `CompletedStep`. The production binding reads the original KV
+reservation, and `RetainedUnknown` retains the affected pins.
 
 #### Migration and confirmation
 
