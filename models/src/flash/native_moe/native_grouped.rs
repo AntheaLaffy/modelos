@@ -5,11 +5,11 @@ use crate::flash::{expert::ExpertBlob, program::Call, Model};
 
 #[derive(Clone, Copy)]
 pub struct GroupTables<'a> {
-    pub pointers: MappedRange<'a>,
-    pub starts: MappedRange<'a>,
-    pub counts: MappedRange<'a>,
-    pub tokens: MappedRange<'a>,
-    pub destinations: MappedRange<'a>,
+    pub(crate) pointers: MappedRange<'a>,
+    pub(crate) starts: MappedRange<'a>,
+    pub(crate) counts: MappedRange<'a>,
+    pub(crate) tokens: MappedRange<'a>,
+    pub(crate) destinations: MappedRange<'a>,
 }
 /// The existing owner publishes these device-produced tables and retains the
 /// actual Expert assignments. This declaration adds no publication operation.
@@ -22,13 +22,13 @@ pub struct PublishedGroups<'plan, 'a, 'image> {
     tables: GroupTables<'a>,
 }
 impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
-    pub fn layer(&self) -> u32 {
+    pub(crate) fn layer(&self) -> u32 {
         self.layer
     }
-    pub fn rows(&self) -> u32 {
+    pub(crate) fn rows(&self) -> u32 {
         self.rows
     }
-    pub fn blobs(&self) -> &[ExpertBlob<'a, 'image>] {
+    pub(crate) fn blobs(&self) -> &[ExpertBlob<'a, 'image>] {
         self.blobs
     }
     /// # Safety
@@ -39,7 +39,7 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
     /// tokens are below rows and distinct destinations below rows*10. Tables
     /// and assignments stay immutable until every reader drains, including
     /// cancellation/error. This does not infer readiness from Image residency.
-    pub unsafe fn after_publication(
+    pub(crate) unsafe fn after_publication(
         model: &'a Model<'image>,
         layer: u32,
         rows: u32,
@@ -96,13 +96,13 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
     }
 }
 pub struct GroupWork<'a> {
-    pub mixed: MappedRange<'a>,
-    pub hidden: MappedRange<'a>,
-    pub output: MappedRange<'a>,
+    pub(crate) mixed: MappedRange<'a>,
+    pub(crate) hidden: MappedRange<'a>,
+    pub(crate) output: MappedRange<'a>,
     /// Original launch declarations; no partition or tuning policy is chosen.
-    pub grid_y: u32,
-    pub staged: bool,
-    pub sub16: bool,
+    pub(crate) grid_y: u32,
+    pub(crate) staged: bool,
+    pub(crate) sub16: bool,
 }
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_grouped_calls(
