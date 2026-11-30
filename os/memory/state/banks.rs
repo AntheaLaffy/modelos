@@ -115,12 +115,12 @@ impl<'a> Bank<'a> {
     pub fn locate(&self, address: u64, bytes: u64) -> Result<(u32, u64), BankError> {
         extent(address, bytes)?;
         for i in 0..self.ranges {
-            let r = self.range(i)?;
-            if address >= r.canonical
-                && address - r.canonical < r.bytes
-                && bytes <= r.bytes - (address - r.canonical)
-            {
-                return Ok((i, address - r.canonical));
+            let canonical = self.word(i, 1);
+            let region_bytes = self.word(i, 0);
+            if let Some(offset) = address.checked_sub(canonical) {
+                if offset < region_bytes && bytes <= region_bytes - offset {
+                    return Ok((i, offset));
+                }
             }
         }
         Err(BankError::Missing)
@@ -131,7 +131,7 @@ impl<'a> Bank<'a> {
             return Ok(address);
         }
         let (i, offset) = self.locate(address, bytes)?;
-        Ok(self.range(i)?.selected + offset)
+        Ok(self.word(i, self.selected + 1) + offset)
     }
     /// Validate BOTH main and mirror in the entire batch before changing any
     /// Region. An identity view also validates extents. No guessed fallback.
