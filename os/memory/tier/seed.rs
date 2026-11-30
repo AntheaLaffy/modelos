@@ -333,54 +333,38 @@ mod tests {
     use std::{collections::VecDeque, vec, vec::Vec};
 
     fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier, &ChunkAddresses<'_>)) {
-        let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-        // The reserve is real zero-backed virtual RAM; only the small pool
-        // and tables are touched. No fake physical destination is admitted.
-        let mut backing =
-            vec![0u64; (super::super::POOL_RESERVE as usize + slots as usize * 4096) / 8]
-                .into_boxed_slice();
-        struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                unsafe { objects::with_memory(|m| *m = self.0.take().unwrap()) };
-            }
-        }
-        let _restore = Restore(Some(unsafe {
-            objects::with_memory(|m| core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE)))
-        }));
-        unsafe {
-            objects::add_ram(Range {
-                address: backing.as_mut_ptr() as u64,
-                bytes: (backing.len() * 8) as u64,
-            })
-            .unwrap();
-        }
-        let free = unsafe { objects::free_bytes() };
-        let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-        let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-        let addresses = ChunkAddresses {
-            cpu: &cpu,
-            gpu: &gpu,
-        };
-        let tier = RamTier::new();
-        unsafe {
-            tier.adopt(
-                super::super::Sizing {
-                    stride: 4096,
-                    layers: 1,
-                    experts: 512,
-                    minimum_slots: minimum,
-                },
-                &mut [],
-                &addresses,
-            )
-            .unwrap();
-        }
-        run(&tier, &addresses);
-        unsafe {
-            tier.retire().unwrap();
-        }
-        assert_eq!(unsafe { objects::free_bytes() }, free);
+        // Only the small pool and tables touch this zero-backed virtual RAM.
+        super::super::with_ram(
+            super::super::POOL_RESERVE as usize + slots as usize * 4096,
+            || {
+                let free = unsafe { objects::free_bytes() };
+                let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+                let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+                let addresses = ChunkAddresses {
+                    cpu: &cpu,
+                    gpu: &gpu,
+                };
+                let tier = RamTier::new();
+                unsafe {
+                    tier.adopt(
+                        super::super::Sizing {
+                            stride: 4096,
+                            layers: 1,
+                            experts: 512,
+                            minimum_slots: minimum,
+                        },
+                        &mut [],
+                        &addresses,
+                    )
+                    .unwrap();
+                }
+                run(&tier, &addresses);
+                unsafe {
+                    tier.retire().unwrap();
+                }
+                assert_eq!(unsafe { objects::free_bytes() }, free);
+            },
+        );
     }
 
     struct Reads {

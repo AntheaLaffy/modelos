@@ -398,31 +398,13 @@ mod tier {
         use super::*;
         use crate::Error;
         extern crate std;
-        use crate::memory::{Kind, ObjectMemory, Range};
-        struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
-        impl Drop for Restore {
-            fn drop(&mut self) {
-                unsafe {
-                    objects::with_memory(|m| *m = self.0.take().unwrap());
-                }
-            }
-        }
+        use crate::memory::{Kind, Range};
         #[test]
         fn gpu_only_cache_binds_actual_noncontiguous_mappings_before_the_original_move() {
             use crate::gpu::page_tables::{PageTables, Quiescent};
             use crate::gpu::simulated::Mmu;
             use crate::memory::Location;
-            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-            let mut backing = std::vec![0u64; (20 << 20) / 8].into_boxed_slice();
-            unsafe {
-                let _restore = Restore(Some(objects::with_memory(|m| {
-                    core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
-                })));
-                objects::add_ram(Range {
-                    address: backing.as_mut_ptr() as u64,
-                    bytes: (backing.len() * 8) as u64,
-                })
-                .unwrap();
+            crate::memory::tier::with_ram(20 << 20, || unsafe {
                 objects::with_memory(|m| {
                     m.add_range(
                         Tier::Vram,
@@ -552,7 +534,7 @@ mod tier {
                 assert!(objects::with_memory(|m| m
                     .objects()
                     .all(|o| o.kind == Kind::Program)));
-            }
+            });
         }
         #[test]
         fn placed_prefix_and_ram_suffix_keep_layout_fill_and_one_stage_together() {
@@ -581,17 +563,7 @@ mod tier {
                     Ok(true)
                 }
             }
-            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-            let mut backing = std::vec![0u64; (20 << 20)/8].into_boxed_slice();
-            unsafe {
-                let _restore = Restore(Some(objects::with_memory(|m| {
-                    core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
-                })));
-                objects::add_ram(Range {
-                    address: backing.as_mut_ptr() as u64,
-                    bytes: (backing.len() * 8) as u64,
-                })
-                .unwrap();
+            crate::memory::tier::with_ram(20 << 20, || unsafe {
                 objects::with_memory(|m| {
                     m.add_range(
                         Tier::Vram,
@@ -734,7 +706,7 @@ mod tier {
                 while tier.retire_next().unwrap() {}
                 objects::with_memory(|m| m.free(placed[0].unwrap())).unwrap();
                 assert!(objects::with_memory(|m| m.objects().next().is_none()));
-            }
+            });
         }
         #[test]
         fn chunks_are_admitted_in_slot_order_at_aligned_offsets_past_the_last() {
