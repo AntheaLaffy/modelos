@@ -679,12 +679,18 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 count: 1,
             };
             let mtp = unsafe {
-                NativeMtpFrame::initialize(
+                layout
+                    .initialize(
+                        &model,
+                        core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                    )
+                    .unwrap();
+                NativeMtpFrame::bind(
                     layout,
                     &model,
                     work,
                     3,
-                    core::slice::from_raw_parts_mut(cpu, layout.host.size()),
+                    core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
                     MappedRange::new(&mtp_host, 0, mtp_host.bytes()).unwrap(),
                     MappedRange::new(&mtp_device, 0, mtp_device.bytes()).unwrap(),
                 )
@@ -893,6 +899,29 @@ fn native_mtp_rest_and_forward_compile_with_retained_inputs_state_and_publicatio
                 stages
             );
             drop(mtp);
+            // A later Step binds only data into the same activation. It must
+            // preserve graph views retained from the preceding Step as well.
+            let rebound = unsafe {
+                NativeMtpFrame::bind(
+                    layout,
+                    &model,
+                    Work { token: 11, ..work },
+                    1,
+                    core::slice::from_raw_parts(cpu.cast(), layout.host.size()),
+                    MappedRange::new(&mtp_host, 0, mtp_host.bytes()).unwrap(),
+                    MappedRange::new(&mtp_device, 0, mtp_device.bytes()).unwrap(),
+                )
+            }
+            .unwrap();
+            assert_eq!(rebound.work()[0].token, 11);
+            assert_eq!(
+                (0..original.stages())
+                    .map(|index| original.stage(index).unwrap())
+                    .collect::<Vec<_>>(),
+                stages,
+                "a new Step must preserve the activation's immutable graphs"
+            );
+            drop(rebound);
             drop(maps);
             owner.retire(mtp_device);
             owner.retire(mtp_host);

@@ -120,6 +120,23 @@ impl NativeMtpLayout {
             wide,
         })
     }
+
+    /// Initialize immutable pass graphs once in the activation's charged RAM.
+    ///
+    /// # Safety
+    /// Exclusive, correctly aligned storage for this exact model/layout, before
+    /// any pass graph or data port is borrowed. Retain it through retirement.
+    pub(crate) unsafe fn initialize(&self, model: &Model<'_>, cpu: &mut [u8]) -> Result<()> {
+        if cpu.len() != self.host.size() || cpu.as_ptr() as usize % self.host.align() != 0 {
+            return Err(Error::Invalid);
+        }
+        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
+        let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
+        for output in 0..self.outputs {
+            NativeMtpFrame::record_graph(*self, model, output, cpu)?;
+        }
+        Ok(())
+    }
 }
 
 /// Either the target's selected raw residual/token or a fenced prior draft's
@@ -173,17 +190,18 @@ impl<'a> NativeMtpFrame<'a> {
     /// # Safety
     /// CPU and host are the exact exclusive charged coherent RAM; device is
     /// its charged MMU-fenced workspace, for this immutable Model/layout.
-    /// Previous readers/writers/Commit have drained. Keep all storage through
-    /// accepted uses, including cancellation/error/quarantine. This prepares
-    /// CPU records only: the recorded iota/counter copy must execute before
-    /// their device readers. State version staging/rollback stays with Memory.
+    /// This layout's immutable graphs were initialized at activation. Previous
+    /// data readers/writers/Commit have drained; retained graph views may remain.
+    /// Keep all storage through accepted uses, including cancellation/error/
+    /// quarantine. This prepares CPU records only: the recorded iota/counter
+    /// copy must execute before their device readers. State version staging/rollback stays with Memory.
     #[allow(clippy::too_many_arguments)]
-    pub unsafe fn initialize(
+    pub unsafe fn bind(
         layout: NativeMtpLayout,
         model: &Model<'_>,
         work: Work,
         draft: u32,
-        cpu: &'a mut [u8],
+        cpu: &'a [UnsafeCell<u8>],
         host: MappedRange<'a>,
         device: MappedRange<'a>,
     ) -> Result<Self> {
@@ -210,13 +228,16 @@ impl<'a> NativeMtpFrame<'a> {
                 bytes: layout.device.size() as u64,
             },
         )?;
-        core::ptr::write_bytes(cpu.as_mut_ptr(), 0, cpu.len());
-        let cpu = core::slice::from_raw_parts(cpu.as_ptr().cast::<UnsafeCell<u8>>(), cpu.len());
-        // Every output slot has a fixed graph. Retain all variants in this
-        // charged frame before any pass can borrow one of them.
-        for output in 0..layout.outputs {
-            Self::record_graph(layout, model, output, cpu)?;
-        }
+        // Only the data tail is mutable between Steps. Never clear or rebuild
+        // graph bytes that a retained Program may still name.
+        core::ptr::write_bytes(
+            cpu.as_ptr()
+                .cast::<u8>()
+                .cast_mut()
+                .add(layout.work.offset as usize),
+            0,
+            cpu.len() - layout.work.offset as usize,
+        );
         let (graph, top_scratch) = Self::arguments(layout, model, work, draft, cpu)?;
         Ok(Self {
             layout,

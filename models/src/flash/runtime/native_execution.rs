@@ -166,9 +166,20 @@ impl<'a> NativeExecutionArguments<'a> {
     /// # Safety
     /// Exact exclusive charged argument allocation; retain through all users.
     /// This initializes metadata only, not native state or recovery payload.
-    pub unsafe fn initialize(layout: NativeExecutionLayout, cpu: &'a mut [u8]) -> Result<Self> {
+    pub unsafe fn initialize(
+        layout: NativeExecutionLayout,
+        model: &Model<'_>,
+        cpu: &'a mut [u8],
+    ) -> Result<Self> {
         if cpu.len() != layout.frame.size() || cpu.as_ptr() as usize % layout.frame.align() != 0 {
             return Err(Error::Invalid);
+        }
+        if let Some(mtp) = layout.mtp {
+            mtp.initialize(
+                model,
+                &mut cpu[layout.mtp_host.offset as usize
+                    ..(layout.mtp_host.offset + layout.mtp_host.bytes) as usize],
+            )?;
         }
         let (prefix, native) = cpu.split_at_mut(layout.window_host.offset as usize);
         let composition = CompositionFrame::initialize(
@@ -548,12 +559,17 @@ impl<'a> NativeExecutionFrame<'a> {
         self.layout
             .mtp
             .map(|layout| {
-                NativeMtpFrame::initialize(
+                NativeMtpFrame::bind(
                     layout,
                     model,
                     work,
                     0,
-                    self.cpu(self.layout.mtp_host),
+                    core::slice::from_raw_parts(
+                        self.cpu.as_ptr().add(
+                            (self.layout.mtp_host.offset - self.layout.window_host.offset) as usize,
+                        ),
+                        self.layout.mtp_host.bytes as usize,
+                    ),
                     range(self.host, self.layout.mtp_host)?,
                     range(self.workspace, self.layout.mtp_device)?,
                 )

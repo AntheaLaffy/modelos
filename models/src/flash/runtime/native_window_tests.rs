@@ -411,7 +411,13 @@ fn native_full_context_tail_keeps_window_and_mtp_positions_past_32k() {
                 .unwrap();
                 assert_eq!(window.inputs().position(), position);
                 let _mtp = unsafe {
-                    NativeMtpFrame::initialize(
+                    mtp_layout
+                        .initialize(
+                            &model,
+                            core::slice::from_raw_parts_mut(mtp_cpu, mtp_layout.host.size()),
+                        )
+                        .unwrap();
+                    NativeMtpFrame::bind(
                         mtp_layout,
                         &model,
                         Work {
@@ -425,7 +431,7 @@ fn native_full_context_tail_keeps_window_and_mtp_positions_past_32k() {
                             count: 1,
                         },
                         0,
-                        core::slice::from_raw_parts_mut(mtp_cpu, mtp_layout.host.size()),
+                        core::slice::from_raw_parts((mtp_cpu).cast(), mtp_layout.host.size()),
                         full(&mtp_host),
                         full(&mtp_device),
                     )

@@ -809,7 +809,7 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     ) -> Result<()> {
         let layout = self.composition_layout.get().ok_or(Error::State)?;
         *self.composition_frame.get() = Some(flash::runtime::NativeExecutionArguments::initialize(
-            layout, frame,
+            layout, &self.model, frame,
         )?);
         Ok(())
     }

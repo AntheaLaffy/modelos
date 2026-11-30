@@ -1527,6 +1527,7 @@ with patch.object(flash_image,'directory',configured):
         let mut frame = unsafe {
             NativeExecutionArguments::initialize(
                 l,
+                &model,
                 core::slice::from_raw_parts_mut(cpu, l.frame.size()),
             )
         }
@@ -2488,7 +2489,13 @@ with patch.object(flash_image,'directory',configured):
         } else if let (Some(window), Some(tail)) = (window, tail_case) {
             let mtp = mtp_layout.filter(|_| tail.mtp).map(|l| {
                 unsafe {
-                    NativeMtpFrame::initialize(
+                    l
+                        .initialize(
+                            &model,
+                            core::slice::from_raw_parts_mut(mtp_cpu.unwrap(), l.host.size()),
+                        )
+                        .unwrap();
+                    NativeMtpFrame::bind(
                         l,
                         &model,
                         Work {
@@ -2496,7 +2503,7 @@ with patch.object(flash_image,'directory',configured):
                             ..batch[0]
                         },
                         0,
-                        core::slice::from_raw_parts_mut(mtp_cpu.unwrap(), l.host.size()),
+                        core::slice::from_raw_parts(mtp_cpu.unwrap().cast(), l.host.size()),
                         MappedRange::new(mtp_host.as_ref().unwrap(), 0, l.host.size() as u64)
                             .unwrap(),
                         MappedRange::new(mtp_device.as_ref().unwrap(), 0, l.device.size() as u64)

@@ -536,6 +536,7 @@ fn composition_binding(
     let mut frame = unsafe {
         NativeExecutionArguments::initialize(
             native_layout,
+            &model,
             std::slice::from_raw_parts_mut(cpu, native_layout.frame.size()),
         )
     }

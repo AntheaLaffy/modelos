@@ -79,12 +79,18 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     count: 1,
                 };
                 let frame = unsafe {
-                    NativeMtpFrame::initialize(
+                    l
+                        .initialize(
+                            &model,
+                            core::slice::from_raw_parts_mut(cpu, l.host.size()),
+                        )
+                        .unwrap();
+                    NativeMtpFrame::bind(
                         l,
                         &model,
                         work,
                         3,
-                        core::slice::from_raw_parts_mut(cpu, l.host.size()),
+                        core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                         full(&host),
                         full(&device),
                     )
@@ -258,12 +264,12 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     (work, l.outputs),
                 ] {
                     assert!(unsafe {
-                        NativeMtpFrame::initialize(
+                        NativeMtpFrame::bind(
                             l,
                             &model,
                             bad,
                             draft,
-                            core::slice::from_raw_parts_mut(cpu, l.host.size()),
+                            core::slice::from_raw_parts(cpu.cast(), l.host.size()),
                             full(&host),
                             full(&device),
                         )
@@ -271,12 +277,12 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                     .is_err());
                 }
                 assert!(unsafe {
-                    NativeMtpFrame::initialize(
+                    NativeMtpFrame::bind(
                         l,
                         &model,
                         work,
                         0,
-                        core::slice::from_raw_parts_mut(cpu.add(1), l.host.size()),
+                        core::slice::from_raw_parts(cpu.add(1).cast(), l.host.size()),
                         full(&host),
                         full(&device),
                     )
@@ -420,15 +426,18 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                         count: 1,
                     };
                     let mtp = unsafe {
-                        NativeMtpFrame::initialize(
+                        mtp_layout
+                            .initialize(
+                                &model,
+                                core::slice::from_raw_parts_mut(cpu.add(host_offset), mtp_layout.host.size()),
+                            )
+                            .unwrap();
+                        NativeMtpFrame::bind(
                             mtp_layout,
                             &model,
                             work,
                             0,
-                            core::slice::from_raw_parts_mut(
-                                cpu.add(host_offset),
-                                mtp_layout.host.size(),
-                            ),
+                            core::slice::from_raw_parts(cpu.add(host_offset).cast(), mtp_layout.host.size()),
                             mtp_host,
                             mtp_device,
                         )

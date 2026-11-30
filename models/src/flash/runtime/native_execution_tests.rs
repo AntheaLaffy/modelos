@@ -72,7 +72,7 @@ with patch.object(flash_image,'directory',configured):
         let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
         let host=owner.map_object(object,0xb300000000);
         let device=owner.map(0xb400000000,layout.workspace.size() as u64);
-        let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
+        let mut arguments=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { arguments.bind_mapping(full(&host)) }.unwrap();
         let (_,frame)=arguments.finish(graph,full(&device)).unwrap();
         let mut slot=super::super::FlashSlot::device_less(6,&model);
@@ -568,7 +568,7 @@ fn native_activation_without_a_drafter_charges_no_mtp_frame() {
         let object=owner.memory.import(Kind::Program,Tier::Ram,physical).unwrap();
         let host=owner.map_object(object,0xb300000000);
         let device=owner.map(0xb400000000,layout.workspace.size() as u64);
-        let mut args=unsafe { NativeExecutionArguments::initialize(layout,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
+        let mut args=unsafe { NativeExecutionArguments::initialize(layout,&model,core::slice::from_raw_parts_mut(cpu,layout.frame.size())) }.unwrap();
         unsafe { args.bind_mapping(full(&host)) }.unwrap();
         let (_,frame)=args.finish(graph,full(&device)).unwrap();
         let work=Work { handle:modelos_core::resources::Handle {slot:1,generation:1},request:1,position:0,token:17,count:1 };
@@ -646,6 +646,7 @@ fn native_activation_views_share_charged_objects_without_initializing_state() {
             let mut args = unsafe {
                 NativeExecutionArguments::initialize(
                     layout,
+                    &model,
                     core::slice::from_raw_parts_mut(cpu, layout.frame.size()),
                 )
             }
