@@ -59,8 +59,9 @@ def timing(names, history):
     for name in names:
         for row in reversed(history.get(canonical(name), [])):
             job = paths["jobs"] / row["id"]
-            request = job / "requests-config.json"
-            if not request.exists():
+            request = next((job / path for path in ("requests-config.json", "window-0-config.json",
+                "client-start.json", "cold-0/client-start.json") if (job / path).is_file()), None)
+            if request is None:
                 continue
             ready = json.loads(request.read_text())["end"]
             suffix = row["id"].rsplit("-", 1)[-1]
@@ -69,10 +70,13 @@ def timing(names, history):
             done = job / "done.json"
             if not done.exists():
                 continue
-            end = json.loads(done.read_text())["end"]
+            result = json.loads(done.read_text())
+            end = result["end"]
             return dict(job=str(job), setup_s=round(ready-int(suffix)/1e9, 3),
+                        before_job_start_s=round(result['start']-int(suffix)/1e9, 3),
+                        job_start_to_ready_s=round(ready-result['start'], 3),
                         traffic_and_teardown_s=round(end-ready, 3),
-                        boundary="submission (build included) to requests-config; then final done receipt")
+                        boundary=f"submission (build/queue included) to {request.relative_to(job)}; remainder through final done includes traffic, subsequent cold guests and teardown")
     return dict(setup_s=None, traffic_and_teardown_s=None, boundary="no observed setup boundary")
 
 
@@ -293,8 +297,10 @@ def main():
                                "RQ4 KTransformers: no bench scene",
                                "RQ3 access-counter placement, replayable faults, 2MiB pages: no engaged off/on scenes"])
     report['cpu'] = []
-    for script in ('m2_model_idle.py', 'm3_agentx_state.py'):
-        command = [sys.executable, str(ROOT/'eval'/script), '--out', str(args.out/script.removesuffix('.py'))]
+    for script, extra in (('m2_model_idle.py', []), ('m3_agentx_state.py', []),
+                          ('rq5_static.py', ['lines', '--repo', str(ROOT)])):
+        command = [sys.executable, str(ROOT/'eval'/script), *extra,
+                   '--out', str(args.out/script.removesuffix('.py'))]
         if args.dry_run:
             report['cpu'].append(dict(command=command, status='CPU only; run before first GPU boot'))
         else:
