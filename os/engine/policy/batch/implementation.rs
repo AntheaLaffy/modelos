@@ -1370,7 +1370,11 @@ mod tests {
         assert_eq!(sealed.intent(), intent);
         assert_eq!(sealed.slot(), slot);
         assert_eq!(
-            sealed.inputs().for_work(handle, request.request).unwrap().0,
+            sealed
+                .inputs()
+                .input_for_work(handle, request.request)
+                .unwrap()
+                .version,
             committed_version
         );
 

@@ -1188,7 +1188,7 @@ fn actual_image_projection(
     let mut manual_runtime = std::mem::MaybeUninit::uninit();
     let binding = if bridge {
         unsafe {
-            modelos_core::model::activation::Model::bind_execution(
+            modelos_core::model::activation::Model::bind_execution_with_program_preparation(
                 os_model,
                 &activation,
                 channel_for_owner(),
@@ -1202,6 +1202,7 @@ fn actual_image_projection(
                 MappedRange::new(&work_map, 0, work_map.bytes()).unwrap(),
                 kv_slots as u32,
                 simulated_compute_units,
+                None,
             )
         }
         .ok()

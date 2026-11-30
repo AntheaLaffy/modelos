@@ -520,38 +520,5 @@ pub trait Model<'a> {
         kv_slots: u32,
         compute_units: u32,
         preparation: Option<crate::model::PreparationBinding<'a>>,
-    ) -> core::result::Result<Binding<'a>, BindFailure<'a>> {
-        if preparation.is_some() {
-            return Err(BindFailure::Channel(Error::Invalid, channel));
-        }
-        self.bind_execution(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            registry,
-            storage,
-            mappings,
-            scratch,
-            kv_slots,
-            compute_units,
-        )
-    }
-    /// Bind a model that owns no charged Program preparation.
-    /// # Safety
-    /// The same resource, fence and exclusion contract applies.
-    #[allow(clippy::too_many_arguments)]
-    unsafe fn bind_execution(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
     ) -> core::result::Result<Binding<'a>, BindFailure<'a>>;
 }

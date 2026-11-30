@@ -1243,26 +1243,6 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             .binding()
             .expect("a nonzero activation id"))
     }
-
-    unsafe fn bind_execution(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        workspace: MappedRange<'a>,
-        kv_slots: u32,
-        units: u32,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
-    {
-        self.bind_execution_with_program_preparation(
-            activation, channel, queue_id, flights, registry, storage, mappings, workspace,
-            kv_slots, units, None,
-        )
-    }
 }
 
 /// Executable-supplied factory. No OS architecture registry or name lookup.
@@ -1555,34 +1535,6 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         *self.metadata.get() = None;
         *self.output.get() = None;
         *self.qwen.get() = None;
-    }
-    unsafe fn bind_execution(
-        &'a self,
-        activation: &dyn ActivationStep,
-        channel: Channel<'a>,
-        queue_id: u32,
-        flights: &'a mut [Flight],
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        mappings: &'a [&'a Mapping],
-        scratch: MappedRange<'a>,
-        kv_slots: u32,
-        compute_units: u32,
-    ) -> core::result::Result<modelos_core::model::Binding<'a>, modelos_core::model::BindFailure<'a>>
-    {
-        self.bind_execution_with_program_preparation(
-            activation,
-            channel,
-            queue_id,
-            flights,
-            registry,
-            storage,
-            mappings,
-            scratch,
-            kv_slots,
-            compute_units,
-            None,
-        )
     }
     unsafe fn bind_execution_with_program_preparation(
         &'a self,
