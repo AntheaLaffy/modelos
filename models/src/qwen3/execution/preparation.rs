@@ -231,30 +231,6 @@ impl<'a> ProgramPreparation<'a> {
         });
     }
 
-    /// Move the immutable template aliases into the one-time recorder.
-    ///
-    /// # Safety
-    /// The caller is the exclusive idle owner. No recorder or cache operation
-    /// currently borrows this frame. A refused recorder must restore the
-    /// aliases before another attempt.
-    unsafe fn take_template_storage(&self) -> Result<TemplateStorage<'a>> {
-        (&mut *self.template.get()).take().ok_or(Error::State)
-    }
-
-    /// Return aliases when recording refused before a template retained them.
-    ///
-    /// # Safety
-    /// The aliases came from `take_template_storage` on this same frame and no
-    /// retained template borrows their slices.
-    unsafe fn restore_template_storage(&self, aliases: TemplateStorage<'a>) -> Result<()> {
-        let target = &mut *self.template.get();
-        if target.is_some() {
-            return Err(Error::State);
-        }
-        *target = Some(aliases);
-        Ok(())
-    }
-
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
     ///
     /// # Safety
@@ -390,9 +366,8 @@ impl<'a> ProgramPreparation<'a> {
     /// Retain one complete recording and publish it in the stable cache.
     ///
     /// A retain refusal restores all three charged template aliases. An
-    /// install refusal keeps the complete retained template in this frame so
-    /// the idle owner can retry without recording or copying it again. Only a
-    /// successful install publishes an entry.
+    /// install refusal keeps the complete template until the exclusive idle
+    /// owner recycles its arenas. Only a successful install publishes an entry.
     ///
     /// # Safety
     /// The caller is the exclusive idle owner. `recorded`, the
@@ -420,11 +395,12 @@ impl<'a> ProgramPreparation<'a> {
             .ok_or(Error::Invalid)?;
         let binding = self.binding_key(slot, metadata_destination, sampled)?;
         let recorded_slot = slot.storage();
-        let storage = self.take_template_storage()?;
+        let aliases = &mut *self.template.get();
+        let storage = aliases.take().ok_or(Error::State)?;
         let template = match ProgramTemplate::retain(key, recorded, copy_slots, storage) {
             Ok(template) => template,
             Err((error, storage)) => {
-                self.restore_template_storage(storage)?;
+                *aliases = Some(storage);
                 return Err(retention_error(error));
             }
         };
