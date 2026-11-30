@@ -2488,14 +2488,6 @@ impl<E: Engine> Instance<E> {
         let since = *self.gather_since.get_or_insert(now);
         now.saturating_sub(since) >= window
     }
-    /// Host and device bytes still available for admissions, one per tier.
-    pub fn request_memory_headroom(&self) -> [u64; 2] {
-        let free = self.available_admissions() as u64;
-        [
-            free * self.image.bounds.request_host,
-            free * self.image.bounds.request_device,
-        ]
-    }
     /// Count the Requests waiting to prefill and to decode; restoring, cancelling
     /// and finished Requests are not counted.
     pub fn ready_work(&self) -> ReadyWork {

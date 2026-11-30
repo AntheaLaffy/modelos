@@ -534,9 +534,9 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     #[cfg(feature = "kernel")]
     fn adopt_weights(
         &self,
-        reader: modelos_core::image::activation::body::WeightReader,
+        reader: modelos_core::WeightReader,
         table: modelos_core::engine::policy::Placement,
-    ) -> Option<modelos_core::image::activation::body::WeightReader> {
+    ) -> Option<modelos_core::WeightReader> {
         unsafe {
             self.filler
                 .adopt(

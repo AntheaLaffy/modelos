@@ -214,14 +214,14 @@ fn drive_observe<'a>(
     let mut out = vec![u32::MAX; round.work.len()];
     if !project {
         assert_eq!(
-            gpu.submit_batch(round.phase, &scheduled, &mut out),
+            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
             Err(Error::State)
         );
     }
     for invalid in rejected {
         unsafe { gpu.queue_round(invalid.borrowed()) }.unwrap();
         assert_eq!(
-            gpu.submit_batch(round.phase, &scheduled, &mut out),
+            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
             Err(Error::Invalid)
         );
         assert!(gpu.current_program().is_none());
@@ -233,7 +233,7 @@ fn drive_observe<'a>(
     stale[0].count += 1;
     if !project {
         assert_eq!(
-            gpu.submit_batch(round.phase, &stale, &mut out),
+            gpu.submit_batch(1, round.phase, &stale, &mut out, None),
             Err(Error::Invalid)
         );
     }
@@ -251,7 +251,7 @@ fn drive_observe<'a>(
             unsafe { gpu.queue_round(round.borrowed()) }.unwrap();
         }
         assert_eq!(
-            gpu.submit_batch(round.phase, &scheduled, &mut out),
+            gpu.submit_batch(1, round.phase, &scheduled, &mut out, None),
             Ok(false)
         );
         if project {
@@ -1160,7 +1160,7 @@ pub fn drive_prefill_replays<'a>(
         );
         let mut output = [u32::MAX];
         assert_eq!(
-            gpu.submit_batch(modelos_core::Phase::Prefill, &[work], &mut output),
+            gpu.submit_batch(1, modelos_core::Phase::Prefill, &[work], &mut output, None,),
             Ok(false)
         );
         let info = gpu.current_program().unwrap();

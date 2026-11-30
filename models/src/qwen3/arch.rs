@@ -12,8 +12,8 @@ pub const DENSE_GRAPH_VERSION: u64 = 1;
 /// Revision of the Qwen token/head/sample ABI consumed by the dense graph.
 pub const DENSE_VOCABULARY_ABI: u32 = 1;
 /// The complete one-row dense decode and sampling pass already implemented by
-/// the original native Program. Wider and prompt geometries stay on their
-/// compatibility path until their fixed binding is installed as well.
+/// the original native Program. Wider and prompt geometries keep their current
+/// complete path until their fixed binding is installed as well.
 pub const DENSE_DECODE_CLASS: ShapeClassId = ShapeClassId(1);
 const DENSE_DECODE_PASSES: [PassShape; 1] = [PassShape {
     id: 0,
