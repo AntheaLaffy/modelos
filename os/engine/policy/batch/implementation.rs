@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Serving batch planning from ready requests to committed Step inputs.
 
-use super::super::speculation::{
-    speculate, Load as SpecLoad, ProposalAdvice, ProposalDemand, SpecCapacity,
-};
+use super::super::speculation::{speculate, Load as SpecLoad, ProposalDemand, SpecCapacity};
 use super::super::StepRound;
 use crate::{memory::state::Version, model::program::BindingSlot, Error, Handle, Phase, Result};
 use alloc::vec::Vec;
@@ -248,7 +246,7 @@ pub struct Planner {
     entries: Vec<PlanEntry>,
     passes: Vec<PassAllocation>,
     proposal_demands: Vec<ProposalDemand>,
-    proposal_advice: Vec<ProposalAdvice>,
+    proposal_advice: Vec<u8>,
     entry_limit: usize,
     pass_limit: usize,
     turn: Option<(PlannerEpoch, StepRound)>,
@@ -400,7 +398,7 @@ impl Planner {
             };
         }
         for limit in budget.passes {
-            let Some((target_rows, _, target_query)) = self.pass_used(limit.pass) else {
+            let Some((target_rows, target_query)) = self.pass_used(limit.pass) else {
                 return Err(Error::Capacity);
             };
             self.proposal_demands.clear();
@@ -428,7 +426,6 @@ impl Planner {
                             own_room / demand.proposal_rows
                         };
                         ProposalDemand {
-                            relevant: true,
                             maximum: entry
                                 .proposals
                                 .min(u8::try_from(by_rows).unwrap_or(u8::MAX)),
@@ -439,7 +436,7 @@ impl Planner {
                     _ => ProposalDemand::default(),
                 };
                 self.proposal_demands.push(proposal);
-                self.proposal_advice.push(ProposalAdvice::default());
+                self.proposal_advice.push(0);
             }
             let proposal_rows = u64::from(limit.proposal_rows);
             let physical_cap = target_rows
@@ -466,8 +463,8 @@ impl Planner {
                 .zip(&self.proposal_demands)
                 .zip(&self.proposal_advice)
             {
-                if demand.relevant {
-                    entry.proposals = entry.proposals.min(advice.proposals);
+                if demand.physical_rows != 0 || demand.query_work != 0 {
+                    entry.proposals = entry.proposals.min(*advice);
                 }
             }
         }
@@ -508,7 +505,7 @@ impl Planner {
         {
             return false;
         }
-        let Some((rows, _, query)) = self.pass_used(demand.pass) else {
+        let Some((rows, query)) = self.pass_used(demand.pass) else {
             return false;
         };
         rows.checked_add(u64::from(demand.target_rows))
@@ -518,14 +515,13 @@ impl Planner {
                 .is_some_and(|query| query <= limit.query_work)
     }
 
-    fn pass_used(&self, pass: u16) -> Option<(u64, u64, u64)> {
+    fn pass_used(&self, pass: u16) -> Option<(u64, u64)> {
         self.passes.iter().filter(|a| a.pass == pass).try_fold(
-            (0u64, 0u64, 0u64),
-            |(rows, proposals, query), allocation| {
+            (0u64, 0u64),
+            |(rows, query), allocation| {
                 Some((
                     rows.checked_add(u64::from(allocation.target_rows))?
                         .checked_add(u64::from(allocation.proposal_rows))?,
-                    proposals.checked_add(u64::from(allocation.proposal_rows))?,
                     query
                         .checked_add(allocation.target_query_work)?
                         .checked_add(allocation.proposal_query_work)?,
