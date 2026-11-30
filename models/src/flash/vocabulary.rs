@@ -2110,12 +2110,11 @@ impl<'image> Model<'image> {
         ];
         mmq::aliases(&[residual, records], &destinations, private, operands)?;
         mmq::aliases(&[residual, records, p.input], &pool, private, operands)?;
-        for range in destinations.into_iter().chain(pool) {
-            if registry.code_mappings()
-                .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
-            {
-                return Err(gpu::Error::Invalid);
-            }
+        if destinations
+            .into_iter()
+            .chain(pool)
+            .any(|range| registry.overlaps_code(range)) {
+            return Err(gpu::Error::Invalid);
         }
         let graphs = self.image().graphs;
         let position = u64::from(batch[0].position);

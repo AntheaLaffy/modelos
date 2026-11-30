@@ -245,12 +245,8 @@ impl<'image> Model<'image> {
         let mirror = cpu.input.head(size(u64::from(rows), u64::from(g.n), 4)?)?;
         let control = [mirror, cpu.h.range(), cpu.x.range()];
         mmq::aliases(&[], &control, private, operands)?;
-        for range in control {
-            if registry.code_mappings()
-                .any(|code| range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
-            {
-                return Err(gpu::Error::Invalid);
-            }
+        if control.into_iter().any(|range| registry.overlaps_code(range)) {
+            return Err(gpu::Error::Invalid);
         }
         Ok(control)
     }
@@ -690,10 +686,7 @@ impl<'image> Model<'image> {
             // operand or original executable module, including physical aliases.
             for range in core::iter::once(from).chain(to) {
                 if buffers.iter().flatten().any(|&b| range.overlaps(b))
-                    || registry.code_mappings()
-                        .any(|code| {
-                            range.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap())
-                        })
+                    || registry.overlaps_code(range)
                 {
                     return Err(gpu::Error::Invalid);
                 }

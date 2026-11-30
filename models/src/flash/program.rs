@@ -550,14 +550,9 @@ pub(super) fn copy_range<'a>(
     operands: &[&Mapping],
     sequence: &mut Sequence<'_>,
 ) -> gpu::Result<CopySlot> {
-    if source.bytes() > destination.bytes() {
-        return Err(gpu::Error::Bounds);
-    }
     let destination = destination.head(source.bytes())?;
     super::mmq::aliases(&[source], &[destination], private, operands)?;
-    if registry.code_mappings()
-        .any(|code| destination.overlaps(MappedRange::new(code, 0, code.bytes()).unwrap()))
-    {
+    if registry.overlaps_code(destination) {
         return Err(gpu::Error::Invalid);
     }
     sequence.copy(
