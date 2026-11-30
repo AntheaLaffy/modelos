@@ -737,7 +737,7 @@ impl<'a> Port<'a> {
     /// # Safety
     /// Same drained-owner and retained reservation contract as `prepare`.
     /// Candidate IDs are known inputs, never a readiness or Commit receipt.
-    pub unsafe fn prepare_verification(
+    pub(crate) unsafe fn prepare_verification(
         &self,
         common: common::Metadata<'_>,
         verification: Verification<'_>,
@@ -748,7 +748,7 @@ impl<'a> Port<'a> {
     /// # Safety
     /// The same parent Step owns these reservations and its preceding pass
     /// has fenced. No old metadata or descriptor reader remains in flight.
-    pub unsafe fn prepare_draft(
+    pub(crate) unsafe fn prepare_draft(
         &self,
         common: common::Metadata<'_>,
         draft: Draft<'_>,
@@ -757,7 +757,7 @@ impl<'a> Port<'a> {
     }
     /// # Safety
     /// The preceding pass fenced; the same parent Step retains every writer.
-    pub unsafe fn prepare_for_step(
+    pub(crate) unsafe fn prepare_for_step(
         &self,
         common: common::Metadata<'_>,
         step: u64,
