@@ -6,7 +6,7 @@ use crate::{
     engine::policy::batch::{
         PassDemand, PassLimit, PendingStep, ReadyRequest, SpecCosts, TokenBudget,
     },
-    gpu::execution::{GpuDevice, Key},
+    gpu::execution::GpuDevice,
     memory::Region,
     memory::SchemaWorkspace,
     memory::Version,
@@ -14,12 +14,7 @@ use crate::{
     step::Node,
     Error, Image, Phase, Result, Work,
 };
-use core::{
-    any::TypeId,
-    marker::PhantomData,
-    ops::{Deref, DerefMut},
-    ptr::NonNull,
-};
+use core::ops::{Deref, DerefMut};
 
 /// An Image's parsed architecture and one shape the producer declared in it.
 /// Stage operands remain the original Graph declarations. Instance Mapping,
@@ -80,53 +75,6 @@ pub trait RoundStep {
     /// Refuse pending, in-flight or reclaimed descriptors. Success describes
     /// a collected Op; check the Step's status before discovering more work.
     fn completed_node(&self, index: u16) -> Result<Node<'_>>;
-}
-
-/// A model-owned immutable argument schema. Its data contains borrowed
-/// operands, never an allocated Step, transport or executable callback.
-pub trait RoundSchema: 'static {
-    type Data<'a>: Copy + 'a;
-}
-/// A borrowed typed round, erased only while crossing the OS interface.
-/// The schema's associated type and invariant operand lifetime make a matching
-/// projection exact. The model copies its ordinary argument value on queue.
-#[derive(Clone, Copy)]
-pub struct Round<'r, 'a> {
-    schema: TypeId,
-    data: NonNull<()>,
-    _borrow: PhantomData<&'r ()>,
-    _operands: PhantomData<fn(&'a ()) -> &'a ()>,
-}
-impl<'r, 'a: 'r> Round<'r, 'a> {
-    /// Borrow a schema's actual data without allocation or lifetime extension.
-    pub fn borrow<S: RoundSchema>(data: &'r S::Data<'a>) -> Self {
-        Self {
-            schema: TypeId::of::<S>(),
-            data: NonNull::from(data).cast(),
-            _borrow: PhantomData,
-            _operands: PhantomData,
-        }
-    }
-    /// Refuse another architecture/schema without reading its payload.
-    pub fn get<S: RoundSchema>(&self) -> Option<&'r S::Data<'a>> {
-        if self.schema != TypeId::of::<S>() {
-            return None;
-        }
-        // Only borrow<S> constructs these private fields. S fixes Data, and
-        // the invariant 'a forbids changing its contained reference lifetimes.
-        Some(unsafe { self.data.cast::<S::Data<'a>>().as_ref() })
-    }
-}
-/// Prepared command counts, not an execution or timing receipt.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgramInfo {
-    pub key: Key,
-    pub kernels: u32,
-    pub roots: u32,
-    pub copies: u32,
-    /// The same compiler retained an unchanged, actually drained encoding.
-    /// Work/input publication and the device's final fence are still fresh.
-    pub encoding_reused: bool,
 }
 
 /// The next part of a routing-dependent Step. Nodes are copied from the
@@ -210,10 +158,6 @@ pub trait Runtime<'a> {
     fn service(&mut self, _step: &dyn RoundStep, _nodes: &mut [Node<'static>]) -> Result<usize> {
         Ok(0)
     }
-    /// # Safety
-    /// Arguments refer to this model's initialized retained operands. No target
-    /// changes or retires before all accepted readers drain, including failure.
-    unsafe fn queue(&mut self, round: Round<'_, 'a>) -> Result<()>;
     /// Check the retained Image, dimensions, identity and input envelope.
     fn validate_image(&self, image: &Image) -> Result<()>;
     /// Reserve private prompt/Version/KV ownership in the existing broker.
@@ -412,10 +356,6 @@ pub trait Runtime<'a> {
         Err(Error::State)
     }
 
-    /// Counts for the current prepared Program, not elapsed device time.
-    fn info(&self) -> Option<ProgramInfo>;
-    /// Read the current retained private command bytes.
-    fn descriptors(&self) -> Option<&[u8]>;
     /// Detach the original idle device and all compiler operand views. Refusal
     /// retains the same runtime. The Image owner still owns backing/mappings.
     fn detach(&mut self) -> Result<crate::Channel<'a>>;

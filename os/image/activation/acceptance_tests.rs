@@ -4,7 +4,7 @@
 use super::*;
 use crate::gpu::execution::GpuDevice;
 use crate::memory::Version;
-use crate::model::runtime::{Binding as ModelBinding, ProgramInfo, Round, Runtime};
+use crate::model::runtime::{Binding as ModelBinding, Runtime};
 use crate::{
     ActivationState, ActivationStep, Envelope, Identity, Image, Instance, InstanceState,
     InstanceWorkspace, InstanceWorkspaceLayout, Phase, Policy, Work,
@@ -315,9 +315,6 @@ impl<'a> Runtime<'a> for Port<'_> {
     fn device_mut(&mut self) -> &mut GpuDevice<'a, 'a> {
         panic!("no device work in lifecycle fixture")
     }
-    unsafe fn queue(&mut self, _: Round<'_, 'a>) -> Result<()> {
-        Err(Error::State)
-    }
     fn validate_image(&self, _: &Image) -> Result<()> {
         Ok(())
     }
@@ -358,12 +355,6 @@ impl<'a> Runtime<'a> for Port<'_> {
     }
     fn version(&self, _: Work) -> Result<Version> {
         Err(Error::State)
-    }
-    fn info(&self) -> Option<ProgramInfo> {
-        None
-    }
-    fn descriptors(&self) -> Option<&[u8]> {
-        None
     }
     fn detach(&mut self) -> Result<crate::Channel<'a>> {
         if !self.3.get() {

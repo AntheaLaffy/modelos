@@ -13,7 +13,7 @@ use modelos_core::{
         program::Storage,
     },
     memory::Version,
-    model::{self as os_model, program::RetiredStep, ProgramInfo, Runtime},
+    model::{self as os_model, program::RetiredStep, Runtime},
     step::{Node, Op},
     Error, Image, Phase, Result, Work,
 };
@@ -2533,11 +2533,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             .as_mut()
             .expect("a Flash slot's GpuDevice is bound at activation")
     }
-    // Flash prepares from its admitted Request and real activation binding.
-    // It has no caller-queued ordinal/zero-walk schema.
-    unsafe fn queue(&mut self, _: os_model::Round<'_, 'a>) -> Result<()> {
-        Err(Error::Invalid)
-    }
     /// Where the state lives is the discriminator `Identity` does not carry: a
     /// native Image with these same numbers keeps KV pages, this model keeps a
     /// running bank per slot, so both are checked, and the identity is rebuilt
@@ -3276,12 +3271,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             position: u64::from(request.work.position),
             ..Version::default()
         })
-    }
-    fn info(&self) -> Option<ProgramInfo> {
-        None
-    }
-    fn descriptors(&self) -> Option<&[u8]> {
-        None
     }
     /// Park: the drained slot hands its channel back to the Image's owner.
     fn detach(&mut self) -> Result<Channel<'a>> {

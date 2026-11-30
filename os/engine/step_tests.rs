@@ -741,9 +741,6 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         fn device_mut(&mut self) -> &mut crate::gpu::execution::GpuDevice<'a, 'a> {
             panic!("no device work in this fixture")
         }
-        unsafe fn queue(&mut self, _: crate::model::runtime::Round<'_, 'a>) -> Result<()> {
-            Err(Error::State)
-        }
         fn validate_image(&self, _: &crate::Image) -> Result<()> {
             Ok(())
         }
@@ -788,12 +785,6 @@ fn unload_retries_the_same_runtime_and_keeps_its_detached_channel() {
         }
         fn version(&self, _: Work) -> Result<crate::memory::Version> {
             Err(Error::State)
-        }
-        fn info(&self) -> Option<crate::model::runtime::ProgramInfo> {
-            None
-        }
-        fn descriptors(&self) -> Option<&[u8]> {
-            None
         }
         fn detach(&mut self) -> Result<Channel<'a>> {
             if !self.worker_stopped.get() {
@@ -864,7 +855,7 @@ mod continuation {
             channel::{Aliases, Channel, Pending},
             execution::{Flight, GpuDevice},
         },
-        model::{program::RetiredStep, Binding, ProgramInfo, Round, RoundStage, Runtime},
+        model::{program::RetiredStep, Binding, RoundStage, Runtime},
         resources::table::Table,
     };
     use core::cell::Cell;
@@ -1118,9 +1109,6 @@ mod continuation {
         fn devices_mut(&mut self) -> (&mut GpuDevice<'static, 'static>, Option<&mut dyn Device>) {
             (&mut self.device, Some(&mut self.cpu))
         }
-        unsafe fn queue(&mut self, _: Round<'_, 'static>) -> Result<()> {
-            Err(Error::State)
-        }
         fn validate_image(&self, _: &crate::Image) -> Result<()> {
             Ok(())
         }
@@ -1355,12 +1343,6 @@ mod continuation {
         }
         fn version(&self, _: Work) -> Result<crate::memory::Version> {
             Err(Error::State)
-        }
-        fn info(&self) -> Option<ProgramInfo> {
-            None
-        }
-        fn descriptors(&self) -> Option<&[u8]> {
-            None
         }
         fn detach(&mut self) -> Result<Channel<'static>> {
             Err(Error::State)

@@ -6,10 +6,8 @@ retain their typed views inside that same charged context. Engine schedules the
 original compiler/device through an exclusive runtime borrow.
 
 The public interface is the root `Factory`/`Model`, followed by
-`Binding`/`Runtime` and the shared typed round/Step ports. Layouts describe exact storage, not readiness.
+`Binding`/`Runtime` and the shared Step ports. Layouts describe exact storage, not readiness.
 A binding refusal returns its original Channel or already constructed Binding.
-`RoundSchema` associates immutable explicit arguments with their model; a wrong
-schema is refused before payload access, without extending operand lifetimes.
 
 Dependencies are the shared Image, Memory, Work, Version, Step and GPU ports.
 There is no architecture import, allocator, global factory table, transport or

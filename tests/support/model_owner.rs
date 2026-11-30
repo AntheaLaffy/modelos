@@ -648,7 +648,7 @@ fn drive_instance<'a>(
     if automatic {
         assert_eq!(round.work.len(), 1);
         // The pass acknowledged the canonical first publication and posted
-        // decode without queue_model_round or a direct submit_step call.
+        // decode through the same scheduler.
         assert!(instance.step_in_flight());
         let (p, _) = tick(&mut instance, 101);
         assert_eq!((p.polled, p.posted), (0, 0));

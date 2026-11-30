@@ -6,7 +6,7 @@ use super::{Binding, Native};
 use modelos_core::{
     gpu::execution::GpuDevice,
     memory::Version,
-    model::{self as os_model, ProgramInfo, Runtime},
+    model::{self as os_model, Runtime},
     step::Node,
     Error, Image, Phase, Result, Work,
 };
@@ -118,9 +118,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 .as_mut()
                 .map(|cpu| cpu as &mut dyn modelos_core::Device),
         )
-    }
-    unsafe fn queue(&mut self, _: os_model::Round<'_, 'a>) -> Result<()> {
-        Err(Error::Invalid)
     }
     fn validate_image(&self, i: &Image) -> Result<()> {
         self.native().validate_image(i)
@@ -422,12 +419,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         regions: &mut [modelos_core::memory::Region],
     ) -> Result<os_model::CheckpointLayout> {
         self.native().checkpoint(w, copy, schema, regions)
-    }
-    fn info(&self) -> Option<ProgramInfo> {
-        None
-    }
-    fn descriptors(&self) -> Option<&[u8]> {
-        None
     }
     fn detach(&mut self) -> Result<modelos_core::gpu::channel::Channel<'a>> {
         if !matches!(&self.state, State::Native(native) if native.is_idle()) {

@@ -15,7 +15,7 @@ use crate::model::{
     program::{
         BoundProgram, LaunchOutcome, PreparedProgramStep, SlotLease, StepId, StepTicket,
     },
-    runtime::{Binding, Native, ProgramInfo, Round, RoundStage},
+    runtime::{Binding, Native, RoundStage},
 };
 pub use crate::resources::{
     Completion, Device, Frame, Op, Posted, Producer, Release, Rows, Status, Ticket,
@@ -868,18 +868,9 @@ impl<'a> Gpu<'a> {
     pub(crate) fn can_bind_model(&self) -> bool {
         self.native.is_none() && self.pending.is_none() && self.task.is_none()
     }
-    /// Whether a model is bound, so rounds may be queued.
+    /// Whether a model is bound.
     pub fn is_native(&self) -> bool {
         self.native.is_some()
-    }
-    /// # Safety
-    /// See model::runtime::Runtime::queue: every target is the actual initialized
-    /// current-round input, with all producers/mappings retained through drain.
-    pub unsafe fn queue_round(&mut self, round: Round<'_, 'a>) -> Result<()> {
-        if self.task.is_some() {
-            return Err(Error::State);
-        }
-        self.native.as_mut().ok_or(Error::State)?.queue(round)
     }
     /// A private metadata observation, not a checkpoint or copied KV lease.
     pub fn request_version(&self, work: Work) -> Result<crate::memory::Version> {
@@ -992,14 +983,6 @@ impl<'a> Gpu<'a> {
             ActiveStep::Program(step) => step.cancel(),
         }
         Ok(())
-    }
-    /// The program the bound model currently holds.
-    pub fn current_program(&self) -> Option<ProgramInfo> {
-        self.native.as_ref().and_then(|n| n.info())
-    }
-    /// The bound model's program descriptors, when it has loaded one.
-    pub fn descriptor_bytes(&self) -> Option<&[u8]> {
-        self.native.as_ref().and_then(|n| n.descriptors())
     }
     /// The original owner-charged immutable Work copy; retained through Step or
     /// recovery. No borrow of the caller's reusable scheduler batch survives.
@@ -1695,18 +1678,6 @@ impl<'a> crate::Instance<crate::engine::ModelGpu<'a>> {
     /// [Gpu::publish_program_grant] for this Instance.
     pub unsafe fn publish_program_grant(&mut self, grant: PlannerEpoch) {
         self.engine.publish_program_grant(grant);
-    }
-
-    /// Queue original model arguments for the next scheduler-selected Step.
-    /// The adapter compares exact normalized Work before publishing a Program.
-    /// # Safety
-    /// Same initialized operands and retain-through-drain contract as
-    /// ModelGpu::queue_round. This is called by the one owner between Steps.
-    pub unsafe fn queue_model_round(&mut self, round: Round<'_, 'a>) -> Result<()> {
-        if self.step_in_flight() {
-            return Err(Error::State);
-        }
-        self.engine.queue_round(round)
     }
 }
 
