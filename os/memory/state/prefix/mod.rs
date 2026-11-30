@@ -277,10 +277,9 @@ pub struct Entry {
     pub metadata_bytes: u64,
     pub payload_bytes: u64,
     pub epoch: u64,
-    pub next_epoch: u64,
+    next_epoch: u64,
     pub last_used: u64,
     pub backing: Backing,
-    pub target: Backing,
     pub readers: u32,
     pub phase: u32,
 }
@@ -470,7 +469,6 @@ pub unsafe fn begin_save(
             next_epoch: 0,
             last_used: (*c).clock,
             backing: b,
-            target: Backing::default(),
             readers: 0,
             phase: SAVING,
         },
@@ -577,6 +575,7 @@ pub unsafe fn remove(e: *mut Entry) -> Result<()> {
 pub(in crate::memory) struct MoveOp {
     entry: *mut Entry,
     target: Backing,
+    epoch: u64,
 }
 
 impl MoveOp {
@@ -605,9 +604,8 @@ impl MoveOp {
         (*cache).epoch = epoch;
         (*cache).used[tier] += target.bytes;
         (*entry).next_epoch = epoch;
-        (*entry).target = target;
         (*entry).phase = MOVING;
-        Ok(Self { entry, target })
+        Ok(Self { entry, target, epoch })
     }
 
     /// Publish the new backing at its fence or restore the previous ledger
@@ -617,18 +615,17 @@ impl MoveOp {
     pub(in crate::memory) unsafe fn finish(&self, committed: bool) -> Result<()> {
         let entry = self.entry;
         let cache = (*entry).cache;
-        if cache.is_null() || (*entry).phase != MOVING || (*entry).target != self.target {
+        if cache.is_null() || (*entry).phase != MOVING || (*entry).next_epoch != self.epoch {
             return Err(Error::Stale);
         }
         if committed {
             let source = (*entry).backing;
             (*cache).used[source.tier as usize] -= source.bytes;
             (*entry).backing = self.target;
-            (*entry).epoch = (*entry).next_epoch;
+            (*entry).epoch = self.epoch;
         } else {
             (*cache).used[self.target.tier as usize] -= self.target.bytes;
         }
-        (*entry).target = Backing::default();
         (*entry).next_epoch = 0;
         (*entry).phase = READY;
         fence(Ordering::Release);
