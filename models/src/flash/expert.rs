@@ -877,6 +877,7 @@ impl<'image> Model<'image> {
                     to + offset,
                     u32::try_from(bytes).map_err(|_| gpu::Error::Bounds)?,
                 )
+                .map(drop)
             };
             match p.phase {
                 Phase::GateUp => {

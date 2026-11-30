@@ -324,7 +324,7 @@ impl<'image> Model<'image> {
         }
         let input = upload
             .map(|data| {
-                sequence.copy_slot(
+                sequence.copy(
                     data.source.address(),
                     data.destination.address(),
                     data.bytes,
@@ -379,7 +379,8 @@ impl<'image> Model<'image> {
                 {
                     return Err(gpu::Error::Invalid);
                 }
-                sequence.copy(source, destination, bytes)
+                sequence.copy(source, destination, bytes)?;
+                Ok(())
             }
             // No current inference builder emits host writes. They cannot be silently
             // discarded, moved before their dependencies or replaced by device code.

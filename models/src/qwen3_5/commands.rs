@@ -36,7 +36,10 @@ impl Command<'_> {
                 source,
                 destination,
                 bytes,
-            } => sequence.copy(*source, *destination, *bytes),
+            } => {
+                sequence.copy(*source, *destination, *bytes)?;
+                Ok(())
+            }
             Self::Kernel(k) => {
                 let source = directory.program(k.program).map_err(|_| Error::Invalid)?;
                 let entry = registry

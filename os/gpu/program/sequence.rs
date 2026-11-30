@@ -868,12 +868,6 @@ impl<'a> Sequence<'a> {
             Ok(())
         })
     }
-    /// Source/destination must be retained actual mappings; callers must also
-    /// exclude physical aliases and all command/release storage. This method
-    /// encodes virtual copies only, through the one CAB5 encoder.
-    pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<()> {
-        self.copy_slot(source, destination, bytes).map(|_| ())
-    }
     /// Import one original capture packet into the shared Program recorder.
     /// The caller supplies the packet's admitted operand edits. Endianness
     /// and scratch extent are checked before applying them. The same packet
@@ -1029,9 +1023,10 @@ impl<'a> Sequence<'a> {
         }
         Ok((root.ok_or(Error::Missing)?, body))
     }
-    /// Record through the same copy path and retain its operand update slot.
-    /// Only unpublished/drained command storage may later be refreshed.
-    pub fn copy_slot(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
+    /// Record a CE copy between retained mappings and return its patch site.
+    /// The caller excludes physical aliases and private command storage.
+    /// Patch only unpublished or drained command storage.
+    pub fn copy(&mut self, source: u64, destination: u64, bytes: u32) -> Result<CopySlot> {
         self.append(|sequence| {
             let value = sequence.value()?;
             sequence.copy_released(source, destination, bytes, sequence.signal, value, false)
@@ -1379,7 +1374,7 @@ mod encoding_tests {
             false,
         )
         .unwrap();
-        let slot = sequence.copy_slot(0x400000000, 0x700000000, 4096).unwrap();
+        let slot = sequence.copy(0x400000000, 0x700000000, 4096).unwrap();
         sequence.finish().unwrap();
         let operands = CopyOperands {
             source: 0x400010000,
@@ -1492,7 +1487,7 @@ mod encoding_tests {
         sequence
             .upload_descriptors(source.virtual_address())
             .unwrap();
-        let copy = sequence.copy_slot(0x420000000, 0x710000000, 4096).unwrap();
+        let copy = sequence.copy(0x420000000, 0x710000000, 4096).unwrap();
         sequence
             .kernel(
                 &prototype(),
@@ -1674,7 +1669,7 @@ mod encoding_tests {
                 .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0)
                 .unwrap();
             let copy = sequence
-                .copy_slot(copy.source, copy.destination, copy.bytes)
+                .copy(copy.source, copy.destination, copy.bytes)
                 .unwrap();
             sequence
                 .kernel(&prepared, &constant, &[0x66; 1144], op.grid, op.block, 0)

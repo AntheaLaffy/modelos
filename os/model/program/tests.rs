@@ -577,7 +577,7 @@ fn cache_install_refusal_returns_the_template_for_retry() {
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
     let copy = recorder
-        .copy_slot(area.rows.address(), area.readback.address(), 4)
+        .copy(area.rows.address(), area.readback.address(), 4)
         .unwrap();
     let mut constants = [ConstantBank::default(); 8];
     constants[0] = ConstantBank {
@@ -753,7 +753,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         .upload_descriptors(area.descriptor_source.address())
         .unwrap();
     let copy_slot = recorder
-        .copy_slot(area.rows.address(), metadata_port.address() + 4, 4)
+        .copy(area.rows.address(), metadata_port.address() + 4, 4)
         .unwrap();
     let copy = CopyOperands {
         source: area.rows.address() + 4,

@@ -747,7 +747,8 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let sink = 0x710000000;
     let emit = |sequence: &mut Sequence<'_>, _op: &str, _, _, operands: &[Resolved]| {
         let operand = operands[0];
-        sequence.copy(operand.value, sink, operand.bytes as u32)
+        sequence.copy(operand.value, sink, operand.bytes as u32)?;
+        Ok(())
     };
     let regions: [(&dyn Places, u32); 3] = [(&Fixed, 1), (&Group(32), 1), (&Fixed, 2)];
     for (places, segment) in regions {

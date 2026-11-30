@@ -420,7 +420,7 @@ fn refreshing_operand_copy_preserves_root_and_completion_dependency() {
         true,
     )
     .unwrap();
-    let slot = seq.copy_slot(0x400000000, 0x700000000, 4096).unwrap();
+    let slot = seq.copy(0x400000000, 0x700000000, 4096).unwrap();
     seq.kernel(&p, &[0; 0x388], &[0; 8], [1, 1, 1], [256, 1, 1], 0)
         .unwrap();
     let done = seq.finish().unwrap();

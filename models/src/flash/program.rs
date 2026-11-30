@@ -579,7 +579,8 @@ pub(super) fn copy_range<'a>(
         source.address(),
         destination.address(),
         u32::try_from(source.bytes()).map_err(|_| gpu::Error::Bounds)?,
-    )
+    )?;
+    Ok(())
 }
 
 impl<'image> Model<'image> {
