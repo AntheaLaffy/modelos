@@ -35,3 +35,28 @@ Qwen3.5 still implements the short signature in
 `models/src/qwen3_5/activation.rs` on main. Apply the C3 patch together with
 the Qwen3.5 body migration, the removal of the Flash and dense wrappers, and
 the remaining direct test calls. This keeps the change buildable as a unit.
+
+## Exact Program pass facts
+
+The Model binding and C4 fixture changes landed in `2f90ae532`.
+`31166b25b` removed the forwarding query and changed `StepDeps.output` to
+borrow the actual SYS-coherent `i64` token cells. Dense B1 can pass the
+one-cell readback of its charged slot once that reservation is in use.
+
+The patch in `ws/refactor1/c3-program-facts.patch` supplies the direct
+`Runtime::program_facts` requested in `605347c93`. It takes the full Work
+and corresponding ReadyRequest slices, along with caller-provided PassDemand
+and PassLimit storage. It returns the filled demand count, the existing
+TokenBudget borrowing the model-selected limits, and SpecCosts. A runtime
+without a retained Program for the selected shape returns None. Include
+the port, the model's exact shape facts and the planner caller in one change.
+
+## Prefix module imports
+
+`ws/refactor1/c5-prefix-module.patch` places the C5 prefix entry under
+`memory::state::prefix`. In the same change, use that path in
+`os/engine/objects.rs`, `tests/qwen_snapshot.rs` and
+`tests/qwen35_snapshot.rs`. The receipt source is the existing Memory Tier.
+Use Tier directly where C4 imports or matches PrefixSource, including its
+object fixtures. C6 and the shared snapshot fixtures have their own callers
+to change before the prefix module can move.
