@@ -332,38 +332,35 @@ mod tests {
     use std::{collections::VecDeque, vec::Vec};
 
     fn pool(slots: u32, minimum: u32, run: impl FnOnce(&RamTier, &ChunkAddresses<'_>)) {
-        // Only the small pool and tables touch this zero-backed virtual RAM.
-        super::super::with_ram(
+        let _pool = objects::HostPool::new(
             super::super::POOL_RESERVE as usize + slots as usize * 4096,
-            || {
-                let free = unsafe { objects::free_bytes() };
-                let cpu = core::array::from_fn(|_| AtomicU64::new(0));
-                let gpu = core::array::from_fn(|_| AtomicU64::new(0));
-                let addresses = ChunkAddresses {
-                    cpu: &cpu,
-                    gpu: &gpu,
-                };
-                let tier = RamTier::new();
-                unsafe {
-                    tier.adopt(
-                        super::super::Sizing {
-                            stride: 4096,
-                            layers: 1,
-                            experts: 512,
-                            minimum_slots: minimum,
-                        },
-                        &mut [],
-                        &addresses,
-                    )
-                    .unwrap();
-                }
-                run(&tier, &addresses);
-                unsafe {
-                    tier.retire().unwrap();
-                }
-                assert_eq!(unsafe { objects::free_bytes() }, free);
-            },
         );
+        let free = unsafe { objects::free_bytes() };
+        let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+        let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+        let addresses = ChunkAddresses {
+            cpu: &cpu,
+            gpu: &gpu,
+        };
+        let tier = RamTier::new();
+        unsafe {
+            tier.adopt(
+                super::super::Sizing {
+                    stride: 4096,
+                    layers: 1,
+                    experts: 512,
+                    minimum_slots: minimum,
+                },
+                &mut [],
+                &addresses,
+            )
+            .unwrap();
+        }
+        run(&tier, &addresses);
+        unsafe {
+            tier.retire().unwrap();
+        }
+        assert_eq!(unsafe { objects::free_bytes() }, free);
     }
 
     struct Reads {

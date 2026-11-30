@@ -170,6 +170,28 @@ impl MemoryRegion<CoherentRam> {
         }
     }
 
+    /// Allocated Object identity for MMU and byte accounting, not a new pin.
+    pub(crate) fn object(&self) -> Option<super::ObjectId> {
+        match &self.backing {
+            CoherentRam::Allocated(owner) => Some(owner.object()),
+            #[cfg(test)]
+            CoherentRam::Fixture { .. } => None,
+        }
+    }
+
+    /// Retire an optional owner in place, preserving it on a real refusal.
+    /// # Safety
+    /// As retire(); the caller retains this slot until completion or reset.
+    pub(crate) unsafe fn retire_slot(slot: &mut Option<Self>) -> Result<()> {
+        if let Some(owner) = slot.take() {
+            if let Err((error, owner)) = owner.retire() {
+                *slot = Some(owner);
+                return Err(error);
+            }
+        }
+        Ok(())
+    }
+
     /// Device registers use address(); CPU setup uses the actual direct alias.
     pub(crate) fn cpu(&self) -> *mut u8 {
         self.backing.alias().0

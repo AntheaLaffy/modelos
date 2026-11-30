@@ -636,15 +636,16 @@ impl Body {
             }
             let mut count = 0;
             let mut bytes = 0;
-            for buffer in self
+            for held in self
                 .arenas
                 .iter()
                 .filter_map(|arena| arena.buffer.as_ref())
-                .chain(self.resident.buffers())
                 .chain(self.metadata.iter())
+                .map(|buffer| buffer.physical().bytes)
+                .chain(self.resident.buffers().map(|region| region.bytes()))
             {
                 count += 1;
-                bytes += buffer.physical().bytes;
+                bytes += held;
             }
             return Ok((count, bytes));
         }

@@ -570,12 +570,7 @@ impl ReaderLane {
     unsafe fn retire_one(slots: &mut [Option<ReaderLane>; LANES]) -> Result<bool> {
         if let Some(slot) = slots.iter_mut().find(|slot| slot.is_some()) {
             let lane = slot.as_mut().ok_or(Error::State)?;
-            if let Some(bounce) = lane.bounce.take() {
-                if let Err((_, bounce)) = bounce.retire() {
-                    lane.bounce = Some(bounce);
-                    return Err(Error::State);
-                }
-            }
+            MemoryRegion::retire_slot(&mut lane.bounce).map_err(|_| Error::State)?;
             objects::retire_buffer(&mut lane.plan).map_err(|_| Error::State)?;
             *slot = None;
             return Ok(false);

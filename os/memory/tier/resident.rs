@@ -68,7 +68,7 @@ mod tier {
     use super::{CacheChunk, CachePart, SlotReads, MAX_CACHE_CHUNKS};
     use crate::{
         image::FileRange,
-        memory::Tier,
+        memory::{CoherentRam, MemoryRegion, Tier},
         platform::objects::{self, RamBuffer},
         Error, Result,
     };
@@ -81,8 +81,8 @@ mod tier {
         wanted: usize,
         vram: usize,
         active: usize,
-        chunks: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
-        staging: Option<RamBuffer>,
+        chunks: [Option<MemoryRegion<CoherentRam>>; MAX_CACHE_CHUNKS],
+        staging: Option<MemoryRegion<CoherentRam>>,
     }
     impl Resident {
         pub const fn new() -> Self {
@@ -146,9 +146,9 @@ mod tier {
             if index == self.active && self.vram != 0 {
                 let staging = self.staging.as_ref().ok_or(Error::State)?;
                 return Ok(Part {
-                    object: staging.object(),
+                    object: staging.object().unwrap(),
                     offset: 0,
-                    bytes: staging.physical().bytes,
+                    bytes: staging.bytes(),
                     va: 0,
                 });
             }
@@ -223,7 +223,9 @@ mod tier {
                     .ok_or(Error::Invalid)?;
                 let bytes = bytes.checked_add(LARGE - 1).ok_or(Error::Capacity)? & !(LARGE - 1);
                 self.staging =
-                    Some(RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?);
+                    Some(MemoryRegion::from_ram(
+                        RamBuffer::allocate(2, bytes, LARGE).map_err(|_| Error::Capacity)?,
+                    ));
             }
             self.vram = vram;
             self.active = vram;
@@ -240,7 +242,7 @@ mod tier {
                 let Ok(buffer) = RamBuffer::allocate(2, bytes, LARGE) else {
                     break;
                 };
-                self.chunks[c] = Some(buffer);
+                self.chunks[c] = Some(MemoryRegion::from_ram(buffer));
                 self.active += 1;
             }
             Ok(())
@@ -283,7 +285,7 @@ mod tier {
         pub fn vram(&self) -> usize {
             self.vram
         }
-        /// The slots the placed prefix holds; admit keeps its chunks consecutive.
+        /// The slots the placed prefix holds in the model's consecutive layout.
         pub fn slots(&self) -> u32 {
             self.layout[..self.active].last().map_or(0, |chunk| chunk.first + chunk.slots)
         }
@@ -291,14 +293,14 @@ mod tier {
         pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64, u64)> {
             let buffer = self.chunks.get(index)?.as_ref()?;
             let chunk = self.layout.get(index).filter(|_| index < self.active)?;
-            Some((buffer.object(), chunk.bytes, chunk.offset))
+            Some((buffer.object()?, chunk.bytes, chunk.offset))
         }
         /// The staging chunk VRAM chunks fill through.
         pub fn staging(&self) -> Option<crate::memory::ObjectId> {
-            self.staging.as_ref().map(RamBuffer::object)
+            self.staging.as_ref().and_then(MemoryRegion::object)
         }
         /// Every RAM buffer this tier holds.
-        pub fn buffers(&self) -> impl Iterator<Item = &RamBuffer> {
+        pub fn buffers(&self) -> impl Iterator<Item = &MemoryRegion<CoherentRam>> {
             self.chunks.iter().flatten().chain(self.staging.iter())
         }
         /// True when it holds no RAM.
@@ -316,7 +318,7 @@ mod tier {
                 .chain(core::iter::once(&mut self.staging))
             {
                 if chunk.is_some() {
-                    objects::retire_buffer(chunk).map_err(|_| Error::State)?;
+                    MemoryRegion::retire_slot(chunk).map_err(|_| Error::State)?;
                     return Ok(true);
                 }
             }
@@ -363,7 +365,7 @@ mod tier {
                         offset: part.logical,
                         bytes: part.bytes,
                     },
-                    target.pointer().add(at as usize),
+                    target.cpu().add(at as usize),
                     *cursor,
                 )?;
                 if !posted {
@@ -402,7 +404,8 @@ mod tier {
         #[test]
         fn resident_payload_and_moves_use_the_original_backings_and_actual_maps() {
             for vram in [1usize, 2] {
-                crate::memory::tier::with_ram(20 << 20, || unsafe {
+                let _pool = objects::HostPool::new(20 << 20);
+                unsafe {
                     objects::with_memory(|m| m.add_range(Tier::Vram,
                         Range { address: LARGE, bytes: 16 << 20 })).unwrap();
                     let mut tier = Resident::new();
@@ -472,7 +475,7 @@ mod tier {
                             let at = offsets[slot as usize] - chunk.offset;
                             for part in 0..3 {
                                 assert_eq!(core::slice::from_raw_parts(
-                                    target.pointer().add(at as usize + part * 16), 16),
+                                    target.cpu().add(at as usize + part * 16), 16),
                                     &[(slot * 3 + part as u32) as u8; 16]);
                             }
                         }
@@ -495,7 +498,7 @@ mod tier {
                         objects::with_memory(|m| m.free(object)).unwrap();
                     }
                     assert!(objects::with_memory(|m| m.objects().all(|o| o.kind == Kind::Program)));
-                });
+                }
             }
         }
     }

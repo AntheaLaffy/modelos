@@ -24,6 +24,7 @@ pub(crate) use placement::{bank_groups, holds_all, place_in_share, share_room, w
 pub(crate) use prefix::CopyEngine;
 pub(crate) use prefix::{Medium, Store};
 
+use crate::memory::{CoherentRam, MemoryRegion};
 use crate::platform::objects::{self, RamBuffer};
 use core::{
     cell::{Cell, UnsafeCell},
@@ -240,7 +241,7 @@ pub struct ChunkAddresses<'a> {
 /// victim. Interior mutability throughout, because the walk, the owner's
 /// fill pass and the CPU helpers all run on different cores.
 pub struct RamTier {
-    pool: UnsafeCell<[Option<RamBuffer>; POOL_CHUNKS]>,
+    pool: UnsafeCell<[Option<MemoryRegion<CoherentRam>>; POOL_CHUNKS]>,
     /// Bytes between pool slots: the largest blob any layer has.
     stride: Cell<u64>,
     pool_slots: Cell<u32>,
@@ -248,7 +249,7 @@ pub struct RamTier {
     key_count: Cell<usize>,
     minimum_slots: Cell<usize>,
     /// `map`, `keys` and `clock`, in one RAM buffer the adoption allocates.
-    tables: UnsafeCell<Option<RamBuffer>>,
+    tables: UnsafeCell<Option<MemoryRegion<CoherentRam>>>,
     hand: Cell<u32>,
     held: Cell<u64>,
     /// Whether a victim is taken in cursor order over the clock instead of by
@@ -290,10 +291,12 @@ impl RamTier {
         {
             return Err(crate::Error::State);
         }
-        for chunk in &mut *self.pool.get() {
-            objects::retire_buffer(chunk).map_err(|_| crate::Error::State)?;
+        for chunk in (&mut *self.pool.get())
+            .iter_mut()
+            .chain(core::iter::once(&mut *self.tables.get()))
+        {
+            MemoryRegion::retire_slot(chunk).map_err(|_| crate::Error::State)?;
         }
-        objects::retire_buffer(&mut *self.tables.get()).map_err(|_| crate::Error::State)?;
         self.pool_slots.set(0);
         self.stride.set(0);
         self.experts.set(0);
@@ -331,7 +334,7 @@ impl RamTier {
     /// # Safety
     /// The owner core, as every `objects::with_memory` call.
     unsafe fn owner(&self) -> u64 {
-        let first = (*self.pool.get())[0].as_ref().map(RamBuffer::object);
+        let first = (*self.pool.get())[0].as_ref().and_then(MemoryRegion::object);
         objects::with_memory(|m| match first {
             Some(id) => m.owner(id).unwrap_or(0),
             None => m.acting(),
@@ -378,30 +381,31 @@ impl RamTier {
                 None => RamBuffer::allocate(2, bytes, 2 << 20),
             };
             match taken {
-                Ok(buffer) => *chunk = Some(buffer),
+                Ok(buffer) => *chunk = Some(MemoryRegion::from_ram(buffer)),
                 Err(_) => break,
             }
             have += slots;
         }
-        let mut tables = RamBuffer::allocate(2, layout.bytes as u64, 4096).ok();
+        let mut tables = RamBuffer::allocate(2, layout.bytes as u64, 4096)
+            .ok()
+            .map(|owner| MemoryRegion::from_ram(owner));
         if have < minimum || tables.is_none() {
             // No address was published and no reader exists yet. Return these
             // actual pins instead of dropping owner handles and leaking RAM.
-            for chunk in chunks.iter_mut() {
-                let _ = objects::retire_buffer(chunk);
+            for chunk in chunks.iter_mut().chain(core::iter::once(&mut tables)) {
+                let _ = MemoryRegion::retire_slot(chunk);
             }
-            let _ = objects::retire_buffer(&mut tables);
             return None;
         }
         if let Some(tables) = tables {
-            core::ptr::write_bytes(tables.pointer(), 0, layout.bytes);
+            core::ptr::write_bytes(tables.cpu(), 0, layout.bytes);
             *self.tables.get() = Some(tables);
         }
         self.key_count.set(keys);
         self.minimum_slots.set(minimum);
         let used = have.div_ceil(POOL_CHUNK);
         for (c, chunk) in chunks[..used].iter().flatten().enumerate() {
-            addresses.cpu[c].store(chunk.pointer() as u64, Ordering::Release);
+            addresses.cpu[c].store(chunk.cpu() as u64, Ordering::Release);
         }
         if let Some((_, _, clock)) = self.tier() {
             clock[have..used * POOL_CHUNK].fill(3);
@@ -446,7 +450,8 @@ impl RamTier {
             let Ok(buffer) = RamBuffer::allocate(2, stride * slots as u64, 2 << 20) else {
                 break;
             };
-            let at = buffer.pointer() as u64;
+            let buffer = MemoryRegion::from_ram(buffer);
+            let at = buffer.cpu() as u64;
             *chunk = Some(buffer);
             addresses.cpu[index].store(at, Ordering::Release);
             if let Some((_, _, clock)) = self.tier() {
@@ -479,7 +484,7 @@ impl RamTier {
             let Some(buffer) = chunk else {
                 break;
             };
-            let bytes = buffer.physical().bytes;
+            let bytes = buffer.bytes();
             held = held.saturating_add(bytes);
             slots[index] = ((bytes / stride) as usize).min(POOL_CHUNK);
             let states = &clock[index * POOL_CHUNK..(index + 1) * POOL_CHUNK];
@@ -546,7 +551,7 @@ impl RamTier {
         if index == 0 || index.saturating_mul(POOL_CHUNK) < self.pool_slots.get() as usize {
             return Err(crate::Error::State);
         }
-        objects::retire_buffer(chunk).map_err(|_| crate::Error::State)
+        MemoryRegion::retire_slot(chunk).map_err(|_| crate::Error::State)
     }
     /// The CPU address of pool slot `slot`.
     pub fn slot_address(&self, slot: u32, addresses: &ChunkAddresses<'_>) -> Option<*mut u8> {
@@ -561,7 +566,7 @@ impl RamTier {
     /// slot holds, and each slot's clock state.
     #[allow(clippy::mut_from_ref)]
     pub fn tier(&self) -> Option<(&mut [u32], &mut [usize], &mut [u8])> {
-        let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
+        let base = unsafe { (*self.tables.get()).as_ref()? }.cpu();
         let layout = Tables::new(self.key_count.get())?;
         unsafe {
             Some((
@@ -598,7 +603,7 @@ impl RamTier {
         chunks
             .get(index)?
             .as_ref()
-            .map(|buffer| (buffer.object(), buffer.physical().bytes))
+            .and_then(|buffer| buffer.object().map(|object| (object, buffer.bytes())))
     }
     /// The tables' own Object: the pool names every slot in them, and C7
     /// charges them as the pool's last backing. `None` before adoption.
@@ -606,7 +611,7 @@ impl RamTier {
     /// # Safety
     /// Owner core, as every `objects::with_memory` call.
     pub unsafe fn tables_object(&self) -> Option<crate::memory::Object> {
-        let tables = unsafe { (*self.tables.get()).as_ref().map(RamBuffer::object) }?;
+        let tables = unsafe { (*self.tables.get()).as_ref().and_then(MemoryRegion::object) }?;
         objects::with_memory(|memory| memory.get(tables).ok())
     }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
@@ -644,7 +649,7 @@ impl RamTier {
     /// key, zero at adoption (`docs/algorithms.md` F2).
     #[allow(clippy::mut_from_ref)]
     pub fn usage(&self) -> Option<&mut [f32]> {
-        let base = unsafe { (*self.tables.get()).as_ref()? }.pointer();
+        let base = unsafe { (*self.tables.get()).as_ref()? }.cpu();
         let layout = Tables::new(self.key_count.get())?;
         Some(unsafe {
             core::slice::from_raw_parts_mut(
@@ -860,40 +865,13 @@ impl RamTier {
 }
 
 #[cfg(test)]
-fn with_ram(bytes: usize, run: impl FnOnce()) {
-    extern crate std;
-    use crate::memory::{ObjectMemory, Range};
-    struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
-    impl Drop for Restore {
-        fn drop(&mut self) {
-            unsafe { objects::with_memory(|memory| *memory = self.0.take().unwrap()) };
-        }
-    }
-    let _serial = objects::SERIAL.lock().unwrap_or_else(|error| error.into_inner());
-    let mut backing = std::vec![0u64; bytes / 8].into_boxed_slice();
-    let _restore = Restore(Some(unsafe {
-        objects::with_memory(|memory| {
-            core::mem::replace(memory, ObjectMemory::new(objects::NAMESPACE))
-        })
-    }));
-    unsafe {
-        objects::add_ram(Range {
-            address: backing.as_mut_ptr() as u64,
-            bytes: (backing.len() * 8) as u64,
-        })
-        .unwrap();
-    }
-    run();
-}
-
-#[cfg(test)]
 mod tests {
-    extern crate std;
     use super::*;
 
     #[test]
     fn image_grid_and_miss_capacity_size_the_actual_ram_tier() {
-        super::with_ram(8 << 20, || unsafe {
+        let _pool = objects::HostPool::new(8 << 20);
+        unsafe {
             let cpu = core::array::from_fn(|_| AtomicU64::new(0));
             let gpu = core::array::from_fn(|_| AtomicU64::new(0));
             let addresses = ChunkAddresses {
@@ -1001,7 +979,7 @@ mod tests {
             assert!(entries.iter().all(|&e| tier.slot_of(128, e).is_none()));
             tier.retire().unwrap();
             assert_eq!(objects::free_bytes(), free);
-        });
+        }
     }
     #[test]
     fn live_assignment_pins_are_not_eviction_candidates() {
@@ -1032,7 +1010,8 @@ mod tests {
     }
     #[test]
     fn grants_shrink_and_grow_keep_the_original_pool_ownership() {
-        with_ram(16 << 20, || unsafe {
+        let _pool = objects::HostPool::new(16 << 20);
+        unsafe {
             objects::with_memory(|m| m.act_for(7));
             let free = objects::free_bytes();
             let borrowed = RamBuffer::allocate(2, 4096, 4096).unwrap();
@@ -1070,6 +1049,7 @@ mod tests {
             assert_eq!(tier.grow(&addresses), 0);
             assert_eq!(shrink_step(1, true, 2, 3), Shrink::Unmap(1));
             assert_eq!(tier.give_back(1), Err(crate::Error::State));
+            assert_eq!(tier.chunk(1).unwrap().0, chunk);
             objects::with_memory(|m| m.note_unmapped(chunk, 0, va));
             assert_eq!(shrink_step(1, true, 1, 3), Shrink::Free(2));
             tier.give_back(2).unwrap();
@@ -1085,7 +1065,7 @@ mod tests {
             assert!(objects::with_memory(|m| m.get(borrowed_id)).is_ok());
             borrowed.retire().ok().unwrap();
             assert_eq!(objects::free_bytes(), free);
-        });
+        }
     }
 }
 
