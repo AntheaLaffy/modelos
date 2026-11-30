@@ -1104,6 +1104,52 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     };
     assert!(matches!(old_key, Err(Error::Stale)));
     drop(old_key);
+
+    // The from-slot flight still owns its rows. A template which left the
+    // metadata copy fixed cannot be materialized over this independent slot.
+    {
+        let mut fixed_descriptors = Descriptors([0; 8192]);
+        let mut fixed_push = [0; 256];
+        let mut fixed_sites = [MaybeUninit::uninit(); 16];
+        let fixed = ProgramTemplate::retain(
+            key,
+            &recorded,
+            &[],
+            TemplateStorage {
+                descriptors: &mut fixed_descriptors.0,
+                push_words: &mut fixed_push,
+                relocations: RelocationSlot::initialize(&mut fixed_sites),
+            },
+        )
+        .ok()
+        .unwrap();
+        let mut fixed_entries = [None];
+        let fixed_ref = unsafe {
+            install(&mut fixed_entries, key, fixed, binding, area, &[])
+        }
+        .ok()
+        .unwrap();
+        let next = slots.reserve().unwrap().unwrap();
+        assert!(matches!(
+            unsafe {
+                bind(
+                    &fixed_entries,
+                    fixed_ref,
+                    target_key,
+                    next,
+                    storage(
+                        area_b, &mut staged_b.0, &mut push_b, &signal_b, timing_b, windows(), local(),
+                    ),
+                    &[],
+                    &workers_b,
+                )
+            },
+            Err(Error::Invalid)
+        ));
+        assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
+        assert!(push_b.iter().all(|&word| word == 0));
+    }
+
     let next = slots.reserve().unwrap().unwrap();
     let old_source = unsafe {
         bind(
