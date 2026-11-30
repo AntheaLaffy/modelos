@@ -180,11 +180,6 @@ pub struct Metadata<'a> {
     pub work: &'a [Work],
     /// First rows are decode; phase Decode uses the complete Work length.
     pub decode_rows: u32,
-    /// Actual selected Image vocabulary and context.
-    pub vocabulary: u32,
-    pub context: u32,
-    /// Logical capacity of the selected original K/V pool, with zero reserved.
-    pub kv_slots: u64,
     /// Reserved prompt storage indexed by handle.slot * prompt_stride.
     pub prompt_words: &'a [u32],
     pub prompt_stride: u32,
@@ -200,8 +195,8 @@ fn wide(out: &mut [u8], at: u64, value: u64) {
     out[at..at + 8].copy_from_slice(&value.to_le_bytes());
 }
 impl Metadata<'_> {
-    /// Validate the WHOLE batch before changing private output. No transfer or
-    /// readiness publication occurs here. GPU split/uneven metadata stays the
+    /// Encode the owner's frozen batch. No transfer or readiness publication
+    /// occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
         self.write_inner(out, None)
@@ -217,46 +212,6 @@ impl Metadata<'_> {
         tokens: Option<&[u32]>,
     ) -> Result<Layout> {
         let l = Layout::for_work(self.work, self.decode_rows)?;
-        if usize::try_from(l.bytes).map_or(true, |n| n > out.len())
-            || self.vocabulary == 0
-            || self.context == 0
-            || self.prompt_stride < self.context
-            || self.kv_slots < 2
-            || self.assignments.len() != self.work.len()
-        {
-            return Err(Error::Invalid);
-        }
-        if tokens.is_some_and(|t| {
-            self.decode_rows != 0
-                || t.len() != l.rows as usize
-                || t.iter().any(|&token| token >= self.vocabulary)
-        }) {
-            return Err(Error::Invalid);
-        }
-        for (i, w) in self.work.iter().enumerate() {
-            let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
-            if end > self.context {
-                return Err(Error::Invalid);
-            }
-            let base = (w.handle.slot as usize)
-                .checked_mul(self.prompt_stride as usize)
-                .ok_or(Error::Bounds)?;
-            if i < (self.decode_rows as usize) {
-                if w.token >= self.vocabulary {
-                    return Err(Error::Invalid);
-                }
-            } else if tokens.is_none() {
-                let begin = base.checked_add(w.position as usize).ok_or(Error::Bounds)?;
-                let stop = base.checked_add(end as usize).ok_or(Error::Bounds)?;
-                if self
-                    .prompt_words
-                    .get(begin..stop)
-                    .is_none_or(|tokens| tokens.iter().any(|&t| t >= self.vocabulary))
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        }
         let out = &mut out[..l.bytes as usize];
         out.fill(0);
         let mut row = 0u64;

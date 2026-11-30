@@ -289,8 +289,6 @@ mod tests {
                 },
             ],
             64,
-            19,
-            2048,
         )
         .unwrap();
         assert_eq!(prefill_windows(&p).unwrap(), [(1, 1, 61), (2, 62, 61)]);
@@ -301,8 +299,6 @@ mod tests {
                 has_initial: false,
             }],
             64,
-            19,
-            2048,
         )
         .unwrap();
         assert_eq!(prefill_windows(&p).unwrap(), [(0, 61, 64), (0, 0, 0)]);

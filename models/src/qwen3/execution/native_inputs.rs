@@ -43,9 +43,6 @@ impl<'a> NativeInputs<'a> {
             } else {
                 f.decode_rows
             },
-            vocabulary: c.model.facts().vocab,
-            context: c.model.facts().sequence,
-            kv_slots: f.kv_slots,
             prompt_words: c.inputs.words(),
             prompt_stride: c.model.facts().sequence,
             assignments: assignments,

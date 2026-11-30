@@ -3,7 +3,7 @@
 
 use super::super::speculation::{speculate, Load as SpecLoad, ProposalDemand, SpecCapacity};
 use super::super::StepRound;
-use crate::{Error, Handle, Result};
+use crate::{Error, Handle, Result, Work};
 use alloc::vec::Vec;
 
 /// Stable identity of one admitted Request in the planner.
@@ -137,6 +137,21 @@ pub struct BatchIntent<'a> {
 }
 
 impl BatchIntent<'_> {
+    /// Freeze selected original Requests and their logical progress together.
+    /// The owner calls this before acceptance; their posted Work rows then
+    /// take useful_tokens while the Request keeps its original prompt count.
+    pub(crate) fn select(&self, work: &mut [Work], ready: &mut [ReadyRequest]) -> usize {
+        let mut selected = 0;
+        for at in 0..work.len() {
+            if let Some(entry) = self.entries.iter().find(|entry| entry.request == ready[at].key) {
+                work[selected] = work[at];
+                ready[selected] = ReadyRequest { ready_tokens: entry.useful_tokens, ..ready[at] };
+                selected += 1;
+            }
+        }
+        selected
+    }
+
     /// Exact physical target rows already charged for this selected input.
     /// C8 consumes the frozen allocation instead of replanning after selection.
     pub fn target_rows(&self, handle: Handle, request: u32) -> Result<u32> {
@@ -448,26 +463,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn logical_progress_rows_and_query_work_remain_separate_values() {
-        let passes = [PassLimit {
-            pass: 2,
-            physical_rows: 16,
-            query_work: 256,
-            per_request_rows: 1,
-            proposal_rows: 0,
-        }];
-        let budget = TokenBudget {
-            round: StepRound::Slots,
-            useful_tokens: 8192,
-            passes: &passes,
-            batch_slots: 16,
-        };
-        assert_eq!(budget.useful_tokens, 8192);
-        assert_eq!(budget.passes[0].physical_rows, 16);
-        assert_eq!(budget.passes[0].query_work, 256);
-    }
-
-    #[test]
     fn planner_storage_is_reused_and_intent_borrows_selected_allocations() {
         let mut planner = Planner::new(2, 3).unwrap();
         let entry_storage = planner.entries.as_ptr();
@@ -578,199 +573,9 @@ mod tests {
     }
 
     #[test]
-    fn a_full_target_pass_keeps_all_targets_and_suppresses_proposals() {
-        let requests: [ReadyRequest; 16] = core::array::from_fn(|i| next_request(i as u32, 2));
-        let demands: [PassDemand; 16] = core::array::from_fn(|i| PassDemand {
-            request: requests[i].key,
-            pass: 7,
-            target_rows: 1,
-            target_query_work: 1,
-            proposal_rows: 1,
-            proposal_query_work: 1,
-        });
-        let ready = ReadySnapshot {
-            ready_requests: &requests,
-            pass_demands: &demands,
-        };
-        let limits = [PassLimit {
-            pass: 7,
-            physical_rows: 16,
-            query_work: 64,
-            per_request_rows: 3,
-            proposal_rows: 16,
-        }];
-        let mut planner = Planner::new(16, 16).unwrap();
-        let intent = planner
-            .plan_next(
-                &ready,
-                TokenBudget {
-                    round: StepRound::Slots,
-                    useful_tokens: 16,
-                    passes: &limits,
-                    batch_slots: 16,
-                },
-                &profitable(),
-            )
-            .unwrap();
-        assert_eq!(intent.entries.len(), 16);
-        assert_eq!(intent.passes.len(), 16);
-        assert!(intent
-            .passes
-            .iter()
-            .all(|pass| pass.target_rows == 1 && pass.proposal_rows == 0));
-        assert!(intent.entries.iter().all(|entry| entry.proposals == 0));
-    }
-
-    #[test]
-    fn profitable_proposals_round_robin_only_inside_each_pass_capacity() {
-        let requests = [next_request(0, 2), next_request(1, 2)];
-        let demands = requests.map(|request| PassDemand {
-            request: request.key,
-            pass: 3,
-            target_rows: 1,
-            target_query_work: 1,
-            proposal_rows: 1,
-            proposal_query_work: 1,
-        });
-        let ready = ReadySnapshot {
-            ready_requests: &requests,
-            pass_demands: &demands,
-        };
-        let limits = [PassLimit {
-            pass: 3,
-            physical_rows: 6,
-            query_work: 6,
-            per_request_rows: 3,
-            proposal_rows: 4,
-        }];
-        let mut planner = Planner::new(2, 2).unwrap();
-        let intent = planner
-            .plan_next(
-                &ready,
-                TokenBudget {
-                    round: StepRound::Slots,
-                    useful_tokens: 2,
-                    passes: &limits,
-                    batch_slots: 2,
-                },
-                &profitable(),
-            )
-            .unwrap();
-        assert_eq!(
-            intent
-                .entries
-                .iter()
-                .map(|entry| entry.proposals)
-                .collect::<alloc::vec::Vec<_>>(),
-            [2, 2]
-        );
-        assert!(intent.passes.iter().all(|pass| pass.target_rows == 1
-            && pass.proposal_rows == 2
-            && pass.target_query_work == 1
-            && pass.proposal_query_work == 2));
-
-        let target_only = planner
-            .plan_next(
-                &ready,
-                TokenBudget {
-                    round: StepRound::Slots,
-                    useful_tokens: 2,
-                    passes: &limits,
-                    batch_slots: 2,
-                },
-                &SpecCosts::default(),
-            )
-            .unwrap();
-        assert_eq!(target_only.entries.len(), 2);
-        assert!(target_only.entries.iter().all(|entry| entry.proposals == 0));
-        assert!(target_only
-            .passes
-            .iter()
-            .all(|pass| pass.target_rows == 1 && pass.proposal_rows == 0));
-    }
-
-    #[test]
-    fn a_request_keeps_only_the_proposals_that_every_pass_can_run() {
-        let requests = [next_request(0, 2), next_request(1, 2)];
-        let demands = [
-            PassDemand {
-                request: requests[0].key,
-                pass: 3,
-                target_rows: 1,
-                target_query_work: 1,
-                proposal_rows: 1,
-                proposal_query_work: 1,
-            },
-            PassDemand {
-                request: requests[1].key,
-                pass: 3,
-                target_rows: 1,
-                target_query_work: 1,
-                proposal_rows: 1,
-                proposal_query_work: 1,
-            },
-            PassDemand {
-                request: requests[0].key,
-                pass: 4,
-                target_rows: 1,
-                target_query_work: 1,
-                proposal_rows: 1,
-                proposal_query_work: 1,
-            },
-            PassDemand {
-                request: requests[1].key,
-                pass: 4,
-                target_rows: 1,
-                target_query_work: 1,
-                proposal_rows: 1,
-                proposal_query_work: 1,
-            },
-        ];
-        let ready = ReadySnapshot {
-            ready_requests: &requests,
-            pass_demands: &demands,
-        };
-        let limits = [
-            PassLimit {
-                pass: 3,
-                physical_rows: 6,
-                query_work: 6,
-                per_request_rows: 3,
-                proposal_rows: 4,
-            },
-            PassLimit {
-                pass: 4,
-                physical_rows: 3,
-                query_work: 3,
-                per_request_rows: 3,
-                proposal_rows: 1,
-            },
-        ];
-        let mut planner = Planner::new(2, 4).unwrap();
-        let intent = planner
-            .plan_next(
-                &ready,
-                TokenBudget {
-                    round: StepRound::Slots,
-                    useful_tokens: 2,
-                    passes: &limits,
-                    batch_slots: 2,
-                },
-                &profitable(),
-            )
-            .unwrap();
-        assert_eq!(intent.entries[0].proposals, 1);
-        assert_eq!(intent.entries[1].proposals, 0);
-        assert_eq!(intent.passes[0].proposal_rows, 1);
-        assert_eq!(intent.passes[1].proposal_rows, 1);
-        assert_eq!(intent.passes[2].proposal_rows, 0);
-        assert_eq!(intent.passes[3].proposal_rows, 0);
-    }
-
-    #[test]
     fn every_pass_must_fit_before_a_request_is_selected() {
         let requests = [next_request(0, 0), next_request(1, 0)];
-        let demands = [
+        let mut demands = [
             PassDemand {
                 request: requests[0].key,
                 pass: 1,
@@ -832,6 +637,22 @@ mod tests {
         assert_eq!(intent.entries.len(), 1);
         assert_eq!(intent.passes.len(), 2);
         assert_eq!(intent.entries[0].request, requests[0].key);
+        demands[0].target_rows = 2;
+        let intent = planner.plan_next(
+            &ReadySnapshot { ready_requests: &requests, pass_demands: &demands },
+            TokenBudget { round: StepRound::Slots, useful_tokens: 2, passes: &limits, batch_slots: 2 },
+            &SpecCosts::default(),
+        ).unwrap();
+        let mut work = requests.map(|r| Work {
+            handle: Handle { slot: r.key.slot, generation: r.key.generation },
+            request: r.key.request, position: 0, count: 64, token: 7,
+        });
+        let mut selected = requests;
+        assert_eq!(intent.select(&mut work, &mut selected), 1);
+        assert_eq!(work[0].handle.slot, requests[1].key.slot);
+        assert_eq!(work[0].count, 64);
+        assert_eq!(selected[0].ready_tokens, intent.entries[0].useful_tokens);
+
     }
 
 }

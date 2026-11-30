@@ -546,16 +546,18 @@ pub trait Engine {
         }
         Ok(initial)
     }
-    /// Post a Step; `true` means the output is already complete.
+    /// Freeze a selected prefix of Work/ready before posting. Original Work
+    /// keeps Request prompt-count semantics; ready holds its exact progress.
+    /// Return the selected count and whether its output is already complete.
     fn submit_batch(
         &mut self,
         _instance: u64,
         _live: u32,
         _phase: Phase,
-        _work: &[Work],
+        _work: &mut [Work],
         _output: &mut [u32],
         _ready: &mut [crate::engine::policy::batch::ReadyRequest],
-    ) -> Result<bool>;
+    ) -> Result<(usize, bool)>;
     /// A Prefill Step may also carry decode-ready Requests, one row each,
     /// whose Work has position >= count and the last emitted token. Decode rows
     /// precede prompt rows, and both share the Image batch bound. Engines
@@ -692,7 +694,6 @@ struct Flight {
     first: usize,
     count: usize,
     complete: bool,
-    prefill_quantum: u32,
     publish_cursor: usize,
     publish_ticket: Option<u64>,
     /// Whether the Step's events went out at its compute fence, before
@@ -2681,7 +2682,7 @@ impl<E: Engine> Instance<E> {
                 max_proposals: 0,
             };
         }
-        let quantum = if phase == Phase::Prefill {
+        if phase == Phase::Prefill {
             // Dynamic snapshots need a consumed prefix shorter than the
             // prompt, so a later hit can run its last input and output head.
             // Let the model prefer its original numerical block boundary.
@@ -2720,17 +2721,13 @@ impl<E: Engine> Instance<E> {
                     self.ready[index].ready_tokens = chosen.min(work.count - work.position);
                 }
             }
-            chosen
-        } else {
-            0
-        };
+        }
         self.gather_since = None;
         self.flight = Some(Flight {
             phase,
             first,
             count: n,
             complete: false,
-            prefill_quantum: quantum,
             publish_cursor: 0,
             publish_ticket: None,
             answered: false,
@@ -2739,11 +2736,16 @@ impl<E: Engine> Instance<E> {
             self.instance,
             live,
             phase,
-            &self.batch[..n],
+            &mut self.batch[..n],
             &mut self.output[..n],
             &mut self.ready[..n],
         ) {
-            Ok(complete) => self.flight.as_mut().unwrap().complete = complete,
+            Ok((count, complete)) => {
+                let flight = self.flight.as_mut().unwrap();
+                flight.count = count;
+                if count != n { flight.first = self.batch[0].handle.slot as usize; }
+                flight.complete = complete;
+            },
             Err(error) => {
                 #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
                 unsafe {
@@ -2763,7 +2765,8 @@ impl<E: Engine> Instance<E> {
     // may mutate its producing bank; terminal transport retirement also waits
     // for the selected publications. Providers own storage/key matching.
     /// Whether this row still owes its original snapshot publication.
-    fn prefix_publication_due(&self, flight: &Flight, w: Work) -> bool {
+    fn prefix_publication_due(&self, flight: &Flight, row: usize) -> bool {
+        let w = self.batch[row];
         let r = self.requests[w.handle.slot as usize].unwrap();
         // Once the Step has answered, the Request's position is already
         // past this Step's rows.
@@ -2772,7 +2775,7 @@ impl<E: Engine> Instance<E> {
             r.position
         } else if prefill {
             r.position
-                .saturating_add(flight.prefill_quantum)
+                .saturating_add(self.ready[row].ready_tokens)
                 .min(r.prompt)
         } else {
             r.position + 1
@@ -2795,7 +2798,7 @@ impl<E: Engine> Instance<E> {
         while flight.publish_cursor < flight.count {
             let w = self.batch[flight.publish_cursor];
             let r = self.requests[w.handle.slot as usize].unwrap();
-            if flight.publish_ticket.is_none() && !self.prefix_publication_due(&flight, w) {
+            if flight.publish_ticket.is_none() && !self.prefix_publication_due(&flight, flight.publish_cursor) {
                 flight.publish_cursor += 1;
                 continue;
             }
@@ -3006,7 +3009,7 @@ impl<E: Engine> Instance<E> {
                 .any(|event| event.terminal)
                 && self.batch[..n]
                     .iter()
-                    .any(|work| self.prefix_publication_due(&flight, *work))
+                    .enumerate().any(|(row, _)| self.prefix_publication_due(&flight, row))
             {
                 // Let the owner drain the already-fenced terminal event before
                 // starting a snapshot's CPU mapping/preparation. The next poll
@@ -3109,7 +3112,7 @@ impl<E: Engine> Instance<E> {
             let prefill = phase == Phase::Prefill && w.position < w.count;
             r.position = if prefill {
                 r.position
-                    .saturating_add(flight.prefill_quantum)
+                    .saturating_add(self.ready[j].ready_tokens)
                     .min(r.prompt)
             } else {
                 r.position + 1

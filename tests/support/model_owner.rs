@@ -144,6 +144,9 @@ fn drive_observe<'a>(
             count: len,
             ..*w
         };
+        let mut invalid = prompt.clone();
+        invalid[0] = image.bounds().vocab;
+        assert_eq!(gpu.reserve(admission, &invalid, 1), Err(Error::Invalid));
         gpu.reserve(admission, &prompt, 1).unwrap();
         let owned = prompt.clone();
         prompt.fill(0);
@@ -193,22 +196,6 @@ fn drive_observe<'a>(
         gpu.reserve(w, &[7], 1).unwrap();
     }
     let mut out = vec![u32::MAX; round.work.len()];
-    let mut stale = scheduled.clone();
-    stale[0].count += 1;
-    if !project {
-        let mut ready = ready_batch(&stale, quantum);
-        assert_eq!(
-            gpu.submit_batch(
-                1,
-                stale.len() as u32,
-                round.phase,
-                &stale,
-                &mut out,
-                &mut ready,
-            ),
-            Err(Error::Invalid)
-        );
-    }
     let initial: Vec<_> = round
         .work
         .iter()
@@ -223,11 +210,11 @@ fn drive_observe<'a>(
                 1,
                 scheduled.len() as u32,
                 round.phase,
-                &scheduled,
+                &mut scheduled,
                 &mut out,
                 &mut ready,
             ),
-            Ok(false)
+            Ok((scheduled.len(), false))
         );
         if project {
             assert_eq!(
@@ -1089,11 +1076,11 @@ pub fn drive_prefill_replays<'a>(
                 1,
                 1,
                 modelos_core::Phase::Prefill,
-                &[work],
+                &mut [work],
                 &mut output,
                 &mut ready,
             ),
-            Ok(false)
+            Ok((1, false))
         );
         assert_eq!(gpu.poll_batch(&mut output), Ok(false));
         assert_eq!(output, [u32::MAX]);

@@ -202,7 +202,6 @@ fn build_modes(record: bool, cold: bool, verify: bool) {
             kv_heads: 4,
             query_tile: if verify { 64 } else { 16 },
             page_size: 1,
-            cache_pages: 65,
             kv_chunk: Some(2),
         }
         .stage(

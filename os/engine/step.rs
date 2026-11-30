@@ -749,7 +749,7 @@ pub struct Gpu<'a> {
     task: Option<ActiveStep<'a>>,
     pub(crate) program_demands: Vec<PassDemand>,
     pub(crate) program_limits: Vec<PassLimit>,
-    program_planner: Option<Planner>,
+    pub(super) program_planner: Option<Planner>,
     planned_slot: Option<SlotLease<'a, 'a>>,
     pub(crate) serial: u64,
     count: usize,
@@ -1090,14 +1090,17 @@ impl<'a> Gpu<'a> {
             }
             None => None,
         };
-        unsafe {
-            core::ptr::copy_nonoverlapping(work.as_ptr(), self.batch, work.len());
-        }
         let rows = unsafe { core::slice::from_raw_parts_mut(self.batch, work.len()) };
-        native.normalize(rows, self.quantum)?;
+        if let Some((intent, _)) = &plan {
+            for ((row, source), entry) in rows.iter_mut().zip(work).zip(intent.entries) {
+                *row = Work { count: entry.useful_tokens, ..*source };
+            }
+        } else {
+            rows.copy_from_slice(work);
+            native.normalize(rows, self.quantum)?;
+        }
         let batch: &'a [Work] = rows;
         if let Some((intent, slot)) = plan {
-            let planned_slot = slot.identity();
             let id = StepId::reserve_after(previous_serial)?;
             let serial = id.get();
             let mut pool = self.copy_pool;
@@ -1122,13 +1125,6 @@ impl<'a> Gpu<'a> {
             self.serial = serial;
             self.count = batch.len();
             self.device_busy_ns = 0;
-            if !step.matches_plan(serial, planned_slot, batch) {
-                self.task = Some(ActiveStep::Program(ProgramRound::Withdrawn(
-                    step,
-                    Some(Error::Stale),
-                )));
-                return Ok(false);
-            }
             #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
             if let Some(work) = batch.iter().find(|work| work.position == 0) {
                 crate::log::note(b"ROLE_ENGINE_PROGRAM prepared serial=", &[

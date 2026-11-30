@@ -93,9 +93,6 @@ impl<'a> Rounds<'a> {
             } else {
                 decode_rows
             },
-            vocabulary: f.vocab,
-            context: f.sequence,
-            kv_slots: self.layout.kv_tokens() as u64 + 1,
             prompt_words,
             prompt_stride: f.sequence,
             assignments,
@@ -194,9 +191,6 @@ impl<'a> Rounds<'a> {
         let common = Metadata {
             work: core::slice::from_ref(&work),
             decode_rows: 0,
-            vocabulary: f.vocab,
-            context: f.sequence,
-            kv_slots: self.layout.kv_tokens() as u64 + 1,
             prompt_words: &[],
             prompt_stride: f.sequence,
             assignments: assignment,

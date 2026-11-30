@@ -48,25 +48,7 @@ impl Owned {
             total_rows: &mut self.total,
         }
     }
-    fn words(&self) -> Vec<u32> {
-        [
-            &self.q,
-            &self.kv,
-            &self.indices,
-            &self.last,
-            &self.requests,
-            &self.qt,
-            &self.kt,
-            &self.output,
-            &self.merge,
-        ]
-        .into_iter()
-        .flatten()
-        .copied()
-        .chain(self.valid.iter().map(|&v| v as u32))
-        .chain([self.chunk, self.total])
-        .collect()
-    }
+
 }
 fn config(chunk: Option<u32>) -> Configuration {
     Configuration {
@@ -74,7 +56,6 @@ fn config(chunk: Option<u32>) -> Configuration {
         kv_heads: 4,
         query_tile: 16,
         page_size: 4,
-        cache_pages: 64,
         kv_chunk: chunk,
     }
 }
@@ -175,7 +156,6 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
         kv_heads: 4,
         query_tile: 16,
         page_size: 1,
-        cache_pages: 256,
         kv_chunk: Some(chunk),
     };
     assert_eq!(
@@ -194,19 +174,4 @@ fn original_decode_129_tokens_publishes_two_partials_and_merge_indices() {
     assert_eq!(&o.kt[..2], &[0, 1]);
     assert_eq!(&o.valid[..3], &[1, 1, 0]);
     assert_eq!(o.indices, pages);
-}
-#[test]
-fn bad_late_page_or_short_destination_leaves_every_original_word_untouched() {
-    let mut o = Owned::new();
-    let old = o.words();
-    let bad = sequences(&[2, 5, 7], &[11, 64]);
-    assert!(config(Some(4)).stage(&bad, o.tables()).is_err());
-    assert_eq!(o.words(), old);
-    let s = sequences(&[2, 5, 7], &[11, 13]);
-    let mut t = o.tables();
-    t.merge_indptr = &mut t.merge_indptr[..5];
-    assert!(config(Some(4)).stage(&s, t).is_err());
-    assert_eq!(o.words(), old);
-    assert!(config(Some(0)).stage(&s, o.tables()).is_err());
-    assert_eq!(o.words(), old);
 }

@@ -26,33 +26,14 @@ impl Plan {
     pub fn new(
         requests: &[Request],
         chunk: u32,
-        state_slots: u32,
-        token_limit: u32,
     ) -> Result<Self> {
-        if requests.is_empty()
-            || requests.len() > 16
-            || chunk == 0
-            || requests.len() > state_slots as usize
-            || state_slots > i32::MAX as u32
-        {
-            return Err(Error::Invalid);
-        }
         let (mut tokens, mut chunks, mut maximum) = (0u32, 0u32, 0u32);
-        for (i, r) in requests.iter().enumerate() {
-            if r.slot >= state_slots
-                || r.tokens == 0
-                || requests[..i].iter().any(|p| p.slot == r.slot)
-            {
-                return Err(Error::Invalid);
-            }
+        for r in requests {
             tokens = tokens.checked_add(r.tokens).ok_or(Error::Bounds)?;
             chunks = chunks
                 .checked_add(r.tokens.div_ceil(chunk))
                 .ok_or(Error::Bounds)?;
             maximum = maximum.max(r.tokens);
-        }
-        if tokens > token_limit || tokens > i32::MAX as u32 || chunks > i32::MAX as u32 {
-            return Err(Error::Bounds);
         }
         let mut retained = [Request::default(); 16];
         retained[..requests.len()].copy_from_slice(requests);
@@ -93,15 +74,6 @@ impl Plan {
     /// unpublished until their owner's metadata copy and consuming Step fence.
     pub fn write(&self, t: Tables<'_>) -> Result<Shape> {
         let b = self.shape.sequences as usize;
-        let n = self.shape.chunks as usize;
-        if t.indices.len() < b
-            || t.has_initial.len() < b
-            || t.indptr.len() < b + 1
-            || t.chunk_indices.len() < n.checked_mul(2).ok_or(Error::Bounds)?
-            || t.chunk_offsets.len() < b + 1
-        {
-            return Err(Error::Bounds);
-        }
         t.indptr[0] = 0;
         t.chunk_offsets[0] = 0;
         let (mut tokens, mut chunk) = (0usize, 0usize);

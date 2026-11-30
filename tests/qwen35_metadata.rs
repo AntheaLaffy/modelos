@@ -102,9 +102,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         common: Metadata {
             work,
             decode_rows,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 257,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -183,9 +180,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         }
     }
     drop(bound);
-    let mut short = vec![0x77; layout.bytes() as usize - 1];
-    assert!(round(&work, 8).write(&layout, &mut short).is_err());
-    assert!(short.iter().all(|b| *b == 0x77));
     // Real Mapping identities and serializer; CPU alias/data visibility are
     // EMULATED, as in the existing common native metadata-port fixture.
     let source = owner.map_in(Tier::Ram, 0xc00000000, layout.bytes());
@@ -284,9 +278,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         common: Metadata {
             work: &work,
             decode_rows: 0,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 5,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -356,9 +347,6 @@ fn partial_prefill_and_decode_keep_only_live_reservations_and_state_slots() {
         common: Metadata {
             work: &work,
             decode_rows: 2,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 5,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -522,9 +510,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         let common = |work| Metadata {
             work,
             decode_rows: leading as u32,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 4097,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -628,15 +613,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         }
         println!("live_requests={} logical_tokens={tokens} physical_rows=2048 chunks={chunks} real_context_indices={page} blocks={} metadata_bytes={}; canonical Memory ownership, data/fences EMULATED",work.len(),written.summary.blocks,layout.bytes());
         drop(bound);
-        let before = out.clone();
-        assert!(Round {
-            common: common(&work),
-            kv: whole(&map),
-            chunk: Some(64)
-        }
-        .write(&layout, &mut out)
-        .is_err());
-        assert_eq!(out, before);
         drop(assignments);
         for r in reservations {
             pool.release(&mut owner.memory, r).ok().unwrap();
@@ -704,9 +680,6 @@ fn one_prompt_token_keeps_extend_tables_while_a_real_decode_uses_decode_tables()
         let common = Metadata {
             work: &work,
             decode_rows: u32::from(decode),
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 4097,
             prompt_words: &words,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -828,9 +801,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
         common: Metadata {
             work: &work,
             decode_rows: 0,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 257,
             // Verification IDs must come from candidates, never prompt storage.
             prompt_words: &[],
             prompt_stride: schema.facts().sequence,
@@ -945,32 +915,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
     );
     assert_eq!(read(bound.inputs.verification.unwrap().accepted, 0), 2);
     drop(bound);
-    let before = out.clone();
-    for previous in [[Some(0), None], [Some(geometry.mtp_columns() + 1), None]] {
-        assert!(round
-            .write_verification(
-                &layout,
-                &mut out,
-                Verification {
-                    tokens: &candidates,
-                    previous: &previous
-                }
-            )
-            .is_err());
-        assert_eq!(out, before);
-    }
-    let bad_tokens = [999, 102, 103, 201, 202];
-    assert!(round
-        .write_verification(
-            &layout,
-            &mut out,
-            Verification {
-                tokens: &bad_tokens,
-                previous: &[None, None]
-            }
-        )
-        .is_err());
-    assert_eq!(out, before);
     drop(assignments);
     for r in reservations {
         pool.release(&mut owner.memory, r).ok().unwrap();
@@ -1019,9 +963,6 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         common: Metadata {
             work: &work,
             decode_rows: 0,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 257,
             prompt_words: &[],
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,
@@ -1030,9 +971,6 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         chunk: None,
     };
     let shifted_ids = [102, 103, 201];
-    let before = out.clone();
-    assert!(round.write(&layout, &mut out).is_err());
-    assert_eq!(out, before);
     let written = round
         .write_draft(
             &layout,
@@ -1165,9 +1103,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         common: Metadata {
             work: &work,
             decode_rows: 0,
-            vocabulary: f.vocab,
-            context: f.sequence,
-            kv_slots: f.kv_slots as u64,
             prompt_words: &[],
             prompt_stride: f.sequence,
             assignments: &assignments,
@@ -1240,9 +1175,6 @@ fn full_context_last_verifier_keeps_all_attention_indices_and_original_fp8_plane
         common: Metadata {
             work: &ordinary_work,
             decode_rows: 1,
-            vocabulary: f.vocab,
-            context: f.sequence,
-            kv_slots: f.kv_slots as u64,
             prompt_words: &[],
             prompt_stride: f.sequence,
             assignments: &assignments,

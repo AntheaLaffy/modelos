@@ -272,9 +272,6 @@ fn model_borrows_real_memory_reservation_through_step_publication() {
     let metadata = Metadata {
         work: &w,
         decode_rows: 0,
-        vocabulary: 100,
-        context: 6,
-        kv_slots: 33,
         prompt_words: &prompt,
         prompt_stride: 6,
         assignments: &assignments,
@@ -550,9 +547,6 @@ fn a_qwen3_kv_in_extents_apart_initializes_assigns_and_binds_over_every_extent()
         let metadata = Metadata {
             work: &w,
             decode_rows: 0,
-            vocabulary: 100,
-            context: 6,
-            kv_slots: 65,
             prompt_words: &prompt,
             prompt_stride: 6,
             assignments: &assignments,

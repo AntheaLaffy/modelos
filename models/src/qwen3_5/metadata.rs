@@ -52,11 +52,8 @@ pub struct Layout {
     rows: u32,
     prompt_rows: u32,
     gdn_chunk: u32,
-    state_slots: u32,
     slot_bias: u32,
     tokens: u32,
-    context: u32,
-    vocab: u32,
     heads: u32,
     kv_heads: u32,
     splits: u32,
@@ -110,11 +107,8 @@ impl Layout {
             rows: f.batch,
             prompt_rows: rows,
             gdn_chunk: prefill.chunk,
-            state_slots: prefill.state_slots,
             slot_bias: u32::from(state.has_mtp()),
             tokens,
-            context: f.sequence,
-            vocab: f.vocab,
             heads: f.query_heads,
             kv_heads: f.kv_heads,
             splits: f.attention_maximum,
@@ -262,82 +256,11 @@ impl Round<'_> {
         } else {
             rows
         };
-        if live > l.rows as usize
-            || rows > l.prompt_rows as usize
-            || (parallel && self.chunk.is_some())
-            || b.work.len() != b.assignments.len()
-            || out.as_ptr() as usize % 8 != 0
-            || l.bytes > out.len() as u64
-            || b.context != l.context
-            || b.vocabulary != l.vocab
-            || b.kv_slots != l.tokens as u64 + 1
-            || self.chunk == Some(0)
-            || self.kv.address() != self.kv.mapping().virtual_address()
-            || self.kv.mapping().object_offset() != 0
-            || self.kv.bytes() < l.state_bytes
-        {
-            return Err(Error::Bounds);
-        }
-        if let Some(v) = &verification {
-            if !l.state.has_mtp()
-                || b.decode_rows != 0
-                || v.tokens.len() != logical as usize
-                || v.previous.len() != live
-                || v.tokens.iter().any(|&token| token >= l.vocab)
-            {
-                return Err(Error::Invalid);
-            }
-            let mut row = 0;
-            for (w, previous) in b.work.iter().zip(v.previous) {
-                if w.count == 0
-                    || w.count > l.state.mtp_columns()
-                    || previous.is_some_and(|n| n == 0 || n > l.state.mtp_columns())
-                    || v.tokens[row] != w.token
-                {
-                    return Err(Error::Invalid);
-                }
-                l.state
-                    .recurrent_slot(w.handle.slot, l.state.mtp_columns() - 1)?;
-                row += w.count as usize;
-            }
-        }
-        if let Some(d) = &draft {
-            if !l.state.has_mtp()
-                || b.decode_rows != 0
-                || self.chunk.is_some()
-                || d.len() != logical as usize
-                || d.iter().any(|&token| token >= l.vocab)
-            {
-                return Err(Error::Invalid);
-            }
-        }
         let mut seqs: [MaybeUninit<plan::Sequence<'_>>; 16] = [const { MaybeUninit::uninit() }; 16];
-        let mut indices = 0u64;
         let mut requests = [prompt_tables::Request::default(); 16];
         for (i, (w, a)) in b.work.iter().zip(b.assignments).enumerate() {
             let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
-            if w.count == 0
-                || w.handle.slot >= l.rows
-                || end > l.context
-                || !a.kv().same_bytes(self.kv)
-                || b.work[..i]
-                    .iter()
-                    .any(|previous| previous.handle.slot == w.handle.slot)
-            {
-                return Err(Error::Invalid);
-            }
             let pages = a.slots().get(..end as usize).ok_or(Error::Bounds)?;
-            if pages.is_empty() || pages.iter().any(|&p| p == 0 || p > l.tokens) {
-                return Err(Error::Bounds);
-            }
-            let chunks = match self.chunk {
-                Some(c) => end.div_ceil(c),
-                None => 1,
-            };
-            if chunks > l.splits {
-                return Err(Error::Bounds);
-            }
-            indices = indices.checked_add(end as u64).ok_or(Error::Bounds)?;
             seqs[i].write(plan::Sequence {
                 queries: w.count,
                 pages,
@@ -348,9 +271,6 @@ impl Round<'_> {
                 tokens: w.count,
                 has_initial: w.position != 0,
             };
-        }
-        if indices > l.tokens as u64 {
-            return Err(Error::Bounds);
         }
         // Immutable reserved page0 is initialized by the same owner. StoreKV
         // skips it; these rows have no Request, reservation or GDN state lease.
@@ -366,8 +286,6 @@ impl Round<'_> {
             Some(prompt_tables::Plan::new(
                 &requests[..live],
                 l.gdn_chunk,
-                l.state_slots,
-                l.prompt_rows,
             )?)
         } else {
             None
@@ -377,25 +295,11 @@ impl Round<'_> {
             kv_heads: l.kv_heads,
             query_tile: l.attention_tiles[usize::from(parallel || verifying || drafting)],
             page_size: 1,
-            cache_pages: l.tokens + 1,
             kv_chunk: self.chunk,
         };
         let sequences =
             unsafe { slice::from_raw_parts(seqs.as_ptr().cast::<plan::Sequence<'_>>(), sequences) };
-        let required = configuration.requirements(sequences)?;
         let span = |f: Field| l.spans[f as usize];
-        if required.rows > l.prompt_rows
-            || required.blocks as u64 > span(Field::Requests).bytes / 4
-            || required.indices as u64 > span(Field::Indices).bytes / 4
-            || required.partial_rows
-                > if parallel {
-                    rows as u32
-                } else {
-                    l.rows.checked_mul(l.splits).ok_or(Error::Bounds)?
-                }
-        {
-            return Err(Error::Bounds);
-        }
         // Serialize the same owner-staged tokens into the common table.
         let base = match (&verification, &draft) {
             (Some(v), _) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,

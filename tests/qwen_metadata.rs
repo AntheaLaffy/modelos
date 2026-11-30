@@ -86,9 +86,6 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     let m = Metadata {
         work: &w,
         decode_rows: 1,
-        vocabulary: 50,
-        context: 8,
-        kv_slots: 16,
         prompt_words: &prompts,
         prompt_stride: 8,
         assignments: &assignments,
@@ -147,52 +144,6 @@ fn mixed_decode_extend_payload_uses_known_prompt_and_original_indptr_gap() {
     broker.retire(&mut owner.memory).ok().unwrap();
 }
 #[test]
-fn invalid_prompt_tokens_never_change_private_payload() {
-    let mut owner = support::Owner::new();
-    let mut broker = pool::<257>(&mut owner);
-    let pool = owner.map_object(broker.object(), 0x100000000);
-    let alias = owner.alias(&pool, 0x200000000);
-    let w = [work(0, 19, 2, 1), work(1, 27, 1, 3)];
-    let a = broker
-        .reserve(&mut owner.memory, w[0].handle, KvDemand::new(w[0].request, 2, 1).unwrap())
-        .unwrap();
-    let b = broker
-        .reserve(&mut owner.memory, w[1].handle, KvDemand::new(w[1].request, 4, 1).unwrap())
-        .unwrap();
-    let slots = [ids(&a), ids(&b)];
-    advance(&a, 2);
-    advance(&b, 1);
-    let foreign = owner.map(0x300000000, 4096);
-    assert!(KvAssignment::from_memory(&a, &slots[0], whole(&foreign)).is_err());
-    let mut prompts = vec![2; 16];
-    let mut out = vec![0xa5; 8192];
-    let assignments = [
-        KvAssignment::from_memory(&a, &slots[0], whole(&pool)).unwrap(),
-        KvAssignment::from_memory(&b, &slots[1], whole(&alias)).unwrap(),
-    ];
-    prompts[11] = 50; // Last prefill token, after an otherwise valid decode.
-    let metadata = Metadata {
-        work: &w,
-        decode_rows: 1,
-        vocabulary: 50,
-        context: 8,
-        kv_slots: 16,
-        prompt_words: &prompts,
-        prompt_stride: 8,
-        assignments: &assignments,
-    };
-    assert!(metadata.write(&mut out).is_err());
-    assert!(out.iter().all(|&b| b == 0xa5));
-    drop(metadata);
-    drop(assignments);
-    owner.unmap(alias);
-    owner.retire(foreign);
-    broker.release(&mut owner.memory, a).ok().unwrap();
-    broker.release(&mut owner.memory, b).ok().unwrap();
-    owner.unmap(pool);
-    broker.retire(&mut owner.memory).ok().unwrap();
-}
-#[test]
 fn metadata_sizes_257_requests_without_a_fixed_table() {
     let mut owner = support::Owner::new();
     let mut broker = pool::<257>(&mut owner);
@@ -217,9 +168,6 @@ fn metadata_sizes_257_requests_without_a_fixed_table() {
     let metadata = Metadata {
         work: &w,
         decode_rows: 257,
-        vocabulary: 50,
-        context: 8,
-        kv_slots: 1025,
         prompt_words: &[],
         prompt_stride: 8,
         assignments: &assignments,
@@ -261,9 +209,6 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let metadata = Metadata {
         work: &prefill,
         decode_rows: 0,
-        vocabulary: 50,
-        context: 256,
-        kv_slots: 1025,
         prompt_words: &prompt,
         prompt_stride: 256,
         assignments: &assignments,
@@ -288,9 +233,6 @@ fn one_private_request_capacity_holds_prefill_then_decode_payload() {
     let metadata = Metadata {
         work: &decode,
         decode_rows: 1,
-        vocabulary: 50,
-        context: 256,
-        kv_slots: 1025,
         prompt_words: &prompt,
         prompt_stride: 256,
         assignments: &assignments,

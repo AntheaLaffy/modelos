@@ -208,12 +208,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             let mut spare = 16usize - work.len();
             let mut used = 0;
             for (w, request) in work.iter().zip(ready.iter_mut()) {
-                if request.key.slot != w.handle.slot
-                    || request.key.generation != w.handle.generation
-                    || request.key.request != w.request
-                {
-                    return Err(Error::Stale);
-                }
                 let prompt = native.compiler.inputs.prompt(*w)?.len() as u32;
                 let prefill = w.position < prompt;
                 let useful = if prefill {
@@ -300,14 +294,6 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
             return Err(Error::Invalid);
         }
         let prompt = phase == Phase::Prefill;
-        for (item, request) in work.iter().zip(ready.iter()) {
-            if request.key.slot != item.handle.slot
-                || request.key.generation != item.handle.generation
-                || request.key.request != item.request
-            {
-                return Err(Error::Stale);
-            }
-        }
         for (item, request) in work.iter().zip(ready.iter_mut()) {
             let remaining =
                 (native.compiler.inputs.prompt(*item)?.len() as u32).saturating_sub(item.position);

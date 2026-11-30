@@ -648,9 +648,6 @@ fn a_hybrid_kv_in_extents_apart_initializes_and_binds_over_every_extent() {
         let common = || Metadata {
             work: &work,
             decode_rows: 1,
-            vocabulary: schema.facts().vocab,
-            context: schema.facts().sequence,
-            kv_slots: 17,
             prompt_words: &prompts,
             prompt_stride: schema.facts().sequence,
             assignments: &assignments,

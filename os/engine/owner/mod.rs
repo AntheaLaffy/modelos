@@ -135,10 +135,10 @@ impl Engine for ModelGpu<'_> {
         instance: u64,
         live: u32,
         phase: Phase,
-        work: &[Work],
+        work: &mut [Work],
         _output: &mut [u32],
         ready: &mut [crate::engine::policy::batch::ReadyRequest],
-    ) -> Result<bool> {
+    ) -> Result<(usize, bool)> {
         // Use the bound native compiler/Channel and the one asynchronous Step.
         let Some(native) = self.native.as_ref() else {
             return if work.is_empty() || work.len() > u32::MAX as usize {
@@ -184,7 +184,8 @@ impl Engine for ModelGpu<'_> {
             self.program_demands = demands;
             self.program_limits = limits;
             planned?;
-            return self.post_gpu(phase, work);
+            let selected = self.program_planner.as_ref().unwrap().intent()?.select(work, ready);
+            return self.post_gpu(phase, &work[..selected]).map(|done| (selected, done));
         }
         let prompts = work.iter().filter(|w| w.position < w.count).count() as u32;
         let decodes = work.len() as u32 - prompts;
@@ -209,7 +210,7 @@ impl Engine for ModelGpu<'_> {
             )
         };
         native.plan_round(round);
-        self.post_gpu(phase, work)
+        self.post_gpu(phase, work).map(|done| (work.len(), done))
     }
     fn poll_batch(&mut self, output: &mut [u32]) -> Result<bool> {
         self.poll_gpu(output)

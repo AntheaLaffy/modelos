@@ -71,7 +71,7 @@ fn verify_kkt_reset(recipe: &prompt::Gdn<'_, '_>, requests: &[Request]) {
     }
 }
 #[test]
-fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes() {
+fn ragged_chunk_tables_follow_each_live_sequence() {
     let req = [
         Request {
             slot: 2,
@@ -89,7 +89,7 @@ fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes() {
             has_initial: true,
         },
     ];
-    let plan = Plan::new(&req, 64, 19, 2048).unwrap();
+    let plan = Plan::new(&req, 64).unwrap();
     let shape = plan.shape();
     assert_eq!(
         (shape.tokens, shape.sequences, shape.chunks, shape.maximum),
@@ -119,24 +119,6 @@ fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes() {
         [64, 65, 192]
     );
     assert_eq!(plan.last_row(3), Err(Error::Bounds));
-    let before = (indices, initial, indptr, chunks, offsets);
-    assert_eq!(
-        plan.write(Tables {
-            indices: &mut indices,
-            has_initial: &mut initial,
-            indptr: &mut indptr,
-            chunk_indices: &mut chunks[..9],
-            chunk_offsets: &mut offsets
-        })
-        .err(),
-        Some(Error::Bounds)
-    );
-    assert_eq!((indices, initial, indptr, chunks, offsets), before);
-    assert_eq!(
-        Plan::new(&[req[0], req[0]], 64, 19, 2048).err().unwrap(),
-        Error::Invalid
-    );
-    assert_eq!(Plan::new(&req, 64, 19, 192).err().unwrap(), Error::Bounds);
     assert_eq!(
         (prompt_rows(125).unwrap(), prompt_rows(193).unwrap()),
         (128, 2048)
@@ -148,7 +130,7 @@ fn ragged_chunk_tables_follow_each_live_sequence_and_refuse_before_writes() {
             tokens: 7,
             has_initial: false,
         }];
-        Plan::new(&temporary, 64, 19, 2048).unwrap()
+        Plan::new(&temporary, 64).unwrap()
     };
     assert_eq!((retained.last_row(0).unwrap(), retained.chunk()), (6, 64));
 }
@@ -305,7 +287,7 @@ fn exercise(record: bool, whole: bool) {
                 has_initial: requests != 1,
             })
             .collect();
-        let plan = Plan::new(&req, 64, 19, model.facts().rows).unwrap();
+        let plan = Plan::new(&req, 64).unwrap();
         let shape = plan.shape();
         let (mut ids, mut initial, mut indptr, mut chunk_indices, mut offsets) = (
             vec![0; requests as usize],
@@ -381,7 +363,7 @@ fn exercise(record: bool, whole: bool) {
                     has_initial: true,
                 })
                 .collect();
-            let plan = Plan::new(&mixed, 64, 19, 2048).unwrap();
+            let plan = Plan::new(&mixed, 64).unwrap();
             let mixed_scratch = Scratch::bind_prompt(
                 &model,
                 2048,
@@ -576,7 +558,6 @@ fn exercise(record: bool, whole: bool) {
                 kv_heads: model.facts().kv_heads,
                 query_tile: model.compiled().unwrap().attention(true).unwrap().1,
                 page_size: 1,
-                cache_pages: 4097,
                 kv_chunk: None,
             }
             .stage(
@@ -748,7 +729,7 @@ fn exercise(record: bool, whole: bool) {
                     0
                 }
             );
-            let wrong_plan = Plan::new(&req, 32, 19, 2048).unwrap();
+            let wrong_plan = Plan::new(&req, 32).unwrap();
             let wrong = prompt::Wave {
                 plan: wrong_plan,
                 ..full
@@ -791,7 +772,7 @@ fn exercise(record: bool, whole: bool) {
             has_initial: true,
         },
     ];
-    let plan = Plan::new(&req, 64, 19, 2048).unwrap();
+    let plan = Plan::new(&req, 64).unwrap();
     let scratch = Scratch::bind_prompt(
         &model,
         2048,

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Device submission, ticket ownership and completion proofs.
-use super::binding::{BindingSlot, BoundProgram};
+use super::binding::BoundProgram;
 use crate::{
     gpu::execution::{GpuDevice, Key},
     memory::state::transfer::MappedRange,
@@ -173,14 +173,6 @@ pub fn step_storage_bytes(nodes: usize) -> Result<u64> {
 
 /// One bound compute Program and its declared worker or copy peers.
 pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), 0>;
-
-impl PreparedProgramStep<'_> {
-    pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {
-        self.step.id() == id
-            && self.resources.0.slot() == slot
-            && core::ptr::eq(self.step.batch(), batch)
-    }
-}
 
 pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);

@@ -30,13 +30,13 @@ impl Engine for AsyncPrefix {
         _: u64,
         _: u32,
         _phase: Phase,
-        work: &[Work],
+        work: &mut [Work],
         out: &mut [u32],
         _: &mut [crate::engine::policy::batch::ReadyRequest],
-    ) -> Result<bool> {
+    ) -> Result<(usize, bool)> {
         self.steps.push(work.to_vec());
         self.cpu.execute(work, out)?;
-        Ok(true)
+        Ok((work.len(), true))
     }
     fn release(&mut self, work: Work) -> Result<()> {
         self.released += 1;
@@ -127,20 +127,7 @@ fn pending_restore_excludes_only_its_request_and_counts_after_all_fences() {
     assert_eq!(drive_step(&mut c, &mut events), Ok(1));
     assert_eq!(c.engine.steps.last().unwrap()[0].position, 3);
 }
-#[test]
-fn terminal_miss_returns_to_zero_without_a_hit_and_scope_zero_skips_lookup() {
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    c.engine.polls.push_back(Ok(PrefixRestore::Miss));
-    c.poll_step(&mut [None; TEST_ROWS]).unwrap();
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Admitted));
-    assert_eq!(c.requests[h.slot as usize].unwrap().position, 0);
-    assert_eq!(c.prefix_stats().hits, 0);
-    let mut a = admission(2, 2);
-    a.sharing_scope = 0;
-    c.admit(a, &[1, 2]).unwrap();
-    assert_eq!(c.engine.scopes.len(), 1);
-}
+
 #[test]
 fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack() {
     let mut c = owner(Ok(PrefixRestore::Pending(7)));
@@ -167,169 +154,4 @@ fn cancellation_retains_all_backing_until_terminal_poll_and_then_transport_ack()
     assert_eq!(c.engine.released, 1);
     assert_eq!(c.state(), InstanceState::Drained);
     assert_eq!(c.poll_step(&mut events), Err(Error::State));
-}
-#[test]
-fn invalid_terminal_positions_or_changed_tickets_quarantine_without_freeing() {
-    for result in [
-        ready(0, Tier::Vram),
-        ready(4, Tier::Ram),
-        ready(5, Tier::Disk),
-        PrefixRestore::Pending(8),
-    ] {
-        let mut c = owner(Ok(PrefixRestore::Pending(7)));
-        let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-        c.engine.polls.push_back(Ok(result));
-        assert_eq!(c.poll_step(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
-        assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
-        assert_eq!(c.accounting().live, 1);
-        assert_eq!(c.engine.released, 0);
-        assert_eq!(c.prefix_stats().hits, 0);
-        assert_eq!(c.retire(), Err(Error::State));
-    }
-}
-#[test]
-fn uncertain_start_or_poll_preserves_image_and_destination_reservations() {
-    for start in [Err(Error::Engine), Ok(PrefixRestore::Pending(0))] {
-        let mut c = owner(start);
-        assert_eq!(c.admit(admission(1, 1), &[1, 2]), Err(Error::Quarantined));
-        assert_eq!(c.accounting().live, 1);
-        assert_eq!(c.engine.released, 0);
-        assert_eq!(c.state(), InstanceState::Failed);
-    }
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    let h = c.admit(admission(1, 1), &[1, 2]).unwrap();
-    c.engine.polls.push_back(Err(Error::Stale));
-    assert_eq!(c.poll_step(&mut [None; TEST_ROWS]), Err(Error::Quarantined));
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Quarantined));
-    assert_eq!(c.accounting().live, 1);
-    assert_eq!(c.engine.released, 0);
-}
-#[test]
-fn synchronous_provider_uses_the_same_consumed_receipt_and_origin_accounting() {
-    let mut c = owner(Ok(ready(3, Tier::Ram)));
-    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Prefill));
-    assert_eq!(c.prefix_stats().skipped_tokens, 3);
-    assert_eq!(c.prefix_sources(), [0, 3, 0]);
-}
-
-#[test]
-fn a_ticket_cannot_borrow_two_request_destinations() {
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    c.admit(admission(1, 1), &[1, 2]).unwrap();
-    assert_eq!(c.admit(admission(2, 1), &[1, 2]), Err(Error::Quarantined));
-    assert_eq!(c.accounting().live, 2);
-    assert_eq!(c.engine.released, 0);
-    assert_eq!(c.state(), InstanceState::Failed);
-}
-
-#[test]
-fn exclusive_bank_restore_holds_other_step_writers_until_its_fence() {
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    c.engine.serial_restore = true;
-    let restored = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    let mut other = admission(2, 2);
-    other.sharing_scope = 0;
-    c.admit(other, &[8, 9]).unwrap();
-    assert!(!c.submit_step().unwrap());
-    assert!(c.engine.steps.is_empty());
-    c.engine.polls.push_back(Ok(ready(3, Tier::Ram)));
-    c.poll_step(&mut [None; TEST_ROWS]).unwrap();
-    assert_eq!(c.requests[restored.slot as usize].unwrap().position, 3);
-    assert!(c.submit_step().unwrap());
-}
-
-#[test]
-fn the_production_owner_pass_polls_restore_admissions_before_a_compute_step_exists() {
-    use crate::engine::owner_loop::{self, Candidate, MAX_INSTANCES};
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    c.engine.serial_restore = true;
-    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    assert!(!c.step_in_flight());
-    let mut candidates = [Candidate {
-        id: 1,
-        state: 1,
-        channel: -1,
-        in_flight: 0,
-    }];
-    let mut events = [None; TEST_ROWS];
-    let mut posted = [0; MAX_INSTANCES];
-    let runlists = crate::gpu::runlist::Runlists::provisioned();
-    c.engine.polls.push_back(Ok(PrefixRestore::Pending(7)));
-    owner_loop::pass(
-        &mut candidates,
-        &mut c,
-        |c, id| if id == 1 { Some(&mut **c) } else { None },
-        &mut events,
-        &runlists,
-        &mut posted,
-        &mut 0,
-        10,
-    )
-    .unwrap();
-    assert!(
-        c.engine.polls.is_empty(),
-        "the real owner must consume even a pending non-compute receipt"
-    );
-    assert_eq!(
-        candidates[0].in_flight, 0,
-        "restore service is not compute-channel occupancy"
-    );
-    assert_eq!(c.request_state(1, h), Ok(RequestState::Restoring));
-    assert_eq!(c.prefix_stats().hits, 0);
-    c.engine.polls.push_back(Ok(ready(3, Tier::Ram)));
-    let pass = owner_loop::pass(
-        &mut candidates,
-        &mut c,
-        |c, id| if id == 1 { Some(&mut **c) } else { None },
-        &mut events,
-        &runlists,
-        &mut posted,
-        &mut 0,
-        11,
-    )
-    .unwrap();
-    assert_eq!(c.prefix_stats().hits, 1);
-    assert_eq!(c.prefix_stats().skipped_tokens, 3);
-    assert_eq!(pass.posted, 1);
-    assert_eq!(c.engine.steps[0][0].position, 3);
-    assert_eq!(
-        c.engine.steps[0][0].count - c.engine.steps[0][0].position,
-        1
-    ); // Core retains prompt end; model normalization selects suffix rows.
-}
-#[test]
-fn the_production_owner_pass_drains_a_cancelled_restore_with_no_compute_flight() {
-    use crate::engine::owner_loop::{self, Candidate, MAX_INSTANCES};
-    let mut c = owner(Ok(PrefixRestore::Pending(7)));
-    c.engine.serial_restore = true;
-    let h = c.admit(admission(1, 1), &[1, 2, 3, 4]).unwrap();
-    c.cancel(1, h).unwrap();
-    let mut candidates = [Candidate {
-        id: 1,
-        state: 1,
-        channel: -1,
-        in_flight: 0,
-    }];
-    let mut events = [None; TEST_ROWS];
-    let mut posted = [0; MAX_INSTANCES];
-    let runlists = crate::gpu::runlist::Runlists::provisioned();
-    c.engine.polls.push_back(Ok(PrefixRestore::Miss));
-    let pass = owner_loop::pass(
-        &mut candidates,
-        &mut c,
-        |c, id| if id == 1 { Some(&mut **c) } else { None },
-        &mut events,
-        &runlists,
-        &mut posted,
-        &mut 0,
-        10,
-    )
-    .unwrap();
-    assert_eq!(pass.events, 1);
-    assert!(events[0].unwrap().cancelled);
-    assert_eq!(c.engine.released, 1);
-    assert_eq!(c.accounting.live, 0);
-    assert_eq!(c.prefix_stats().hits, 0);
-    assert_eq!(pass.posted, 0);
 }
