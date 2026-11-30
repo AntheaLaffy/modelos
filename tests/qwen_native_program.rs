@@ -934,7 +934,6 @@ fn actual_image_projection(
         )
     }
     .unwrap();
-    let native_inputs = &metadata;
     retained.push(&input_map);
     retained.push(&metadata_map);
     let activation = model_owner::activation();
@@ -1067,9 +1066,10 @@ fn actual_image_projection(
     )
     .unwrap()
     .expect("dense Factory declares its fixed Program preparation");
+    // QMD and push addresses must fit the GPU's 40-bit command fields.
     let preparation_mapping = owner.map_in(
         memory::Tier::Ram,
-        0x1a000000000,
+        0xf100000000,
         preparation_capacity(preparation_layout),
     );
     let mut preparation_cpu =
@@ -1221,7 +1221,6 @@ fn actual_image_projection(
         model_owner::drive(binding, image, round, retained_signal, retained_tokens);
     }
     if !automatic {
-        drop(native_inputs);
         drop(kv_source);
         assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
         owner.unmap(kv_map);
