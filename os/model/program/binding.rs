@@ -467,14 +467,19 @@ pub unsafe fn bind<'s, 'a, 'd>(
         (None, None) => true,
         _ => false,
     };
+    let mut extra_ports = storage
+        .timing
+        .map(|timing| timing.range())
+        .into_iter()
+        .chain(workers.iter().map(|flag| flag.range()));
     if !areas.descriptors.same_bytes(storage.descriptors)
         || !descriptor_source_matches
         || !areas.push.same_bytes(storage.push)
         || !areas.signal.same_bytes(storage.signal)
-        || storage.timing.is_some_and(|timing| {
+        || extra_ports.any(|port| {
             areas
                 .extra
-                .and_then(|extra| SlotStorage::port_offset(extra, timing.range()))
+                .and_then(|extra| SlotStorage::port_offset(extra, port))
                 .is_none()
         })
     {
@@ -554,7 +559,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                 .storage()
                 .ranges()
                 .chain(operands)
-                .chain(self.workers.iter().map(|flag| flag.range()))
                 .all(|r| r.is_retained_by(mappings))
         {
             return Err(Error::Invalid);

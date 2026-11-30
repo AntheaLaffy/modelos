@@ -658,12 +658,15 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             entry::{DriverWindows, Prepared},
             execution::Flight,
             launch::{ConstantBank, LocalStorage},
-            program::{RelocationSlot, Sequence, Timing},
+            program::{CoherentFlag, RelocationSlot, Sequence, Timing},
         },
         memory::Tier,
         model::graph::ShapeClassId,
     };
-    use core::cell::UnsafeCell;
+    use core::{
+        cell::UnsafeCell,
+        sync::atomic::{AtomicU32, Ordering},
+    };
 
     let mut owner = test_support::Owner::new();
     let a = owner.map_in(Tier::Ram, 0x500000000, 32768);
@@ -692,6 +695,18 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         Timing::after_mapping(area_b.extra.unwrap().sub(32, Timing::BYTES).unwrap(), &reports_b.0)
     }
     .unwrap();
+    let flag_word = AtomicU32::new(0);
+    let flag_word_b = AtomicU32::new(0);
+    let flag = unsafe {
+        CoherentFlag::after_prepare(area.extra.unwrap().head(4).unwrap(), &flag_word, 7)
+    }
+    .unwrap();
+    let flag_b = unsafe {
+        CoherentFlag::after_prepare(area_b.extra.unwrap().head(4).unwrap(), &flag_word_b, 11)
+    }
+    .unwrap();
+    let workers = [&flag];
+    let workers_b = [&flag_b];
     let aliased_reports = SlotStorage {
         extra: Some(MappedRange::new(&alias, 25088, 32).unwrap()),
         ..area_b
@@ -767,6 +782,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     )
     .unwrap()
     .with_relocations(RelocationSlot::initialize(&mut sites));
+    recorder.declare_worker_flags(&workers).unwrap();
     recorder.time_interval(timing.range().address()).unwrap();
     let copy_slot = recorder
         .copy(area.rows.address(), metadata_port.address() + 4, 4, None)
@@ -797,6 +813,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     recorder
         .kernel(&kernel, &[0; 0x390], &[27; 16], [1, 1, 1], [256, 1, 1], 0, None)
         .unwrap();
+    recorder.publish(&flag).unwrap();
     let recorded = recorder.finish_template().unwrap();
     let key = TemplateKey {
         image: a.object(),
@@ -862,7 +879,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 first,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 None,
-                &[],
+                &workers,
             )
         },
         Err(Error::Stale)
@@ -878,7 +895,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 stale_slot,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 Some(copy),
-                &[],
+                &workers,
             )
         },
         Err(Error::Stale)
@@ -887,7 +904,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let mut mismatched = storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local());
     mismatched.descriptor_source = areas(&a).descriptor_source;
     assert!(matches!(
-        unsafe { bind(&entries, reference, binding, slot, mismatched, Some(copy), &[]) },
+        unsafe { bind(&entries, reference, binding, slot, mismatched, Some(copy), &workers) },
         Err(Error::Invalid)
     ));
     let protected = CopyOperands {
@@ -912,7 +929,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 slot,
                 storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
                 Some(copy),
-                &[],
+                &workers,
             )
         };
         assert!(matches!(bind, Err(Error::Invalid)));
@@ -960,7 +977,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             old,
             storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
             Some(copy),
-            &[],
+            &workers,
         )
     }
     .unwrap();
@@ -1024,7 +1041,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy_b),
-            &[],
+            &workers_b,
         )
     };
     assert!(matches!(old_key, Err(Error::Stale)));
@@ -1046,12 +1063,29 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy),
-            &[],
+            &workers_b,
         )
     };
     assert!(matches!(old_source, Err(Error::Invalid)));
     drop(old_source);
     assert!(staged_b.0.iter().all(|&byte| byte == 0xab));
+    let next = slots.reserve().unwrap().unwrap();
+    assert!(matches!(
+        unsafe {
+            bind(
+                &entries,
+                reference,
+                target_key,
+                next,
+                storage(
+                    area_b, &mut staged_b.0, &mut push_b, &signal_b, timing_b, windows(), local(),
+                ),
+                Some(copy_b),
+                &workers,
+            )
+        },
+        Err(Error::Invalid)
+    ));
     let next = slots.reserve().unwrap().unwrap();
     assert_eq!(next.identity().index(), 1);
     let bound_b = unsafe {
@@ -1070,7 +1104,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy_b),
-            &[],
+            &workers_b,
         )
     }
     .unwrap();
@@ -1085,6 +1119,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         None
     ));
     unsafe {
+        flag_word.store(7, Ordering::Release);
         reports.0[1].get().write_volatile(13);
         reports.0[3].get().write_volatile(54);
         signal.get().write_volatile(91);
@@ -1135,6 +1170,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         None
     ));
     unsafe {
+        flag_word_b.store(11, Ordering::Release);
         reports_b.0[1].get().write_volatile(60);
         reports_b.0[3].get().write_volatile(133);
         signal_b.get().write_volatile(91);
@@ -1156,6 +1192,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let reused = slots.reserve().unwrap().unwrap();
     assert_eq!(reused.identity().index(), current.index());
     assert!(reused.identity().generation() > current.generation());
+    // The address belongs to this slot again after the previous Step drains.
+    let next_flag = unsafe {
+        CoherentFlag::after_prepare(area.extra.unwrap().head(4).unwrap(), &flag_word, 13)
+    }
+    .unwrap();
+    let next_workers = [&next_flag];
     let bound = unsafe {
         bind(
             &entries,
@@ -1164,12 +1206,12 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             reused,
             storage(area, &mut staged.0, &mut push, &signal, timing, windows(), local()),
             Some(copy),
-            &[],
+            &next_workers,
         )
     }
     .unwrap();
     assert_eq!(bound.recording(), recording);
-    assert_eq!(
+    assert_ne!(
         &bound.storage.descriptor_bytes[..recording.bytes],
         recorded.descriptors()
     );
