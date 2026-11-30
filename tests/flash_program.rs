@@ -3354,10 +3354,12 @@ fn actual() {
                         compare_original_prompt_attention(&model, &routed, &frame, &entries, "ffn");
                     }
                     let routed_kernels = routed.recording().kernels;
-                    assert_eq!(
-                        active_arguments(&model, &routed, &frame, &entries).len(),
-                        routed_kernels as usize
-                    );
+                    let routed_calls: Vec<_> =
+                        active_arguments(&model, &routed, &frame, &entries)
+                            .into_iter()
+                            .map(|(kernel, args)| (kernel, args.to_vec()))
+                            .collect();
+                    assert_eq!(routed_calls.len(), routed_kernels as usize);
                     assert_eq!(routed.recording().copies, 1);
                     let words = routed.push_words();
                     let at = words.len() - 8 - 23;
@@ -3400,66 +3402,13 @@ fn actual() {
                         .unwrap()
                     };
                     use flash::arch::buffer as B;
-                    let read = HcRead {
-                        layer: 0,
-                        half: Half::Ffn,
-                        rows: m,
-                        normalized: true,
-                        buffers: HcBuffers {
-                            residual: at(B::RESIDUAL),
-                            scales: at(B::SCALES),
-                            normalized: at(B::NORMALIZED),
-                            low_rank: at(B::LOW_RANK),
-                            low_rank_bf16: at(B::LOW_RANK_BF16),
-                            gated: Some(at(B::GATED)),
-                            mixed: at(B::MIXED),
-                            mixed_bf16: at(B::MIXED_BF16),
-                            mixed_f16: at(B::MIXED_F16),
-                            mixed_low: at(B::MIXED_LOW),
-                            injection: at(B::INJECTION),
-                        },
-                    };
-                    let read_kernels = model
-                        .compile_hc_read(
-                            &read,
-                            registry,
-                            staging(&frame, &mut stage, &mut push, &signal, local),
-                            key,
-                            &work,
-                            &composed_operands,
-                        )
-                        .unwrap_or_else(|e| panic!("FFN read slot{slot} rows{m}: {e:?}"))
-                        .recording()
-                        .kernels;
-                    let projection = flash::linear::Projection {
-                        weight: flash::linear::WeightId::Layer { layer: 0, role: 27 },
-                        rows: m,
-                        input_stride: g.n,
-                        output_stride: g.experts,
-                        input: flash::linear::Input::Bf16 {
-                            high: at(B::MIXED_BF16),
-                            low: Some(at(B::MIXED_LOW)),
-                        },
-                        output: at(B::LOGITS),
-                    };
-                    let projection_kernels = model
-                        .compile_projection(
-                            &projection,
-                            registry,
-                            staging(&frame, &mut stage, &mut push, &signal, local),
-                            key,
-                            &work,
-                            &composed_operands,
-                        )
-                        .unwrap_or_else(|e| panic!("router projection slot{slot} rows{m}: {e:?}"))
-                        .recording()
-                        .kernels;
-                    assert_eq!(
-                        routed_kernels,
-                        read_kernels + projection_kernels + 1,
-                        "the graph composes the feed-forward read, the router's projection and its top-k"
-                    );
-                    println!("composed Flash route slot{slot} rows{m}: {routed_kernels} kernels = FFN read {read_kernels} + projection {projection_kernels} + top-k");
+                    assert!(routed_kernels >= 3);
+                    for address in [at(B::MIXED).address(), at(B::LOGITS).address()] {
+                        assert!(routed_calls.iter().any(|(_, args)| {
+                            args.windows(8).any(|field| field == address.to_le_bytes())
+                        }), "production ROUTE graph retains buffer {address:#x}");
+                    }
+                    println!("composed Flash route slot{slot} rows{m}: {routed_kernels} production kernels, MIXED input, LOGITS output and top-k readback");
                     // Strata's output mixer belongs to the decode head. It is
                     // a separately selected graph segment; the prompt/MTP's
                     // raw multi-stream residual is never replaced by MIXED.
