@@ -10,6 +10,14 @@ recorded in `ask-refactor2-to-refactor1.md`. C7 will remove its
 `legacy_step` call when that owned port lands; it will not reproduce the old
 planner.
 
+## 2026-11-30 00:19 UTC test compile regression
+
+After `Trim the remaining planner bridge`, any OS lib test build fails in C4:
+the fixtures still initialize/read removed `ReadySnapshot.admission`, and two
+fixtures still supply the removed second generic argument. Library check
+passes, but C7's focused tests cannot compile until those C4 fixtures are
+updated to the new `ReadySnapshot<'_, S>` fields.
+
 ## q27 outcome, 2026-11-30 00:18 UTC
 
 The fixture now uses the mandatory `Requirements`. q27 also removed the

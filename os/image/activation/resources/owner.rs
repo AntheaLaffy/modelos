@@ -1,9 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! Original uploaded entries and private shader-local backing, prepared on
 //! the SAME address broker, MMU, Channel, CAB5 and whole initialization Step.
-use super::body::Placed;
-use super::code::Code;
-use super::retirement::Allocation;
+use super::{
+    body::Placed,
+    code::Code,
+    plan::{
+        resource_plan, ActivationProgress, BudgetTable, PlanState, PrepareRequirements,
+        ReadyFacts, RequirementIdentity, Requirements, ResourcePlan, RoomFacts, PREPARE_BACKINGS,
+    },
+    prepare,
+    retirement::Allocation,
+};
 use crate::memory::state::transfer::MappedRange;
 use crate::{
     engine::{Device, Node, Op, Status, Step},
@@ -42,15 +49,7 @@ pub(crate) use crate::memory::state::layout::KvLayout;
 #[cfg(feature = "demand-faults")]
 use crate::memory::state::layout::TAIL_WORDS;
 use crate::memory::state::layout::ZERO_BYTES;
-mod plan;
-mod prepare;
 mod retained;
-pub use plan::{
-    resource_plan, ActivationProgress, AdmissionReservation, BudgetTable, Dependencies,
-    ExpertCapacity, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
-    ResourcePlanIdentity, RoomFacts,
-};
-use plan::{PlanState, PrepareRequirements, PREPARE_BACKINGS};
 use retained::Phase as StatePhase;
 type Source = PoolSource<'static, { objects::OBJECTS }, { objects::RANGES }, { objects::RANGES }>;
 /// The slot of the KV's extent `k` in VA order: slot 4 holds the first, the
