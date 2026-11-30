@@ -62,3 +62,8 @@ object fixtures. C6 and the shared snapshot fixtures have their own callers
 to change before the prefix module can move.
 
 C5 switches the C4 and C8 direct callers listed above in the module change.
+
+C5 switches the Qwen checkpoint range lookup to `reservation.view(live)`.
+The returned range borrows its actual MMU Mapping pins independently of
+the short-lived reservation view. The snapshot fixtures use the encoder's
+returned word count and the plan's existing byte counts.

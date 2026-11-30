@@ -282,14 +282,15 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
             })
             .collect::<Vec<_>>();
         let mut commands = vec![0; save_plan.word_count()];
-        let encoded = save_plan
+        let words = save_plan
             .encode(&mut copies, &mut commands, release, 99)
             .unwrap();
+        assert_eq!(words, commands.len());
         assert_eq!(
             (
                 save_plan.copy_count(),
-                encoded.payload_bytes,
-                encoded.transfer_bytes
+                save_plan.payload_bytes(),
+                save_plan.transfer_bytes()
             ),
             (128, 154042368, 154042368)
         );

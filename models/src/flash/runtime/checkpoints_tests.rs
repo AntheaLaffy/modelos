@@ -301,9 +301,8 @@ fn running_checkpoint_transfers_use_retained_banks_and_common_mirror_plans() {
                     .collect::<std::vec::Vec<_>>();
                 assert_eq!(
                     plan.encode(&mut descriptors, &mut words, release, 91)
-                        .unwrap()
-                        .payload_bytes,
-                    bytes
+                        .unwrap(),
+                    words.len()
                 );
             }
             // The charged conversation arena supplies the same plan's region

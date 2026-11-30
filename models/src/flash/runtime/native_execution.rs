@@ -18,7 +18,10 @@ use modelos_core::{
     gpu::{self, page_tables::Mapping},
     image::BankBinding,
     memory::{
-        state::transfer::{frame_layout, CopyPlan, Direction, FrameLayout, MappedRange},
+        state::{
+            abi::FrameLayout,
+            transfer::{frame_layout, CopyPlan, Direction, MappedRange},
+        },
         Region, SchemaWorkspace, Version,
     },
     model::graph::Graph,

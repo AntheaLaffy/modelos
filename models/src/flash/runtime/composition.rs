@@ -762,14 +762,14 @@ impl<'a> Composition<'a> {
             layout.command_capacity as usize,
         );
         let release = subrange(frame, layout.release, 4)?;
-        let encoded = plan
+        let words = plan
             .encode(copies, commands, release, value)
             .map_err(|_| Error::Invalid)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
         let submission = Submission::copy(
             key,
             frame.address() + layout.commands,
-            encoded.words as u32,
+            words as u32,
             &*pointer
                 .add(layout.release as usize)
                 .cast::<UnsafeCell<u32>>(),

@@ -112,13 +112,14 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
         })
         .collect::<Vec<_>>();
     let mut commands = vec![0; plan.word_count()];
-    let encoded = plan
+    let words = plan
         .encode(&mut copies, &mut commands, release, 99)
         .unwrap();
+    assert_eq!(words, commands.len());
     assert_eq!(
         (
-            encoded.payload_bytes,
-            encoded.transfer_bytes,
+            plan.payload_bytes(),
+            plan.transfer_bytes(),
             plan.copy_count()
         ),
         (2048, 2048, 4)

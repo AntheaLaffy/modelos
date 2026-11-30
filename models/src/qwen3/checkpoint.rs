@@ -209,14 +209,17 @@ impl<'a> KvCheckpoint<'a> {
     }
 }
 /// Locate the initialized Mappings of this reservation's pool: its first
-/// extent's, then its other extents' in VA order (`MappedRange::of_kv`).
+/// extent's, then its other extents' in VA order.
 /// Multiple aliases are refused rather than guessing a model's live bank.
 pub(crate) fn mapping<'a>(
     live: &'a [&'a Mapping],
     reservation: &KvReservation,
 ) -> Result<MappedRange<'a>> {
-    MappedRange::of_kv(live, reservation).map_err(|error| match error {
-        modelos_core::gpu::Error::Missing => Error::State,
-        _ => Error::Invalid,
-    })
+    reservation
+        .view(live)
+        .map(|view| view.range())
+        .map_err(|error| match error {
+            modelos_core::gpu::Error::Missing => Error::State,
+            _ => Error::Invalid,
+        })
 }

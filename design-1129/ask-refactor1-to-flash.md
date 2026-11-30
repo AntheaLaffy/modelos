@@ -8,3 +8,7 @@ change as the C5 module move.
 
 C5 switches those direct callers in the same module change. The disk
 movement and shared snapshot fixtures also switch their imports there.
+
+C5 also switches the direct FrameLayout import in native_execution and the
+CopyPlan encoding callers in composition and its checkpoint fixture. The
+encoder returns its word count directly. The descriptor layout is unchanged.

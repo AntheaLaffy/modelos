@@ -2,12 +2,12 @@
 //! One checked state-transfer plan over real retained Mapping owners.
 //! No channel/callback/phase loop: the Engine posts the encoded Program with
 //! gpu::execution::GpuDevice and routes its exact completion to Memory.
+use super::abi::FrameLayout;
 use crate::gpu::{
     dma::{self, DmaCopy},
     page_tables::Mapping,
     Error, Result,
 };
-pub use crate::memory::state::abi::FrameLayout;
 use crate::memory::{state::Region, ObjectId};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -183,7 +183,7 @@ impl<'a> MappedRange<'a> {
     /// extents' Mappings: the first extent's anywhere, the others one after
     /// another in VA order (`Resources::mappings`). Two Mappings of one
     /// extent are refused (Invalid) rather than guessing a live bank.
-    pub fn of_kv(
+    pub(super) fn of_kv(
         live: &'a [&'a Mapping],
         reservation: &crate::memory::KvReservation,
     ) -> Result<Self> {
@@ -325,12 +325,6 @@ pub struct CopyPlan<'a> {
     transferred: u64,
     copies: usize,
     words: usize,
-}
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Encoded {
-    pub words: usize,
-    pub payload_bytes: u64,
-    pub transfer_bytes: u64,
 }
 impl<'a> CopyPlan<'a> {
     /// Refuse physical aliases as well as VA overlaps. Different virtual aliases
@@ -517,7 +511,7 @@ impl<'a> CopyPlan<'a> {
         commands: &mut [u32],
         release: MappedRange<'_>,
         value: u32,
-    ) -> Result<Encoded> {
+    ) -> Result<usize> {
         if commands.len() < self.words {
             return Err(Error::Bounds);
         }
@@ -528,11 +522,7 @@ impl<'a> CopyPlan<'a> {
         if self.copies > 1 {
             dma::batch_pipelined(&copies[1..self.copies], &mut commands[11..words])?;
         }
-        Ok(Encoded {
-            words,
-            payload_bytes: self.payload,
-            transfer_bytes: self.transferred,
-        })
+        Ok(words)
     }
 }
 

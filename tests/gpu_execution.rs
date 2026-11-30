@@ -432,7 +432,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         value: 0,
     });
     let mut commands = [0; 28];
-    let encoded = plan
+    let words = plan
         .encode(
             &mut copies,
             &mut commands,
@@ -460,7 +460,7 @@ fn checkpoint_restore_mirror_is_one_program_and_cancellation_drains_the_same_ste
         Submission::new(
             key(0),
             0x50000,
-            encoded.words as u32,
+            words as u32,
             &release_word,
             9,
             &operands,

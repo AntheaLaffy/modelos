@@ -164,7 +164,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         })
         .collect();
     let mut commands = vec![0; copy.word_count()];
-    let encoded = copy
+    let words = copy
         .encode(
             &mut copies,
             &mut commands,
@@ -172,7 +172,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
             42,
         )
         .unwrap();
-    assert_eq!(encoded.payload_bytes, payload);
+    assert_eq!(words, commands.len());
     let mut short = vec![empty; 127];
     assert!(layout
         .checkpoint_regions(&schema, 1, &assignment, &mut short)

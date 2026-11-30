@@ -1483,7 +1483,7 @@ impl Store {
                 cmd_cpu.add(commands_at as usize).cast::<u32>(),
                 f.frame.command_capacity as usize,
             );
-            let encoded = plan
+            let words = plan
                 .encode(copies, commands, release, 1)
                 .map_err(|_| Error::Invalid)?;
             let signal: &'static UnsafeCell<u32> = &*cmd_cpu.add(release_at as usize).cast();
@@ -1504,7 +1504,7 @@ impl Store {
             let submission = Submission::copy(
                 key,
                 cmd_map.virtual_address() + commands_at,
-                encoded.words as u32,
+                words as u32,
                 signal,
                 1,
                 refs,

@@ -756,19 +756,20 @@ pub struct KvReservation {
 }
 /// Request token slots and the original contiguous VA over the held
 /// allocations. Physical extent boundaries do not renumber kernel slots.
-pub struct KvView<'a> {
-    lease: &'a KvReservation,
-    range: super::transfer::MappedRange<'a>,
+pub struct KvView<'lease, 'mapping> {
+    lease: &'lease KvReservation,
+    range: super::transfer::MappedRange<'mapping>,
 }
 
-impl<'a> KvView<'a> {
-    pub fn range(&self) -> super::transfer::MappedRange<'a> {
+impl<'lease, 'mapping> KvView<'lease, 'mapping> {
+    /// The range keeps its original Mapping pins for its own lifetime.
+    pub fn range(&self) -> super::transfer::MappedRange<'mapping> {
         self.range
     }
 
     /// One logical page as the original kernel's slot table addresses it.
     /// Its borrowed reservation keeps every backing extent pinned.
-    pub fn page(&self, index: u32) -> Result<KvPage<'a>> {
+    pub fn page(&self, index: u32) -> Result<KvPage<'lease>> {
         let first = index
             .checked_mul(self.lease.granule)
             .ok_or(Error::Capacity)?;
@@ -783,7 +784,7 @@ impl<'a> KvView<'a> {
     /// Borrow a committed page for a reader that may outlive admission for
     /// another Request. Its Mapping and reservation stay held. Writers can
     /// reserve a separate private span while these readers remain.
-    pub fn read_page(&self, index: u32) -> Result<KvPageReader<'a>> {
+    pub fn read_page(&self, index: u32) -> Result<KvPageReader<'lease, 'mapping>> {
         let mut page = self.page(index)?;
         if self.lease.writer().is_some() {
             return Err(Error::Busy);
@@ -818,14 +819,14 @@ impl<'a> KvView<'a> {
 /// One counted reader of committed token slots. A submitted reader keeps this
 /// object in its Flight until actual drainage so the source stays immutable.
 #[must_use]
-pub struct KvPageReader<'a> {
-    page: KvPage<'a>,
+pub struct KvPageReader<'lease, 'mapping> {
+    page: KvPage<'lease>,
     version: Version,
-    range: super::transfer::MappedRange<'a>,
+    range: super::transfer::MappedRange<'mapping>,
 }
 
-impl<'a> KvPageReader<'a> {
-    pub fn page(&self) -> &KvPage<'a> {
+impl<'lease, 'mapping> KvPageReader<'lease, 'mapping> {
+    pub fn page(&self) -> &KvPage<'lease> {
         &self.page
     }
 
@@ -833,20 +834,20 @@ impl<'a> KvPageReader<'a> {
         self.version
     }
 
-    pub fn range(&self) -> super::transfer::MappedRange<'a> {
+    pub fn range(&self) -> super::transfer::MappedRange<'mapping> {
         self.range
     }
 }
 
-impl Drop for KvPageReader<'_> {
+impl Drop for KvPageReader<'_, '_> {
     fn drop(&mut self) {
         let readers = &self.page.lease.readers;
         readers.set(readers.get() - 1);
     }
 }
 
-pub struct KvPage<'a> {
-    lease: &'a KvReservation,
+pub struct KvPage<'lease> {
+    lease: &'lease KvReservation,
     first_slot: u32,
     tokens: u32,
 }
@@ -866,10 +867,10 @@ impl KvPage<'_> {
 }
 
 impl KvReservation {
-    pub fn view<'a>(
-        &'a self,
-        mappings: &'a [&'a crate::gpu::page_tables::Mapping],
-    ) -> crate::gpu::Result<KvView<'a>> {
+    pub fn view<'lease, 'mapping>(
+        &'lease self,
+        mappings: &'mapping [&'mapping crate::gpu::page_tables::Mapping],
+    ) -> crate::gpu::Result<KvView<'lease, 'mapping>> {
         Ok(KvView {
             lease: self,
             range: super::transfer::MappedRange::of_kv(mappings, self)?,

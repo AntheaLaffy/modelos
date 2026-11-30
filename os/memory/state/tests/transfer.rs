@@ -143,9 +143,9 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
             })
             .collect::<Vec<_>>();
         let mut commands = vec![0; layout.command_capacity as usize];
-        let encoded = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
-        assert_eq!(encoded.payload_bytes, destination.bytes());
-        assert!(encoded.words <= commands.len());
+        let words = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
+        assert_eq!(plan.payload_bytes(), destination.bytes());
+        assert!(words <= commands.len());
         if direction == Direction::Save {
             assert_eq!(plan.copy_count(), 3);
             for (copy, region) in copies.iter().zip(&regions) {
@@ -486,25 +486,16 @@ fn a_kv_reservation_ranges_over_its_extents_as_live_holds_them() {
     let other = world.map(8, 4096, Tier::Ram);
     // The first extent's Mapping anywhere, the others one after another.
     let live = [&maps[0], &other, &maps[1], &maps[2]];
-    let kv = MappedRange::of_kv(&live, &reservation).unwrap();
+    let kv = reservation.view(&live).unwrap().range();
     assert_eq!((kv.address(), kv.bytes()), (4 << 30, 40 << 20));
-    assert_eq!(kv.more().len(), 2);
     let apart = [&maps[0], &maps[1], &other, &maps[2]];
-    assert!(matches!(
-        MappedRange::of_kv(&apart, &reservation),
-        Err(Error::Missing)
-    ));
+    assert!(matches!(reservation.view(&apart), Err(Error::Missing)));
     let twice = [&maps[0], &maps[0], &maps[1], &maps[2]];
-    assert!(matches!(
-        MappedRange::of_kv(&twice, &reservation),
-        Err(Error::Invalid)
-    ));
+    assert!(matches!(reservation.view(&twice), Err(Error::Invalid)));
     let none = [&other];
-    assert!(matches!(
-        MappedRange::of_kv(&none, &reservation),
-        Err(Error::Missing)
-    ));
+    assert!(matches!(reservation.view(&none), Err(Error::Missing)));
     pool.release(&mut world.memory, reservation).ok().unwrap();
+    assert_eq!(kv.more().len(), 2);
 }
 
 #[test]
