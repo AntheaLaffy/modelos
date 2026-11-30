@@ -521,7 +521,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         *slot = Some(RuntimeSlot::new(binding));
         if matches!(self.state_contract.draft, port::HistoryWrites::Shadowed) {
             let worker = &self.mtp_worker;
-            let cpu = match worker.bind(self.facts.vocab) {
+            let cpu = match worker.bind() {
                 Ok(cpu) => cpu,
                 Err(error) => {
                     return Err(BindFailure::Binding(

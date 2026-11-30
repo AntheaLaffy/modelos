@@ -431,10 +431,7 @@ impl<'a> MtpWorker<'a> {
             protected: UnsafeCell::new([const { MaybeUninit::uninit() }; 8]),
         }
     }
-    pub(crate) unsafe fn bind(
-        &'a self,
-        _vocab: u32,
-    ) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
+    pub(crate) unsafe fn bind(&'a self) -> Result<modelos_core::engine::CpuDevice<'a, 1>> {
         if (*self.assignment.get()).is_some() {
             return Err(Error::State);
         }

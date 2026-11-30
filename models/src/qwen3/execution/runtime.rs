@@ -26,7 +26,6 @@ pub struct RuntimeSlot<'a> {
     activation_id: u64,
     state: State<'a>,
     cpu: Option<modelos_core::engine::CpuDevice<'a, 1>>,
-    mtp_worker: Option<&'a super::mtp::MtpWorker<'a>>,
 }
 impl<'a> RuntimeSlot<'a> {
     pub fn new(binding: Binding<'a>) -> Self {
@@ -34,7 +33,6 @@ impl<'a> RuntimeSlot<'a> {
             activation_id: binding.activation_id(),
             state: State::Binding(binding),
             cpu: None,
-            mtp_worker: None,
         }
     }
     pub(crate) fn attach_mtp_worker(
@@ -47,7 +45,6 @@ impl<'a> RuntimeSlot<'a> {
         } else {
             unreachable!("initial hybrid binding");
         }
-        self.mtp_worker = Some(worker);
         self.cpu = Some(cpu);
     }
     /// Borrow only an initial/refused binding; a loaded owner cannot be rebound.
@@ -418,7 +415,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         if !matches!(&self.state, State::Native(native) if native.is_idle()) {
             return Err(Error::State);
         }
-        if let Some(worker) = self.mtp_worker {
+        if let Some(worker) = self.native().compiler.mtp_worker {
             worker.stop()?;
         }
         let state = core::mem::replace(&mut self.state, State::Moving);
