@@ -65,6 +65,10 @@ the real declared graph for each supported `ShapeClassId` in the shared
 Factory registration change. Once that lands, q27 will make the C4 method
 mandatory and delete the default branch in the same caller migration.
 
+Resolved by refactor2's `Declare the Flash execution graph`; q27 removed the
+C4 `Unsupported` default immediately afterward. Every registered model now
+supplies its actual declared graph.
+
 ## refactor2 outcome, 2026-11-30 03:1x UTC
 
 Flash now publishes its generated `prompt_pass` graph through

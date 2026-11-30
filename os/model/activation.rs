@@ -171,16 +171,10 @@ pub trait Model<'a> {
     /// Immutable facts from the admitted Image.
     fn facts(&self) -> Header;
     /// Resolve one Image-declared execution shape for the shared compiler.
-    ///
-    /// The default keeps every existing native or graph model on its original
-    /// preparation path. Implementations opt in only after their Image owns a
-    /// validated Graph and the selected shape has a fixed binding contract.
     fn execution_graph(
         &self,
-        _shape: crate::model::graph::ShapeClassId,
-    ) -> crate::gpu::Result<crate::model::ModelGraphBinding<'_>> {
-        Err(crate::gpu::Error::Unsupported)
-    }
+        shape: crate::model::graph::ShapeClassId,
+    ) -> crate::gpu::Result<crate::model::ModelGraphBinding<'_>>;
     /// Declare which state groups a prepared Step may write.
     /// Every model states its actual KV and history ownership; there is no
     /// implicit recovery contract.
