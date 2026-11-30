@@ -3,7 +3,7 @@
 use super::Sequence;
 use crate::{
     gpu,
-    model::graph::{walk, Graph, Places, Resolved},
+    model::graph::{compose, Graph, Places, Resolved},
     Error,
 };
 
@@ -23,7 +23,7 @@ pub fn compose_program<'a>(
     mut emit: impl FnMut(&mut Sequence<'a>, &str, u32, u32, &[Resolved]) -> gpu::Result<()>,
 ) -> gpu::Result<usize> {
     sequence.append(|sequence| {
-        walk(
+        compose(
             graph,
             places,
             layers,

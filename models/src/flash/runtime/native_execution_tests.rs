@@ -273,7 +273,7 @@ fn banked_gdn(
         maps: &'m [&'a Mapping],
         calls: RefCell<Vec<(u32, Vec<u8>, [u32; 3], [u32; 3])>>,
     }
-    impl graph::Vocabulary for Trace<'_, '_, '_> {
+    impl Trace<'_, '_, '_> {
         fn emit(
             &self,
             op: &str,
@@ -335,12 +335,13 @@ fn banked_gdn(
         };
         graph::compose(
             &graph,
-            &trace,
             &Ports(&inputs),
             0..1,
             1 << arch::segment::ATTENTION,
             3,
             arena.virtual_address(),
+            core::convert::identity,
+            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
         )
         .unwrap();
         let calls = trace.calls.borrow();
@@ -1012,7 +1013,7 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
         maps: &'m [&'a Mapping],
         calls: RefCell<Vec<(Vec<u8>, [u32; 3])>>,
     }
-    impl graph::Vocabulary for Trace<'_, '_, '_> {
+    impl Trace<'_, '_, '_> {
         fn emit(
             &self,
             op: &str,
@@ -1185,12 +1186,13 @@ fn banked_qsa(owner: &mut Owner, model: &Model<'_>, banks: &[BankBinding<'_>], s
             };
             graph::compose(
                 &graph,
-                &trace,
                 &ports,
                 layer..layer + 1,
                 1 << arch::segment::ATTENTION,
                 3,
                 arena.virtual_address(),
+                core::convert::identity,
+                |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
             )
             .unwrap();
             let calls = trace.calls.borrow();

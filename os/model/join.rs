@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Image-declared Join points and borrowed policy split tables.
 //! No strategy selection, allocation, source acquisition or device execution.
-use super::graph::{self, Graph, Operand, Places, Resolved, Vocabulary};
+use super::graph::{self, Graph, Operand, Places, Resolved};
 use crate::{Error, Result};
-use core::cell::{RefCell, UnsafeCell};
+use core::cell::UnsafeCell;
 
 pub const OPERATION: &str = "join";
 mod plan;
@@ -102,36 +102,32 @@ impl Declaration {
         })
     }
 }
-struct Reader<F>(RefCell<F>);
-impl<F: FnMut(Declaration) -> Result<()>> Vocabulary for Reader<F> {
-    fn emit(&self, operation: &str, layer: u32, rows: u32, operands: &[Resolved]) -> Result<()> {
-        if operation != OPERATION {
-            return Err(Error::Invalid);
-        }
-        (self.0.borrow_mut())(Declaration::from_operands(layer, rows, operands)?)
-    }
-}
-/// Resolve the selected Join segment through the one OS composer. This
-/// vocabulary reads declarations, without recording or posting another loop.
+/// Read the declarations emitted by the selected Join segment.
 pub fn resolve(
     graph: &Graph<'_>,
     places: &dyn Places,
     layers: core::ops::Range<u32>,
     segment: u32,
     rows: u32,
-    read: impl FnMut(Declaration) -> Result<()>,
+    mut read: impl FnMut(Declaration) -> Result<()>,
 ) -> Result<usize> {
     if segment >= 32 {
         return Err(Error::Invalid);
     }
     graph::compose(
         graph,
-        &Reader(RefCell::new(read)),
         places,
         layers,
         1 << segment,
         rows,
         0,
+        core::convert::identity,
+        |operation, layer, rows, operands| {
+            if operation != OPERATION {
+                return Err(Error::Invalid);
+            }
+            read(Declaration::from_operands(layer, rows, operands)?)
+        },
     )
 }
 

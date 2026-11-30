@@ -28,7 +28,7 @@ mod flash_registry;
 
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         assert_eq!(rows, 1);
         self.0.borrow_mut().push((op.into(), o.to_vec()));
@@ -81,22 +81,24 @@ fn native_input_prefix_keeps_e9_branches_without_its_hc_or_cache_suffix() {
             let full_trace = Trace::default();
             graph::compose(
                 &prefix,
-                &prefix_trace,
                 &PrefixPorts,
                 0..1,
                 u32::MAX,
                 1,
                 0xd000000000,
+                core::convert::identity,
+                |op, layer, rows, operands| prefix_trace.emit(op, layer, rows, operands),
             )
             .unwrap();
             graph::compose(
                 &full,
-                &full_trace,
                 &PrefixPorts,
                 0..1,
                 u32::MAX,
                 1,
                 0xd000000000,
+                core::convert::identity,
+                |op, layer, rows, operands| full_trace.emit(op, layer, rows, operands),
             )
             .unwrap();
             let prefix_calls = prefix_trace.0.borrow();
@@ -136,7 +138,16 @@ fn mtp_rest_graph_carries_both_writes_and_selects_raw_residual_after_its_own_hea
                 let arena = 0xd000000000;
                 let mut offsets = [0; MAX_BUFFERS];
                 graph.layout(1, &mut offsets).unwrap();
-                graph::compose(&graph, &trace, &Addresses, 0..1, u32::MAX, 1, arena).unwrap();
+                graph::compose(
+                    &graph,
+                    &Addresses,
+                    0..1,
+                    u32::MAX,
+                    1,
+                    arena,
+                    core::convert::identity,
+                    |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
+                ).unwrap();
                 let calls = trace.0.borrow();
                 let address = |role| Addresses.live(0, role).unwrap().0;
                 let find = |op| &calls.iter().find(|c| c.0 == op).unwrap().1;

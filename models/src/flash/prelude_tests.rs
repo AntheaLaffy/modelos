@@ -17,7 +17,7 @@ struct Probe<'a, 'image> {
     batch: &'a [Work],
     calls: RefCell<Vec<Launch>>,
 }
-impl graph::Vocabulary for Probe<'_, '_> {
+impl Probe<'_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, operands: &[Resolved]) -> modelos_core::Result<()> {
         let range = |i: usize| {
             program::locate(self.operands, operands[i].value, operands[i].bytes).unwrap()
@@ -163,12 +163,13 @@ fn native_decode_prelude_arguments_match_the_captured_launches() {
                 assert_eq!(
                     graph::compose(
                         &graph,
-                        &probe,
                         &Ports(&model),
                         0..1,
                         1 << arch::segment::PRELUDE,
                         rows,
-                        arena.virtual_address()
+                        arena.virtual_address(),
+                        core::convert::identity,
+                        |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
                     )
                     .unwrap(),
                     5

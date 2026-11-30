@@ -19,16 +19,15 @@ use super::{
     qsa::{Buffers as QsaBuffers, PositionRows, Qsa},
     Model,
 };
-use core::cell::{Cell, RefCell};
 use modelos_core::image::BankBinding;
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::model::graph::{compose, Graph, Operand, Places, Resolved};
+use modelos_core::model::graph::{Graph, Operand, Places, Resolved};
 use modelos_core::{
     gpu::{
         self,
         execution::Key,
         page_tables::Mapping,
-        program::{Sequence, Storage},
+        program::{compose_program, Sequence, Storage},
     },
     Work,
 };
@@ -510,14 +509,13 @@ impl<'plan, 'a> StateBanks<'plan, 'a> {
     }
 }
 
-struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
+struct Vocabulary<'plan, 'a, 'image> {
     model: &'a Model<'image>,
     banks: StateBanks<'plan, 'a>,
     /// Kernel input metadata consumed only while the common recorder runs.
     batch: &'plan [Work],
     operands: &'a [&'a Mapping],
     private: [MappedRange<'a>; 3],
-    sequence: RefCell<&'s mut Sequence<'record>>,
     registry: Registry<'a>,
     plans: &'plan [GroupPlan<'plan, 'a, 'image>],
     tokens: &'plan [u32],
@@ -525,7 +523,6 @@ struct Vocabulary<'s, 'record, 'plan, 'a, 'image> {
     mtp: MtpRows,
     /// The round's QSA position records, published by the caller.
     positions: Option<PositionRows<'a>>,
-    failure: Cell<Option<gpu::Error>>,
 }
 
 fn half(value: u64) -> gpu::Result<Half> {
@@ -536,13 +533,20 @@ fn half(value: u64) -> gpu::Result<Half> {
     }
 }
 
-impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
+impl<'a> Vocabulary<'_, 'a, '_> {
     /// Operand `i` as the retained mapping range it names.
     fn range(&self, o: &[Resolved], i: usize) -> gpu::Result<MappedRange<'a>> {
         let r = o.get(i).ok_or(gpu::Error::Invalid)?;
         program::locate(self.operands, r.value, r.bytes)
     }
-    fn emit_inner(&self, op: &str, layer: u32, rows: u32, o: &[Resolved]) -> gpu::Result<()> {
+    fn emit(
+        &self,
+        sequence: &mut Sequence<'_>,
+        op: &str,
+        layer: u32,
+        rows: u32,
+        o: &[Resolved],
+    ) -> gpu::Result<()> {
         let range = |i: usize| self.range(o, i);
         let value =
             |i: usize| -> gpu::Result<u64> { Ok(o.get(i).ok_or(gpu::Error::Invalid)?.value) };
@@ -574,8 +578,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
         } else {
             &self.private[..]
         };
-        let mut sequence = self.sequence.borrow_mut();
-        let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut sequence, call);
+        let mut sink = |call: Call<'_>| self.model.record_call(self.registry, &mut *sequence, call);
         match op {
             "native_mtp_hc" => {
                 use super::native_mtp_hc::Phase;
@@ -662,7 +665,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         self.registry,
                         &self.private,
                         self.operands,
-                        &mut sequence,
+                        &mut *sequence,
                     )?;
                 }
                 Ok(())
@@ -711,7 +714,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 }
                 self.model
                     .native_combine_calls(&p, private, self.operands, &mut |call| {
-                        self.model.record_call(self.registry, &mut sequence, call)
+                        self.model.record_call(self.registry, &mut *sequence, call)
                     })
             }
             "native_quantize" => self.model.native_quantize_calls(
@@ -837,7 +840,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         self.registry,
                         private,
                         self.operands,
-                        &mut sequence,
+                        &mut *sequence,
                     )?;
                 }
                 Ok(())
@@ -860,7 +863,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     self.registry,
                     private,
                     self.operands,
-                    &mut sequence,
+                    &mut *sequence,
                 )
             }
             "mtp_rms" => {
@@ -1479,7 +1482,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 private,
                 self.batch,
                 self.operands,
-                &mut sequence,
+                &mut *sequence,
             ),
             "hc_output" => {
                 let p = Output {
@@ -1647,7 +1650,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     self.registry,
                     private,
                     self.operands,
-                    &mut sequence,
+                    &mut *sequence,
                 )?;
                 let input = ChoiceInput {
                     experts: g.experts,
@@ -1676,7 +1679,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                     private,
                     self.batch,
                     self.operands,
-                    &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                    &mut |call| self.model.record_call(self.registry, &mut *sequence, call),
                 )?;
                 let pairs = u64::from(rows) * u64::from(g.top_k);
                 // Only integer metadata is read back. The Program's tail fence
@@ -1694,7 +1697,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         self.registry,
                         private,
                         self.operands,
-                        &mut sequence,
+                        &mut *sequence,
                     )?;
                 }
                 Ok(())
@@ -1705,7 +1708,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 self.registry,
                 private,
                 self.operands,
-                &mut sequence,
+                &mut *sequence,
             ),
 
             "expert_groups" => {
@@ -1811,7 +1814,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                 private,
                                 self.operands,
                                 &mut |call| {
-                                    self.model.record_call(self.registry, &mut sequence, call)
+                                    self.model.record_call(self.registry, &mut *sequence, call)
                                 },
                             )?
                         }
@@ -1822,25 +1825,25 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                 private,
                                 self.batch,
                                 self.operands,
-                                &mut sequence,
+                                &mut *sequence,
                             )?
                         }
                         ExpertOp::ScanGroup(p) if p.gather.layer == layer => self
                             .model
                             .group_calls(p, private, self.batch, self.operands, &mut |call| {
-                                self.model.record_call(self.registry, &mut sequence, call)
+                                self.model.record_call(self.registry, &mut *sequence, call)
                             })?,
                         ExpertOp::Quantize(p) if p.layer == layer => self.model.quantize_calls(
                             p,
                             private,
                             self.batch,
                             self.operands,
-                            &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                            &mut |call| self.model.record_call(self.registry, &mut *sequence, call),
                         )?,
                         ExpertOp::Resident(p) if p.gather.layer == layer => self
                             .model
                             .group_calls(p, private, self.batch, self.operands, &mut |call| {
-                                self.model.record_call(self.registry, &mut sequence, call)
+                                self.model.record_call(self.registry, &mut *sequence, call)
                             })?,
                         ExpertOp::Streamed(p) if p.layer == layer => {
                             self.model.streamed_group_sequence(
@@ -1849,7 +1852,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                 private,
                                 self.batch,
                                 self.operands,
-                                &mut sequence,
+                                &mut *sequence,
                             )?
                         }
                         ExpertOp::Mixed(p) if p.layer == layer => {
@@ -1859,7 +1862,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                                 private,
                                 self.batch,
                                 self.operands,
-                                &mut sequence,
+                                &mut *sequence,
                             )?;
                         }
                         ExpertOp::Hidden(p) if p.layer == layer => self.model.hidden_calls(
@@ -1867,7 +1870,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                             private,
                             self.batch,
                             self.operands,
-                            &mut |call| self.model.record_call(self.registry, &mut sequence, call),
+                            &mut |call| self.model.record_call(self.registry, &mut *sequence, call),
                         )?,
                         _ => return Err(gpu::Error::Invalid),
                     }
@@ -1894,12 +1897,12 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                         self.registry,
                         &self.private,
                         self.operands,
-                        &mut sequence,
+                        &mut *sequence,
                     )?;
                 }
                 self.model
                     .shared_calls(&p, private, self.batch, self.operands, &mut |call| {
-                        self.model.record_call(self.registry, &mut sequence, call)
+                        self.model.record_call(self.registry, &mut *sequence, call)
                     })
             }
             "combine" => {
@@ -1935,7 +1938,7 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
                 }
                 self.model
                     .combine_calls(&p, private, self.batch, self.operands, &mut |call| {
-                        self.model.record_call(self.registry, &mut sequence, call)
+                        self.model.record_call(self.registry, &mut *sequence, call)
                     })
             }
             "hc_write" => {
@@ -1964,21 +1967,6 @@ impl<'a> Vocabulary<'_, '_, '_, 'a, '_> {
             }
             _ => Err(gpu::Error::Unsupported),
         }
-    }
-}
-
-impl modelos_core::model::graph::Vocabulary for Vocabulary<'_, '_, '_, '_, '_> {
-    fn emit(
-        &self,
-        op: &str,
-        layer: u32,
-        rows: u32,
-        operands: &[Resolved],
-    ) -> modelos_core::Result<()> {
-        self.emit_inner(op, layer, rows, operands).map_err(|error| {
-            self.failure.set(Some(error));
-            modelos_core::Error::Invalid
-        })
     }
 }
 
@@ -2478,17 +2466,15 @@ impl<'image> Model<'image> {
                     batch: input_work,
                     operands,
                     private,
-                    sequence: RefCell::new(sequence),
                     registry,
                     plans,
                     tokens,
                     mtp,
                     positions,
-                    failure: Cell::new(None),
                 };
-                match compose(
+                compose_program(
+                    sequence,
                     graph,
-                    &vocabulary,
                     &PlanPlaces {
                         model: self,
                         places,
@@ -2498,10 +2484,11 @@ impl<'image> Model<'image> {
                     segments,
                     rows,
                     arena,
-                ) {
-                    Ok(_) => Ok(()),
-                    Err(_) => Err(vocabulary.failure.take().unwrap_or(gpu::Error::Invalid)),
-                }
+                    |sequence, op, layer, rows, operands| {
+                        vocabulary.emit(sequence, op, layer, rows, operands)
+                    },
+                )
+                .map(|_| ())
             })?
             .with_bank(banks.primary());
         // The plan borrows its coherent flags for the Program's entire lifetime;

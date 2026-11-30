@@ -113,7 +113,7 @@ fn native_ffn_graph_connects_original_stages_across_existing_join_split_points()
     }
     #[derive(Default)]
     struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-    impl graph::Vocabulary for Trace {
+    impl Trace {
         fn emit(
             &self,
             op: &str,
@@ -139,12 +139,13 @@ fn native_ffn_graph_connects_original_stages_across_existing_join_split_points()
                 let arena = 0xd000000000;
                 graph::compose(
                     &graph,
-                    &trace,
                     &Ports,
                     layer..layer + 1,
                     u32::MAX,
                     rows,
                     arena,
+                    core::convert::identity,
+                    |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                 )
                 .unwrap();
                 let calls = trace.0.borrow();
@@ -216,24 +217,26 @@ fn native_ffn_graph_connects_original_stages_across_existing_join_split_points()
                 let route = Trace::default();
                 graph::compose(
                     &graph,
-                    &route,
                     &Ports,
                     layer..layer + 1,
                     1 << S::ROUTE,
                     rows,
                     arena,
+                    core::convert::identity,
+                    |op, layer, rows, operands| route.emit(op, layer, rows, operands),
                 )
                 .unwrap();
                 assert_eq!(route.0.borrow().last().unwrap().0, "route_readback");
                 let rest = Trace::default();
                 graph::compose(
                     &graph,
-                    &rest,
                     &Ports,
                     layer..layer + 1,
                     (1 << S::SHARED) | (1 << S::GROUPS) | (1 << S::EXPERTS),
                     rows,
                     arena,
+                    core::convert::identity,
+                    |op, layer, rows, operands| rest.emit(op, layer, rows, operands),
                 )
                 .unwrap();
                 assert_eq!(rest.0.borrow().first().unwrap().0, "native_expert_input");

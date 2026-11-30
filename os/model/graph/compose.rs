@@ -14,15 +14,6 @@ pub struct Resolved {
     pub bytes: u64,
 }
 
-/// The kernel vocabulary a graph's stages name. A model registers its
-/// operations here once; the composer stays the same for every model.
-pub trait Vocabulary {
-    /// Emit operation `op`'s launches for `layer` and a round of `rows`,
-    /// into the round the vocabulary is recording; the launches' form is the
-    /// vocabulary's own.
-    fn emit(&self, op: &str, layer: u32, rows: u32, operands: &[Resolved]) -> Result<()>;
-}
-
 /// What `compose` asks of the Instance: where a weight role of a layer, a
 /// state group and a layer's Live role are.
 pub trait Places {
@@ -31,35 +22,11 @@ pub trait Places {
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
 }
 
-/// Compose one round: for each layer in `layers` (a whole pass, or the layers
-/// one Step runs), each stage that applies to
-/// it, in the graph's order, resolved against the arena at `arena` (laid out
-/// by `layout` for the same `rows`) and `places`, emitted through
-/// `vocabulary`. Only stages whose segment has its bit set in `segments` run.
-/// Stages with `every` 0 run once at their layer. Returns how
-/// many stage instances were emitted.
-pub fn compose(
-    graph: &Graph<'_>,
-    vocabulary: &dyn Vocabulary,
-    places: &dyn Places,
-    layers: core::ops::Range<u32>,
-    segments: u32,
-    rows: u32,
-    arena: u64,
-) -> Result<usize> {
-    walk(
-        graph,
-        places,
-        layers,
-        segments,
-        rows,
-        arena,
-        core::convert::identity,
-        |op, layer, rows, operands| vocabulary.emit(op, layer, rows, operands),
-    )
-}
-
-pub(crate) fn walk<E>(
+/// Resolve each selected stage in layer order and emit its operands.
+/// The arena must use the graph's layout for the same number of rows.
+/// Returns the number of emitted stage instances.
+#[allow(clippy::too_many_arguments)]
+pub fn compose<E>(
     graph: &Graph<'_>,
     places: &dyn Places,
     layers: core::ops::Range<u32>,

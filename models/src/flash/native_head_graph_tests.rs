@@ -70,7 +70,7 @@ struct Slice<'m, 'a, 'image> {
     maps: &'m [&'a Mapping],
     calls: RefCell<Vec<Observed>>,
 }
-impl graph::Vocabulary for Slice<'_, '_, '_> {
+impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
         let range = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
@@ -216,12 +216,13 @@ fn full_native_head_connects_original_calls_and_preserves_residuals() {
                 assert_eq!(
                     graph::compose(
                         &graph,
-                        &slice,
                         &Ports(&residual),
                         0..1,
                         1 << arch::segment::HEAD,
                         rows,
-                        arena.virtual_address()
+                        arena.virtual_address(),
+                        core::convert::identity,
+                        |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                     )
                     .unwrap(),
                     5

@@ -19,7 +19,7 @@ mod support;
 
 #[derive(Default)]
 struct Walk(RefCell<Vec<(u32, Vec<Resolved>)>>);
-impl graph::Vocabulary for Walk {
+impl Walk {
     fn emit(&self, op: &str, _: u32, rows: u32, operands: &[Resolved]) -> Result<()> {
         if op == "mtp_hc" {
             self.0.borrow_mut().push((rows, operands.to_vec()));
@@ -160,12 +160,13 @@ fn charged_e9_rows_skip_exact_cells_and_keep_a_three_row_tail() {
                     assert_eq!(
                         graph::compose(
                             &prepared.graph,
-                            &probe,
                             &prepared,
                             0..1,
                             prepared.segments,
                             rows,
-                            prepared.arena.address()
+                            prepared.arena.address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
                         if setup { 14 } else { 13 }

@@ -17,7 +17,7 @@ mod support;
 
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         assert_eq!(rows, 1);
         self.0.borrow_mut().push((op.into(), o.to_vec()));
@@ -142,12 +142,13 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                 let trace = Trace::default();
                 graph::compose(
                     frame.graph(),
-                    &trace,
                     &places,
                     0..1,
                     u32::MAX,
                     1,
                     frame.arena().unwrap().address(),
+                    core::convert::identity,
+                    |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                 )
                 .unwrap();
                 let calls = trace.0.borrow();
@@ -223,12 +224,13 @@ fn charged_mtp_records_dense_setup_chain_ports_and_counter_copy_use_original_con
                         .unwrap();
                     graph::compose(
                         next.graph(),
-                        &trace,
                         &places,
                         0..1,
                         u32::MAX,
                         1,
                         next.arena().unwrap().address(),
+                        core::convert::identity,
+                        |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                     )
                     .unwrap();
                     assert_eq!(trace.0.borrow().last().unwrap().1[0].value, 1);
@@ -445,12 +447,13 @@ fn native_target_rows_bind_raw_residual_and_head_ids_in_shared_charged_storage()
                     let trace = Trace::default();
                     graph::compose(
                         mtp.graph(),
-                        &trace,
                         &places,
                         0..1,
                         (1 << arch::segment::MTP_SETUP) | (1 << arch::segment::MTP),
                         1,
                         mtp.arena().unwrap().address(),
+                        core::convert::identity,
+                        |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                     )
                     .unwrap();
                     let calls = trace.0.borrow();

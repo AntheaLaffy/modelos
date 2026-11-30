@@ -115,7 +115,7 @@ fn native_combine_graph_preserves_hit_to_parts_dependency_and_shared_sum() {
                 maps: &'m [&'a Mapping],
                 calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3])>>,
             }
-            impl graph::Vocabulary for Slice<'_, '_, '_> {
+            impl Slice<'_, '_, '_> {
                 fn emit(
                     &self,
                     op: &str,
@@ -179,12 +179,13 @@ fn native_combine_graph_preserves_hit_to_parts_dependency_and_shared_sum() {
                         assert_eq!(
                             graph::compose(
                                 &graph,
-                                &slice,
                                 &Ports(&ports),
                                 layer..layer + 1,
                                 1 << crate::flash::arch::segment::EXPERTS,
                                 rows,
-                                arena.virtual_address()
+                                arena.virtual_address(),
+                                core::convert::identity,
+                                |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                             )
                             .unwrap(),
                             1

@@ -7,14 +7,13 @@
 //! layer runs, each naming an operation from a kernel vocabulary and the
 //! operands it reads and writes. The OS knows no model: `compose` walks the
 //! stages for every layer they apply to, resolves each operand to an address,
-//! and asks the vocabulary to emit the operation's launches into one sink.
+//! and passes the resolved operands to the operation emitter.
 //! Shapes declare the geometry for each pass over registered operations.
 
 mod compose;
 mod schema;
 
-pub(crate) use compose::walk;
-pub use compose::{compose, Places, Resolved, Vocabulary};
+pub use compose::{compose, Places, Resolved};
 pub use schema::{
     BufferSpec, Graph, Operand, PassShape, ShapeClass, ShapeClassId, StageSpec,
     TemplateKey, Term, Writer, MAX_BUFFERS, OPERANDS,

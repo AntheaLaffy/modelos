@@ -32,7 +32,7 @@ impl Places for Base {
 }
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
         self.0.borrow_mut().push((op.into(), o.to_vec()));
         Ok(())
@@ -136,12 +136,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                             let trace = Trace::default();
                             graph::compose(
                                 frame.graph(),
-                                &trace,
                                 &places,
                                 layer..layer + 1,
                                 1 << arch::segment::ATTENTION,
                                 rows,
                                 arena.address(),
+                                core::convert::identity,
+                                |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                             )
                             .unwrap();
                             let calls = trace.0.borrow();
@@ -217,12 +218,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let ple_trace = Trace::default();
                         graph::compose(
                             window.ple(),
-                            &ple_trace,
                             &places,
                             1..2,
                             1 << arch::segment::ATTENTION,
                             rows,
                             window.ple_arena().address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| ple_trace.emit(op, layer, rows, operands),
                         )
                         .unwrap();
                         let ple_calls = ple_trace.0.borrow();
@@ -251,12 +253,13 @@ fn native_window_retains_each_layers_commit_inputs_and_connects_the_raw_residual
                         let trace = Trace::default();
                         graph::compose(
                             window.head(),
-                            &trace,
                             &window.head_places(&Base),
                             0..1,
                             1 << arch::segment::HEAD,
                             rows,
                             window.head_arena().address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                         )
                         .unwrap();
                         let calls = trace.0.borrow();

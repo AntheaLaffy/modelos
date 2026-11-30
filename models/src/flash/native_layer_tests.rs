@@ -21,7 +21,7 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
     }
     #[derive(Default)]
     struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-    impl graph::Vocabulary for Trace {
+    impl Trace {
         fn emit(&self, op: &str, _: u32, _: u32, operands: &[Resolved]) -> Result<()> {
             self.0.borrow_mut().push((op.into(), operands.to_vec()));
             Ok(())
@@ -52,12 +52,13 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                             let trace = Trace::default();
                             graph::compose(
                                 &graph,
-                                &trace,
                                 &Ports,
                                 layer..layer + 1,
                                 u32::MAX,
                                 rows,
                                 arena,
+                                core::convert::identity,
+                                |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                             )
                             .unwrap();
                             let calls = trace.0.borrow();
@@ -161,12 +162,13 @@ fn one_native_layer_graph_connects_both_attention_backends_and_retained_commit_i
                             let route = Trace::default();
                             graph::compose(
                                 &graph,
-                                &route,
                                 &Ports,
                                 layer..layer + 1,
                                 1 << segment::ROUTE,
                                 rows,
                                 arena,
+                                core::convert::identity,
+                                |op, layer, rows, operands| route.emit(op, layer, rows, operands),
                             )
                             .unwrap();
                             assert_eq!(route.0.borrow()[0].1[8].value, ffn[8].value);

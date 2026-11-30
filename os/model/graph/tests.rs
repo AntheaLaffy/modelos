@@ -152,7 +152,7 @@ fn toy() -> Vec<u8> {
 }
 
 struct Record(RefCell<Vec<(String, u32, Vec<Resolved>)>>);
-impl Vocabulary for Record {
+impl Record {
     fn emit(&self, op: &str, layer: u32, _rows: u32, operands: &[Resolved]) -> Result<()> {
         self.0
             .borrow_mut()
@@ -213,7 +213,16 @@ fn compose_emits_every_stage_in_layer_order_with_resolved_operands() {
     let record = Record(RefCell::new(Vec::new()));
     let arena = 0x4000_0000u64;
     assert_eq!(
-        compose(&g, &record, &Fixed, 0..4, u32::MAX, 2, arena),
+        compose(
+            &g,
+            &Fixed,
+            0..4,
+            u32::MAX,
+            2,
+            arena,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ),
         Ok(9)
     );
     let got = record.0.into_inner();
@@ -264,12 +273,30 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
 
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        compose(&graph, &record, &Fixed, 0..1, 1, 2, u64::MAX - 260),
+        compose(
+            &graph,
+            &Fixed,
+            0..1,
+            1,
+            2,
+            u64::MAX - 260,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ),
         Err(Error::Capacity)
     );
     assert!(record.0.borrow().is_empty());
     assert_eq!(
-        compose(&graph, &record, &Fixed, 0..1, 1, 2, u64::MAX - 264),
+        compose(
+            &graph,
+            &Fixed,
+            0..1,
+            1,
+            2,
+            u64::MAX - 264,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ),
         Ok(1)
     );
     assert_eq!(record.0.borrow()[0].2[0].bytes, 8);
@@ -307,7 +334,16 @@ fn compose_runs_only_the_layers_it_is_given() {
     let g = Graph::parse(&data).unwrap();
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        compose(&g, &record, &Fixed, 3..4, u32::MAX, 2, 0x4000_0000),
+        compose(
+            &g,
+            &Fixed,
+            3..4,
+            u32::MAX,
+            2,
+            0x4000_0000,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ),
         Ok(2)
     );
     let got = record.0.into_inner();
@@ -315,7 +351,16 @@ fn compose_runs_only_the_layers_it_is_given() {
     assert_eq!(order, std::vec![("norm", 3), ("attention", 3)]);
     let empty = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        compose(&g, &empty, &Fixed, 2..2, u32::MAX, 2, 0),
+        compose(
+            &g,
+            &Fixed,
+            2..2,
+            u32::MAX,
+            2,
+            0,
+            core::convert::identity,
+            |op, layer, rows, operands| empty.emit(op, layer, rows, operands),
+        ),
         Err(Error::Invalid),
         "no layers"
     );
@@ -337,7 +382,16 @@ fn compose_runs_only_the_segments_it_is_given() {
     let g = Graph::parse(&data).unwrap();
     let ops = |segments: u32| {
         let record = Record(RefCell::new(Vec::new()));
-        compose(&g, &record, &Fixed, 0..1, segments, 2, 0).unwrap();
+        compose(
+            &g,
+            &Fixed,
+            0..1,
+            segments,
+            2,
+            0,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ).unwrap();
         record
             .0
             .into_inner()
@@ -360,7 +414,16 @@ fn a_live_plan_is_resolved_for_its_own_layer() {
     let bytes = b.finish();
     let graph = Graph::parse(&bytes).unwrap();
     let record = Record(RefCell::new(Vec::new()));
-    assert_eq!(compose(&graph, &record, &Fixed, 2..4, 1, 1, 0), Ok(2));
+    assert_eq!(compose(
+        &graph,
+        &Fixed,
+        2..4,
+        1,
+        1,
+        0,
+        core::convert::identity,
+        |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+    ), Ok(2));
     let got = record.0.into_inner();
     assert_eq!(got[0].2[0].value, 0x2000_0207);
     assert_eq!(got[1].2[0].value, 0x2000_0307);
@@ -438,7 +501,16 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
         graph.layout(rows, &mut offsets).unwrap();
         let record = Record(RefCell::new(Vec::new()));
         assert_eq!(
-            compose(&graph, &record, &Fixed, 2..5, 1 << 3, rows, 0x100000),
+            compose(
+                &graph,
+                &Fixed,
+                2..5,
+                1 << 3,
+                rows,
+                0x100000,
+                core::convert::identity,
+                |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+            ),
             Ok(4)
         );
         let calls = record.0.into_inner();
@@ -453,7 +525,16 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
         }
         let none = Record(RefCell::new(Vec::new()));
         assert_eq!(
-            compose(&graph, &none, &Fixed, 2..5, 1, rows, 0x100000),
+            compose(
+                &graph,
+                &Fixed,
+                2..5,
+                1,
+                rows,
+                0x100000,
+                core::convert::identity,
+                |op, layer, rows, operands| none.emit(op, layer, rows, operands),
+            ),
             Ok(0)
         );
     }
@@ -742,7 +823,16 @@ fn declared_pass_selects_the_expected_stage_and_resolves_its_operands() {
     let pass = graph.shape_class(class).unwrap().passes[0];
     let record = Record(RefCell::new(Vec::new()));
     assert_eq!(
-        compose(&graph, &record, &Fixed, 1..2, pass.segments, pass.rows, 0),
+        compose(
+            &graph,
+            &Fixed,
+            1..2,
+            pass.segments,
+            pass.rows,
+            0,
+            core::convert::identity,
+            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
+        ),
         Ok(1)
     );
     let emitted = record.0.borrow();

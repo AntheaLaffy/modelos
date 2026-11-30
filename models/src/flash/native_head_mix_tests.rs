@@ -117,7 +117,7 @@ struct Slice<'m, 'a, 'image> {
     maps: &'m [&'a Mapping],
     calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3], u32)>>,
 }
-impl graph::Vocabulary for Slice<'_, '_, '_> {
+impl Slice<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
         assert_eq!(op, "native_head_mix");
         let range = |i: usize| flash::program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
@@ -195,12 +195,13 @@ fn native_head_graph_mixes_all_widths_without_mutating_raw_residuals() {
                 assert_eq!(
                     graph::compose(
                         &graph,
-                        &slice,
                         &Ports(&residual),
                         0..1,
                         1 << flash::arch::segment::HEAD,
                         rows,
-                        arena.virtual_address()
+                        arena.virtual_address(),
+                        core::convert::identity,
+                        |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                     )
                     .unwrap(),
                     1

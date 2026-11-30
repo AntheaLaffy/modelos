@@ -621,7 +621,7 @@ fn qsa_graph(phase: u32) {
                 calls: RefCell<Vec<Recorded>>,
                 parameter_bytes: &'m RefCell<std::collections::BTreeMap<u32, usize>>,
             }
-            impl graph::Vocabulary for Slice<'_, '_, '_> {
+            impl Slice<'_, '_, '_> {
                 fn emit(
                     &self,
                     op: &str,
@@ -821,12 +821,13 @@ fn qsa_graph(phase: u32) {
                     assert_eq!(
                         graph::compose(
                             &graph,
-                            &slice,
                             &Ports(&inputs, rows),
                             layer..layer + 1,
                             1 << crate::flash::arch::segment::ATTENTION,
                             rows,
-                            arena.virtual_address()
+                            arena.virtual_address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
                         if phase == 3 {

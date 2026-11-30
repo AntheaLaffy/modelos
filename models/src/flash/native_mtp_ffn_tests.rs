@@ -106,7 +106,7 @@ struct Trace<'m, 'a, 'image> {
     maps: &'m [&'a Mapping],
     calls: RefCell<Vec<Observed>>,
 }
-impl graph::Vocabulary for Trace<'_, '_, '_> {
+impl Trace<'_, '_, '_> {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         let r = |i: usize| program::locate(self.maps, o[i].value, o[i].bytes).unwrap();
         let role = |key| self.model.prompt().kernel_role(key).unwrap().unwrap();
@@ -263,7 +263,16 @@ fn mtp_ffn_graph_connects_original_router_shared_and_resident_s2_calls() {
         let graph=Graph::parse(&bytes[..n]).unwrap();let mut offsets=[0;MAX_BUFFERS];let size=graph.layout(1,&mut offsets).unwrap();
         let arena=owner.map(0xb900000000,size);let mut maps:Vec<_>=weights.iter().collect();maps.extend([&mixed,&arena]);
         let trace=Trace{model:&model,maps:&maps,calls:RefCell::new(Vec::new())};
-        assert_eq!(graph::compose(&graph,&trace,&Port(&mixed),0..1,SEGMENTS,1,arena.virtual_address()).unwrap(),11);
+        assert_eq!(graph::compose(
+            &graph,
+            &Port(&mixed),
+            0..1,
+            SEGMENTS,
+            1,
+            arena.virtual_address(),
+            core::convert::identity,
+            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
+        ).unwrap(),11);
         let actual=trace.calls.borrow();assert_eq!(actual.len(),15);let mut groups=0;
         for group in source().as_array().unwrap() {
             for (a,c) in actual.iter().zip(group.as_array().unwrap()) {

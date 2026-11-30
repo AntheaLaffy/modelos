@@ -108,7 +108,7 @@ fn moe_graph(shared: bool) {
                 maps: &'m [&'a Mapping],
                 calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3])>>,
             }
-            impl graph::Vocabulary for Slice<'_, '_, '_> {
+            impl Slice<'_, '_, '_> {
                 fn emit(
                     &self,
                     op: &str,
@@ -262,7 +262,6 @@ fn moe_graph(shared: bool) {
                     assert_eq!(
                         graph::compose(
                             &graph,
-                            &slice,
                             &Ports(&input),
                             layer..layer + 1,
                             1 << if shared {
@@ -271,7 +270,9 @@ fn moe_graph(shared: bool) {
                                 crate::flash::arch::segment::ROUTE
                             },
                             rows,
-                            arena.virtual_address()
+                            arena.virtual_address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
                         if shared { 7 } else { 2 }

@@ -37,7 +37,7 @@ impl Places for Ports {
 }
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, rows: u32, o: &[Resolved]) -> Result<()> {
         assert_eq!(rows, 1);
         self.0.borrow_mut().push((op.into(), o.to_vec()));
@@ -72,7 +72,16 @@ fn native_front_and_rest_share_workspace_but_preserve_injection_and_cache_order(
                 graph.layout(1, &mut offsets).unwrap();
                 let address = |id: u32| arena + offsets[id as usize];
                 let trace = Trace::default();
-                graph::compose(&graph, &trace, &Ports, 0..1, u32::MAX, 1, arena).unwrap();
+                graph::compose(
+                    &graph,
+                    &Ports,
+                    0..1,
+                    u32::MAX,
+                    1,
+                    arena,
+                    core::convert::identity,
+                    |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
+                ).unwrap();
                 let calls = trace.0.borrow();
                 assert_eq!(calls[8].0, "mtp_add");
                 let hc = &calls[9].1;

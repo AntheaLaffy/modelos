@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! CPU construction of existing compound recipes at independently generated cuts.
-use modelos_core::{image::{MappedPart,NativeBinding,NativeHeader},memory::state::transfer::MappedRange,model::graph::{self,Graph,Places,Resolved,Vocabulary}};
+use modelos_core::{image::{MappedPart,NativeBinding,NativeHeader},memory::state::transfer::MappedRange,model::graph::{self,Graph,Places,Resolved}};
 use modelos_models::qwen3_5::{self as q, binding::Mixing,commands::Command,layers::{Scratch,Activation},workspace::{Layout,Buffer as B}};
 use serde_json::{Value,json};
 use std::{fs,cell::RefCell};
@@ -13,7 +13,7 @@ impl Places for Ports {
  fn live(&self,l:u32,r:u32)->modelos_core::Result<(u64,u64)>{Ok((0x300000000+l as u64*0x100000+r as u64*0x1000,4096))}
 }
 struct Trace(RefCell<Vec<Value>>);
-impl Vocabulary for Trace {
+impl Trace {
  fn emit(&self,op:&str,layer:u32,_rows:u32,operands:&[Resolved])->modelos_core::Result<()>{
   self.0.borrow_mut().push(json!({"desc":serde_json::from_str::<Value>(op).unwrap(),"layer":layer,"operands":operands.iter().map(|v|json!([v.kind,v.value,v.bytes])).collect::<Vec<_>>()}));Ok(())
  }
@@ -30,7 +30,16 @@ pub fn run(graph_path: &str, rows: u32, output: &str){
  let parts=[MappedPart{source:header.weights(),mapping:&weights,more:&[]},MappedPart{source:header.rotary(),mapping:&rotary,more:&[]}];
  let model=q::Model::bind(NativeBinding::new(header.bind(&d).unwrap(),&parts).unwrap(),&s).unwrap();
  let layers=model.facts().layers;let base=0x40000000000u64;
- let trace=Trace(RefCell::new(Vec::new()));graph::compose(&graph,&trace,&Ports,0..layers,u32::MAX,rows,base).unwrap();let calls=trace.0.into_inner();
+ let trace=Trace(RefCell::new(Vec::new()));graph::compose(
+     &graph,
+     &Ports,
+     0..layers,
+     u32::MAX,
+     rows,
+     base,
+     core::convert::identity,
+     |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
+ ).unwrap();let calls=trace.0.into_inner();
  let mut offsets=[0;graph::MAX_BUFFERS];let arena_bytes=graph.layout(rows,&mut offsets).unwrap();let arena=owner.map(base,arena_bytes);
  let chunk=model.compiled().unwrap().prefill(model.schema()).unwrap().1.chunk;
  let plan=q::prompt_tables::Plan::new(&[q::prompt_tables::Request{slot:0,tokens:rows,has_initial:false}],chunk,1,rows).unwrap();let shape=plan.shape();

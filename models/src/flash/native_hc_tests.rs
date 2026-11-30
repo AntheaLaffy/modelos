@@ -157,7 +157,7 @@ struct Slice<'a, 'b> {
     operations: RefCell<Vec<std::string::String>>,
     calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3], u32)>>,
 }
-impl graph::Vocabulary for Slice<'_, '_> {
+impl Slice<'_, '_> {
     fn emit(&self, op: &str, layer: u32, rows: u32, o: &[Resolved]) -> modelos_core::Result<()> {
         self.operations.borrow_mut().push(op.into());
         // The preceding five operations have their separate original-window
@@ -225,7 +225,16 @@ fn native_attention_graph_uses_two_original_calls_at_exact_and_generic_widths() 
             let prev=owner.map(0xa800000000,2<<20);
             let mut operands:Vec<_>=maps.iter().collect();operands.extend([&arena,&prev]);
             let probe=Slice {model:&model,maps:&operands,operations:RefCell::new(Vec::new()),calls:RefCell::new(Vec::new())};
-            assert_eq!(graph::compose(&graph,&probe,&Ports(&model),0..1,1<<flash::arch::segment::PRELUDE,rows,arena.virtual_address()).unwrap(),6);
+            assert_eq!(graph::compose(
+                &graph,
+                &Ports(&model),
+                0..1,
+                1<<flash::arch::segment::PRELUDE,
+                rows,
+                arena.virtual_address(),
+                core::convert::identity,
+                |op, layer, rows, operands| probe.emit(op, layer, rows, operands),
+            ).unwrap(),6);
             assert_eq!(*probe.operations.borrow(),["mapped_i32","mapped_i32","mapped_i32","native_embedding","broadcast_streams","native_hc"]);
             let calls=probe.calls.borrow();assert_eq!(calls.len(),2);assert_eq!(calls[0].0,calls[1].0);
             for (i,key) in [down_key(rows).unwrap(),up_key(rows).unwrap()].into_iter().enumerate() {

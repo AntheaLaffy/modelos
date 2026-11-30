@@ -5,21 +5,18 @@ use super::{
     forward::Op,
     native::{model::Forward, Error, Result},
 };
-use core::cell::{Cell, RefCell};
-use modelos_core::model::graph::{self, Graph, Places, Resolved, Vocabulary};
+use modelos_core::model::graph::{self, Graph, Places, Resolved};
 
-struct Native<'f, 'a, F> {
+struct Native<'f, 'a> {
     forward: &'f Forward<'a>,
     outputs: u32,
-    lower: RefCell<F>,
-    failure: Cell<Option<Error>>,
 }
 fn product(values: &[u64]) -> modelos_core::Result<u64> {
     values.iter().try_fold(1u64, |a, &b| {
         a.checked_mul(b).ok_or(modelos_core::Error::Capacity)
     })
 }
-impl<F> Places for Native<'_, '_, F> {
+impl Places for Native<'_, '_> {
     fn weight(&self, layer: u32, role: u32) -> modelos_core::Result<(u64, u64)> {
         use arch::weight::*;
         let f = self.forward;
@@ -121,44 +118,39 @@ impl<F> Places for Native<'_, '_, F> {
         Ok((address, product(&shape)?))
     }
 }
-impl<F: FnMut(Op, usize) -> Result<()>> Vocabulary for Native<'_, '_, F> {
+impl Native<'_, '_> {
     fn emit(
         &self,
         name: &str,
         layer: u32,
         rows: u32,
         operands: &[Resolved],
-    ) -> modelos_core::Result<()> {
-        let result = (|| {
-            let op = Op::named(name).ok_or(Error::Invalid)?;
-            let arguments = arch::arguments(op);
-            if rows != self.forward.rows || arguments.len() != operands.len() {
+        lower: &mut impl FnMut(Op, usize) -> Result<()>,
+    ) -> Result<()> {
+        let op = Op::named(name).ok_or(Error::Invalid)?;
+        let arguments = arch::arguments(op);
+        if rows != self.forward.rows || arguments.len() != operands.len() {
+            return Err(Error::Invalid);
+        }
+        for (arg, value) in arguments.iter().zip(operands) {
+            let expected = match arg.kind {
+                graph::Operand::LIVE => self.live(layer, arg.index),
+                graph::Operand::WEIGHT => self.weight(layer, arg.index),
+                _ => return Err(Error::Invalid),
+            }
+            .map_err(|_| Error::Bounds)?;
+            if (value.kind, value.value, value.bytes) != (arg.kind, expected.0, expected.1) {
                 return Err(Error::Invalid);
             }
-            for (arg, value) in arguments.iter().zip(operands) {
-                let expected = match arg.kind {
-                    graph::Operand::LIVE => self.live(layer, arg.index),
-                    graph::Operand::WEIGHT => self.weight(layer, arg.index),
-                    _ => return Err(Error::Invalid),
-                }
-                .map_err(|_| Error::Bounds)?;
-                if (value.kind, value.value, value.bytes) != (arg.kind, expected.0, expected.1) {
-                    return Err(Error::Invalid);
-                }
-            }
-            (self.lower.borrow_mut())(op, layer as usize)
-        })();
-        result.map_err(|error| {
-            self.failure.set(Some(error));
-            modelos_core::Error::Engine
-        })
+        }
+        lower(op, layer as usize)
     }
 }
 pub fn compose(
     forward: &Forward<'_>,
     outputs: u32,
     sample: bool,
-    lower: impl FnMut(Op, usize) -> Result<()>,
+    mut lower: impl FnMut(Op, usize) -> Result<()>,
 ) -> Result<()> {
     let mut data = [0u8; arch::GRAPH_BYTES];
     let n = arch::forward(&forward.config, outputs, &mut data).map_err(|_| Error::Invalid)?;
@@ -166,19 +158,17 @@ pub fn compose(
     let native = Native {
         forward,
         outputs,
-        lower: RefCell::new(lower),
-        failure: Cell::new(None),
     };
     let end = forward.layer_count.checked_add(1).ok_or(Error::Bounds)?;
     graph::compose(
         &graph,
         &native,
-        &native,
         0..end,
         if sample { 3 } else { 1 },
         forward.rows,
         0,
+        |_| Error::Invalid,
+        |name, layer, rows, operands| native.emit(name, layer, rows, operands, &mut lower),
     )
     .map(|_| ())
-    .map_err(|_| native.failure.take().unwrap_or(Error::Invalid))
 }

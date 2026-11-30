@@ -85,7 +85,7 @@ fn native_layout_charges_graph_commit_inputs_and_typed_host_buffers() {
 }
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
         self.0.borrow_mut().push((op.into(), o.to_vec()));
         Ok(())
@@ -228,12 +228,13 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                         let trace = Trace::default();
                         graph::compose(
                             frame.graph(),
-                            &trace,
                             &places,
                             layer..layer + 1,
                             u32::MAX,
                             rows,
                             frame.arena().unwrap().address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                         )
                         .unwrap();
                         let calls = trace.0.borrow();

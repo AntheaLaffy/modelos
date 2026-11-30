@@ -104,7 +104,7 @@ fn native_boundary_graph_writes_residual_in_place_with_four_wide_injection() {
                 maps: &'m [&'a Mapping],
                 calls: RefCell<Vec<(Vec<u8>, [u32; 3], [u32; 3])>>,
             }
-            impl graph::Vocabulary for Slice<'_, '_, '_> {
+            impl Slice<'_, '_, '_> {
                 fn emit(
                     &self,
                     op: &str,
@@ -152,12 +152,13 @@ fn native_boundary_graph_writes_residual_in_place_with_four_wide_injection() {
                     assert_eq!(
                         graph::compose(
                             &graph,
-                            &slice,
                             &Ports(maps),
                             layer..layer + 1,
                             1 << crate::flash::arch::segment::EXPERTS,
                             rows,
-                            0
+                            0,
+                            core::convert::identity,
+                            |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         )
                         .unwrap(),
                         1

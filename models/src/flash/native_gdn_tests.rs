@@ -285,7 +285,7 @@ fn gdn_graph(full: bool) {
                 maps: &'m [&'a Mapping],
                 calls: RefCell<Vec<(u32, Vec<u8>, [u32; 3], [u32; 3])>>,
             }
-            impl graph::Vocabulary for Slice<'_, '_, '_> {
+            impl Slice<'_, '_, '_> {
                 fn emit(
                     &self,
                     op: &str,
@@ -424,12 +424,13 @@ fn gdn_graph(full: bool) {
                         };
                         let result = graph::compose(
                             &graph,
-                            &slice,
                             &Ports(&inputs),
                             layer..layer + 1,
                             1 << crate::flash::arch::segment::ATTENTION,
                             rows,
                             arena.virtual_address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| slice.emit(op, layer, rows, operands),
                         );
                         if self_commit && rows != 1 {
                             assert!(result.is_err());

@@ -31,7 +31,7 @@ impl Places for Base {
 }
 #[derive(Default)]
 struct Trace(RefCell<Vec<(std::string::String, Vec<Resolved>)>>);
-impl graph::Vocabulary for Trace {
+impl Trace {
     fn emit(&self, op: &str, _: u32, _: u32, o: &[Resolved]) -> Result<()> {
         self.0.borrow_mut().push((op.into(), o.to_vec()));
         Ok(())
@@ -134,12 +134,13 @@ fn native_window_records_use_charged_ports_capacity_planes_and_exact_active_rows
                         let trace = Trace::default();
                         graph::compose(
                             frame.graph(),
-                            &trace,
                             &places,
                             0..1,
                             1 << arch::segment::PRELUDE,
                             rows,
                             frame.arena().address(),
+                            core::convert::identity,
+                            |op, layer, rows, operands| trace.emit(op, layer, rows, operands),
                         )
                         .unwrap();
                         let calls = trace.0.borrow();

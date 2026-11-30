@@ -2,7 +2,7 @@
 //! Production graph parser/composer, symbolic ports, no device execution.
 use modelos_core::{
     image::{MappedPart, NativeBinding, NativeHeader},
-    model::graph::{self, Graph, Places, Resolved, Vocabulary},
+    model::graph::{self, Graph, Places, Resolved},
 };
 use serde_json::{json, Value};
 use std::{
@@ -131,7 +131,7 @@ impl Places for Ports {
     }
 }
 struct Trace(RefCell<Vec<Value>>);
-impl Vocabulary for Trace {
+impl Trace {
     fn emit(
         &self,
         op: &str,
@@ -147,7 +147,16 @@ impl Vocabulary for Trace {
 fn trace(bytes: &[u8], layers: u32, rows: u32) -> Vec<Value> {
     let g = Graph::parse(bytes).unwrap();
     let t = Trace(RefCell::new(Vec::new()));
-    graph::compose(&g, &t, &Ports, 0..layers, u32::MAX, rows, 0x400000000).unwrap();
+    graph::compose(
+        &g,
+        &Ports,
+        0..layers,
+        u32::MAX,
+        rows,
+        0x400000000,
+        core::convert::identity,
+        |op, layer, rows, operands| t.emit(op, layer, rows, operands),
+    ).unwrap();
     t.0.into_inner()
 }
 
@@ -331,7 +340,16 @@ fn native_rms(a: &[String]) {
     let graph=Graph::parse(&bytes).unwrap();
     let arena_base=0x40000000000u64;
     let recorder=Trace(RefCell::new(Vec::new()));
-    graph::compose(&graph,&recorder,&Ports,0..layers,u32::MAX,rows,arena_base).unwrap();
+    graph::compose(
+        &graph,
+        &Ports,
+        0..layers,
+        u32::MAX,
+        rows,
+        arena_base,
+        core::convert::identity,
+        |op, layer, rows, operands| recorder.emit(op, layer, rows, operands),
+    ).unwrap();
     let calls=recorder.0.into_inner();
     let (p,d,s)=hybrid_input::input();
     let header=NativeHeader::parse(&p,u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
