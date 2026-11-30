@@ -513,7 +513,9 @@ impl CopySlot {
         workers: &[&CoherentFlag<'_>],
     ) -> Result<Self> {
         let Some(port) = worker else {
-            return self.on_signal(signal);
+            return (!self.external)
+                .then_some(Self { release: signal, ..self })
+                .ok_or(Error::Unsupported);
         };
         let flag = workers.get(port).ok_or(Error::Invalid)?;
         Ok(Self {
@@ -523,22 +525,8 @@ impl CopySlot {
         })
     }
 
-    pub(super) fn on_signal(self, release: u64) -> Result<Self> {
-        if self.external {
-            return Err(Error::Unsupported);
-        }
-        Ok(Self { release, ..self })
-    }
-
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
-        self.write_encoded(self.encode(operands)?, push)
-    }
-
-    pub(super) fn write_encoded(
-        &self,
-        (copy, wait): ([u32; 17], [u32; 6]),
-        push: &mut [u32],
-    ) -> Result<()> {
+        let (copy, wait) = self.encode(operands)?;
         let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
         let (command, acquire) = out.split_at_mut(copy.len());
         command.copy_from_slice(&copy);
@@ -2366,7 +2354,7 @@ mod encoding_tests {
         let push = &worker_target.push_words[..moved.words];
         ports[2].bind(worker_target.signal.address(), Some(2), &workers)
             .unwrap().validate(worker_data, push).unwrap();
-        ports[1].on_signal(worker_target.signal.address())
+        ports[1].bind(worker_target.signal.address(), None, &[])
             .unwrap().validate(new_copies[1], push).unwrap();
     }
 

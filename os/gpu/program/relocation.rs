@@ -477,7 +477,7 @@ pub(super) fn apply(
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;
-                slot.on_signal(new.signal)?.write(
+                slot.bind(new.signal, None, &[])?.write(
                     CopyOperands {
                         source: new.descriptor_source.ok_or(Error::Invalid)?,
                         destination: new.descriptors,

@@ -151,18 +151,15 @@ impl<'a> ProgramTemplate<'a> {
             slot.bind(storage.signal.address(), worker, workers)?.encode(copies[index])?;
         }
         let addresses = self.original.restore(storage, relocated)?;
-        if relocated || !copies.is_empty() || !workers.is_empty() {
-            return relocation::apply(
-                &self.original,
-                storage,
-                addresses,
-                copies,
-                if relocated { relocations } else { &relocations[..self.patch_end] },
-                workers,
-                relocated,
-                readback,
-            );
-        }
-        Ok(self.original.recording())
+        relocation::apply(
+            &self.original,
+            storage,
+            addresses,
+            copies,
+            if relocated { relocations } else { &relocations[..self.patch_end] },
+            workers,
+            relocated,
+            readback,
+        )
     }
 }
