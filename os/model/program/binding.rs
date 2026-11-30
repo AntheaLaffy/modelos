@@ -291,23 +291,16 @@ impl<'a> InstalledProgram<'a> {
         areas: SlotStorage<'a>,
         relocated: bool,
     ) -> bool {
-        if !relocated {
-            return self.recorded_for == key;
+        let mut expected = self.recorded_for;
+        if relocated && expected.domain == key.domain {
+            for operand in expected.operands.iter_mut().flatten() {
+                let Some(range) = self.in_slot(*operand, areas) else {
+                    return false;
+                };
+                *operand = range;
+            }
         }
-        let mut actual = key.operands.iter().flatten().copied();
-        key.domain == self.recorded_for.domain
-            && self
-                .recorded_for
-                .operands
-                .iter()
-                .flatten()
-                .copied()
-                .all(|original| {
-                    self.in_slot(original, areas)
-                        .zip(actual.next())
-                        .is_some_and(|(wanted, actual)| wanted.same_view(actual))
-                })
-            && actual.next().is_none()
+        expected == key
     }
 
     fn in_slot(&self, range: MappedRange<'a>, areas: SlotStorage<'a>) -> Option<MappedRange<'a>> {
