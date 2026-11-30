@@ -24,7 +24,7 @@ impl Model<'_> {
     }
     /// The same native bound before Code publishes a Registry. `bank` is the
     /// maximum constant-bank size derived from the admitted Code entries.
-    pub fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
+    pub(crate) fn native_staging_layout_for_bank(&self, bank: usize) -> Result<StagingLayout> {
         let f = self.facts();
         if f.family != 0 {
             return Err(Error::Unsupported);
