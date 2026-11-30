@@ -141,17 +141,6 @@ pub struct Sizing {
     pub minimum_slots: u32,
 }
 impl Sizing {
-    /// The RAM the pool's blobs take at this sizing: every slot at
-    /// `stride`, sector rounded.
-    fn blobs(&self) -> crate::Result<u64> {
-        let stride = sector_stride(self.stride).ok_or(crate::Error::Capacity)?;
-        if stride == 0 || self.layers == 0 || self.experts == 0 || self.minimum_slots == 0 {
-            return Err(crate::Error::Invalid);
-        }
-        stride
-            .checked_mul(u64::from(self.slots()))
-            .ok_or(crate::Error::Capacity)
-    }
     /// The key, clock and usage tables the pool names its slots in.
     fn tables(&self) -> crate::Result<u64> {
         let keys = (self.layers as usize)
@@ -161,16 +150,6 @@ impl Sizing {
             return Err(crate::Error::Invalid);
         }
         Ok(Tables::new(keys).ok_or(crate::Error::Capacity)?.bytes as u64)
-    }
-    /// The RAM the pool's blobs and tables take at its guaranteed slot
-    /// count (`slots`): the floor `adopt` never goes below. Adoption fills
-    /// free room above the floor up to `MAX_POOL`, so this is the part a
-    /// room check can hold C7 to; the excess comes out of the Instance's
-    /// own RAM share, which `ram_room` already bounds.
-    pub fn ram_bytes(&self) -> crate::Result<u64> {
-        self.blobs()?
-            .checked_add(self.tables()?)
-            .ok_or(crate::Error::Capacity)
     }
     /// The slots a pool at this sizing guarantees: the Image's own maximum
     /// miss set, up to the address tables' bound (`MAX_POOL`).
@@ -952,7 +931,8 @@ mod sizing_tests {
             minimum_slots: 16,
         };
         // The floor: 16 slots at a page each, plus its tables.
-        let ram = sizing.ram_bytes().unwrap();
+        let (backings, used, _, _) = sizing.chunks_at(0).unwrap();
+        let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
         assert!(ram >= 16 * 4096, "the blobs themselves: {ram}");
         assert_eq!(sizing.slots(), 16);
     }
@@ -1032,7 +1012,9 @@ mod sizing_tests {
             minimum_slots: u32::MAX,
         };
         assert_eq!(sizing.slots(), MAX_POOL as u32);
-        assert!(sizing.ram_bytes().unwrap() >= MAX_POOL as u64 * 4096);
+        let (backings, used, _, _) = sizing.chunks_at(0).unwrap();
+        let ram: u64 = backings[..used].iter().map(|b| b.bytes).sum();
+        assert!(ram >= MAX_POOL as u64 * 4096);
     }
 
     #[test]
@@ -1043,22 +1025,16 @@ mod sizing_tests {
             experts: 1,
             minimum_slots: 1,
         };
-        assert_eq!(
-            Sizing { stride: 0, ..base }.ram_bytes(),
-            Err(crate::Error::Invalid)
-        );
-        assert_eq!(
-            Sizing { layers: 0, ..base }.ram_bytes(),
-            Err(crate::Error::Invalid)
-        );
-        assert_eq!(
+        for bad in [
+            Sizing { stride: 0, ..base },
+            Sizing { layers: 0, ..base },
             Sizing {
                 minimum_slots: 0,
                 ..base
-            }
-            .ram_bytes(),
-            Err(crate::Error::Invalid)
-        );
+            },
+        ] {
+            assert_eq!(bad.chunks_at(0).unwrap_err(), crate::Error::Invalid);
+        }
         assert!(POOL_CHUNK >= 1);
     }
 }
