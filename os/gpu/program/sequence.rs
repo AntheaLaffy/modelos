@@ -935,11 +935,9 @@ impl<'a> Sequence<'a> {
             // The slot write checked the full copy and acquire extent.
             sequence.words += CopySlot::WORDS;
             sequence.copies = count;
-            if port.is_some() || !slot.external {
-                sequence.note_relocation(RelocationSite::Copy {
-                    slot, operands, worker: port, patch: None,
-                });
-            }
+            sequence.note_relocation(RelocationSite::Copy {
+                slot, operands, worker: port, patch: None,
+            });
             Ok(slot)
         })
     }
