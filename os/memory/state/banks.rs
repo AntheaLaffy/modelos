@@ -65,10 +65,8 @@ impl<'a> Bank<'a> {
                 extent(address, n)?;
                 for pr in 0..=r {
                     let pn = b.word(pr, 0);
-                    for ps in 0..slots {
-                        if pr == r && ps >= s {
-                            break;
-                        }
+                    let prior_slots = if pr == r { s } else { slots };
+                    for ps in 0..prior_slots {
                         let p = b.word(pr, ps + 1);
                         if address < p + pn && p < address + n {
                             return Err(BankError::Invalid);
