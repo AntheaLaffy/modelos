@@ -48,33 +48,7 @@ impl<'a> CoherentFlag<'a> {
     pub fn range(&self) -> MappedRange<'a> {
         self.range
     }
-    pub fn value(&self) -> u32 {
+    pub(super) fn value(&self) -> u32 {
         self.value
-    }
-    /// One readiness observation for the existing worker/owner wait mechanism.
-    /// A flag from a reset/wrapped epoch is refused, never interpreted as ready.
-    pub fn ready(&self) -> Result<bool> {
-        let value = self.cpu.load(Ordering::Acquire);
-        if value >= 1 << 31 {
-            return Err(Error::Invalid);
-        }
-        Ok(value >= self.value)
-    }
-    /// Publish CPU producer completion, also when its separately held result
-    /// is failure. This lets accepted GPU consumers drain; it does not permit
-    /// the owner to publish output/Version/Commit after a failed producer.
-    ///
-    /// # Safety
-    /// All producer writes are complete and system-visible. The caller is the
-    /// sole producer, and the Step retains their backing through all readers.
-    pub unsafe fn complete(&self) -> Result<()> {
-        let before = self.cpu.load(Ordering::Acquire);
-        if before >= self.value {
-            return Err(Error::Invalid);
-        }
-        self.cpu
-            .compare_exchange(before, self.value, Ordering::Release, Ordering::Relaxed)
-            .map(|_| ())
-            .map_err(|_| Error::Busy)
     }
 }

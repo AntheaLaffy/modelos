@@ -3,6 +3,7 @@
 use modelos_core::memory::state::transfer::MappedRange;
 #[path = "support/gpu_program.rs"]
 mod support;
+use modelos_core::resources::{Producer, Release};
 use modelos_core::{
     gpu::{
         entry::{DriverWindows, Prepared},
@@ -12,7 +13,7 @@ use modelos_core::{
     },
     memory::{self, Tier},
 };
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::AtomicU32;
 #[repr(align(256))]
 struct Stage([u8; 8192]);
 fn qmd(stage: &Stage, at: usize) -> [u32; 96] {
@@ -127,30 +128,20 @@ fn compute_h_external_x_and_tail_ticket_are_distinct_in_one_pushbuffer() {
         &push[45..51],
         &launch::acquire_external_pushbuffer(x.range().address(), 9).unwrap()
     );
-    assert_eq!(
-        &push[51..61],
-        &launch::pushbuffer(0x500001000).unwrap()
-    );
+    assert_eq!(&push[51..61], &launch::pushbuffer(0x500001000).unwrap());
     // New roots retain SYS CWD barriers and data invalidations after waits.
     for q in [first, middle, tail] {
         assert_eq!(q[19] >> 16 & 3, 1);
         assert_eq!(q[14] >> 24 & 63, 63);
         assert_eq!(q[10] & (1 << 16), 0);
     }
-    assert_eq!(h.ready(), Ok(false));
-    assert_eq!(x.ready(), Ok(false));
-    h_cpu.store(7, Ordering::Release); // Emulated GPU SYS release.
-    assert_eq!(h.ready(), Ok(true));
-    assert_eq!(x.ready(), Ok(false));
-    unsafe { x.complete() }.unwrap();
-    assert_eq!(x.ready(), Ok(true));
-    assert_eq!(unsafe { x.complete() }, Err(Error::Invalid));
-    // H/X readiness supplies no native tail completion; the tail still alone
-    // owns the Channel's final release. No GPU execution is emulated here.
-    x_cpu.store(10, Ordering::Release);
-    assert_eq!(x.ready(), Ok(true));
-    x_cpu.store(1 << 31, Ordering::Release);
-    assert_eq!(x.ready(), Err(Error::Invalid));
+    // The worker sees the exact flags through CPU aliases of the GPU words.
+    assert_eq!(unsafe { h.cpu_producer() }, unsafe {
+        Producer::after_prepare(&h_cpu, 7)
+    });
+    assert_eq!(unsafe { x.cpu_release() }, unsafe {
+        Release::after_prepare(&x_cpu, 9)
+    });
     drop((h, x));
     owner.retire(flags);
 }

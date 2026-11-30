@@ -17,15 +17,15 @@ pub struct TemplateStorage<'a> {
 }
 
 /// A shape's finished command bytes retained in independent CPU storage.
-/// Embedded addresses require either the original binding or a relocation
-/// manifest. The Step owner validates identities, excludes live readers and
+/// A manifest records the embedded addresses that may move to another slot.
+/// The Step owner validates identities, excludes live readers and
 /// holds all Mapping and producer leases when it publishes a preparation.
 pub struct ProgramTemplate<'a> {
     key: TemplateKey,
     original: RecordedProgram<'a>,
     copy_slot: Option<CopySlot>,
     arguments: &'a [ArgumentSlot],
-    relocations: Option<&'a [RelocationSlot]>,
+    relocations: &'a [RelocationSlot],
 }
 
 impl<'a> ProgramTemplate<'a> {
@@ -54,7 +54,7 @@ impl<'a> ProgramTemplate<'a> {
             original: recorded.copy_into(storage.descriptors, storage.push_words),
             copy_slot,
             arguments: &[],
-            relocations: Some(manifest.copy_into(storage.relocations)),
+            relocations: manifest.copy_into(storage.relocations),
         })
     }
 
@@ -73,10 +73,6 @@ impl<'a> ProgramTemplate<'a> {
         }
         self.arguments = slots;
         Ok(self)
-    }
-
-    pub fn is_relocatable(&self) -> bool {
-        self.relocations.is_some()
     }
 
     pub fn key(&self) -> TemplateKey {
@@ -122,13 +118,12 @@ impl<'a> ProgramTemplate<'a> {
         copies: &[CopyOperands],
         arguments: &[&[u8]],
     ) -> Result<Recording> {
-        let relocations = self.relocations.ok_or(Error::Unsupported)?;
         self.check_patch_count(copies, arguments)?;
         self.original.restore_relocated(storage)?;
         // Match data ports to their original command before replacing its
         // CB0 and release addresses with those of the new slot.
         self.patch(storage, copies, arguments)?;
-        relocation::apply(relocations, &self.original, storage)
+        relocation::apply(self.relocations, &self.original, storage)
     }
 
     /// Reuse a populated CPU slot whose original Program uploads descriptors
@@ -167,9 +162,6 @@ impl<'a> ProgramTemplate<'a> {
         copies: &[CopyOperands],
         arguments: &[&[u8]],
     ) -> Result<Recording> {
-        if self.relocations.is_none() {
-            return Err(Error::Unsupported);
-        }
         self.check_patch_count(copies, arguments)?;
         if storage.descriptor_source.is_none() {
             return Err(Error::Invalid);

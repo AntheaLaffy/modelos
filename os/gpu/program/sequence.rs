@@ -860,12 +860,13 @@ impl<'a> Sequence<'a> {
         block: [u32; 3],
         shared: u32,
     ) -> Result<()> {
-        self.kernel_with_arguments(entry, template, parameters, grid, block, shared)
+        self.kernel_configured(entry, template, parameters, grid, block, shared, None)
             .map(|_| ())
     }
 
     /// Record an original non-cluster launch and return its declared
     /// argument bank in the same private descriptor storage.
+    #[cfg(test)]
     pub(crate) fn kernel_with_arguments(
         &mut self,
         entry: &Prepared,
@@ -909,14 +910,9 @@ impl<'a> Sequence<'a> {
         shared: u32,
         cluster: Option<launch::Cluster>,
     ) -> Result<KernelArguments> {
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = self.kernel_inner(entry, template, parameters, grid, block, shared, cluster);
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        self.append(|sequence| {
+            sequence.kernel_inner(entry, template, parameters, grid, block, shared, cluster)
+        })
     }
     fn kernel_inner(
         &mut self,
@@ -1002,15 +998,10 @@ impl<'a> Sequence<'a> {
         constant0: Option<&[u8]>,
         rebind: impl FnOnce(&mut [u8]) -> Result<()>,
     ) -> Result<()> {
-        self.fixed_only();
-        if self.failed {
-            return Err(Error::Invalid);
-        }
-        let result = self.captured_inner(words, progress, constant0, rebind);
-        if result.is_err() {
-            self.failed = true;
-        }
-        result
+        self.append(|sequence| {
+            sequence.fixed_only();
+            sequence.captured_inner(words, progress, constant0, rebind)
+        })
     }
     fn captured_inner(
         &mut self,
