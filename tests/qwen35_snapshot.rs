@@ -261,6 +261,7 @@ fn fixture_tier(roundtrip: bool, disk: bool) {
                 frame_map.object(),
                 logical_owner,
                 version,
+                version,
                 &header,
                 frame,
                 &mut prefix,

@@ -1421,7 +1421,7 @@ impl Store {
                     return Err(Error::Capacity);
                 }
                 let save = match objects::with_memory(|m| {
-                    Snapshot::prepare_save_selected(
+                    Snapshot::prepare_save(
                         m,
                         object,
                         self.owner,
@@ -2320,6 +2320,7 @@ mod tests {
                 memory,
                 object,
                 owner,
+                version,
                 version,
                 &schema,
                 frame,

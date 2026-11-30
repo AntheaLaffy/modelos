@@ -640,6 +640,7 @@ impl Cached {
             object,
             owner,
             version,
+            version,
             &schema,
             frame,
             &mut prefix,

@@ -93,3 +93,5 @@ for writers that can modify the committed bytes. The seal fixture uses
 02:17 UTC（C3）：dense `models/src/qwen3/execution/mod.rs::prepare_program_step` 已同功能迁移到直接传 resources 与原输出 cells，删 StepDeps 包装。准备输出的范围校验移到写入者和 GPU 注册前，避免晚拒绝后遗留 writer。
 
 02:22 UTC（C5）：`tests/support/snapshot_disk.rs` 的已围栏 SAVE 夹具直接用 `finish_save(entry, true)`，实际磁盘测试和版本条件沿原路径。
+
+02:25 UTC（C5）：`tests/qwen_snapshot.rs`、`tests/qwen35_snapshot.rs` 的 SAVE 夹具同功能迁移到唯一 `Snapshot::prepare_save`，明确传入被保存和生产中的 Version。

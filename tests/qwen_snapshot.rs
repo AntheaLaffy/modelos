@@ -91,6 +91,7 @@ fn committed_private_kv_round_trips_through_the_existing_snapshot_and_copy_plan(
             frame_map.object(),
             pool.object(),
             version,
+            version,
             &schema,
             frame,
             &mut prefix,
@@ -337,7 +338,7 @@ fn an_append_selection_freezes_the_source_but_saves_only_the_reusable_prefix() {
     let mut prefix = [0; 32];
     let ticket = Ticket { step: 71, op: 0 };
     let save = unsafe {
-        Snapshot::prepare_save_selected(
+        Snapshot::prepare_save(
             &mut owner.memory,
             object,
             pool.object(),

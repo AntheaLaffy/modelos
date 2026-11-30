@@ -47,36 +47,14 @@ fn valid(owner: ObjectId, ticket: Ticket) -> bool {
     owner.namespace != 0 && owner.generation != 0 && ticket.step != 0
 }
 impl Snapshot {
-    /// Prepare before the Engine posts its SAVE Op. The caller supplies the
-    /// frame layout computed by its backend from this exact model schema.
-    /// `prefix` is an exclusive
-    /// CPU alias of this exact Object's schema prefix; the full Object is
-    /// charged and remains pinned until completion or cancellation drains.
+    /// Prepare the actual frame before posting SAVE. `version` names the
+    /// projected prefix and `frozen` names the producing state. They share
+    /// one lineage, and the model declares which prefixes it can project.
     /// # Safety
-    /// The platform supplies the actual retained RAM alias for `object`.
-    /// Every device/worker view and mapping of the full frame stays owned
-    /// through the Step; a CPU slice alone does not prove a GPU/DMA fence.
+    /// `prefix` is the exclusive CPU alias of `object`'s schema prefix.
+    /// Keep the source at `frozen` and the mapped frame and every device view
+    /// live until all accepted users drain.
     pub unsafe fn prepare_save<const O: usize, const R: usize>(
-        memory: &mut ObjectMemory<O, R>,
-        object: ObjectId,
-        owner: ObjectId,
-        version: Version,
-        schema: &[u8],
-        frame: FrameLayout,
-        prefix: &mut [u8],
-        ticket: Ticket,
-    ) -> Result<Save, Error> {
-        Self::prepare_save_selected(
-            memory, object, owner, version, version, schema, frame, prefix, ticket,
-        )
-    }
-    /// Prepare a model-proved projection of an immutable append prefix. The
-    /// saved Version and the producing frozen Version have one lineage; only
-    /// the model knows whether its declared state supports this selection.
-    /// # Safety
-    /// As for prepare_save; the projected bytes encode exactly `version`, and
-    /// all producing state remains at `frozen` through this entire transfer.
-    pub unsafe fn prepare_save_selected<const O: usize, const R: usize>(
         memory: &mut ObjectMemory<O, R>,
         object: ObjectId,
         owner: ObjectId,
@@ -217,9 +195,6 @@ impl Transfer {
     }
 }
 impl Save {
-    pub fn frame(&self) -> FrameLayout {
-        self.0.snapshot.frame
-    }
     /// The Engine suppresses publication for cancelled/failed Steps. A successful
     /// device completion alone does not express the owning Step's cancellation.
     pub fn finish<const O: usize, const R: usize>(
@@ -260,9 +235,6 @@ impl Save {
     }
 }
 impl Restore {
-    pub fn frame(&self) -> FrameLayout {
-        self.0.snapshot.frame
-    }
     /// The Engine suppresses publication for cancelled/failed Steps. A successful
     /// device completion alone does not express the owning Step's cancellation.
     pub fn finish<const O: usize, const R: usize>(

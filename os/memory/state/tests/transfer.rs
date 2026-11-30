@@ -816,6 +816,7 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             frame.object(),
             live.object(),
             saved,
+            saved,
             &[1],
             frame_layout,
             &mut bytes[1].1,
