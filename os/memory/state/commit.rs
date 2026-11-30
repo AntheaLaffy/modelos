@@ -4,7 +4,7 @@
 //! A discontinuous physical-bank write loses prefix lineage instead of
 //! manufacturing a reusable prefix. No allocation, transport or device code.
 use super::abi::Version;
-use super::checked::{add, mul, overlap, storage};
+use super::checked::{add, overlap, storage};
 use core::{
     mem::size_of,
     ptr,
@@ -110,6 +110,7 @@ pub unsafe fn copy_version(destination: *mut Version, source: *const Version) ->
 }
 pub(super) unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
     storage(items, count as u64)?;
+    let records_bytes = u64::from(count) * size_of::<Commit>() as u64;
     for i in 0..count {
         let item = ptr::read(items.add(i as usize));
         storage(item.version, 1)?;
@@ -130,25 +131,14 @@ pub(super) unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i3
         }
         let address = item.version as usize as u64;
         let bytes = size_of::<Version>() as u64;
-        if overlap(
-            address,
-            bytes,
-            items as usize as u64,
-            mul(count as u64, size_of::<Commit>() as u64)?,
-        ) {
+        if overlap(address, bytes, items as usize as u64, records_bytes) {
             return Err(-22);
         }
         for k in 0..count {
             let other = ptr::read(items.add(k as usize));
-            if k < i && overlap(address, bytes, other.version as usize as u64, bytes) {
-                return Err(-22);
-            }
-            if overlap(
-                address,
-                bytes,
-                other.tokens as usize as u64,
-                mul(other.rows as u64, 4)?,
-            ) {
+            if (k < i && overlap(address, bytes, other.version as usize as u64, bytes))
+                || overlap(address, bytes, other.tokens as usize as u64, u64::from(other.rows) * 4)
+            {
                 return Err(-22);
             }
         }
