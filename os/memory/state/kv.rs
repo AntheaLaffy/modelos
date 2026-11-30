@@ -459,18 +459,18 @@ fn wait_cause(stats: crate::memory::Stats, wanted: u64) -> WaitCause {
 struct ReservationWait {
     refused: u64,
     by_cause: [u64; 3],
-    cause: Option<WaitCause>,
+    waiting: bool,
 }
 impl ReservationWait {
     fn refused(&mut self, cause: WaitCause) -> bool {
         self.refused = self.refused.saturating_add(1);
         let count = &mut self.by_cause[cause as usize - 1];
         *count = count.saturating_add(1);
-        self.cause = Some(cause);
+        self.waiting = true;
         count.is_power_of_two()
     }
     fn resumed(&mut self) -> bool {
-        self.cause.take().is_some()
+        core::mem::take(&mut self.waiting)
     }
 }
 /// Owns the real KV extents and the existing logical range/ticket broker.
@@ -1499,7 +1499,8 @@ mod reservation_wait_tests {
             pool.reserve(&mut m, handle(4), KvDemand::new(5, 4, 4).unwrap()).err(),
             Some(Error::NoSpace)
         );
-        assert_eq!(pool.wait.cause, Some(WaitCause::Tokens));
+        assert!(pool.wait.waiting);
+        assert_eq!(pool.wait.by_cause, [1, 0, 0]);
         for slot in [0, 2] {
             pool.release(&mut m, leases[slot].take().unwrap())
                 .ok()
@@ -1517,13 +1518,13 @@ mod reservation_wait_tests {
             assert_eq!((m.stats(Tier::Ram), m.occupancy()), physical);
         }
         assert_eq!(pool.wait.refused, 8);
-        assert_eq!(pool.wait.cause, Some(WaitCause::Fragmented));
+        assert_eq!(pool.wait.by_cause, [1, 7, 0]);
         assert_eq!(leases[1].as_ref().unwrap().version(), version);
         pool.release(&mut m, leases[1].take().unwrap())
             .ok()
             .unwrap();
         let admitted = pool.reserve(&mut m, handle(4), KvDemand::new(5, 6, 6).unwrap()).unwrap();
-        assert!(pool.wait.cause.is_none());
+        assert!(!pool.wait.waiting);
         assert_eq!(admitted.capacity(), 12);
         pool.release(&mut m, admitted).ok().unwrap();
         pool.release(&mut m, leases[3].take().unwrap())
@@ -1543,14 +1544,15 @@ mod reservation_wait_tests {
             pool.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).err(),
             Some(Error::Capacity)
         );
-        assert_eq!(pool.wait.cause, Some(WaitCause::Broker));
+        assert!(pool.wait.waiting);
+        assert_eq!(pool.wait.by_cause, [0, 0, 1]);
         assert_eq!(
             (pool.token_stats(), m.stats(Tier::Ram), m.occupancy()),
             before
         );
         pool.release(&mut m, first).ok().unwrap();
         let next = pool.reserve(&mut m, handle(1), KvDemand::new(2, 1, 1).unwrap()).unwrap();
-        assert!(pool.wait.cause.is_none());
+        assert!(!pool.wait.waiting);
         pool.release(&mut m, next).ok().unwrap();
         pool.retire(&mut m).ok().unwrap();
         let mut observer = ReservationWait::default();
