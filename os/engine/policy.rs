@@ -433,10 +433,10 @@ mod hook_tests {
             prefill: true,
             ..Placement::default()
         };
-        assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), PromptRound::Prefill);
+        assert_eq!(prompt_round(on, 8, 505, 1, 0, 158), StepRound::Prefill);
         assert_eq!(
             prompt_round(Placement::default(), 8, 505, 1, 0, 158),
-            PromptRound::Window
+            StepRound::Window
         );
     }
 
@@ -448,22 +448,22 @@ mod hook_tests {
         };
         assert_eq!(
             prompt_round(on, 8, 505, 1, 0, 8),
-            PromptRound::Window,
+            StepRound::Window,
             "fits the window"
         );
         assert_eq!(
             prompt_round(on, 8, 505, 2, 0, 158),
-            PromptRound::Window,
+            StepRound::Window,
             "two prompts"
         );
         assert_eq!(
             prompt_round(on, 8, 505, 1, 1, 158),
-            PromptRound::Window,
+            StepRound::Window,
             "a decode row"
         );
         assert_eq!(
             prompt_round(on, 8, 0, 1, 0, 158),
-            PromptRound::Window,
+            StepRound::Window,
             "no prefill template"
         );
     }
@@ -531,15 +531,6 @@ pub struct Placement {
 ///   the GPU's in-place reads.
 pub const RAM_KEEP: u16 = 64;
 
-/// The round a Step's prompt rows run as.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PromptRound {
-    /// The model's window template, at its own rows.
-    Window,
-    /// The model's prefill template, one Request's rows at its height.
-    Prefill,
-}
-
 /// Which round the owner runs a Step's prompt rows as, picked for each
 /// Step (design.md: the owner picks window or prefill per Step at run
 /// time; both paths stay): the prefill when the table allows it, the model
@@ -554,11 +545,11 @@ pub fn prompt_round(
     prompts: u32,
     decodes: u32,
     left: u32,
-) -> PromptRound {
+) -> StepRound {
     if table.prefill && prefill > window && prompts == 1 && decodes == 0 && left > window {
-        PromptRound::Prefill
+        StepRound::Prefill
     } else {
-        PromptRound::Window
+        StepRound::Window
     }
 }
 

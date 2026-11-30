@@ -104,8 +104,9 @@ impl Engine for ModelGpu<'_> {
                 decodes,
                 left,
             ) {
-                crate::engine::policy::PromptRound::Window => (shape.window, shape.each),
-                crate::engine::policy::PromptRound::Prefill => (shape.prefill, shape.prefill),
+                crate::engine::policy::StepRound::Prefill => (shape.prefill, shape.prefill),
+                crate::engine::policy::StepRound::Window
+                | crate::engine::policy::StepRound::Slots => (shape.window, shape.each),
             }
         };
         let rows = self
@@ -154,6 +155,17 @@ impl Engine for ModelGpu<'_> {
         }
         let passes = native.program_pass_count();
         if passes != 0 {
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            if self.program_demands.is_empty() {
+                crate::log::note(
+                    b"ROLE_PROGRAM_PLANNING instance=",
+                    &[
+                        (b"", instance),
+                        (b" serial_floor=", self.serial),
+                        (b" requests=", work.len() as u64),
+                    ],
+                );
+            }
             self.resize_program_facts(passes)?;
             // Planning borrows both slices only while it copies the selected
             // facts to the owner's Planner. Return their storage on every path.
@@ -195,21 +207,14 @@ impl Engine for ModelGpu<'_> {
         let round = if live > 1 && shape.slots > 0 {
             crate::engine::policy::StepRound::Slots
         } else {
-            match crate::engine::policy::prompt_round(
+            crate::engine::policy::prompt_round(
                 self.table,
                 shape.window,
                 shape.prefill,
                 prompts,
                 decodes,
                 left,
-            ) {
-                crate::engine::policy::PromptRound::Window => {
-                    crate::engine::policy::StepRound::Window
-                }
-                crate::engine::policy::PromptRound::Prefill => {
-                    crate::engine::policy::StepRound::Prefill
-                }
-            }
+            )
         };
         native.plan_round(round);
         self.post_gpu(phase, work)
