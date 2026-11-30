@@ -171,24 +171,6 @@ impl TensorMatrix {
         // column-major B, eight-element accesses and source output thread maps.
         let (tn, tm, tk, step_a, step_b, epi, threads, shared) = self.variant.layout();
         let (m, n, k, splits) = (self.rows, self.columns, self.inner, self.splits);
-        if m == 0
-            || n < 96
-            || n % 16 != 0
-            || k == 0
-            || k % 64 != 0
-            || splits == 0
-            || splits > 65535
-            || u64::from(m) * u64::from(n) > i32::MAX as u64
-            || u64::from(m) * u64::from(k) > i32::MAX as u64
-            || u64::from(n) * u64::from(k) > i32::MAX as u64
-        {
-            return Err(Error::Invalid);
-        }
-        for p in [self.input, self.weight, self.source, self.output] {
-            if p == 0 || p & 15 != 0 || p >= 1 << 57 {
-                return Err(Error::Invalid);
-            }
-        }
         let tiled_m = m.div_ceil(tm);
         let tiled_n = n.div_ceil(tn);
         let log = if tiled_n >= 6 {
@@ -212,12 +194,6 @@ impl TensorMatrix {
         } else {
             0
         };
-        if tiled_n.div_ceil(swizzle) > 65535
-            || tiled_k > 65535
-            || stride * tiled_k > i32::MAX as u64
-        {
-            return Err(Error::Bounds);
-        }
         let mut p = [0u8; 440];
         for (at, v) in [
             (0, m),

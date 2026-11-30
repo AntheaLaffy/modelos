@@ -153,5 +153,4 @@ fn matrix_uses_actual_split_extent_and_rejects_short_owned_workspace() {
     assert_eq!(c.reduction.grid, [3, 1, 1]);
     let short = MappedRange::new(v[3].mapping(), 0, c.workspace_bytes - 1).unwrap();
     assert!(p.matrix(16, 17, buffers(&v), short).is_err());
-    assert!(p.matrix(16, 1, buffers(&v), v[3]).is_err());
 }

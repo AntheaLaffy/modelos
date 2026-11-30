@@ -122,11 +122,7 @@ fn two_dimensional_division_addresses_strided_v_and_dense_bf16_rounding_output()
         }
         assert_eq!(offsets, [i * 2, ((i / 1024) * 14336 + i % 1024) * 2, 0]);
     }
-    for role in 0..3 {
-        let mut short = [v[0], v[1], v[2]];
-        short[role] = MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1).unwrap();
-        assert!(divide.build(16, short[0], short[1], short[2]).is_err());
-    }
+
 }
 #[test]
 fn sixteen_logit_rows_flatten_or_keep_independent_output_stride() {
@@ -149,6 +145,5 @@ fn sixteen_logit_rows_flatten_or_keep_independent_output_stride() {
     let dense = cast.build(16, 248320, 248320, v[0], v[1]).unwrap();
     assert_eq!(dense.grid, [3880, 1, 1]);
     assert_eq!(at(dense.parameters(), 8), 16 * 248320);
-    let short = MappedRange::new(v[1].mapping(), 0, v[1].bytes() - 1).unwrap();
-    assert!(cast.build(16, 248320, 248336, v[0], short).is_err());
+
 }

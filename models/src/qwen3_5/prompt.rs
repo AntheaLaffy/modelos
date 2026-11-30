@@ -85,7 +85,6 @@ pub fn gather_head(
     plan: &super::prompt_tables::Plan,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    scratch.validate(model)?;
     let layout = scratch.layout();
     let shape = plan.shape();
     if !layout.is_prompt() || shape.sequences != layout.requests() || shape.tokens > scratch.rows()
@@ -163,7 +162,6 @@ impl Gdn<'_, '_> {
         let w = self.weights;
         let shape = self.shape;
         let t = self.tables;
-        s.validate(m)?;
         let layout = s.layout();
         if !layout.is_prompt()
             || shape.tokens == 0

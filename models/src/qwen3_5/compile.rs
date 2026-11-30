@@ -84,7 +84,6 @@ impl Model<'_> {
     /// Cover decode and full prompt recipes, including bounded matrix/head
     /// padding and conservative cold-state clears for every retained row.
     pub fn staging_layout(&self, registry: Registry<'_>) -> Result<StagingLayout> {
-        self.validate_registry(registry)?;
         let bank = registry.largest_constant_bank().ok_or(Error::Missing)?;
         self.staging_layout_for_bank(bank)
     }
@@ -141,7 +140,6 @@ impl Model<'_> {
         &self,
         registry: Registry<'_>,
     ) -> Result<StagingLayout> {
-        self.validate_registry(registry)?;
         self.mtp_program_staging_layout_for_bank(
             registry.largest_constant_bank().ok_or(Error::Missing)?,
         )
@@ -204,7 +202,6 @@ impl<'image> Model<'image> {
         recipe: Recipe<'_, '_, 'a>,
         registry: Registry<'a>,
         sequence: &mut Sequence<'_>,
-        batch: &[Work],
         work: &[Work],
         sample: bool,
         upload: Option<InputUpload<'_>>,
@@ -216,63 +213,6 @@ impl<'image> Model<'image> {
         let wave = recipe.wave();
         let prompt = recipe.prompt();
         let draft = recipe.draft();
-        if let Some(p) = prompt {
-            if p.plan.shape().sequences as usize != work.len() {
-                return Err(Error::Invalid);
-            }
-            for (i, w) in work.iter().enumerate() {
-                let row = p.plan.request(i as u32)?;
-                if row.slot != wave.state_layout.canonical_slot(w.handle.slot)?
-                    || row.tokens != w.count
-                    || row.has_initial != (w.position != 0)
-                {
-                    return Err(Error::Invalid);
-                }
-            }
-        } else {
-            // The retained engine batch can also contain already verified
-            // outputs; only current query rows occupy the GPU matrix.
-            let logical = wave.inputs.summary.rows;
-            let physical = if draft.is_some() && logical > 16 {
-                super::workspace::prompt_rows(logical)?
-            } else {
-                super::workspace::padded_rows(logical)?
-            };
-            if physical != wave.scratch.rows()
-                || (draft.is_none()
-                    && wave.inputs.verification.is_none()
-                    && work.iter().any(|w| w.count != 1))
-            {
-                return Err(Error::Invalid);
-            }
-        }
-        if !core::ptr::eq(self, wave.model)
-            || work.iter().any(|w| {
-                !batch
-                    .iter()
-                    .any(|parent| parent.handle == w.handle && parent.request == w.request)
-            })
-            || work.iter().any(|w| {
-                w.count == 0
-                    || w.handle.generation == 0
-                    || w.request == 0
-                    || w.position
-                        .checked_add(w.count)
-                        .is_none_or(|end| end > self.facts().sequence)
-            })
-            || (draft.is_none()
-                && (wave.initialize_slots.len() != work.iter().filter(|w| w.position == 0).count()
-                    || work
-                        .iter()
-                        .filter(|w| w.position == 0)
-                        .any(|w| !wave.initialize_slots.contains(&w.handle.slot))))
-        {
-            return Err(Error::Invalid);
-        }
-        if draft.is_some() && !wave.initialize_slots.is_empty() {
-            return Err(Error::Invalid);
-        }
-        self.validate_registry(registry)?;
         let mut copy_count = 0;
         if let Some(data) = upload {
             let copy = sequence.copy(

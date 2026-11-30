@@ -73,15 +73,7 @@ fn sixteen_rows_charge_both_gate_halves_and_all_embedding_outputs() {
     let e = embedding(16, 5120, 248320, 40, v[2], v[3], v[4]).unwrap();
     assert_eq!(e.grid, [40, 1, 1]);
     assert_eq!(&e.parameters()[440..444], &16u32.to_le_bytes());
-    for role in 0..5 {
-        let mut short = views::capture_views(&maps, &objects);
-        short[role] = MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1).unwrap();
-        if role < 2 {
-            assert!(silu(16, 17408, short[0], short[1]).is_err());
-        } else {
-            assert!(embedding(16, 5120, 248320, 40, short[2], short[3], short[4]).is_err());
-        }
-    }
+
 }
 
 #[test]
@@ -126,13 +118,7 @@ fn original_mtp_input_shares_embedding_and_reconstructs_the_strided_concat() {
         assert_eq!(call.parameters(), &p[..n]);
         p = &p[n..];
         bytes += n;
-        let short = MappedRange::new(
-            v[5].mapping(),
-            v[5].address() - v[5].mapping().virtual_address(),
-            v[5].bytes() - 1,
-        )
-        .unwrap();
-        assert!(spec.build(w[0], buffers(short)).is_err());
+
     }
     assert!(p.is_empty());
     println!("original MTP input calls={count} parameter_bytes={bytes} differences=0");

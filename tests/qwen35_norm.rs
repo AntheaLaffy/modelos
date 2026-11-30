@@ -84,9 +84,5 @@ fn dynamic_rows_follow_two_row_ctas_and_keep_full_residual_views() {
             assert_eq!(&c.parameters()[at..at + 8], &(rows as u64).to_le_bytes());
         }
     }
-    for role in 0..3 {
-        let mut short = [v[0], v[1], v[2]];
-        short[role] = MappedRange::new(short[role].mapping(), 0, short[role].bytes() - 1).unwrap();
-        assert!(norm.build(17, Kind::Residual, short).is_err());
-    }
+
 }

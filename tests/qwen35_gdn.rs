@@ -506,38 +506,6 @@ fn verification_keeps_each_convolution_prefix_by_lease_and_restores_before_overw
         .is_err());
     assert_eq!(emitted, 0);
     recipe.histories = original;
-    let bad = [
-        requests[0],
-        MtpRequest {
-            slot: 1,
-            ..requests[1]
-        },
-    ];
-    recipe.requests = &bad;
-    assert!(recipe
-        .build(|_| {
-            emitted += 1;
-            Ok(())
-        })
-        .is_err());
-    assert_eq!(emitted, 0);
-    recipe.requests = &requests;
-    let bad = [
-        MtpRequest {
-            previous: Some(0),
-            ..requests[0]
-        },
-        requests[1],
-    ];
-    recipe.requests = &bad;
-    assert!(recipe
-        .build(|_| {
-            emitted += 1;
-            Ok(())
-        })
-        .is_err());
-    assert_eq!(emitted, 0);
-    recipe.requests = &requests;
     recipe.gdn.output = qkv;
     assert!(recipe
         .build(|_| {

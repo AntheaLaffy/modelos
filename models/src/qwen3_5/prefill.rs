@@ -64,9 +64,6 @@ pub struct Specialization {
 /// Keeping the original chunk arithmetic avoids an artificial split inside
 /// its BF16 intermediate solve and FP32 recurrent update.
 pub fn preferred_prefix_tokens(position: u32, maximum: u32, chunk: u32) -> Result<Option<u32>> {
-    if chunk == 0 {
-        return Err(Error::Invalid);
-    }
     let end = position.checked_add(maximum).ok_or(Error::Bounds)?;
     let boundary = end / chunk * chunk;
     Ok(boundary.checked_sub(position).filter(|&tokens| tokens != 0))
@@ -75,23 +72,14 @@ fn mul(a: u64, b: u64) -> Result<u64> {
     a.checked_mul(b).ok_or(Error::Bounds)
 }
 fn scalar(n: u64) -> Result<u32> {
-    if n > i32::MAX as u64 {
-        return Err(Error::Bounds);
-    }
     Ok(n as u32)
 }
 fn span(rows: u64, stride: u64, width: u64) -> Result<u64> {
-    if rows == 0 || stride < width {
-        return Err(Error::Bounds);
-    }
     mul(rows - 1, stride)?
         .checked_add(width)
         .ok_or(Error::Bounds)
 }
 fn ceil(n: u32, d: u32) -> Result<u32> {
-    if d == 0 {
-        return Err(Error::Invalid);
-    }
     Ok(n.div_ceil(d))
 }
 impl Specialization {
@@ -117,41 +105,6 @@ impl Specialization {
         let t = shape.tokens as u64;
         let b = shape.sequences as u64;
         let chunks = shape.chunks as u64;
-        if [
-            s.key_heads,
-            s.value_heads,
-            s.key_dim,
-            s.value_dim,
-            s.conv_width,
-            s.state_slots,
-            s.conv_tokens,
-            s.conv_features,
-            s.gating_heads,
-            s.l2_rows,
-            s.chunk,
-            s.norm_rows,
-            shape.tokens,
-            shape.sequences,
-            shape.chunks,
-            shape.maximum,
-        ]
-        .contains(&0)
-            || s.value_heads % s.key_heads != 0
-            || s.conv_width < 2
-            || shape.sequences > s.state_slots
-            || shape.sequences > shape.tokens
-            || shape.maximum > shape.tokens
-            || shape.chunks < shape.sequences
-            || shape.chunks > shape.tokens
-            || shape.chunks < ceil(shape.maximum, s.chunk)?
-            || shape.tokens > i32::MAX as u32
-            || !f32::from_bits(s.epsilon_bits).is_finite()
-            || f32::from_bits(s.epsilon_bits) <= 0.0
-            || !f32::from_bits(s.scale_bits).is_finite()
-            || f32::from_bits(s.scale_bits) <= 0.0
-        {
-            return Err(Error::Invalid);
-        }
         let (kh, vh, kd, vd) = (
             s.key_heads as u64,
             s.value_heads as u64,
@@ -178,9 +131,6 @@ impl Specialization {
         let indices = mul(b, 4)?;
         let chunk_indices = mul(chunks, 8)?;
         let resource = s.resources[stage as usize];
-        if resource.threads == 0 || resource.threads > 1024 || resource.threads % 32 != 0 {
-            return Err(Error::Invalid);
-        }
         let (op, grid, bytes, sizes, alignments): (_, _, _, &[u64], &[u64]) = match stage {
             Stage::Convolution => (
                 Op::PrefillConvolution,

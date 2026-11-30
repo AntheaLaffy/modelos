@@ -32,9 +32,6 @@ fn word(value: u64) -> Result<u32> {
     u32::try_from(value).map_err(|_| Error::Bounds)
 }
 fn ceil(n: u32, tile: u32) -> Result<u32> {
-    if tile == 0 {
-        return Err(Error::Invalid);
-    }
     Ok(n / tile + u32::from(n % tile != 0))
 }
 fn view(range: MappedRange<'_>, bytes: u64, alignment: u64) -> Result<u64> {
@@ -83,20 +80,6 @@ pub struct ConvolutionBuffers<'a> {
 impl Specialization {
     pub fn convolution(&self, rows: u32, b: ConvolutionBuffers<'_>) -> Result<Invocation> {
         let s = self;
-        if rows == 0
-            || rows > s.state_slots
-            || s.key_heads == 0
-            || s.value_heads == 0
-            || s.value_heads % s.key_heads != 0
-            || s.key_dim == 0
-            || s.value_dim == 0
-            || s.conv_width < 2
-            || s.conv_tile == 0
-            || s.conv_threads == 0
-            || s.conv_threads > 1024
-        {
-            return Err(Error::Invalid);
-        }
         let value = product(&[s.value_heads as u64, s.value_dim as u64])?;
         let channels = product(&[2, s.key_heads as u64, s.key_dim as u64])?
             .checked_add(value)
@@ -147,26 +130,6 @@ impl Specialization {
         mut emit: impl FnMut(Invocation) -> Result<()>,
     ) -> Result<()> {
         let s = self;
-        if rows == 0
-            || rows > s.state_slots
-            || s.key_heads == 0
-            || s.value_heads == 0
-            || s.value_heads % s.key_heads != 0
-            || s.key_dim == 0
-            || s.value_dim == 0
-            || s.conv_width < 2
-            || s.conv_tile == 0
-            || s.recurrent_value_tile == 0
-            || [s.conv_threads, s.recurrent_threads, s.norm_threads]
-                .iter()
-                .any(|&v| v == 0 || v > 1024)
-            || !f32::from_bits(s.scale_bits).is_finite()
-            || f32::from_bits(s.scale_bits) <= 0.0
-            || !f32::from_bits(s.epsilon_bits).is_finite()
-            || f32::from_bits(s.epsilon_bits) <= 0.0
-        {
-            return Err(Error::Invalid);
-        }
         let v = product(&[s.value_heads as u64, s.value_dim as u64])?;
         let qk = product(&[2, s.key_heads as u64, s.key_dim as u64])?;
         let channels = qk.checked_add(v).ok_or(Error::Bounds)?;
@@ -203,9 +166,6 @@ impl Specialization {
         let normalized = view(b.normalized, bf(v)?, 2)?;
         let rstd = view(b.rstd, product(&[rows as u64, s.value_heads as u64, 4])?, 4)?;
         let heads = word(product(&[rows as u64, s.value_heads as u64])?)?;
-        if heads > i32::MAX as u32 || s.value_dim > i32::MAX as u32 {
-            return Err(Error::Bounds);
-        }
         let conv = s.convolution(
             rows,
             ConvolutionBuffers {
@@ -334,41 +294,16 @@ impl Mtp {
         s: MtpStrides,
         b: MtpBuffers<'_>,
     ) -> Result<Invocation<192>> {
-        if requests == 0
-            || tokens == 0
-            || state_slots < 2
-            || state_slots > i32::MAX as u32
-            || self.key_heads == 0
-            || self.key_heads.checked_mul(3) != Some(self.value_heads)
-            || self.value_heads > i32::MAX as u32
-            || !(1..=8).contains(&self.state_columns)
-            || tokens as u64 > requests as u64 * self.state_columns as u64
-            || !f32::from_bits(self.scale_bits).is_finite()
-            || f32::from_bits(self.scale_bits) <= 0.0
-            || !f32::from_bits(self.epsilon_bits).is_finite()
-            || f32::from_bits(self.epsilon_bits) < 0.0
-        {
-            return Err(Error::Invalid);
-        }
         let value = product(&[self.value_heads as u64, 128])?;
         let channels = product(&[self.key_heads as u64, 256])?
             .checked_add(value)
             .ok_or(Error::Bounds)?;
         let cell = product(&[value, 128])?;
-        if s.state_slot < cell || s.state_slot % 4 != 0 {
-            return Err(Error::Bounds);
-        }
         let span = |rows: u32, stride: u64, width: u64| -> Result<u64> {
-            if stride < width || stride > i64::MAX as u64 {
-                return Err(Error::Bounds);
-            }
             let elements = (rows as u64 - 1)
                 .checked_mul(stride)
                 .and_then(|n| n.checked_add(width))
                 .ok_or(Error::Bounds)?;
-            if elements > i64::MAX as u64 {
-                return Err(Error::Bounds);
-            }
             Ok(elements)
         };
         let bf = |stride, width| {
@@ -482,16 +417,6 @@ impl MtpVerification<'_, '_> {
         let s = &self.convolution;
         let r = &self.recurrence;
         let b = self.conv;
-        if self.requests.is_empty()
-            || self.requests.len() > s.state_slots as usize
-            || self.requests.len() > u32::MAX as usize
-            || s.key_heads != r.key_heads
-            || s.value_heads != r.value_heads
-            || s.key_dim != 128
-            || s.value_dim != 128
-        {
-            return Err(Error::Invalid);
-        }
         let values = product(&[s.value_heads as u64, 128])?;
         let channels = product(&[s.key_heads as u64, 256])?
             .checked_add(values)
@@ -510,9 +435,6 @@ impl MtpVerification<'_, '_> {
             2,
         ])?;
         let history_bytes = product(&[s.state_slots as u64, r.state_columns as u64, cell])?;
-        if cell > u32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
         view(self.histories, history_bytes, 2)?;
         for operand in [
             b.projected_qkvz,
@@ -550,15 +472,7 @@ impl MtpVerification<'_, '_> {
             return Err(Error::Invalid);
         }
         let mut tokens = 0u32;
-        for (i, q) in self.requests.iter().enumerate() {
-            if q.slot >= s.state_slots
-                || q.tokens == 0
-                || q.tokens > r.state_columns
-                || q.previous.is_some_and(|n| n == 0 || n > r.state_columns)
-                || self.requests[..i].iter().any(|old| old.slot == q.slot)
-            {
-                return Err(Error::Invalid);
-            }
+        for q in self.requests {
             tokens = tokens.checked_add(q.tokens).ok_or(Error::Bounds)?;
         }
         // The original recurrence accepts runtime strides, so dense SG

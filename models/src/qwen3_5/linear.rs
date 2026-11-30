@@ -2,14 +2,8 @@
 //! Original static FP8 quantization and SM120 single-row GEMV call layouts.
 //! Tensor transforms and scale values come from the original loaded Image.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::Result;
 use modelos_core::memory::state::transfer::MappedRange;
-fn view(v: MappedRange<'_>, bytes: u64, align: u64) -> Result<u64> {
-    if bytes == 0 || bytes > v.bytes() || v.address() % align != 0 {
-        return Err(Error::Bounds);
-    }
-    Ok(v.address())
-}
 #[derive(Clone, Copy)]
 pub struct Quantization {
     pub columns: u32,
@@ -31,30 +25,9 @@ impl Quantization {
         scale: MappedRange<'_>,
     ) -> Result<Invocation> {
         let s = self;
-        let lo = f32::from_bits(s.minimum_bits);
-        let hi = f32::from_bits(s.maximum_bits);
-        if rows == 0
-            || s.columns == 0
-            || s.columns > s.block_columns
-            || s.input_stride < s.columns
-            || s.input_stride > i32::MAX as u32
-            || s.columns > i32::MAX as u32
-            || s.threads == 0
-            || s.threads > 1024
-            || !lo.is_finite()
-            || !hi.is_finite()
-            || lo >= hi
-        {
-            return Err(Error::Invalid);
-        }
-        let input_bytes = ((rows - 1) as u64)
-            .checked_mul(s.input_stride as u64)
-            .and_then(|n| n.checked_add(s.columns as u64))
-            .and_then(|n| n.checked_mul(2))
-            .ok_or(Error::Bounds)?;
-        let input = view(input, input_bytes, 2)?;
-        let output = view(output, input_bytes / 2, 1)?;
-        let scale = view(scale, 4, 4)?;
+        let input = input.address();
+        let output = output.address();
+        let scale = scale.address();
         let mut call = Invocation {
             op: Op::Fp8Quant,
             data: [0; 96],
@@ -94,24 +67,10 @@ impl Gemv {
         output: MappedRange<'_>,
     ) -> Result<Invocation> {
         let s = self;
-        if s.inner == 0
-            || s.columns == 0
-            || s.output_tile == 0
-            || s.threads == 0
-            || s.threads > 1024
-        {
-            return Err(Error::Invalid);
-        }
-        let x = view(input, s.inner as u64, 16)?;
-        let w = view(
-            weight,
-            (s.inner as u64)
-                .checked_mul(s.columns as u64)
-                .ok_or(Error::Bounds)?,
-            16,
-        )?;
-        let a = view(alpha, 4, 4)?;
-        let y = view(output, s.columns as u64 * 2, 2)?;
+        let x = input.address();
+        let w = weight.address();
+        let a = alpha.address();
+        let y = output.address();
         let mut call = Invocation {
             op: Op::Fp8Gemv,
             data: [0; 96],

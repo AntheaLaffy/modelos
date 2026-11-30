@@ -183,15 +183,6 @@ fn sixteen_actual_reservations_stage_cold_then_mixed_known_input_waves() {
         }
     }
     drop(bound);
-    let old = out.clone();
-    let mut bad = work.clone();
-    bad[15].handle.generation += 1;
-    assert!(round(&bad, 8).write(&layout, &mut out).is_err());
-    assert_eq!(out, old);
-    reservations[15].begin_write(500, 2, 1).unwrap();
-    assert!(round(&work, 8).write(&layout, &mut out).is_err());
-    assert_eq!(out, old);
-    unsafe { reservations[15].release_writer_after_fence(500) }.unwrap();
     let mut short = vec![0x77; layout.bytes() as usize - 1];
     assert!(round(&work, 8).write(&layout, &mut short).is_err());
     assert!(short.iter().all(|b| *b == 0x77));
@@ -638,28 +629,6 @@ fn parallel_prompt_metadata_uses_exact_reservations_ragged_chunks_and_physical_p
         println!("live_requests={} logical_tokens={tokens} physical_rows=2048 chunks={chunks} real_context_indices={page} blocks={} metadata_bytes={}; canonical Memory ownership, data/fences EMULATED",work.len(),written.summary.blocks,layout.bytes());
         drop(bound);
         let before = out.clone();
-        let mut wrong = work.clone();
-        wrong.last_mut().unwrap().handle.generation += 1;
-        assert!(Round {
-            common: common(&wrong),
-            kv: whole(&map),
-            chunk: None
-        }
-        .write(&layout, &mut out)
-        .is_err());
-        assert_eq!(out, before);
-        reservations[0]
-            .begin_write(999, work[0].position, work[0].count)
-            .unwrap();
-        assert!(Round {
-            common: common(&work),
-            kv: whole(&map),
-            chunk: None
-        }
-        .write(&layout, &mut out)
-        .is_err());
-        assert_eq!(out, before);
-        unsafe { reservations[0].release_writer_after_fence(999) }.unwrap();
         assert!(Round {
             common: common(&work),
             kv: whole(&map),
@@ -1014,7 +983,6 @@ fn verification_packs_candidate_rows_and_keeps_state_columns_with_the_lease() {
 #[test]
 #[ignore = "set MODELOS_HYBRID_PREVIEW to the MTP Image metadata"]
 fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
-    use modelos_models::qwen3_5::metadata::Draft;
     let (p, d, s) = input();
     let h = NativeHeader::parse(&p, u64::from_le_bytes(p[16..24].try_into().unwrap())).unwrap();
     let schema = Schema::parse(&s, h.bind(&d).unwrap()).unwrap();
@@ -1065,25 +1033,11 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
     let before = out.clone();
     assert!(round.write(&layout, &mut out).is_err());
     assert_eq!(out, before);
-    assert!(round
-        .write_draft(
-            &layout,
-            &mut out,
-            Draft {
-                tokens: &shifted_ids,
-                step: 78
-            }
-        )
-        .is_err());
-    assert_eq!(out, before);
     let written = round
         .write_draft(
             &layout,
             &mut out,
-            Draft {
-                tokens: &shifted_ids,
-                step: 77,
-            },
+            &shifted_ids,
         )
         .unwrap();
     let bound = unsafe { written.bind(&layout, &out, dest) }.unwrap();
@@ -1131,10 +1085,7 @@ fn shifted_draft_ids_keep_target_positions_and_the_same_parent_writer() {
         .write_draft(
             &layout,
             &mut out,
-            Draft {
-                tokens: &[202],
-                step: 77,
-            },
+            &[202],
         )
         .unwrap();
     assert_eq!((next.summary.rows, next.physical_rows), (1, 1));

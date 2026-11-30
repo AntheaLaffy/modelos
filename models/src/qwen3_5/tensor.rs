@@ -7,20 +7,12 @@ use crate::qwen3::native::{
 };
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-fn bytes(v: MappedRange<'_>, elements: u64, width: u64) -> Result<()> {
-    if elements.checked_mul(width).is_none_or(|n| n > v.bytes()) {
-        return Err(Error::Bounds);
-    }
-    Ok(())
-}
 pub fn silu(
     rows: u32,
     columns: u32,
     input: MappedRange<'_>,
     output: MappedRange<'_>,
 ) -> Result<Invocation> {
-    bytes(input, rows as u64 * columns as u64, 4)?;
-    bytes(output, rows as u64 * columns as u64, 2)?;
     let args = silu_arguments(rows, columns, input.address(), output.address())?;
     let mut data = [0; 96];
     data[..64].copy_from_slice(&args.data[..64]);
@@ -44,12 +36,6 @@ pub fn embedding(
     weight: MappedRange<'_>,
     output: MappedRange<'_>,
 ) -> Result<Invocation<672>> {
-    if blocks == 0 {
-        return Err(Error::Bounds);
-    }
-    bytes(indices, rows as u64, 8)?;
-    bytes(weight, columns as u64 * vocab as u64, 2)?;
-    bytes(output, rows as u64 * columns as u64, 2)?;
     let args = TensorKernel {
         kind: EMBEDDING,
         rows,
@@ -97,26 +83,6 @@ impl MtpInput {
     /// Its two output pointers are halves of one row-strided concatenation,
     /// not two independently allocated dense output matrices.
     pub fn build(&self, rows: u32, b: MtpInputBuffers<'_>) -> Result<Invocation> {
-        if rows == 0
-            || rows > i32::MAX as u32 / 2
-            || self.hidden == 0
-            || self.hidden % 8 != 0
-            || self.vocabulary == 0
-            || self.vocabulary > i32::MAX as u32
-            || self.threads == 0
-            || self.threads > 1024
-        {
-            return Err(Error::Invalid);
-        }
-        let matrix = (rows as u64)
-            .checked_mul(self.hidden as u64)
-            .ok_or(Error::Bounds)?;
-        bytes(b.ids, rows as u64, 4)?;
-        bytes(b.embedding, self.hidden as u64 * self.vocabulary as u64, 2)?;
-        bytes(b.embedding_norm, self.hidden as u64, 2)?;
-        bytes(b.hidden, matrix, 2)?;
-        bytes(b.hidden_norm, self.hidden as u64, 2)?;
-        bytes(b.concat, matrix, 4)?;
         let mut call = Invocation {
             op: Op::Embedding,
             data: [0; 96],

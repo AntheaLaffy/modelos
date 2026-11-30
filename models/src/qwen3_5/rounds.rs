@@ -187,7 +187,6 @@ impl<'a> Rounds<'a> {
         work: Work,
         assignment: &[KvAssignment<'a>],
         tokens: &[u32],
-        serial: u64,
         output: MappedRange<'a>,
         shape_rows: u32,
     ) -> Result<super::mtp::Draft<'a, 'a>> {
@@ -204,10 +203,7 @@ impl<'a> Rounds<'a> {
         };
         let b = self.metadata.prepare_draft(
             common,
-            super::metadata::Draft {
-                tokens,
-                step: serial,
-            },
+            tokens,
         )?;
         if shape_rows < b.physical_rows {
             return Err(Error::Bounds);

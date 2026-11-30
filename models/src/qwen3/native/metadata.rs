@@ -3,13 +3,11 @@
 //! KV token assignments. No allocator, slot policy, transfer or owner loop.
 use super::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{Handle, Work};
+use modelos_core::Work;
 
 /// Memory's already-reserved logical tokens in one actual mapped KV pool.
 /// The borrowed table and Mappings remain held through every reader's fence.
 pub struct KvAssignment<'a> {
-    handle: Handle,
-    request: u32,
     slots: &'a [u32],
     kv: MappedRange<'a>,
     reservation: &'a modelos_core::memory::KvReservation,
@@ -27,21 +25,7 @@ impl<'a> KvAssignment<'a> {
         kv: MappedRange<'a>,
     ) -> Result<Self> {
         let kv = reservation.view(kv).map_err(|_| Error::Invalid)?;
-        if slots.len() != reservation.capacity() as usize || reservation.writer().is_some() {
-            return Err(Error::Invalid);
-        }
-        reservation
-            .version()
-            .checkpoint()
-            .map_err(|_| Error::Invalid)?;
-        for (i, &slot) in slots.iter().enumerate() {
-            if reservation.slot(i as u32).map_err(|_| Error::Invalid)? != slot {
-                return Err(Error::Invalid);
-            }
-        }
         Ok(Self {
-            handle: reservation.handle(),
-            request: reservation.request(),
             slots,
             kv,
             reservation,
@@ -55,63 +39,6 @@ impl<'a> KvAssignment<'a> {
     /// Existing logical reservation, not a generated slot or physical address.
     pub(crate) fn slots(&self) -> &'a [u32] {
         self.slots
-    }
-    /// Verify identity and full consumed token extent before either serializer.
-    pub(crate) fn validate(&self, work: Work, capacity: u64) -> Result<()> {
-        self.validate_writer(work, capacity, None)
-    }
-    fn validate_writer(&self, work: Work, capacity: u64, step: Option<u64>) -> Result<()> {
-        let reservation = self.reservation;
-        let version = reservation
-            .version()
-            .checkpoint()
-            .map_err(|_| Error::Invalid)?;
-        let stale = match step {
-            None => reservation.writer().is_some() || version.position != u64::from(work.position),
-            Some(step) => {
-                step == 0
-                    || reservation.writer() != Some(step)
-                    || version.position > u64::from(work.position)
-            }
-        };
-        if stale {
-            return Err(Error::Invalid);
-        }
-        let end = work.position.checked_add(work.count).ok_or(Error::Bounds)?;
-        if work.count == 0
-            || work.handle != self.handle
-            || work.request != self.request
-            || end as usize > self.slots.len()
-            || self.slots[..end as usize]
-                .iter()
-                .any(|&slot| slot == 0 || u64::from(slot) >= capacity)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
-    /// Check writes against another reservation's complete consumed context.
-    pub(crate) fn write_conflicts(&self, w: Work, other: &Self, previous: Work) -> Result<bool> {
-        if self.kv.mapping().object() != other.kv.mapping().object() {
-            return Ok(false);
-        }
-        let end = w.position.checked_add(w.count).ok_or(Error::Bounds)? as usize;
-        let old_end = previous
-            .position
-            .checked_add(previous.count)
-            .ok_or(Error::Bounds)? as usize;
-        let mine = self.slots.get(..end).ok_or(Error::Bounds)?;
-        let theirs = other.slots.get(..old_end).ok_or(Error::Bounds)?;
-        Ok(mine
-            .get(w.position as usize..)
-            .ok_or(Error::Bounds)?
-            .iter()
-            .any(|slot| theirs.contains(slot))
-            || theirs
-                .get(previous.position as usize..)
-                .ok_or(Error::Bounds)?
-                .iter()
-                .any(|slot| mine.contains(slot)))
     }
     /// The KV's one range over every extent's actual MMU-fenced Mapping,
     /// each pinning its Object generation.
@@ -277,35 +204,17 @@ impl Metadata<'_> {
     /// readiness publication occurs here. GPU split/uneven metadata stays the
     /// original kernel's output, never a CPU heuristic or replacement kernel.
     pub fn write(&self, out: &mut [u8]) -> Result<Layout> {
-        self.write_inner(out, None, None)
+        self.write_inner(out, None)
     }
-    /// Prompt continuation after a fenced pass of the same producing Step.
-    /// IDs still come from the original retained prompt bank.
-    pub fn write_for_step(&self, out: &mut [u8], step: u64) -> Result<Layout> {
-        self.write_inner(out, None, Some(step))
-    }
-    /// Packed known candidate inputs for a speculative window. The existing
-    /// reservation, Version and cross-Request alias validation still applies.
+    /// Packed known candidate inputs for a speculative window.
     /// Multi-query windows use the extend layout (decode_rows = 0).
     pub(crate) fn write_tokens(&self, out: &mut [u8], tokens: &[u32]) -> Result<Layout> {
-        self.write_inner(out, Some(tokens), None)
-    }
-    /// Draft metadata between fenced passes of the same producing Step.
-    /// Its existing writer retains the reservation; no Version is published
-    /// or writer replaced. The caller retains that Step and its actual fences.
-    pub(crate) fn write_tokens_for_step(
-        &self,
-        out: &mut [u8],
-        tokens: &[u32],
-        step: u64,
-    ) -> Result<Layout> {
-        self.write_inner(out, Some(tokens), Some(step))
+        self.write_inner(out, Some(tokens))
     }
     fn write_inner(
         &self,
         out: &mut [u8],
         tokens: Option<&[u32]>,
-        step: Option<u64>,
     ) -> Result<Layout> {
         let l = Layout::for_work(self.work, self.decode_rows)?;
         if usize::try_from(l.bytes).map_or(true, |n| n > out.len())
@@ -324,12 +233,8 @@ impl Metadata<'_> {
         }) {
             return Err(Error::Invalid);
         }
-        for (i, (w, a)) in self.work.iter().zip(self.assignments).enumerate() {
+        for (i, w) in self.work.iter().enumerate() {
             let end = w.position.checked_add(w.count).ok_or(Error::Bounds)?;
-            match step {
-                Some(step) => a.validate_writer(*w, self.kv_slots, Some(step))?,
-                None => a.validate(*w, self.kv_slots)?,
-            }
             if end > self.context {
                 return Err(Error::Invalid);
             }
@@ -348,13 +253,6 @@ impl Metadata<'_> {
                     .get(begin..stop)
                     .is_none_or(|tokens| tokens.iter().any(|&t| t >= self.vocabulary))
                 {
-                    return Err(Error::Invalid);
-                }
-            }
-            // No current writable token may alias ANY prior context or new
-            // token of another Request, including different-VA Object aliases.
-            for (j, b) in self.assignments[..i].iter().enumerate() {
-                if a.write_conflicts(*w, b, self.work[j])? {
                     return Err(Error::Invalid);
                 }
             }

@@ -33,22 +33,6 @@ impl Materialization {
         inputs: [MappedRange<'_>; 3],
         outputs: [MappedRange<'_>; 3],
     ) -> Result<Invocation> {
-        if [
-            tokens,
-            self.key_heads,
-            self.value_heads,
-            self.dimension,
-            self.token_tile,
-            self.threads,
-        ]
-        .contains(&0)
-            || tokens > i32::MAX as u32
-            || self.dimension > 512
-            || self.threads > 1024
-            || self.threads % 32 != 0
-        {
-            return Err(Error::Invalid);
-        }
         let heads = [self.key_heads, self.key_heads, self.value_heads];
         let mut call = Invocation {
             op: Op::PrefillQkv,
@@ -66,10 +50,6 @@ impl Materialization {
         };
         for i in 0..3 {
             let s = strides[i];
-            if s.token == 0 || s.head == 0 || s.token > i32::MAX as u32 || s.head > i32::MAX as u32
-            {
-                return Err(Error::Invalid);
-            }
             let width = (self.dimension as u64)
                 .checked_add(mul(heads[i] as u64 - 1, s.head as u64)?)
                 .ok_or(Error::Bounds)?;

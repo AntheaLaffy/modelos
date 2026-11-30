@@ -203,12 +203,6 @@ pub struct Verification<'a> {
     pub tokens: &'a [u32],
     pub previous: &'a [Option<u32>],
 }
-pub struct Draft<'a> {
-    /// Shifted next-token IDs, with the target's original positions/slots.
-    pub tokens: &'a [u32],
-    /// Same parent Step, whose preceding pass has fenced before staging.
-    pub step: u64,
-}
 fn put(out: &mut [u8], span: Span, index: usize, value: u32) {
     let at = span.offset as usize + index * 4;
     out[at..at + 4].copy_from_slice(&value.to_le_bytes());
@@ -233,7 +227,7 @@ impl Round<'_> {
     ) -> Result<Written> {
         self.write_inner(l, out, Some(verification), None)
     }
-    pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: Draft<'_>) -> Result<Written> {
+    pub fn write_draft(&self, l: &Layout, out: &mut [u8], draft: &[u32]) -> Result<Written> {
         self.write_inner(l, out, None, Some(draft))
     }
     fn write_inner(
@@ -241,7 +235,7 @@ impl Round<'_> {
         l: &Layout,
         out: &mut [u8],
         verification: Option<Verification<'_>>,
-        draft: Option<Draft<'_>>,
+        draft: Option<&[u32]>,
     ) -> Result<Written> {
         let b = &self.common;
         let live = b.work.len();
@@ -311,9 +305,8 @@ impl Round<'_> {
             if !l.state.has_mtp()
                 || b.decode_rows != 0
                 || self.chunk.is_some()
-                || d.tokens.len() != logical as usize
-                || d.step == 0
-                || d.tokens.iter().any(|&token| token >= l.vocab)
+                || d.len() != logical as usize
+                || d.iter().any(|&token| token >= l.vocab)
             {
                 return Err(Error::Invalid);
             }
@@ -403,12 +396,11 @@ impl Round<'_> {
         {
             return Err(Error::Bounds);
         }
-        // Existing common code checks every generation/Version/prompt/token,
-        // cross-Request write alias and destination span before changing bytes.
+        // Serialize the same owner-staged tokens into the common table.
         let base = match (&verification, &draft) {
             (Some(v), _) => b.write_tokens(&mut out[l.base as usize..], v.tokens)?,
             (_, Some(d)) => {
-                b.write_tokens_for_step(&mut out[l.base as usize..], d.tokens, d.step)?
+                b.write_tokens(&mut out[l.base as usize..], d)?
             }
             _ => b.write(&mut out[l.base as usize..])?,
         };
@@ -769,7 +761,7 @@ impl<'a> Port<'a> {
     pub(crate) unsafe fn prepare_draft(
         &self,
         common: common::Metadata<'_>,
-        draft: Draft<'_>,
+        draft: &[u32],
     ) -> Result<Bound<'a>> {
         self.prepare_inner(common, None, None, Some(draft))
     }
@@ -778,7 +770,7 @@ impl<'a> Port<'a> {
         common: common::Metadata<'_>,
         chunk: Option<u32>,
         verification: Option<Verification<'_>>,
-        draft: Option<Draft<'_>>,
+        draft: Option<&[u32]>,
     ) -> Result<Bound<'a>> {
         let out =
             slice::from_raw_parts_mut(self.cpu.as_ptr().cast::<u8>().cast_mut(), self.cpu.len());

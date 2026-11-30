@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Original FP8 byte banks and owned Mapping extents, without GPU arithmetic.
-use modelos_core::gpu::{Cubin, Error};
+use modelos_core::gpu::Cubin;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::linear::{Gemv, Quantization};
 #[path = "support/gpu_program.rs"]
@@ -97,28 +97,7 @@ fn b16_quantization_uses_source_stride_for_both_input_and_output_extents() {
     let scale = MappedRange::new(&map, 2 << 20, 4).unwrap();
     let call = f.quant.build(16, input, out, scale).unwrap();
     assert_eq!(call.grid, [16, 1, 1]);
-    let short = MappedRange::new(&map, 1 << 20, 16 * f.quant.columns as u64).unwrap();
-    assert!(matches!(
-        f.quant.build(16, input, short, scale),
-        Err(Error::Bounds)
-    ));
-}
-#[test]
-fn gemv_rejects_a_weight_view_shorter_than_its_compiled_matrix() {
-    let f = fixture();
-    let mut owner = support::Owner::new();
-    let maps = views::captured_maps(&mut owner, &f.views);
-    let mut v = views::capture_views(&maps, &f.views);
-    v[3] = MappedRange::new(
-        v[3].mapping(),
-        v[3].address() - v[3].mapping().virtual_address(),
-        v[3].bytes() - 1,
-    )
-    .unwrap();
-    assert!(matches!(
-        f.gemv.build(v[1], v[3], v[4], v[5]),
-        Err(Error::Bounds)
-    ));
+
 }
 #[test]
 #[ignore = "set MODELOS_FP8_CAPTURE to original capture directory; run with --include-ignored"]

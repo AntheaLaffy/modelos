@@ -517,9 +517,6 @@ impl Layout {
         result.spans[Buffer::Hidden as usize] = self.spans[Buffer::HeadHidden as usize];
         Ok(result)
     }
-    pub(super) fn key(&self) -> u64 {
-        self.key
-    }
     pub fn bytes(&self) -> u64 {
         self.bytes
     }

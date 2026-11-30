@@ -97,12 +97,6 @@ fn materialization_reconstructs_both_original_prompt_geometries() {
             c.spec.build(c.tokens, c.strides, inputs, short).err(),
             Some(Error::Bounds)
         );
-        let mut bad = c.strides;
-        bad[0].token = u32::MAX;
-        assert_eq!(
-            c.spec.build(c.tokens, bad, inputs, outputs).err(),
-            Some(Error::Invalid)
-        );
     }
     println!("original_QKV_prepare_shapes=128,2048 parameter_bytes={bytes} ABI_differences=0; actual Mapping/EMULATED visibility, no native GPU");
     for m in maps {

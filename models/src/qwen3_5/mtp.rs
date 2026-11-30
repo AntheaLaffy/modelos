@@ -577,7 +577,6 @@ impl Draft<'_, '_> {
         let f = m.facts();
         let s = &wave.scratch;
         let rows = s.rows();
-        s.validate(m)?;
         if !wave.state_layout.has_mtp()
             || !wave.initialize_slots.is_empty()
             || wave.inputs.summary.rows == 0
@@ -628,10 +627,9 @@ impl Draft<'_, '_> {
         let tail = ((rows as u64 - 1) * stride as u64 + k as u64) * 2;
         let key = view(4 * q as u64, tail)?;
         let value = view((2 * q + k) as u64 * 2, tail)?;
-        let (program, rope, cache_rows) = w.descriptor.rotary(m.schema())?;
+        let (program, rope, _) = w.descriptor.rotary(m.schema())?;
         let mut call = rope.build_rope(
             rows,
-            cache_rows,
             transform::RopeBuffers {
                 query_gate: packed,
                 key,

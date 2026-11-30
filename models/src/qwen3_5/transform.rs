@@ -3,21 +3,6 @@
 use super::{Invocation, Op};
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-fn span(rows: u32, stride: u32, width: u32) -> Result<u64> {
-    if rows == 0 || width == 0 || stride < width || stride > i32::MAX as u32 {
-        return Err(Error::Bounds);
-    }
-    (rows as u64 - 1)
-        .checked_mul(stride as u64)
-        .and_then(|n| n.checked_add(width as u64))
-        .ok_or(Error::Bounds)
-}
-fn view(v: MappedRange<'_>, elements: u64, width: u64) -> Result<u64> {
-    if v.address() % width != 0 || elements.checked_mul(width).is_none_or(|n| n > v.bytes()) {
-        return Err(Error::Bounds);
-    }
-    Ok(v.address())
-}
 pub struct QkRope {
     /// Selected original constexpr geometry: BF16, gate, partial rotary,
     /// Gemma weight shift +1 and the recorded epsilon; each builder names its position/cache ABI.
@@ -67,21 +52,8 @@ impl QkRope {
     pub fn build_rope(
         &self,
         rows: u32,
-        cache_rows: u32,
         b: RopeBuffers<'_>,
     ) -> Result<Invocation<128>> {
-        if self.query_heads == 0
-            || self.kv_heads == 0
-            || self.head_dim == 0
-            || self.rotary_dim == 0
-            || self.rotary_dim % 2 != 0
-            || self.rotary_dim >= self.head_dim
-            || cache_rows == 0
-            || self.threads == 0
-            || self.threads > 1024
-        {
-            return Err(Error::Bounds);
-        }
         let q = self
             .query_heads
             .checked_mul(self.head_dim)
@@ -95,26 +67,16 @@ impl QkRope {
             .checked_add(k.checked_mul(2).ok_or(Error::Bounds)?)
             .ok_or(Error::Bounds)?;
         let strides = [packed, packed, q, k, q, self.rotary_dim, 0];
-        let widths = [qg, k, q, k, q];
-        for (stride, width) in strides[..5].iter().zip(widths) {
-            if span(rows, *stride, width)? > i32::MAX as u64 {
-                return Err(Error::Bounds);
-            }
-        }
         let addresses = [
-            view(b.query_gate, span(rows, packed, qg)?, 2)?,
-            view(b.key, span(rows, packed, k)?, 2)?,
-            view(b.query_output, span(rows, q, q)?, 2)?,
-            view(b.key_output, span(rows, k, k)?, 2)?,
-            view(b.gate, span(rows, q, q)?, 2)?,
-            view(b.query_weight, self.head_dim as u64, 2)?,
-            view(b.key_weight, self.head_dim as u64, 2)?,
-            view(
-                b.cos_sin,
-                span(cache_rows, self.rotary_dim, self.rotary_dim)?,
-                2,
-            )?,
-            view(b.positions, rows as u64, 8)?,
+            b.query_gate.address(),
+            b.key.address(),
+            b.query_output.address(),
+            b.key_output.address(),
+            b.gate.address(),
+            b.query_weight.address(),
+            b.key_weight.address(),
+            b.cos_sin.address(),
+            b.positions.address(),
         ];
         let mut p = Invocation {
             op: Op::QkRopeGate,
@@ -143,62 +105,20 @@ impl QkRope {
     pub fn build(
         &self,
         rows: u32,
-        cache_rows: u32,
         s: QkStrides,
         b: QkBuffers<'_>,
     ) -> Result<Invocation<128>> {
-        if self.query_heads == 0
-            || self.kv_heads == 0
-            || self.head_dim == 0
-            || self.rotary_dim == 0
-            || self.rotary_dim % 2 != 0
-            || self.rotary_dim >= self.head_dim
-            || s.position_axis < rows
-            || self.threads == 0
-            || self.threads > 1024
-            || cache_rows == 0
-        {
-            return Err(Error::Bounds);
-        }
-        let query = self
-            .query_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let key = self
-            .kv_heads
-            .checked_mul(self.head_dim)
-            .ok_or(Error::Bounds)?;
-        let query_gate = query.checked_mul(2).ok_or(Error::Bounds)?;
-        // This original entry multiplies token/row strides as signed i32.
-        for (stride, width) in [
-            (s.query_gate, query_gate),
-            (s.key, key),
-            (s.query_output, query),
-            (s.key_output, key),
-            (s.gate, query),
-        ] {
-            if span(rows, stride, width)? > i32::MAX as u64 {
-                return Err(Error::Bounds);
-            }
-        }
-        let positions = 2u64
-            .checked_mul(s.position_axis as u64)
-            .and_then(|n| n.checked_add(rows as u64))
-            .ok_or(Error::Bounds)?;
-        if s.position_axis > i32::MAX as u32 {
-            return Err(Error::Bounds);
-        }
         let addresses = [
-            view(b.query_gate, span(rows, s.query_gate, query_gate)?, 2)?,
-            view(b.key, span(rows, s.key, key)?, 2)?,
-            view(b.query_output, span(rows, s.query_output, query)?, 2)?,
-            view(b.key_output, span(rows, s.key_output, key)?, 2)?,
-            view(b.gate, span(rows, s.gate, query)?, 2)?,
-            view(b.query_weight, self.head_dim as u64, 2)?,
-            view(b.key_weight, self.head_dim as u64, 2)?,
-            view(b.cos_sin, span(cache_rows, s.cos_sin, self.rotary_dim)?, 4)?,
-            view(b.positions, positions, 8)?,
-            view(b.axis_map, self.rotary_dim as u64 / 2, 8)?,
+            b.query_gate.address(),
+            b.key.address(),
+            b.query_output.address(),
+            b.key_output.address(),
+            b.gate.address(),
+            b.query_weight.address(),
+            b.key_weight.address(),
+            b.cos_sin.address(),
+            b.positions.address(),
+            b.axis_map.address(),
         ];
         let mut p = Invocation {
             op: Op::QkRopeGate,
@@ -251,25 +171,9 @@ impl SigmoidGate {
         gate: MappedRange<'_>,
         output: MappedRange<'_>,
     ) -> Result<Invocation> {
-        if self.hidden == 0
-            || self.head_dim == 0
-            || self.hidden % self.head_dim != 0
-            || self.tile == 0
-            || self.threads == 0
-            || self.threads > 1024
-            || gate_head < self.head_dim
-            || gate_head > i32::MAX as u32
-        {
-            return Err(Error::Bounds);
-        }
-        let width = (self.hidden / self.head_dim - 1)
-            .checked_mul(gate_head)
-            .and_then(|n| n.checked_add(self.head_dim))
-            .ok_or(Error::Bounds)?;
-        let dense = span(rows, self.hidden, self.hidden)?;
-        let input = view(input, dense, 2)?;
-        let output = view(output, dense, 2)?;
-        let gate = view(gate, span(rows, gate_row, width)?, 2)?;
+        let input = input.address();
+        let output = output.address();
+        let gate = gate.address();
         let mut p = Invocation {
             op: Op::SigmoidGate,
             data: [0; 96],

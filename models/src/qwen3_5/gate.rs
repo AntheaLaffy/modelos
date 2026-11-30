@@ -22,21 +22,8 @@ pub struct Matrix<const N: usize = 360> {
     pub reduction: Invocation<224>,
     pub workspace_bytes: u64,
 }
-fn extent(view: MappedRange<'_>, elements: u64) -> Result<()> {
-    let bytes = elements.checked_mul(2).ok_or(Error::Bounds)?;
-    if view.bytes() < bytes {
-        return Err(Error::Bounds);
-    }
-    Ok(())
-}
 impl Projection {
-    fn buffers(&self, rows: u32, b: &Buffers<'_>) -> Result<()> {
-        extent(b.input, rows as u64 * self.inner as u64)?;
-        extent(b.weight, self.columns as u64 * self.inner as u64)?;
-        extent(b.output, rows as u64 * self.columns as u64)
-    }
     pub fn vector(&self, b: Buffers<'_>) -> Result<Invocation<152>> {
-        self.buffers(1, &b)?;
         let call = Gemv {
             columns: self.columns,
             inner: self.inner,
@@ -63,7 +50,6 @@ impl Projection {
         variant: WmmaVariant,
         b: Buffers<'_>,
     ) -> Result<Invocation<360>> {
-        self.buffers(rows, &b)?;
         let call = WmmaGemm {
             rows,
             columns: self.columns,
@@ -103,7 +89,6 @@ impl Projection {
         b: Buffers<'_>,
         workspace: MappedRange<'_>,
     ) -> Result<Matrix> {
-        self.buffers(rows, &b)?;
         let shape = WmmaGemm {
             rows,
             columns: self.columns,
@@ -165,7 +150,6 @@ impl Projection {
         b: Buffers<'_>,
         semaphore: MappedRange<'_>,
     ) -> Result<Invocation<440>> {
-        self.buffers(rows, &b)?;
         let call = TensorMatrix {
             variant,
             rows,
@@ -200,7 +184,6 @@ impl Projection {
         workspace: MappedRange<'_>,
         reduction_rows: u32,
     ) -> Result<Matrix<440>> {
-        self.buffers(rows, &b)?;
         let multiply = TensorMatrix {
             variant,
             rows,
@@ -227,9 +210,6 @@ impl Projection {
         .reduction()?;
         // The original parallel reduction host launch policy is
         // part of the observed specialization, separate from its 32x16 block.
-        if reduction_rows == 0 {
-            return Err(Error::Invalid);
-        }
         reduction.grid[1] = rows.div_ceil(reduction_rows);
         if reduction.grid[1] > 65535 || workspace.bytes() < multiply.workspace_bytes {
             return Err(Error::Bounds);
@@ -265,9 +245,6 @@ impl Projection {
         sink: &mut impl FnMut(super::commands::Command<'_>) -> Result<()>,
     ) -> Result<()> {
         let c = spec.constants();
-        if c[..2] != [self.columns, self.inner] {
-            return Err(Error::Invalid);
-        }
         match spec.op {
             Op::GateMatrix => {
                 let variant = match c[5] {

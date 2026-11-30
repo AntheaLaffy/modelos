@@ -101,17 +101,7 @@ impl<'a> Scratch<'a> {
             tokens: self.tokens,
         })
     }
-    pub(super) fn validate(&self, model: &Model<'_>) -> Result<()> {
-        let limit = if self.layout.is_prompt() {
-            model.facts().rows
-        } else {
-            model.facts().batch
-        };
-        if self.layout.key() != model.facts().key || self.rows() > limit {
-            return Err(Error::Invalid);
-        }
-        Ok(())
-    }
+
 }
 pub fn fp8(
     model: &Model<'_>,
@@ -121,7 +111,6 @@ pub fn fp8(
     output: MappedRange<'_>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    s.validate(model)?;
     let rows = s.rows();
     let view = w.weight.view();
     let inner = u32::try_from(view.shape[0]).map_err(|_| Error::Bounds)?;
@@ -214,7 +203,6 @@ pub fn fp4(
     output: MappedRange<'_>,
     sink: &mut impl FnMut(Command<'_>) -> Result<()>,
 ) -> Result<()> {
-    s.validate(model)?;
     let columns = u32::try_from(w.weight.view().shape[1] * 2).map_err(|_| Error::Bounds)?;
     if let Some((program, t)) = model.fp4_tma(s.rows(), columns)? {
         emit(

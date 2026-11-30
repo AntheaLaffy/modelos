@@ -4,21 +4,6 @@ use super::{Invocation, Op};
 use crate::qwen3::native::tensor::integer_divider;
 use modelos_core::gpu::{Error, Result};
 use modelos_core::memory::state::transfer::MappedRange;
-fn view(v: MappedRange<'_>, bytes: u64, align: u64) -> Result<u64> {
-    if bytes == 0 || v.bytes() < bytes || v.address() % align != 0 {
-        return Err(Error::Bounds);
-    }
-    Ok(v.address())
-}
-fn span(rows: u32, stride: u32, columns: u32) -> Result<u64> {
-    if rows == 0 || columns == 0 || stride < columns {
-        return Err(Error::Bounds);
-    }
-    (rows as u64 - 1)
-        .checked_mul(stride as u64)
-        .and_then(|n| n.checked_add(columns as u64))
-        .ok_or(Error::Bounds)
-}
 pub struct Divide {
     pub columns: u32,
     pub input_stride: u32,
@@ -39,18 +24,9 @@ impl Divide {
             .checked_mul(self.columns)
             .filter(|&n| n > 0 && n <= i32::MAX as u32)
             .ok_or(Error::Bounds)?;
-        let in_span = span(rows, self.input_stride, self.columns)?
-            .checked_mul(2)
-            .ok_or(Error::Bounds)?;
-        let out_span = span(rows, self.output_stride, self.columns)?
-            .checked_mul(2)
-            .ok_or(Error::Bounds)?;
-        if in_span > i32::MAX as u64 || out_span > i32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
-        let input = view(input, in_span, 2)?;
-        let output = view(output, out_span, 2)?;
-        let scale = view(scale, 4, 4)?;
+        let input = input.address();
+        let output = output.address();
+        let scale = scale.address();
         let flat =
             rows == 1 || self.input_stride == self.columns && self.output_stride == self.columns;
         // OffsetCalculator<3,uint32_t>: dims,25 IntDividers,25x3 byte strides.
@@ -112,15 +88,8 @@ impl Float8 {
             .checked_mul(self.items_per_thread)
             .filter(|&n| n > 0)
             .ok_or(Error::Bounds)?;
-        if elements == 0
-            || elements as u64 * 2 > i32::MAX as u64
-            || self.threads == 0
-            || self.threads > 1024
-        {
-            return Err(Error::Bounds);
-        }
-        let input = view(input, elements as u64 * 2, 8)?;
-        let output = view(output, elements as u64, 4)?;
+        let input = input.address();
+        let output = output.address();
         let mut p = Invocation {
             op: Op::KvFloat8,
             data: [0; 96],
@@ -152,37 +121,14 @@ impl Logits {
         input: MappedRange<'_>,
         output: MappedRange<'_>,
     ) -> Result<Invocation> {
-        if self.tile == 0
-            || self.threads == 0
-            || self.threads > 1024
-            || input_stride > i32::MAX as u32
-            || output_stride > i32::MAX as u32
-        {
-            return Err(Error::Bounds);
-        }
-        let input = view(
-            input,
-            span(rows, input_stride, self.columns)?
-                .checked_mul(2)
-                .ok_or(Error::Bounds)?,
-            2,
-        )?;
-        let output = view(
-            output,
-            span(rows, output_stride, self.columns)?
-                .checked_mul(4)
-                .ok_or(Error::Bounds)?,
-            4,
-        )?;
+        let input = input.address();
+        let output = output.address();
         let flat = input_stride == self.columns && output_stride == self.columns;
         let columns = if flat {
             rows.checked_mul(self.columns).ok_or(Error::Bounds)?
         } else {
             self.columns
         };
-        if columns > i32::MAX as u32 {
-            return Err(Error::Bounds);
-        }
         let mut p = Invocation {
             op: Op::LogitsFloat32,
             data: [0; 96],

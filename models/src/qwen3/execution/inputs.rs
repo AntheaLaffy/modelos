@@ -338,7 +338,10 @@ impl<'a> Inputs<'a> {
             .take()
             .unwrap();
         match self.source.release(r) {
-            Ok(()) => Ok(()),
+            Ok(()) => {
+                *self.slot_mut(w.handle.slot as usize) = InputSlot::EMPTY;
+                Ok(())
+            },
             Err((error, r)) => {
                 self.slot_mut(w.handle.slot as usize).reservation = Some(r);
                 Err(kv_error(error))

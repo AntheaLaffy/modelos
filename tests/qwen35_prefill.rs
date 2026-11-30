@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 //! Actual original prefill entry ABI and MMU views; no GPU/data execution.
-use modelos_core::gpu::{Cubin, Error};
+use modelos_core::gpu::Cubin;
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_models::qwen3_5::prefill::{Resources, Shape, Specialization, STAGES};
 #[path = "support/gpu_program.rs"]
@@ -125,11 +125,6 @@ fn sixteen_live_sequences_use_dynamic_shapes_with_the_same_original_kernels() {
             .collect();
         let call = spec.build(stage, shape, &operands).unwrap();
         assert!(!call.grid.contains(&0));
-        assert_eq!(
-            spec.build(stage, Shape { chunks: 1, ..shape }, &operands)
-                .err(),
-            Some(Error::Invalid)
-        );
     }
     owner.retire(map);
 }

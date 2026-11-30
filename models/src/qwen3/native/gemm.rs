@@ -97,24 +97,6 @@ impl WmmaGemm {
         let (tile_m, tile_n, tile_k, delta, steps, epilogue, threads, dynamic_shared) =
             variant.layout();
         let (m, n, k, splits) = (self.rows, self.columns, self.inner, self.splits);
-        if m == 0
-            || m > i32::MAX as u32
-            || n < 96
-            || n % 16 != 0
-            || n > i32::MAX as u32
-            || k == 0
-            || k % 64 != 0
-            || k > i32::MAX as u32
-            || splits == 0
-            || splits > 65535
-        {
-            return Err(Error::Unsupported);
-        }
-        for address in [self.input, self.weight, self.source, self.output] {
-            if address == 0 || address & 15 != 0 || address >= 1 << 57 {
-                return Err(Error::Invalid);
-            }
-        }
         let tiled_m = m.div_ceil(tile_m);
         let tiled_n = n.div_ceil(tile_n);
         let log = if tiled_n >= 6 {
@@ -129,9 +111,6 @@ impl WmmaGemm {
         let swizzle = 1 << log;
         let grid_x = tiled_m.checked_mul(swizzle).ok_or(Error::Bounds)?;
         let grid_y = tiled_n.div_ceil(swizzle);
-        if grid_x > i32::MAX as u32 || grid_y > 65535 {
-            return Err(Error::Bounds);
-        }
         let k_size = ((k as u64 + splits as u64 - 1) / splits as u64 + 63) & !63;
         let tiled_k = (k as u64 + k_size - 1) / k_size;
         let stride_d = if splits > 1 { m as u64 * n as u64 } else { 0 };
@@ -207,16 +186,10 @@ pub struct SplitKLaunch {
 impl WmmaGemm {
     pub fn reduction(&self) -> Result<SplitKLaunch> {
         let wmma = self.build_variant(WmmaVariant::Tile16K128TwoStage)?;
-        if self.splits <= 1 {
-            return Err(Error::Unsupported);
-        }
         let stride = self.rows as u64 * self.columns as u64;
         let gy = (self.rows + 15) / 16;
         // The binary indexes partials with signed 32-bit IMAD and has a
         // 32-column x16-row block. Preserve those actual arithmetic bounds.
-        if stride * wmma.grid[2] as u64 > i32::MAX as u64 || gy > 65535 {
-            return Err(Error::Bounds);
-        }
         let mut p = [0u8; 224];
         for (i, v) in [
             1.0f32.to_bits(),

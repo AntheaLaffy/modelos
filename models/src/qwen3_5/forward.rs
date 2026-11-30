@@ -129,12 +129,10 @@ impl Wave<'_, '_> {
             (2 * q + k) as u64 * 2,
             ((rows - 1) as u64 * packed as u64 + k as u64) * 2,
         )?;
-        let [_, positions] = m.schema().rotary_geometry()?;
         emit(
             program,
             &qk.build(
                 rows,
-                positions,
                 transform::QkStrides {
                     query_gate: packed,
                     key: packed,
@@ -500,66 +498,18 @@ impl Wave<'_, '_> {
         &self,
         prompt: Option<(&super::prompt_tables::Plan, super::prompt::Tables<'_>)>,
     ) -> Result<(u32, u32)> {
-        let m = self.model;
-        let f = m.facts();
-        let s = &self.scratch;
-        let rows = s.rows();
-        let table = m.compiled()?;
-        s.validate(m)?;
+        let rows = self.scratch.rows();
         let (logical, requests) = if let Some((plan, _)) = prompt {
             let shape = plan.shape();
-            let layout = s.layout();
-            let spec = table.prefill(m.schema())?.1;
-            if !layout.is_prompt()
-                || shape.tokens > rows
-                || shape.sequences != layout.requests()
-                || shape.chunks != layout.chunks()
-                || self.inputs.summary.partition
-            {
-                return Err(Error::Invalid);
-            }
-            if plan.chunk() != spec.chunk {
-                return Err(Error::Invalid);
-            }
-            for i in 0..shape.sequences {
-                if plan.request(i)?.slot >= spec.state_slots {
-                    return Err(Error::Bounds);
-                }
-            }
             (shape.tokens, shape.sequences)
         } else if let Some(v) = self.inputs.verification {
-            if s.layout().is_prompt()
-                || v.requests.is_empty()
-                || v.requests.len() > f.batch as usize
-            {
-                return Err(Error::Invalid);
-            }
             (
-                v.requests
-                    .iter()
-                    .try_fold(0u32, |n, r| n.checked_add(r.tokens).ok_or(Error::Bounds))?,
+                v.requests.iter().map(|r| r.tokens).sum(),
                 v.requests.len() as u32,
             )
         } else {
-            if s.layout().is_prompt() {
-                return Err(Error::Invalid);
-            }
             (rows, rows)
         };
-        let partial_capacity = if prompt.is_some() {
-            rows
-        } else {
-            rows.checked_mul(f.attention_maximum).ok_or(Error::Bounds)?
-        };
-        if self.layers.len() != f.layers as usize
-            || logical > rows
-            || self.inputs.summary.rows != logical
-            || self.inputs.summary.partial_rows > partial_capacity
-            || self.device.compute_units == 0
-            || self.state.bytes() < self.state_layout.bytes()
-        {
-            return Err(Error::Bounds);
-        }
         Ok((logical, requests))
     }
     pub(super) fn prelude(

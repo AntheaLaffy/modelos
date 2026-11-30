@@ -41,9 +41,6 @@ pub struct Buffers<'a> {
     pub indices: MappedRange<'a>,
 }
 fn span(rows: u64, stride: u64, width: u64) -> Result<u64> {
-    if rows == 0 || stride < width {
-        return Err(Error::Bounds);
-    }
     (rows - 1)
         .checked_mul(stride)
         .and_then(|n| n.checked_add(width))
@@ -62,28 +59,7 @@ impl Store {
         s: Strides,
         b: Buffers<'_>,
     ) -> Result<Invocation<104>> {
-        if rows == 0
-            || slots == 0
-            || slots > i64::MAX as u64
-            || reserved_skip < -1
-            || reserved_skip >= 0 && reserved_skip as u64 >= slots
-            || ![1, 2, 4, 8].contains(&self.block_warps)
-            || self.threads == 0
-            || self.threads % 32 != 0
-            || self.threads > 1024
-        {
-            return Err(Error::Bounds);
-        }
         let splits = self.threads / 32;
-        if self.key_bytes == 0
-            || self.value_bytes == 0
-            || self.key_bytes % splits != 0
-            || self.value_bytes % splits != 0
-            || self.key_bytes % 16 != 0
-            || self.value_bytes % 16 != 0
-        {
-            return Err(Error::Unsupported);
-        }
         let index_stride = s
             .indices
             .checked_mul(self.index.bytes())
@@ -99,11 +75,6 @@ impl Store {
         for (i, view) in ranges.into_iter().enumerate() {
             let alignment = if i == 4 { self.index.bytes() } else { 16 };
             if view.bytes() < sizes[i] || view.address() % alignment != 0 {
-                return Err(Error::Bounds);
-            }
-        }
-        for stride in [s.key, s.value, s.key_cache, s.value_cache] {
-            if stride % 16 != 0 || stride > i64::MAX as u64 {
                 return Err(Error::Bounds);
             }
         }

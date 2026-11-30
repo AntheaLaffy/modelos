@@ -3,15 +3,12 @@
 //! Plans and KV indices are data supplied by the model over retained mappings.
 //! This module owns no allocation, reservation, submission or device arithmetic.
 use super::{Invocation, Op};
-use modelos_core::gpu::{Error, Result};
+use modelos_core::gpu::Result;
 use modelos_core::memory::state::transfer::MappedRange;
 
 /// FlashInfer uint_fastdiv with its vendored CCCL unsigned fast_mod_div.
 /// Four source primitive words followed by FlashInfer's original divisor.
 pub fn fast_divisor(divisor: u32) -> Result<[u32; 5]> {
-    if divisor == 0 {
-        return Err(Error::Invalid);
-    }
     let shift = 31 - divisor.leading_zeros();
     let (multiplier, add) = if divisor.is_power_of_two() {
         (0, 0)
@@ -26,33 +23,6 @@ pub fn fast_divisor(divisor: u32) -> Result<[u32; 5]> {
         )
     };
     Ok([divisor, multiplier, add, shift, divisor])
-}
-fn product(a: u64, b: u64) -> Result<u64> {
-    a.checked_mul(b).ok_or(Error::Bounds)
-}
-fn span(axes: &[(u32, u32)], width: u64) -> Result<u64> {
-    let mut count = 1u64;
-    for &(n, stride) in axes {
-        if n == 0 {
-            return Err(Error::Invalid);
-        }
-        count = count
-            .checked_add(product((n - 1) as u64, stride as u64)?)
-            .ok_or(Error::Bounds)?;
-    }
-    product(count, width)
-}
-fn view(v: MappedRange<'_>, bytes: u64, alignment: u64) -> Result<u64> {
-    if bytes == 0 || v.bytes() < bytes || v.address() % alignment != 0 {
-        return Err(Error::Bounds);
-    }
-    Ok(v.address())
-}
-fn optional(v: Option<MappedRange<'_>>, bytes: u64, alignment: u64) -> Result<u64> {
-    match v {
-        Some(v) => view(v, bytes, alignment),
-        None => Ok(0),
-    }
 }
 #[derive(Clone, Copy)]
 pub struct Launch {
@@ -131,71 +101,6 @@ impl Attention {
     pub fn build(&self, b: Buffers<'_>) -> Result<Invocation<384>> {
         let c = self.cache;
         let p = self.plan;
-        if self.rows == 0
-            || self.requests == 0
-            || self.requests > self.rows
-            || c.heads == 0
-            || self.heads == 0
-            || self.heads % c.heads != 0
-            || self.query_dim == 0
-            || self.output_dim == 0
-            || c.pages == 0
-            || c.page_size == 0
-            || c.indices == 0
-            || c.pages > i32::MAX as u32
-            || c.indices > i32::MAX as u32
-            || self.rows > i32::MAX as u32
-            || p.blocks == 0
-            || p.partial_rows == 0
-            || self.launch.grid[0] == 0
-            || self.launch.grid[0] > p.blocks
-            || self.launch.grid[1] != 1
-            || self.launch.grid[2] != c.heads
-            || self.launch.block.contains(&0)
-            || (p.partition && b.lse.is_none())
-            || (self.same_kv_strides && c.key_strides != c.value_strides)
-        {
-            return Err(Error::Invalid);
-        }
-        let qbytes = span(
-            &[
-                (self.rows, self.query_strides[0]),
-                (self.heads, self.query_strides[1]),
-                (self.query_dim, 1),
-            ],
-            2,
-        )?;
-        let key_bytes = span(
-            &[
-                (c.pages, c.key_strides[0]),
-                (c.page_size, c.key_strides[1]),
-                (c.heads, c.key_strides[2]),
-                (self.query_dim, 1),
-            ],
-            1,
-        )?;
-        let value_bytes = span(
-            &[
-                (c.pages, c.value_strides[0]),
-                (c.page_size, c.value_strides[1]),
-                (c.heads, c.value_strides[2]),
-                (self.output_dim, 1),
-            ],
-            1,
-        )?;
-        let output_rows = if p.partition {
-            p.partial_rows
-        } else {
-            self.rows
-        };
-        let output_elements = product(
-            product(output_rows as u64, self.heads as u64)?,
-            self.output_dim as u64,
-        )?;
-        // Source query/output pointer expressions multiply uint32 operands.
-        if qbytes / 2 > u32::MAX as u64 || output_elements > u32::MAX as u64 {
-            return Err(Error::Bounds);
-        }
         let mut call = Invocation {
             op: Op::PagedAttention,
             data: [0; 384],
@@ -204,7 +109,7 @@ impl Attention {
             block: self.launch.block,
             shared: self.launch.shared,
         };
-        call.wide(0, view(b.query, qbytes, 16)?);
+        call.wide(0, b.query.address());
         for (i, w) in fast_divisor(c.page_size)?.into_iter().enumerate() {
             call.word(8 + i * 4, w);
         }
@@ -214,26 +119,21 @@ impl Attention {
         for (i, w) in c.key_strides.into_iter().chain(c.value_strides).enumerate() {
             call.word(40 + i * 4, w);
         }
-        let batch_words = (self.requests as u64 + 1) * 4;
         for (at, address) in [
-            (64, view(b.cache.key, key_bytes, 16)?),
-            (72, view(b.cache.value, value_bytes, 16)?),
-            (80, view(b.cache.indices, c.indices as u64 * 4, 4)?),
-            (88, view(b.cache.indptr, batch_words, 4)?),
-            (96, view(b.cache.last_page, self.requests as u64 * 4, 4)?),
+            (64, b.cache.key.address()),
+            (72, b.cache.value.address()),
+            (80, b.cache.indices.address()),
+            (88, b.cache.indptr.address()),
+            (96, b.cache.last_page.address()),
             (
                 104,
-                optional(b.cache.rope_offsets, self.requests as u64 * 4, 4)?,
+                (b.cache.rope_offsets).map_or(0, |v| v.address()),
             ),
-            (112, view(b.query_indptr, batch_words, 4)?),
-            (120, view(b.output, output_elements * 2, 16)?),
+            (112, b.query_indptr.address()),
+            (120, b.output.address()),
             (
                 128,
-                optional(
-                    b.lse,
-                    product(output_rows as u64, self.heads as u64)? * 4,
-                    4,
-                )?,
+                (b.lse).map_or(0, |v| v.address()),
             ),
         ] {
             call.wide(at, address);
@@ -252,19 +152,18 @@ impl Attention {
         call.word(268, self.query_strides[0]);
         call.word(272, self.query_strides[1]);
         call.word(300, self.window_left as u32);
-        let blocks = p.blocks as u64;
         for (at, address) in [
-            (304, view(b.plan.requests, blocks * 4, 4)?),
-            (312, view(b.plan.query_tiles, blocks * 4, 4)?),
-            (320, view(b.plan.kv_tiles, blocks * 4, 4)?),
+            (304, b.plan.requests.address()),
+            (312, b.plan.query_tiles.address()),
+            (320, b.plan.kv_tiles.address()),
             (
                 328,
-                view(b.plan.merge_indptr, (self.rows as u64 + 1) * 4, 4)?,
+                b.plan.merge_indptr.address(),
             ),
-            (336, view(b.plan.output_indptr, batch_words, 4)?),
-            (344, optional(b.plan.valid_mask, blocks, 1)?),
-            (352, view(b.plan.chunk_size, 4, 4)?),
-            (368, optional(b.plan.total_rows, 4, 4)?),
+            (336, b.plan.output_indptr.address()),
+            (344, (b.plan.valid_mask).map_or(0, |v| v.address())),
+            (352, b.plan.chunk_size.address()),
+            (368, (b.plan.total_rows).map_or(0, |v| v.address())),
         ] {
             call.wide(at, address);
         }
@@ -294,18 +193,6 @@ impl Merge {
     /// The same retained plan bounds every partial-row index and total_rows.
     /// LSE values use base two, as produced by the original attention entry.
     pub fn build(&self, b: MergeBuffers<'_>) -> Result<Invocation> {
-        if self.rows == 0
-            || self.partial_rows == 0
-            || self.heads == 0
-            || self.head_dim == 0
-            || self.launch.grid.contains(&0)
-            || self.launch.block.contains(&0)
-            || product(self.rows as u64, self.heads as u64)? > u32::MAX as u64
-        {
-            return Err(Error::Invalid);
-        }
-        let partial = product(self.partial_rows as u64, self.heads as u64)?;
-        let output = product(self.rows as u64, self.heads as u64)?;
         let mut call = Invocation {
             op: Op::AttentionMerge,
             data: [0; 96],
@@ -317,16 +204,16 @@ impl Merge {
         for (at, address) in [
             (
                 0,
-                view(b.partial, product(partial, self.head_dim as u64 * 2)?, 16)?,
+                b.partial.address(),
             ),
-            (8, view(b.lse, partial * 4, 4)?),
-            (16, view(b.indptr, (self.rows as u64 + 1) * 4, 4)?),
+            (8, b.lse.address()),
+            (16, b.indptr.address()),
             (
                 24,
-                view(b.output, product(output, self.head_dim as u64 * 2)?, 16)?,
+                b.output.address(),
             ),
-            (32, optional(b.output_lse, output * 4, 4)?),
-            (48, optional(b.total_rows, 4, 4)?),
+            (32, (b.output_lse).map_or(0, |v| v.address())),
+            (48, (b.total_rows).map_or(0, |v| v.address())),
         ] {
             call.wide(at, address);
         }

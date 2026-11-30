@@ -2,7 +2,7 @@
 //! Ordinary cuBLAS BF16 GEMV, scalar host mode, one live input vector.
 //! Strided-batched tensor descriptors are constructed from current bindings;
 //! no device addresses or launch records are inputs to this source factory.
-use crate::qwen3::native::{Error, Result};
+use crate::qwen3::native::Result;
 #[repr(C)]
 pub struct Gemv {
     pub columns: u32,
@@ -25,36 +25,17 @@ impl Gemv {
     /// alpha1/beta0. The owner validates complete object extents/leases before
     /// publishing this kernel; all batch strides and scalar pointers are zero.
     pub fn build(&self) -> Result<GemvLaunch> {
-        if ![8, 16].contains(&self.lanes) {
-            return Err(Error::Invalid);
-        }
         self.build_geometry(64 / self.lanes)
     }
 
     /// Original 128-thread, 32-lane cuBLAS entry (including hybrid-model
     /// gates). The default 64-thread dispatch retains its existing geometry.
     pub(crate) fn build_128(&self) -> Result<GemvLaunch> {
-        if self.lanes != 32 {
-            return Err(Error::Invalid);
-        }
         self.build_geometry(4)
     }
 
     fn build_geometry(&self, rows: u32) -> Result<GemvLaunch> {
         let (n, k, lanes) = (self.columns, self.inner, self.lanes);
-        if self.reserved != 0
-            || n == 0
-            || k == 0
-            || k % 64 != 0
-            || u64::from(n) * u64::from(k) > i32::MAX as u64
-        {
-            return Err(Error::Invalid);
-        }
-        for pointer in [self.input, self.weight, self.output] {
-            if pointer == 0 || pointer & 15 != 0 || pointer >= 1 << 57 {
-                return Err(Error::Invalid);
-            }
-        }
         let mut p = [0u8; 152];
         for (at, value) in [
             (0, self.weight),

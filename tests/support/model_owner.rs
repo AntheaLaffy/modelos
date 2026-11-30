@@ -389,13 +389,7 @@ fn drive_observe<'a>(
     }
     for w in round.work {
         gpu.release(*w).unwrap();
-        assert!(gpu.owned_prompt(*w).is_err());
-        let admission = Work {
-            position: 0,
-            count: 1,
-            ..*w
-        };
-        assert_eq!(gpu.reserve(admission, &[7], 1), Err(Error::Stale));
+        assert!(gpu.owned_prompt(*w).unwrap().is_empty());
     }
     Engine::unload(&mut gpu).unwrap();
     assert!(!gpu.is_native());
@@ -676,6 +670,19 @@ fn drive_instance<'a>(
             instance.acknowledge(41, handles[i], 103).unwrap();
         }
     }
+    assert_eq!(instance.accounting().live, 0);
+    let readmitted = instance.admit(
+        Admission {
+            session: 41, sharing_scope: 0, request: 9001, output: 1,
+            first_deadline: 200, token_interval: 1,
+        },
+        &[7],
+    ).unwrap();
+    assert!(instance.request_state(41, handles[0]).is_err());
+    assert!(instance.request_state(41, readmitted).is_ok());
+    instance.cancel(41, readmitted).unwrap();
+    tick(&mut instance, 104);
+    assert!(instance.request_state(41, readmitted).is_err());
     assert_eq!(instance.accounting().live, 0);
     if automatic {
         // Actual model runtime, without an Image/MMU owner in this CPU fixture:
@@ -1112,7 +1119,7 @@ pub fn drive_prefill_replays<'a>(
             ]
         );
         gpu.release(work).unwrap();
-        assert!(gpu.owned_prompt(work).is_err());
+        assert!(gpu.owned_prompt(work).unwrap().is_empty());
     }
     Engine::unload(&mut gpu).unwrap();
 }

@@ -89,20 +89,6 @@ impl<'a> MtpRound<'a> {
             };
             self.keep[i] = keep;
             let at = if self.verify { row } else { i };
-            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-            if self.verify && keep < w.count {
-                modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_VERIFY", &[
-                    (b" serial=", self.serial), (b" request=", u64::from(w.request)),
-                    (b" slot=", u64::from(w.handle.slot)), (b" pos=", u64::from(w.position)),
-                    (b" in=", u64::from(w.token)), (b" rows=", u64::from(w.count)),
-                    (b" p0=", u64::from(self.states[i].drafts[0])),
-                    (b" p1=", u64::from(self.states[i].drafts[1])),
-                    (b" t0=", u64::from(samples[at])),
-                    (b" t1=", u64::from(samples[at + 1])),
-                    (b" t2=", u64::from(samples[at + w.count as usize - 1])),
-                    (b" keep=", u64::from(keep)), (b" prev=", u64::from(self.states[i].previous)),
-                ]);
-            }
             let end = w.position + keep;
             self.states[i].draft_count = 0;
             self.states[i].keep = 0;
@@ -304,7 +290,6 @@ impl<'a> Flight<'a> {
                 },
                 &self.round.assignments[i..i + 1],
                 &ids[..count as usize],
-                self.round.serial,
                 output,
                 shape_rows(if prime { w.count } else { 1 })?,
             )
@@ -816,7 +801,6 @@ impl<'a> Native<'a> {
                         recipe,
                         self.compiler.registry,
                         &mut sequence,
-                        batch,
                         &round.work[..batch.len()],
                         round.sampled,
                         Some(InputUpload {
@@ -861,7 +845,6 @@ impl<'a> Native<'a> {
                             input,
                             &assignments[i..i + 1],
                             &zeros[..n as usize],
-                            round.serial,
                             bank(if prime { 1 } else { 2 })?,
                             shape_rows(n)?,
                         )
@@ -885,7 +868,6 @@ impl<'a> Native<'a> {
                             Recipe::Draft(&draft),
                             self.compiler.registry,
                             &mut sequence,
-                            batch,
                             core::slice::from_ref(&input),
                             sample,
                             (!rounds
@@ -1095,6 +1077,32 @@ impl<'a> Native<'a> {
         // words or its mailbox payload. The registration itself stays pinned.
         unsafe { worker.reclaim_copy() }?;
         let flight = unsafe { (&mut *worker.mailbox.get()).as_mut() }.ok_or(Error::State)?;
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if flight.round.verify {
+            // The AP peer never writes the owner-only log ring. Its original
+            // target bank and staged candidates remain retained after fence.
+            let rows: usize = flight.round.work[..batch.len()].iter().map(|w| w.count as usize).sum();
+            let mut samples = [0; ROWS];
+            read_cells(&flight.output[..rows], &mut samples[..rows]);
+            let mut row = 0;
+            for (i, w) in flight.round.work[..batch.len()].iter().enumerate() {
+                let keep = flight.round.keep[i];
+                if keep < w.count {
+                    let known = flight.round.known[i];
+                    let p0 = unsafe { core::ptr::read_volatile(known[1].get()) };
+                    let p1 = if w.count > 2 { unsafe { core::ptr::read_volatile(known[2].get()) } } else { 0 };
+                    modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_VERIFY", &[
+                        (b" serial=", serial), (b" request=", u64::from(w.request)),
+                        (b" slot=", u64::from(w.handle.slot)), (b" pos=", u64::from(w.position)),
+                        (b" in=", u64::from(w.token)), (b" rows=", u64::from(w.count)),
+                        (b" p0=", u64::from(p0)), (b" p1=", u64::from(p1)),
+                        (b" t0=", u64::from(samples[row])), (b" t1=", u64::from(samples[row + 1])),
+                        (b" t2=", u64::from(samples[row + w.count as usize - 1])), (b" keep=", u64::from(keep)),
+                    ]);
+                }
+                row += w.count as usize;
+            }
+        }
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         {
             modelos_core::log::defer_note(b"ROLE_NATIVE_MTP_RETIRE commit serial=", &[(b"", serial)]);
