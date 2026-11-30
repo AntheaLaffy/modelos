@@ -1426,6 +1426,10 @@ impl<'a> Native<'a> {
             return Err(Error::Stale);
         }
         let publish = proof.is_ok();
+        let withdrawn = match &proof {
+            Err(drained) => !drained.was_accepted(),
+            Ok(_) => false,
+        };
         let validation = if publish {
             match product {
                 Product::Hidden(_) => Ok(()),
@@ -1446,7 +1450,8 @@ impl<'a> Native<'a> {
         // GDN mutates its committed row in place. Append-only KV abort cannot
         // roll that row back. Keep the same Program/writer/pins for recovery;
         // do not expose the preceding Version or let a new round reuse it.
-        if self.compiler.model.hybrid() && validation.is_err() {
+        // A withdrawn preparation accepted no Op and changed no GDN bytes.
+        if self.compiler.model.hybrid() && !withdrawn && validation.is_err() {
             self.in_place_failed = true;
             return Err(Error::Quarantined);
         }
@@ -1525,7 +1530,9 @@ impl<'a> Native<'a> {
         self.device.clear_prepared()?;
         if let Some(current) = self.current.take() {
             let mut idle = unsafe { current.into_idle() };
-            idle.storage.initialize_context = false;
+            if !withdrawn {
+                idle.storage.initialize_context = false;
+            }
             self.compiler.idle = Some(idle);
         } else {
             self.retained.take().ok_or(Error::State)?;

@@ -904,9 +904,32 @@ impl<'a> Native<'a> {
         if round.batch != batch || round.serial != serial || out.len() != round.batch.len() {
             return Err(Error::Stale);
         }
-        let Ok(done) = proof else {
-            self.in_place_failed = true;
-            return Err(Error::Quarantined);
+        let done = match proof {
+            Ok(done) => done,
+            Err(drained) if !drained.was_accepted() => {
+                // Every writer was claimed before launch, but no device or
+                // CPU peer accepted this preparation. Its real withdrawal
+                // proof permits returning these unchanged reservations.
+                let abort = self.compiler.inputs.assignments().iter().try_for_each(|a| unsafe {
+                    super::abort_kv_for_step(&drained, a.reservation())
+                });
+                if let Err(error) = abort.and_then(|()| self.device.clear_prepared()) {
+                    self.in_place_failed = true;
+                    return Err(error);
+                }
+                if let Some(current) = self.current.take() {
+                    self.compiler.idle = Some(unsafe { current.into_idle() });
+                }
+                // The round borrows the actual assignment records. Release
+                // it before those initialized records are cleared.
+                self.mtp = None;
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(Error::State);
+            }
+            Err(_) => {
+                self.in_place_failed = true;
+                return Err(Error::Quarantined);
+            }
         };
         if round.pass != Pass::Done {
             self.in_place_failed = true;
