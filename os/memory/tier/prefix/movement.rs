@@ -24,8 +24,8 @@ impl Store {
     /// no write authority; CacheQueue and the original ObjectMemory do that.
     pub fn disk_budget(&mut self, bytes: u64) {
         self.disk_limit = bytes;
-        for scope in &mut self.scopes {
-            scope.cache.capacity[Tier::Disk as usize] = bytes;
+        for cache in &mut self.scopes {
+            cache.capacity[Tier::Disk as usize] = bytes;
         }
     }
     /// One unleased RAM Snapshot eligible for the owner's placement decision.

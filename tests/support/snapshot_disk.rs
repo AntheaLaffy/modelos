@@ -152,7 +152,7 @@ pub fn roundtrip(
         let mut entry: Box<radix::Entry> = Box::new(core::mem::zeroed());
         let mut nodes: [radix::Node; 2] = core::mem::zeroed();
         let key = [10u32, 11, 12];
-        let identity = radix::Identity {
+        let identity = radix::StateValidity {
             image: 4,
             model_generation: 1,
             storage_owner: 1,

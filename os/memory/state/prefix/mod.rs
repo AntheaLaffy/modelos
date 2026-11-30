@@ -281,9 +281,10 @@ unsafe fn remove_key(t: *mut Index, key: *const u32, length: u64) {
         n = parent;
     }
 }
+/// Model, storage, layout and Request scope that make a saved prefix usable.
 #[repr(C)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub struct Identity {
+pub struct StateValidity {
     pub image: u64,
     pub model_generation: u64,
     pub storage_owner: u64,
@@ -320,7 +321,7 @@ pub struct Entry {
 #[repr(C)]
 pub struct Cache {
     index: Index,
-    pub identity: Identity,
+    pub identity: StateValidity,
     pub entries: *mut Entry,
     pub capacity: [u64; TIERS],
     pub used: [u64; TIERS],
@@ -375,7 +376,7 @@ fn backing_ok(b: Backing, bytes: u64) -> bool {
 pub unsafe fn initialize(
     c: *mut Cache,
     nodes: &mut [Node],
-    identity: Identity,
+    identity: StateValidity,
     capacity: [u64; TIERS],
 ) -> Result<()> {
     if !storage(c, 1) {
@@ -452,7 +453,7 @@ pub(crate) unsafe fn extend_nodes(
 pub unsafe fn begin_save(
     c: *mut Cache,
     e: *mut Entry,
-    identity: Identity,
+    identity: StateValidity,
     key: &[u32],
     consumed: u64,
     payload: u64,
@@ -548,7 +549,7 @@ pub unsafe fn finish_save(e: *mut Entry, published: bool) -> Result<()> {
 pub unsafe fn acquire_prefix(
     c: *mut Cache,
     tokens: &[u32],
-    validity: Identity,
+    validity: StateValidity,
 ) -> Result<Option<PrefixLease>> {
     if !storage(c, 1) {
         return Err(Error::Invalid);

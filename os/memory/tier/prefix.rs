@@ -39,9 +39,6 @@ use crate::{
 };
 
 use crate::platform::envelope::now_ns as clock;
-struct Scope {
-    cache: Box<index::Cache>,
-}
 struct Frame {
     scope: usize,
     key: Vec<u32>,
@@ -503,7 +500,8 @@ pub(crate) struct Store {
     /// What its Instance's RAM share leaves this Store (`share`).
     share: u64,
     disk_limit: u64,
-    scopes: Vec<Scope>,
+    // A radix Entry retains its Cache's stable address.
+    scopes: Vec<Box<index::Cache>>,
     frames: Vec<Box<Frame>>,
     pending: Option<Pending>,
     /// Saves committed into their shadows, moving to RAM in order.
@@ -625,8 +623,8 @@ impl Store {
     }
     fn set_capacity(&mut self) {
         let bytes = self.limit;
-        for s in &mut self.scopes {
-            s.cache.capacity[Tier::Ram as usize] = bytes;
+        for cache in &mut self.scopes {
+            cache.capacity[Tier::Ram as usize] = bytes;
         }
     }
     /// Reserved and retained host bytes, including stable radix metadata.
@@ -702,17 +700,9 @@ impl Store {
         }
         Ok(freed)
     }
-    fn scope(&mut self, scope: u64) -> Result<usize> {
-        if let Some(i) = self
-            .scopes
-            .iter()
-            .position(|s| s.cache.identity.scope == scope)
-        {
-            return Ok(i);
-        }
-        self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
+    fn state_validity(&self, scope: u64) -> Result<index::StateValidity> {
         let id = self.identity.ok_or(Error::State)?;
-        let identity = index::Identity {
+        Ok(index::StateValidity {
             image: self.image,
             model_generation: u64::from(self.owner.generation),
             storage_owner: u64::from(self.owner.slot) + 1,
@@ -721,14 +711,21 @@ impl Store {
             tokenizer: self.image,
             adapter: id.adapter,
             scope,
-        };
+        })
+    }
+    fn scope(&mut self, scope: u64) -> Result<usize> {
+        let validity = self.state_validity(scope)?;
+        if let Some(i) = self.scopes.iter().position(|cache| cache.identity == validity) {
+            return Ok(i);
+        }
+        self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
         let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
         let mut capacity = [0; crate::memory::TIERS];
         capacity[Tier::Ram as usize] = self.limit;
         capacity[Tier::Disk as usize] = self.disk_limit;
-        unsafe { index::initialize(&mut *cache, &mut [], identity, capacity) }
+        unsafe { index::initialize(&mut *cache, &mut [], validity, capacity) }
             .map_err(|_| Error::Capacity)?;
-        self.scopes.push(Scope { cache });
+        self.scopes.push(cache);
         Ok(self.scopes.len() - 1)
     }
     /// The retained token prefix a save keeps and its layout. A model that can project
@@ -809,7 +806,7 @@ impl Store {
                 + layout.schema_bytes as u64;
             if self.admits(estimate) {
                 let scope = self.scope(scope)?;
-                let c = &mut *self.scopes[scope].cache;
+                let c = &mut *self.scopes[scope];
                 if unsafe { index::contains(c, &sequence[..n as usize]) } {
                     return Ok(PrefixPublish::Skipped);
                 }
@@ -903,16 +900,13 @@ impl Store {
         if !self.enabled || scope == 0 || self.pending.is_some() || self.disk_busy() {
             return Ok(PrefixRestore::Miss);
         }
-        let Some(scope) = self
-            .scopes
-            .iter()
-            .position(|s| s.cache.identity.scope == scope)
-        else {
+        let validity = self.state_validity(scope)?;
+        let Some(cache) = self.scopes.iter_mut().find(|cache| cache.identity == validity) else {
             return Ok(PrefixRestore::Miss);
         };
-        let c = &mut *self.scopes[scope].cache;
         let Some(mut lease) =
-            (unsafe { index::acquire_prefix(c, prompt, c.identity) }).map_err(|_| Error::Engine)?
+            (unsafe { index::acquire_prefix(&mut **cache, prompt, validity) })
+                .map_err(|_| Error::Engine)?
         else {
             return Ok(PrefixRestore::Miss);
         };
@@ -1379,7 +1373,7 @@ impl Store {
             };
             let prefix = slice::from_raw_parts_mut(cpu, f.layout.schema_bytes);
             if op.kind == Kind::Save {
-                let c = &mut *self.scopes[f.scope].cache;
+                let c = &mut *self.scopes[f.scope];
                 if !f.registered {
                     index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
                     f.registered = true;
@@ -2123,7 +2117,7 @@ impl Store {
             valid: true,
             planned: false,
         });
-        let c = &mut *self.scopes[scope].cache;
+        let c = &mut *self.scopes[scope];
         index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).map_err(|_| Error::Capacity)?;
         f.registered = true;
         let identity = c.identity;
@@ -2337,7 +2331,7 @@ mod tests {
                 valid: true,
                 planned: false,
             });
-            let c = &mut *store.scopes[scope].cache;
+            let c = &mut *store.scopes[scope];
             index::extend_nodes(c, f.nodes.as_mut_ptr(), 2).unwrap();
             f.registered = true;
             let identity = c.identity;
@@ -2376,7 +2370,7 @@ mod tests {
     fn a_refused_save_returns_its_radix_key_and_capacity() {
         let (mut store, _memory, slot) = saved();
         let frame = &mut store.frames[slot];
-        let cache = &mut *store.scopes[frame.scope].cache as *mut index::Cache;
+        let cache = &mut *store.scopes[frame.scope] as *mut index::Cache;
         let backing = frame.entry.backing;
         unsafe {
             index::remove(frame.entry()).unwrap();
@@ -2444,6 +2438,23 @@ mod tests {
                 s.start_restore(work(), &[9, 12, 11], 7, 21),
                 Ok(PrefixRestore::Miss)
             );
+            let identity = s.identity.unwrap();
+            s.enable(
+                s.owner,
+                s.image,
+                Identity {
+                    adapter: identity.adapter + 1,
+                    ..identity
+                },
+            )
+            .unwrap();
+            assert_eq!(
+                s.start_restore(work(), &[9, 10, 11], 7, 21),
+                Ok(PrefixRestore::Miss)
+            );
+            assert_eq!((*entry).readers, 0);
+            assert_ne!(s.scope(7).unwrap(), s.frames[slot].scope);
+            s.enable(s.owner, s.image, identity).unwrap();
             assert_eq!(
                 s.start_restore(work(), &[9, 10, 11], 7, 21),
                 Ok(PrefixRestore::Pending(21))

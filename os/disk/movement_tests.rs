@@ -665,7 +665,7 @@ impl Cached {
         let mut entry = Box::new(core::mem::zeroed());
         let mut nodes: Box<[radix::Node; 2]> = Box::new(core::mem::zeroed());
         let key = Box::new([7, 8, 9]);
-        let identity = radix::Identity {
+        let identity = radix::StateValidity {
             image: 7,
             model_generation: 1,
             storage_owner: 1,
