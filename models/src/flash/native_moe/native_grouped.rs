@@ -11,17 +11,16 @@ pub struct GroupTables<'a> {
     pub(crate) tokens: MappedRange<'a>,
     pub(crate) destinations: MappedRange<'a>,
 }
-/// The worker publishes these device-produced tables and retains every source
-/// range they address. This declaration adds no publication operation.
-pub struct PublishedGroups<'plan, 'a, 'image> {
+/// Fixed grouped command operands. The worker publishes routed table data;
+/// this declaration neither reads those tables nor proves their readiness.
+pub struct DeclaredGroups<'plan, 'a, 'image> {
     model: &'a Model<'image>,
     layer: u32,
     rows: u32,
-    capacity: u32,
     sources: &'plan [MappedRange<'a>],
     tables: GroupTables<'a>,
 }
-impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
+impl<'plan, 'a, 'image> DeclaredGroups<'plan, 'a, 'image> {
     pub(crate) fn layer(&self) -> u32 {
         self.layer
     }
@@ -29,19 +28,19 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
         self.rows
     }
     /// # Safety
-    /// The owner's existing publication orders all table writers before these
-    /// readers. The count is in 0..=capacity; starts are monotone within
+    /// Before any command reads these tables, its declared producer/ready
+    /// dependency orders the real worker's writes and source completion.
+    /// The count is in 0..=rows*10; starts are monotone within
     /// 0..=rows*10 (a PCIe subset may start later). Every group pointer names
     /// one of the retained source ranges below, and each range contains the
     /// layer's complete Expert format;
     /// tokens are below rows and distinct destinations below rows*10. Tables
-    /// and assignments stay immutable until every reader drains, including
-    /// cancellation/error. This does not infer readiness from Image residency.
-    pub(crate) unsafe fn after_publication(
+    /// and assignments stay immutable from readiness until every reader drains,
+    /// including cancellation/error. Declaring addresses does not publish data.
+    pub(crate) unsafe fn new(
         model: &'a Model<'image>,
         layer: u32,
         rows: u32,
-        capacity: u32,
         sources: &'plan [MappedRange<'a>],
         tables: GroupTables<'a>,
     ) -> Result<Self> {
@@ -54,7 +53,7 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
         if (g.experts, g.top_k) != (512, 10) {
             return Err(Error::Unsupported);
         }
-        if capacity == 0 || capacity > model.experts().experts() || sources.is_empty() {
+        if sources.is_empty() {
             return Err(Error::Invalid);
         }
         let f = model.experts().format(layer).map_err(|_| Error::Invalid)?;
@@ -64,7 +63,8 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
             }
         }
         ExpertLayout::from_format(&f)?;
-        let entries = u64::from(rows) * 10;
+        let capacity = rows * g.top_k;
+        let entries = u64::from(capacity);
         let tables = GroupTables {
             pointers: tables.pointers.head(u64::from(capacity) * 8)?,
             starts: tables.starts.head((u64::from(capacity) + 1) * 4)?,
@@ -88,7 +88,6 @@ impl<'plan, 'a, 'image> PublishedGroups<'plan, 'a, 'image> {
             model,
             layer,
             rows,
-            capacity,
             sources,
             tables,
         })
@@ -98,21 +97,20 @@ pub struct GroupWork<'a> {
     pub(crate) mixed: MappedRange<'a>,
     pub(crate) hidden: MappedRange<'a>,
     pub(crate) output: MappedRange<'a>,
-    /// Original launch declarations; no partition or tuning policy is chosen.
-    pub(crate) grid_y: u32,
+    /// Original entry specializations, independent of routed table counts.
     pub(crate) staged: bool,
     pub(crate) sub16: bool,
 }
 impl<'image> Model<'image> {
     pub(in crate::flash) fn native_grouped_calls(
         &self,
-        groups: &PublishedGroups<'_, '_, 'image>,
+        groups: &DeclaredGroups<'_, '_, 'image>,
         work: &GroupWork<'_>,
         private: &[MappedRange<'_>],
         operands: &[&Mapping],
         sink: &mut dyn FnMut(Call<'_>) -> Result<()>,
     ) -> Result<()> {
-        if !core::ptr::eq(groups.model, self) || work.grid_y == 0 || work.grid_y > groups.capacity {
+        if !core::ptr::eq(groups.model, self) {
             return Err(Error::Invalid);
         }
         let f = self
@@ -120,6 +118,7 @@ impl<'image> Model<'image> {
             .format(groups.layer)
             .map_err(|_| Error::Invalid)?;
         let layout = ExpertLayout::from_format(&f)?;
+        let grid_y = (groups.rows * 10).min(crate::flash::walk::prompt::GROUP as u32);
         let gu = grouped_gu_key(layout.gu_type, work.staged)?;
         let down = grouped_down_key(layout.down_type, work.sub16)?;
         let role = |key| {
@@ -161,7 +160,7 @@ impl<'image> Model<'image> {
         sink(
             args.parameters()
                 .0
-                .call_with(gu_role, [f.ff / 32, work.grid_y, 1], [512, 1, 1], 0),
+                .call_with(gu_role, [f.ff / 32, grid_y, 1], [512, 1, 1], 0),
         )?;
         let args = Grouped {
             entries: t.destinations.address(),
@@ -180,7 +179,7 @@ impl<'image> Model<'image> {
         };
         sink(args.parameters().0.call_with(
             down_role,
-            [f.n.div_ceil(down_rows), work.grid_y, 1],
+            [f.n.div_ceil(down_rows), grid_y, 1],
             [256, 1, 1],
             0,
         ))

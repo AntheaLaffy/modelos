@@ -7,7 +7,7 @@ use modelos_core::{
     memory::state::transfer::MappedRange,
 };
 mod native_grouped;
-pub use native_grouped::{GroupTables, GroupWork, PublishedGroups};
+pub use native_grouped::{GroupTables, GroupWork, DeclaredGroups};
 pub(crate) fn router_key(rows: u32) -> Result<&'static str> {
     Ok(match rows {
         1 => "5routeEPKfPiPf",

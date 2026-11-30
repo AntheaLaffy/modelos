@@ -192,11 +192,10 @@ fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_data
                 ];
                 for rows in 1..=8 {
                     let groups = unsafe {
-                        PublishedGroups::after_publication(
+                        DeclaredGroups::new(
                             &model,
                             layer,
                             rows,
-                            rows * 10,
                             &sources,
                             tables,
                         )
@@ -206,7 +205,6 @@ fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_data
                         mixed: full(&mixed_map),
                         hidden: full(&hidden_map),
                         output: full(&output_map),
-                        grid_y: 4,
                         staged: f.gu_type == 22,
                         sub16: true,
                     };
@@ -238,9 +236,10 @@ fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_data
                     assert_eq!(gu.counts, down.counts);
                     assert_eq!(gu.layout, ExpertLayout::from_format(&f).unwrap());
                     assert_eq!(gu.layout, down.layout);
-                    assert_eq!(calls[0].1, [20, 4, 1]);
+                    let grid_y = (rows * 10).min(crate::flash::walk::prompt::GROUP as u32);
+                    assert_eq!(calls[0].1, [20, grid_y, 1]);
                     assert_eq!(calls[0].2, [512, 1, 1]);
-                    assert_eq!(calls[1].1, [if f.down_type == 20 { 80 } else { 160 }, 4, 1]);
+                    assert_eq!(calls[1].1, [if f.down_type == 20 { 80 } else { 160 }, grid_y, 1]);
                     assert_eq!(calls[1].2, [256, 1, 1]);
                     for call in source()["calls"]
                         .as_array()
@@ -261,7 +260,10 @@ fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_data
                             continue;
                         }
                         let index = if call["phase"] == "gu" { 0 } else { 1 };
-                        assert_eq!(call["grid"], serde_json::json!(calls[index].1));
+                        // Y is the fixed declared capacity; the original kernel
+                        // rejects surplus groups through its n_groups guard.
+                        assert_eq!(call["grid"][0], calls[index].1[0]);
+                        assert_eq!(call["grid"][2], calls[index].1[2]);
                         assert_eq!(call["block"], serde_json::json!(calls[index].2));
                         assert_eq!(original.layout, gu.layout);
                         formats.insert((f.gu_type, f.down_type));
@@ -286,10 +288,6 @@ fn mapped_grouped_calls_retain_source_ranges_tables_and_original_two_launch_data
                         .native_grouped_calls(&groups, &work, &[], &maps, &mut noop)
                         .is_err());
                     work.hidden = full(&hidden_map);
-                    work.grid_y = rows * 10 + 1;
-                    assert!(model
-                        .native_grouped_calls(&groups, &work, &[], &maps, &mut noop)
-                        .is_err());
                 }
             }
             assert_eq!(formats.len(), 7);

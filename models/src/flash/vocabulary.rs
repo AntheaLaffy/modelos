@@ -315,7 +315,7 @@ pub enum ExpertOp<'plan, 'a, 'image> {
     Mixed(MixedGroup<'plan, 'a, 'image>),
     /// Original fused GU/Q81 + down over the owner's already-published tables.
     Native {
-        groups: &'plan super::native_moe::PublishedGroups<'plan, 'a, 'image>,
+        groups: &'plan super::native_moe::DeclaredGroups<'plan, 'a, 'image>,
         work: super::native_moe::GroupWork<'a>,
     },
     Hidden(Hidden<'a>),

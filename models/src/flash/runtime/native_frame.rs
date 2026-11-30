@@ -277,8 +277,7 @@ impl<'a> NativeLayerFrame<'a> {
             .geometry()
             .map_err(|_| Error::Invalid)?;
         let pairs = self.rows.checked_mul(g.top_k).ok_or(Error::Capacity)? as usize;
-        if blobs.is_empty()
-            || blobs.len() > pairs
+        if blobs.len() > pairs
             || blobs.iter().enumerate().any(|(i, b)| {
                 !b.belongs_to(model, self.layout.layer)
                     || blobs[..i].iter().any(|old| old.expert() == b.expert())
@@ -346,7 +345,6 @@ impl<'a> NativeLayerFrame<'a> {
     }
     pub(crate) fn group_work(
         &self,
-        grid_y: u32,
         staged: bool,
         sub16: bool,
     ) -> Result<GroupWork<'a>> {
@@ -358,7 +356,6 @@ impl<'a> NativeLayerFrame<'a> {
             } else {
                 self.host(NativeHost::Routed)?
             },
-            grid_y,
             staged,
             sub16,
         })

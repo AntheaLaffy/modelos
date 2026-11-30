@@ -406,11 +406,6 @@ impl<'a> FlashSlot<'a> {
             .inspect_err(|e| failed(1, e))?;
         let frame = window.layer(round.layer).inspect_err(|e| failed(2, e))?;
         let model = self.model();
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
         if blobs.len() > GROUP {
             return Err(Error::Capacity);
         }
@@ -436,11 +431,10 @@ impl<'a> FlashSlot<'a> {
             core::slice::from_raw_parts(sources.as_ptr().cast::<MappedRange<'a>>(), resident + 1)
         };
         let groups = unsafe {
-            crate::flash::native_moe::PublishedGroups::after_publication(
+            crate::flash::native_moe::DeclaredGroups::new(
                 model,
                 round.layer,
                 round.rows,
-                round.rows.checked_mul(g.top_k).ok_or(Error::Capacity)?,
                 sources,
                 frame.group_tables()?,
             )
@@ -449,7 +443,7 @@ impl<'a> FlashSlot<'a> {
         // Unchanged portable GU entry and the source's ordinary sub16 down.
         // This is a declared original binding, not a measured variant selector.
         let work = frame
-            .group_work(blobs.len() as u32, false, true)
+            .group_work(false, true)
             .inspect_err(|e| failed(8, e))?;
         let ops = [ExpertOp::Native {
             groups: &groups,

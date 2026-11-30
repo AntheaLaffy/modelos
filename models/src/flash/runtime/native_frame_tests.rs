@@ -199,7 +199,7 @@ fn borrowed_native_frame_recomputes_active_rows_and_owns_no_source_readiness() {
                             tables.pointers.address(),
                             frame.host(NativeHost::Pointers).unwrap().address()
                         );
-                        let work = frame.group_work(4, false, true).unwrap();
+                        let work = frame.group_work(false, true).unwrap();
                         assert_eq!(
                             work.mixed.address(),
                             frame.buffer(layout.ports.expert_q81).unwrap().address()
@@ -294,7 +294,7 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
         .spawn(|| {
             use crate::flash::{
                 expert::ExpertBlob,
-                native_moe::{Grouped, PublishedGroups},
+                native_moe::{Grouped, DeclaredGroups},
             };
             use support::Owner;
             let data = crate::flash::runtime::tests::physical_parts().unwrap();
@@ -377,6 +377,25 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                         .unwrap()
                     })
                     .collect();
+                // Declaration precedes route-dependent data. The same full
+                // source Object covers every subsequent table selection.
+                let source_ranges = [full(&sources)];
+                let groups = unsafe {
+                    DeclaredGroups::new(&model, 0, 3, &source_ranges, frame.group_tables().unwrap())
+                }.unwrap();
+                let work = frame.group_work(false, true).unwrap();
+                let maps = [&host, &device, &sources];
+                let emit = || {
+                    let mut calls = Vec::new();
+                    model.native_grouped_calls(&groups, &work, &[], &maps, &mut |c| {
+                        assert_eq!(c.grid[1], crate::flash::walk::prompt::GROUP as u32);
+                        calls.push(c.parameters.to_vec());
+                        Ok(())
+                    }).unwrap();
+                    calls
+                };
+                assert_eq!(unsafe { frame.host_pointer(NativeHost::Count).cast::<u32>().read() }, 0);
+                let cold = emit();
                 assert_eq!(
                     unsafe { frame.write_group(&model, &blobs) }.unwrap(),
                     (2, 6)
@@ -402,29 +421,8 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                     pointers,
                     [blobs[0].data().address(), blobs[1].data().address()]
                 );
-                // Emulate the common owner's table publication; the writer itself
-                // returned only counts, never a source lease or readiness receipt.
-                let source_ranges: Vec<_> = blobs.iter().map(|blob| blob.data()).collect();
-                let groups = unsafe {
-                    PublishedGroups::after_publication(
-                        &model,
-                        0,
-                        3,
-                        30,
-                        &source_ranges,
-                        frame.group_tables().unwrap(),
-                    )
-                }
-                .unwrap();
-                let work = frame.group_work(4, false, true).unwrap();
-                let maps = [&host, &device, &sources];
-                let mut calls = Vec::new();
-                model
-                    .native_grouped_calls(&groups, &work, &[], &maps, &mut |c| {
-                        calls.push(c.parameters.to_vec());
-                        Ok(())
-                    })
-                    .unwrap();
+                let calls = emit();
+                assert_eq!(calls, cold);
                 assert_eq!(calls.len(), 2);
                 let gu = crate::flash::record::<Grouped>(&calls[0], 0).unwrap();
                 let down = crate::flash::record::<Grouped>(&calls[1], 0).unwrap();
@@ -439,7 +437,6 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                 assert_eq!(gu.input, work.mixed.address());
                 assert_eq!(down.input, gu.output);
                 assert_eq!(down.output, work.output.address());
-                drop(groups);
                 let second = [unsafe {
                     ExpertBlob::after_transfer(
                         &model,
@@ -453,13 +450,19 @@ fn native_group_tables_reuse_original_expert_row_order_and_actual_blob_views() {
                     unsafe { frame.write_group(&model, &second) }.unwrap(),
                     (1, 3)
                 );
+                assert_eq!(emit(), cold);
                 assert_eq!(words(NativeHost::Starts, 2), [0, 3]);
                 assert_eq!(words(NativeHost::HitCount, 1), [9]);
                 assert_eq!(
                     words(NativeHost::HitDestinations, 9),
                     [1, 11, 21, 9, 19, 29, 7, 17, 27]
                 );
-                assert!(unsafe { frame.write_group(&model, &[]) }.is_err());
+                assert_eq!(unsafe { frame.write_group(&model, &[]) }, Ok((0, 0)));
+                assert_eq!(words(NativeHost::Count, 1), [0]);
+                assert_eq!(words(NativeHost::Starts, 1), [0]);
+                assert_eq!(emit(), cold);
+                assert_eq!(words(NativeHost::HitCount, 1), [9]);
+                assert_eq!(words(NativeHost::HitDestinations, 9), [1, 11, 21, 9, 19, 29, 7, 17, 27]);
             }
             owner.retire(sources);
             owner.retire(device);
