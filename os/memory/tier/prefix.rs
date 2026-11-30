@@ -88,6 +88,16 @@ impl Frame {
         }
         Ok(())
     }
+    /// Retire the backing after the radix entry, readers and GPU view drain.
+    unsafe fn retire_backing(&mut self) -> Result<()> {
+        if let (None, Some(snapshot)) = (&self.buffer, &self.snapshot) {
+            objects::with_memory(|m| m.free(snapshot.object())).map_err(|_| Error::Engine)?;
+        }
+        objects::retire_buffer(&mut self.buffer).map_err(|_| Error::Engine)?;
+        self.snapshot = None;
+        self.planned = false;
+        Ok(())
+    }
     fn mapping_retained(&self) -> bool {
         #[cfg(feature = "kernel")]
         {
@@ -781,9 +791,7 @@ impl Store {
             f.valid = false;
             let bytes = f.buffer.as_ref().ok_or(Error::State)?.physical().bytes;
             // SAFETY: no reader, transfer or GPU view of this frame remains.
-            unsafe { objects::retire_buffer(&mut f.buffer) }.map_err(|_| Error::Engine)?;
-            f.snapshot = None;
-            f.planned = false;
+            unsafe { f.retire_backing()? };
             freed = freed.saturating_add(bytes);
         }
         Ok(freed)
@@ -1163,15 +1171,7 @@ impl Store {
             if f.mapping_retained() && !f.retire_mapping(space, serial)? {
                 return Ok(false);
             }
-            if f.buffer.is_some() {
-                objects::retire_buffer(&mut f.buffer).map_err(|_| Error::Engine)?;
-            } else if let Some(snapshot) = f.snapshot.as_ref() {
-                // A disk frame has no RamBuffer. Retire its same Object after
-                // the original radix/mapping/reader owners have all drained.
-                objects::with_memory(|m| m.free(snapshot.object())).map_err(|_| Error::Engine)?;
-            }
-            f.planned = false;
-            f.snapshot = None;
+            f.retire_backing()?;
         }
         if retired {
             if !self.draining.is_empty()
