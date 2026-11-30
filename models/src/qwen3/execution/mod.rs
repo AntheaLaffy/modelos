@@ -94,8 +94,8 @@ impl<'a> Readback<'a> {
             .get(first..first.checked_add(count).ok_or(Error::Capacity)?)
             .ok_or(Error::Invalid)
     }
-    pub(crate) fn validate(&self, address: u64, count: usize, vocab: u32) -> Result<()> {
-        for cell in self.cells(address, count)? {
+    fn validate_cells(cells: &[UnsafeCell<i64>], vocab: u32) -> Result<()> {
+        for cell in cells {
             let value = unsafe { core::ptr::read_volatile(cell.get()) };
             if value < 0 || value >= i64::from(vocab) {
                 return Err(Error::Engine);
@@ -103,15 +103,21 @@ impl<'a> Readback<'a> {
         }
         Ok(())
     }
+    pub(crate) fn validate(&self, address: u64, count: usize, vocab: u32) -> Result<()> {
+        Self::validate_cells(self.cells(address, count)?, vocab)
+    }
     // Whole-batch validate already succeeded before Commit. The unsafe frame
     // contract excludes any other writer until this accepted Step retires.
+    fn read_cells(cells: &[UnsafeCell<i64>], out: &mut [u32]) {
+        for (value, cell) in out.iter_mut().zip(cells) {
+            *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
+        }
+    }
     pub(crate) fn read_validated(&self, address: u64, out: &mut [u32]) {
         let cells = self
             .cells(address, out.len())
             .expect("same validated readback range");
-        for (value, cell) in out.iter_mut().zip(cells) {
-            *value = unsafe { core::ptr::read_volatile(cell.get()) } as u32;
-        }
+        Self::read_cells(cells, out);
     }
 }
 /// A real fenced model binding. Missing resources cannot be replaced by an
@@ -154,6 +160,7 @@ struct RetainedRound<'a> {
     id: u64,
     batch: &'a [Work],
     product: Product,
+    output: &'a [UnsafeCell<i64>],
 }
 impl<'a> Binding<'a> {
     /// Bind the complete hybrid model and its live round data before load.
@@ -858,16 +865,35 @@ impl<'a> Native<'a> {
                 .inputs
                 .prepare_assignments(batch, plan.inputs.kv())
         }?;
-        let prepared = match plan
-            .inputs
-            .prepare(&self.compiler, plan.forward, batch, assignments)
-        {
+        let mut prepared = match (|| unsafe {
+            let (source, cpu) = preparation.slot_rows(&slot)?;
+            plan.inputs.prepare_in(
+                &self.compiler,
+                plan.forward,
+                batch,
+                assignments,
+                source,
+                cpu,
+            )
+        })() {
             Ok(prepared) => prepared,
             Err(error) => {
                 unsafe { self.compiler.inputs.clear_assignments() };
                 return Err(error);
             }
         };
+        let (output_range, output) = match unsafe { preparation.slot_readback(&slot) } {
+            Ok(output) => output,
+            Err(error) => {
+                unsafe { self.compiler.inputs.clear_assignments() };
+                return Err(error);
+            }
+        };
+        if output.len() < batch.len() {
+            unsafe { self.compiler.inputs.clear_assignments() };
+            return Err(Error::Capacity);
+        }
+        prepared.config.tokens = output_range.address();
         if prepared.config.phase != 1 || prepared.config.rows != 1 || prepared.config.outputs != 1 {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
@@ -965,17 +991,7 @@ impl<'a> Native<'a> {
             }
         };
         let product = Product::Tokens(prepared.config.tokens);
-        let output = match self
-            .compiler
-            .readback
-            .cells(prepared.config.tokens, batch.len())
-        {
-            Ok(output) => output,
-            Err(error) => {
-                unsafe { self.compiler.inputs.clear_assignments() };
-                return Err(error);
-            }
-        };
+        let output = &output[..batch.len()];
         let submission = match unsafe { bound.submission(self.compiler.mappings) } {
             Ok(submission) => submission,
             Err(error) => {
@@ -1044,6 +1060,7 @@ impl<'a> Native<'a> {
             id: serial,
             batch,
             product,
+            output,
         });
         Ok(prepared_step)
     }
@@ -1252,11 +1269,22 @@ impl<'a> Native<'a> {
         if self.mtp.is_some() {
             return self.retire_mtp(proof, out);
         }
-        let (id, batch, product) = match (self.current.as_ref(), self.retained.as_ref()) {
-            (Some(current), None) => (current.key().bindings, current.work(), current.product()),
-            (None, Some(current)) => (current.id, current.batch, current.product),
-            _ => return Err(Error::State),
-        };
+        let (id, batch, product, retained_output) =
+            match (self.current.as_ref(), self.retained.as_ref()) {
+                (Some(current), None) => (
+                    current.key().bindings,
+                    current.work(),
+                    current.product(),
+                    None,
+                ),
+                (None, Some(current)) => (
+                    current.id,
+                    current.batch,
+                    current.product,
+                    Some(current.output),
+                ),
+                _ => return Err(Error::State),
+            };
         let (step_id, step_batch) = match &proof {
             Ok(done) => (done.id(), done.batch()),
             Err(drained) => (drained.id(), drained.batch()),
@@ -1268,11 +1296,16 @@ impl<'a> Native<'a> {
         let validation = if publish {
             match product {
                 Product::Hidden(_) => Ok(()),
-                Product::Tokens(address) => self.compiler.readback.validate(
-                    address,
-                    out.len(),
-                    self.compiler.model.facts().vocab,
-                ),
+                Product::Tokens(address) => match retained_output {
+                    Some(cells) => {
+                        Readback::validate_cells(cells, self.compiler.model.facts().vocab)
+                    }
+                    None => self.compiler.readback.validate(
+                        address,
+                        out.len(),
+                        self.compiler.model.facts().vocab,
+                    ),
+                },
             }
         } else {
             Err(Error::State)
@@ -1312,7 +1345,10 @@ impl<'a> Native<'a> {
                     Ok(())
                 }
                 Product::Tokens(address) => {
-                    self.compiler.readback.read_validated(address, out);
+                    match retained_output {
+                        Some(cells) => Readback::read_cells(cells, out),
+                        None => self.compiler.readback.read_validated(address, out),
+                    }
                     Ok(())
                 }
             },

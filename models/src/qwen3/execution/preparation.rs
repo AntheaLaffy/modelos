@@ -83,10 +83,10 @@ impl<'a> ProgramPreparation<'a> {
                 extra: extra_range,
             });
             aliases[index] = Some(SlotAliases {
-                _rows: rows,
+                rows,
                 descriptor_source,
                 push,
-                _readback: readback,
+                readback,
                 signal,
                 relocations,
                 extra,
@@ -178,6 +178,48 @@ impl<'a> ProgramPreparation<'a> {
         (&mut *self.aliases[slot.index() as usize].get())
             .as_mut()
             .ok_or(Error::State)
+    }
+
+    /// Borrow the metadata source owned by this exact slot lease.
+    ///
+    /// # Safety
+    /// The caller serializes only while holding `slot`; no other CPU or device
+    /// writer may use this slot until the matching prepared Step retires.
+    pub(super) unsafe fn slot_rows<'s>(
+        &'s self,
+        slot: &SlotLease<'s, 'a>,
+    ) -> Result<(MappedRange<'a>, &'s [UnsafeCell<u8>])>
+    where
+        'a: 's,
+    {
+        let range = slot.storage().rows;
+        let aliases = self.slot_aliases(slot)?;
+        if aliases.rows.len() as u64 != range.bytes() {
+            return Err(Error::Invalid);
+        }
+        Ok((range, &*aliases.rows))
+    }
+
+    /// Borrow the token cells owned by this exact slot lease.
+    ///
+    /// # Safety
+    /// The returned cells are read only after the matching device Step has
+    /// completed, and remain retained until that Step ticket is retired.
+    pub(super) unsafe fn slot_readback<'s>(
+        &'s self,
+        slot: &SlotLease<'s, 'a>,
+    ) -> Result<(MappedRange<'a>, &'s [UnsafeCell<i64>])>
+    where
+        'a: 's,
+    {
+        let range = slot.storage().readback;
+        let aliases = self.slot_aliases(slot)?;
+        if aliases.readback.is_empty()
+            || aliases.readback.len() as u64 * core::mem::size_of::<i64>() as u64 != range.bytes()
+        {
+            return Err(Error::Invalid);
+        }
+        Ok((range, &*aliases.readback))
     }
 
     /// Materialize the original recorder's private storage from one charged
@@ -413,10 +455,10 @@ impl<'a> TemplateAliases<'a> {
 struct SlotAliases<'a> {
     // Retained to keep the charged CPU aliases exclusive while device ranges
     // borrow the corresponding Mapping values.
-    _rows: &'a mut [UnsafeCell<u8>],
+    rows: &'a mut [UnsafeCell<u8>],
     descriptor_source: &'a mut [u8],
     push: &'a mut [u32],
-    _readback: &'a mut [UnsafeCell<i64>],
+    readback: &'a mut [UnsafeCell<i64>],
     signal: &'a mut [UnsafeCell<u32>],
     relocations: &'a mut [RelocationSlot],
     extra: &'a mut [UnsafeCell<u64>],

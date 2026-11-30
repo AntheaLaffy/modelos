@@ -75,18 +75,15 @@ impl<'a> NativeInputs<'a> {
     /// Serialize the same metadata into an independently charged coherent
     /// source. The Program still copies into this binding's original device
     /// destination, so every kernel operand and metadata ABI stays unchanged.
-    pub(super) fn prepare_in<'s>(
+    pub(super) fn prepare_in(
         &self,
         c: &Compiler<'a>,
         forward: &model::Forward<'_>,
         batch: &[Work],
         assignments: &[KvAssignment<'a>],
-        source: MappedRange<'s>,
-        cpu: &'s [UnsafeCell<u8>],
-    ) -> Result<PreparedInputs<'s>>
-    where
-        'a: 's,
-    {
+        source: MappedRange<'a>,
+        cpu: &[UnsafeCell<u8>],
+    ) -> Result<PreparedInputs<'a>> {
         c.validate_input_range(self.range)?;
         c.validate_input_range(source)?;
         let coherent = core::ptr::eq(source.mapping(), self.range.mapping())
