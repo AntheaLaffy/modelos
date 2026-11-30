@@ -561,6 +561,13 @@ fn final_prompt_cell_uses_the_exact_one_row_window_after_composed_prefix() {
     let template = model.image().graphs.get(index).unwrap();
     assert_eq!(template.rows(), 1);
     assert_eq!(template.kind(), modelos_core::image::TEMPLATE_WINDOW);
+    // Captured windows publish their Request frontier without native lineage.
+    let cached = Work { position: 3, token: 17, count: 1, ..work(1, 1) };
+    slot.reserve(cached, &[5, 6, 7], 4).unwrap();
+    let request = slot.requests[0].as_mut().unwrap();
+    request.frontier = 4;
+    request.prompt[3..5].copy_from_slice(&[17, 18]);
+    assert_eq!(slot.committed_output(cached), Ok(Some(18)));
 }
 
 /// `note` writes into one fixed buffer per line; `swapped=` is the twelfth

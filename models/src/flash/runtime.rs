@@ -156,7 +156,7 @@ pub(crate) const fn packet_frame() -> usize {
 struct Round {
     /// The Request's slot in `requests`.
     request: usize,
-    /// A round whose token a window already accepted: it runs nothing.
+    /// Acknowledgement of prompt rows an earlier window already committed.
     held: bool,
     /// The window's own tokens, from `position`: its real rows.
     tokens: [u32; MAX_PREFILL],
@@ -1771,24 +1771,21 @@ impl<'a> FlashSlot<'a> {
             lookup_match: 0,
             started: now_ns(),
         };
-        // Every token this round answers is known already: it runs nothing.
+        // Only prefill acknowledgements may use a no-op Step. The owner
+        // delivers committed decode outputs through committed_output instead.
         let mut answered = true;
-        for work in batch {
-            let request = self.requests[self.slot(*work)?]
+        let mut decode = false;
+        for &work in batch {
+            let request = self.requests[self.slot(work)?]
                 .as_ref()
                 .ok_or(Error::State)?;
-            // A prompt round needs its rows committed; a decode round needs
-            // the token after its position.
-            let needed = if (work.position as usize) < request.count {
-                work.position + work.count
-            } else {
-                work.position + 1
-            };
-            if request.frontier < needed {
-                answered = false;
-            }
+            decode |= work.position as usize >= request.count;
+            answered &= self.answer(work)?.is_some();
         }
         if answered {
+            if decode {
+                return Err(Error::State);
+            }
             let Some(_) = self.cpu.as_ref() else {
                 return Err(Error::State);
             };
@@ -2442,6 +2439,29 @@ impl<'a> FlashSlot<'a> {
     fn model(&self) -> &'a Model<'a> {
         *self.model.as_ref().expect("a loaded Flash slot")
     }
+    /// A token published into this Request by a successfully drained window.
+    fn answer(&self, work: Work) -> Result<Option<u32>> {
+        let request = self.requests[self.slot(work)?]
+            .as_ref()
+            .ok_or(Error::State)?;
+        if work.count == 0 {
+            return Err(Error::Invalid);
+        }
+        let rows = if (work.position as usize) < request.count {
+            work.count
+        } else {
+            1
+        };
+        let at = work.position.checked_add(rows).ok_or(Error::Capacity)?;
+        if request.frontier < at {
+            return Ok(None);
+        }
+        let token = *request.prompt.get(at as usize).ok_or(Error::State)?;
+        if token >= self.model().image().description().vocab {
+            return Err(Error::Invalid);
+        }
+        Ok(Some(token))
+    }
     fn slot(&self, work: Work) -> Result<usize> {
         self.requests
             .iter()
@@ -2723,6 +2743,36 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
             }
         }
         Ok(&request.prompt[..request.count])
+    }
+    fn committed_output(&self, work: Work) -> Result<Option<u32>> {
+        let request = self.requests[self.slot(work)?]
+            .as_ref()
+            .ok_or(Error::State)?;
+        if work.count != 1
+            || (work.position as usize) < request.count
+            || !self.is_idle()
+            || self.round.is_some()
+            || self.restore_needed.is_some_and(|key| {
+                request.bank == Some(key.bank as usize)
+            })
+            || request.packet_cursor != 0
+            || request.prompt.get(work.position as usize).copied() != Some(work.token)
+        {
+            return Ok(None);
+        }
+        let version = self.native_execution.as_ref().and_then(|frame| {
+            request.bank.and_then(|bank| frame.version(bank as u32))
+        });
+        if self.native_execution.as_ref().is_some_and(|frame| {
+            request.bank.is_some_and(|bank| frame.saved_for(bank as u32).is_some())
+        }) {
+            return Ok(None);
+        }
+        match version {
+            Some(version) if version.position != u64::from(request.frontier) => Err(Error::Stale),
+            None if self.model().image().graphs.count() == 0 => Ok(None),
+            _ => self.answer(work),
+        }
     }
     fn release(&mut self, work: Work) -> Result<()> {
         let index = self.slot(work)?;
@@ -3270,83 +3320,8 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
                 request.draft_count = draft_count;
                 request.drafts_at = request.frontier;
             }
-            for (j, work) in batch.iter().enumerate() {
-                let request = self.requests[self.slot(*work)?]
-                    .as_ref()
-                    .ok_or(Error::State)?;
-                // A prompt row answers the token after its own rows; a
-                // decode row answers the one token it produced, which sits at
-                // the Work's own position — the engine's next Step asks for
-                // `position + 1`, one past what exists (`frontier=0x8a
-                // at=0x8b position=0x8a count=1 req_count=0x7d`, job
-                // bench-flash-qwen-strata-1795207713348508363 round 0x93).
-                // The frontier is where the answer is: a slot round sets
-                // it per bank, a decode row leaves it at the token it just
-                // produced, and the engine's Work position may name a row
-                // the model already answered (`frontier=0x84 at=0x85
-                // position=0x85`, job
-                // bench-flash-qwen-strata-1795208544359043426 round 0x4f).
-                // The frontier is where the answer is, for a prompt row
-                // and a decode row alike: the model sets it from the rows it
-                // just ran (`frontier=0x7d at=0x7e position=0x7c count=2`,
-                // job bench-flash-qwen-strata-1795208865723952374 round
-                // 0x117), and the Work's own count is the engine's request,
-                // not what the round consumed.
-                // Measured 2026-11-21T07:10Z: the receipt's `position + 1`
-                // here gives uniq 6/1/0 where `request.frontier` gives
-                // 4/2/5 — worse, not better (jobs `…1795244982402507691` vs
-                // `…1795244497913631680`). So `0432ad41` was not the text
-                // defect and this stays as it was.
-                let at = if (work.position as usize) < request.count {
-                    work.position + work.count
-                } else {
-                    work.position + 1
-                };
-                if self.serial < 4 || (self.serial % 512 == 0) {
-                    note(
-                        b"ROLE_GRAPH_DECODE serial=",
-                        &[
-                            (b"", self.serial),
-                            (b" frontier=", u64::from(request.frontier)),
-                            (b" at=", u64::from(at)),
-                            (b" position=", u64::from(work.position)),
-                            (b" count=", u64::from(work.count)),
-                            (
-                                b" prompt_at=",
-                                u64::from(request.prompt.get(at as usize).copied().unwrap_or(0)),
-                            ),
-                            (
-                                b" prompt_at_m1=",
-                                u64::from(
-                                    request
-                                        .prompt
-                                        .get((at as usize).wrapping_sub(1))
-                                        .copied()
-                                        .unwrap_or(0),
-                                ),
-                            ),
-                        ],
-                    );
-                }
-                if request.frontier < at || at as usize >= request.prompt.len() {
-                    note(
-                        b"ROLE_GRAPH_ANSWER serial=",
-                        &[
-                            (b"", self.serial),
-                            (b" frontier=", u64::from(request.frontier)),
-                            (b" at=", u64::from(at)),
-                            (b" position=", u64::from(work.position)),
-                            (b" count=", u64::from(work.count)),
-                            (b" req_count=", request.count as u64),
-                        ],
-                    );
-                    return Err(Error::State);
-                }
-                let token = request.prompt[at as usize];
-                if u64::from(token) >= u64::from(vocab) {
-                    return Err(Error::Invalid);
-                }
-                out[j] = token;
+            for (answer, &work) in out.iter_mut().zip(batch) {
+                *answer = self.answer(work)?.ok_or(Error::State)?;
             }
             return Ok(());
         }

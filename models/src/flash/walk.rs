@@ -57,8 +57,8 @@ use modelos_core::{
 
 /// The walk's kernel id in its own CPU ring.
 pub(crate) const WALK: u64 = 0x464c_5357;
-/// A round whose token a window already accepted: its Step's one Op, which
-/// runs nothing (`FlashSlot::prepare_template`).
+/// Acknowledge already committed prompt rows without running a window.
+/// Committed decode tokens are delivered by the owner without a Step.
 pub(crate) const HELD: u64 = 0x464c_4844;
 /// Accepted source preparation on the existing walk's CPU ring.
 pub(crate) const PROMPT_SOURCE: u64 = 0x464c_5053;

@@ -13,16 +13,8 @@ use std::{
 #[path = "../../../../tests/support/gpu_program.rs"]
 mod support;
 
-struct Acknowledge;
-impl modelos_core::engine::CpuKernels for Acknowledge {
-    fn run(&mut self, kernel: u64, _: u64, _: Rows) -> Result<()> {
-        assert_eq!(kernel, crate::flash::walk::HELD);
-        Ok(())
-    }
-}
-
 #[test]
-fn eight_charged_native_requests_retire_held_prompt_and_decode_answers_without_gpu_work() {
+fn eight_charged_requests_deliver_committed_decode_without_a_step() {
     std::thread::Builder::new().stack_size(32 << 20).spawn(|| {
         let mut data=physical_parts().unwrap();
         let original=Model::parse(&data).unwrap();
@@ -84,47 +76,65 @@ with patch.object(flash_image,'directory',configured):
         slot.bind_native_execution(frame);
         slot.load(&Image::graph(&model.facts(),0).unwrap()).unwrap();
         assert_eq!(slot.request_capacity,8);
-        let mut queue=modelos_core::engine::CpuQueue::<1>::new();
-        let (cpu_device,mut worker)=queue.split().unwrap();
-        slot.cpu=Some(CpuRings::new(cpu_device));
         slot.registry=Some(Registry {entries:&[],functions:&[]});
         let batch:[Work;MAX_REQUESTS]=core::array::from_fn(|i| Work {
-            position:if i<4 {0} else {3},count:if i<4 {2} else {1},..work(i as u32+1,i as u32+1)
+            position:if i<4 {0} else {3},count:if i<4 {2} else {1},token:if i<4 {5} else {17+i as u32},..work(i as u32+1,i as u32+1)
         });
         for (i,&work) in batch.iter().enumerate() {
             slot.reserve(work,&[5,6,7],5).unwrap();
-            // Prior completed windows are represented by retained Request
-            // history. This fixture claims no physical bank Commit/Version.
             let request=slot.requests[i].as_mut().unwrap();
             request.frontier=if i<4 {2} else {4};
             request.prompt[3]=17+i as u32;
             request.prompt[4]=27+i as u32;
+            request.bank=Some(i);
+            // Exercise the canonical metadata owner only. No tensor payload
+            // or hardware completion is inferred from this control fixture.
+            let frame=slot.native_execution.as_ref().unwrap();
+            let record=unsafe {frame.version_record(i as u32)}.unwrap();
+            assert_eq!(unsafe {modelos_core::memory::state::initialize(record)},0);
+            let request=slot.requests[i].as_ref().unwrap();
+            let commit=modelos_core::memory::state::Commit {
+                version:record,tokens:request.prompt.as_ptr().cast(),
+                rows:request.frontier,keep:request.frontier,position:0,
+            };
+            assert_eq!(unsafe {modelos_core::memory::state::commit_batch(&commit,1)},0);
+            frame.published(i as u32);
         }
         assert_eq!(slot.reserve(work(99,99),&[5,6,7],5),Err(Error::Capacity));
         let pointers:Vec<_>=slot.requests.iter().flatten().map(|r|r.prompt.as_ptr()).collect();
         assert!(pointers.windows(2).all(|p|unsafe {p[0].add(8192)}==p[1]));
         let mut nodes=[Node {device:0,op:Op::Gpu {program:0,segment:0,bindings:0},after:&[]};1];
-        // The captured fallback still refuses fresh work wider than four.
-        slot.requests[7].as_mut().unwrap().frontier=3;
-        assert_eq!(slot.prepare(Phase::Decode,&batch,71,&mut nodes),Err(Error::Invalid));
-        assert!(slot.round.is_none());
-        slot.requests[7].as_mut().unwrap().frontier=4;
         let frontiers:Vec<_>=slot.requests.iter().flatten().map(|r|r.frontier).collect();
-        assert_eq!(slot.prepare(Phase::Decode,&batch,72,&mut nodes),Ok(1));
-        assert!(matches!(nodes[0].op,Op::Cpu {kernel,..} if kernel==crate::flash::walk::HELD));
-        let mut step=Step::<1>::new(72,&nodes,&batch).unwrap();
-        let mut answers=[0;8];
-        assert!(unsafe { step.retirement() }.is_none());
-        let mut unused_gpu=One {ticket:None};
-        assert_eq!(step.post_ready(&mut [&mut unused_gpu,slot.cpu.as_mut().unwrap()]),Ok(1));
-        assert!(unused_gpu.ticket.is_none());
-        assert!(worker.run_one(&mut Acknowledge));
-        step.complete(1,slot.cpu.as_mut().unwrap().poll().unwrap().unwrap()).unwrap();
-        assert_eq!(step.status(),Status::Complete);
-        assert_eq!(step.batch(),batch);
-        slot.retire(unsafe { step.retirement() }.unwrap(), &mut answers)
-            .unwrap();
-        assert_eq!(answers,[7,7,7,7,31,32,33,34]);
+        for (i,&work) in batch.iter().enumerate().skip(4) {
+            assert_eq!(slot.committed_output(work),Ok(Some(27+i as u32)));
+            assert_eq!(slot.committed_output(Work {token:999,..work}),Ok(None));
+            assert_eq!(slot.committed_output(Work {count:2,..work}),Ok(None));
+            assert_eq!(slot.committed_output(Work {request:99,..work}),Err(Error::Stale));
+        }
+        let frame=slot.native_execution.as_ref().unwrap();
+        frame.resetting(4);
+        assert_eq!(slot.committed_output(batch[4]),Ok(None));
+        frame.published(4);
+        frame.remember(4,frame.version(4).unwrap()).unwrap();
+        assert_eq!(slot.committed_output(batch[4]),Ok(None));
+        frame.release_saved(4);
+        slot.restore_needed=Some(super::super::checkpoints::save::ConversationCheckpoint {slot:0,bank:5,version:frame.version(5).unwrap()});
+        assert_eq!(slot.committed_output(batch[4]),Ok(Some(31)));
+        slot.restore_needed.as_mut().unwrap().bank=4;
+        assert_eq!(slot.committed_output(batch[4]),Ok(None));
+        slot.restore_needed=None;
+        slot.requests[4].as_mut().unwrap().frontier+=1;
+        assert_eq!(slot.committed_output(batch[4]),Err(Error::Stale));
+        slot.requests[4].as_mut().unwrap().frontier-=1;
+        let frame=slot.native_execution.take();
+        assert_eq!(slot.committed_output(batch[4]),Ok(None));
+        slot.native_execution=frame;
+        let serial=slot.serial;
+        assert_eq!(slot.prepare(Phase::Decode,&batch[4..],71,&mut nodes),Err(Error::State));
+        assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());
+        assert_eq!(slot.serial,serial);
+        assert_eq!(slot.committed_output(batch[0]),Ok(None));
+        assert!(slot.cpu.is_none() && slot.device.is_none());
         assert_eq!(slot.requests.iter().flatten().map(|r|r.frontier).collect::<Vec<_>>(),frontiers);
         assert!(slot.round.is_none() && slot.native.is_none() && slot.program.is_none());
         assert_eq!(slot.alone_windows,0);

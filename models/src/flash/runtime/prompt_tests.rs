@@ -3411,32 +3411,36 @@ with patch.object(flash_image,'directory',configured):
         if owned && cancel_at.is_none() {
             let version = slot.version(batch[0]).unwrap();
             let alone = slot.alone_windows;
-            let serial = serial + 1000;
-            assert_eq!(
-                Runtime::prepare(
-                    &mut slot,
-                    modelos_core::Phase::Decode,
-                    &batch,
-                    serial,
-                    &mut nodes
-                )
-                .unwrap(),
-                1
-            );
-            assert_eq!(slot.version(batch[0]).unwrap(), version);
-            let mut held = Step::<1>::new(serial, &nodes[..1], &batch).unwrap();
-            assert_eq!(
-                held.post_ready(&mut [slot.device.as_mut().unwrap(), slot.cpu.as_mut().unwrap()]),
-                Ok(1)
-            );
-            assert!(held_worker.run_one(&mut Source(&filler)));
-            held.complete(1, slot.cpu.as_mut().unwrap().poll().unwrap().unwrap())
-                .unwrap();
-            assert_eq!(held.status(), Status::Complete);
-            let mut answer = [0xdeadbeef];
-            slot.retire(unsafe { held.retirement() }.unwrap(), &mut answer)
-                .unwrap();
-            assert_eq!(answer, output);
+            if batch[0].position as usize >= slot.requests[0].as_ref().unwrap().count {
+                assert_eq!(slot.committed_output(batch[0]).unwrap(), Some(output[0]));
+            } else {
+                let serial = serial + 1000;
+                assert_eq!(
+                    Runtime::prepare(
+                        &mut slot,
+                        modelos_core::Phase::Decode,
+                        &batch,
+                        serial,
+                        &mut nodes
+                    )
+                    .unwrap(),
+                    1
+                );
+                assert_eq!(slot.version(batch[0]).unwrap(), version);
+                let mut held = Step::<1>::new(serial, &nodes[..1], &batch).unwrap();
+                assert_eq!(
+                    held.post_ready(&mut [slot.device.as_mut().unwrap(), slot.cpu.as_mut().unwrap()]),
+                    Ok(1)
+                );
+                assert!(held_worker.run_one(&mut Source(&filler)));
+                held.complete(1, slot.cpu.as_mut().unwrap().poll().unwrap().unwrap())
+                    .unwrap();
+                assert_eq!(held.status(), Status::Complete);
+                let mut answer = [0xdeadbeef];
+                slot.retire(unsafe { held.retirement() }.unwrap(), &mut answer)
+                    .unwrap();
+                assert_eq!(answer, output);
+            }
             assert_eq!(slot.version(batch[0]).unwrap(), version);
             assert_eq!(slot.alone_windows, alone);
         }
