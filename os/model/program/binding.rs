@@ -7,10 +7,7 @@ use crate::{
         page_tables::Mapping,
         program::{CopyOperands, ProgramTemplate, Recording, Storage},
     },
-    memory::{
-        state::transfer::{MappedRange, MappingIdentity},
-        ObjectId,
-    },
+    memory::{state::transfer::MappedRange, ObjectId},
     model::graph::TemplateKey,
     Error, Result,
 };
@@ -137,13 +134,15 @@ impl PartialEq for BindingKey<'_> {
 }
 impl Eq for BindingKey<'_> {}
 
+// A live Mapping owns its immutable placement lease, so the Mapping itself
+// is the retained identity for a binding.
 fn same_operand(a: MappedRange<'_>, b: MappedRange<'_>) -> bool {
     a.address() == b.address()
         && a.bytes() == b.bytes()
         && a.more().len() == b.more().len()
         && a.mappings()
             .zip(b.mappings())
-            .all(|(x, y)| MappingIdentity::of(x) == MappingIdentity::of(y))
+            .all(|(x, y)| core::ptr::eq(x, y))
 }
 
 /// Private dependency or timing ranges in a charged preparation slot.

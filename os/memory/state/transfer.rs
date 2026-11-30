@@ -10,38 +10,6 @@ use crate::gpu::{
 pub use crate::memory::state::abi::FrameLayout;
 use crate::memory::{state::Region, ObjectId};
 
-/// An exact, still-borrowed MMU mapping and the Object placement version its
-/// pin holds. A binding keeps this borrow for every patched Mapping.
-#[derive(Clone, Copy)]
-pub struct MappingIdentity<'a> {
-    mapping: &'a Mapping,
-    version: u64,
-}
-
-impl<'a> MappingIdentity<'a> {
-    pub fn of(mapping: &'a Mapping) -> Self {
-        Self {
-            mapping,
-            version: mapping.owner().version,
-        }
-    }
-
-    pub fn object(self) -> ObjectId {
-        self.mapping.object()
-    }
-
-    pub fn version(self) -> u64 {
-        self.version
-    }
-}
-
-impl PartialEq for MappingIdentity<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        core::ptr::eq(self.mapping, other.mapping) && self.version == other.version
-    }
-}
-impl Eq for MappingIdentity<'_> {}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Direction {
     Save,
