@@ -4101,7 +4101,7 @@ fn actual() {
                     // copy/H, shared work, X acquire and combine. The actual
                     // worker gate runs, with CPU mathematics emulated.
                     {
-                        use flash::expert::{CpuExchange, Exchange};
+                        use flash::expert::CpuExchange;
                         use flash::vocabulary::GroupPlan;
                         use gpu::program::CoherentFlag;
                         use std::sync::atomic::AtomicU32;
@@ -4132,33 +4132,6 @@ fn actual() {
                                 )
                             }
                             .unwrap();
-                            let exchange = Exchange {
-                                shared: &shared,
-                                combine: &combine,
-                                cpu_input,
-                                h: &h,
-                                x: &x,
-                            };
-                            let p = model
-                                .compile_expert_exchange(
-                                    &exchange,
-                                    registry,
-                                    staging(&frame, &mut stage, &mut push, &signal, local),
-                                    key,
-                                    &work,
-                                    &exchange_operands,
-                                )
-                                .unwrap_or_else(|e| {
-                                    panic!("Expert exchange slot{slot} rows{m}: {e:?}")
-                                });
-                            let expected: Vec<_> = active_arguments(&model, &p, &frame, &entries)
-                                .into_iter()
-                                .map(|(kernel, args)| (kernel, args.to_vec()))
-                                .collect();
-                            let commands = p.push_words().to_vec();
-                            let recording = p.recording();
-                            assert_eq!((recording.copies, recording.roots), (1, 2));
-                            drop(p);
                             let plans = [GroupPlan {
                                 join: None,
                                 layer: 0,
@@ -4199,13 +4172,24 @@ fn actual() {
                                 .into_iter()
                                 .map(|(kernel, args)| (kernel, args.to_vec()))
                                 .collect();
-                            assert_eq!(actual, expected, "CPU exchange kernels and arguments");
+                            let shared_kernels = 7 + m.div_ceil(8);
                             assert_eq!(
-                                p.push_words(),
-                                commands,
-                                "CPU exchange copy, H, roots and X acquire"
+                                actual.len(),
+                                (shared_kernels + combine_kernels) as usize,
+                                "CPU exchange records shared work and combine in the production graph"
                             );
-                            assert_eq!(p.recording(), recording);
+                            assert_eq!(actual[4].0, 20, "shared swiglu kernel");
+                            assert_eq!(
+                                u64::from_le_bytes(actual[4].1[16..24].try_into().unwrap()),
+                                at(B::SHARED_HIDDEN).address()
+                            );
+                            let tail = &actual[shared_kernels as usize..];
+                            assert_eq!((tail[0].0, tail[1].0), (23, 4));
+                            assert_eq!(
+                                u64::from_le_bytes(tail[0].1[40..48].try_into().unwrap()),
+                                at(B::OUTPUT).address()
+                            );
+                            assert_eq!((p.recording().copies, p.recording().roots), (1, 2));
                             drain_exchange(
                                 &p, &retained, &signal, &h, &h_cpu, &x, &x_cpu, &work, fail, cancel,
                             );

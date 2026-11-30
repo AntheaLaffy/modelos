@@ -164,21 +164,10 @@ pub struct Combine<'a> {
     pub next: Option<super::hc::Next<'a>>,
 }
 /// The owner supplies the CPU half before routing/grouping. These are the
-/// same coherent ports `Exchange` uses, retained by the enclosing Step.
+/// coherent input-ready and source-ready ports retained by the enclosing Step.
 #[derive(Clone, Copy)]
 pub struct CpuExchange<'a> {
     pub input: MappedRange<'a>,
-    pub h: &'a CoherentFlag<'a>,
-    pub x: &'a CoherentFlag<'a>,
-}
-/// Device half of a cooperating CPU/GPU Expert exchange. It records input
-/// download/H, independent original shared Expert work, X wait, then combine.
-/// This does not create a CPU task, execute CPU Expert math or report its result.
-/// The existing owner must put that producer Op in the SAME Step before post.
-pub struct Exchange<'a> {
-    pub shared: &'a Shared<'a>,
-    pub combine: &'a Combine<'a>,
-    pub cpu_input: MappedRange<'a>,
     pub h: &'a CoherentFlag<'a>,
     pub x: &'a CoherentFlag<'a>,
 }
@@ -257,49 +246,6 @@ impl<'image> Model<'image> {
         }
         Ok(())
     }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_expert_exchange<'a>(
-        &'a self,
-        p: &Exchange<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let s = p.shared;
-        let c = p.combine;
-        if s.layer != c.layer
-            || s.rows != c.rows
-            || !same(s.output, c.shared)
-            || !same(s.scalar, c.scalar)
-        {
-            return Err(gpu::Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        let cpu = CpuExchange {
-            input: p.cpu_input,
-            h: p.h,
-            x: p.x,
-        };
-        let control = self.exchange_control(s.rows, &cpu, registry, &private, operands)?;
-        let protected = [
-            private[0], private[1], private[2], control[0], control[1], control[2],
-        ];
-        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
-            self.exchange_download(s, &cpu, registry, &private, operands, sequence)?;
-            self.shared_calls(s, &protected, batch, operands, &mut |call: Call<'_>| {
-                self.record_call(registry, sequence, call)
-            })?;
-            sequence.wait_external(p.x)?;
-            self.combine_calls(c, &protected, batch, operands, &mut |call: Call<'_>| {
-                self.record_call(registry, sequence, call)
-            })
-        })
-        .map(|program| program.with_exchange(p.h, p.x))
-    }
-
     pub(super) fn exchange_control<'a>(
         &self,
         rows: u32,
