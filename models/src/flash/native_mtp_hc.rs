@@ -2,13 +2,12 @@
 //! Drafter HC tensor bindings for the original fused down/up kernels.
 use super::{
     native_hc::{self, ReadBuffers, Tensors},
-    program::{Call, Program, Registry},
+    program::Call,
     Model,
 };
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,24 +23,6 @@ pub struct Buffers<'a> {
     pub read: ReadBuffers<'a>,
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_mtp_hc<'a>(
-        &'a self,
-        p: &Buffers<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.read.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_mtp_hc_calls(p, &private, operands, sink)
-        })
-    }
     pub(in crate::flash) fn native_mtp_hc_calls(
         &self,
         p: &Buffers<'_>,

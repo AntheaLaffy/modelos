@@ -2,13 +2,12 @@
 //! Original MTP head postprocessing. Probabilities are computed before
 //! subset IDs become token IDs; selection carries the raw HC residual.
 use super::{
-    program::{ArgumentBytes, Call, Program, Registry},
+    program::{ArgumentBytes, Call},
     Model,
 };
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{page_tables::Mapping, Error, Result},
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 pub const PROBABILITY_KEY: &str = "25row_top_prob_split_kernelEPKfiPKiPfPNS1_6TopRowE";
@@ -124,25 +123,6 @@ pub struct Tail<'a> {
 }
 
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_mtp_head_tail<'a>(
-        &'a self,
-        p: &Tail<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != p.rows {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_mtp_head_tail_calls(p, &private, operands, sink)
-        })
-    }
-
     pub(in crate::flash) fn native_mtp_head_tail_calls(
         &self,
         p: &Tail<'_>,

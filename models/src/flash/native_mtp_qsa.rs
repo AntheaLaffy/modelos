@@ -2,14 +2,13 @@
 //! The original one-row MTP query/dense-attention sequence over its own KV.
 use super::{
     native_qsa::{self, Chunks, Fwht, Gate, HostPools, Merge, NormRope, Pools, RopeTable, Scaling},
-    program::{self, Call, Program, Registry},
+    program::{self, Call},
     Model,
 };
 use modelos_core::{
-    gpu::{execution::Key, page_tables::Mapping, program::Storage, Error, Result},
+    gpu::{page_tables::Mapping, Error, Result},
     image::BankBinding,
     memory::state::transfer::MappedRange,
-    Work,
 };
 
 /// MtpDrafter::record_rest runs one query. The owner publishes the original
@@ -30,25 +29,6 @@ pub struct Buffers<'a, 'b> {
     pub output: MappedRange<'a>,
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_native_mtp_attention<'a>(
-        &'a self,
-        p: &Buffers<'a, '_>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if self.validate_work(batch)? != 1 {
-            return Err(Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.native_mtp_attention_calls(p, &private, operands, sink)
-        })
-    }
-
     pub(in crate::flash) fn native_mtp_attention_calls(
         &self,
         p: &Buffers<'_, '_>,

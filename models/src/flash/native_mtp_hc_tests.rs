@@ -5,13 +5,14 @@ use crate::flash::{
     self,
     mtp::tensor as W,
     native_hc::{Row, MAX_ROWS, MULTI_BYTES, PARAMETERS, ROW_BYTES},
+    program::Registry,
 };
 use core::cell::UnsafeCell;
 use modelos_core::{
-    gpu::{entry::DriverWindows, launch::LocalStorage},
+    gpu::{entry::DriverWindows, execution::Key, launch::LocalStorage, program::Storage},
     image::{FileRange, ProgramPayload},
     memory::Tier,
-    Handle,
+    Handle, Work,
 };
 use std::vec::Vec;
 #[path = "../../../tests/support/flash_catalogue.rs"]
@@ -365,30 +366,32 @@ fn all_mtp_hc_phases_compile_with_original_entries_and_retained_operands() {
                         let mut descriptor_bytes = std::vec![0;1<<20];
                         let mut push_words = std::vec![0;1024];
                         let signal = UnsafeCell::new(0);
+                        let storage = Storage {
+                            descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
+                            descriptor_source: None,
+                            descriptor_bytes: &mut descriptor_bytes,
+                            push: MappedRange::new(&frame, 1 << 20, 4096).unwrap(),
+                            push_words: &mut push_words,
+                            signal: MappedRange::new(&frame, (1 << 20) + 4096, 4).unwrap(),
+                            signal_cpu: &signal,
+                            value: 91,
+                            windows: DriverWindows {
+                                shared: windows.shared,
+                                local: windows.local,
+                            },
+                            local,
+                            timing: None,
+                            initialize_context: true,
+                        };
+                        let private = [storage.descriptors, storage.push, storage.signal];
+                        assert_eq!(model.validate_work(&batch).unwrap(), p.read.rows);
                         let program = model
-                            .compile_native_mtp_hc(
-                                &p,
+                            .record(
                                 Registry {
                                     entries: &entries,
                                     functions: &functions,
                                 },
-                                Storage {
-                                    descriptors: MappedRange::new(&frame, 0, 1 << 20).unwrap(),
-                                    descriptor_source: None,
-                                    descriptor_bytes: &mut descriptor_bytes,
-                                    push: MappedRange::new(&frame, 1 << 20, 4096).unwrap(),
-                                    push_words: &mut push_words,
-                                    signal: MappedRange::new(&frame, (1 << 20) + 4096, 4).unwrap(),
-                                    signal_cpu: &signal,
-                                    value: 91,
-                                    windows: DriverWindows {
-                                        shared: windows.shared,
-                                        local: windows.local,
-                                    },
-                                    local,
-                                    timing: None,
-                                    initialize_context: true,
-                                },
+                                storage,
                                 Key {
                                     program: 1,
                                     segment: rows,
@@ -396,6 +399,7 @@ fn all_mtp_hc_phases_compile_with_original_entries_and_retained_operands() {
                                 },
                                 &batch,
                                 &maps,
+                                |sink| model.native_mtp_hc_calls(&p, &private, &maps, sink),
                             )
                             .unwrap();
                         assert_eq!(program.recording().kernels, 2);
