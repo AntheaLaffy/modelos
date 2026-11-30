@@ -441,23 +441,17 @@ impl CommandLayout {
         if regions == 0 || largest == 0 {
             return Err(Error::Invalid);
         }
-        let add = |a: u64, b: u64| a.checked_add(b).ok_or(Error::Bounds);
-        let mul = |a: u64, b: u64| a.checked_mul(b).ok_or(Error::Bounds);
-        let align = |n: u64, a: u64| -> Result<u64> { Ok(add(n, a - 1)? & !(a - 1)) };
-        // Every region can cross 1GiB boundaries; RESTORE may also write its
-        // mirror. CopyPlan still checks the actual coalesced region count.
-        let worst_copies = mul(
-            2,
-            add(u64::from(regions), (largest - 1) / COPY_CHUNK_BYTES)?,
-        )?;
+        // A u32 region count plus 1 GiB chunks, doubled for RESTORE mirrors,
+        // fits in u64. The GPFIFO cap then bounds all command offsets.
+        let worst_copies = 2 * (u64::from(regions) + (largest - 1) / COPY_CHUNK_BYTES);
         let copies = worst_copies.min(dma::MAX_BATCH_COPIES as u64);
         let words = dma::batch_words(copies as usize)? as u64;
-        let commands = align(mul(copies, core::mem::size_of::<DmaCopy>() as u64)?, 8)?;
-        let release = align(add(commands, mul(words, 4)?)?, 8)?;
+        let commands = (copies * core::mem::size_of::<DmaCopy>() as u64).next_multiple_of(8);
+        let release = (commands + words * 4).next_multiple_of(8);
         Ok(Self {
             commands,
             release,
-            bytes: add(release, 4)?,
+            bytes: release + 4,
             copy_capacity: copies as u32,
             command_capacity: words as u32,
         })
