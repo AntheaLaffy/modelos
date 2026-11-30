@@ -10,7 +10,6 @@ use core::{
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::page_tables::Mapping,
     memory::state::{
         commit_batch,
         kv::{KvReservation, ReservationSource},
@@ -180,9 +179,6 @@ impl<'a> Inputs<'a> {
                 .add(first),
             work.count as usize,
         ))
-    }
-    pub(super) fn mapping(&self) -> &'a Mapping {
-        self.range.mapping()
     }
     pub(super) fn range(&self) -> MappedRange<'a> {
         self.range

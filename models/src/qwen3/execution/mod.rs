@@ -337,19 +337,13 @@ impl<'a> Binding<'a> {
             if !matches!(model.facts().family, 0 | 1) {
                 return Err(Error::Invalid);
             }
-            for required in [
-                storage.descriptors.mapping(),
-                storage.push.mapping(),
-                storage.signal.mapping(),
-                readback.range.mapping(),
-                inputs.mapping(),
-            ]
-            .into_iter()
-            .chain(storage.descriptor_source.map(|source| source.mapping()))
-            .chain(storage.timing.map(|t| t.range().mapping()))
-            .chain(model.mappings())
-            .chain(registry.entries.iter().map(|e| e.code()))
-            .chain(registry.functions.iter().map(|f| f.code()))
+            let private = storage.ranges().chain([readback.range, inputs.range()]);
+            for required in private
+                .clone()
+                .map(|range| range.mapping())
+                .chain(model.mappings())
+                .chain(registry.entries.iter().map(|e| e.code()))
+                .chain(registry.functions.iter().map(|f| f.code()))
             {
                 if !mappings.iter().any(|m| core::ptr::eq(*m, required)) {
                     return Err(Error::Invalid);
@@ -358,17 +352,6 @@ impl<'a> Binding<'a> {
             if inputs.sequence() != model.facts().sequence as usize {
                 return Err(Error::Invalid);
             }
-            let private = [
-                storage.descriptors,
-                storage.push,
-                storage.signal,
-                readback.range,
-                inputs.range(),
-            ];
-            let private = private
-                .into_iter()
-                .chain(storage.descriptor_source)
-                .chain(storage.timing.map(|t| t.range()));
             for (i, writer) in private.clone().enumerate() {
                 if private.clone().take(i).any(|old| old.overlaps(writer))
                     || model
@@ -486,17 +469,7 @@ impl Compiler<'_> {
         let c = self;
         retained_alone(c.mappings, range)?;
         let storage = &c.idle.as_ref().ok_or(Error::State)?.storage;
-        for private in [
-            storage.descriptors,
-            storage.push,
-            storage.signal,
-            c.readback.range,
-            c.inputs.range(),
-        ]
-        .into_iter()
-        .chain(storage.descriptor_source)
-        .chain(storage.timing.map(|t| t.range()))
-        {
+        for private in storage.ranges().chain([c.readback.range, c.inputs.range()]) {
             if range.overlaps(private) {
                 return Err(Error::Invalid);
             }
