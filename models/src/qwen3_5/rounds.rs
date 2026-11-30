@@ -211,7 +211,7 @@ impl<'a> Rounds<'a> {
         serial: u64,
         output: MappedRange<'a>,
         shape_rows: u32,
-    ) -> Result<(super::mtp::Draft<'a, 'a>, Option<InputUpload<'a>>)> {
+    ) -> Result<super::mtp::Draft<'a, 'a>> {
         let f = self.model.facts();
         let common = Metadata {
             work: core::slice::from_ref(&work),
@@ -251,19 +251,11 @@ impl<'a> Rounds<'a> {
             device: self.device,
             initialize_slots: &[],
         };
-        let upload = prepared.publication.map(|_| InputUpload {
-            source: self.metadata.source(),
-            destination: self.metadata.destination(),
-            bytes: prepared.bytes as u32,
-        });
-        Ok((
-            super::mtp::Draft {
-                wave,
-                ids: b.draft_ids,
-                hidden,
-            },
-            upload,
-        ))
+        Ok(super::mtp::Draft {
+            wave,
+            ids: b.draft_ids,
+            hidden,
+        })
     }
 }
 

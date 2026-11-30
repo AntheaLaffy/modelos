@@ -108,10 +108,9 @@ impl<'a> MtpRound<'a> {
     }
     fn second(&mut self, i: usize, sample: u32) {
         if self.proposes(i) {
-            let count = if self.room(i) >= 3 { 2 } else { 1 };
             self.states[i].drafts_at = self.work[i].position + self.keep[i];
             self.states[i].draft_input = self.next[i];
-            self.states[i].draft_count = count;
+            self.states[i].draft_count = (self.room(i) - 1).min(2);
             self.states[i].drafts = [self.first_draft, sample];
         }
     }
@@ -123,7 +122,9 @@ impl<'a> MtpRound<'a> {
     fn second_pass(&self, i: usize) -> bool {
         let w = self.work[i];
         let end = w.position + w.count;
-        (self.verify && w.count > 1) || (end >= self.prompt[i] && self.capacity[i] - end >= 3)
+        end < self.capacity[i]
+            && ((self.verify && w.count > 1)
+                || (end >= self.prompt[i] && self.capacity[i] - end >= 3))
     }
     fn signature(&self) -> (u32, [u64; ROWS]) {
         let mut rows = [0; ROWS];
@@ -178,15 +179,6 @@ impl<'a> Flight<'a> {
         Readback::read_cells(cells, &mut samples[..count]);
         Ok(samples)
     }
-    fn collect_second(&mut self, i: usize) -> Result<()> {
-        let token = if self.round.proposes(i) && self.round.room(i) >= 3 {
-            self.samples(2, 1)?[0]
-        } else {
-            0
-        };
-        self.round.second(i, token);
-        Ok(())
-    }
     fn collect(&mut self, index: usize) -> Result<()> {
         match self.stages[index] {
             Pass::Target => {
@@ -228,7 +220,14 @@ impl<'a> Flight<'a> {
                     self.round.second(i, 0);
                 }
             }
-            Pass::Second(i) => self.collect_second(i)?,
+            Pass::Second(i) => {
+                let token = if self.round.proposes(i) && self.round.room(i) >= 3 {
+                    self.samples(2, 1)?[0]
+                } else {
+                    0
+                };
+                self.round.second(i, token);
+            }
         }
         Ok(())
     }
@@ -277,7 +276,7 @@ impl<'a> Flight<'a> {
             .output_range
             .sub((bank * ROWS * 8) as u64, (ROWS * 8) as u64)
             .map_err(invalid)?;
-        let (draft, _) = unsafe {
+        let draft = unsafe {
             self.rounds.prepare_draft(
                 Work {
                     position,
@@ -898,7 +897,7 @@ impl<'a> Native<'a> {
                         ..w
                     };
                     let zeros = [0; qwen3_5::workspace::PROMPT_WAVE_ROWS as usize];
-                    let (mut draft, _) = rounds
+                    let mut draft = rounds
                         .prepare_draft(
                             input,
                             &assignments[i..i + 1],
@@ -1349,6 +1348,13 @@ mod tests {
         assert!(ready.prime_sample(0));
         assert!(ready.second_pass(0));
         assert_ne!(ready.signature(), r.signature());
+        let mut full = round(&batch, 3, 2, 7);
+        assert!(full.prime_sample(0));
+        assert!(!full.second_pass(0));
+        full.keep[0] = 1;
+        full.first_draft = 777;
+        full.second(0, 0);
+        assert_eq!(full.states[0].draft_count, 1);
     }
     #[test]
     fn nonterminal_prompt_primes_known_inputs_without_a_sample_or_second_pass() {

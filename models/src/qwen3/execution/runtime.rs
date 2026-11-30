@@ -277,8 +277,9 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                             continue;
                         }
                         if pass == 2
-                            && !(phase == Phase::Decode && rows > 1)
-                            && !(end >= prompt && capacity - end >= 3)
+                            && (end == capacity
+                                || (!(phase == Phase::Decode && rows > 1)
+                                    && !(end >= prompt && capacity - end >= 3)))
                         {
                             continue;
                         }
