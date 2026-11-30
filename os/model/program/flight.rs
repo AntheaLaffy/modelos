@@ -38,7 +38,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             None => Producer::NONE,
         };
         let release = match release {
-            Some(index) => flag(index)?.cpu_release()?,
+            Some(index) => self.cpu_release(index)?,
             None => Release::NONE,
         };
         Ok(Node {
@@ -128,7 +128,8 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
                             });
                             if producer.address == release.address
                                 || repeated
-                                || !self.workers.iter().any(|flag| flag.cpu_release() == Ok(release))
+                                || !(0..self.workers.len())
+                                    .any(|port| self.cpu_release(port) == Ok(release))
                             {
                                 return Err(Error::Invalid);
                             }

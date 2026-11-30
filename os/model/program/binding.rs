@@ -9,6 +9,7 @@ use crate::{
     },
     memory::{state::transfer::MappedRange, ObjectId},
     model::graph::TemplateKey,
+    step::Release,
     Error, Result,
 };
 use core::cell::Cell;
@@ -530,6 +531,15 @@ pub struct BoundProgram<'s, 'a, 'd> {
 }
 
 impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
+    /// A CPU peer may publish only a port not already owned by the GPU.
+    /// The caller retains the flag and its CPU publisher through drainage.
+    pub(super) unsafe fn cpu_release(&self, port: usize) -> Result<Release> {
+        if self.record.template.gpu_publishes_worker(port) {
+            return Err(Error::Invalid);
+        }
+        self.workers.get(port).ok_or(Error::Invalid)?.cpu_release()
+    }
+
     pub fn key(&self) -> Key {
         Key {
             program: self.record.reference.0,

@@ -1195,6 +1195,10 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let object = owner.memory.allocate(Kind::KvBlock, Tier::Ram, 4096, 4096).unwrap();
     let movement = owner.memory.begin_move(object, Tier::Ram, 4096).unwrap();
     let rows = Rows { first: 0, count: 1 };
+    assert!(matches!(
+        unsafe { bound_b.cpu_peer(1, 100, rows, Some(0), Some(2)) },
+        Err(Error::Invalid),
+    ));
     let target = unsafe { bound_b.cpu_peer(1, 100, rows, Some(0), Some(1)) }.unwrap();
     let prime = unsafe { bound_b.cpu_peer(2, 200, rows, Some(2), Some(3)) }.unwrap();
     let nodes = [

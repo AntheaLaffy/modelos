@@ -70,6 +70,17 @@ impl<'a> ProgramTemplate<'a> {
         self.copy.map(|(_, operands)| operands)
     }
 
+    /// Whether this port is published by the recorded compute or copy stream.
+    pub(crate) fn gpu_publishes_worker(&self, port: usize) -> bool {
+        relocation::sites(&self.original.relocations[..self.original.worker_sites]).any(|site| {
+            matches!(
+                site,
+                RelocationSite::WorkerPublish { port: published, .. }
+                    | RelocationSite::WorkerCopy { port: published, .. } if published == port
+            )
+        })
+    }
+
     /// Restore the recording and bind its declared COPY and readback ports.
     /// The bind owner establishes whether the slot's Mapping identities changed.
     /// A refused preparation leaves the slot unpublished.
