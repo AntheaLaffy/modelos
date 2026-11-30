@@ -360,7 +360,7 @@ impl<'a, 'c> GpuDevice<'a, 'c> {
         Ok(())
     }
     /// Resolve a recorded Step node to the registered original engine role.
-    pub fn requires_compute(&self, key: Key) -> Option<bool> {
+    pub(crate) fn requires_compute(&self, key: Key) -> Option<bool> {
         self.prepared
             .iter()
             .chain(self.copy.iter())

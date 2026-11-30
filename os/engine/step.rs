@@ -357,7 +357,7 @@ impl<'a, const N: usize> Step<'a, N> {
     /// The device error that failed this Step, if any. `post_ready` reports
     /// only that the Step is now quarantined; its caller needs the class the
     /// device actually returned to localize a fault.
-    pub fn failure(&self) -> Option<Error> {
+    pub(crate) fn failure(&self) -> Option<Error> {
         self.failure
     }
     /// Cancel the result and drain accepted Ops. A declared rendezvous
