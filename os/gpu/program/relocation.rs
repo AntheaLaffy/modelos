@@ -4,7 +4,7 @@ use super::{
     arguments::{constant0_address, seal_qmd}, layout::context_root, sequence::RecordedLayout,
     CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
 };
-use crate::gpu::{dma, launch, Error, Result};
+use crate::gpu::{dma, entry::DriverWindows, launch::{self, LocalStorage}, Error, Result};
 use core::{mem::MaybeUninit, num::NonZeroUsize};
 
 #[derive(Clone, Copy)]
@@ -53,10 +53,10 @@ impl RelocationSite {
         }
     }
 
-    fn push_command(
+    pub(super) fn push_command(
         self,
         addresses: SlotAddresses,
-        layout: RecordedLayout,
+        (windows, local): (&DriverWindows, &LocalStorage),
         workers: &[&CoherentFlag<'_>],
         emit: impl FnOnce(usize, &[u32]) -> Result<()>,
     ) -> Result<()> {
@@ -64,7 +64,7 @@ impl RelocationSite {
             Self::Root { words, descriptor, initialize } => {
                 let qmd = addresses.descriptor(descriptor)?;
                 if initialize {
-                    emit(words, &context_root(qmd, &layout.windows, &layout.local)?)
+                    emit(words, &context_root(qmd, windows, local)?)
                 } else {
                     emit(words, &launch::pushbuffer(qmd)?)
                 }
@@ -280,13 +280,15 @@ impl<'a> Trace<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                command => command.push_command(addresses, layout, workers, |at, expected| {
-                    let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
-                    if push_words.get(at..end) != Some(expected) {
-                        return Err(Error::Invalid);
-                    }
-                    Ok(())
-                })?,
+                command => command.push_command(
+                    addresses, (&layout.windows, &layout.local), workers, |at, expected| {
+                        let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
+                        if push_words.get(at..end) != Some(expected) {
+                            return Err(Error::Invalid);
+                        }
+                        Ok(())
+                    },
+                )?,
             }
             if event.is_some() {
                 slots.swap(worker_sites, index);
@@ -468,10 +470,12 @@ pub(super) fn apply(
                 slot.bind(new.signal, None, &[])?
                     .write(new.descriptor_upload(source.recording().bytes)?, target.push_words)?;
             }
-            command => command.push_command(new, source.layout, workers, |at, words| {
-                target.push_words[at..at + words.len()].copy_from_slice(words);
-                Ok(())
-            })?,
+            command => command.push_command(
+                new, (&source.layout.windows, &source.layout.local), workers, |at, words| {
+                    target.push_words[at..at + words.len()].copy_from_slice(words);
+                    Ok(())
+                },
+            )?,
         }
     }
     let mut recording = source.recording();

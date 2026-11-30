@@ -585,12 +585,12 @@ impl<'a> Sequence<'a> {
         })
     }
     fn start_timing(&mut self) -> Result<()> {
-        if let Some(address) = self.timing.filter(|_| self.kernels == 0) {
+        if self.timing.is_some() && self.kernels == 0 {
             let value = self.value()?;
-            self.report(address, false)?;
+            self.push_command(RelocationSite::Report { words: self.words, end: false })?;
             // The ordered CE SYS release/acquire fences the report before compute.
-            self.release(value)?;
-            self.acquire(value)?;
+            self.push_command(RelocationSite::Release { words: self.words, value })?;
+            self.push_command(RelocationSite::Acquire { words: self.words, value })?;
         }
         Ok(())
     }
@@ -638,24 +638,11 @@ impl<'a> Sequence<'a> {
         self.words = end;
         Ok(())
     }
-    fn report(&mut self, address: u64, end: bool) -> Result<()> {
-        let words = self.words;
-        self.words(&dma::semaphore(address, 0, true)?)?;
-        self.note_relocation(RelocationSite::Report { words, end });
-        Ok(())
-    }
-
-    fn release(&mut self, value: u32) -> Result<()> {
-        let words = self.words;
-        self.words(&dma::semaphore(self.signal, value, false)?)?;
-        self.note_relocation(RelocationSite::Release { words, value });
-        Ok(())
-    }
-
-    fn acquire(&mut self, value: u32) -> Result<()> {
-        let words = self.words;
-        self.words(&launch::acquire_pushbuffer(self.signal, value)?)?;
-        self.note_relocation(RelocationSite::Acquire { words, value });
+    fn push_command(&mut self, site: RelocationSite) -> Result<()> {
+        site.push_command(self.addresses(), (self.windows, self.local), self.workers, |_, words| {
+            self.words(words)
+        })?;
+        self.note_relocation(site);
         Ok(())
     }
 
@@ -677,7 +664,9 @@ impl<'a> Sequence<'a> {
             self.note_relocation(RelocationSite::Root { words, descriptor, initialize });
         }
         if wait {
-            self.acquire(self.run_value)?;
+            self.push_command(RelocationSite::Acquire {
+                words: self.words, value: self.run_value,
+            })?;
         }
         if self.roots == 0 {
             self.first_root = root;
@@ -1107,10 +1096,12 @@ impl<'a> Sequence<'a> {
         }
         // A captured packet or final copy already closed its preceding run.
         // The CE SYS release follows all preceding acquires and timing reports.
-        if let Some(address) = self.timing {
-            self.report(address + 16, true)?;
+        if self.timing.is_some() {
+            self.push_command(RelocationSite::Report { words: self.words, end: true })?;
         }
-        self.release(self.final_value)?;
+        self.push_command(RelocationSite::Release {
+            words: self.words, value: self.final_value,
+        })?;
         Ok(self.recording())
     }
 
