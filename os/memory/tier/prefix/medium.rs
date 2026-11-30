@@ -729,7 +729,15 @@ impl Store {
             None => return Ok(pass),
         };
         *serial = (*serial).max(1);
-        if !self.unmap_for_spill(object, space, serial)? {
+        if self.pending.is_some() || self.moving.is_some() {
+            return Err(Error::State);
+        }
+        let slot = self.snapshot_slot(object)?;
+        let frame = &mut self.frames[slot];
+        if !frame.valid || frame.entry.readers != 0 || !frame.refs.is_empty() {
+            return Err(Error::State);
+        }
+        if !frame.retire_mapping(space, serial)? {
             pass.progress = true;
             pass.blocked = true;
             return Ok(pass);
@@ -740,8 +748,7 @@ impl Store {
             return Ok(pass);
         }
         let step = serial.checked_add(1).ok_or(Error::Capacity)?;
-        let (slot, pin) = self.take_spill_pin(object)?;
-        let mut pin = Some(pin);
+        let mut pin = Some(self.take_spill_pin(slot)?);
         *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
             medium.spill(self, m, object, &mut pin, step)

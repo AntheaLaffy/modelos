@@ -173,37 +173,15 @@ impl Store {
         self.moving = None;
         Ok(status)
     }
-    /// Retire the actual existing GPU mapping while keeping the valid Snapshot.
-    /// # Safety
-    /// The owner joined all old model users. This is the original MMU Step,
-    /// not evidence that a CPU/DMA alias has drained merely because it is empty.
-    #[cfg(feature = "kernel")]
-    pub unsafe fn unmap_for_spill(
-        &mut self,
-        object: ObjectId,
-        space: &mut Space<'_>,
-        serial: &mut u64,
-    ) -> Result<bool> {
-        if self.pending.is_some() || self.moving.is_some() {
-            return Err(Error::State);
-        }
-        let slot = self.snapshot_slot(object)?;
-        let f = &mut self.frames[slot];
-        if !f.valid || f.entry.readers != 0 || !f.refs.is_empty() {
-            return Err(Error::State);
-        }
-        f.retire_mapping(space, serial)
-    }
     /// Give the disk Step the original RAM pin after actual mapping retirement.
     /// Admission refusal returns this same pin for RamBuffer::from_lease.
     /// # Safety
     /// All CPU/GPU/DMA aliases are joined; retain the returned pin on refusal.
     #[cfg(feature = "kernel")]
-    pub(super) unsafe fn take_spill_pin(&mut self, object: ObjectId) -> Result<(usize, Lease)> {
+    pub(super) unsafe fn take_spill_pin(&mut self, slot: usize) -> Result<Lease> {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
-        let slot = self.snapshot_slot(object)?;
         let f = &mut self.frames[slot];
         if !f.valid || f.entry.readers != 0 || !f.refs.is_empty() || f.mapping_retained() {
             return Err(Error::State);
@@ -211,7 +189,7 @@ impl Store {
         match f.buffer.take().ok_or(Error::State)?.into_lease() {
             Ok(pin) => {
                 f.planned = true;
-                Ok((slot, pin))
+                Ok(pin)
             }
             Err((_, buffer)) => {
                 f.buffer = Some(buffer);
