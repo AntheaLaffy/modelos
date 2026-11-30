@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Serving batch planning from ready requests to committed Step inputs.
 
+use super::super::speculation::{
+    speculate, Load as SpecLoad, ProposalAdvice, ProposalDemand, SpecCapacity,
+};
 use super::super::StepRound;
 use crate::{
     memory::state::{CommittedInputs, Version},
@@ -324,6 +327,8 @@ pub fn seal<'p, 's, 'i>(
 pub struct Planner {
     entries: Vec<PlanEntry>,
     passes: Vec<PassAllocation>,
+    proposal_demands: Vec<ProposalDemand>,
+    proposal_advice: Vec<ProposalAdvice>,
     entry_limit: usize,
     pass_limit: usize,
     epoch: Option<PlannerEpoch>,
@@ -343,9 +348,19 @@ impl Planner {
         passes
             .try_reserve_exact(pass_limit)
             .map_err(|_| Error::Capacity)?;
+        let mut proposal_demands = Vec::new();
+        proposal_demands
+            .try_reserve_exact(entry_limit)
+            .map_err(|_| Error::Capacity)?;
+        let mut proposal_advice = Vec::new();
+        proposal_advice
+            .try_reserve_exact(entry_limit)
+            .map_err(|_| Error::Capacity)?;
         Ok(Self {
             entries,
             passes,
+            proposal_demands,
+            proposal_advice,
             entry_limit,
             pass_limit,
             epoch: None,
@@ -360,6 +375,8 @@ impl Planner {
     fn begin(&mut self, epoch: PlannerEpoch, round: StepRound) {
         self.entries.clear();
         self.passes.clear();
+        self.proposal_demands.clear();
+        self.proposal_advice.clear();
         self.epoch = Some(epoch);
         self.round = Some(round);
     }
@@ -500,53 +517,126 @@ impl Planner {
             }
             useful_left -= useful;
         }
-        if costs.profitable() {
-            let max = self
-                .entries
-                .iter()
-                .filter_map(|entry| ready_request(ready, entry.request))
-                .map(|request| request.max_proposals)
-                .max()
-                .unwrap_or(0);
-            for proposal in 0..max {
-                for index in 0..self.entries.len() {
-                    let key = self.entries[index].request;
-                    let request = ready_request(ready, key).ok_or(Error::Stale)?;
-                    if proposal >= request.max_proposals
-                        || !ready
-                            .pass_demands
-                            .iter()
-                            .filter(|demand| demand.request == key)
-                            .all(|demand| self.proposal_fits(demand, &budget))
+        self.allocate_proposals(ready, &budget, *costs)?;
+        self.intent()
+    }
+
+    /// Let the one speculative adviser divide each pass, then keep only the
+    /// proposal count that every pass of a Request can execute. The final
+    /// allocations are written once after all independent limits agree.
+    fn allocate_proposals(
+        &mut self,
+        ready: &ReadySnapshot<'_>,
+        budget: &TokenBudget<'_>,
+        costs: SpecCosts,
+    ) -> Result<()> {
+        for entry in &mut self.entries {
+            let request = ready_request(ready, entry.request).ok_or(Error::Stale)?;
+            entry.proposals = if ready.pass_demands.iter().any(|demand| {
+                demand.request == entry.request
+                    && (demand.proposal_rows != 0 || demand.proposal_query_work != 0)
+            }) {
+                request.max_proposals
+            } else {
+                0
+            };
+        }
+        for limit in budget.passes {
+            let Some((target_rows, _, target_query)) = self.pass_used(limit.pass) else {
+                return Err(Error::Capacity);
+            };
+            self.proposal_demands.clear();
+            self.proposal_advice.clear();
+            for entry in &self.entries {
+                let demand = ready
+                    .pass_demands
+                    .iter()
+                    .find(|demand| demand.request == entry.request && demand.pass == limit.pass);
+                let proposal = match demand {
+                    Some(demand)
+                        if demand.proposal_rows != 0 || demand.proposal_query_work != 0 =>
                     {
-                        continue;
-                    }
-                    for demand in ready
-                        .pass_demands
-                        .iter()
-                        .filter(|demand| demand.request == key)
-                    {
-                        let allocation = self
+                        let own = self
                             .passes
-                            .iter_mut()
+                            .iter()
                             .find(|allocation| {
-                                allocation.request == key && allocation.pass == demand.pass
+                                allocation.request == entry.request && allocation.pass == limit.pass
                             })
                             .ok_or(Error::State)?;
-                        allocation.proposal_rows = allocation
-                            .proposal_rows
-                            .checked_add(demand.proposal_rows)
-                            .ok_or(Error::Capacity)?;
-                        allocation.proposal_query_work = allocation
-                            .proposal_query_work
-                            .checked_add(demand.proposal_query_work)
-                            .ok_or(Error::Capacity)?;
+                        let own_room = limit.per_request_rows.saturating_sub(own.target_rows);
+                        let by_rows = if demand.proposal_rows == 0 {
+                            u32::from(u8::MAX)
+                        } else {
+                            own_room / demand.proposal_rows
+                        };
+                        ProposalDemand {
+                            relevant: true,
+                            maximum: entry
+                                .proposals
+                                .min(u8::try_from(by_rows).unwrap_or(u8::MAX)),
+                            physical_rows: demand.proposal_rows,
+                            query_work: demand.proposal_query_work,
+                        }
                     }
-                    self.entries[index].proposals += 1;
+                    _ => ProposalDemand::default(),
+                };
+                self.proposal_demands.push(proposal);
+                self.proposal_advice.push(ProposalAdvice::default());
+            }
+            let proposal_rows = u64::from(limit.proposal_rows);
+            let physical_cap = target_rows
+                .checked_add(proposal_rows)
+                .ok_or(Error::Capacity)?
+                .min(u64::from(limit.physical_rows));
+            speculate(
+                SpecCapacity {
+                    physical_rows: u32::try_from(physical_cap).map_err(|_| Error::Capacity)?,
+                    query_work: limit.query_work,
+                },
+                SpecLoad {
+                    physical_rows: u32::try_from(target_rows).map_err(|_| Error::Capacity)?,
+                    query_work: target_query,
+                    costs,
+                    enabled: true,
+                },
+                &self.proposal_demands,
+                &mut self.proposal_advice,
+            );
+            for ((entry, demand), advice) in self
+                .entries
+                .iter_mut()
+                .zip(&self.proposal_demands)
+                .zip(&self.proposal_advice)
+            {
+                if demand.relevant {
+                    entry.proposals = entry.proposals.min(advice.proposals);
                 }
             }
         }
-        self.intent()
+        for entry in &self.entries {
+            for demand in ready
+                .pass_demands
+                .iter()
+                .filter(|demand| demand.request == entry.request)
+            {
+                let allocation = self
+                    .passes
+                    .iter_mut()
+                    .find(|allocation| {
+                        allocation.request == entry.request && allocation.pass == demand.pass
+                    })
+                    .ok_or(Error::State)?;
+                allocation.proposal_rows = demand
+                    .proposal_rows
+                    .checked_mul(u32::from(entry.proposals))
+                    .ok_or(Error::Capacity)?;
+                allocation.proposal_query_work = demand
+                    .proposal_query_work
+                    .checked_mul(u64::from(entry.proposals))
+                    .ok_or(Error::Capacity)?;
+            }
+        }
+        Ok(())
     }
 
     fn target_fits(&self, demand: &PassDemand, budget: &TokenBudget<'_>) -> bool {
@@ -567,35 +657,6 @@ impl Planner {
             .is_some_and(|rows| rows <= u64::from(limit.physical_rows))
             && query
                 .checked_add(demand.target_query_work)
-                .is_some_and(|query| query <= limit.query_work)
-    }
-
-    fn proposal_fits(&self, demand: &PassDemand, budget: &TokenBudget<'_>) -> bool {
-        let Some(limit) = pass_limit(budget, demand.pass) else {
-            return false;
-        };
-        if demand.proposal_rows == 0 {
-            return false;
-        }
-        let Some((rows, proposals, query)) = self.pass_used(demand.pass) else {
-            return false;
-        };
-        let Some(own) = self.passes.iter().find(|allocation| {
-            allocation.request == demand.request && allocation.pass == demand.pass
-        }) else {
-            return false;
-        };
-        let own_rows = u64::from(own.target_rows) + u64::from(own.proposal_rows);
-        rows.checked_add(u64::from(demand.proposal_rows))
-            .is_some_and(|rows| rows <= u64::from(limit.physical_rows))
-            && own_rows
-                .checked_add(u64::from(demand.proposal_rows))
-                .is_some_and(|rows| rows <= u64::from(limit.per_request_rows))
-            && proposals
-                .checked_add(u64::from(demand.proposal_rows))
-                .is_some_and(|rows| rows <= u64::from(limit.proposal_rows))
-            && query
-                .checked_add(demand.proposal_query_work)
                 .is_some_and(|query| query <= limit.query_work)
     }
 
@@ -675,10 +736,7 @@ fn pass_limit<'a>(budget: &'a TokenBudget<'_>, pass: u16) -> Option<&'a PassLimi
     budget.passes.iter().find(|limit| limit.pass == pass)
 }
 
-fn ready_request<'a>(
-    ready: &'a ReadySnapshot<'_>,
-    key: RequestKey,
-) -> Option<&'a ReadyRequest> {
+fn ready_request<'a>(ready: &'a ReadySnapshot<'_>, key: RequestKey) -> Option<&'a ReadyRequest> {
     ready
         .ready_requests
         .iter()
@@ -803,8 +861,7 @@ mod tests {
             }),
             unmet: Dependencies::NONE,
         };
-        let snapshot =
-            ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[]).unwrap();
+        let snapshot = ReadySnapshot::from_ready_facts(&ready, &requirements, 7, &[], &[]).unwrap();
         assert_eq!(
             snapshot.epoch,
             PlannerEpoch {
@@ -822,14 +879,9 @@ mod tests {
             [EMPTY; 7],
             [EMPTY; 3],
         );
-        assert!(ReadySnapshot::from_ready_facts(
-            &ready,
-            &changed_requirements,
-            7,
-            &[],
-            &[],
-        )
-        .is_err());
+        assert!(
+            ReadySnapshot::from_ready_facts(&ready, &changed_requirements, 7, &[], &[],).is_err()
+        );
     }
 
     #[test]
@@ -1144,6 +1196,95 @@ mod tests {
     }
 
     #[test]
+    fn a_request_keeps_only_the_proposals_that_every_pass_can_run() {
+        let requests = [next_request(0, 2), next_request(1, 2)];
+        let demands = [
+            PassDemand {
+                request: requests[0].key,
+                pass: 3,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 1,
+                proposal_query_work: 1,
+            },
+            PassDemand {
+                request: requests[1].key,
+                pass: 3,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 1,
+                proposal_query_work: 1,
+            },
+            PassDemand {
+                request: requests[0].key,
+                pass: 4,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 1,
+                proposal_query_work: 1,
+            },
+            PassDemand {
+                request: requests[1].key,
+                pass: 4,
+                target_rows: 1,
+                target_query_work: 1,
+                proposal_rows: 1,
+                proposal_query_work: 1,
+            },
+        ];
+        let ready = ReadySnapshot {
+            epoch: PlannerEpoch {
+                instance: 1,
+                instance_generation: 1,
+                activation_generation: 1,
+                policy_epoch: 1,
+                ..PlannerEpoch::default()
+            },
+            ready_requests: &requests,
+            pass_demands: &demands,
+        };
+        let limits = [
+            PassLimit {
+                pass: 3,
+                physical_rows: 6,
+                query_work: 6,
+                per_request_rows: 3,
+                proposal_rows: 4,
+            },
+            PassLimit {
+                pass: 4,
+                physical_rows: 3,
+                query_work: 3,
+                per_request_rows: 3,
+                proposal_rows: 1,
+            },
+        ];
+        let mut planner = Planner::new(2, 4).unwrap();
+        let intent = planner
+            .plan_next(
+                &ready,
+                TokenBudget {
+                    round: StepRound::Slots,
+                    useful_tokens: 2,
+                    passes: &limits,
+                    prefill_quantum: 1,
+                    batch_slots: 2,
+                },
+                &profitable(),
+            )
+            .unwrap();
+        assert_eq!(intent.entries[0].proposals, 1);
+        assert_eq!(intent.entries[1].proposals, 0);
+        assert_eq!(intent.proposals, 1);
+        assert_eq!(intent.physical_rows, 6);
+        assert_eq!(intent.query_work, 6);
+        assert_eq!(intent.passes[0].proposal_rows, 1);
+        assert_eq!(intent.passes[1].proposal_rows, 1);
+        assert_eq!(intent.passes[2].proposal_rows, 0);
+        assert_eq!(intent.passes[3].proposal_rows, 0);
+    }
+
+    #[test]
     fn every_pass_must_fit_before_a_request_is_selected() {
         let requests = [next_request(0, 0), next_request(1, 0)];
         let demands = [
@@ -1245,7 +1386,13 @@ mod tests {
             slot: 0,
             generation: 1,
         };
-        let lease = pool.reserve(&mut memory, handle, crate::memory::state::KvDemand::new(6, 4, 4).unwrap()).unwrap();
+        let lease = pool
+            .reserve(
+                &mut memory,
+                handle,
+                crate::memory::state::KvDemand::new(6, 4, 4).unwrap(),
+            )
+            .unwrap();
         unsafe { lease.initialize_after_fence() }.unwrap();
         let committed_version = lease.version();
 
