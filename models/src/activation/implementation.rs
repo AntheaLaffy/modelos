@@ -199,7 +199,7 @@ impl<'a> FlashContext<'a> {
         }
         #[cfg(all(feature = "kernel", target_os = "none"))]
         modelos_core::platform::processor::wake(1).map_err(|_| Error::Engine)?;
-        Ok(flash::runtime::CpuRings::new(device, devices))
+        Ok(flash::runtime::CpuRings::new(device, devices, &self.filler, &self.model))
     }
     /// Request every registration's stop; refusal retains all borrowed storage.
     /// # Safety

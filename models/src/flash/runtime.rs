@@ -292,18 +292,22 @@ pub(crate) struct FlashSlot<'a> {
 pub(crate) struct CpuRings<'a> {
     rings: [Option<modelos_core::engine::CpuDevice<'a, 1>>; 1 + super::walk::MAX_HELPERS],
     poll: usize,
+    filler: &'a super::walk::Filler,
+    model: &'a Model<'a>,
 }
 impl<'a> CpuRings<'a> {
     pub(crate) fn new(
         walk: modelos_core::engine::CpuDevice<'a, 1>,
         helpers: [Option<modelos_core::engine::CpuDevice<'a, 1>>; super::walk::MAX_HELPERS],
+        filler: &'a super::walk::Filler,
+        model: &'a Model<'a>,
     ) -> Self {
         let mut rings = [const { None }; 1 + super::walk::MAX_HELPERS];
         rings[0] = Some(walk);
         for (target, helper) in rings[1..].iter_mut().zip(helpers) {
             *target = helper;
         }
-        Self { rings, poll: 0 }
+        Self { rings, poll: 0, filler, model }
     }
     fn helpers(&self) -> usize {
         self.rings[1..].iter().take_while(|r| r.is_some()).count()
@@ -329,6 +333,9 @@ impl modelos_core::engine::Device for CpuRings<'_> {
             .post(ticket, op, batch)
     }
     fn poll(&mut self) -> Result<Option<modelos_core::engine::Completion>> {
+        // The Step owner polls this device, including retained Program rounds.
+        // Keep the original disk reader on that core, before collecting AP Ops.
+        unsafe { self.filler.serve(self.model) }?;
         let n = self.rings.len();
         for offset in 0..n {
             let i = (self.poll + offset) % n;
@@ -2493,10 +2500,7 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
     fn queue_id(&self) -> u32 {
         0
     }
-    /// Flash's device is bound at activation, not at construction. Before
-    /// that, asking for it is a state error the caller cannot express through
-    /// this signature, so the message names what is missing.
-    /// The walk's missed Expert blobs, read while it waits.
+    /// Advance the captured rendezvous and prompt controller.
     fn service(
         &mut self,
         step: &dyn os_model::RoundStep,
@@ -2505,10 +2509,6 @@ impl<'a> Runtime<'a> for FlashSlot<'a> {
         if self.program.is_some() {
             self.decide()?;
         }
-        match (self.filler, self.model) {
-            (Some(filler), Some(model)) => unsafe { filler.serve(model) },
-            _ => Ok(()),
-        }?;
         self.service_prompt(step, nodes)
     }
     fn devices_mut(

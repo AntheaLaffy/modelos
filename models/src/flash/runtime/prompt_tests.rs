@@ -1953,7 +1953,7 @@ with patch.object(flash_image,'directory',configured):
     let (held_device, _) = held_queue.split().unwrap();
     let mut slot = FlashSlot::device_less(73, &model);
     if owned {
-        slot.cpu = Some(CpuRings::new(held_device, [const { None }; crate::flash::walk::MAX_HELPERS]));
+        slot.cpu = Some(CpuRings::new(held_device, [const { None }; crate::flash::walk::MAX_HELPERS], &filler, &model));
     }
     slot.device = Some(device);
     slot.storage = Some(storage);
