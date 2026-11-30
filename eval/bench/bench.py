@@ -208,38 +208,8 @@ def cmd_list(a):
     print(f"\n{len(experiments)} experiments over {len(claims)} claims: " + ", ".join(claims))
 
 
-def run_one(a, name, e):
-    """Run one experiment; the caller has already resolved the manifest entry."""
-    class One: pass
-    one = One(); one.__dict__.update(a.__dict__); one.experiment = name
-    one.claim = None            # already dispatched; a copied claim would re-run the whole claim
-    return cmd_run(one, e)
-
-
-def cmd_run(a, entry=None):
+def cmd_run(a, entry=None, scene_override=None):
     experiments = manifest()
-    claim = getattr(a, "claim", None)
-    if claim:
-        # One command for a whole paper table's experiments, in manifest order.
-        names = [n for n, v in experiments.items() if v["claim"] == claim]
-        if not names:
-            raise SystemExit("no experiment for claim " + claim)
-        failed = 0
-        for n in names:
-            print(f"\n=== {n} ({claim})", flush=True)
-            if run_one(a, n, experiments[n]):
-                failed += 1
-        print(f"\n{claim}: {len(names) - failed}/{len(names)} experiments completed")
-        return 1 if failed else 0
-    if getattr(a, "all", False):
-        failed = 0
-        names = list(experiments)
-        for n in names:
-            print(f"\n=== {n} ({experiments[n]['claim']})", flush=True)
-            if run_one(a, n, experiments[n]):
-                failed += 1
-        print(f"\nall: {len(names) - failed}/{len(names)} experiments completed")
-        return 1 if failed else 0
     if entry is None:
         if a.experiment not in experiments:
             raise SystemExit(f"unknown experiment {a.experiment}; try `./modelos bench list`")
@@ -247,7 +217,7 @@ def cmd_run(a, entry=None):
     e = entry
     path = scene_path(a.experiment)
     table = data()
-    scene = substitute(json.loads(path.read_text()), table)
+    scene = substitute(scene_override if scene_override is not None else json.loads(path.read_text()), table)
     # Repository-relative corpora become absolute: the job's launcher, not the
     # repository root, is the working directory at run time. A scene names the
     # bench package as `bench/...`, which is `eval/bench/...` on disk.
@@ -1450,10 +1420,8 @@ def main():
     listing = sub.add_parser("list", help="every experiment and its claim")
     listing.add_argument("--claim", help="only this claim's experiments")
     listing.set_defaults(fn=cmd_list)
-    run = sub.add_parser("run", help="run one experiment, a whole claim, or all")
-    run.add_argument("experiment", nargs="?")
-    run.add_argument("--claim", help="run every experiment behind this claim")
-    run.add_argument("--all", action="store_true", help="run every experiment")
+    run = sub.add_parser("run", help="run one experiment; eval/bench/suite.py runs the paper suite")
+    run.add_argument("experiment")
     run.add_argument("--build", default=str(ROOT.parent / "core/mtp-build"))
     run.add_argument("--output", type=Path)
     run.add_argument("--wait", action="store_true")

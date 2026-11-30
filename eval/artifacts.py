@@ -121,6 +121,9 @@ def freeze_perf(config, storage, job, *, require_corpus=True):
     ]:
         if config.get(key):
             config[key] = copy(config[key])
+    if config.get('scene', {}).get('windows'):
+        config['scene'] = dict(config['scene'], windows=[dict(window, corpus=copy(window['corpus']))
+            for window in config['scene']['windows']])
     if config.get("witness"):
         witness = dict(config["witness"])
         if witness.get("reference_corpus"):

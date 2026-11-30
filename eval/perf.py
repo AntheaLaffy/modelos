@@ -780,12 +780,13 @@ def scene(job, inputs, cfg):
             timeout_ms=cfg.get('request_timeout_ms', 120000),
             launcher_manifest=str(vm.run_dir/'launcher.json'),
             qemu_pids=[vm.pid, *map(int, vm.record['vhost_threads'])])
-        def requests(name,corpus=None):
+        def requests(name,corpus=None,**options):
             current=dict(sample_base,output=str(job/(name+'.json')),raw_output=str(job/(name+'-observed.jsonl')))
+            current.update(options)
             if corpus is not None:
                 current['replay']=corpus
                 rows=[json.loads(line) for line in Path(corpus).read_text().split('\n') if line.strip()]
-                current['model_map']={} if closed_batch else _model_routes(base, rows, cfg, active['models'])
+                current['model_map']=_model_routes(base, rows, cfg, active['models'])
             path=job/(name+'-config.json');save(path,current)
             log_path=job/(name+'.log')
             with log_path.open('w') as log, client_affinity():
@@ -795,7 +796,16 @@ def scene(job, inputs, cfg):
                     (code,log_path,log_path.read_text(errors='replace')[-3000:]))
             return json.loads(Path(current['output']).read_text())
         closed = None
-        if closed_batch:
+        windows = cfg['scene'].get('windows')
+        if windows:
+            measured = dict(pass_=True, windows=[])
+            for index, window in enumerate(windows):
+                row = requests('window-%d' % index, window['corpus'],
+                    **{key: window[key] for key in ('slo', 'closed_clients') if key in window})
+                measured['windows'].append(dict(label=window['label'], measurements=row))
+                measured['pass_'] &= row.get('complete') == row.get('requests')
+                save(job/'window-results.json', measured)
+        elif closed_batch:
             # A closed scene's measurement IS the batch; the replay below would be a second, different
             # measurement wearing the scene's name, and its 16 rows are not the batch's inputs.
             measured = dict(pass_=True, boundary='closed batch only; the replay is not run for this scene')
@@ -834,9 +844,11 @@ def scene(job, inputs, cfg):
         # A closed batch's verdict is the standard client's own: it gates every stream against the
         # original worker's reference and reports what completed of what was issued. A replay's is the
         # completeness comparison. Never let the replay stub decide a closed scene's pass.
-        closed_pass = None
+        closed_pass = measured.get('pass_') if windows else None
         if closed is not None:
             closed_pass = closed.get('pass_') is True
+        if windows:
+            closed_pass = measured['pass_'] and closed_pass is not False
         return dict(pass_=(closed_pass if closed_pass is not None else measured.get('complete')==len(cases)) and (parking is None or all(row['traffic']['complete']==parking['cases'] for row in parking['samples'])) and (activation is None or all(row['traffic']['complete']==row['cases'] and (row['resident_traffic'] is None or row['resident_traffic']['complete']==row['resident_traffic']['requests']) for row in activation['samples'])), diagnostic=True,
             measurements=measured, counters=decode(stats),instance_profiles=scoped,stats_error=stats_error,parking=parking,activation=activation,
             # Which Image each Instance bound, independent of whether traffic finished: a copy that loaded and
@@ -990,6 +1002,8 @@ def guest(job):
     finally:
         if child is not None:
             stop_group(child)
+        if (job/'window-results.json').exists():
+            result['windows'] = json.loads((job/'window-results.json').read_text())
         result["vendor_after"] = hex(vendor())
         if result["vendor_after"] == "0xffff":
             STOP.write_text("ModelOS real vendor ffff; last guest " + str(job) + "\n")
