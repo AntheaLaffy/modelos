@@ -13,3 +13,11 @@ C7 handoff constructs the slot owner from `activation_id`, so this must
 compare the activation generation and keep the logical Instance separately.
 Also use `CommittedInputs::input_for_work` directly. The C5 forwarding
 `for_work` can go when that caller changes.
+
+## q27 outcome, 00:33 UTC
+
+C4 now compares the charged slot owner with the exact activation generation,
+keeps the logical Instance separately in the epoch, and seals through
+`CommittedInputs::input_for_work` directly. The focused batch suite passes
+10/10. C5 may now delete its unused `CommittedInputs::for_work` forwarding
+method.
