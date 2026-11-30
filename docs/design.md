@@ -387,6 +387,8 @@ owners. Read incoming requests at the start of each round.
 ## 7. Engineering form and how the work runs
 
 - No compatibility layers: callers move to the new interface in the same change and the old code is deleted.
+- One execution path at any time, and the code base only shrinks (549): a change that
+  adds a path switches every caller and deletes the path it replaces in the same change.
 - Adding a model and optimizing performance are easy (162). No unnecessary
   gate, check or refusal (157). What does not fit the design, and old code that
   misleads, is removed at once (293, 304). The code is organized as the best
