@@ -244,6 +244,32 @@ fn compose_emits_every_stage_in_layer_order_with_resolved_operands() {
 }
 
 #[test]
+fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
+    let mut writer = Builder::default();
+    let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
+    writer.buffer("first", 8, dims);
+    let second = writer.buffer("second", 4, dims);
+    writer.stage("use", 0, 0, 0, 0, &[buffer(second)]);
+    let bytes = writer.finish();
+    let graph = Graph::parse(&bytes).unwrap();
+    assert_eq!(graph.buffer_span(second, 2), Ok((256, 8)));
+    assert_eq!(graph.buffer_span(second, 33), Ok((512, 132)));
+    assert_eq!(graph.buffer_span(2, 2), Err(Error::Invalid));
+
+    let record = Record(RefCell::new(Vec::new()));
+    assert_eq!(
+        compose(&graph, &record, &Fixed, 0..1, 1, 2, u64::MAX - 260),
+        Err(Error::Capacity)
+    );
+    assert!(record.0.borrow().is_empty());
+    assert_eq!(
+        compose(&graph, &record, &Fixed, 0..1, 1, 2, u64::MAX - 264),
+        Ok(1)
+    );
+    assert_eq!(record.0.borrow()[0].2[0].bytes, 8);
+}
+
+#[test]
 fn a_malformed_graph_is_refused() {
     let mut data = toy();
     data[0] = b'X';
@@ -580,16 +606,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     let regions: [(&dyn Places, u32); 3] = [(&Fixed, 1), (&Group(32), 1), (&Fixed, 2)];
     for (places, segment) in regions {
         assert_eq!(
-            append_recorded_region(
-                &mut sequence,
-                &graph,
-                places,
-                0..1,
-                segment,
-                8,
-                0,
-                emit
-            ),
+            append_recorded_region(&mut sequence, &graph, places, 0..1, segment, 8, 0, emit),
             Ok(1)
         );
     }

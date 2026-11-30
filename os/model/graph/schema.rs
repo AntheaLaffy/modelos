@@ -539,6 +539,20 @@ impl<'a> Graph<'a> {
         self.visit_layout(rows, |index, offset, _| offsets[index] = offset)
     }
 
+    /// Return one buffer's offset and byte length in this round's arena.
+    pub fn buffer_span(&self, index: u32, rows: u32) -> Result<(u64, u64)> {
+        if index >= self.buffers() {
+            return Err(Error::Invalid);
+        }
+        let mut span = (0, 0);
+        self.visit_layout(rows, |i, offset, bytes| {
+            if i == index as usize {
+                span = (offset, bytes);
+            }
+        })?;
+        Ok(span)
+    }
+
     /// Visit each buffer's byte interval in layout order. The composer uses
     /// these same sizes when it resolves operands across repeated stages.
     pub(super) fn visit_layout(

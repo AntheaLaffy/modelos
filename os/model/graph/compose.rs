@@ -3,10 +3,7 @@
 
 use super::schema::{Graph, Operand, PassShape, ShapeClassId, StageSpec, MAX_BUFFERS, OPERANDS};
 use crate::{
-    gpu::{
-        self,
-        program::Sequence,
-    },
+    gpu::{self, program::Sequence},
     Error, Result,
 };
 
@@ -35,7 +32,6 @@ pub trait Places {
     fn weight(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
     fn state(&self, group: u32) -> Result<(u64, u64)>;
     fn live(&self, layer: u32, role: u32) -> Result<(u64, u64)>;
-
 }
 
 /// Compose one round: for each layer in `layers` (a whole pass, or the layers
@@ -93,6 +89,7 @@ fn walk<E>(
                     let (offset, bytes) = buffers[o.index as usize];
                     let address = arena
                         .checked_add(offset)
+                        .filter(|start| start.checked_add(bytes).is_some())
                         .ok_or_else(|| graph_error(Error::Capacity))?;
                     (address, bytes)
                 }
