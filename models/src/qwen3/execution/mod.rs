@@ -253,6 +253,7 @@ impl<'a> Binding<'a> {
         readback: Readback<'a>,
         inputs: Inputs<'a>,
         preparation: &'a preparation::ProgramPreparation<'a>,
+        rounds: NativeRounds<'a>,
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
             activation,
@@ -266,7 +267,28 @@ impl<'a> Binding<'a> {
             readback,
             inputs,
         )?;
+        let result = (|| {
+            if binding.compiler.hybrid.is_some()
+                || !binding.compiler.model.same_qwen(rounds.model)
+            {
+                return Err(Error::State);
+            }
+            binding.compiler.validate_input_range(rounds.workspace)?;
+            binding.compiler.validate_input_range(rounds.inputs.range())?;
+            binding
+                .compiler
+                .validate_input_range(rounds.inputs.source_range())?;
+            Ok(())
+        })();
+        if let Err(error) = result {
+            let channel = binding
+                .device
+                .into_channel()
+                .unwrap_or_else(|_| unreachable!("new native device has no accepted work"));
+            return Err((error, channel));
+        }
         binding.compiler.stable_preparation = Some(preparation);
+        binding.compiler.automatic = Some(rounds);
         Ok(binding)
     }
     #[allow(clippy::too_many_arguments)]

@@ -11,11 +11,11 @@ use qwen3::native::{
 /// Mutation is private to Native::prepare while no accepted reader exists.
 #[derive(Clone, Copy)]
 pub struct NativeRounds<'a> {
-    model: &'a qwen3::Model<'a>,
-    workspace: MappedRange<'a>,
+    pub(super) model: &'a qwen3::Model<'a>,
+    pub(super) workspace: MappedRange<'a>,
     layout: WorkspaceLayout,
     layers: &'a [Layer],
-    inputs: &'a NativeInputs<'a>,
+    pub(super) inputs: &'a NativeInputs<'a>,
     forward: *mut Option<Forward<'a>>,
     last: *mut u32,
     count: usize,
@@ -147,32 +147,5 @@ impl<'a> NativeRounds<'a> {
                 inputs: self.inputs,
             },
         })
-    }
-}
-impl<'a> Binding<'a> {
-    /// Add the native live-data port before the same Instance becomes Ready.
-    /// Refusal returns this exact Binding and its original resource owners.
-    pub fn with_native_rounds(
-        mut self,
-        rounds: NativeRounds<'a>,
-    ) -> core::result::Result<Self, (Error, Self)> {
-        let result = (|| {
-            if self.compiler.automatic.is_some()
-                || self.compiler.hybrid.is_some()
-                || !self.compiler.model.same_qwen(rounds.model)
-            {
-                return Err(Error::State);
-            }
-            self.compiler.validate_input_range(rounds.workspace)?;
-            self.compiler.validate_input_range(rounds.inputs.range())?;
-            self.compiler
-                .validate_input_range(rounds.inputs.source_range())?;
-            Ok(())
-        })();
-        if let Err(e) = result {
-            return Err((e, self));
-        }
-        self.compiler.automatic = Some(rounds);
-        Ok(self)
     }
 }

@@ -1401,14 +1401,9 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
         };
         let binding = qwen::Binding::after_activation(
             activation, channel, queue_id, flights, qwen, registry, storage, mappings, pair.1,
-            pair.0, preparation,
+            pair.0, preparation, rounds,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
-        let result = binding.with_native_rounds(rounds);
-        let (binding, round_error) = match result {
-            Ok(binding) => (binding, None),
-            Err((error, binding)) => (binding, Some(error)),
-        };
         let slot: &'a mut Option<qwen::RuntimeSlot<'a>> = &mut *slot;
         debug_assert!(slot.is_none());
         *slot = Some(qwen::RuntimeSlot::new(binding));
@@ -1417,10 +1412,7 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
             .expect("a just-retained runtime")
             .binding()
             .expect("initial runtime binding");
-        match round_error {
-            Some(error) => Err(BindFailure::Binding(error, retained)),
-            None => Ok(retained),
-        }
+        Ok(retained)
     }
 }
 

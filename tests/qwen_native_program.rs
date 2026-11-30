@@ -1296,7 +1296,7 @@ fn actual_image_projection(
         }
         .ok()
         .unwrap()
-    } else if automatic {
+    } else {
         let rounds = unsafe {
             arguments.unwrap().rounds(
                 &selected,
@@ -1323,40 +1323,13 @@ fn actual_image_projection(
                 readback.unwrap(),
                 inputs.unwrap(),
                 manual_preparation.as_ref().unwrap(),
+                rounds,
             )
         }
-        .ok()
-        .unwrap()
-        .with_native_rounds(rounds)
         .ok()
         .unwrap();
         manual_runtime
             .write(qwen3::execution::RuntimeSlot::new(native))
-            .binding()
-            .unwrap()
-    } else {
-        manual_runtime
-            .write(qwen3::execution::RuntimeSlot::new(
-                unsafe {
-                    qwen3::execution::Binding::after_activation(
-                        &activation,
-                        channel_for_owner(),
-                        37, // Synthetic fixture ID; production supplies the OS/runlist ID.
-                        &mut flights_for_owner,
-                        &selected,
-                        registry,
-                        staging(
-                            &frame, &resident, &mut stage, &mut push, &signal, local, timing,
-                        ),
-                        &retained,
-                        readback.unwrap(),
-                        inputs.unwrap(),
-                        manual_preparation.as_ref().unwrap(),
-                    )
-                }
-                .ok()
-                .unwrap(),
-            ))
             .binding()
             .unwrap()
     };
