@@ -74,7 +74,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         match validated {
             Ok(step) => Ok(PreparedStep {
                 step,
-                slot: self.slot(),
                 resources: (self, resources),
                 output,
             }),
@@ -87,6 +86,14 @@ pub(crate) const PROGRAM_NODES: usize = 3;
 
 /// One bound compute Program and its declared worker or copy peers.
 pub type PreparedProgramStep<'a> = PreparedStep<'a, (BoundProgram<'a, 'a, 'a>, ()), PROGRAM_NODES>;
+
+impl PreparedProgramStep<'_> {
+    pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {
+        self.step.id() == id
+            && self.resources.0.slot() == slot
+            && core::ptr::eq(self.step.batch(), batch)
+    }
+}
 
 pub(super) fn next_id(floor: u64) -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -118,7 +125,6 @@ impl StepId {
 #[must_use]
 pub struct PreparedStep<'a, R, const N: usize = { crate::step::ROUND_NODES }> {
     step: Step<'a, N>,
-    slot: BindingSlot,
     resources: R,
     output: Option<&'a [UnsafeCell<i64>]>,
 }
@@ -129,7 +135,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
     #[cfg(test)]
     pub(crate) unsafe fn new(
         id: StepId,
-        slot: BindingSlot,
         nodes: &[Node<'a>],
         batch: &'a [Work],
         resources: R,
@@ -142,14 +147,9 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         step.bind_declared_peers(false);
         Ok(Self {
             step,
-            slot,
             resources,
             output,
         })
-    }
-
-    pub(crate) fn matches_plan(&self, id: u64, slot: BindingSlot, batch: &[Work]) -> bool {
-        self.step.id() == id && self.slot == slot && core::ptr::eq(self.step.batch(), batch)
     }
 
     /// Cancel a preparation that has never been accepted. The returned

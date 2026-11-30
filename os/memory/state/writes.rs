@@ -401,7 +401,7 @@ mod tests {
     use super::*;
     use crate::{
         memory::{KvBacking, KvPool, ObjectMemory, Range, Tier},
-        model::program::{BindingSlot, LaunchOutcome, PreparedStep},
+        model::program::{LaunchOutcome, PreparedStep},
         step::{Completion, Node, Op, Posted, Ticket},
         Device,
     };
@@ -462,7 +462,6 @@ mod tests {
             },
             after: &[],
         };
-        let slot = BindingSlot::new(1, 0, 1).unwrap();
         let batch = [
             Work {
                 handle,
@@ -505,7 +504,6 @@ mod tests {
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 id,
-                slot,
                 &[node],
                 &batch,
                 (),
@@ -638,7 +636,6 @@ mod tests {
         let cancelled = unsafe {
             PreparedStep::<_, 1>::new(
                 next_id,
-                slot,
                 &[node],
                 &mixed_batch,
                 (),
@@ -669,7 +666,6 @@ mod tests {
         let prepared = unsafe {
             PreparedStep::<_, 1>::new(
                 next,
-                slot,
                 &[node],
                 &mixed_batch,
                 (),

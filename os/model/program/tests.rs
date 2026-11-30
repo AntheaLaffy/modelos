@@ -45,7 +45,7 @@ impl Device for Queue<'_> {
     }
 }
 
-fn prepare<R>(id: StepId, slot: BindingSlot, resources: R) -> PreparedStep<'static, R, 1> {
+fn prepare<R>(id: StepId, resources: R) -> PreparedStep<'static, R, 1> {
     let node = Node {
         device: 0,
         op: Op::Gpu {
@@ -58,7 +58,6 @@ fn prepare<R>(id: StepId, slot: BindingSlot, resources: R) -> PreparedStep<'stat
     unsafe {
         PreparedStep::new(
             id,
-            slot,
             &[node],
             &[],
             resources,
@@ -95,7 +94,7 @@ fn busy_preserves_preparation_and_cancel_waits_for_exact_ticket() {
         Err(Error::Capacity)
     ));
     let slot_id = slot.identity();
-    let prepared = prepare(serial, slot_id, (slot, Rc::clone(&held)));
+    let prepared = prepare(serial, (slot, Rc::clone(&held)));
     let prepared = match unsafe { prepared.launch(&mut devices) } {
         LaunchOutcome::Busy(prepared) => prepared,
         _ => panic!("Busy must return the preparation"),
@@ -266,11 +265,9 @@ fn declared_rendezvous_keeps_posting_a_busy_peer_after_cancel() {
     let mut cpu = BusyOnce { cpu, attempts: 0 };
     let held = Rc::new(());
     let id = StepId::reserve_after(0).unwrap();
-    let slot = BindingSlot::new(1, 0, 1).unwrap();
     let prepared = unsafe {
         PreparedStep::<_, 2>::new(
             id,
-            slot,
             &nodes,
             &batch,
             (Rc::clone(&held), producer, release),
@@ -350,7 +347,6 @@ fn failed_peer_drains_the_accepted_consumer_without_posting_its_dependents() {
     let prepared = unsafe {
         PreparedStep::<_, 4>::new(
             StepId::reserve_after(0).unwrap(),
-            BindingSlot::new(1, 0, 1).unwrap(),
             &nodes,
             &[],
             (),
@@ -407,8 +403,7 @@ fn device_error_without_completion_retains_the_owners() {
     }
     let released = Cell::new(false);
     let mut devices: [&mut dyn Device; 1] = [&mut queue];
-    let slot = BindingSlot::new(1, 0, 1).unwrap();
-    let preparation = prepare(StepId::reserve_after(0).unwrap(), slot, Pin(&released));
+    let preparation = prepare(StepId::reserve_after(0).unwrap(), Pin(&released));
     let mut flight = match unsafe { preparation.launch(&mut devices) } {
         LaunchOutcome::Accepted(flight) => flight,
         _ => panic!("the device accepted before its fence became uncertain"),

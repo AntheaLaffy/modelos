@@ -516,7 +516,6 @@ pub unsafe fn bind<'s, 'a, 'd>(
         storage,
         recording,
         workers,
-        relocated,
         key: Key {
             program: program.0,
             segment: 0,
@@ -534,7 +533,6 @@ pub struct BoundProgram<'s, 'a, 'd> {
     storage: Storage<'d>,
     recording: Recording,
     pub(super) workers: &'d [&'d CoherentFlag<'d>],
-    relocated: bool,
     key: Key,
 }
 
@@ -548,7 +546,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
         self.recording
     }
 
-    pub fn slot(&self) -> BindingSlot {
+    pub(super) fn slot(&self) -> BindingSlot {
         self.slot.identity()
     }
 
@@ -564,7 +562,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             .iter()
             .flatten()
             .copied()
-            .filter(|&range| !self.relocated || self.record.recorded_slot.data_offset(range).is_none());
+            .filter(|&range| self.record.recorded_slot.data_offset(range).is_none());
         if self.recording.kernels == 0 && self.recording.packets == 0
             || !self
                 .slot
