@@ -121,13 +121,17 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         )
     }
     fn validate_image(&self, i: &Image) -> Result<()> {
-        self.native().validate_image(i)
+        self.native().compiler.validate_image(i)
     }
     fn reserve(&mut self, w: Work, p: &[u32], b: u32) -> Result<()> {
-        self.native_mut().reserve(w, p, b)
+        let native = self.native_mut();
+        native
+            .compiler
+            .inputs
+            .reserve(w, p, b, native.compiler.model.facts().vocab)
     }
     fn prompt(&self, w: Work) -> Result<&[u32]> {
-        self.native().prompt(w)
+        self.native().compiler.inputs.prompt(w)
     }
     fn consumed(&self, w: Work) -> Result<&[u32]> {
         self.native().compiler.inputs.consumed(w)
@@ -163,7 +167,8 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
         self.native().preferred_prefix_tokens(position, maximum)
     }
     fn mixed(&self) -> bool {
-        self.native().mixed()
+        let model = self.native().compiler.model;
+        model.facts().family == 0 || model.hybrid()
     }
     fn program_pass_count(&self) -> usize {
         let native = self.native();

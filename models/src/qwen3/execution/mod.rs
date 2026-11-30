@@ -462,17 +462,6 @@ impl<'a> Native<'a> {
         }
     }
 
-    pub(crate) fn validate_image(&self, image: &Image) -> Result<()> {
-        self.compiler.validate_image(image)
-    }
-    pub(crate) fn reserve(&mut self, w: Work, prompt: &[u32], budget: u32) -> Result<()> {
-        self.compiler
-            .inputs
-            .reserve(w, prompt, budget, self.compiler.model.facts().vocab)
-    }
-    pub(crate) fn prompt(&self, w: Work) -> Result<&[u32]> {
-        self.compiler.inputs.prompt(w)
-    }
     pub(crate) fn release(&mut self, w: Work) -> Result<()> {
         if self
             .retained
@@ -525,9 +514,6 @@ impl<'a> Native<'a> {
             w.count = self.compiler.inputs.round_rows(*w, quantum)?;
         }
         Ok(())
-    }
-    pub(crate) fn mixed(&self) -> bool {
-        self.compiler.model.facts().family == 0 || self.compiler.model.hybrid()
     }
     pub(crate) fn prompt_rows(&self) -> u32 {
         if self.compiler.model.hybrid() {
