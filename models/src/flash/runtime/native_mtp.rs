@@ -299,6 +299,7 @@ impl<'a> NativeMtpFrame<'a> {
     pub fn layout(&self) -> NativeMtpLayout {
         self.layout
     }
+    #[cfg(test)]
     pub fn graph(&self) -> &Graph<'a> {
         &self.graph
     }
@@ -394,6 +395,7 @@ impl<'a> NativeMtpFrame<'a> {
             tensors,
         })
     }
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn compile<'image>(
         &self,
@@ -419,6 +421,7 @@ impl<'a> NativeMtpFrame<'a> {
     }
     /// Catch up one accepted target row's own K/V before drafting at the
     /// selected last row. No head, proposal publication or state Commit runs.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub fn compile_front<'image>(
         &self,
