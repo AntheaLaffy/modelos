@@ -69,7 +69,9 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// state described by their writer, and fence every required promotion.
     /// For workers with recorded Producer/Release flags, all peers belong to
     /// the same rendezvous and are safe to post while accepted work drains.
-    /// The flags release consumers even on worker failure.
+    /// Fenced worker failures release consumers. Report unresolved device
+    /// ownership with `Error::Quarantined` to withhold the release and retain
+    /// the Step until recovery.
     pub unsafe fn prepare_step<R, const N: usize>(
         self,
         id: StepId,

@@ -381,6 +381,52 @@ fn uncertain_post_never_releases_reservations() {
     assert!(!step.is_drained());
 }
 #[test]
+fn uncertain_worker_copy_withholds_release_and_retains_the_step() {
+    use crate::engine::{CpuKernels, CpuQueue};
+    use crate::model::program::PreparedStep;
+    use core::sync::atomic::{AtomicU32, Ordering};
+
+    struct Kernel;
+    impl CpuKernels for Kernel {
+        fn run(&mut self, _: u64, _: u64, _: Rows) -> Result<()> {
+            Err(Error::Quarantined)
+        }
+    }
+
+    let release = AtomicU32::new(0);
+    let nodes = [Node {
+        device: 0,
+        op: Op::Cpu {
+            kernel: 1,
+            args: 0,
+            rows: Rows { first: 0, count: 1 },
+            producer: Producer::NONE,
+            release: Release {
+                address: core::ptr::addr_of!(release) as u64,
+                value: 11,
+            },
+        },
+        after: &[],
+    }];
+    let mut queue = CpuQueue::<1>::new();
+    let (mut device, mut worker) = queue.split().unwrap();
+    let id = StepId::reserve_after(0).unwrap();
+    let prepared = unsafe { PreparedStep::<_, 1>::new(id, &nodes, &[], (), None) }.unwrap();
+    let LaunchOutcome::Accepted(mut ticket) = (unsafe { prepared.launch(&mut [&mut device]) })
+    else {
+        panic!("the CPU peer must be accepted before it launches its COPY");
+    };
+    assert!(worker.run_one(&mut Kernel));
+    assert_eq!(release.load(Ordering::Acquire), 0);
+    assert!(matches!(
+        unsafe { ticket.poll(&mut [&mut device]) },
+        Err(Error::Quarantined)
+    ));
+    assert_eq!(device.poll(), Err(Error::Quarantined));
+    assert!(!worker.run_one(&mut Kernel));
+    assert!(ticket.retire().is_err());
+}
+#[test]
 fn fenced_failure_blocks_dependents_without_losing_other_ownership() {
     let nodes = [
         Node {

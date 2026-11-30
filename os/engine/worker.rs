@@ -53,6 +53,7 @@ const PRODUCER_CYCLES: u32 = 600_000;
 const FREE: u32 = 0;
 const POSTED: u32 = 1;
 const DONE: u32 = 2;
+const QUARANTINED: u32 = 3;
 
 #[derive(Clone, Copy)]
 struct Descriptor {
@@ -260,8 +261,10 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
     }
     fn poll(&mut self) -> Result<Option<Completion>> {
         let slot = &self.queue.slots[self.poll];
-        if slot.state.load(Ordering::Acquire) != DONE {
-            return Ok(None);
+        match slot.state.load(Ordering::Acquire) {
+            DONE => {}
+            QUARANTINED => return Err(Error::Quarantined),
+            _ => return Ok(None),
         }
         // Safety: DONE publishes the worker's initialized completion. The
         // worker never reads/writes this slot again until a new POSTED state.
@@ -273,7 +276,9 @@ impl<const N: usize> Device for CpuDevice<'_, N> {
 }
 
 /// Glue to existing production row kernels, not a new compute implementation.
-/// args names fixed Image/Instance storage; the owner retains it until DONE.
+/// args names fixed Image/Instance storage retained through fence or recovery.
+/// Return `Error::Quarantined` if accepted device work has no proved fence.
+/// The ring will report an uncertain poll and withhold the consumer's release.
 pub trait CpuKernels {
     fn run(&mut self, kernel: u64, args: u64, rows: Rows) -> Result<()>;
     /// Bind to an existing production memcpy/DMA entry. The descriptor carries
@@ -288,7 +293,7 @@ pub struct Worker<'a, const N: usize> {
     next: usize,
 }
 impl<const N: usize> Worker<'_, N> {
-    /// Run the next posted slot, if any; false when the ring has no work.
+    /// Run the next ready slot. A quarantined head stays owned for recovery.
     pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
         // A busy ring must answer rendezvous too. This is an Op boundary:
         // the previous kernel has finished and the next descriptor is unread.
@@ -317,30 +322,29 @@ impl<const N: usize> Worker<'_, N> {
         // busy, not the owner's queue wait. A core with no calibrated clock
         // reads 0 at both ends and reports 0, which is "unknown".
         let started = unsafe { crate::platform::envelope::role_now_ns() };
+        let (result, release) = match d.work {
+            CpuWork::Kernel {
+                kernel,
+                args,
+                rows,
+                release,
+                ..
+            } => (kernels.run(kernel, args, rows), release),
+            CpuWork::Move {
+                object,
+                destination,
+            } => (kernels.move_object(object, destination), Release::NONE),
+        };
+        if result == Err(Error::Quarantined) {
+            slot.state.store(QUARANTINED, Ordering::Release);
+            return true;
+        }
+        // Fenced failures still release a waiting consumer. Its Step gets
+        // the actual failure in the completion.
+        self.publish(release);
         let completion = Completion {
             ticket: d.ticket,
-            result: match d.work {
-                CpuWork::Kernel {
-                    kernel,
-                    args,
-                    rows,
-                    release,
-                    ..
-                } => {
-                    let result = kernels.run(kernel, args, rows);
-                    // Publish the completion even when the kernel failed, so a
-                    // GPU consumer already waiting on this flag can drain
-                    // instead of hanging. The flag carries "the producer is
-                    // done", not success: `CoherentFlag::complete` has the
-                    // same rule, and the failure travels in this completion.
-                    self.publish(release);
-                    result
-                }
-                CpuWork::Move {
-                    object,
-                    destination,
-                } => kernels.move_object(object, destination),
-            },
+            result,
             busy_ns: unsafe { crate::platform::envelope::role_now_ns() }.saturating_sub(started),
         };
         unsafe {
