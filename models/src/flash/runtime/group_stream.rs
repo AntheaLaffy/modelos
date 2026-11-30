@@ -160,47 +160,21 @@ impl<'a> FlashSlot<'a> {
         &mut self,
         round: &PromptRound<'a>,
     ) -> Result<Option<(PromptSource, usize)>> {
-        let model = self.model();
-        let g = model
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
-        let mut misses = [0; EXPERTS];
-        let mut missing = 0;
-        if round.group + 1 < round.summary.groups() {
-            let policy = self.layer_policy(round)?;
-            let c = self.composition.ok_or(Error::State)?;
-            let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-            let next = round.summary.group(&tables, round.group + 1)?;
-            for &expert in &tables.order[next.first..next.first + next.experts] {
-                match policy.table.target(expert)? {
-                    Target::Probe => {
-                        misses[missing] = expert;
-                        missing += 1;
-                    }
-                    Target::Resident => {}
-                    Target::Cpu => return Err(Error::State),
-                }
-            }
+        let sources = if round.group + 1 < round.summary.groups() {
+            self.group_sources(round, round.group + 1)?
         } else {
-            // The layer's whole CPU share, the one request prompt_next
-            // claims after the GPU groups: its fill overlaps this group.
-            (misses, missing) = self.cpu_share(round)?;
-            if missing == 0 {
-                return Ok(None);
-            }
+            self.cpu_share(round)?
+        };
+        if sources.is_empty() {
+            return Ok(None);
         }
         Ok(Some((
             unsafe {
                 self.filler.ok_or(Error::State)?.prepare_prompt_source(
-                    model,
-                    round.layer,
-                    &misses[..missing],
-                    round.rows,
+                    self.model(), round.layer, sources, round.rows,
                 )
             }?,
-            missing,
+            sources.len(),
         )))
     }
 
@@ -218,12 +192,10 @@ impl<'a> FlashSlot<'a> {
         } else if round.missing != 0 {
             return Err(Error::State);
         } else if round.window.is_some() {
-            unsafe {
-                self.filler
-                    .ok_or(Error::State)?
-                    .end_prompt(round.fill.ok_or(Error::State)?)
-            }?;
-            round.fill = None;
+            if let Some(fill) = round.fill {
+                unsafe { self.filler.ok_or(Error::State)?.end_prompt(fill) }?;
+                round.fill = None;
+            }
         }
         let model = self.model();
         let c = self.composition.ok_or(Error::State)?;

@@ -47,15 +47,13 @@ enum Phase {
 }
 /// Resume after exactly the Experts held by a prefetched CPU source.
 /// Route tables stay immutable until the same Step's canonical Commit.
-fn cpu_source_end(start: usize, on_cpu: &[bool], counts: &[u32], claimed: usize) -> Result<usize> {
-    if claimed == 0 || counts.len() < on_cpu.len() {
+fn cpu_source_end(start: usize, experts: &[u32], claimed: usize) -> Result<usize> {
+    if claimed == 0 {
         return Err(Error::Invalid);
     }
-    (start..on_cpu.len())
-        .filter(|&e| on_cpu[e] && counts[e] != 0)
-        .nth(claimed - 1)
-        .map(|e| e + 1)
-        .ok_or(Error::State)
+    let first = experts.partition_point(|&e| (e as usize) < start);
+    experts.get(first.checked_add(claimed - 1).ok_or(Error::State)?)
+        .map(|&e| e as usize + 1).ok_or(Error::State)
 }
 
 #[derive(Clone, Copy)]
@@ -85,7 +83,6 @@ pub(super) struct PromptRound<'a> {
     /// Submitted for this layer; only the Step's actual GPU completion grants readiness.
     shared_issued: bool,
     summary: Summary,
-    on_cpu: [bool; EXPERTS],
     group: usize,
     cpu: usize,
     members: [u32; GROUP],
@@ -195,6 +192,11 @@ struct RoutePlan<'a> {
     policy: Option<JoinPolicy<'a>>,
     summary: Summary,
     on_cpu: [bool; EXPERTS],
+    // Probe groups and the CPU tail partition this one actual source list.
+    source_ids: [u32; EXPERTS],
+    group_ends: [usize; 1 + EXPERTS.div_ceil(GROUP)],
+    gpu_sources: usize,
+    source_count: usize,
 }
 impl Composition<'_> {
     /// Execute the route kernel on the original accepted CPU queue.
@@ -263,6 +265,30 @@ impl Composition<'_> {
                     return Err(Error::State);
                 }
             }
+        }
+        if policy.table.strategy != Strategy::Scan {
+            let mut used = 0;
+            for (group, experts) in tables.order[..task.summary.experts].chunks(GROUP).enumerate() {
+                for &expert in experts {
+                    match policy.table.target(expert)? {
+                        Target::Probe => {
+                            task.source_ids[used] = expert;
+                            used += 1;
+                        }
+                        Target::Resident => {}
+                        Target::Cpu => return Err(Error::State),
+                    }
+                }
+                task.group_ends[group + 1] = used;
+            }
+            task.gpu_sources = used;
+            for expert in 0..g.experts as usize {
+                if task.on_cpu[expert] && tables.counts[expert] != 0 {
+                    task.source_ids[used] = expert as u32;
+                    used += 1;
+                }
+            }
+            task.source_count = used;
         }
         Ok(())
     }
@@ -443,7 +469,6 @@ impl<'a> FlashSlot<'a> {
                 gpu_rows: 0,
                 cpu_rows: 0,
             },
-            on_cpu: [false; EXPERTS],
             group: 0,
             cpu: 0,
             members: [0; GROUP],
@@ -1066,6 +1091,10 @@ impl<'a> FlashSlot<'a> {
                 policy: None,
                 summary: round.summary,
                 on_cpu: [false; EXPERTS],
+                source_ids: [0; EXPERTS],
+                group_ends: [0; 1 + EXPERTS.div_ceil(GROUP)],
+                gpu_sources: 0,
+                source_count: 0,
             });
         }
         round.phase = Phase::RoutePlan;
@@ -1094,44 +1123,38 @@ impl<'a> FlashSlot<'a> {
             .map_err(|_| Error::Invalid)?;
         let filler = self.filler.ok_or(Error::State)?;
         if round.group < round.summary.groups() {
-            let policy = self.layer_policy(round)?;
             let c = self.composition.ok_or(Error::State)?;
             let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
             let rows = round.summary.group(&tables, round.group)?;
             round.members[..rows.experts]
                 .copy_from_slice(&tables.order[rows.first..rows.first + rows.experts]);
             round.group_rows = Some(rows);
-            round.missing = 0;
-            for &e in &round.members[..rows.experts] {
-                match policy.table.target(e)? {
-                    modelos_core::model::join::Target::Probe => {
-                        round.misses[round.missing] = e;
-                        round.missing += 1;
-                    }
-                    modelos_core::model::join::Target::Resident => {}
-                    modelos_core::model::join::Target::Cpu => return Err(Error::State),
-                }
-            }
+            let misses = self.group_sources(round, round.group)?;
+            round.missing = misses.len();
+            round.misses[..round.missing].copy_from_slice(misses);
             if round.staged.is_some() {
                 return self.native_group_after_stage(round, nodes);
             }
             if round.window.is_none()
                 && round.group == 0
                 && round.summary.experts != 0
-                && round.on_cpu[..g.experts as usize].iter().all(|&cpu| !cpu)
+                && round.summary.cpu_rows == 0
+                && self.route_sources(round)?.gpu_sources == 0
             {
-                // Every group of this layer is resident: no fill, no ring, one
-                // Program for the whole layer (`docs/design.md` §5 R3).
-                let mut resident = true;
-                for &e in &tables.order[..round.summary.experts] {
-                    if policy.table.target(e)? != modelos_core::model::join::Target::Resident {
-                        resident = false;
-                        break;
-                    }
+                return self.prompt_gpu_layer(round, nodes);
+            }
+            // No empty source Op or pool claim for a resident-only interval.
+            // Keep the original shared Expert, even without a source peer.
+            if round.missing == 0
+                && (round.window.is_some() || self.route_sources(round)?.gpu_sources == 0)
+            {
+                if round.window.is_some() && !round.shared_issued {
+                    round.phase = Phase::GroupSource;
+                    let stage = self.prompt_program(round, 1 << S::SHARED, &[], nodes)?;
+                    round.shared_issued = true;
+                    return Ok(stage);
                 }
-                if resident {
-                    return self.prompt_gpu_layer(round, nodes);
-                }
+                return self.native_group_after_stage(round, nodes);
             }
             // A resident layer's fill is claimed once, at its first group;
             // every later group names its own Experts in that same fill.
@@ -1151,22 +1174,12 @@ impl<'a> FlashSlot<'a> {
             // A resident layer has nothing to overlap, so one request covers
             // every miss of the layer on as many reader lanes as exist.
             let source = if round.group == 0 && round.window.is_none() {
-                let mut layer_misses = [0u32; EXPERTS];
-                let mut count = 0;
-                for &e in &tables.order[..round.summary.experts] {
-                    if round.on_cpu[e as usize]
-                        || policy.table.target(e)? != modelos_core::model::join::Target::Probe
-                    {
-                        continue;
-                    }
-                    layer_misses[count] = e;
-                    count += 1;
-                }
+                let plan = self.route_sources(round)?;
                 unsafe {
                     filler.prepare_prompt_source(
                         model,
                         round.layer,
-                        &layer_misses[..count],
+                        &plan.source_ids[..plan.gpu_sources],
                         round.rows,
                     )
                 }?
@@ -1193,27 +1206,16 @@ impl<'a> FlashSlot<'a> {
         if round.cpu < g.experts as usize {
             if let Some(source) = round.source {
                 let fill = unsafe { filler.claim_prompt_source(source) }?;
-                let c = self.composition.ok_or(Error::State)?;
-                let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-                round.cpu = cpu_source_end(
-                    round.cpu,
-                    &round.on_cpu[..g.experts as usize],
-                    tables.counts,
-                    fill.count(),
-                )?;
+                round.cpu = cpu_source_end(round.cpu, self.cpu_sources(round)?, fill.count())?;
                 round.fill = Some(fill);
                 round.source = None;
                 return self.prompt_cpu_compute(round, nodes);
             }
-            let (share, count) = self.cpu_share(round)?;
-            round.cpu = if count == 0 {
-                g.experts as usize
-            } else {
-                share[count - 1] as usize + 1
-            };
-            if count != 0 {
+            let share = self.cpu_share(round)?;
+            round.cpu = share.last().map_or(g.experts as usize, |&e| e as usize + 1);
+            if !share.is_empty() {
                 let source = unsafe {
-                    filler.prepare_prompt_source(model, round.layer, &share[..count], round.rows)
+                    filler.prepare_prompt_source(model, round.layer, share, round.rows)
                 }?;
                 round.source = Some(source);
                 round.phase = Phase::CpuSource;
@@ -1222,39 +1224,43 @@ impl<'a> FlashSlot<'a> {
         }
         self.prompt_tail(round, nodes)
     }
-    /// The layer's CPU share: every Expert placement put on the CPU that
-    /// routes a row, in the frozen id order, from `round.cpu` on. The one
-    /// list both its request (`prompt_next`) and the last GPU group's
-    /// prefetch of it (`next_native_source`) name.
-    pub(super) fn cpu_share(&mut self, round: &PromptRound<'a>) -> Result<([u32; EXPERTS], usize)> {
-        let g = self
-            .model()
-            .prompt()
-            .weights()
-            .geometry()
-            .map_err(|_| Error::Invalid)?;
+    /// The accepted route writer owns these immutable source lists until Tail
+    /// constructs E-9 in the same scratch. No per-group owner regrouping.
+    fn route_sources(&self, round: &PromptRound<'a>) -> Result<&'a RoutePlan<'a>> {
         let c = self.composition.ok_or(Error::State)?;
-        let (_, tables) = unsafe { c.routing(round.rows, g.top_k, g.experts) }?;
-        let mut share = [0u32; EXPERTS];
-        let mut count = 0;
-        for e in round.cpu..g.experts as usize {
-            if round.on_cpu[e] && tables.counts[e] != 0 {
-                share[count] = e as u32;
-                count += 1;
-            }
+        let plan = unsafe { &*c.host_pointer(HostBuffer::MtpBatch).cast::<RoutePlan<'a>>() };
+        if plan.layer != round.layer || plan.serial != self.serial || round.policy.is_none() {
+            return Err(Error::Stale);
         }
-        // A layer with no CPU work owns no RAM source or pool lease.
-        if count == 0 {
-            return Ok((share, 0));
+        Ok(plan)
+    }
+    fn group_sources(&self, round: &PromptRound<'a>, group: usize) -> Result<&'a [u32]> {
+        let plan = self.route_sources(round)?;
+        if self.layer_policy(round)?.table.strategy == modelos_core::model::join::Strategy::Resident {
+            return Ok(&[]);
         }
-        let limit = self
-            .filler
-            .ok_or(Error::State)?
-            .prompt_source_prefix(round.layer, &share[..count])?;
+        let ends = plan.group_ends.get(group..group + 2).ok_or(Error::Invalid)?;
+        Ok(&plan.source_ids[ends[0]..ends[1]])
+    }
+    fn cpu_sources(&self, round: &PromptRound<'a>) -> Result<&'a [u32]> {
+        let plan = self.route_sources(round)?;
+        Ok(&plan.source_ids[plan.gpu_sources..plan.source_count])
+    }
+    /// Apply C6's actual pool prefix to the worker's ordered CPU tail. The
+    /// admitted prefix can be one Expert; unrouted IDs never enter this list.
+    pub(super) fn cpu_share(&self, round: &PromptRound<'a>) -> Result<&'a [u32]> {
+        let sources = self.cpu_sources(round)?;
+        let first = sources.partition_point(|&e| (e as usize) < round.cpu);
+        let sources = &sources[first..];
+        if sources.is_empty() {
+            return Ok(sources);
+        }
+        let limit = self.filler.ok_or(Error::State)?
+            .prompt_source_prefix(round.layer, sources)?;
         if limit == 0 {
             return Err(Error::Capacity);
         }
-        Ok((share, limit))
+        Ok(&sources[..limit])
     }
     fn prompt_cpu_compute(
         &mut self,
@@ -1603,7 +1609,6 @@ impl<'a> FlashSlot<'a> {
                     r.cpu = 0;
                     r.policy = Some((r.layer, policy));
                     r.summary = task.summary;
-                    r.on_cpu = task.on_cpu;
                     r.scan_first = 0;
                     r.scan_quantized = false;
                     match policy.table.strategy {
@@ -1642,7 +1647,6 @@ impl<'a> FlashSlot<'a> {
                             return Err(Error::State);
                         }
                     }
-                    r.on_cpu.fill(false);
                     self.prompt_next(&mut r, nodes)
                 }
                 Phase::ScanSource => self.prompt_scan_stage(&mut r, nodes),
@@ -1965,11 +1969,11 @@ mod cpu_source_cursor_tests {
     use super::*;
     #[test]
     fn prefetched_cpu_sources_resume_after_their_last_expert_without_skipping_rows() {
-        let on_cpu = [true, false, true, true, true, true, false, true];
-        let counts = [2, 9, 0, 3, 4, 5, 8, 6];
-        assert_eq!(cpu_source_end(0, &on_cpu, &counts, 2), Ok(4));
-        assert_eq!(cpu_source_end(4, &on_cpu, &counts, 2), Ok(6));
-        assert_eq!(cpu_source_end(6, &on_cpu, &counts, 1), Ok(8));
-        assert_eq!(cpu_source_end(6, &on_cpu, &counts, 2), Err(Error::State));
+        // The route writer excluded GPU IDs and the zero-row CPU Expert2.
+        let sources = [0, 3, 4, 5, 7];
+        assert_eq!(cpu_source_end(0, &sources, 2), Ok(4));
+        assert_eq!(cpu_source_end(4, &sources, 2), Ok(6));
+        assert_eq!(cpu_source_end(6, &sources, 1), Ok(8));
+        assert_eq!(cpu_source_end(6, &sources, 2), Err(Error::State));
     }
 }

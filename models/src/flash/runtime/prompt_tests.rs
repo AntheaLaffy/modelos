@@ -1730,6 +1730,14 @@ with patch.object(flash_image,'directory',configured):
     };
     let filler = crate::flash::walk::Filler::new();
     let mixed_native = native_rows.is_some() && prepublished && !resident_join && !scan_join;
+    // Five-row coverage leaves whole resident groups between Probe groups;
+    // one/three-row coverage keeps the original alternating membership.
+    let grouped_probes = native_rows == Some(5);
+    let probe_member = |e: u32| mixed_native && if grouped_probes {
+        (e as usize / GROUP) % 2 != 0
+    } else {
+        e % 2 != 0
+    };
     let pool = (scan_join || mixed_native).then(|| unsafe { filler.test_source_pool(&model) });
     let pool_mapping = pool.as_ref().map(|pool| {
         owner.memory.add_range(Tier::Ram, pool.range).unwrap();
@@ -2006,7 +2014,7 @@ with patch.object(flash_image,'directory',configured):
                         let source = Runtime::join_source(&slot, layer, e as u32)?;
                         *target = if cpu_tail && e + 1 == members as usize {
                             Target::Cpu
-                        } else if mixed_native && e % 2 != 0 && source.resident {
+                        } else if probe_member(e as u32) && source.resident {
                             Target::Probe
                         } else if source.resident {
                             Target::Resident
@@ -2715,12 +2723,10 @@ with patch.object(flash_image,'directory',configured):
                         assert!(!step.is_drained());
                         assert!(unsafe { step.retirement() }.is_none());
                     }
-                    if mixed_native {
-                        assert!(
-                            filler.state().count > 0,
-                            "the concurrent fill has real sources"
-                        );
-                    }
+                    assert!(
+                        filler.state().count > 0,
+                        "every accepted source peer must own real Experts"
+                    );
                 }
             }
             if nodes[0].device == 1 {
@@ -2840,7 +2846,20 @@ with patch.object(flash_image,'directory',configured):
                         shared_sources += 1;
                         let round = slot.native.as_ref().unwrap();
                         assert!(round.shared_issued);
-                        assert_eq!(current_nodes, 2);
+                        if current_nodes == 2 {
+                            // Service may already have claimed the collected
+                            // source and moved it into the actual COPY owner.
+                            assert_eq!(nodes[1].device, 1);
+                            assert!(matches!(nodes[1].op, Op::Cpu { kernel, .. }
+                                if kernel == crate::flash::walk::PROMPT_SOURCE));
+                        } else {
+                            assert_eq!(phase, super::Phase::GroupSource);
+                            assert_eq!(current_nodes, 1);
+                            assert_eq!(round.missing, 0);
+                            assert!(round.source.is_none());
+                            assert!(round.fill.is_none(), "shared-only work owns no RAM source");
+                            assert!(round.transfer.is_none());
+                        }
                         assert!(slot.program.as_ref().unwrap().recording().kernels > 0);
                     }
                     super::Phase::ScanCompute | super::Phase::GroupGpu => {
@@ -3295,7 +3314,9 @@ with patch.object(flash_image,'directory',configured):
                 "{times:?}"
             );
             if !scan_join && !resident_join && mixed_native {
-                assert_eq!(copy_stages, groups as usize);
+                let sourced_groups = members.div_ceil(GROUP as u32);
+                let sourced_groups = if grouped_probes { sourced_groups / 2 } else { sourced_groups };
+                assert_eq!(copy_stages, (g.layers * sourced_groups) as usize);
             }
             assert_eq!(routes, g.layers);
             assert_eq!(tails, g.layers);
@@ -3393,7 +3414,7 @@ with patch.object(flash_image,'directory',configured):
                             Target::Cpu
                         } else if scan_join {
                             Target::Probe
-                        } else if e < members && mixed_native && e % 2 != 0 {
+                        } else if e < members && probe_member(e) {
                             Target::Probe
                         } else if e < members {
                             Target::Resident
@@ -3666,6 +3687,8 @@ fn native_mixed_sources_keep_actual_resident_and_probe_targets() {
             // must already overlap shared work, without a following group.
             prefix_body(false, false, false, true, 0, Some(1));
             prefix_body(false, false, false, true, 0, Some(3));
+            // Source-free intervals between actual fills must not create an
+            // empty CPU Op, claim, COPY or extra ownership requirement.
             prefix_body(false, false, false, true, 0, Some(5));
         })
         .unwrap()

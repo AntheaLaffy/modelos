@@ -206,7 +206,6 @@ impl<'a> FlashSlot<'a> {
                 gpu_rows: 0,
                 cpu_rows: 0,
             },
-            on_cpu: [false; EXPERTS],
             group: 0,
             cpu: 0,
             members: [0; GROUP],
