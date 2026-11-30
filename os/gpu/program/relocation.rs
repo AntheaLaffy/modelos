@@ -275,7 +275,7 @@ impl<'a> Trace<'a> {
                         .as_chunks::<4>().0;
                     let release = dma::secondary_release_words(flag.range().address(), flag.value());
                     if u32::from_le_bytes(words[9]) >> 16 != 11
-                        || words[24..28] != release.map(u32::to_le_bytes)
+                        || words[24..28] != release
                     {
                         return Err(Error::Invalid);
                     }
@@ -448,7 +448,7 @@ pub(super) fn apply(
                 let flag = workers[port];
                 let words = target.descriptor_bytes[qmd..qmd + 384].as_chunks_mut::<4>().0;
                 let release = dma::secondary_release_words(flag.range().address(), flag.value());
-                words[24..28].copy_from_slice(&release.map(u32::to_le_bytes));
+                words[24..28].copy_from_slice(&release);
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 let copy = slot.bind(new.signal, worker, workers)?;

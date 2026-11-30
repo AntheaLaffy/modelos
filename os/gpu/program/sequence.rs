@@ -71,6 +71,7 @@ struct Invocation {
     release_value: u32,
 }
 
+#[cfg(test)]
 fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     let mut q = [0; 96];
     for (word, raw) in q.iter_mut().zip(bytes.chunks_exact(4)) {
@@ -1019,10 +1020,8 @@ impl<'a> Sequence<'a> {
         self.append(|sequence| {
             let port = sequence.worker_port(flag)?;
             let at = sequence.list.last.ok_or(Error::Invalid)?;
-            let tail = sequence.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
-            let mut q = read_qmd(tail);
-            dma::secondary_release(&mut q, flag.range().address(), flag.value(), false)?;
-            write_qmd(tail, &q);
+            let tail = sequence.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?.as_chunks_mut::<4>().0;
+            dma::secondary_release(tail, flag.range().address(), flag.value(), false)?;
             if let Some(port) = port {
                 sequence.note_relocation(RelocationSite::WorkerPublish { qmd: at, port });
             }
@@ -1220,11 +1219,10 @@ mod encoding_tests {
         assert_eq!(&stage.0[0x380..0x380 + 1144], &parameters);
         assert_eq!(list.root, Some(base + 2048));
         assert_eq!(list.used, 2432);
-        let mut first = read_qmd(&stage.0[2048..2432]);
+        dma::secondary_release(stage.0[2048..2432].as_chunks_mut::<4>().0, 0x60000b170, 123, false).unwrap();
+        let first = read_qmd(&stage.0[2048..2432]);
         assert_eq!(first[14] & (63 << 24), 63 << 24);
         assert_eq!(first[19] >> 16 & 3, 1);
-        crate::gpu::dma::secondary_release(&mut first, 0x60000b170, 123, false).unwrap();
-        write_qmd(&mut stage.0[2048..2432], &first);
         encode_kernel(
             &mut list,
             &mut stage.0,
