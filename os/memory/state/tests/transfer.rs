@@ -864,8 +864,8 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         .unwrap();
     bytes[0].1.fill(99);
 
-    struct FailedWriter(Option<Ticket>);
-    impl Device for FailedWriter {
+    struct WriterQueue(Option<Ticket>);
+    impl Device for WriterQueue {
         fn post(&mut self, ticket: Ticket, _: &Op<'_>, _: &[Work]) -> crate::Result<Posted> {
             self.0 = Some(ticket);
             Ok(Posted::Accepted)
@@ -873,12 +873,16 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
         fn poll(&mut self) -> crate::Result<Option<Completion>> {
             Ok(self.0.take().map(|ticket| Completion {
                 ticket,
-                result: Err(crate::Error::Engine),
+                result: Ok(()),
                 busy_ns: 0,
             }))
         }
     }
 
+    let output = [
+        core::cell::UnsafeCell::new(-1),
+        core::cell::UnsafeCell::new(23),
+    ];
     let failed_id = StepId::reserve().unwrap();
     let failed_serial = failed_id.get();
     let batch = [
@@ -921,21 +925,26 @@ fn retained_writer_releases_only_after_the_exact_restore_copy_fence() {
             &batch,
             StepDeps {
                 resources: (),
-                output: None,
+                output: Some(&output),
             },
         )
     }
     .unwrap();
-    let mut failed = FailedWriter(None);
+    let mut writer = WriterQueue(None);
     let set = StepDeviceSet::new().unwrap();
-    let mut devices: [&mut dyn Device; 1] = [&mut failed];
+    let mut devices: [&mut dyn Device; 1] = [&mut writer];
     let LaunchOutcome::Accepted(mut flight) = (unsafe { prepared.launch(&set, &mut devices) })
     else {
-        panic!("the writer was accepted before failing");
+        panic!("the writer must be accepted");
     };
-    let StepProgress::Drained(failed) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
-        panic!("the failed writer returned its fence");
+    let StepProgress::Complete(done) = unsafe { flight.poll(&set, &mut devices) }.unwrap() else {
+        panic!("both rows have fenced");
     };
+    assert_eq!(done.token(0), None);
+    assert_eq!(done.token(1), Some(23));
+    let failed = done.reject(crate::Error::Invalid);
+    assert!(failed.was_accepted());
+    assert_eq!(failed.status(), Status::Failed(crate::Error::Invalid));
     assert_eq!(abort(&failed, &mut writes), Ok(AbortState::RetainedUnknown));
     flight.retire().ok().unwrap();
     assert_eq!(lease.writer(), Some(failed_serial));

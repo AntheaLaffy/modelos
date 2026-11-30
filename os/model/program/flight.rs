@@ -361,6 +361,7 @@ impl<const N: usize, const B: usize> Step<'_, N, B> {
                 id: self.id(),
                 batch: self.batch(),
                 output,
+                accepted: self.has_posted_work(),
             }),
             status @ (Status::Cancelled | Status::Failed(_)) => {
                 StepProgress::Drained(DrainedProof {
@@ -387,9 +388,21 @@ pub struct CompletedStep<'a> {
     id: u64,
     batch: &'a [Work],
     output: Option<&'a [UnsafeCell<i64>]>,
+    accepted: bool,
 }
 
-impl CompletedStep<'_> {
+impl<'a> CompletedStep<'a> {
+    /// Decline publication after a fence, for example when readback is invalid.
+    /// The actual Step identity and evidence of device acceptance survive.
+    pub fn reject(self, error: Error) -> DrainedProof<'a> {
+        DrainedProof {
+            id: self.id,
+            batch: self.batch,
+            status: Status::Failed(error),
+            accepted: self.accepted,
+        }
+    }
+
     pub fn id(&self) -> u64 {
         self.id
     }
