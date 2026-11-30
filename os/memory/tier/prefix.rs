@@ -783,10 +783,10 @@ impl Store {
             return Ok(i);
         }
         self.scopes.try_reserve(1).map_err(|_| Error::Capacity)?;
-        let mut cache: Box<index::Cache> = Box::new(unsafe { core::mem::zeroed() });
-        unsafe { index::initialize(&mut *cache, &mut [], validity, self.capacity) }
+        let mut cache = Box::<index::Cache>::new_uninit();
+        unsafe { index::initialize(cache.as_mut_ptr(), &mut [], validity, self.capacity) }
             .map_err(|_| Error::Capacity)?;
-        self.scopes.push(cache);
+        self.scopes.push(unsafe { cache.assume_init() });
         Ok(self.scopes.len() - 1)
     }
     /// The retained token prefix a save keeps and its layout. A model that can project
