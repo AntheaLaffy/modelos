@@ -131,9 +131,9 @@ impl<'a> ProgramTemplate<'a> {
             _ => return Err(Error::Invalid),
         };
         let relocations = self.original.relocations;
-        let preflight_end = if workers.is_empty() { self.patch_end } else { self.original.data_sites };
+        let preflight_end = if relocated || !workers.is_empty() { self.original.data_sites } else { self.patch_end };
         relocation::validate_copies(
-            &relocations[..preflight_end], workers, copies, storage.signal.address(),
+            &relocations[..preflight_end], workers, copies, storage.signal.address(), relocated,
         )?;
         let addresses = self.original.restore(storage, relocated)?;
         // The same-slot prefix contains only worker sites and patchable COPY sites.

@@ -362,6 +362,7 @@ pub(super) fn validate_copies(
     workers: &[&CoherentFlag<'_>],
     copies: &[CopyOperands],
     signal: u64,
+    relocated: bool,
 ) -> Result<()> {
     // A worker alias takes precedence over a replacement encoding error.
     let mut encoding = Ok(());
@@ -371,11 +372,8 @@ pub(super) fn validate_copies(
         };
         let operands = patch.map_or(operands, |port| copies[port]);
         validate_copy_workers(operands, workers)?;
-        if patch.is_some() && encoding.is_ok() {
-            encoding = slot
-                .bind(signal, worker, workers)
-                .and_then(|slot| slot.encode(operands))
-                .map(drop);
+        if (relocated || patch.is_some() || worker.is_some()) && encoding.is_ok() {
+            encoding = slot.bind(signal, worker.map(|port| workers[port])).check_operands(operands);
         }
     }
     encoding
@@ -401,8 +399,8 @@ pub(super) fn apply(
                 words[24..28].copy_from_slice(&release);
             }
             RelocationSite::Copy { slot, operands, worker, patch } => {
-                let copy = slot.bind(new.signal, worker, workers)?;
-                copy.write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
+                slot.bind(new.signal, worker.map(|port| workers[port]))
+                    .write_checked(patch.map_or(operands, |port| copies[port]), target.push_words);
             }
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.ok_or(Error::Invalid)? + offset;
@@ -415,7 +413,7 @@ pub(super) fn apply(
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
-                slot.bind(new.signal, None, &[])?
+                slot.bind(new.signal, None)
                     .write(new.descriptor_upload(source.recording().bytes)?, target.push_words)?;
             }
             command => command.push_command(

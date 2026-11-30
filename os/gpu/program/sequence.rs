@@ -347,8 +347,9 @@ impl CopySlot {
     /// Mapping ranges for the new operands.
     pub fn patch(patches: &[(Self, CopyOperands)], push: &mut [u32]) -> Result<()> {
         for (index, (slot, operands)) in patches.iter().enumerate() {
-            let (copy, wait) = slot.encode(*operands)?;
-            let packet = push.get(slot.packet_range()?).ok_or(Error::Bounds)?;
+            slot.check_operands(*operands)?;
+            let (copy, wait) = slot.packets(*operands);
+            let packet = push.get(slot.packet_range()).ok_or(Error::Bounds)?;
             let (command, acquire) = packet.split_at(copy.len());
             // Addresses at words 3–6 and transfer size at word 8 are data.
             if command[..3] != copy[..3]
@@ -376,52 +377,48 @@ impl CopySlot {
     }
 
     #[cfg(test)]
-    fn validate(&self, operands: CopyOperands, push: &[u32]) -> Result<()> {
-        let (copy, wait) = self.encode(operands)?;
-        let packet = push.get(self.packet_range()?).ok_or(Error::Bounds)?;
-        if packet[..copy.len()] != copy || packet[copy.len()..] != wait {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+    fn assert_written(&self, operands: CopyOperands, push: &[u32]) {
+        let (copy, wait) = self.packets(operands);
+        assert!(push[self.packet_range()].iter().copied().eq(copy.into_iter().chain(wait)));
     }
 
-    fn packet_range(&self) -> Result<core::ops::Range<usize>> {
-        let end = self.at.checked_add(Self::WORDS).ok_or(Error::Bounds)?;
-        Ok(self.at..end)
+    fn packet_range(&self) -> core::ops::Range<usize> {
+        self.at..self.at + Self::WORDS
     }
 
-    pub(super) fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
-        let copy = operands.with_release(self.release, self.value).build()?;
-        let wait = launch::acquire(self.release, self.value, self.external)?;
-        Ok((copy, wait))
+    pub(super) fn check_operands(&self, operands: CopyOperands) -> Result<()> {
+        operands.with_release(self.release, self.value).validate(self.release)?;
+        launch::validate_acquire(self.release, self.value, self.external)
     }
 
-    pub(super) fn bind(
-        self,
-        signal: u64,
-        worker: Option<usize>,
-        workers: &[&CoherentFlag<'_>],
-    ) -> Result<Self> {
-        let Some(port) = worker else {
-            return (!self.external)
-                .then_some(Self { release: signal, ..self })
-                .ok_or(Error::Unsupported);
-        };
-        let flag = workers.get(port).ok_or(Error::Invalid)?;
-        Ok(Self {
-            release: flag.range().address(),
-            value: flag.value(),
-            ..self
-        })
+    fn packets(&self, operands: CopyOperands) -> ([u32; 17], [u32; 6]) {
+        (
+            operands.with_release(self.release, self.value).packet(false),
+            launch::acquire_words(self.release, self.value, self.external),
+        )
+    }
+
+    pub(super) fn bind(self, signal: u64, flag: Option<&CoherentFlag<'_>>) -> Self {
+        let (release, value) = flag.map_or((signal, self.value), |flag| {
+            (flag.range().address(), flag.value())
+        });
+        Self { release, value, ..self }
     }
 
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
-        let (copy, wait) = self.encode(operands)?;
-        let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
-        let (command, acquire) = out.split_at_mut(copy.len());
+        self.check_operands(operands)?;
+        push.get(self.packet_range()).ok_or(Error::Bounds)?;
+        self.write_checked(operands, push);
+        Ok(())
+    }
+
+    // Retained packets already occupy this extent, and binding checks all
+    // replacement ranges and release operands before restoring the recording.
+    pub(super) fn write_checked(&self, operands: CopyOperands, push: &mut [u32]) {
+        let (copy, wait) = self.packets(operands);
+        let (command, acquire) = push[self.packet_range()].split_at_mut(copy.len());
         command.copy_from_slice(&copy);
         acquire.copy_from_slice(&wait);
-        Ok(())
     }
 }
 
@@ -1251,8 +1248,8 @@ mod encoding_tests {
         let mut intact = before;
         intact[second.at + 17 + 3] ^= 1;
         CopySlot::patch(&[(slot, operands), (second, operands)], &mut intact).unwrap();
-        slot.validate(operands, &intact).unwrap();
-        second.validate(operands, &intact).unwrap();
+        slot.assert_written(operands, &intact);
+        second.assert_written(operands, &intact);
     }
 
     #[test]
@@ -1483,15 +1480,14 @@ mod encoding_tests {
             })
             .unwrap();
         upload
-            .validate(
+            .assert_written(
                 CopyOperands {
                     source: source.virtual_address(),
                     destination: target.virtual_address(),
                     bytes: recorded.recording().bytes as u32,
                 },
                 recorded.push_words(),
-            )
-            .unwrap();
+            );
         let refused = match ProgramTemplate::retain(
             key,
             &recorded,
@@ -2149,10 +2145,8 @@ mod encoding_tests {
             .prepare(&mut worker_target, &[new_copies[1], worker_data], true, &workers, moved_readback)
             .unwrap();
         let push = &worker_target.push_words[..moved.words];
-        ports[2].bind(worker_target.signal.address(), Some(2), &workers)
-            .unwrap().validate(worker_data, push).unwrap();
-        ports[1].bind(worker_target.signal.address(), None, &[])
-            .unwrap().validate(new_copies[1], push).unwrap();
+        ports[2].bind(worker_target.signal.address(), Some(workers[2])).assert_written(worker_data, push);
+        ports[1].bind(worker_target.signal.address(), None).assert_written(new_copies[1], push);
     }
 
     #[test]

@@ -390,17 +390,24 @@ pub fn acquire_external_pushbuffer(address: u64, value: u32) -> Result<[u32; 6]>
     acquire(address, value, true)
 }
 
-pub(super) fn acquire(address: u64, value: u32, external: bool) -> Result<[u32; 6]> {
-    let (address_limit, control) = if external { (1 << 57, 3 | (1 << 12)) } else { (1 << 40, 0) };
+fn acquire(address: u64, value: u32, external: bool) -> Result<[u32; 6]> {
+    validate_acquire(address, value, external).map(|()| acquire_words(address, value, external))
+}
+
+pub(super) fn validate_acquire(address: u64, value: u32, external: bool) -> Result<()> {
     if address == 0
         || address & 3 != 0
-        || address >= address_limit
+        || address >= if external { 1 << 57 } else { 1 << 40 }
         || value == 0
         || external && value >= 1 << 31
     {
         return Err(Error::Invalid);
     }
-    Ok([0x20050017, address as u32, (address >> 32) as u32, value, 0, control])
+    Ok(())
+}
+
+pub(super) fn acquire_words(address: u64, value: u32, external: bool) -> [u32; 6] {
+    [0x20050017, address as u32, (address >> 32) as u32, value, 0, if external { 3 | (1 << 12) } else { 0 }]
 }
 
 /// CUDA-13 builtins load blockDim at 0x360 and gridDim at 0x370, independently

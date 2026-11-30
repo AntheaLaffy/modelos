@@ -65,7 +65,7 @@ impl DmaCopy {
         Ok(self.packet(false))
     }
 
-    fn validate(&self, release: u64) -> Result<()> {
+    pub(super) fn validate(&self, release: u64) -> Result<()> {
         if self.bytes == 0 || release & 3 != 0 {
             return Err(Error::Invalid);
         }
@@ -79,7 +79,7 @@ impl DmaCopy {
         Ok(())
     }
 
-    fn packet(&self, pipelined: bool) -> [u32; 17] {
+    pub(super) fn packet(&self, pipelined: bool) -> [u32; 17] {
         let disable_plc = 1 << 26;
         [
             method(0, 1),
