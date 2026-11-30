@@ -639,6 +639,16 @@ fn cache_install_refusal_returns_the_template_for_retry() {
     assert_eq!(error, Error::Invalid);
     assert_eq!(template.key(), key);
     assert_eq!(template.recorded_copy().unwrap().bytes, 4);
+    let alias = owner.alias(&map, 0x700000000);
+    let aliased_readback = MappedRange::new(&alias, 24576, 4).unwrap();
+    let alias_key = BindingKey {
+        operands: [Some(area.rows), Some(aliased_readback), None],
+        ..binding
+    };
+    let (error, template) = unsafe { install(&mut entries, key, template, alias_key, area) }
+        .err()
+        .unwrap();
+    assert_eq!(error, Error::Invalid);
     let reference = unsafe { install(&mut entries, key, template, binding, area) }
         .ok()
         .unwrap();
@@ -711,7 +721,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
     let instance = a.object();
     let device = b.object();
     let domain = BindingDomain::new(1, instance, device, device, device).unwrap();
-    let metadata_port = MappedRange::new(&alias, 24580, 256).unwrap();
+    let metadata_port = MappedRange::new(&alias, 24584, 256).unwrap();
     let operands = [area.rows, metadata_port, area.readback];
     let binding = BindingKey {
         domain,
@@ -907,7 +917,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
         ..copy
     };
     let protected_alias = CopyOperands {
-        destination: metadata_port.address(),
+        destination: alias.virtual_address() + 24580,
         ..copy
     };
     let wrong_port = CopyOperands {

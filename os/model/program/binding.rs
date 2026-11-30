@@ -176,6 +176,13 @@ impl<'a> SlotStorage<'a> {
             .then_some(offset)
     }
 
+    fn data_offset(self, range: MappedRange<'_>) -> Option<(usize, u64)> {
+        self.data_ports()
+            .into_iter()
+            .enumerate()
+            .find_map(|(index, port)| Self::port_offset(port, range).map(|offset| (index, offset)))
+    }
+
     fn same_ranges(self, other: SlotStorage<'_>) -> bool {
         self.descriptor_source.is_some() == other.descriptor_source.is_some()
             && self.extra.is_some() == other.extra.is_some()
@@ -313,17 +320,11 @@ impl<'a> InstalledProgram<'a> {
     }
 
     fn in_slot(&self, range: MappedRange<'a>, areas: SlotStorage<'a>) -> Option<MappedRange<'a>> {
-        for (from, to) in self
-            .recorded_slot
-            .data_ports()
-            .into_iter()
-            .zip(areas.data_ports())
-        {
-            if let Some(offset) = SlotStorage::port_offset(from, range) {
-                return to.sub(offset, range.bytes()).ok();
-            }
+        if let Some((port, offset)) = self.recorded_slot.data_offset(range) {
+            return areas.data_ports()[port].sub(offset, range.bytes()).ok();
         }
-        Some(range)
+        // Stable operands may not borrow a different slot's writable bytes.
+        (!areas.ranges().any(|area| area.overlaps(range))).then_some(range)
     }
 
     fn copy_range(range: MappedRange<'_>, address: u64, bytes: u32) -> Option<MappedRange<'_>> {
@@ -404,6 +405,12 @@ pub unsafe fn install<'a>(
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
         recorded_slot.validate()?;
+        if recorded_for.operands.iter().flatten().any(|&range| {
+            recorded_slot.data_offset(range).is_none()
+                && recorded_slot.ranges().any(|area| area.overlaps(range))
+        }) {
+            return Err(Error::Invalid);
+        }
         Ok((empty, ProgramRef(next_id(0)?)))
     })();
     let (empty, reference) = match validated {
@@ -539,7 +546,6 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
     /// `Submission::new` for this binding. Keep the whole BoundProgram
     /// until the matching Step is drained and its submission cleared.
     pub unsafe fn submission(&self, mappings: &'d [&'d Mapping]) -> Result<Submission<'d>> {
-        let original_data = self.record.recorded_slot.data_ports();
         let operands = self
             .record
             .recorded_for
@@ -547,12 +553,7 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
             .iter()
             .flatten()
             .copied()
-            .filter(|&range| {
-                !self.relocated
-                    || original_data
-                        .iter()
-                        .all(|&data| SlotStorage::port_offset(data, range).is_none())
-            });
+            .filter(|&range| !self.relocated || self.record.recorded_slot.data_offset(range).is_none());
         if self.recording.kernels == 0 && self.recording.packets == 0
             || !self
                 .slot
