@@ -40,11 +40,6 @@ pub unsafe fn enable_role_fpu() -> Result<()> {
     Ok(())
 }
 
-/// How long one idle wait may sleep, in TSC ticks: about 50 microseconds at
-/// 3 GHz. Short enough that a completion the word does not cover - a queue
-/// emptied elsewhere - is still noticed promptly.
-const IDLE_CYCLES: u32 = 150_000;
-
 /// How long one producer wait may sleep, in TSC ticks: about 200 microseconds
 /// at 3 GHz. A GPU producer's own Step is longer than this, so the wait
 /// returns and reissues rather than locking the core for the whole producer.
@@ -297,7 +292,10 @@ impl<const N: usize> Worker<'_, N> {
     pub fn run_one(&mut self, kernels: &mut impl CpuKernels) -> bool {
         // A busy ring must answer rendezvous too. This is an Op boundary:
         // the previous kernel has finished and the next descriptor is unread.
-        self.fence();
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        if let Some(slot) = crate::platform::processor::core_slot() {
+            unsafe { crate::platform::processor::serve_cache_tlb(slot) };
+        }
         let slot = &self.queue.slots[self.next];
         if slot.state.load(Ordering::Acquire) != POSTED {
             return false;
@@ -354,20 +352,6 @@ impl<const N: usize> Worker<'_, N> {
         self.next = (self.next + 1) % N;
         true
     }
-    /// Enter on a dedicated role core with the FPU enabled and left on.
-    /// Platform exceptions/idle wake policy belong to the role bootstrap.
-    ///
-    /// An empty ring waits on the slot's own state word through the platform's
-    /// bounded `UMWAIT`, so a core with nothing to do sleeps instead of
-    /// spinning. The wait is bounded in TSC ticks and the word is rechecked
-    /// after arming, so a post between the load and the sleep is not missed.
-    pub fn run(&mut self, kernels: &mut impl CpuKernels) -> ! {
-        loop {
-            if !self.run_one(kernels) {
-                self.idle();
-            }
-        }
-    }
     /// Wait until the GPU producer's flag has reached the value this Op
     /// consumes. Bounded per wait, and rechecked, so a producer that
     /// publishes early is seen at once and one that publishes late is
@@ -418,42 +402,6 @@ impl<const N: usize> Worker<'_, N> {
         unsafe {
             (*(release.address as *const AtomicU32)).store(release.value, Ordering::Release);
         }
-    }
-    /// Wait for the next slot's state word to become `POSTED`, bounded.
-    fn idle(&self) {
-        // This core's cache/TLB rendezvous comes first: a fence lands as an
-        // interrupt, and a worker in this wait would otherwise hold the whole
-        // boot's fence until its bound expires. An AP that runs a ring keeps
-        // the service it had while it parked.
-        if self.fence() {
-            return;
-        }
-        let word = self.queue.slots[self.next].state.as_ptr();
-        // Safety: the slot lives as long as this Worker's borrow of the queue,
-        // and every publisher stores atomically, so the word stays live and
-        // coherent through the call. A spurious wake only loops again.
-        if unsafe { crate::platform::wait::mos_role_wait_word(word, POSTED, IDLE_CYCLES) } == 1 {
-            return;
-        }
-        core::hint::spin_loop();
-    }
-    /// Serve this core's pending cache/TLB request, if it has one.
-    ///
-    /// A core in a ring is the same core that answered fences while it
-    /// parked, so it must keep answering them, or the boot's fence waits out
-    /// its whole bound. The slot is this core's own; a ring is only entered
-    /// by the core that owns it.
-    fn fence(&self) -> bool {
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        {
-            let Some(slot) = crate::platform::processor::core_slot() else {
-                // Never acknowledge another core on an unknown identity.
-                return false;
-            };
-            return unsafe { crate::platform::processor::serve_cache_tlb(slot) };
-        }
-        #[cfg(not(all(feature = "kernel", target_os = "none", not(test))))]
-        false
     }
 }
 
@@ -812,17 +760,13 @@ mod tests {
     }
 
     #[test]
-    fn an_idle_worker_waits_on_its_slot_word_and_still_takes_the_next_post() {
+    fn an_empty_ring_can_be_polled_until_its_first_post() {
         let mut queue = CpuQueue::<2>::new();
         let (mut owner, mut worker) = queue.split().unwrap();
         let mut kernels = Kernels { calls: 0 };
-        // Idle: the wait must return without consuming anything, and a second
-        // call must also return - the word is still not POSTED.
-        worker.idle();
-        worker.idle();
+        assert!(!worker.run_one(&mut kernels));
         assert!(!worker.run_one(&mut kernels));
         assert_eq!(kernels.calls, 0);
-        // A post after the waits is still taken: the wait published no state.
         let op = Op::Cpu {
             kernel: 4,
             args: 8192,
