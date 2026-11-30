@@ -39,6 +39,8 @@ struct Context<'a> {
     output: UnsafeCell<Option<Readback<'a>>>,
     arguments: UnsafeCell<Option<Arguments<'a>>>,
     preparation: UnsafeCell<Option<ProgramPreparation<'a>>>,
+    // Stable COPY backing outside both the movable compiler and its cache.
+    execution_backing: UnsafeCell<Option<[MappedRange<'a>; 2]>>,
 }
 
 const MTP_WORKER_FLAG_BYTES: u64 = 8;
@@ -92,6 +94,7 @@ pub(crate) unsafe fn bind_native<'a>(
         output: UnsafeCell::new(None),
         arguments: UnsafeCell::new(None),
         preparation: UnsafeCell::new(None),
+        execution_backing: UnsafeCell::new(None),
     });
     Ok(&*ptr)
 }
@@ -380,6 +383,7 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn retire(&self) {
         *self.preparation.get() = None;
+        *self.execution_backing.get() = None;
         *self.arguments.get() = None;
         *self.inputs.get() = None;
         *self.port.get() = None;
@@ -464,6 +468,8 @@ impl<'a> port::Model<'a> for Context<'a> {
         {
             return Err(BindFailure::Channel(Error::State, channel));
         }
+        *self.execution_backing.get() = Some([scratch, rounds.state]);
+        let backing = (&*self.execution_backing.get()).as_ref().expect("initialized execution backing");
         let binding = Binding::after_hybrid_activation(
             activation,
             channel,
@@ -477,6 +483,7 @@ impl<'a> port::Model<'a> for Context<'a> {
             output,
             inputs,
             preparation,
+            backing,
         )
         .map_err(|(e, c)| BindFailure::Channel(e, c))?;
         // This is the SAME runtime slot type and owner path used by Qwen.

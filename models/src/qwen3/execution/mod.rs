@@ -138,6 +138,7 @@ struct Compiler<'a> {
     queued: Option<Round<'a>>,
     automatic: Option<NativeRounds<'a>>,
     hybrid: Option<crate::qwen3_5::rounds::Rounds<'a>>,
+    hybrid_backing: &'a [MappedRange<'a>],
     stable_preparation: Option<&'a preparation::ProgramPreparation<'a>>,
     inputs: Inputs<'a>,
 }
@@ -179,6 +180,7 @@ impl<'a> Binding<'a> {
         readback: Readback<'a>,
         inputs: Inputs<'a>,
         preparation: Option<&'a preparation::ProgramPreparation<'a>>,
+        backing: &'a [MappedRange<'a>],
     ) -> core::result::Result<Self, (Error, Channel<'a>)> {
         let mut binding = Self::after_model_activation(
             activation,
@@ -226,6 +228,7 @@ impl<'a> Binding<'a> {
             return Err((e, channel));
         }
         binding.compiler.stable_preparation = preparation;
+        binding.compiler.hybrid_backing = backing;
         binding.compiler.hybrid = Some(rounds);
         Ok(binding)
     }
@@ -404,6 +407,7 @@ impl<'a> Binding<'a> {
                 queued: None,
                 automatic: None,
                 hybrid: None,
+                hybrid_backing: &[],
                 stable_preparation: None,
                 inputs,
             },
@@ -1179,7 +1183,7 @@ impl<'a> Native<'a> {
                     rounds.model, &wave, self.compiler.registry, &slot, batch,
                     self.compiler.mappings, qwen3::program::InputUpload {
                         source: upload.source, destination: upload.destination, bytes: upload.bytes,
-                    }, modelos_core::gpu::entry::DriverWindows { shared: windows.shared, local: windows.local }, local,
+                    }, self.compiler.hybrid_backing, modelos_core::gpu::entry::DriverWindows { shared: windows.shared, local: windows.local }, local,
                     self.device.channel().views() > 1,
                 ) }?,
             };

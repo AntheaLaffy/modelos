@@ -45,8 +45,6 @@ pub struct ProgramPreparation<'a> {
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
     program: Cell<Option<ProgramRef>>,
     dense_geometry: Cell<Option<(u32, u32)>>,
-    // Actual stable workspace and state backing for the declared history ports.
-    history_backing: UnsafeCell<Option<[MappedRange<'a>; 2]>>,
 }
 
 impl<'a> ProgramPreparation<'a> {
@@ -106,7 +104,6 @@ impl<'a> ProgramPreparation<'a> {
             pending: UnsafeCell::new(None),
             program: Cell::new(None),
             dense_geometry: Cell::new(None),
-            history_backing: UnsafeCell::new(None),
         })
     }
 
@@ -434,7 +431,7 @@ impl<'a> ProgramPreparation<'a> {
     /// only metadata and the bound operand list, never the recorded graph.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn record_hybrid_target(
-        &'a self,
+        &self,
         model: &crate::qwen3_5::Model<'a>,
         wave: &crate::qwen3_5::forward::Wave<'_, 'a>,
         registry: Registry<'a>,
@@ -442,6 +439,7 @@ impl<'a> ProgramPreparation<'a> {
         batch: &[Work],
         operands: &[&Mapping],
         upload: InputUpload<'a>,
+        backing: &'a [MappedRange<'a>],
         windows: DriverWindows,
         local: LocalStorage,
         initialize_context: bool,
@@ -463,13 +461,12 @@ impl<'a> ProgramPreparation<'a> {
         ).map_err(retention_error)?;
         // The encoder initialized only this returned prefix in operation order.
         let copies = core::slice::from_raw_parts(copies.as_ptr().cast::<CopySlot>(), count);
-        let backing = [wave.scratch.range(), wave.state];
-        let stable = &mut *self.history_backing.get();
-        if stable.as_ref().is_some_and(|old| old.iter().zip(backing).any(|(old, new)| !old.same_bytes(new))) {
+        let expected = [wave.scratch.range(), wave.state];
+        if backing.len() != expected.len()
+            || backing.iter().zip(expected).any(|(actual, expected)| !actual.same_bytes(expected))
+        {
             return Err(Error::Stale);
         }
-        *stable = Some(backing);
-        let backing: &'a [MappedRange<'a>] = (&*self.history_backing.get()).as_ref().ok_or(Error::State)?;
         self.retain_and_install(
             &graph, crate::qwen3_5::arch::HYBRID_FULL_TARGET_CLASS,
             &recorded, copies, backing, slot, destination,
