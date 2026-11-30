@@ -638,7 +638,7 @@ fn shape_declarations_define_passes_and_template_identity() {
         slot: 6,
         generation: 3,
     };
-    assert_eq!(graph.template_key(image, shape.id), None);
+    assert_eq!(graph.template_key(image, shape.id, None), None);
     assert!(matches!(
         graph.with_shape_classes(&declared, 0, 9),
         Err(Error::Invalid)
@@ -647,7 +647,7 @@ fn shape_declarations_define_passes_and_template_identity() {
         graph.with_shape_classes(&declared, 5, 0),
         Err(Error::Invalid)
     ));
-    let key = bound.template_key(image, shape.id).unwrap();
+    let key = bound.template_key(image, shape.id, None).unwrap();
     assert_eq!(
         key,
         TemplateKey {
@@ -658,9 +658,9 @@ fn shape_declarations_define_passes_and_template_identity() {
             vocabulary_abi: 9
         }
     );
-    assert_eq!(bound.template_key(image, ShapeClassId(8)), None);
-    let target = bound.pass_template_key(image, shape.id, 0).unwrap();
-    let prime = bound.pass_template_key(image, shape.id, 1).unwrap();
+    assert_eq!(bound.template_key(image, ShapeClassId(8), None), None);
+    let target = bound.template_key(image, shape.id, Some(0)).unwrap();
+    let prime = bound.template_key(image, shape.id, Some(1)).unwrap();
     assert_eq!(
         target,
         TemplateKey {
@@ -677,15 +677,16 @@ fn shape_declarations_define_passes_and_template_identity() {
     );
     assert_ne!(target, key);
     assert_ne!(target, prime);
-    assert_eq!(bound.pass_template_key(image, shape.id, 2), None);
-    assert_eq!(bound.pass_template_key(image, ShapeClassId(8), 0), None);
+    assert_eq!(bound.template_key(image, shape.id, Some(2)), None);
+    assert_eq!(bound.template_key(image, ShapeClassId(8), Some(0)), None);
     assert_ne!(
         bound.template_key(
             crate::resources::ObjectId {
                 generation: 4,
                 ..image
             },
-            shape.id
+            shape.id,
+            None,
         ),
         Some(key),
     );
@@ -693,14 +694,14 @@ fn shape_declarations_define_passes_and_template_identity() {
         graph
             .with_shape_classes(&declared, 6, 9)
             .unwrap()
-            .template_key(image, shape.id),
+            .template_key(image, shape.id, None),
         Some(key)
     );
     assert_ne!(
         graph
             .with_shape_classes(&declared, 5, 10)
             .unwrap()
-            .template_key(image, shape.id),
+            .template_key(image, shape.id, None),
         Some(key)
     );
     assert!(matches!(

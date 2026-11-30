@@ -472,22 +472,8 @@ impl<'a> Graph<'a> {
         Ok(self)
     }
 
-    /// Key a declared shape with the Image owner's actual ObjectId.
-    pub fn template_key(&self, image: ObjectId, shape: ShapeClassId) -> Option<TemplateKey> {
-        self.key_for_shape(image, shape, None)
-    }
-
-    /// Identifies the template for one pass declared in this shape class.
-    pub fn pass_template_key(
-        &self,
-        image: ObjectId,
-        shape: ShapeClassId,
-        pass: u16,
-    ) -> Option<TemplateKey> {
-        self.key_for_shape(image, shape, Some(pass))
-    }
-
-    fn key_for_shape(
+    /// Key a declared shape or one of its passes with the Image owner's ObjectId.
+    pub fn template_key(
         &self,
         image: ObjectId,
         shape: ShapeClassId,

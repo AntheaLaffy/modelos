@@ -245,7 +245,7 @@ mod tests {
             slot: 3,
             generation: 11,
         };
-        let key = graph.template_key(image, DENSE_SAMPLE_CLASS).unwrap();
+        let key = graph.template_key(image, DENSE_SAMPLE_CLASS, None).unwrap();
         assert_eq!(key.graph_version, DENSE_GRAPH_VERSION);
         assert_eq!(key.vocabulary_abi, DENSE_VOCABULARY_ABI);
 

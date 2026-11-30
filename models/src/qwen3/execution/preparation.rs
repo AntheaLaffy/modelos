@@ -20,7 +20,7 @@ use modelos_core::{
     image::modules::Registry,
     memory::state::transfer::MappedRange,
     model::{
-        graph::{Graph, ShapeClassId, TemplateKey},
+        graph::{Graph, ShapeClassId},
         program::{
             bind, install, BindingKey, BindingSlots, BoundProgram,
             InstalledProgram, ProgramRef, SlotLease, SlotStorage,
@@ -114,11 +114,6 @@ impl<'a> ProgramPreparation<'a> {
             program: Cell::new(None),
             dense_geometry: Cell::new(None),
         })
-    }
-
-    /// Name one declared shape from this preparation's canonical Image.
-    fn template_key(&self, graph: &Graph<'_>, shape: ShapeClassId) -> Option<TemplateKey> {
-        graph.template_key(self.identity.image(), shape)
     }
 
     /// Bind the dense data ports in their recorded order inside this live domain.
@@ -346,7 +341,9 @@ impl<'a> ProgramPreparation<'a> {
         if (&*self.pending.get()).is_some() {
             return Err(Error::State);
         }
-        let key = self.template_key(graph, shape).ok_or(Error::Invalid)?;
+        let key = graph
+            .template_key(self.identity.image(), shape, None)
+            .ok_or(Error::Invalid)?;
         let binding = self.binding_key(slot, metadata_destination)?;
         let recorded_slot = slot.storage();
         let aliases = self.take_template_aliases()?;
