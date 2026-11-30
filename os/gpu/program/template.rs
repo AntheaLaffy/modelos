@@ -96,18 +96,27 @@ impl<'a> ProgramTemplate<'a> {
                 return Err(Error::Invalid);
             }
         }
-        let addresses = self.original.restore(storage, relocated)?;
         let patch = self
             .copy
             .zip(copy)
-            .map(|((slot, _), operands)| (slot, operands));
-        if !relocated {
-            if let Some((slot, operands)) = patch {
-                slot.write(operands, storage.push_words)?;
-            }
+            .map(|((slot, _), operands)| {
+                let command = slot.on_signal(storage.signal.address())?.encode(operands)?;
+                Ok::<_, Error>((slot, command))
+            })
+            .transpose()?;
+        let addresses = self.original.restore(storage, relocated)?;
+        if let Some((slot, command)) = patch {
+            slot.write_encoded(command, storage.push_words)?;
         }
         if relocated || !workers.is_empty() {
-            return relocation::apply(&self.original, storage, addresses, patch, workers, relocated);
+            return relocation::apply(
+                &self.original,
+                storage,
+                addresses,
+                patch.map(|(slot, _)| slot),
+                workers,
+                relocated,
+            );
         }
         Ok(self.original.recording())
     }

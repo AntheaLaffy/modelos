@@ -301,7 +301,7 @@ pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
     new: SlotAddresses,
-    patch: Option<(CopySlot, CopyOperands)>,
+    patched: Option<CopySlot>,
     workers: &[&CoherentFlag<'_>],
     relocated: bool,
 ) -> Result<Recording> {
@@ -337,12 +337,9 @@ pub(super) fn apply(
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
             RelocationSite::Copy { slot, operands } => {
-                let operands = match patch {
-                    Some((patched, updated)) if patched == slot => updated,
-                    _ => operands,
-                };
-                slot.on_signal(new.signal)?
-                    .write(operands, target.push_words)?;
+                if patched != Some(slot) {
+                    slot.on_signal(new.signal)?.write(operands, target.push_words)?;
+                }
             }
             RelocationSite::DescriptorUpload(slot) => {
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;

@@ -471,7 +471,7 @@ impl CopySlot {
         Ok(self.at..end)
     }
 
-    fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
+    pub(super) fn encode(&self, operands: CopyOperands) -> Result<([u32; 17], [u32; 6])> {
         let copy = DmaCopy {
             source: operands.source,
             destination: operands.destination,
@@ -505,10 +505,18 @@ impl CopySlot {
     }
 
     pub(super) fn write(&self, operands: CopyOperands, push: &mut [u32]) -> Result<()> {
-        let (copy, wait) = self.encode(operands)?;
+        self.write_encoded(self.encode(operands)?, push)
+    }
+
+    pub(super) fn write_encoded(
+        &self,
+        (copy, wait): ([u32; 17], [u32; 6]),
+        push: &mut [u32],
+    ) -> Result<()> {
         let out = push.get_mut(self.packet_range()?).ok_or(Error::Bounds)?;
-        out[..17].copy_from_slice(&copy);
-        out[17..].copy_from_slice(&wait);
+        let (command, acquire) = out.split_at_mut(copy.len());
+        command.copy_from_slice(&copy);
+        acquire.copy_from_slice(&wait);
         Ok(())
     }
 }
@@ -2058,6 +2066,17 @@ mod encoding_tests {
 
         let mut reused = Slot::new();
         let mut original_slot = reused.storage(&from, initialize, layout);
+        let invalid_copy = CopyOperands {
+            source: original_slot.signal.address(),
+            bytes: 4,
+            ..new_copy
+        };
+        assert_eq!(
+            template.prepare(&mut original_slot, Some(invalid_copy), false, &workers),
+            Err(Error::Invalid),
+        );
+        assert!(original_slot.descriptor_bytes.iter().all(|&byte| byte == 0));
+        assert!(original_slot.push_words.iter().all(|&word| word == 0));
         let replayed = template
             .prepare(&mut original_slot, Some(new_copy), false, &workers)
             .unwrap();
@@ -2113,6 +2132,8 @@ mod encoding_tests {
             template.prepare(&mut target, Some(aliases_release), true, &workers),
             Err(Error::Invalid)
         );
+        assert!(target.descriptor_bytes.iter().all(|&byte| byte == 0));
+        assert!(target.push_words.iter().all(|&word| word == 0));
         assert_eq!(
             template.prepare(&mut target, Some(new_copy), true, &[]),
             Err(Error::Invalid)
