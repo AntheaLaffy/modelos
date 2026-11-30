@@ -279,7 +279,7 @@ pub(crate) struct ExpertRows<'a> {
     top_k: usize,
     expert: i32,
     cursor: usize,
-    pub total: usize,
+    total: usize,
 }
 impl<'a> ExpertRows<'a> {
     pub fn new(
