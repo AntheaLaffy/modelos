@@ -252,31 +252,18 @@ impl RecordedProgram<'_> {
         self.push_words
     }
 
-    fn check_retained_capacity(
-        &self,
-        descriptors: usize,
-        push_words: usize,
-    ) -> Result<()> {
-        if descriptors < self.descriptors.len() || push_words < self.push_words.len() {
-            return Err(Error::Bounds);
-        }
-        Ok(())
-    }
-
     /// Retain all sealed bytes and sites, returning the original storage on refusal.
     pub(super) fn retain<'a>(
         &self,
         storage: TemplateStorage<'a>,
         copy_slots: &[CopySlot],
     ) -> core::result::Result<(RecordedProgram<'a>, usize), (Error, TemplateStorage<'a>)> {
-        if self
-            .check_retained_capacity(storage.descriptors.len(), storage.push_words.len())
-            .is_err()
-            || storage.relocations.len() < self.relocations.len()
-        {
+        if storage.relocations.len() < self.relocations.len() {
             return Err((Error::Bounds, storage));
         }
-        let (descriptors, push_words) = self.copy_commands(storage.descriptors, storage.push_words);
+        if let Err(error) = self.copy_commands(storage.descriptors, storage.push_words) {
+            return Err((error, storage));
+        }
         let relocations = &mut storage.relocations[..self.relocations.len()];
         let patch_end = super::relocation::retain_sites(
             relocations, self.relocations, self.worker_sites, self.data_sites, copy_slots,
@@ -285,8 +272,8 @@ impl RecordedProgram<'_> {
             layout: self.layout,
             addresses: self.addresses,
             recording: self.recording,
-            descriptors,
-            push_words,
+            descriptors: &storage.descriptors[..self.descriptors.len()],
+            push_words: &storage.push_words[..self.push_words.len()],
             relocations,
             worker_count: self.worker_count,
             worker_sites: self.worker_sites,
@@ -295,16 +282,12 @@ impl RecordedProgram<'_> {
         Ok((recorded, patch_end))
     }
 
-    fn copy_commands<'a>(
-        &self,
-        descriptors: &'a mut [u8],
-        push_words: &'a mut [u32],
-    ) -> (&'a [u8], &'a [u32]) {
-        let descriptors = &mut descriptors[..self.descriptors.len()];
-        let push_words = &mut push_words[..self.push_words.len()];
+    fn copy_commands(&self, descriptors: &mut [u8], push_words: &mut [u32]) -> Result<()> {
+        let descriptors = descriptors.get_mut(..self.descriptors.len()).ok_or(Error::Bounds)?;
+        let push_words = push_words.get_mut(..self.push_words.len()).ok_or(Error::Bounds)?;
         descriptors.copy_from_slice(self.descriptors);
         push_words.copy_from_slice(self.push_words);
-        (descriptors, push_words)
+        Ok(())
     }
 
     pub(super) fn restore(
@@ -331,8 +314,7 @@ impl RecordedProgram<'_> {
         if !ports_match {
             return Err(Error::Invalid);
         }
-        self.check_retained_capacity(storage.descriptor_bytes.len(), storage.push_words.len())?;
-        self.copy_commands(storage.descriptor_bytes, storage.push_words);
+        self.copy_commands(storage.descriptor_bytes, storage.push_words)?;
         Ok(addresses)
     }
 }
