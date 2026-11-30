@@ -124,7 +124,7 @@ impl<'a, 'channel> WorkerCopy<'a, 'channel> {
             release,
             value: DONE,
         });
-        let words = dma::encode_batch(copies, self.words)?;
+        let words = dma::encode_batch(copies, false, self.words)?;
         let words = u32::try_from(words).map_err(|_| Error::Bounds)?;
         let ticket = unsafe {
             self.taken

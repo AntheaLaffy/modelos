@@ -117,11 +117,13 @@ pub fn batch_words(copies: usize) -> Result<usize> {
 /// The owner retains every source, destination and command through that fence.
 /// Validation completes before any output is written.
 pub fn batch(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
-    encode_batch(copies.iter().copied(), out)
+    encode_batch(copies.iter().copied(), false, out)
 }
 
-pub(super) fn encode_batch(
+/// A pipelined tail is valid only for transfers independent of each other.
+pub(crate) fn encode_batch(
     copies: impl ExactSizeIterator<Item = DmaCopy> + DoubleEndedIterator + Clone,
+    pipelined_tail: bool,
     out: &mut [u32],
 ) -> Result<usize> {
     let count = copies.len();
@@ -140,24 +142,15 @@ pub(super) fn encode_batch(
         completed(copy).build()?;
     }
     for (i, copy) in copies.enumerate() {
-        let packet = completed(copy).build()?;
+        let mut packet = completed(copy).build()?;
+        if pipelined_tail && i != 0 {
+            let launch = &mut packet[TRANSFER_WORDS - 1];
+            *launch = (*launch & !3) | 1;
+        }
         let at = i * TRANSFER_WORDS;
         out[at..at + TRANSFER_WORDS].copy_from_slice(&packet[..TRANSFER_WORDS]);
     }
     out[count * TRANSFER_WORDS..words].copy_from_slice(&tail.build()?[TRANSFER_WORDS..]);
-    Ok(words)
-}
-
-/// Like `batch`, for transfers that do not depend on each other (distinct destinations, no source
-/// overwritten by a later transfer): each is a PIPELINED CE transfer, so consecutive copies overlap,
-/// and the one final SYS-flushing release still follows all of them.
-pub fn batch_pipelined(copies: &[DmaCopy], out: &mut [u32]) -> Result<usize> {
-    let words = batch(copies, out)?;
-    for i in 0..copies.len() {
-        // The LAUNCH_DMA word of transfer i: DATA_TRANSFER_TYPE 2 (non-pipelined) becomes 1 (pipelined).
-        let at = (i + 1) * TRANSFER_WORDS - 1;
-        out[at] = (out[at] & !3) | 1;
-    }
     Ok(words)
 }
 

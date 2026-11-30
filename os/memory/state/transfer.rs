@@ -456,19 +456,7 @@ impl<'a> CopyPlan<'a> {
             return Err(Error::Bounds);
         }
         let count = self.descriptors(copies, release, value)?;
-        let (first, rest) = copies[..count].split_first().ok_or(Error::Invalid)?;
-        let packet = first.build()?;
-        let commands = &mut commands[..self.words];
-        if rest.is_empty() {
-            commands.copy_from_slice(&packet);
-        } else {
-            // Keep the first transfer serialized. Only the pipelined tail
-            // emits the final SYS-flushing release.
-            let (head, tail) = commands.split_at_mut(11);
-            dma::batch_pipelined(rest, tail)?;
-            head.copy_from_slice(&packet[..head.len()]);
-        }
-        Ok(self.words)
+        dma::encode_batch(copies[..count].iter().copied(), true, commands)
     }
 }
 

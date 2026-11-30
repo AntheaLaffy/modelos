@@ -145,7 +145,11 @@ fn command_only_frame_encodes_real_mappings_into_an_existing_destination() {
         let mut commands = vec![0; layout.command_capacity as usize];
         let words = plan.encode(&mut copies, &mut commands, signal, 7).unwrap();
         assert_eq!(plan.payload_bytes(), destination.bytes());
-        assert!(words <= commands.len());
+        assert_eq!(words, plan.word_count());
+        assert_eq!(commands[10] & 3, 2);
+        assert!(commands[11..words - 6]
+            .chunks_exact(11)
+            .all(|copy| copy[10] & 3 == 1));
         if direction == Direction::Save {
             assert_eq!(plan.copy_count(), 3);
             for (copy, region) in copies.iter().zip(&regions) {
