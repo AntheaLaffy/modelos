@@ -2,6 +2,32 @@
 use super::{CopySlot, Timing};
 use crate::gpu::{cubin::align, Error, Result};
 
+/// The CB0 placement of a launch in a complete composition.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DescriptorLayout {
+    Native { constant0_bytes: usize },
+    Captured { constant0_bytes: usize },
+}
+
+impl DescriptorLayout {
+    pub(super) fn offsets(self, used: usize) -> Result<(usize, usize, usize)> {
+        match self {
+            Self::Native { constant0_bytes } => {
+                let bank = align(used, 256)?;
+                let qmd = align(bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?, 256)?;
+                let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
+                Ok((bank, qmd, end))
+            }
+            Self::Captured { constant0_bytes } => {
+                let qmd = align(used, 256)?;
+                let bank = qmd.checked_add(384).ok_or(Error::Bounds)?;
+                let end = bank.checked_add(constant0_bytes).ok_or(Error::Bounds)?;
+                Ok((bank, qmd, end))
+            }
+        }
+    }
+}
+
 /// One retained descriptor arena and one hardware-bounded pushbuffer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StagingLayout {
@@ -50,14 +76,15 @@ impl StagingLayout {
         })
     }
 
-    /// Exact inherited-context command geometry for a complete native composition.
-    /// Give one CB0 size per kernel, including clustered launches. Count each
+    /// Exact inherited-context command geometry for a complete composition.
+    /// Give each launch's CB0 layout in recording order. A captured launch
+    /// whose bank stays in the Image has zero recorded CB0 bytes. Count each
     /// emitted root, each separate native or worker acquire, every COPY
     /// including descriptor upload, and every standalone CE release or report.
     /// A worker publication occupies a QMD field and one relocation site.
     /// The returned site count also covers retaining the same recording.
     pub fn for_composition(
-        banks: impl IntoIterator<Item = usize>,
+        launches: impl IntoIterator<Item = DescriptorLayout>,
         roots: usize,
         acquires: usize,
         copies: usize,
@@ -66,8 +93,8 @@ impl StagingLayout {
     ) -> Result<(Self, usize)> {
         let mut descriptors = 0;
         let mut kernels = 0usize;
-        for bank in banks {
-            (_, _, descriptors) = descriptor_offsets(descriptors, bank)?;
+        for launch in launches {
+            (_, _, descriptors) = launch.offsets(descriptors)?;
             kernels = kernels.checked_add(1).ok_or(Error::Bounds)?;
         }
         if roots == 0 || roots > kernels || worker_publications > roots {
@@ -97,12 +124,4 @@ impl StagingLayout {
             .checked_add(self.push_words / 6)
             .ok_or(Error::Bounds)
     }
-}
-
-/// The aligned constant bank, QMD and end used by the one native encoder.
-pub(super) fn descriptor_offsets(used: usize, bank_bytes: usize) -> Result<(usize, usize, usize)> {
-    let bank = align(used, 256)?;
-    let qmd = align(bank.checked_add(bank_bytes).ok_or(Error::Bounds)?, 256)?;
-    let end = qmd.checked_add(384).ok_or(Error::Bounds)?;
-    Ok((bank, qmd, end))
 }

@@ -3,7 +3,7 @@
 //! Owns QMD run encoding, root, acquire and CAB5 sequencing. No allocation,
 //! upload, polling, device submission, model policy or alternate owner loop.
 use super::{
-    layout::{descriptor_offsets, StagingLayout},
+    layout::{DescriptorLayout, StagingLayout},
     relocation::{SlotAddresses, Trace as RelocationTrace},
     CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
 };
@@ -88,7 +88,9 @@ fn encode_kernel(
         return Err(Error::Invalid);
     }
     let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
-    let (bank, qmd, end) = descriptor_offsets(used, prototype.constant0_bytes)?;
+    let (bank, qmd, end) = DescriptorLayout::Native {
+        constant0_bytes: prototype.constant0_bytes,
+    }.offsets(used)?;
     let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
     let bank_va = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
@@ -193,16 +195,14 @@ fn encode_captured(
     release_value: u32,
     progress: Option<(u64, u32)>,
     constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
-) -> Result<()> {
+) -> Result<usize> {
     if device_va == 0 || device_va & 255 != 0 || stage.as_ptr() as usize & 3 != 0 {
         return Err(Error::Invalid);
     }
     let used = usize::try_from(list.used).map_err(|_| Error::Bounds)?;
-    let qmd = align(used, 256)?;
-    let bank = qmd.checked_add(384).ok_or(Error::Bounds)?;
-    let end = bank
-        .checked_add(constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()))
-        .ok_or(Error::Bounds)?;
+    let (bank, qmd, end) = DescriptorLayout::Captured {
+        constant0_bytes: constant0.as_ref().map_or(0, |(bytes, _)| bytes.len()),
+    }.offsets(used)?;
     let qmd_va = device_va.checked_add(qmd as u64).ok_or(Error::Bounds)?;
     let count = list.count.checked_add(1).ok_or(Error::Bounds)?;
     if used > stage.len() || end > stage.len() || qmd_va >= 1 << 40 {
@@ -254,7 +254,7 @@ fn encode_captured(
     }
     list.count = count;
     list.last = Some(qmd as u64);
-    Ok(())
+    Ok(qmd)
 }
 
 /// Counters and extents of a completely recorded unpublished Program.
@@ -828,6 +828,8 @@ impl<'a> Sequence<'a> {
     /// Record an Image's captured QMD with this Program's chain and release.
     /// An optional complete CB0 is copied into this Program's descriptors and
     /// its callback edits only that copy. Other captured operands stay intact.
+    /// Retained programs use declared worker flags for secondary releases.
+    /// A raw progress probe has an absolute destination and cannot be retained.
     pub fn captured(
         &mut self,
         words: &[u32; 96],
@@ -835,14 +837,17 @@ impl<'a> Sequence<'a> {
         constant0: Option<(&[u8], &mut dyn FnMut(&mut [u8]) -> Result<()>)>,
     ) -> Result<()> {
         self.append(|sequence| {
-            sequence.fixed_only();
-            sequence.live_worker_flags |= progress.is_some();
+            if progress.is_some() {
+                sequence.fixed_only();
+                sequence.live_worker_flags = true;
+            }
             sequence.start_timing()?;
             if sequence.run_value == 0 {
                 sequence.run_value = sequence.value()?;
             }
             let count = sequence.kernels.checked_add(1).ok_or(Error::Bounds)?;
-            encode_captured(
+            let copied_bank = constant0.is_some();
+            let qmd = encode_captured(
                 &mut sequence.list,
                 sequence.stage,
                 sequence.base,
@@ -853,6 +858,7 @@ impl<'a> Sequence<'a> {
                 constant0,
             )?;
             sequence.kernels = count;
+            sequence.note_relocation(RelocationSite::Captured { qmd, copied_bank, next: None });
             Ok(())
         })
     }
@@ -1814,9 +1820,23 @@ mod encoding_tests {
             sequence
                 .kernel(&prepared, &constant, &params, op.grid, op.block, 0, None)
                 .unwrap();
-            sequence
-                .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0, None)
-                .unwrap();
+            let captured = launch::qmd_with_local(
+                &launch::Launch {
+                    program: prepared.program,
+                    code_bytes: prepared.code_bytes,
+                    registers: prepared.registers,
+                    barriers: prepared.barriers,
+                    shared_bytes: prepared.shared_section_bytes,
+                    local_bytes: prepared.local_bytes,
+                    grid: op.grid,
+                    block: op.block,
+                    constants: prepared.constants,
+                    release_address: op.release_address,
+                    release_value: 42,
+                },
+                &op.local,
+            ).unwrap();
+            sequence.captured(&captured, None, None).unwrap();
             sequence.publish(workers[0]).unwrap();
             sequence.wait_external(workers[1]).unwrap();
             let copy = sequence
@@ -1828,6 +1848,16 @@ mod encoding_tests {
                     fixed_copy.destination,
                     fixed_copy.bytes,
                     Some(workers[2]),
+                )
+                .unwrap();
+            sequence
+                .captured(
+                    &captured,
+                    None,
+                    Some((&[0; 2048], &mut |bank| {
+                        bank[0x380..0x388].copy_from_slice(&argument);
+                        Ok(())
+                    })),
                 )
                 .unwrap();
             sequence
@@ -1908,7 +1938,7 @@ mod encoding_tests {
         let capacity = StagingLayout {
             descriptors: storage.descriptor_bytes.len(),
             push_words: storage.push_words.len(),
-            kernels: 3,
+            kernels: 4,
         }
         .relocation_slots()
         .unwrap();
@@ -1916,7 +1946,12 @@ mod encoding_tests {
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
         let (recording, copy) = record(&mut storage, sites, &old_workers, old_copy, fixed_copy, argument);
         let planned = StagingLayout::for_composition(
-            [prototype().constant0_bytes; 3],
+            [
+                DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
+                DescriptorLayout::Captured { constant0_bytes: 0 },
+                DescriptorLayout::Captured { constant0_bytes: 2048 },
+                DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
+            ],
             2,
             4,
             3,
@@ -2037,7 +2072,7 @@ mod encoding_tests {
             fixed_copy,
             argument,
         );
-        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 3, 3));
+        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 4, 3));
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],

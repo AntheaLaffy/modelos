@@ -17,7 +17,7 @@ use arguments::KernelSite;
 pub use compose::compose_program;
 pub use flag::CoherentFlag;
 pub use kernel::KernelBinding;
-pub use layout::StagingLayout;
+pub use layout::{DescriptorLayout, StagingLayout};
 use relocation::RelocationSite;
 pub use relocation::RelocationSlot;
 pub use sequence::{CopyOperands, CopySlot, RecordedProgram, Recording, Sequence};

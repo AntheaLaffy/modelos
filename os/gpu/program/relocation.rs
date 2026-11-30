@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
 use super::{
-    CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
+    arguments::{constant0_address, seal_qmd}, CoherentFlag, CopyOperands, CopySlot, KernelSite,
+    RecordedProgram, Recording, Storage,
 };
 use crate::gpu::{dma, launch, Error, Result};
-use core::mem::MaybeUninit;
+use core::{mem::MaybeUninit, num::NonZeroUsize};
 
 #[derive(Clone, Copy)]
 pub(super) enum RelocationSite {
     Kernel(KernelSite),
+    Captured { qmd: usize, copied_bank: bool, next: Option<NonZeroUsize> },
     Root { words: usize, descriptor: usize },
     Copy { slot: CopySlot, operands: CopyOperands },
     DescriptorUpload(CopySlot),
@@ -115,6 +117,28 @@ impl<'a> Trace<'a> {
                     site.seal(descriptors, addresses.descriptors, addresses.signal)?;
                     kernels += 1;
                 }
+                RelocationSite::Captured { qmd, copied_bank, next } => {
+                    let (words, successor) = seal_qmd(
+                        descriptors, *qmd, addresses.descriptors, addresses.signal,
+                    )?;
+                    let bank = constant0_address(words);
+                    if *copied_bank {
+                        let bytes = (u32::from_le_bytes(words[43]) >> 19) as usize * 16;
+                        if bytes == 0
+                            || bank != addresses.descriptor(*qmd + 384)?
+                            || *qmd + 384 + bytes > descriptors.len()
+                        {
+                            return Err(Error::Invalid);
+                        }
+                    } else if bank
+                        .checked_sub(addresses.descriptors)
+                        .is_some_and(|offset| offset < descriptors.len() as u64)
+                    {
+                        return Err(Error::Invalid);
+                    }
+                    *next = successor;
+                    kernels += 1;
+                }
                 RelocationSite::Copy { .. } => {}
                 RelocationSite::DescriptorUpload(slot) => {
                     slot.validate(
@@ -206,31 +230,43 @@ impl SlotAddresses {
     }
 }
 
+fn patch_qmd(
+    descriptors: &mut [u8],
+    qmd: usize,
+    addresses: SlotAddresses,
+    bank: Option<u64>,
+    next: Option<NonZeroUsize>,
+) -> Result<()> {
+    let successor = next.map(|offset| addresses.descriptor(offset.get())).transpose()?;
+    let signal = addresses.signal;
+    if signal == 0 || signal & 3 != 0 || signal >= 1 << 40 {
+        return Err(Error::Invalid);
+    }
+    let bytes = descriptors.get_mut(qmd..qmd + 384).ok_or(Error::Bounds)?;
+    let (words, _) = bytes.as_chunks_mut::<4>();
+    // QMDv5 release0, CB0 and dependent QMD0 address fields.
+    words[15] = (signal as u32).to_le_bytes();
+    let release = u32::from_le_bytes(words[16]);
+    words[16] = ((release & !0x1ffffff) | (signal >> 32) as u32).to_le_bytes();
+    if let Some(bank) = bank {
+        if bank & 63 != 0 {
+            return Err(Error::Invalid);
+        }
+        words[42] = ((bank >> 6) as u32).to_le_bytes();
+        let constant = u32::from_le_bytes(words[43]);
+        words[43] = ((constant & !0x7ffff) | (bank >> 38) as u32).to_le_bytes();
+    }
+    if let Some(child) = successor {
+        words[12] = ((child >> 8) as u32).to_le_bytes();
+    }
+    Ok(())
+}
+
 fn kernel(site: KernelSite, to: SlotAddresses, descriptors: &mut [u8]) -> Result<()> {
     let bank = to.descriptor(site.bank)?;
     let params_begin = to.descriptor(site.start)?;
     let params_end = to.descriptor(site.start + site.bytes)?;
-    let successor = site.next.map(|offset| to.descriptor(offset.get())).transpose()?;
-    if bank & 63 != 0 || to.signal == 0 || to.signal & 3 != 0 || to.signal >= 1 << 40 {
-        return Err(Error::Invalid);
-    }
-    {
-        let qmd = descriptors
-            .get_mut(site.qmd..site.qmd + 384)
-            .ok_or(Error::Bounds)?;
-        let (words, _) = qmd.as_chunks_mut::<4>();
-        // QMDv5 release0 and CB0 fields, as written by launch::qmd_bound.
-        words[15] = (to.signal as u32).to_le_bytes();
-        let release = u32::from_le_bytes(words[16]);
-        words[16] = ((release & !0x1ffffff) | (to.signal >> 32) as u32).to_le_bytes();
-        words[42] = ((bank >> 6) as u32).to_le_bytes();
-        let constant = u32::from_le_bytes(words[43]);
-        words[43] = ((constant & !0x7ffff) | (bank >> 38) as u32).to_le_bytes();
-        if let Some(child) = successor {
-            // launch::chain already established the scheduling and fence bits.
-            words[12] = ((child >> 8) as u32).to_le_bytes();
-        }
-    }
+    patch_qmd(descriptors, site.qmd, to, Some(bank), site.next)?;
     let bank_bytes = descriptors.get_mut(site.bank..site.bank + site.bank_bytes).ok_or(Error::Bounds)?;
     for (offset, address) in [(0x110, bank), (0x348, params_begin), (0x350, params_end)] {
         bank_bytes[offset..offset + 8].copy_from_slice(&address.to_le_bytes());
@@ -267,6 +303,10 @@ pub(super) fn apply(
             }
             _ if !relocated => {}
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
+            RelocationSite::Captured { qmd, copied_bank, next } => {
+                let bank = copied_bank.then(|| new.descriptor(qmd + 384)).transpose()?;
+                patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
+            }
             RelocationSite::Copy { slot, operands } => {
                 let operands = match patch {
                     Some((patched, updated)) if patched == slot => updated,
