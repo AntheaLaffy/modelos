@@ -176,7 +176,9 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
         terminal: true,
         cancelled: false,
     };
-    live.connections[3].retiring = Some(event);
+    live.connections[3].live = 1;
+    live.connections[3].ended = 1;
+    live.connections[3].terminal_rows[0] = Some(event);
     live.engine.events[2] = Some(event);
     let required = Capacity::from_images([(128, 128), (16, 16)]).unwrap();
     assert_eq!(
@@ -236,7 +238,7 @@ fn image_capacity_growth_keeps_partial_inputs_sessions_and_pending_releases() {
     assert_eq!(live.engine.events.len(), 144);
     assert_eq!(live.connections[3].session, 55);
     assert_eq!(live.connections[3].have, 7);
-    assert_eq!(live.connections[3].retiring.unwrap().handle, event.handle);
+    assert_eq!(live.connections[3].terminal_rows[0].unwrap().handle, event.handle);
     assert_eq!(live.engine.events[2].unwrap().token, 17);
     assert_eq!(&live.input[3][..], b"partial");
     assert_eq!(live.input.len(), 289);

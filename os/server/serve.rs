@@ -164,7 +164,7 @@ pub fn retire_connections(
 ) -> usize {
     let mut retired = 0;
     for (index, c) in connections.iter_mut().enumerate() {
-        if !c.used || c.live != 0 || c.text_id != 0 || c.has_retiring() {
+        if !c.used || c.live != 0 || c.text_id != 0 {
             continue;
         }
         let lost = c.phase == Phase::Lost;
@@ -530,7 +530,7 @@ pub fn accept(
         };
         // A transport cannot reissue a live socket. Preserve its Request if
         // a caller violates that lifetime rather than overwriting its owner.
-        if conn.live != 0 || conn.has_retiring() {
+        if conn.live != 0 {
             break;
         }
         *conn = Connection::EMPTY;
@@ -828,10 +828,10 @@ fn drain_with_decoder(
         for event in events.iter().flatten() {
             if event.session != connection.session
                 || connection
-                    .framed_rows
+                    .terminal_rows[..connection.ended as usize]
                     .iter()
                     .flatten()
-                    .any(|h| *h == event.handle)
+                    .any(|row| row.handle == event.handle)
             {
                 continue;
             }
@@ -864,22 +864,13 @@ fn drain_with_decoder(
             // Request always releases.
             if event.terminal {
                 let row = connection
-                    .framed_rows
+                    .terminal_rows
                     .get_mut(connection.ended as usize)
                     .ok_or(Error::Capacity)?;
-                *row = Some(event.handle);
+                *row = Some(*event);
                 connection.ended += 1;
                 if last {
                     connection.phase = Phase::Response;
-                }
-                if connection.retiring.is_none() {
-                    connection.retiring = Some(*event);
-                } else {
-                    *connection
-                        .retiring_more
-                        .iter_mut()
-                        .find(|e| e.is_none())
-                        .ok_or(Error::Capacity)? = Some(*event);
                 }
             }
         }
@@ -895,21 +886,16 @@ fn drain_with_decoder(
         if !connection.used || (!connection.gone && !owed.is_empty()) {
             continue;
         }
-        for row in 0..crate::server::body::MAX_REQUESTS {
-            let pending = if row == 0 {
-                &mut connection.retiring
-            } else {
-                &mut connection.retiring_more[row - 1]
-            };
-            let Some(event) = *pending else {
-                continue;
-            };
-            release(connection.instance, &event)?;
+        for event in connection.terminal_rows[connection.released as usize..connection.ended as usize]
+            .iter()
+            .flatten()
+        {
+            release(connection.instance, event)?;
             #[cfg(all(feature = "kernel", target_os = "none"))]
             unsafe {
                 crate::log::ring::flush()
             };
-            *pending = None;
+            connection.released += 1;
             connection.live = connection.live.saturating_sub(1);
             // Each row owns one decoder. The first row ID may already have
             // been reused elsewhere by the time this body's last row ends.
@@ -918,24 +904,11 @@ fn drain_with_decoder(
             }
         }
         if connection.live == 0 && connection.ended != 0 && connection.count == connection.ended {
-            connection.text_id = 0;
-            connection.have = 0;
-            connection.body = 0;
-            connection.wire = 0;
-            connection.head_sent = false;
-            connection.ended = 0;
-            connection.admitted_rows = 0;
-            connection.framed_rows.fill(None);
-            // A stream whose peer left, or that could not go on whole, is
-            // reset (`retire_connections`): its peer reads an error, never a
-            // quiet end of a response that did not finish.
-            connection.phase = if connection.gone {
-                Phase::Lost
-            } else {
-                Phase::Head
-            };
-            connection.gone = false;
-            connection.cancelled = false;
+            let gone = connection.gone;
+            connection.restart();
+            if gone {
+                connection.phase = Phase::Lost;
+            }
         }
     }
     Ok(written)

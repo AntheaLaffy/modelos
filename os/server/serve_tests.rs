@@ -734,7 +734,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     );
     assert_eq!(attempts, 0);
     assert_eq!(connections[0].live, 1);
-    assert_eq!(connections[0].retiring.unwrap().handle, event.handle);
+    assert_eq!(connections[0].terminal_rows[0].unwrap().handle, event.handle);
     let framed = t.written.clone();
     t.fail_flush = false;
     assert_eq!(
@@ -755,7 +755,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
         Err(Error::State)
     );
     assert_eq!(connections[0].live, 1);
-    assert!(connections[0].retiring.is_some());
+    assert!(connections[0].released < connections[0].ended);
     drain(
         &mut t,
         &mut connections,
@@ -772,7 +772,7 @@ fn terminal_request_releases_only_after_flush_and_retries_the_same_handle() {
     .unwrap();
     assert_eq!(attempts, 2);
     assert_eq!(connections[0].live, 0);
-    assert!(connections[0].retiring.is_none());
+    assert_eq!(connections[0].released, connections[0].ended);
     assert_eq!(t.written, framed);
     drain(
         &mut t,
@@ -1135,7 +1135,10 @@ fn connection_retirement_preserves_waiting_wires_live_and_terminal_owners() {
     queued.tx_have = 10;
     queued.tx_sent = 4;
     let mut terminal = base;
-    terminal.retiring = Some(Event {
+    terminal.live = 1;
+    terminal.ended = 1;
+    terminal.phase = Phase::Response;
+    terminal.terminal_rows[0] = Some(Event {
         handle: Handle {
             slot: 1,
             generation: 3,
@@ -1158,7 +1161,7 @@ fn connection_retirement_preserves_waiting_wires_live_and_terminal_owners() {
     );
     assert!(connections.iter().all(|c| c.used));
     assert_eq!(connections[2].text_id, 7);
-    assert_eq!(connections[5].retiring.unwrap().handle.generation, 3);
+    assert_eq!(connections[5].terminal_rows[0].unwrap().handle.generation, 3);
 }
 
 #[test]
@@ -1331,7 +1334,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
         ),
         Err(Error::State)
     );
-    assert!(connections[0].has_retiring());
+    assert!(connections[0].released < connections[0].ended);
     drain_with_decoder(
         &mut t,
         &mut connections,
@@ -1353,7 +1356,7 @@ fn one_http_batch_routes_sixteen_decoders_and_finishes_after_every_row_ack() {
     assert_eq!(t.written, framed);
     assert_eq!(connections[0].phase, Phase::Head);
     assert_eq!(connections[0].text_id, 0);
-    assert!(!connections[0].has_retiring());
+    assert_eq!(connections[0].released, connections[0].ended);
     assert_eq!(
         t.written
             .windows(http::SSE_HEAD.len())
