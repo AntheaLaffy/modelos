@@ -14,3 +14,5 @@ CopyPlan encoding callers in composition and its checkpoint fixture. The
 encoder returns its word count directly. The descriptor layout is unchanged.
 
 02:12 UTC（C5）：同一 feature 删除裸径向 lease，`os/memory/tier/migration.rs` 的 `reader`、`begin_for_read`、`take_reader` 直接用 `PrefixLease`。源、目标及真实排空处理沿原路径。
+
+02:14 UTC（C5）：`os/memory/tier/migration.rs` 直接从当前 Entry 和目标 Backing 建立 MoveOp，删除单项数组、裸批次入口和内部 active 读取。物理 ObjectMove 仍由原调用收集。

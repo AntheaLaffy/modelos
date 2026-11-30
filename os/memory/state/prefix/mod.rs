@@ -643,177 +643,67 @@ pub unsafe fn mos_prefix_remove(e: *mut Entry) -> i32 {
     erase(e);
     0
 }
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct MoveItem {
-    pub entry: *mut Entry,
-    pub target: Backing,
+/// Charged radix metadata for the frame currently moving on the disk queue.
+pub(in crate::memory) struct MoveOp {
+    entry: *mut Entry,
+    target: Backing,
 }
-#[repr(C)]
-pub struct MoveOp {
-    pub items: *const MoveItem,
-    pub count: u64,
-    pub active: u32,
-    pub result: i32,
-}
+
 impl MoveOp {
-    /// Unpublished metadata in the caller's charged, stationary storage.
-    pub const fn new() -> Self {
-        Self {
-            items: ptr::null(),
-            count: 0,
-            active: 0,
-            result: 0,
-        }
-    }
-    /// Borrow the original entries and hide them from new readers. This calls
-    /// the sole radix movement implementation and submits no physical work.
+    /// Hide this frame from new readers and charge its destination.
     /// # Safety
-    /// Items, entries and backings are disjoint stationary owner storage and
-    /// remain retained through finish or recovery from uncertainty.
-    pub unsafe fn begin(&mut self, items: &[MoveItem]) -> Result<()> {
-        match mos_prefix_move_begin(self, items.as_ptr(), items.len() as u64) {
-            0 => Ok(()),
-            BUSY => Err(Error::Busy),
-            SPACE => Err(Error::NoSpace),
-            OVERFLOW => Err(Error::Capacity),
-            STALE => Err(Error::Stale),
-            _ => Err(Error::Invalid),
-        }
-    }
-    /// Publish destination accounting only at the actual complete fence;
-    /// fenced cancellation/failure instead retains the original backing.
-    /// # Safety
-    /// Every accepted item has actually drained. Unknown ownership is never
-    /// passed here; both backings and this active metadata remain retained.
-    pub unsafe fn finish(&mut self, committed: bool) -> Result<()> {
-        let result = if committed { 0 } else { -125 };
-        if mos_prefix_move_finish(self, result) == result {
-            Ok(())
-        } else {
-            Err(Error::Stale)
-        }
-    }
-}
-/// # Safety
-/// The complete immutable batch and all actual source/target backings stay
-/// leased through the shared data+mapping fence. No physical I/O is submitted.
-pub unsafe fn mos_prefix_move_begin(op: *mut MoveOp, items: *const MoveItem, count: u64) -> i32 {
-    if !storage(op, 1) || !storage(items, count) || count == 0 {
-        return INVALID;
-    }
-    if (*op).active != 0 {
-        return BUSY;
-    }
-    for i in 0..count {
-        let item = ptr::read(items.add(i as usize));
-        let e = item.entry;
-        if !storage(e, 1) || (*e).cache.is_null() || !backing_ok(item.target, (*e).payload_bytes) {
-            return INVALID;
-        }
-        if (*e).phase != READY || (*e).readers != 0 {
-            return BUSY;
-        }
-        if item.target.tier == (*e).backing.tier || item.target.handle == (*e).backing.handle {
-            return INVALID;
-        }
-        let c = (*e).cache;
-        let mut reserve = 0u64;
-        let mut epochs = 0u64;
-        for k in 0..count {
-            let other = ptr::read(items.add(k as usize));
-            if !storage(other.entry, 1) || (*other.entry).cache.is_null() {
-                return INVALID;
-            }
-            if k < i && other.entry == e {
-                return INVALID;
-            }
-            if k != i
-                && (other.target.handle == item.target.handle
-                    || (*other.entry).backing.handle == item.target.handle)
-            {
-                return INVALID;
-            }
-            if (*other.entry).cache == c {
-                epochs = match epochs.checked_add(1) {
-                    Some(n) => n,
-                    None => return OVERFLOW,
-                };
-                if other.target.tier == item.target.tier {
-                    reserve = match reserve.checked_add(other.target.bytes) {
-                        Some(n) => n,
-                        None => return OVERFLOW,
-                    };
-                }
-            }
-        }
-        if !fits(&*c, item.target.tier as usize, reserve) {
-            return SPACE;
-        }
-        if (*c).epoch.checked_add(epochs).is_none() {
-            return OVERFLOW;
-        }
-    }
-    for i in 0..count {
-        let item = ptr::read(items.add(i as usize));
-        let e = item.entry;
-        let c = (*e).cache;
-        (*c).epoch += 1;
-        (*e).target = item.target;
-        (*e).next_epoch = (*c).epoch;
-        (*e).phase = MOVING;
-        (*c).used[item.target.tier as usize] += item.target.bytes;
-    }
-    ptr::write(
-        op,
-        MoveOp {
-            items,
-            count,
-            active: 1,
-            result: 0,
-        },
-    );
-    0
-}
-/// # Safety
-/// One terminal fence covers ALL items. Unknown completion retains active Op
-/// and both backings; it must not call finish. No per-entry early publication.
-pub unsafe fn mos_prefix_move_finish(op: *mut MoveOp, result: i32) -> i32 {
-    if !storage(op, 1) || (*op).active == 0 || result > 0 {
-        return INVALID;
-    }
-    if (*op).count == 0 || !storage((*op).items, (*op).count) {
-        return INVALID;
-    }
-    for i in 0..(*op).count {
-        let item = ptr::read((*op).items.add(i as usize));
-        let e = item.entry;
-        if !storage(e, 1)
-            || (*e).cache.is_null()
-            || (*e).phase != MOVING
-            || (*e).target != item.target
+    /// The entry and both backings stay live through the data and flush fence.
+    pub(in crate::memory) unsafe fn begin(entry: *mut Entry, target: Backing) -> Result<Self> {
+        if !storage(entry, 1)
+            || (*entry).cache.is_null()
+            || !backing_ok(target, (*entry).payload_bytes)
         {
-            return STALE;
+            return Err(Error::Invalid);
         }
+        if (*entry).phase != READY || (*entry).readers != 0 {
+            return Err(Error::Busy);
+        }
+        if target.tier == (*entry).backing.tier || target.handle == (*entry).backing.handle {
+            return Err(Error::Invalid);
+        }
+        let cache = (*entry).cache;
+        let tier = target.tier as usize;
+        if !fits(&*cache, tier, target.bytes) {
+            return Err(Error::NoSpace);
+        }
+        let epoch = (*cache).epoch.checked_add(1).ok_or(Error::Capacity)?;
+        (*cache).epoch = epoch;
+        (*cache).used[tier] += target.bytes;
+        (*entry).next_epoch = epoch;
+        (*entry).target = target;
+        (*entry).phase = MOVING;
+        Ok(Self { entry, target })
     }
-    for i in 0..(*op).count {
-        let e = (*(*op).items.add(i as usize)).entry;
-        let c = (*e).cache;
-        if result != 0 {
-            (*c).used[(*e).target.tier as usize] -= (*e).target.bytes
+
+    /// Publish the new backing at its fence or restore the previous ledger
+    /// after a refusal or fenced cancellation.
+    /// # Safety
+    /// Every accepted operation has drained. All affected storage stays live.
+    pub(in crate::memory) unsafe fn finish(&self, committed: bool) -> Result<()> {
+        let entry = self.entry;
+        let cache = (*entry).cache;
+        if cache.is_null() || (*entry).phase != MOVING || (*entry).target != self.target {
+            return Err(Error::Stale);
+        }
+        if committed {
+            let source = (*entry).backing;
+            (*cache).used[source.tier as usize] -= source.bytes;
+            (*entry).backing = self.target;
+            (*entry).epoch = (*entry).next_epoch;
         } else {
-            (*c).used[(*e).backing.tier as usize] -= (*e).backing.bytes;
-            (*e).backing = (*e).target;
-            (*e).epoch = (*e).next_epoch;
+            (*cache).used[self.target.tier as usize] -= self.target.bytes;
         }
-        (*e).target = Backing::default();
-        (*e).next_epoch = 0;
-        (*e).phase = READY;
+        (*entry).target = Backing::default();
+        (*entry).next_epoch = 0;
+        (*entry).phase = READY;
+        fence(Ordering::Release);
+        Ok(())
     }
-    fence(Ordering::Release);
-    (*op).active = 0;
-    (*op).result = result;
-    result
 }
 
 pub mod snapshot;

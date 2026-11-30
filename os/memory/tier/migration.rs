@@ -6,7 +6,7 @@ use crate::{
     disk::{BlockQueue, MoveStatus, ObjectMove},
     memory::{
         self,
-        state::prefix::{snapshot::Snapshot, Backing, Entry, MoveItem, MoveOp, PrefixLease},
+        state::prefix::{snapshot::Snapshot, Backing, Entry, MoveOp, PrefixLease},
         Lease, ObjectMemory, Range, Tier,
     },
     Error, Result,
@@ -18,8 +18,7 @@ use core::pin::Pin;
 #[must_use = "Retain active radix metadata and ObjectMove through drainage/reset"]
 pub struct Migration<Q> {
     io: ObjectMove<Q>,
-    item: [MoveItem; 1],
-    metadata: MoveOp,
+    metadata: Option<MoveOp>,
     status: Option<MoveStatus>,
     reader: Option<PrefixLease>,
 }
@@ -37,11 +36,7 @@ impl<Q: BlockQueue> Migration<Q> {
     pub fn new(queue: Q, max_bytes: u32) -> Result<Self> {
         Ok(Self {
             io: ObjectMove::new(queue, max_bytes)?,
-            item: [MoveItem {
-                entry: core::ptr::null_mut(),
-                target: Backing::default(),
-            }],
-            metadata: MoveOp::new(),
+            metadata: None,
             status: None,
             reader: None,
         })
@@ -50,7 +45,7 @@ impl<Q: BlockQueue> Migration<Q> {
         self.status
     }
     pub fn is_drained(&self) -> bool {
-        self.metadata.active == 0 && self.io.is_drained()
+        self.metadata.is_none() && self.io.is_drained()
     }
     /// Reserve both ledgers while every old reader is excluded. A RAM source
     /// supplies its exact original pin; a disk source has no CPU alias and
@@ -102,15 +97,15 @@ impl<Q: BlockQueue> Migration<Q> {
         {
             return Err(Error::Invalid);
         }
-        j.item[0] = MoveItem {
+        let metadata = MoveOp::begin(
             entry,
-            target: Backing {
+            Backing {
                 handle: target_handle,
                 bytes: object.bytes,
                 tier: tier as u32,
             },
-        };
-        j.metadata.begin(&j.item).map_err(admission)?;
+        )
+        .map_err(admission)?;
         let io = Pin::new_unchecked(&mut j.io);
         let result = if source.is_some() {
             io.begin_from_lease(memory, source, tier, alignment, within, step_id)
@@ -119,15 +114,13 @@ impl<Q: BlockQueue> Migration<Q> {
         };
         match result {
             Ok(()) => {
+                j.metadata = Some(metadata);
                 j.status = Some(MoveStatus::Pending);
                 Ok(())
             }
             Err(error) => {
-                if j.io.status() == MoveStatus::Quarantined {
-                    j.status = Some(MoveStatus::Quarantined);
-                    return Err(Error::Quarantined);
-                }
-                if j.metadata.finish(false).is_err() {
+                if j.io.status() == MoveStatus::Quarantined || metadata.finish(false).is_err() {
+                    j.metadata = Some(metadata);
                     j.status = Some(MoveStatus::Quarantined);
                     return Err(Error::Quarantined);
                 }
@@ -185,7 +178,7 @@ impl<Q: BlockQueue> Migration<Q> {
             step_id,
         );
         let j = self.get_unchecked_mut();
-        if result.is_ok() || j.metadata.active != 0 {
+        if result.is_ok() || j.metadata.is_some() {
             j.reader = held;
         } else {
             // An unposted admission rollback keeps the original entry epoch.
@@ -221,12 +214,18 @@ impl<Q: BlockQueue> Migration<Q> {
         }
         let status = Pin::new_unchecked(&mut j.io).poll(memory)?;
         if !matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
-            if let Err(error) = j.metadata.finish(status == MoveStatus::Committed) {
+            let finish = j
+                .metadata
+                .as_ref()
+                .ok_or(memory::Error::Stale)
+                .and_then(|metadata| metadata.finish(status == MoveStatus::Committed));
+            if let Err(error) = finish {
                 // Physical ownership is known, but no mismatched radix ledger
                 // is allowed to reappear as a ready cache hit.
                 j.status = Some(MoveStatus::Quarantined);
                 return Err(admission(error));
             }
+            j.metadata = None;
             if let Some(reader) = j.reader.as_mut() {
                 let entry = reader.entry;
                 if (*entry).phase != crate::memory::state::prefix::READY || (*entry).readers != 0 {
