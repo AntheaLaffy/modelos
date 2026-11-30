@@ -2,19 +2,11 @@
 //! Original Flash CUTLASS BF16/F16 projection and GGUF dequant launch data.
 //! No GPU implementation, allocation, upload, host wait, policy or Commit.
 use super::{
-    program::{self, Call, Program, Registry},
+    program::{self, Call},
     Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
-use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
-    Work,
-};
+use modelos_core::gpu::{self, page_tables::Mapping};
 type Result<T> = gpu::Result<T>;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WeightId {
@@ -193,24 +185,6 @@ pub struct Projection<'a> {
     pub output: MappedRange<'a>,
 }
 impl<'image> Model<'image> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_projection<'a>(
-        &'a self,
-        p: &Projection<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        if p.rows == 0 || p.rows > self.prompt().chunk() || self.validate_work(batch)? != p.rows {
-            return Err(gpu::Error::Invalid);
-        }
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.projection_calls(p, operands, &private, sink)
-        })
-    }
     /// Validate and emit into the SAME open recorder. Composite architecture
     /// stages reuse this, without temporary Programs or separate submissions.
     pub(super) fn projection_calls(
