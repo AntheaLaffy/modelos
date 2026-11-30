@@ -245,6 +245,7 @@ impl Filler {
                     experts: model.experts().experts(),
                     minimum_slots,
                 },
+                &mut [],
                 &self.addresses(),
             )
             .unwrap();

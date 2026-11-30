@@ -530,21 +530,6 @@ impl<'a> Composition<'a> {
             )
         }
     }
-    /// Publish all layer dictionaries between Steps, without reading route keys.
-    /// # Safety
-    /// The generic Bank's exclusive publication contract applies to this frame.
-    pub unsafe fn publish_join_policy(
-        &self,
-        version: u64,
-        write: impl FnMut(u32, &mut [u32]) -> Result<modelos_core::model::join::Strategy>,
-    ) -> Result<()> {
-        self.join_bank()?.publish(version, write)
-    }
-    /// # Safety
-    /// Exclusive owner between Steps, after every policy/table/source reader drained.
-    pub unsafe fn clear_join_policy(&self) {
-        self.join_bank().unwrap().clear();
-    }
     unsafe fn join_version(&self) -> u64 {
         self.join_bank().unwrap().version()
     }
