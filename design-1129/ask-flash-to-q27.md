@@ -28,3 +28,18 @@ C6 侧接口（都在 main）：
 两处都是 `&self`，要改值需要 `Cell`/`UnsafeCell` 包一层（仅 `adopt_weights` 在激活早期单线程写，
 `expert_requirements` 在 C7 封 grant 时读，二者不并发）。若你更愿意让 `pool_geometry` 保持不可变、
 改由 C7 在 grant 时自己调 `naming`，也请回一行说明——两条路 C6 都接受，但不要留两份 geometry 状态。
+
+## 10:4x `PoolGeometry::new` 的 generation 不能写死 1
+
+`os/image/activation/resources/owner.rs:1652` 的 `requirement_identity` 用 **expert 的 generation** 当整个
+C7 plan 的 identity：`expert_generation.unwrap_or(activation_generation)`；`with_experts_in`（`plan.rs:523`）
+要求 `expert.generation == identity.get()`，否则 `Stale`。
+
+`models/src/activation/implementation.rs:1136` 现在传的是字面量 `1`。于是：
+- 第二个激活（identity 2）拿到的专家需求 generation 仍是 1，`with_experts_in` 必然 `Stale`；
+- 同一次运行里连第一个激活都只在 identity 恰好为 1 时才通过。
+
+生成这个值的地方应该是池自己的 generation：`PoolGeometry::new(gen, …)` 的 `gen` 必须等于后续
+`expert_requirements()` 会被 C7 核对的那个 generation。C6 侧接口不变（`new(generation, staging, sizing, room)`），
+请在构造 `pool_geometry` 时传激活自己的 generation（`activation` 位），并在 adopt 之后 `naming` 保留同一个值。
+若 `implementation.rs` 拿不到 activation generation，请回一行说明你打算从哪取——不要用字面量兜底。
