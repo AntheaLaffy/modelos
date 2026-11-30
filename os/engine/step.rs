@@ -477,16 +477,6 @@ impl<'a, const N: usize> Step<'a, N> {
         if step != self.id || node.device != device || self.states()[i] != State::Posted {
             return Err(Error::Stale);
         }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        if completion.result.is_ok()
-            && self.charged.is_some()
-            && matches!(node.op, Op::Gpu { .. })
-            && self.batch.iter().any(|work| work.position == 0)
-        {
-            crate::log::note(b"ROLE_ENGINE_PROGRAM gpu_collected serial=", &[
-                (b"", step), (b" op=", u64::from(op)),
-            ]);
-        }
         self.flight -= 1;
         self.done += 1;
         self.states_mut()[i] = match completion.result {
