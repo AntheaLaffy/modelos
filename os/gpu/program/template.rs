@@ -151,6 +151,7 @@ impl<'a> ProgramTemplate<'a> {
             slot.bind(storage.signal.address(), worker, workers)?.encode(copies[index])?;
         }
         let addresses = self.original.restore(storage, relocated)?;
+        // The same-slot prefix contains only worker sites and patchable COPY sites.
         relocation::apply(
             &self.original,
             storage,

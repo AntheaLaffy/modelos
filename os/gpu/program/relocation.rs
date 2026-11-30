@@ -57,6 +57,7 @@ impl RelocationSite {
         self,
         addresses: SlotAddresses,
         layout: RecordedLayout,
+        workers: &[&CoherentFlag<'_>],
         emit: impl FnOnce(usize, &[u32]) -> Result<()>,
     ) -> Result<()> {
         match self {
@@ -70,6 +71,13 @@ impl RelocationSite {
             }
             Self::Acquire { words, value } => {
                 emit(words, &launch::acquire_pushbuffer(addresses.signal, value)?)
+            }
+            Self::WorkerAcquire { words, port } => {
+                let flag = workers.get(port).ok_or(Error::Invalid)?;
+                emit(
+                    words,
+                    &launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?,
+                )
             }
             Self::Release { words, value } => {
                 emit(words, &dma::semaphore(addresses.signal, value, false)?)
@@ -258,14 +266,7 @@ impl<'a> Trace<'a> {
                         .validate(*operands, push_words)?;
                 }
                 RelocationSite::DescriptorUpload(slot) => {
-                    slot.validate(
-                        CopyOperands {
-                            source: addresses.descriptor_source.ok_or(Error::Invalid)?,
-                            destination: addresses.descriptors,
-                            bytes: u32::try_from(descriptors.len()).map_err(|_| Error::Bounds)?,
-                        },
-                        push_words,
-                    )?;
+                    slot.validate(addresses.descriptor_upload(descriptors.len())?, push_words)?;
                 }
                 RelocationSite::WorkerPublish { qmd, port } => {
                     let flag = workers.get(*port).ok_or(Error::Invalid)?;
@@ -283,16 +284,7 @@ impl<'a> Trace<'a> {
                         return Err(Error::Invalid);
                     }
                 }
-                RelocationSite::WorkerAcquire { words, port } => {
-                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
-                    let expected = launch::acquire_external_pushbuffer(
-                        flag.range().address(), flag.value(),
-                    )?;
-                    if push_words.get(*words..*words + expected.len()) != Some(&expected) {
-                        return Err(Error::Invalid);
-                    }
-                }
-                command => command.push_command(addresses, layout, |at, expected| {
+                command => command.push_command(addresses, layout, workers, |at, expected| {
                     let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
                     if push_words.get(at..end) != Some(expected) {
                         return Err(Error::Invalid);
@@ -344,6 +336,14 @@ impl SlotAddresses {
             .checked_add(offset as u64)
             .filter(|&address| address < 1 << 40)
             .ok_or(Error::Bounds)
+    }
+
+    fn descriptor_upload(self, bytes: usize) -> Result<CopyOperands> {
+        Ok(CopyOperands {
+            source: self.descriptor_source.ok_or(Error::Invalid)?,
+            destination: self.descriptors,
+            bytes: u32::try_from(bytes).map_err(|_| Error::Bounds)?,
+        })
     }
 
     fn report(self, end: bool) -> Result<u64> {
@@ -450,18 +450,10 @@ pub(super) fn apply(
                 fields[..8].copy_from_slice(&flag.range().address().to_le_bytes());
                 fields[8..].copy_from_slice(&flag.value().to_le_bytes());
             }
-            RelocationSite::WorkerAcquire { words, port } => {
-                let flag = workers[port];
-                let packet = launch::acquire_external_pushbuffer(
-                    flag.range().address(), flag.value(),
-                )?;
-                target.push_words[words..words + packet.len()].copy_from_slice(&packet);
-            }
             RelocationSite::Copy { slot, operands, worker, patch } => {
                 let copy = slot.bind(new.signal, worker, workers)?;
                 copy.write(patch.map_or(operands, |port| copies[port]), target.push_words)?;
             }
-            _ if !relocated => {}
             RelocationSite::Readback { parameter, offset } => {
                 let address = readback.ok_or(Error::Invalid)? + offset;
                 target.descriptor_bytes[parameter..parameter + 8]
@@ -473,17 +465,10 @@ pub(super) fn apply(
                 patch_qmd(target.descriptor_bytes, qmd, new, bank, next)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
-                let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;
-                slot.bind(new.signal, None, &[])?.write(
-                    CopyOperands {
-                        source: new.descriptor_source.ok_or(Error::Invalid)?,
-                        destination: new.descriptors,
-                        bytes,
-                    },
-                    target.push_words,
-                )?;
+                slot.bind(new.signal, None, &[])?
+                    .write(new.descriptor_upload(source.recording().bytes)?, target.push_words)?;
             }
-            command => command.push_command(new, source.layout, |at, words| {
+            command => command.push_command(new, source.layout, workers, |at, words| {
                 target.push_words[at..at + words.len()].copy_from_slice(words);
                 Ok(())
             })?,
