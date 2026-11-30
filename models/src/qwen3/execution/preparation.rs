@@ -315,37 +315,6 @@ impl<'a> ProgramPreparation<'a> {
         }
     }
 
-    /// Retry only the cache publication of a fully retained template.
-    ///
-    /// # Safety
-    /// The caller is the exclusive idle owner and no mutable or read-only
-    /// cache borrow remains live. On refusal the complete pending value is
-    /// restored before this method returns.
-    pub unsafe fn retry_install(&self) -> Result<ProgramRef> {
-        let pending = (&mut *self.pending.get()).take().ok_or(Error::State)?;
-        let key = pending.template.key();
-        match install(
-            &mut *self.entries.get(),
-            key,
-            pending.template,
-            pending.binding,
-            pending.slot,
-        ) {
-            Ok(reference) => {
-                self.program.set(Some(reference));
-                Ok(reference)
-            }
-            Err((error, template)) => {
-                *self.pending.get() = Some(PendingInstall {
-                    template,
-                    binding: pending.binding,
-                    slot: pending.slot,
-                });
-                Err(error)
-            }
-        }
-    }
-
     /// Record and retain the complete one-row dense sampled Program from the
     /// original Qwen encoder. The caller still owns the slot lease and no GPU
     /// submission or Step is created here.
