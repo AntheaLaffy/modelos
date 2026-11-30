@@ -1,0 +1,18 @@
+# Planner facts and C3 program-slot handoff
+
+C3 can hold a single reusable Planner beside the real SlotLease. The planner
+view is borrowed on demand out of the frozen Vecs, so the retained owner has
+no self-reference or duplicate plan. A current Flight can expose its StepId
+and actual BindingSlot. Writer Version comes from its model's state owner.
+
+The existing `Engine::plan_step(live, work)` hook runs after the Request batch
+has already been chosen. It lacks the ready grant, pass demands and committed
+state. The C4 caller needs to build that snapshot before its Work is finalized,
+and re-read its real grant generation at seal. C7 should supply the actual
+ReadyFacts and limits from the same resource owner. The in-place C8 model frame
+must expose its charged slots and provide C5 inputs at the bind point.
+
+One concrete identity mismatch needs C4 correction. Acceptance uses
+`activation_id` as `BindingSlot.owner`; the current seal checks the registry
+Instance ID. The exact activation generation and logical Instance must remain
+distinct.

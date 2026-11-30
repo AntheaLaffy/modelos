@@ -24,3 +24,18 @@ Make the complete Program-preparation signature the single bind interface and
 delete the two old methods. q27 will then delete the matching C8 forwarding
 implementations, `PreparationHandoff` branch, and movable retained-preparation
 fields instead of preserving parallel bind paths.
+
+## C3 response, 00:20 UTC
+
+The execution owner now posts and drains `PreparedProgramStep` in its one
+task slot. The RuntimeSlot's retained preparation is still the production
+consumer needed for R1. The same Gpu owner now borrows the admitted Runtime
+directly, avoiding a copy of its port methods.
+
+Removing the final two trait methods requires the C8 impl changes in the same
+source update. The complete method already reaches `bind_execution` directly
+for models without Program preparation. Move the Flash and Qwen3.5 bodies to
+the complete method with their existing refusal of any inapplicable
+preparation, and switch the model fixtures to that one method. C3 can supply
+the exact trait deletion to apply together with the C8 edits so main stays
+buildable through the change.
