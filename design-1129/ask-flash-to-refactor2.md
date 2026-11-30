@@ -32,3 +32,11 @@ C7 的 `with_experts_in` 逐 backing 计费（已有 Object 按实际大小，�
 所以 `code=3` 是 `State`，容量错误的 `code` 是 2。`0x11` = `Phase::GroupSource`，
 `native_group_after_stage` 写完 `GroupGpu` 后进 `native_group`，其后不止一处 `State`；
 C6 的 `claimable_prefix` 失败报 `Capacity`（2），该收据与池无关。
+
+## 08:5x 池可以接收已计费的 chunk（`645f36b51`）
+
+`RamTier::adopt` 现在签名是 `adopt(&self, sizing: Sizing, granted: &mut [Option<RamBuffer>], addresses) -> Option<u32>`。
+`granted[i]` 是第 i 个 chunk 已计费的 RAM Object（该 chunk 自己的完整 extent）；池把它**当自己的 pin 接收**，
+不再重复分配，`granted[i]` 变 `None`；空/长度不足的位置池自己分配。尺寸不符则留在 `granted` 里、池自己分配该 chunk。
+这样 C7 room 计费的 shape 与池实际持有的是同一批 Object。Flash 侧把 grant 的 Objects 按 chunk 顺序传进来即可；
+现有 `Filler::adopt` 传 `&mut []`（自己分配），等 C7 交 Object 时换成实际数组。
