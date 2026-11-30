@@ -355,13 +355,10 @@ pub struct TemplateKey {
 /// A parsed graph, borrowed from the Image's bytes.
 #[derive(Clone, Copy)]
 pub struct Graph<'a> {
-    data: &'a [u8],
-    facts: u32,
-    buffers: u32,
-    stages: u32,
-    buffers_at: usize,
-    stages_at: usize,
-    names_at: usize,
+    facts: &'a [[u8; size_of::<u32>()]],
+    buffers: &'a [[u8; size_of::<BufferSpec>()]],
+    stages: &'a [[u8; size_of::<StageSpec>()]],
+    names: &'a [u8],
     shapes: &'a [ShapeClass<'a>],
     graph_version: u64,
     vocabulary_abi: u32,
@@ -375,27 +372,30 @@ fn read<T: Copy>(data: &[u8], at: usize) -> Result<T> {
     Ok(unsafe { core::ptr::read_unaligned(bytes.as_ptr().cast::<T>()) })
 }
 
+fn take_records<const WIDTH: usize>(
+    data: &[u8],
+    count: u32,
+) -> Result<(&[[u8; WIDTH]], &[u8])> {
+    let size = (count as usize).checked_mul(WIDTH).ok_or(Error::Invalid)?;
+    let (bytes, rest) = data.split_at_checked(size).ok_or(Error::Invalid)?;
+    Ok((bytes.as_chunks::<WIDTH>().0, rest))
+}
+
 impl<'a> Graph<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self> {
         let header: Header = read(data, 0)?;
         if header.magic != MAGIC || header.version != 1 || header.buffers as usize > MAX_BUFFERS {
             return Err(Error::Invalid);
         }
-        let buffers_at = size_of::<Header>() + header.facts as usize * size_of::<u32>();
-        let stages_at = buffers_at + header.buffers as usize * size_of::<BufferSpec>();
-        let names_at = stages_at + header.stages as usize * size_of::<StageSpec>();
-        let end = names_at
-            .checked_add(header.names_bytes as usize)
-            .ok_or(Error::Invalid)?;
-        let data = data.get(..end).ok_or(Error::Invalid)?;
+        let (facts, rest) = take_records(&data[size_of::<Header>()..], header.facts)?;
+        let (buffers, rest) = take_records(rest, header.buffers)?;
+        let (stages, rest) = take_records(rest, header.stages)?;
+        let names = rest.get(..header.names_bytes as usize).ok_or(Error::Invalid)?;
         let graph = Self {
-            data,
-            facts: header.facts,
-            buffers: header.buffers,
-            stages: header.stages,
-            buffers_at,
-            stages_at,
-            names_at,
+            facts,
+            buffers,
+            stages,
+            names,
             shapes: &[],
             graph_version: 0,
             vocabulary_abi: 0,
@@ -492,42 +492,29 @@ impl<'a> Graph<'a> {
     }
 
     pub fn facts(&self) -> u32 {
-        self.facts
+        self.facts.len() as u32
     }
     pub fn fact(&self, index: u32) -> Result<u32> {
-        if index >= self.facts {
-            return Err(Error::Invalid);
-        }
-        read(self.data, size_of::<Header>() + index as usize * size_of::<u32>())
+        self.facts
+            .get(index as usize)
+            .map(|&bytes| u32::from_le_bytes(bytes))
+            .ok_or(Error::Invalid)
     }
     pub fn buffers(&self) -> u32 {
-        self.buffers
+        self.buffers.len() as u32
     }
     pub fn buffer(&self, index: u32) -> Result<BufferSpec> {
-        if index >= self.buffers {
-            return Err(Error::Invalid);
-        }
-        read(
-            self.data,
-            self.buffers_at + index as usize * size_of::<BufferSpec>(),
-        )
+        read(self.buffers.get(index as usize).ok_or(Error::Invalid)?, 0)
     }
     pub fn stages(&self) -> u32 {
-        self.stages
+        self.stages.len() as u32
     }
     pub fn stage(&self, index: u32) -> Result<StageSpec> {
-        if index >= self.stages {
-            return Err(Error::Invalid);
-        }
-        read(
-            self.data,
-            self.stages_at + index as usize * size_of::<StageSpec>(),
-        )
+        read(self.stages.get(index as usize).ok_or(Error::Invalid)?, 0)
     }
     /// The NUL-terminated name at `offset` in the names.
     pub fn name(&self, offset: u32) -> Result<&'a str> {
-        let names = &self.data[self.names_at..];
-        let tail = names.get(offset as usize..).ok_or(Error::Invalid)?;
+        let tail = self.names.get(offset as usize..).ok_or(Error::Invalid)?;
         let n = tail.iter().position(|&b| b == 0).ok_or(Error::Invalid)?;
         core::str::from_utf8(&tail[..n]).map_err(|_| Error::Invalid)
     }
@@ -562,7 +549,7 @@ impl<'a> Graph<'a> {
         mut visit: impl FnMut(usize, u64, u64),
     ) -> Result<u64> {
         let mut at = 0u64;
-        for i in 0..self.buffers {
+        for i in 0..self.buffers() {
             let start = at.checked_add(255).ok_or(Error::Capacity)? & !255;
             let bytes = self.buffer_bytes(i, rows)?;
             at = start.checked_add(bytes).ok_or(Error::Capacity)?;

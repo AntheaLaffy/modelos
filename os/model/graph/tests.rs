@@ -305,6 +305,9 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
 #[test]
 fn a_malformed_graph_is_refused() {
     let mut data = toy();
+    for len in 0..data.len() {
+        assert!(Graph::parse(&data[..len]).is_err(), "truncated to {len} bytes");
+    }
     data[0] = b'X';
     assert!(Graph::parse(&data).is_err(), "magic");
     let mut b = Builder::default();
