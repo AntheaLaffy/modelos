@@ -53,8 +53,7 @@ pub struct ProgramPreparation<'a> {
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
     entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
     pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
-    program: Cell<Option<ProgramRef>>,
-    geometry: Cell<Option<Geometry>>,
+    cache: Cell<Option<(Geometry, ProgramRef)>>,
 }
 
 /// Regions simultaneously owned by a prepared Program and its CPU peers.
@@ -177,8 +176,7 @@ impl<'a> ProgramPreparation<'a> {
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
             entries: UnsafeCell::new([None]),
             pending: UnsafeCell::new(None),
-            program: Cell::new(None),
-            geometry: Cell::new(None),
+            cache: Cell::new(None),
         })
     }
 
@@ -211,9 +209,9 @@ impl<'a> ProgramPreparation<'a> {
         self.worker_copy_max
     }
     pub(super) fn cached(&self, geometry: Geometry) -> Option<ProgramRef> {
-        (self.geometry.get() == Some(geometry))
-            .then(|| self.program.get())
-            .flatten()
+        self.cache
+            .get()
+            .and_then(|(key, program)| (key == geometry).then_some(program))
     }
 
     /// # Safety
@@ -224,8 +222,7 @@ impl<'a> ProgramPreparation<'a> {
         *self.entries.get() = [None];
         *self.pending.get() = None;
         *self.template.get() = None;
-        self.program.set(None);
-        self.geometry.set(None);
+        self.cache.set(None);
         let (descriptors, push, relocations) = self.template_memory;
         *self.template.get() = Some(TemplateAliases {
             descriptors: &mut *descriptors,
@@ -441,8 +438,7 @@ impl<'a> ProgramPreparation<'a> {
             backing,
         ) {
             Ok(reference) => {
-                self.geometry.set(Some(geometry));
-                self.program.set(Some(reference));
+                self.cache.set(Some((geometry, reference)));
                 Ok(reference)
             }
             Err((error, template)) => {
@@ -524,7 +520,7 @@ impl<'a> ProgramPreparation<'a> {
         )?;
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
-        if self.program.get().is_some() || (&*self.pending.get()).is_some() {
+        if self.cache.get().is_some() || (&*self.pending.get()).is_some() {
             self.recycle_template();
         }
         let (mut storage, relocations) =
