@@ -636,25 +636,30 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
         bytes_per_thread: 256,
         tpc_slots: 512,
     };
-    let start = |desc, push| {
+    fn start<'a>(
+        desc: &'a mut [u8],
+        push: &'a mut [u32],
+        windows: &'a DriverWindows,
+        local: &'a LocalStorage,
+    ) -> Sequence<'a> {
         Sequence::new(
             desc,
             0x500000000,
             push,
-            &windows,
-            &local,
+            windows,
+            local,
             0x60000a000,
             91,
             false,
         )
         .unwrap()
-    };
+    }
     let mut desc = [0; 256];
     let mut push = [0; 128];
-    let mut sequence = start(&mut desc, &mut push);
+    let mut sequence = start(&mut desc, &mut push, &windows, &local);
     let mut direct_desc = [0; 256];
     let mut direct_push = [0; 128];
-    let mut direct = start(&mut direct_desc, &mut direct_push);
+    let mut direct = start(&mut direct_desc, &mut direct_push, &windows, &local);
     let sink = 0x710000000;
     let emit = |sequence: &mut Sequence<'_>, _op: &str, _, _, operands: &[Resolved]| {
         let operand = operands[0];
@@ -670,14 +675,14 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
     for source in [0x2000_0004, 0x2000_0024, 0x2000_000c] {
         direct.copy(source, sink, 4).unwrap();
     }
-    let program = sequence.finish_image().unwrap();
-    let original = direct.finish_image().unwrap();
-    assert_eq!(program.recording().copies, 3);
-    assert_eq!(program.push_words(), original.push_words());
+    let program = sequence.finish().unwrap();
+    let original = direct.finish().unwrap();
+    assert_eq!(program.copies, 3);
+    assert_eq!(push[..program.words], direct_push[..original.words]);
 
     let mut failed_desc = [0; 256];
     let mut failed_push = [0; 128];
-    let mut sequence = start(&mut failed_desc, &mut failed_push);
+    let mut sequence = start(&mut failed_desc, &mut failed_push, &windows, &local);
     sequence.copy(0x2000_0004, sink, 4).unwrap();
     assert_eq!(
         compose_program(
@@ -695,7 +700,7 @@ fn regions_bind_distinct_operands_in_one_program_and_failure_prevents_sealing() 
         ),
         Err(gpu::Error::Unsupported)
     );
-    assert!(matches!(sequence.finish_image(), Err(gpu::Error::Invalid)));
+    assert!(matches!(sequence.finish(), Err(gpu::Error::Invalid)));
 }
 
 #[test]

@@ -1264,27 +1264,13 @@ impl<'a> Sequence<'a> {
         self.finish_recording()
     }
 
-    /// Finish either producer's Sequence and borrow exactly its command
-    /// spans. Keep this CPU source private while it is borrowed. A GPU
-    /// submission still needs its own binding and retained destination.
-    pub fn finish_image(mut self) -> Result<RecordedProgram<'a>> {
-        let recording = self.finish_recording()?;
-        Ok(self.recorded_image(recording))
-    }
-
     /// Finish a Program and require a complete relocation manifest.
     pub fn finish_relocatable(
         mut self,
     ) -> Result<(RecordedProgram<'a>, RecordedRelocations<'a>)> {
         let recording = self.finish_recording()?;
         let trace = self.relocations.take().ok_or(Error::Unsupported)?;
-        let image = self.recorded_image(recording);
-        let relocations = trace.finish(&image)?;
-        Ok((image, relocations))
-    }
-
-    fn recorded_image(self, recording: Recording) -> RecordedProgram<'a> {
-        RecordedProgram {
+        let image = RecordedProgram {
             layout: RecordedLayout {
                 descriptor_va: self.base,
                 descriptor_source: self.descriptor_upload.map(|(source, _)| source),
@@ -1298,7 +1284,9 @@ impl<'a> Sequence<'a> {
             recording,
             descriptors: &self.stage[..recording.bytes],
             push_words: &self.push[..recording.words],
-        }
+        };
+        let relocations = trace.finish(&image)?;
+        Ok((image, relocations))
     }
 
     fn finish_recording(&mut self) -> Result<Recording> {
@@ -1547,6 +1535,7 @@ mod encoding_tests {
         let op = op();
         let mut stage = Stage([0; 8192]);
         let mut push = [0; 128];
+        let mut sites = [RelocationSlot::EMPTY; 8];
         let mut sequence = Sequence::new(
             &mut stage.0,
             0x500000000,
@@ -1557,7 +1546,8 @@ mod encoding_tests {
             91,
             false,
         )
-        .unwrap();
+        .unwrap()
+        .with_relocations(&mut sites);
         let arguments = sequence
             .kernel_with_arguments(
                 &prototype(),
@@ -1578,7 +1568,7 @@ mod encoding_tests {
                 0,
             )
             .unwrap();
-        let image = sequence.finish_image().unwrap();
+        let (image, _) = sequence.finish_relocatable().unwrap();
         let first_layout = image.kernel_layout(arguments).unwrap();
         let second_layout = image.kernel_layout(second).unwrap();
         assert_eq!(first_layout.qmd, 2048);
@@ -2097,7 +2087,7 @@ mod encoding_tests {
             sequence.import_captured(&[1, 2, 3], &mut scratch, |_| unreachable!()),
             Err(Error::Bounds)
         );
-        assert!(matches!(sequence.finish_image(), Err(Error::Invalid)));
+        assert!(matches!(sequence.finish(), Err(Error::Invalid)));
     }
 
     #[test]
@@ -2135,8 +2125,7 @@ mod encoding_tests {
             })
             .unwrap();
         packet[7] = 7;
-        let image = sequence.finish_image().unwrap();
-        let done = image.recording();
+        let done = sequence.finish().unwrap();
         assert_eq!((done.packets, done.roots, done.kernels), (1, 1, 1));
         // The root names the packet's own first launch, then the Program's
         // release follows the packet's words: without the root nothing rings
@@ -2195,13 +2184,12 @@ mod encoding_tests {
         sequence
             .import_captured(&raw, &mut [0; 103], |_| Ok(()))
             .unwrap();
-        let image = sequence.finish_image().unwrap();
-        assert_eq!(image.recording().first_root, base);
-        assert_eq!(read_qmd(image.descriptors())[6], 0xface);
+        let done = sequence.finish().unwrap();
+        assert_eq!(done.first_root, base);
+        assert_eq!(read_qmd(&stage.0[..done.bytes])[6], 0xface);
 
         packet[100] = (base >> 8) as u32;
-        assert!(image
-            .push_words()
+        assert!(push[..done.words]
             .windows(packet.len())
             .any(|words| words == packet));
     }
@@ -2259,27 +2247,25 @@ mod encoding_tests {
         sequence.copy(0x700000000, 0x710000000, 4096).unwrap();
         let tail = kernel(&mut sequence).unwrap();
 
-        let program = sequence.finish_image().unwrap();
-        let recording = program.recording();
+        let recording = sequence.finish().unwrap();
         assert_eq!(
             (recording.kernels, recording.roots, recording.packets),
             (5, 5, 1)
         );
         assert_eq!(recording.first_root, base + 2048);
         let release = |kernel: KernelArguments| {
-            read_qmd(&program.descriptors()[kernel.qmd..kernel.qmd + 384])[17]
+            read_qmd(&stage[kernel.qmd..kernel.qmd + 384])[17]
         };
         assert!(release(first) < release(second));
         for kernel in [first, second] {
             let acquire = launch::acquire_pushbuffer(op.release_address, release(kernel)).unwrap();
-            assert!(program
-                .push_words()
+            assert!(push[..recording.words]
                 .windows(acquire.len())
                 .any(|words| words == acquire));
         }
         assert_eq!(release(tail), 91);
         let root = launch::pushbuffer(base + tail.qmd as u64).unwrap();
-        assert!(program.push_words().ends_with(&root));
+        assert!(push[..recording.words].ends_with(&root));
     }
 
     #[test]
@@ -2461,13 +2447,11 @@ mod encoding_tests {
         .unwrap();
         sequence.captured(&cfg, None).unwrap();
         sequence.captured(&cfg, Some((0x600040000, 2))).unwrap();
-        let image = sequence.finish_image().unwrap();
-        let done = image.recording();
+        let done = sequence.finish().unwrap();
         assert_eq!((done.kernels, done.roots), (2, 1));
-        assert_eq!(image.push_words().len(), done.words);
-        assert_eq!(image.descriptors().len(), 896);
-        let first = read_qmd(&image.descriptors()[0..384]);
-        let second = read_qmd(&image.descriptors()[512..896]);
+        assert_eq!(done.bytes, 896);
+        let first = read_qmd(&stage.0[0..384]);
+        let second = read_qmd(&stage.0[512..896]);
         // Code, constants and geometry are the captured ones.
         for i in [32, 33, 34, 35, 39, 40, 41, 42, 43] {
             assert_eq!(first[i], cfg[i]);
