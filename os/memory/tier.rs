@@ -135,34 +135,82 @@ pub struct Sizing {
     pub minimum_slots: u32,
 }
 impl Sizing {
-    /// The RAM one pool takes at this sizing: every chunk's blobs at
-    /// `stride`, and the key/clock/usage tables. `adopt` allocates exactly
-    /// these, and `POOL_CHUNKS` chunks bound the slot count, so a room check
-    /// before activation sees the pool the activation will get.
-    pub fn ram_bytes(&self) -> crate::Result<u64> {
+    /// The RAM the pool's blobs take at this sizing: every slot at
+    /// `stride`, sector rounded.
+    fn blobs(&self) -> crate::Result<u64> {
         let stride = self
             .stride
             .checked_add(4095)
             .ok_or(crate::Error::Capacity)?
             & !4095;
+        if stride == 0 || self.layers == 0 || self.experts == 0 || self.minimum_slots == 0 {
+            return Err(crate::Error::Invalid);
+        }
+        stride
+            .checked_mul(u64::from(self.slots()))
+            .ok_or(crate::Error::Capacity)
+    }
+    /// The key, clock and usage tables the pool names its slots in.
+    fn tables(&self) -> crate::Result<u64> {
         let keys = (self.layers as usize)
             .checked_mul(self.experts as usize)
             .ok_or(crate::Error::Capacity)?;
-        if stride == 0 || keys == 0 || self.minimum_slots == 0 {
+        if keys == 0 {
             return Err(crate::Error::Invalid);
         }
-        let tables = Tables::new(keys).ok_or(crate::Error::Capacity)?;
-        let slots = self.slots();
-        let pool = stride
-            .checked_mul(u64::from(slots))
-            .and_then(|n| n.checked_add(tables.bytes as u64))
-            .ok_or(crate::Error::Capacity)?;
-        Ok(pool)
+        Ok(Tables::new(keys).ok_or(crate::Error::Capacity)?.bytes as u64)
+    }
+    /// The RAM one pool takes at this sizing: its blobs and its tables.
+    /// `adopt` allocates exactly these at its `minimum_slots`, so a room
+    /// check before activation sees the pool the activation will get.
+    pub fn ram_bytes(&self) -> crate::Result<u64> {
+        self.blobs()?
+            .checked_add(self.tables()?)
+            .ok_or(crate::Error::Capacity)
     }
     /// The most slots this sizing may hold: its own minimum, up to the
     /// address tables' bound (`MAX_POOL`).
     pub fn slots(&self) -> u32 {
         (self.minimum_slots as usize).min(MAX_POOL) as u32
+    }
+    /// The one RAM backing and the two logical ranges on it that a pool at
+    /// this sizing takes, for publication in an expert requirement: the
+    /// slots' blobs, then their tables. Each chunk is 2 MiB aligned and the
+    /// tables are page aligned inside the same backing, so nothing is
+    /// charged twice and no Object exists until activation adopts them.
+    pub fn backing_and_regions(
+        &self,
+    ) -> crate::Result<(
+        crate::model::experts::Backing,
+        [crate::model::experts::Region; 2],
+    )> {
+        use crate::model::experts::{Backing, Region, RegionRole};
+        let blobs = self.blobs()?;
+        let tables = self.tables()?;
+        let backing = Backing {
+            tier: crate::resources::Tier::Ram,
+            bytes: blobs.checked_add(tables).ok_or(crate::Error::Capacity)?,
+            alignment: 2 << 20,
+            object: None,
+            version: 0,
+        };
+        Ok((
+            backing,
+            [
+                Region {
+                    role: RegionRole::Pool,
+                    backing: 0,
+                    offset: 0,
+                    bytes: blobs,
+                },
+                Region {
+                    role: RegionRole::Table,
+                    backing: 0,
+                    offset: blobs,
+                    bytes: tables,
+                },
+            ],
+        ))
     }
 }
 struct Tables {

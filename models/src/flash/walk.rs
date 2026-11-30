@@ -673,18 +673,8 @@ impl Filler {
         resident: &[u32],
         ram_keep: u16,
     ) -> core::result::Result<(), WeightReader> {
-        let mut stride = 0u64;
-        for layer in 0..model.live().residency.layers {
-            match model.experts().format(layer) {
-                Ok(f) => stride = stride.max(f.bytes),
-                Err(_) => return Err(reader),
-            }
-        }
-        let sizing = modelos_core::memory::tier::Sizing {
-            stride,
-            layers: model.live().residency.layers,
-            experts: model.live().residency.experts,
-            minimum_slots: model.live().plan.cap,
+        let Ok(sizing) = model.pool_sizing() else {
+            return Err(reader);
         };
         let addresses = self.addresses();
         if self.tier.adopt(sizing, &addresses).is_none() {
@@ -1350,12 +1340,7 @@ impl Filler {
     }
     /// A warm tier source already has an MMU-fenced GPU alias. This is only
     /// eligibility: the subsequent source Op pins/claims the actual slot.
-    pub(crate) fn prompt_gpu_source(
-        &self,
-        layer: u32,
-        expert: u32,
-        mappings: &[&Mapping],
-    ) -> bool {
+    pub(crate) fn prompt_gpu_source(&self, layer: u32, expert: u32, mappings: &[&Mapping]) -> bool {
         self.tier.slot_of(layer, expert).is_some_and(|slot| {
             let base = self.fills.gpu_chunks[slot as usize / POOL_CHUNK].load(Ordering::Acquire);
             base != 0

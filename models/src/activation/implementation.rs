@@ -114,6 +114,10 @@ pub struct FlashContext<'a> {
     /// and the walk's CPU kernel scratch.
     filler: flash::walk::Filler,
     scratch: UnsafeCell<core::mem::MaybeUninit<flash::walk::Scratch>>,
+    /// The pool this Image's Expert grid sizes, published to C7 as the
+    /// activation's expert demand before any slot is assigned. Its slices
+    /// borrow this charged frame for the grant's life.
+    pool_geometry: modelos_core::model::experts::PoolGeometry,
 }
 /// The cache slots a Flash context can name (the shipped Image names 12,317).
 pub const MAX_CACHE_SLOTS: usize = 16384;
@@ -243,6 +247,17 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
             blob: plan.cache_blob,
             slots: self.cache_named.get(),
         })
+    }
+    /// The pool's geometry, published at the activation's own generation:
+    /// C7 seals the grant at this identity and C6 keeps slots, victims and
+    /// I/O. No slot is reserved by answering.
+    fn expert_requirements(
+        &'a self,
+    ) -> Result<Option<modelos_core::model::experts::ExpertRequirements<'a>>> {
+        Ok(self
+            .pool_geometry
+            .is_pooled()
+            .then(|| self.pool_geometry.requirements()))
     }
     fn cache_ram(&self) -> bool {
         !self.model.experts().disk_initialization()
@@ -1111,6 +1126,17 @@ impl modelos_core::model::Factory for Models {
         let model = flash::Model::parse(directory.input()).map_err(|_| Error::Invalid)?;
         let state_contract = flash_state_contract(model.composed_draft_declared()?);
         let execution_rows = model.execution_rows();
+        // The pool this Image's Expert grid sizes, stated before activation
+        // so C7's room query sees the same bytes `Filler::adopt` takes.
+        // A captured Image that names no residency grid keeps the empty value.
+        let pool_geometry = match model.pool_sizing() {
+            Ok(sizing) => modelos_core::model::experts::PoolGeometry::new(
+                1,
+                model.live().plan.staging_cap,
+                &sizing,
+            )?,
+            Err(_) => modelos_core::model::experts::PoolGeometry::NONE,
+        };
         let context = storage.as_mut_ptr().cast::<FlashContext<'a>>();
         context.write(FlashContext {
             model,
@@ -1152,6 +1178,7 @@ impl modelos_core::model::Factory for Models {
             cache_filled: core::cell::Cell::new(0),
             filler: flash::walk::Filler::new(),
             scratch: UnsafeCell::new(core::mem::MaybeUninit::uninit()),
+            pool_geometry,
         });
         // The context is pinned in its charged owner frame for `'a`. Point
         // the Image's one shape at the pass stored in that same frame.

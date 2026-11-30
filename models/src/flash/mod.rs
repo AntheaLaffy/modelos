@@ -405,6 +405,23 @@ impl<'a> Model<'a> {
     pub fn experts(&self) -> &Experts<'a> {
         &self.experts
     }
+    /// The pool this Image's Expert grid sizes: its largest blob sector
+    /// rounded, at the Live plan's maximum miss set. `Filler::adopt` takes
+    /// the same value, so a requirement published from it describes the
+    /// pool the activation will adopt.
+    pub fn pool_sizing(&self) -> Result<modelos_core::memory::tier::Sizing> {
+        let live = self.live();
+        let mut stride = 0u64;
+        for layer in 0..live.residency.layers {
+            stride = stride.max(self.experts.format(layer)?.bytes);
+        }
+        Ok(modelos_core::memory::tier::Sizing {
+            stride,
+            layers: live.residency.layers,
+            experts: live.residency.experts,
+            minimum_slots: live.plan.cap,
+        })
+    }
     /// Bind the selected state slot to the Engine's retained Object leases.
     /// Slot0 obeys the same complete-span/actual-generation checks as others.
     pub fn bind_slot<'b>(

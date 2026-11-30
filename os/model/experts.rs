@@ -11,6 +11,7 @@
 //! Nothing here selects a strategy, allocates a slot, posts a copy or
 //! executes work. `memory::tier` owns pool slots; `resources::Op` carries
 //! `Producer` and `Release`. This module is the value seam between them.
+use crate::memory::tier::Sizing;
 use crate::memory::ObjectId;
 use crate::resources::{Producer, Release, Rows, Tier};
 use crate::{Error, Result};
@@ -145,5 +146,102 @@ impl<'a> ExpertRequirements<'a> {
             }
         }
         Ok(total)
+    }
+}
+
+/// One pool's published geometry, owned so an admitted Model can keep it in
+/// its charged frame and lend the requirement out for the grant's life.
+///
+/// The pool is one RAM backing: the slot blobs, then the key/clock/usage
+/// tables. Both ranges name that backing, so C7 charges it once and still
+/// sees each range.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PoolGeometry {
+    generation: u64,
+    staging: u32,
+    slots: u32,
+    /// `backing[0]` when `pooled`, the empty value otherwise.
+    backing: Backing,
+    regions: [Region; 2],
+    pooled: bool,
+}
+
+impl Default for PoolGeometry {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+impl PoolGeometry {
+    /// The requirement an Image without an expert pool publishes.
+    pub const NONE: Self = Self {
+        generation: 0,
+        staging: 0,
+        slots: 0,
+        backing: Backing {
+            tier: Tier::Ram,
+            bytes: 0,
+            alignment: 0,
+            object: None,
+            version: 0,
+        },
+        regions: [
+            Region {
+                role: RegionRole::Pool,
+                backing: 0,
+                offset: 0,
+                bytes: 0,
+            },
+            Region {
+                role: RegionRole::Table,
+                backing: 0,
+                offset: 0,
+                bytes: 0,
+            },
+        ],
+        pooled: false,
+    };
+    /// Describe the pool `sizing` adopts at `generation`: its slot blobs and
+    /// its tables, one backing, two ranges. Nothing is allocated; the value
+    /// states what the activation will take.
+    pub fn new(generation: u64, staging: u32, sizing: &Sizing) -> Result<Self> {
+        if generation == 0 {
+            return Err(Error::Invalid);
+        }
+        let (backing, regions) = sizing.backing_and_regions()?;
+        let pool = Self {
+            generation,
+            staging,
+            slots: sizing.slots(),
+            backing,
+            regions,
+            pooled: true,
+        };
+        pool.requirements().check()?;
+        Ok(pool)
+    }
+    /// The requirement this geometry publishes. Its slices borrow this
+    /// value, which the Model keeps charged for the grant's life.
+    pub const fn requirements(&self) -> ExpertRequirements<'_> {
+        if !self.pooled {
+            return ExpertRequirements {
+                generation: self.generation,
+                staging: self.staging,
+                slots: self.slots,
+                backings: &[],
+                regions: &[],
+            };
+        }
+        ExpertRequirements {
+            generation: self.generation,
+            staging: self.staging,
+            slots: self.slots,
+            backings: core::slice::from_ref(&self.backing),
+            regions: &self.regions,
+        }
+    }
+    /// Whether this geometry describes a pool at all.
+    pub const fn is_pooled(&self) -> bool {
+        self.pooled
     }
 }
