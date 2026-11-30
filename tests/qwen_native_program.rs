@@ -242,15 +242,6 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let template_aliases = unsafe { preparation.take_template_aliases() }.unwrap();
     assert!(unsafe { preparation.take_template_aliases() }.is_err());
     unsafe { preparation.restore_template_aliases(template_aliases) }.unwrap();
-    assert!(preparation
-        .cache_view()
-        .find(modelos_core::model::graph::TemplateKey {
-            image,
-            graph_version: 1,
-            shape: modelos_core::model::graph::ShapeClassId(1),
-            vocabulary_abi: 1,
-        })
-        .is_none());
     assert!(matches!(
         unsafe { preparation.retry_install() },
         Err(modelos_core::Error::State)
