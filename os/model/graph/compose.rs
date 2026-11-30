@@ -41,11 +41,10 @@ pub fn compose<E>(
     }
     let mut buffers = [None; MAX_BUFFERS];
     graph
-        .visit_layout(rows, |index, offset, bytes| {
+        .visit_layout(rows, |index, span| {
             buffers[index] = arena
-                .checked_add(offset)
-                .filter(|start| start.checked_add(bytes).is_some())
-                .map(|address| (address, bytes));
+                .checked_add(span.end)
+                .map(|_| (arena + span.start, span.end - span.start));
         })
         .map_err(&graph_error)?;
     let mut resolved = [Resolved::default(); OPERANDS];
