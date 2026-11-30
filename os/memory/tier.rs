@@ -842,6 +842,17 @@ impl RamTier {
             None => 0,
         }
     }
+    /// The slots a Step may take now, for a grant that admitted `granted`
+    /// slots: `None` when this pool is not the one that grant charged (fewer
+    /// slots than it admits, or no pool at all). C7 seals the generation and
+    /// the granted span; C6 publishes the free count inside it, never a count
+    /// C7 could infer for itself.
+    pub fn available_within(&self, granted: u32) -> Option<u32> {
+        if !self.ready() || self.pool_slots.get() < granted {
+            return None;
+        }
+        Some(self.available())
+    }
     /// Largest ordered source prefix that can be held without replacing a
     /// profile-kept blob or another assignment's live pin. This reads only
     /// metadata; assign() still claims the slots and provides no I/O fence.
@@ -1665,6 +1676,56 @@ mod shrink_tests {
             assert_eq!(u64::from(tier.available()), held);
             assert!(tier.slots() >= tier.available());
             tier.retire().unwrap();
+        }
+    }
+    #[test]
+    fn a_step_sees_no_free_count_for_a_span_this_pool_never_charged() {
+        unsafe {
+            use crate::memory::{ObjectMemory, Range};
+            struct Restore(Option<ObjectMemory<{ objects::OBJECTS }, { objects::RANGES }>>);
+            impl Drop for Restore {
+                fn drop(&mut self) {
+                    unsafe {
+                        objects::with_memory(|m| *m = self.0.take().unwrap());
+                    }
+                }
+            }
+            let _serial = objects::SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+            let mut backing = std::vec![0u64; (16 << 20) / 8].into_boxed_slice();
+            let _restore = Restore(Some(objects::with_memory(|m| {
+                core::mem::replace(m, ObjectMemory::new(objects::NAMESPACE))
+            })));
+            objects::add_ram(Range {
+                address: backing.as_mut_ptr() as u64,
+                bytes: (backing.len() * 8) as u64,
+            })
+            .unwrap();
+            let cpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let gpu = core::array::from_fn(|_| AtomicU64::new(0));
+            let addresses = ChunkAddresses {
+                cpu: &cpu,
+                gpu: &gpu,
+            };
+            let sizing = Sizing {
+                stride: 4096,
+                layers: 4,
+                experts: 512,
+                minimum_slots: 1,
+            };
+            let tier = RamTier::new();
+            assert_eq!(tier.available_within(1), None, "no pool answers nothing");
+            let slots = tier.adopt(sizing, &mut [], &addresses).unwrap();
+            // The grant's own span answers with the live count; a wider span
+            // is another pool's, so it gets no number rather than a clamped one.
+            assert_eq!(tier.available_within(slots), Some(tier.available()));
+            assert!(tier.available() > 0);
+            assert_eq!(tier.available_within(slots + 1), None);
+            tier.retire().unwrap();
+            assert_eq!(
+                tier.available_within(slots),
+                None,
+                "a retired pool answers nothing"
+            );
         }
     }
     #[test]
