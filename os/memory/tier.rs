@@ -160,18 +160,32 @@ impl Sizing {
         }
         Ok(Tables::new(keys).ok_or(crate::Error::Capacity)?.bytes as u64)
     }
-    /// The RAM one pool takes at this sizing: its blobs and its tables.
-    /// `adopt` allocates exactly these at its `minimum_slots`, so a room
-    /// check before activation sees the pool the activation will get.
+    /// The RAM the pool's blobs and tables take at its guaranteed slot
+    /// count (`slots`): the floor `adopt` never goes below. Adoption fills
+    /// free room above the floor up to `MAX_POOL`, so this is the part a
+    /// room check can hold C7 to; the excess comes out of the Instance's
+    /// own RAM share, which `ram_room` already bounds.
     pub fn ram_bytes(&self) -> crate::Result<u64> {
         self.blobs()?
             .checked_add(self.tables()?)
             .ok_or(crate::Error::Capacity)
     }
-    /// The most slots this sizing may hold: its own minimum, up to the
-    /// address tables' bound (`MAX_POOL`).
+    /// The slots a pool at this sizing guarantees: the Image's own maximum
+    /// miss set, up to the address tables' bound (`MAX_POOL`).
     pub fn slots(&self) -> u32 {
         (self.minimum_slots as usize).min(MAX_POOL) as u32
+    }
+    /// The slots `adopt` takes from `room`: every slot the room pays for,
+    /// never below a pool's guaranteed `slots` and never past its tables.
+    /// `adopt` sizes its pool with this, at the same sector-rounded stride
+    /// and floor `grow` uses (`pool_slots`), so a room check before
+    /// activation sees the count adoption will take.
+    pub fn slots_at(&self, room: u64) -> u32 {
+        let stride = self.stride.saturating_add(4095) & !4095;
+        match (stride, self.minimum_slots) {
+            (0, _) | (_, 0) => 0,
+            _ => pool_slots(room, stride, self.slots() as usize) as u32,
+        }
     }
     /// The one RAM backing and the two logical ranges on it that a pool at
     /// this sizing takes, for publication in an expert requirement: the
@@ -358,7 +372,7 @@ impl RamTier {
             return None;
         }
         let layout = Tables::new(keys)?;
-        let want = pool_slots(ram_room(self.owner(), 0), stride, minimum);
+        let want = sizing.slots_at(ram_room(self.owner(), 0)) as usize;
         let chunks = &mut *self.pool.get();
         let mut have = 0usize;
         for chunk in chunks.iter_mut() {
@@ -838,17 +852,45 @@ mod sizing_tests {
     use super::{Sizing, MAX_POOL, POOL_CHUNK};
 
     #[test]
-    fn a_sizing_reports_the_pool_it_actually_adopts() {
+    fn a_sizing_states_the_floor_its_pool_never_goes_below() {
         let sizing = Sizing {
             stride: 4096,
             layers: 4,
             experts: 8,
             minimum_slots: 16,
         };
-        // One minimum-sized pool: 16 slots at a page each, plus its tables.
+        // The floor: 16 slots at a page each, plus its tables.
         let ram = sizing.ram_bytes().unwrap();
         assert!(ram >= 16 * 4096, "the blobs themselves: {ram}");
         assert_eq!(sizing.slots(), 16);
+    }
+
+    #[test]
+    fn room_above_the_floor_sizes_the_pool_a_room_check_predicted() {
+        let sizing = Sizing {
+            stride: 4096,
+            layers: 4,
+            experts: 8,
+            minimum_slots: 16,
+        };
+        // Exactly the floor: no extra slot, whatever the room.
+        assert_eq!(
+            sizing.slots_at(16 * 4096),
+            sizing.slots(),
+            "a floor-sized room adds nothing"
+        );
+        // Room for the floor plus 403 slots is the pool `adopt` takes.
+        assert_eq!(sizing.slots_at((16 + 403) * 4096), 16 + 403);
+        // No room at all still cannot go below the Image's miss set.
+        assert_eq!(sizing.slots_at(0), 16);
+        // A stride, not a page, is the unit: 3 slots of room is one slot.
+        let wide = Sizing {
+            stride: 3 * 4096,
+            minimum_slots: 1,
+            ..sizing
+        };
+        assert_eq!(wide.slots_at(3 * 4096), 1);
+        assert_eq!(wide.slots_at(6 * 4096), 2);
     }
 
     #[test]

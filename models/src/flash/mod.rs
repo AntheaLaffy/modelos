@@ -407,8 +407,8 @@ impl<'a> Model<'a> {
     }
     /// The pool this Image's Expert grid sizes: its largest blob sector
     /// rounded, at the Live plan's maximum miss set. `Filler::adopt` takes
-    /// the same value, so a requirement published from it describes the
-    /// pool the activation will adopt.
+    /// the same value, so a requirement published from it names the floor
+    /// that adoption never goes below.
     pub fn pool_sizing(&self) -> Result<modelos_core::memory::tier::Sizing> {
         let live = self.live();
         let mut stride = 0u64;
