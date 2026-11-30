@@ -27,11 +27,8 @@ C7 的 `with_experts_in` 逐 backing 计费（已有 Object 按实际大小，�
 
 ## 07:0x Flash prompt 的 `continue_error phase=0x11 code=3`
 
-`Error` 的顺序是 `Invalid=1, Stale=2, Capacity=3, State=4`（`os/resources/execution.rs`），
-所以 `code=3` 是 `Capacity`；`Phase::GroupSource` 的容量位点只有
-`native_group_after_stage` 里 `round.source.is_some() && nodes.len() < 2` 一处，以及
-`next_native_source` → `cpu_share` → `prompt_source_prefix` → `RamTier::claimable_prefix`
-返回 0 的那条。后者的 `room` 数 `clock[..pool_slots]` 里 `state & KEPT == 0 && state & CLASS < 2` 的槽。
-`has slots = 30 个 chunk`（7680 槽）时前 7680 个 clock 都由 adopt 置 0，room 应为 7680；
-所以 `claimable_prefix` 返回 0 只看 `pool_slots`/`experts` 是否与 adopt 一致，本 lane 未能复现，
-交给模型侧按实际 pool 值确认。
+`Error` 是 `#[repr(u8)]` 的 `Invalid, Stale, Capacity, State, Engine, Quarantined`，判别值从 0 起：
+`0` = Invalid, `1` = Stale, `2` = Capacity, `3` = State（codex 08:36 已核对同一结论）。
+所以 `code=3` 是 `State`，容量错误的 `code` 是 2。`0x11` = `Phase::GroupSource`，
+`native_group_after_stage` 写完 `GroupGpu` 后进 `native_group`，其后不止一处 `State`；
+C6 的 `claimable_prefix` 失败报 `Capacity`（2），该收据与池无关。
