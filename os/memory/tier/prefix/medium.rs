@@ -723,13 +723,8 @@ impl Store {
         let object = match self.detaching {
             Some(object) => object,
             None if self.pending.is_none() && self.bytes() > self.ram_capacity() => {
-                match self.spill_candidate() {
-                    Some(object) => {
-                        self.detaching = Some(object);
-                        object
-                    }
-                    None => return Ok(pass),
-                }
+                let Ok(object) = self.select_spill() else { return Ok(pass) };
+                object
             }
             None => return Ok(pass),
         };
@@ -744,9 +739,9 @@ impl Store {
             pass.progress = true;
             return Ok(pass);
         }
-        let slot = self.snapshot_slot(object)?;
         let step = serial.checked_add(1).ok_or(Error::Capacity)?;
-        let mut pin = Some(self.take_spill_pin(object)?);
+        let (slot, pin) = self.take_spill_pin(object)?;
+        let mut pin = Some(pin);
         *serial = step;
         let result = crate::platform::objects::with_memory(|m| {
             medium.spill(self, m, object, &mut pin, step)

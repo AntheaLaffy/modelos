@@ -199,7 +199,7 @@ impl Store {
     /// # Safety
     /// All CPU/GPU/DMA aliases are joined; retain the returned pin on refusal.
     #[cfg(feature = "kernel")]
-    pub unsafe fn take_spill_pin(&mut self, object: ObjectId) -> Result<Lease> {
+    pub(super) unsafe fn take_spill_pin(&mut self, object: ObjectId) -> Result<(usize, Lease)> {
         if self.pending.is_some() || self.disk_busy() {
             return Err(Error::State);
         }
@@ -211,7 +211,7 @@ impl Store {
         match f.buffer.take().ok_or(Error::State)?.into_lease() {
             Ok(pin) => {
                 f.planned = true;
-                Ok(pin)
+                Ok((slot, pin))
             }
             Err((_, buffer)) => {
                 f.buffer = Some(buffer);
