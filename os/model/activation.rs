@@ -504,17 +504,16 @@ pub trait Model<'a> {
     /// preparation already retained by the model.
     /// # Safety
     /// The handoff aliases the activation owner's fenced preparation storage.
-    /// Its backing and every identity capability remain live through retire.
+    /// The Image and the preparation backings remain live through retire.
     unsafe fn initialize_program_preparation(
         &self,
         owner: u64,
-        preparation: crate::model::PreparationBinding<'a>,
+        image: crate::memory::ObjectId,
+        preparation: crate::model::PreparationHandoff<'a>,
     ) -> Result<()>;
-    /// Transfer the execution binding and the live capabilities used by its
-    /// cache. Fixed Program preparation was retained before this operation.
+    /// Transfer the execution binding after retaining fixed Program preparation.
     /// # Safety
-    /// The same resource, fence and exclusion contract applies. Every identity
-    /// belongs to this activation and remains live through the returned Binding.
+    /// This activation owns the actual backings through the returned Binding.
     #[allow(clippy::too_many_arguments)]
     unsafe fn bind_execution(
         &'a self,

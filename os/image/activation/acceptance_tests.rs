@@ -51,11 +51,6 @@ pub(super) fn preparation_fixture(started: u64) -> Acceptance {
             slot: 2,
             generation: 3,
         },
-        instance_object: crate::memory::ObjectId {
-            namespace: 12,
-            slot: 4,
-            generation: 5,
-        },
         done: false,
         started,
         weights_done: false,
@@ -73,62 +68,6 @@ fn preparation_mapping_count_is_validated_before_raw_reference_publication() {
     assert_eq!(
         Acceptance::validate_preparation_mapping_count(&mappings, 1),
         Err(Error::State)
-    );
-}
-
-#[test]
-fn program_binding_identity_keeps_every_owner_capability() {
-    use crate::model::program::BindingDomain;
-
-    let stage = preparation_fixture(7);
-    let space = crate::memory::ObjectId {
-        namespace: 21,
-        slot: 6,
-        generation: 7,
-    };
-    let context = crate::memory::ObjectId {
-        namespace: 22,
-        slot: 8,
-        generation: 9,
-    };
-    let channel = crate::memory::ObjectId {
-        namespace: 23,
-        slot: 10,
-        generation: 11,
-    };
-    let identity = stage
-        .program_binding_identity(13, space, context, channel)
-        .unwrap();
-    let image = crate::memory::ObjectId {
-        namespace: 11,
-        slot: 2,
-        generation: 3,
-    };
-    let instance = crate::memory::ObjectId {
-        namespace: 12,
-        slot: 4,
-        generation: 5,
-    };
-    assert_eq!(identity.image(), image);
-    assert_eq!(
-        identity.domain(),
-        BindingDomain::new(13, instance, space, context, channel).unwrap()
-    );
-    assert_eq!(
-        stage.program_binding_identity(0, space, context, channel),
-        Err(Error::Invalid)
-    );
-    assert_eq!(
-        stage.program_binding_identity(
-            13,
-            space,
-            crate::memory::ObjectId {
-                generation: 0,
-                ..context
-            },
-            channel,
-        ),
-        Err(Error::Invalid)
     );
 }
 
@@ -472,11 +411,6 @@ fn ready_instance_keeps_handed_off_acceptance_until_engine_unload() {
             namespace: 11,
             slot: 2,
             generation: 3,
-        },
-        instance_object: crate::memory::ObjectId {
-            namespace: 12,
-            slot: 4,
-            generation: 5,
         },
         done: true,
         started: 0,

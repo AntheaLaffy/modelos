@@ -835,7 +835,8 @@ impl<'a> modelos_core::model::Model<'a> for FlashContext<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         _: u64,
-        _: modelos_core::model::PreparationBinding<'a>,
+        _: modelos_core::memory::ObjectId,
+        _: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         Err(Error::Invalid)
     }
@@ -1364,13 +1365,14 @@ impl<'a> modelos_core::model::Model<'a> for Context<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         owner: u64,
-        binding: modelos_core::model::PreparationBinding<'a>,
+        image: modelos_core::memory::ObjectId,
+        preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         let retained = &mut *self.preparation.get();
         if retained.is_some() {
             return Err(Error::State);
         }
-        *retained = Some(qwen::preparation::ProgramPreparation::new(owner, binding)?);
+        *retained = Some(qwen::preparation::ProgramPreparation::new(owner, image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

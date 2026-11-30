@@ -948,7 +948,7 @@ mod continuation {
             model::{
                 graph::{ShapeClassId, TemplateKey},
                 program::{
-                    install, test_support::Owner, BindingDomain, BindingKey, BindingSlots,
+                    install, test_support::Owner, BindingKey, BindingSlots,
                     SlotStorage,
                 },
             },
@@ -1027,9 +1027,7 @@ mod continuation {
             pass: None,
             vocabulary_abi: 1,
         };
-        let version = mapping.object();
         let binding = BindingKey {
-            domain: BindingDomain::new(activation, version, version, version, version).unwrap(),
             operands: [None; 3],
         };
         let template = ProgramTemplate::retain(
@@ -1047,7 +1045,8 @@ mod continuation {
         .ok()
         .unwrap();
         let entries = Box::leak(Box::new([None]));
-        let reference = unsafe { install(entries, key, template, binding, area, &[]) }
+        let lease = slots.reserve().unwrap().unwrap();
+        let reference = unsafe { install(entries, key, template, binding, &lease, &[]) }
             .ok()
             .unwrap();
         RetainedFixture {

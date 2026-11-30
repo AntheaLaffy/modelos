@@ -7,7 +7,7 @@ use crate::{
         page_tables::Mapping,
         program::{CoherentFlag, CopyOperands, ProgramTemplate, Recording, Storage},
     },
-    memory::{state::transfer::MappedRange, ObjectId},
+    memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
     step::{Node, Op, Release, State},
     Error, Result,
@@ -48,47 +48,9 @@ impl BindingSlot {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BindingDomain {
-    instance: ObjectId,
-    space: ObjectId,
-    context: ObjectId,
-    channel: ObjectId,
-    slot_owner: u64,
-}
-
-impl BindingDomain {
-    /// `slot_owner` is the activation that charged the slots. Use the same
-    /// owner value for the matching `BindingSlots`.
-    pub fn new(
-        slot_owner: u64,
-        instance: ObjectId,
-        space: ObjectId,
-        context: ObjectId,
-        channel: ObjectId,
-    ) -> Result<Self> {
-        if slot_owner == 0
-            || [instance, space, context, channel]
-                .iter()
-                .any(|owner| owner.generation == 0)
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
-            instance,
-            space,
-            context,
-            channel,
-            slot_owner,
-        })
-    }
-}
-
-/// The exact Mapping ranges used for the template's address operands and
-/// the domain that can interpret those addresses.
+/// The retained Mapping ranges used for the template's address operands.
 #[derive(Clone, Copy)]
 pub struct BindingKey<'a> {
-    pub domain: BindingDomain,
     /// Backed ports in patch order. An absent port contributes no operand.
     pub operands: [Option<MappedRange<'a>>; 3],
 }
@@ -96,13 +58,11 @@ pub struct BindingKey<'a> {
 impl PartialEq for BindingKey<'_> {
     fn eq(&self, other: &Self) -> bool {
         let mut other_ports = other.operands.iter().flatten().copied();
-        self.domain == other.domain
-            && self
-                .operands
-                .iter()
-                .flatten()
-                .copied()
-                .all(|a| other_ports.next().is_some_and(|b| a.same_view(b)))
+        self.operands
+            .iter()
+            .flatten()
+            .copied()
+            .all(|a| other_ports.next().is_some_and(|b| a.same_view(b)))
             && other_ports.next().is_none()
     }
 }
@@ -234,6 +194,12 @@ impl<'a> BindingSlots<'a> {
         })
     }
 
+    /// Whether this lease was taken from this pool's actual slot cells.
+    pub fn owns(&self, lease: &SlotLease<'_, 'a>) -> bool {
+        core::ptr::eq(lease.slot, &self.first)
+            || self.second.as_ref().is_some_and(|slot| core::ptr::eq(lease.slot, slot))
+    }
+
     pub fn reserve(&self) -> Result<Option<SlotLease<'_, 'a>>> {
         for (index, slot) in core::iter::once(&self.first)
             .chain(&self.second)
@@ -284,6 +250,7 @@ pub struct InstalledProgram<'a> {
     template: ProgramTemplate<'a>,
     recorded_for: BindingKey<'a>,
     recorded_slot: SlotStorage<'a>,
+    slot_owner: u64,
     copy_backings: &'a [MappedRange<'a>],
 }
 
@@ -295,7 +262,7 @@ impl<'a> InstalledProgram<'a> {
         relocated: bool,
     ) -> bool {
         let mut expected = self.recorded_for;
-        if relocated && expected.domain == key.domain {
+        if relocated {
             for operand in expected.operands.iter_mut().flatten() {
                 let Some(range) = self.in_slot(*operand, areas) else {
                     return false;
@@ -367,7 +334,7 @@ impl<'a> InstalledProgram<'a> {
 /// Install into the caller's stable entries. Any refusal returns the same
 /// retained template for retry or retirement and leaves the cache intact.
 /// # Safety
-/// The key, slot and Mapping ranges are the recorder's original operands.
+/// The key, lease and Mapping ranges are the recorder's original operands.
 /// Include stable COPY endpoint ranges outside the BindingKey in copy_backings.
 /// Their owners and the template's private buffers stay live through use.
 pub unsafe fn install<'a>(
@@ -375,9 +342,10 @@ pub unsafe fn install<'a>(
     key: TemplateKey,
     template: ProgramTemplate<'a>,
     recorded_for: BindingKey<'a>,
-    recorded_slot: SlotStorage<'a>,
+    slot: &SlotLease<'_, 'a>,
     copy_backings: &'a [MappedRange<'a>],
 ) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
+    let recorded_slot = slot.storage();
     let validated = (|| {
         if key != template.key() || key.image.generation == 0 {
             return Err(Error::Invalid);
@@ -389,7 +357,6 @@ pub unsafe fn install<'a>(
             .iter()
             .position(Option::is_none)
             .ok_or(Error::Capacity)?;
-        recorded_slot.validate()?;
         if copy_backings
             .iter()
             .any(|&range| recorded_slot.ranges().any(|area| area.overlaps(range)))
@@ -413,6 +380,7 @@ pub unsafe fn install<'a>(
         template,
         recorded_for,
         recorded_slot,
+        slot_owner: slot.identity().owner(),
         copy_backings,
     };
     let copies = record.template.recorded_copies().try_for_each(|(_, original)| {
@@ -426,8 +394,8 @@ pub unsafe fn install<'a>(
 }
 
 /// Materialize the template in its original slot or in an independently
-/// charged slot supported by its relocation manifest. The key names the
-/// domain and this slot's actual ports. A slot-local rows
+/// charged slot supported by its relocation manifest. The lease comes from
+/// the same slot pool. The key names this slot's actual ports. A slot-local rows
 /// or readback port must have the recorded offset in the acquired slot.
 /// # Safety
 /// Storage's CPU aliases are the actual exclusive views of these mapped
@@ -435,7 +403,7 @@ pub unsafe fn install<'a>(
 /// writable slot and device QMD. A patched address still names a retained
 /// Mapping with the original parameter's access rights. For relocation,
 /// all slot-local addresses in model arguments and data copies have
-/// declared patches. Remaining operands are stable in this binding domain.
+/// declared patches. Remaining operands retain their original Mappings.
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
@@ -452,7 +420,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
         .flatten()
         .find(|p| p.reference == program)
         .ok_or(Error::Stale)?;
-    if slot.identity().owner() != key.domain.slot_owner {
+    if slot.identity().owner() != record.slot_owner {
         return Err(Error::Stale);
     }
     let areas = slot.storage();

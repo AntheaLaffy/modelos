@@ -128,8 +128,7 @@ impl<'a> Channels<'a> {
                 outstanding: 0,
                 views: 1,
             });
-            let object = backing.object();
-            channel.attach(ptr::addr_of_mut!((*record).share), Some((object, object)));
+            channel.attach(ptr::addr_of_mut!((*record).share));
             ptr::addr_of_mut!((*record).aliases).write(Some(channel.aliases()));
             ptr::addr_of_mut!((*record).entries).write(entries);
             ptr::addr_of_mut!((*record).rm_handle).write(context.channel());
@@ -293,10 +292,7 @@ impl<'a> Channels<'a> {
         let table = crate::gpu::channel::Table::from_raw_parts(cpu, entries);
         let mut channel =
             Channel::inherit_engine(aliases, table, crate::gpu::channel::Engine::Compute)?;
-        let binding_objects = (&*ptr::addr_of!((*record).backing))
-            .as_ref()
-            .map(|context| (context.object(), held.object()));
-        channel.attach(ptr::addr_of_mut!((*record).share), binding_objects);
+        channel.attach(ptr::addr_of_mut!((*record).share));
         (*ptr::addr_of_mut!((*record).share)).views = views;
         self.views.push(held);
         Ok(Taken {
@@ -356,7 +352,6 @@ mod tests {
                     engine,
                 )
                 .unwrap();
-                let object = backing.object();
                 let record = slots.add(at);
                 record.write(Slot {
                     backing: Some(backing),
@@ -370,7 +365,7 @@ mod tests {
                     aliases: Some(aliases),
                     entries: 3,
                 });
-                channel.attach(ptr::addr_of_mut!((*record).share), Some((object, object)));
+                channel.attach(ptr::addr_of_mut!((*record).share));
                 ptr::addr_of_mut!((*record).channel).write(Some(channel));
             }
             let mut channels = Channels {
@@ -393,8 +388,6 @@ mod tests {
             assert_eq!((a.id, b.id), (0, 1));
             let low = (*slots).backing.as_ref().unwrap().object();
             let high = (*slots.add(1)).backing.as_ref().unwrap().object();
-            assert_eq!(a.channel.binding_objects(), Some((low, low)));
-            assert_eq!(b.channel.binding_objects(), Some((high, high)));
             assert!((*slots).channel.is_none() && (*slots.add(1)).channel.is_none());
             let c = channels.take_compute().unwrap();
             assert_eq!(
@@ -407,8 +400,6 @@ mod tests {
             let d_object = channels.views[1].object();
             assert_ne!(c_object, low);
             assert_ne!(d_object, high);
-            assert_eq!(c.channel.binding_objects(), Some((low, c_object)));
-            assert_eq!(d.channel.binding_objects(), Some((high, d_object)));
             // Two originals, a Graph view and a native copy consumed four
             // compute views. The fifth model must still share compute, even
             // though an unused copy context has fewer views.
@@ -450,8 +441,6 @@ mod tests {
                 let view = lent.unwrap();
                 assert_eq!((view.id, view.rm_handle), (b.id, b.rm_handle));
                 assert_eq!(view.channel.engine(), Engine::Compute);
-                let pending = channels.views.last().unwrap().object();
-                assert_eq!(view.channel.binding_objects(), Some((high, pending)));
                 many.push(view);
             }
             assert!(channels.views.len() > 8);

@@ -412,13 +412,14 @@ impl<'a> port::Model<'a> for Context<'a> {
     unsafe fn initialize_program_preparation(
         &self,
         owner: u64,
-        binding: modelos_core::model::PreparationBinding<'a>,
+        image: modelos_core::memory::ObjectId,
+        preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
         let retained = &mut *self.preparation.get();
         if retained.is_some() {
             return Err(Error::State);
         }
-        *retained = Some(ProgramPreparation::new(owner, binding)?);
+        *retained = Some(ProgramPreparation::new(owner, image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

@@ -97,7 +97,6 @@ pub(crate) struct Acceptance {
     instance: u64,
     image_key: u64,
     image_object: crate::memory::ObjectId,
-    instance_object: crate::memory::ObjectId,
     done: bool,
     started: u64,
     weights_done: bool,
@@ -186,7 +185,6 @@ impl Acceptance {
         resources: &Resources<'static>,
         space: &mut Space<'_>,
         image_object: crate::memory::ObjectId,
-        instance_object: crate::memory::ObjectId,
         now: u64,
     ) -> core::result::Result<Self, (Error, Option<Self>)> {
         let upstream = resources.mappings().map_err(|e| (e, None))?;
@@ -225,7 +223,6 @@ impl Acceptance {
             instance: resources.instance(),
             image_key: resources.model().facts().key,
             image_object,
-            instance_object,
             done: false,
             started: now,
             weights_done: false,
@@ -536,13 +533,12 @@ impl Acceptance {
         self.bind_step = c"workspace";
         let scratch = MappedRange::new(self.mapping(2)?, 0, self.execution.workspace_bytes)
             .map_err(|_| Error::Invalid)?;
-        self.bind_prepared(resources, space.metadata_object(), storage, maps, scratch)
+        self.bind_prepared(resources, storage, maps, scratch)
     }
     /// Finish the original prepared handoff after all command/MMU mappings.
     unsafe fn bind_prepared(
         &mut self,
         resources: &mut Resources<'static>,
-        space_object: crate::memory::ObjectId,
         storage: Storage<'static>,
         maps: &'static [&'static Mapping],
         scratch: MappedRange<'static>,
@@ -571,21 +567,9 @@ impl Acceptance {
         };
         let activation_id = crate::ActivationStep::activation_id(activation);
         if let Some(handoff) = preparation {
-            let prepared = (|| {
-                let (context_object, channel_object) =
-                    channel.binding_objects().ok_or(Error::State)?;
-                let identity = self.program_binding_identity(
-                    activation_id,
-                    space_object,
-                    context_object,
-                    channel_object,
-                )?;
-                model.initialize_program_preparation(
-                    activation_id,
-                    crate::model::PreparationBinding::new(handoff, identity),
-                )
-            })();
-            if let Err(error) = prepared {
+            if let Err(error) =
+                model.initialize_program_preparation(activation_id, self.image_object, handoff)
+            {
                 self.refused_channel = Some(resources.original_channel(channel));
                 return Err(error);
             }
@@ -657,28 +641,6 @@ impl Acceptance {
     pub fn image_key(&self) -> u64 {
         self.image_key
     }
-    /// Assemble the complete Program identity only from capabilities issued
-    /// by the owners that remain live through this Acceptance. The caller
-    /// obtains the Space/Context/Channel objects from those GPU owners; this
-    /// stage supplies the Image and Instance objects it retained at creation.
-    pub fn program_binding_identity(
-        &self,
-        slot_owner: u64,
-        space_object: crate::memory::ObjectId,
-        context_object: crate::memory::ObjectId,
-        channel_object: crate::memory::ObjectId,
-    ) -> Result<crate::model::ProgramBindingIdentity> {
-        use crate::model::program::BindingDomain;
-
-        let domain = BindingDomain::new(
-            slot_owner,
-            self.instance_object,
-            space_object,
-            context_object,
-            channel_object,
-        )?;
-        crate::model::ProgramBindingIdentity::new(self.image_object, domain)
-    }
     /// Exact charged command extent, not an executed model Program.
     pub fn layout(&self) -> StagingLayout {
         self.layout
@@ -742,9 +704,8 @@ impl Acceptance {
             alloc::boxed::Box::leak(alloc::boxed::Box::new([Flight::FREE; 7])).as_mut_ptr();
         assert!(stage.depth <= 7);
         stage.image_object = maps[0].object();
-        stage.instance_object = maps[0].object();
         assert_eq!(
-            stage.bind_prepared(resources, maps[0].object(), storage, maps, scratch),
+            stage.bind_prepared(resources, storage, maps, scratch),
             Ok(true)
         );
         stage

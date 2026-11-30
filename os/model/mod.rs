@@ -18,8 +18,8 @@ pub use activation::{
     PreparationRegion, PreparationSlotLayout, StateLayout, MAX_CACHE_CHUNKS, PREPARATION_SLOTS,
 };
 pub use preparation::{
-    PreparationAlias, PreparationBinding, PreparationHandoff, PreparationSlot,
-    PreparationSlotParts, PreparationTemplate, ProgramBindingIdentity,
+    PreparationAlias, PreparationHandoff, PreparationSlot,
+    PreparationSlotParts, PreparationTemplate,
 };
 /// Retained runtime borrowing and exact Step/round publication.
 pub use runtime::{

@@ -41,7 +41,6 @@ use support::{current, Owner};
 fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_core::memory::ObjectId;
-    use modelos_core::model::{program::BindingDomain, PreparationBinding, ProgramBindingIdentity};
     use modelos_models::qwen3::execution::preparation::ProgramPreparation;
     use std::mem::MaybeUninit;
 
@@ -156,15 +155,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         slot: 4,
         generation: 3,
     };
-    let live = ObjectId {
-        namespace: 8,
-        slot: 5,
-        generation: 2,
-    };
-    let domain = BindingDomain::new(41, live, live, live, live).unwrap();
-    let identity = ProgramBindingIdentity::new(image, domain).unwrap();
-    let preparation =
-        ProgramPreparation::new(41, PreparationBinding::new(handoff, identity)).unwrap();
+    let preparation = ProgramPreparation::new(41, image, handoff).unwrap();
     let first = preparation.slots().reserve().unwrap().unwrap();
     let second = preparation.slots().reserve().unwrap().unwrap();
     assert_eq!(first.identity().owner(), 41);
@@ -292,13 +283,12 @@ unsafe fn preparation_range<'a>(
     (region.bytes != 0).then(|| MappedRange::new(mapping, offset, region.bytes).unwrap())
 }
 
-unsafe fn preparation_binding<'a>(
+unsafe fn preparation_handoff<'a>(
     layout: PreparationLayout,
     mapping: &'a Mapping,
     cpu: &'a mut [u8],
-    identity: modelos_core::model::ProgramBindingIdentity,
 ) -> (
-    modelos_core::model::PreparationBinding<'a>,
+    PreparationHandoff<'a>,
     &'a [UnsafeCell<i64>],
     &'a UnsafeCell<u32>,
     std::ops::Range<usize>,
@@ -361,10 +351,7 @@ unsafe fn preparation_binding<'a>(
     // This serialized CPU fixture emulates only slot zero's GPU stores after
     // acceptance. The Instance has one Flight, so it retires that lease before reuse.
     (
-        modelos_core::model::PreparationBinding::new(
-            PreparationHandoff::new(layout, template, slots).unwrap(),
-            identity,
-        ),
+        PreparationHandoff::new(layout, template, slots).unwrap(),
         core::slice::from_raw_parts(output, output_count),
         &*signal,
         template_push,
@@ -1035,24 +1022,13 @@ fn actual_image_projection(
     );
     let mut preparation_cpu =
         vec![0u8; preparation_mapping.bytes() as usize + preparation_alignment(preparation_layout)];
-    use modelos_core::model::{program::BindingDomain, ProgramBindingIdentity};
     let owner_id = modelos_core::ActivationStep::activation_id(&activation);
-    let domain = BindingDomain::new(
-        owner_id,
-        prompt_map.object(),
-        work_map.object(),
-        frame.object(),
-        resident.object(),
-    )
-    .unwrap();
-    let identity = ProgramBindingIdentity::new(weights.object(), domain).unwrap();
     retained.push(&preparation_mapping);
     let (preparation, retained_tokens, retained_signal, template_push) = unsafe {
-        preparation_binding(
+        preparation_handoff(
             preparation_layout,
             &preparation_mapping,
             &mut preparation_cpu,
-            identity,
         )
     };
     let manual_preparation = if bridge {
@@ -1060,6 +1036,7 @@ fn actual_image_projection(
             modelos_core::model::activation::Model::initialize_program_preparation(
                 os_model,
                 owner_id,
+                weights.object(),
                 preparation,
             )
         }
@@ -1069,6 +1046,7 @@ fn actual_image_projection(
         Some(
             modelos_models::qwen3::execution::preparation::ProgramPreparation::new(
                 owner_id,
+                weights.object(),
                 preparation,
             )
             .unwrap(),

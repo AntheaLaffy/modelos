@@ -117,7 +117,8 @@ impl Model<'static> for NativeModel {
     unsafe fn initialize_program_preparation(
         &self,
         _owner: u64,
-        _preparation: crate::model::PreparationBinding<'static>,
+        _image: crate::memory::ObjectId,
+        _preparation: crate::model::PreparationHandoff<'static>,
     ) -> Result<()> {
         unreachable!("only the mapped Acceptance handoff is exercised")
     }

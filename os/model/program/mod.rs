@@ -4,7 +4,7 @@ mod binding;
 mod flight;
 
 pub use binding::{
-    bind, install, BindingDomain, BindingKey, BindingSlot, BindingSlots, BoundProgram,
+    bind, install, BindingKey, BindingSlot, BindingSlots, BoundProgram,
     InstalledProgram, ProgramRef, SlotLease, SlotStorage,
 };
 pub use flight::{

@@ -16,14 +16,14 @@ use modelos_core::{
         },
     },
     image::modules::Registry,
-    memory::state::transfer::MappedRange,
+    memory::{state::transfer::MappedRange, ObjectId},
     model::{
         graph::{Graph, ShapeClassId},
         program::{
             bind, install, BindingKey, BindingSlots, BoundProgram, InstalledProgram, ProgramRef,
             SlotLease, SlotStorage,
         },
-        PreparationAlias, PreparationBinding, ProgramBindingIdentity, PREPARATION_SLOTS,
+        PreparationAlias, PreparationHandoff, PREPARATION_SLOTS,
     },
     Error, Result, Work,
 };
@@ -40,9 +40,8 @@ pub(super) enum Geometry {
 /// A bound Program borrows the installed entry and the leased slot here
 /// through its device fence.
 pub struct ProgramPreparation<'a> {
-    owner: u64,
+    image: ObjectId,
     worker_copy_max: usize,
-    identity: ProgramBindingIdentity,
     template: UnsafeCell<Option<TemplateStorage<'a>>>,
     // The original charged CPU arenas. Only the exclusive owner reborrows
     // them after every installed template reader and Step ticket is gone.
@@ -113,9 +112,8 @@ impl StepStorage {
     }
 }
 impl<'a> ProgramPreparation<'a> {
-    pub fn new(owner: u64, preparation: PreparationBinding<'a>) -> Result<Self> {
-        let (handoff, identity) = preparation.into_parts();
-        let (template, supplied_slots, worker_copy_max) = handoff.into_parts();
+    pub fn new(owner: u64, image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
+        let (template, supplied_slots, worker_copy_max) = preparation.into_parts();
         let (descriptors, push, relocations) = template.into_parts();
         let (_, descriptors) = required(descriptors)?;
         let (_, push) = required(push)?;
@@ -165,9 +163,8 @@ impl<'a> ProgramPreparation<'a> {
         }
         let slots = BindingSlots::new(owner, storage[0].ok_or(Error::Invalid)?, storage[1])?;
         Ok(Self {
-            owner,
+            image,
             worker_copy_max,
-            identity,
             template: UnsafeCell::new(Some(template)),
             template_memory,
             slots,
@@ -178,25 +175,19 @@ impl<'a> ProgramPreparation<'a> {
         })
     }
 
-    /// Bind the dense data ports in their recorded order inside this live domain.
     fn binding_key(
-        &self,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
         sampled: bool,
-    ) -> Result<BindingKey<'a>> {
-        if slot.identity().owner() != self.owner {
-            return Err(Error::Stale);
-        }
+    ) -> BindingKey<'a> {
         let storage = slot.storage();
-        Ok(BindingKey {
-            domain: self.identity.domain(),
+        BindingKey {
             operands: [
                 Some(storage.rows),
                 Some(metadata_destination),
                 sampled.then_some(storage.readback),
             ],
-        })
+        }
     }
 
     pub fn slots(&self) -> &BindingSlots<'a> {
@@ -238,11 +229,10 @@ impl<'a> ProgramPreparation<'a> {
         &'s self,
         slot: &SlotLease<'s, 'a>,
     ) -> Result<&'s mut SlotAliases<'a>> {
-        let slot = slot.identity();
-        if slot.owner() != self.owner {
+        if !self.slots.owns(slot) {
             return Err(Error::Stale);
         }
-        (&mut *self.aliases[slot.index() as usize].get())
+        (&mut *self.aliases[slot.identity().index() as usize].get())
             .as_mut()
             .ok_or(Error::State)
     }
@@ -367,7 +357,7 @@ impl<'a> ProgramPreparation<'a> {
     ///
     /// # Safety
     /// The caller is the exclusive idle owner. `recorded`, the
-    /// optional COPY port, `slot` and `metadata_destination` describe the same
+    /// optional COPY port, `slot` from this frame and `metadata_destination` describe the same
     /// completed recording. No cache entry, pending template or template-alias
     /// borrow from this frame is live.
     #[allow(clippy::too_many_arguments)]
@@ -387,10 +377,9 @@ impl<'a> ProgramPreparation<'a> {
             return Err(Error::State);
         }
         let key = graph
-            .template_key(self.identity.image(), shape, None)
+            .template_key(self.image, shape, None)
             .ok_or(Error::Invalid)?;
-        let binding = self.binding_key(slot, metadata_destination, sampled)?;
-        let recorded_slot = slot.storage();
+        let binding = Self::binding_key(slot, metadata_destination, sampled);
         let aliases = &mut *self.template.get();
         let storage = aliases.take().ok_or(Error::State)?;
         let template = match ProgramTemplate::retain(key, recorded, copy_slots, storage) {
@@ -405,7 +394,7 @@ impl<'a> ProgramPreparation<'a> {
             key,
             template,
             binding,
-            recorded_slot,
+            slot,
             backing,
         ) {
             Ok(reference) => {
@@ -523,8 +512,7 @@ impl<'a> ProgramPreparation<'a> {
     /// the slot until its real Step drains or the caller abandons it.
     ///
     /// # Safety
-    /// `program` was installed by this frame, the current domain is unchanged,
-    /// and every Mapping remains retained through the returned BoundProgram.
+    /// `program` was installed by this frame and its Mappings stay live through drainage.
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn bind_program<'s>(
         &'s self,
@@ -539,7 +527,7 @@ impl<'a> ProgramPreparation<'a> {
     where
         'a: 's,
     {
-        let binding = self.binding_key(&slot, metadata_destination, sampled)?;
+        let binding = Self::binding_key(&slot, metadata_destination, sampled);
         let (storage, _) =
             self.slot_recording_storage(&slot, context)?;
         bind(
