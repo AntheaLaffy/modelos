@@ -70,7 +70,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
             }
             .unwrap();
             assert_eq!(unsafe { cpu.read() }, 0x7e);
-            let mut views = std::vec::Vec::new();
+            let mut views = std::vec::Vec::<MappedRange<'_>>::new();
             for index in 0..layout.slots() {
                 let slot = layout.slots[index];
                 assert!(unsafe { frame.tokens(index) }.unwrap().is_empty());
@@ -96,9 +96,7 @@ fn charged_conversation_slots_preserve_payload_and_stage_only_metadata() {
                     host.virtual_address() + offset as u64 + slot.payload.offset
                 );
                 assert_eq!(payload.mapping().object(), object);
-                assert!(views
-                    .iter()
-                    .all(|&previous| !previous.overlaps(payload)));
+                assert!(views.iter().all(|&previous| !previous.overlaps(payload)));
                 views.push(payload);
             }
             let oversized = vec![0; layout.capacity as usize + 1];
