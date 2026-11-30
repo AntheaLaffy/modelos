@@ -44,6 +44,10 @@ impl<Q: BlockQueue> Medium<Q> {
             returned: None,
         })
     }
+    pub(crate) fn namespace_bytes(&self) -> u64 {
+        self.namespace.bytes
+    }
+
     /// Rotate from the Store that actually last owned THIS medium. Engine
     /// supplies traversal/waiting facts; Memory keeps the one handoff cursor
     /// already carried by its transport, with no registry or second scheduler.
@@ -85,7 +89,7 @@ impl<Q: BlockQueue> Medium<Q> {
         step: u64,
     ) -> Result<()> {
         self.available()?;
-        store.disk_budget(self.namespace.bytes);
+        store.disk_budget(self.namespace_bytes());
         let started = move_now_ns();
         let result = store.begin_spill(self.io.as_mut(), memory, slot, pin, self.namespace, step);
         if store.moving.is_some() {
@@ -581,7 +585,7 @@ impl Store {
             return Err((Error::State, medium));
         }
         medium.instance = instance;
-        self.disk_budget(medium.namespace.bytes);
+        self.disk_budget(medium.namespace_bytes());
         self.cache = Some(medium);
         Ok(())
     }

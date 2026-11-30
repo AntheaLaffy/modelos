@@ -8,12 +8,7 @@ use super::*;
 use crate::{disk::virtio_blk::ModelDisk, memory::tier::Medium};
 
 impl Owner {
-    pub(crate) unsafe fn prefix_medium(
-        &mut self,
-    ) -> Option<(
-        u64,
-        crate::memory::tier::Medium<crate::disk::virtio_blk::ModelDisk>,
-    )> {
+    pub(crate) unsafe fn prefix_medium(&mut self) -> Option<Medium<ModelDisk>> {
         if !self.cache_probed && self.retained_activations.is_some() && !self.system_ptr.is_null() {
             if let Ok(catalogue) = (&*self.system_ptr).catalogue() {
                 let mut after = 0;
@@ -25,7 +20,7 @@ impl Owner {
                 self.cache_probed = true;
                 let cache = match u16::try_from(after)
                     .map_err(|_| crate::Error::Invalid)
-                    .and_then(|ordinal| crate::disk::virtio_blk::ModelDisk::appended_cache(ordinal))
+                    .and_then(|ordinal| ModelDisk::appended_cache(ordinal))
                 {
                     Ok(cache) => cache,
                     Err(error) => {
@@ -38,7 +33,7 @@ impl Owner {
                 if let Some(queue) = cache {
                     let bytes = queue.bytes();
                     match crate::platform::objects::with_memory(|memory| {
-                        crate::memory::tier::Medium::admit(
+                        Medium::admit(
                             queue,
                             crate::memory::Range {
                                 address: 2 << 48,
@@ -52,7 +47,7 @@ impl Owner {
                             puts(c"ROLE_PREFIX_CACHE admitted bytes=");
                             envelope::role_hex(bytes);
                             puts(c"; original_writable_queue\n");
-                            return Some((bytes, medium));
+                            return Some(medium);
                         }
                         Err(error) => {
                             puts(c"ROLE_PREFIX_CACHE refused code=");
@@ -142,9 +137,9 @@ impl PrefixCache {
         }
     }
     /// The one engine pass, after binding and before retained Image work.
-    pub(in crate::engine) unsafe fn poll(&mut self, admitted: Option<(u64, Medium<ModelDisk>)>) {
-        if let Some((bytes, medium)) = admitted {
-            self.bytes = bytes;
+    pub(in crate::engine) unsafe fn poll(&mut self, admitted: Option<Medium<ModelDisk>>) {
+        if let Some(medium) = admitted {
+            self.bytes = medium.namespace_bytes();
             self.medium = Some(medium);
         }
         let mut after = 0;
@@ -164,13 +159,13 @@ impl PrefixCache {
                 self.medium = instance.engine.prefix.lend_cache();
             }
         }
-        if self.medium.is_none() {
+        let Some(medium) = self.medium.as_ref() else {
             return;
-        }
+        };
         // Round-robin only among Stores asking for this medium. A Store can
         // retain disk Snapshots while another uses the same admitted namespace;
         // the canonical ObjectMemory still owns every distinct disk extent.
-        let selected = self.medium.as_ref().unwrap().next_store(
+        let selected = medium.next_store(
             |after| {
                 crate::engine::owner::registry::next(after)
                     .ok()
