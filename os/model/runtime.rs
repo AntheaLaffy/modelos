@@ -426,17 +426,6 @@ impl<'a> Binding<'a> {
         }
         Ok(Self { port })
     }
-    /// The retained model's policy bank; publication requires the Bank's
-    /// exclusive between-Step contract and retains the same model backing.
-    pub fn join_policy(&self) -> Option<super::join::Bank<'_>> {
-        self.port.join_policy()
-    }
-    pub fn join_source(&self, layer: u32, key: u32) -> Result<super::join::Eligibility> {
-        self.port.join_source(layer, key)
-    }
-    pub fn state_counts(&self) -> Option<crate::memory::access::StateCounters<'_>> {
-        self.port.state_counts()
-    }
     pub(crate) fn activation_id(&self) -> u64 {
         self.port.activation_id()
     }
