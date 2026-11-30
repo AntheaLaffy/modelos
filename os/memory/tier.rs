@@ -465,38 +465,31 @@ impl RamTier {
         let chunks = &mut *self.pool.get();
         // Chunks a shrink detached keep their RAM until their GPU mappings
         // retired (`detach`, `give_back`); the pool grows only after that.
-        if chunks[have.div_ceil(POOL_CHUNK).min(POOL_CHUNKS)..]
-            .iter()
-            .any(Option::is_some)
-        {
+        let first = have.div_ceil(POOL_CHUNK).min(POOL_CHUNKS);
+        if chunks[first..].iter().any(Option::is_some) {
             return 0;
         }
-        let used = have / POOL_CHUNK;
         let mut added = 0usize;
-        let mut next = have;
-        while next < want && used + added / POOL_CHUNK < chunks.len() {
-            let chunk_index = next / POOL_CHUNK;
-            if chunks[chunk_index].is_none() {
-                let slots = (want - next).min(POOL_CHUNK);
-                match RamBuffer::allocate(2, stride * slots as u64, 2 << 20) {
-                    Ok(buffer) => {
-                        let at = buffer.pointer() as u64;
-                        chunks[chunk_index] = Some(buffer);
-                        addresses.cpu[chunk_index].store(at, Ordering::Release);
-                        if let Some((_, _, clock)) = self.tier() {
-                            let chunk = &mut clock
-                                [chunk_index * POOL_CHUNK..(chunk_index + 1) * POOL_CHUNK];
-                            chunk[..slots].fill(0);
-                            chunk[slots..].fill(3);
-                        }
-                        added += slots;
-                        self.pool_slots
-                            .set((chunk_index * POOL_CHUNK + slots) as u32);
-                    }
-                    Err(_) => break,
-                }
+        for (index, chunk) in chunks
+            .iter_mut()
+            .enumerate()
+            .take(want.div_ceil(POOL_CHUNK))
+            .skip(first)
+        {
+            let start = index * POOL_CHUNK;
+            let slots = (want - start).min(POOL_CHUNK);
+            let Ok(buffer) = RamBuffer::allocate(2, stride * slots as u64, 2 << 20) else {
+                break;
+            };
+            let at = buffer.pointer() as u64;
+            *chunk = Some(buffer);
+            addresses.cpu[index].store(at, Ordering::Release);
+            if let Some((_, _, clock)) = self.tier() {
+                clock[start..start + slots].fill(0);
+                clock[start + slots..start + POOL_CHUNK].fill(3);
             }
-            next = (next / POOL_CHUNK + 1) * POOL_CHUNK;
+            added += slots;
+            self.pool_slots.set((start + slots) as u32);
         }
         added as u32
     }
