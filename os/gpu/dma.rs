@@ -25,7 +25,7 @@ fn interval(address: u64, bytes: u64) -> Result<(u64, u64)> {
     }
     Ok((address, end))
 }
-fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
+pub(super) fn overlap(a: (u64, u64), b: (u64, u64)) -> bool {
     a.0 < b.1 && b.0 < a.1
 }
 fn method(offset: u32, count: u32) -> u32 {

@@ -6,7 +6,7 @@ use super::{
     flag::worker_ports_alias,
     layout::{context_root, DescriptorLayout},
     relocation::{validate_copy_workers, SlotAddresses, Trace as RelocationTrace},
-    CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage,
+    CoherentFlag, KernelSite, RelocationSite, RelocationSlot, TemplateStorage, Timing,
 };
 use crate::gpu::{
     dma::{self, DmaCopy},
@@ -594,10 +594,8 @@ impl<'a> Sequence<'a> {
                 || sequence.timing.is_some()
                 || address == 0
                 || address & 15 != 0
-                || address.checked_add(32).is_none_or(|end| end > 1 << 57)
-                || address < sequence.signal + 4 && sequence.signal < address + 32
-                || address < sequence.base + sequence.stage.len() as u64
-                    && sequence.base < address + 32
+                || address.checked_add(Timing::BYTES).is_none_or(|end| end > 1 << 57)
+                || sequence.overlaps_recording(address, Timing::BYTES)
             {
                 return Err(Error::Invalid);
             }
@@ -994,19 +992,16 @@ impl<'a> Sequence<'a> {
             Ok(slot)
         })
     }
-    fn check_flag(&self, flag: &CoherentFlag<'_>) -> Result<()> {
-        let address = flag.range().address();
-        // As with copy(), the owner also excludes physical aliases, private
-        // pushbuffer/local storage and code. This recorder knows staging VA.
-        if address == self.signal
-            || address < self.base + self.stage.len() as u64 && self.base < address + 4
-        {
-            return Err(Error::Invalid);
-        }
-        Ok(())
+    // The owner separately validates Mapping aliases and the other private ranges.
+    fn overlaps_recording(&self, address: u64, bytes: u64) -> bool {
+        let range = (address, address + bytes);
+        dma::overlap(range, (self.signal, self.signal + 4))
+            || dma::overlap(range, (self.base, self.base + self.stage.len() as u64))
     }
     fn worker_port(&mut self, flag: &CoherentFlag<'_>) -> Result<Option<usize>> {
-        self.check_flag(flag)?;
+        if self.overlaps_recording(flag.range().address(), 4) {
+            return Err(Error::Invalid);
+        }
         if self.workers.is_empty() {
             self.fixed_only();
             return Ok(None);
