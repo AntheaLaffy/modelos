@@ -43,8 +43,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     use modelos_core::gpu::program::RelocationSlot;
     use modelos_core::memory::ObjectId;
     use modelos_core::model::{
-        graph::Graph,
-        program::{BindingDomain, BindingSlots},
+        program::BindingDomain,
         PreparationBinding, ProgramBindingIdentity,
     };
     use modelos_models::qwen3::execution::preparation::ProgramPreparation;
@@ -162,37 +161,7 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
     let identity = ProgramBindingIdentity::new(image, domain).unwrap();
     let preparation =
         ProgramPreparation::new(41, PreparationBinding::new(handoff, identity)).unwrap();
-    assert_eq!(preparation.identity(), identity);
-    let mut graph_bytes = [0; qwen3::arch::GRAPH_BYTES];
-    let used = qwen3::arch::dense_decode(32, 4096, 11_008, 32, 8, 128, &mut graph_bytes).unwrap();
-    let graph = Graph::parse(&graph_bytes[..used])
-        .unwrap()
-        .with_shape_classes(
-            qwen3::arch::dense_shapes(),
-            qwen3::arch::DENSE_GRAPH_VERSION,
-            qwen3::arch::DENSE_VOCABULARY_ABI,
-        )
-        .unwrap();
-    let template_key = preparation
-        .template_key(&graph, qwen3::arch::DENSE_DECODE_CLASS)
-        .unwrap();
-    assert_eq!(template_key.image, image);
     let first = preparation.slots().reserve().unwrap().unwrap();
-    let metadata_destination = MappedRange::new(&template_map, 2048, 64).unwrap();
-    assert_eq!(
-        preparation
-            .binding_key(&first, metadata_destination)
-            .unwrap()
-            .domain,
-        domain
-    );
-    let other_slots = BindingSlots::new(42, first.storage(), None).unwrap();
-    let other = other_slots.reserve().unwrap().unwrap();
-    assert!(matches!(
-        preparation.binding_key(&other, metadata_destination),
-        Err(modelos_core::Error::Stale)
-    ));
-    drop(other);
     let second = preparation.slots().reserve().unwrap().unwrap();
     assert_eq!(first.identity().owner(), 41);
     assert_eq!(second.identity().owner(), 41);

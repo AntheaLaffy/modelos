@@ -111,17 +111,13 @@ impl<'a> ProgramPreparation<'a> {
         })
     }
 
-    pub fn identity(&self) -> ProgramBindingIdentity {
-        self.identity
-    }
-
     /// Name one declared shape from this preparation's canonical Image.
-    pub fn template_key(&self, graph: &Graph<'_>, shape: ShapeClassId) -> Option<TemplateKey> {
+    fn template_key(&self, graph: &Graph<'_>, shape: ShapeClassId) -> Option<TemplateKey> {
         graph.template_key(self.identity.image(), shape)
     }
 
     /// Bind the dense data ports in their recorded order inside this live domain.
-    pub fn binding_key(
+    fn binding_key(
         &self,
         slot: &SlotLease<'_, 'a>,
         metadata_destination: MappedRange<'a>,
