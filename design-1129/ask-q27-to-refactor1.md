@@ -13,3 +13,14 @@ bind point. The port must carry the charged `BindingSlot`, committed inputs,
 dependencies and the real flight through drainage. Delete the unused public
 `ProgramStepTicket` alias when the concrete flight type is owned by the port.
 Do not retain a parallel `Node` preparation path for the migrated dense shape.
+
+## Remove the two obsolete model-bind signatures
+
+`os/image/activation/acceptance.rs` now calls only
+`Model::bind_execution_with_program_preparation`. The C3-owned `Model` trait
+still keeps `bind_execution_with_preparation` and `bind_execution` solely as
+default forwarding/compatibility entries; no production caller uses either.
+Make the complete Program-preparation signature the single bind interface and
+delete the two old methods. q27 will then delete the matching C8 forwarding
+implementations, `PreparationHandoff` branch, and movable retained-preparation
+fields instead of preserving parallel bind paths.
