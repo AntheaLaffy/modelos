@@ -34,12 +34,12 @@ impl<'a> NativeInputs<'a> {
     pub(super) fn prepare_in(
         &self,
         c: &Compiler<'a>,
-        forward: &model::Forward<'_>,
+        forward: &mut model::Forward<'_>,
         batch: &[Work],
         assignments: &[KvAssignment<'a>],
         source: MappedRange<'a>,
         cpu: &[UnsafeCell<u8>],
-    ) -> Result<(model::ForwardConfig, InputUpload<'a>)> {
+    ) -> Result<InputUpload<'a>> {
         c.validate_input_range(self.range)?;
         c.validate_input_range(source)?;
         if cpu.is_empty()
@@ -49,7 +49,7 @@ impl<'a> NativeInputs<'a> {
         {
             return Err(Error::Invalid);
         }
-        let f = &forward.config;
+        let f = &mut forward.config;
         let kv_bytes = f
             .kv_slots
             .checked_mul(u64::from(f.kv_heads))
@@ -103,23 +103,19 @@ impl<'a> NativeInputs<'a> {
                 .checked_add(offset)
                 .ok_or(Error::Capacity)
         };
-        let mut bound = *f;
-        bound.ids = address(layout.ids)?;
-        bound.positions = address(layout.positions)?;
-        bound.slots = address(layout.slots)?;
-        bound.lengths = address(layout.lengths)?;
-        bound.indptr = address(layout.indptr)?;
-        bound.indices = address(layout.indices)?;
-        bound.qo = address(layout.qo)?;
-        bound.counter_zero = address(layout.counter_zero)?;
+        f.ids = address(layout.ids)?;
+        f.positions = address(layout.positions)?;
+        f.slots = address(layout.slots)?;
+        f.lengths = address(layout.lengths)?;
+        f.indptr = address(layout.indptr)?;
+        f.indices = address(layout.indices)?;
+        f.qo = address(layout.qo)?;
+        f.counter_zero = address(layout.counter_zero)?;
         core::sync::atomic::fence(core::sync::atomic::Ordering::Release);
-        Ok((
-            bound,
-            InputUpload {
-                source,
-                destination: self.range,
-                bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
-            },
-        ))
+        Ok(InputUpload {
+            source,
+            destination: self.range,
+            bytes: u32::try_from(layout.bytes).map_err(|_| Error::Capacity)?,
+        })
     }
 }

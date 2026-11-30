@@ -610,18 +610,18 @@ impl<'a> Native<'a> {
         }
         let rounds = self.compiler.automatic.ok_or(Error::State)?;
         let output_range = slot.storage().readback;
-        let (forward, last_rows, sampled) =
+        let (mut forward, last_rows, sampled) =
             unsafe { rounds.prepare(&self.compiler, phase, batch, output_range)? };
         let assignments = unsafe {
             self.compiler
                 .inputs
                 .prepare_assignments(batch, rounds.inputs.kv())
         }?;
-        let (config, upload) = match (|| unsafe {
+        let upload = match (|| unsafe {
             let (source, cpu) = preparation.slot_rows(&slot)?;
             rounds.inputs.prepare_in(
                 &self.compiler,
-                &forward,
+                &mut forward,
                 batch,
                 assignments,
                 source,
@@ -649,6 +649,7 @@ impl<'a> Native<'a> {
             .iter()
             .try_fold(0u32, |rows, work| rows.checked_add(work.count))
             .ok_or(Error::Capacity)?;
+        let config = &forward.config;
         if config.phase != u32::from(phase == Phase::Decode)
             || config.rows != rows
             || config.outputs as usize != batch.len()
@@ -664,10 +665,6 @@ impl<'a> Native<'a> {
         let storage = &self.compiler.storage;
         let windows = storage.windows;
         let local = storage.local;
-        let forward = model::Forward {
-            config,
-            layers: forward.layers,
-        };
         let program = match unsafe {
             preparation.record_dense(
                 model,
