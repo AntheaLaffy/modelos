@@ -1251,10 +1251,7 @@ impl modelos_core::model::Factory for Models {
             directory.tensor_inline_named(b"modelos.qwen3_5"),
             Ok(Some(_))
         ) {
-            return modelos_core::model::Factory::native_layout(
-                &crate::qwen3_5::activation::FACTORY,
-                directory,
-            );
+            return crate::qwen3_5::activation::native_layout(directory);
         }
         Qwen::validate_native(directory)?;
         Ok(Layout::new::<Context<'static>>())
@@ -1342,11 +1339,7 @@ impl modelos_core::model::Factory for Models {
             binding.directory().tensor_inline_named(b"modelos.qwen3_5"),
             Ok(Some(_))
         ) {
-            return modelos_core::model::Factory::bind_native(
-                &crate::qwen3_5::activation::FACTORY,
-                binding,
-                storage,
-            );
+            return crate::qwen3_5::activation::bind_native(binding, storage);
         }
         let layout =
             <Self as modelos_core::model::Factory>::native_layout(self, binding.directory())?;

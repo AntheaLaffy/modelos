@@ -19,7 +19,7 @@ use modelos_core::{
     model::{BindFailure, Factory as _},
     Engine, Error, Handle, Image, Phase, Work,
 };
-use modelos_models::qwen3_5::activation::FACTORY;
+use modelos_models::activation::FACTORY;
 use std::cell::UnsafeCell;
 #[path = "support/hybrid_input.rs"]
 mod hybrid_input;
@@ -1088,11 +1088,7 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     let total = u64::from_le_bytes(header[16..24].try_into().unwrap());
     let h = modelos_core::image::NativeHeader::parse(&header, total).unwrap();
     let directory = h.bind(&raw).unwrap();
-    let private = FACTORY
-        .native_layout(&directory)
-        .expect("private hybrid factory admits the published schema");
-    println!("private hybrid layout bytes={} align={} layers={} key={}; composition routing before GPU activation",private.size(),private.align(),directory.metadata().layers,directory.metadata().key);
-    let layout = modelos_models::activation::FACTORY
+    let layout = FACTORY
         .native_layout(&directory)
         .unwrap_or_else(|error| panic!("composition native_layout: {error:?}"));
     let mut owner = support::Owner::new();
@@ -1114,11 +1110,9 @@ fn composition_factory_binds_the_actual_hybrid_image_contract() {
     assert!(layout.align() <= 8);
     let storage =
         unsafe { std::slice::from_raw_parts_mut(words.as_mut_ptr().cast(), layout.size()) };
-    let model = unsafe {
-        modelos_models::activation::FACTORY
-            .bind_native(NativeBinding::new(directory, &parts).unwrap(), storage)
-    }
-    .unwrap_or_else(|error| panic!("composition bind_native: {error:?}"));
+    let model =
+        unsafe { FACTORY.bind_native(NativeBinding::new(directory, &parts).unwrap(), storage) }
+            .unwrap_or_else(|error| panic!("composition bind_native: {error:?}"));
     let f = model.facts();
     let expected = directory.metadata();
     assert_eq!(

@@ -26,11 +26,10 @@ fn invalid(_: modelos_core::gpu::Error) -> Error {
     Error::Invalid
 }
 
-pub struct Factory;
-pub static FACTORY: Factory = Factory;
 struct Context<'a> {
     model: UnsafeCell<Option<Model<'a>>>,
     facts: Header,
+    state_contract: port::StateContract,
     inputs: UnsafeCell<Option<Inputs<'a>>>,
     metadata: UnsafeCell<Option<Metadata<'a>>>,
     port: UnsafeCell<Option<metadata::Port<'a>>>,
@@ -48,40 +47,40 @@ const fn hybrid_state_contract(has_mtp: bool) -> port::StateContract {
         },
     }
 }
-impl port::Factory for Factory {
-    fn native_layout(&self, d: &NativeDirectory<'_>) -> Result<Layout> {
-        let bytes = d
-            .tensor_inline_named(b"modelos.qwen3_5")
-            .map_err(|_| Error::Invalid)?
-            .ok_or(Error::Invalid)?;
-        let schema = Schema::parse(bytes, *d).map_err(invalid)?;
-        binding::validate(&schema).map_err(invalid)?;
-        schema.compiled().map_err(invalid)?;
-        Ok(Layout::new::<Context<'static>>())
+pub(crate) fn native_layout(d: &NativeDirectory<'_>) -> Result<Layout> {
+    let bytes = d
+        .tensor_inline_named(b"modelos.qwen3_5")
+        .map_err(|_| Error::Invalid)?
+        .ok_or(Error::Invalid)?;
+    let schema = Schema::parse(bytes, *d).map_err(invalid)?;
+    binding::validate(&schema).map_err(invalid)?;
+    schema.compiled().map_err(invalid)?;
+    Ok(Layout::new::<Context<'static>>())
+}
+
+pub(crate) unsafe fn bind_native<'a>(
+    binding: NativeBinding<'a>,
+    storage: &'a mut [u8],
+) -> Result<&'a dyn port::Model<'a>> {
+    let l = native_layout(binding.directory())?;
+    if storage.len() != l.size() || storage.as_ptr() as usize % l.align() != 0 {
+        return Err(Error::Invalid);
     }
-    unsafe fn bind_native<'a>(
-        &self,
-        binding: NativeBinding<'a>,
-        storage: &'a mut [u8],
-    ) -> Result<&'a dyn port::Model<'a>> {
-        let l = self.native_layout(binding.directory())?;
-        if storage.len() != l.size() || storage.as_ptr() as usize % l.align() != 0 {
-            return Err(Error::Invalid);
-        }
-        let model = Model::bind_inline(binding).map_err(invalid)?;
-        let facts = model.facts();
-        let ptr = storage.as_mut_ptr().cast::<Context<'a>>();
-        ptr.write(Context {
-            model: UnsafeCell::new(Some(model)),
-            facts,
-            inputs: UnsafeCell::new(None),
-            metadata: UnsafeCell::new(None),
-            port: UnsafeCell::new(None),
-            output: UnsafeCell::new(None),
-            arguments: UnsafeCell::new(None),
-        });
-        Ok(&*ptr)
-    }
+    let model = Model::bind_inline(binding).map_err(invalid)?;
+    let facts = model.facts();
+    let state_contract = hybrid_state_contract(model.schema().mtp().map_err(invalid)?.is_some());
+    let ptr = storage.as_mut_ptr().cast::<Context<'a>>();
+    ptr.write(Context {
+        model: UnsafeCell::new(Some(model)),
+        facts,
+        state_contract,
+        inputs: UnsafeCell::new(None),
+        metadata: UnsafeCell::new(None),
+        port: UnsafeCell::new(None),
+        output: UnsafeCell::new(None),
+        arguments: UnsafeCell::new(None),
+    });
+    Ok(&*ptr)
 }
 #[derive(Clone, Copy)]
 struct Frame {
@@ -183,13 +182,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         self.facts
     }
     fn state_contract(&self) -> port::StateContract {
-        let Ok(model) = self.live() else {
-            return port::StateContract::Legacy;
-        };
-        match model.schema().mtp() {
-            Ok(mtp) => hybrid_state_contract(mtp.is_some()),
-            Err(_) => port::StateContract::Legacy,
-        }
+        self.state_contract
     }
     fn validate_registry(&self, r: Registry<'_>) -> modelos_core::gpu::Result<()> {
         self.live()

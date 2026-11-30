@@ -22,7 +22,7 @@ pub mod state;
 pub mod tensor;
 pub mod transform;
 pub use binding::Model;
-pub mod activation;
+pub(crate) mod activation;
 pub mod checkpoint;
 pub mod commands;
 mod compile;
