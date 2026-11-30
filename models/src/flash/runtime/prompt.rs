@@ -696,7 +696,26 @@ impl<'a> FlashSlot<'a> {
                     )
                 }
                 .map_err(|_| modelos_core::gpu::Error::Invalid)?;
-                batch.compile(self.model(), bank, registry, storage, key, round.operands)
+                self.model().compile_graph(
+                    &batch.graph,
+                    0..1,
+                    batch.segments,
+                    batch.work[0].count,
+                    batch.arena.address(),
+                    &batch,
+                    &[],
+                    &[],
+                    crate::flash::vocabulary::StateBanks::One(bank),
+                    None,
+                    registry,
+                    storage,
+                    key,
+                    batch.work,
+                    batch.work,
+                    round.operands,
+                    &[],
+                    crate::flash::vocabulary::MtpRows::all(batch.work[0].count),
+                )
             })()
         } else {
             (|| {

@@ -39,42 +39,6 @@ pub struct DraftBatch<'a> {
     tensors: [MappedRange<'a>; 10],
     ports: [MappedRange<'a>; 4],
 }
-impl<'a> DraftBatch<'a> {
-    /// Use the same OS graph composer and retained Program as every other
-    /// phase. This borrows Work/ports from the charged frame; temporary
-    /// graph/planning structures need not outlive recording.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile<'image>(
-        &self,
-        model: &'a Model<'image>,
-        bank: &'a modelos_core::image::BankBinding<'a>,
-        registry: crate::flash::program::Registry<'a>,
-        storage: modelos_core::gpu::program::Storage<'a>,
-        key: modelos_core::gpu::execution::Key,
-        operands: &'a [&'a Mapping],
-    ) -> modelos_core::gpu::Result<crate::flash::program::Program<'a, 'image>> {
-        model.compile_graph(
-            &self.graph,
-            0..1,
-            self.segments,
-            self.work[0].count,
-            self.arena.address(),
-            self,
-            &[],
-            &[],
-            crate::flash::vocabulary::StateBanks::One(bank),
-            None,
-            registry,
-            storage,
-            key,
-            self.work,
-            self.work,
-            operands,
-            &[],
-            crate::flash::vocabulary::MtpRows::all(self.work[0].count),
-        )
-    }
-}
 impl Places for DraftBatch<'_> {
     fn weight(&self, _: u32, role: u32) -> Result<(u64, u64)> {
         let r = self.tensors.get(role as usize).ok_or(Error::Invalid)?;
