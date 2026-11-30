@@ -1744,11 +1744,11 @@ mod encoding_tests {
 
     #[test]
     fn relocating_a_composed_program_with_workers_matches_direct_recording() {
-        verify_relocated_composition(false);
-        verify_relocated_composition(true);
+        verify_relocated_composition(false, true);
+        verify_relocated_composition(true, false);
     }
 
-    fn verify_relocated_composition(initialize: bool) {
+    fn verify_relocated_composition(initialize: bool, upload: bool) {
         use crate::{
             gpu::{
                 page_tables::Mapping,
@@ -1782,18 +1782,18 @@ mod encoding_tests {
 
             fn storage<'a>(
                 &'a mut self,
-                maps: &'a [Mapping; 3],
+                maps: &'a (Mapping, Option<Mapping>, Mapping),
                 initialize: bool,
                 layout: StagingLayout,
             ) -> Storage<'a> {
                 let op = op();
-                let [descriptor, source, commands] = maps;
+                let (descriptor, source, commands) = maps;
                 let reports = MappedRange::new(commands, 1040, 32).unwrap();
                 let timing = unsafe { Timing::after_mapping(reports, &self.reports.0) }.unwrap();
                 Storage {
                     timing: Some(timing),
                     descriptors: MappedRange::new(descriptor, 0, 8192).unwrap(),
-                    descriptor_source: Some(MappedRange::new(source, 0, 8192).unwrap()),
+                    descriptor_source: source.as_ref().map(|range| MappedRange::new(range, 0, 8192).unwrap()),
                     descriptor_bytes: &mut self.descriptor.0[..layout.descriptors],
                     push: MappedRange::new(commands, 0, 1024).unwrap(),
                     push_words: &mut self.commands[..layout.push_words],
@@ -1847,9 +1847,9 @@ mod encoding_tests {
             .unwrap()
             .with_relocations(trace);
             sequence.declare_worker_flags(workers).unwrap();
-            sequence
-                .upload_descriptors(storage.descriptor_source.unwrap().address())
-                .unwrap();
+            if let Some(source) = storage.descriptor_source {
+                sequence.upload_descriptors(source.address()).unwrap();
+            }
             sequence
                 .time_interval(storage.timing.unwrap().range().address())
                 .unwrap();
@@ -1935,16 +1935,17 @@ mod encoding_tests {
         }
 
         let mut owner = test_support::Owner::new();
-        let from = [
-            owner.map(0x500000000, 8192),
-            owner.map_in(Tier::Ram, 0x410000000, 8192),
+        let descriptor_tier = if upload { Tier::Vram } else { Tier::Ram };
+        let from = (
+            owner.map_in(descriptor_tier, 0x500000000, 8192),
+            upload.then(|| owner.map_in(Tier::Ram, 0x410000000, 8192)),
             owner.map_in(Tier::Ram, 0x600000000, 4096),
-        ];
-        let to = [
-            owner.map(0x520000000, 8192),
-            owner.map_in(Tier::Ram, 0x430000000, 8192),
+        );
+        let to = (
+            owner.map_in(descriptor_tier, 0x520000000, 8192),
+            upload.then(|| owner.map_in(Tier::Ram, 0x430000000, 8192)),
             owner.map_in(Tier::Ram, 0x620000000, 4096),
-        ];
+        );
         let original_flags = owner.map_in(Tier::Ram, 0x660000000, 4096);
         let rebound_flags = owner.map_in(Tier::Ram, 0x680000000, 4096);
         let original_h = AtomicU32::new(0);
@@ -2011,6 +2012,7 @@ mod encoding_tests {
         };
         let argument = input.virtual_address().to_le_bytes();
 
+        let copies = 2 + usize::from(upload);
         let planned = StagingLayout::for_composition(
             [
                 DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
@@ -2020,7 +2022,7 @@ mod encoding_tests {
             ],
             2,
             4,
-            3,
+            copies,
             4,
             1,
             initialize,
@@ -2205,7 +2207,7 @@ mod encoding_tests {
             fixed_copy,
             argument,
         );
-        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 4, 3));
+        assert_eq!((rebound.roots, rebound.kernels, rebound.copies), (2, 4, copies as u32));
         assert_eq!(rebound, fresh.recording());
         assert_eq!(
             &target.descriptor_bytes[..rebound.bytes],
