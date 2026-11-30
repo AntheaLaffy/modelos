@@ -773,8 +773,8 @@ fn cache_radix_and_snapshot_follow_the_same_frame_through_flush_and_different_ra
             c.cache.used[Tier::Ram as usize],
             ram_charge - original.bytes
         );
-        let mut lease = c.acquire().unwrap();
-        lease.release_after_fence().unwrap();
+        let lease = c.acquire().unwrap();
+        lease.release_after_fence();
         let block = c
             .memory
             .allocate(Kind::Tensor, Tier::Ram, original.bytes, 4096)
@@ -865,7 +865,7 @@ fn cache_move_refusal_and_cancel_restore_both_ledgers_and_the_original_source() 
         let used = c.cache.used;
         let mut source = Some(c.memory.pin(id).unwrap());
         let mut op = c.operation();
-        let mut reader = c.acquire().unwrap();
+        let reader = c.acquire().unwrap();
         assert_eq!(
             op.as_mut().begin(
                 &mut c.memory,
@@ -885,7 +885,7 @@ fn cache_move_refusal_and_cancel_restore_both_ledgers_and_the_original_source() 
         );
         assert_eq!(c.memory.pinned(source.as_ref().unwrap()).unwrap(), original);
         assert_eq!(c.cache.used, used);
-        reader.release_after_fence().unwrap();
+        reader.release_after_fence();
         assert_eq!(
             op.as_mut().begin(
                 &mut c.memory,
@@ -951,8 +951,8 @@ fn cache_move_refusal_and_cancel_restore_both_ledgers_and_the_original_source() 
         assert_eq!(c.entry.backing.tier, Tier::Ram as u32);
         assert_eq!(c.memory.get(id).unwrap(), original);
         assert_eq!(c.queue.0.borrow().flushes, 1);
-        let mut lease = c.acquire().unwrap();
-        lease.release_after_fence().unwrap();
+        let lease = c.acquire().unwrap();
+        lease.release_after_fence();
     }
 }
 #[test]
@@ -1037,7 +1037,6 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
             .unwrap();
         assert_eq!(c.drain(&mut op), MoveStatus::Committed);
         let lease = c.acquire().unwrap();
-        let old = lease.epoch();
         let mut reader = Some(lease);
         let version = c.snapshot.version();
         op.as_mut()
@@ -1045,23 +1044,22 @@ fn disk_readback_returns_the_same_lookup_reader_after_its_data_fence() {
             .unwrap();
         assert!(reader.is_none());
         assert!(c.acquire().is_none());
+        assert_eq!(c.entry.readers, 1);
         assert_eq!(op.as_mut().take_reader().err(), Some(Error::State));
         assert_eq!(c.drain(&mut op), MoveStatus::Committed);
-        let mut returned = op.as_mut().take_reader().unwrap().unwrap();
-        assert_eq!(returned.epoch(), c.entry.epoch);
-        assert_ne!(returned.epoch(), old);
+        let returned = op.as_mut().take_reader().unwrap().unwrap();
         assert_eq!(c.entry.readers, 1);
         assert_eq!(c.snapshot.version(), version);
         // Flush hides future lookup but the original readback reader survives.
         radix::invalidate_entry(&mut *c.entry).unwrap();
         assert!(c.acquire().is_none());
-        returned.release_after_fence().unwrap();
+        returned.release_after_fence();
         assert_eq!(c.entry.readers, 0);
         radix::remove(&mut *c.entry).unwrap();
     }
 }
 #[test]
-fn readback_refusal_and_cancellation_preserve_the_original_reader_epoch() {
+fn readback_refusal_and_cancellation_preserve_the_original_reader() {
     unsafe {
         let mut c = Cached::new();
         let mut op = c.operation();
@@ -1081,9 +1079,8 @@ fn readback_refusal_and_cancellation_preserve_the_original_reader_epoch() {
             .unwrap();
         assert_eq!(c.drain(&mut op), MoveStatus::Committed);
         let lease = c.acquire().unwrap();
-        let old = lease.epoch();
         let mut reader = Some(lease);
-        let mut other = c.acquire().unwrap();
+        let other = c.acquire().unwrap();
         assert_eq!(
             op.as_mut().begin_for_read(
                 &mut c.memory,
@@ -1097,8 +1094,7 @@ fn readback_refusal_and_cancellation_preserve_the_original_reader_epoch() {
             Err(Error::State)
         );
         assert_eq!(c.entry.readers, 2);
-        assert_eq!(reader.as_ref().unwrap().epoch(), old);
-        other.release_after_fence().unwrap();
+        other.release_after_fence();
         let used = c.cache.used;
         assert_eq!(
             op.as_mut().begin_for_read(
@@ -1117,17 +1113,15 @@ fn readback_refusal_and_cancellation_preserve_the_original_reader_epoch() {
         );
         assert_eq!(c.cache.used, used);
         assert_eq!(c.entry.readers, 1);
-        assert_eq!(reader.as_ref().unwrap().epoch(), old);
         op.as_mut()
             .begin_for_read(&mut c.memory, &c.snapshot, &mut reader, None, 4096, 12, 103)
             .unwrap();
         op.as_mut().cancel().unwrap();
         assert_eq!(c.drain(&mut op), MoveStatus::Cancelled);
-        let mut returned = op.as_mut().take_reader().unwrap().unwrap();
-        assert_eq!(returned.epoch(), old);
+        let returned = op.as_mut().take_reader().unwrap().unwrap();
         assert_eq!(c.entry.readers, 1);
         assert_eq!(c.entry.backing.tier, Tier::Disk as u32);
-        returned.release_after_fence().unwrap();
+        returned.release_after_fence();
     }
 }
 #[test]

@@ -42,7 +42,7 @@ use core::{
 const RAM: usize = Tier::Ram as usize;
 const EMPTY: u32 = 0;
 const SAVING: u32 = 1;
-pub(in crate::memory) const READY: u32 = 2;
+const READY: u32 = 2;
 const MOVING: u32 = 3;
 const INVALIDATED: u32 = 4;
 #[repr(C)]
@@ -257,8 +257,6 @@ pub struct Entry {
     pub consumed: u64,
     pub metadata_bytes: u64,
     pub payload_bytes: u64,
-    pub epoch: u64,
-    next_epoch: u64,
     pub last_used: u64,
     pub backing: Backing,
     pub readers: u32,
@@ -270,7 +268,6 @@ pub struct Cache {
     pub(crate) scope: u64,
     pub capacity: [u64; TIERS],
     pub used: [u64; TIERS],
-    pub epoch: u64,
     pub clock: u64,
 }
 /// A reader of one published radix entry. Its stable entry and state backing
@@ -278,30 +275,14 @@ pub struct Cache {
 #[must_use]
 pub struct PrefixLease {
     pub(in crate::memory) entry: *mut Entry,
-    pub(in crate::memory) epoch: u64,
 }
 
 impl PrefixLease {
-    pub fn epoch(&self) -> u64 {
-        self.epoch
-    }
-
     /// # Safety
     /// The cache arena is live. All users of this prefix have fenced or were
     /// never posted. Releasing too early permits eviction of their state.
-    pub unsafe fn release_after_fence(&mut self) -> Result<()> {
-        let entry = self.entry;
-        if entry.is_null()
-            || (*entry).cache.is_null()
-            || (*entry).epoch != self.epoch
-            || (*entry).readers == 0
-        {
-            return Err(Error::Stale);
-        }
-        (*entry).readers -= 1;
-        self.entry = ptr::null_mut();
-        self.epoch = 0;
-        Ok(())
+    pub unsafe fn release_after_fence(self) {
+        (*self.entry).readers -= 1;
     }
 }
 
@@ -347,7 +328,6 @@ pub unsafe fn initialize(
                 used[RAM] = ram;
                 used
             },
-            epoch: 0,
             clock: 0,
         },
     );
@@ -425,12 +405,11 @@ pub unsafe fn begin_save(
     if !fits(&*c, RAM, ram) || (b.tier as usize != RAM && !fits(&*c, b.tier as usize, b.bytes)) {
         return Err(Error::NoSpace);
     }
-    if (*c).epoch == u64::MAX || (*c).clock == u64::MAX {
+    if (*c).clock == u64::MAX {
         return Err(Error::Capacity);
     }
     let tokens = key.as_ptr();
     insert(ptr::addr_of_mut!((*c).index), tokens, length, e)?;
-    (*c).epoch += 1;
     (*c).clock += 1;
     ptr::write(
         e,
@@ -442,8 +421,6 @@ pub unsafe fn begin_save(
             consumed,
             metadata_bytes: metadata,
             payload_bytes: payload,
-            epoch: (*c).epoch,
-            next_epoch: 0,
             last_used: (*c).clock,
             backing: b,
             readers: 0,
@@ -513,10 +490,7 @@ pub unsafe fn acquire_prefix(
     (*best).readers += 1;
     (*c).clock += 1;
     (*best).last_used = (*c).clock;
-    Ok(Some(PrefixLease {
-        entry: best,
-        epoch: (*best).epoch,
-    }))
+    Ok(Some(PrefixLease { entry: best }))
 }
 /// Hide a completed key from new lookup, removing it immediately if no
 /// readers remain. A leased entry stays live until its last reader fences.
@@ -552,21 +526,25 @@ pub unsafe fn remove(e: *mut Entry) -> Result<()> {
 pub(in crate::memory) struct MoveOp {
     entry: *mut Entry,
     target: Backing,
-    epoch: u64,
 }
 
 impl MoveOp {
     /// Hide this frame from new readers and charge its destination.
     /// # Safety
     /// The entry and both backings stay live through the data and flush fence.
-    pub(in crate::memory) unsafe fn begin(entry: *mut Entry, target: Backing) -> Result<Self> {
+    /// Readback passes its sole live reader. Otherwise no readers may exist.
+    pub(in crate::memory) unsafe fn begin(
+        entry: *mut Entry,
+        target: Backing,
+        reader: Option<&PrefixLease>,
+    ) -> Result<Self> {
         if storage(entry, 1).is_err()
             || (*entry).cache.is_null()
             || !backing_ok(target, (*entry).payload_bytes)
         {
             return Err(Error::Invalid);
         }
-        if (*entry).phase != READY || (*entry).readers != 0 {
+        if (*entry).phase != READY || (*entry).readers != u32::from(reader.is_some()) {
             return Err(Error::Busy);
         }
         if target.tier == (*entry).backing.tier || target.handle == (*entry).backing.handle {
@@ -577,36 +555,27 @@ impl MoveOp {
         if !fits(&*cache, tier, target.bytes) {
             return Err(Error::NoSpace);
         }
-        let epoch = (*cache).epoch.checked_add(1).ok_or(Error::Capacity)?;
-        (*cache).epoch = epoch;
         (*cache).used[tier] += target.bytes;
-        (*entry).next_epoch = epoch;
         (*entry).phase = MOVING;
-        Ok(Self { entry, target, epoch })
+        Ok(Self { entry, target })
     }
 
     /// Publish the new backing at its fence or restore the previous ledger
     /// after a refusal or fenced cancellation.
     /// # Safety
     /// Every accepted operation has drained. All affected storage stays live.
-    pub(in crate::memory) unsafe fn finish(&self, committed: bool) -> Result<()> {
+    pub(in crate::memory) unsafe fn finish(self, committed: bool) {
         let entry = self.entry;
         let cache = (*entry).cache;
-        if cache.is_null() || (*entry).phase != MOVING || (*entry).next_epoch != self.epoch {
-            return Err(Error::Stale);
-        }
         if committed {
             let source = (*entry).backing;
             (*cache).used[source.tier as usize] -= source.bytes;
             (*entry).backing = self.target;
-            (*entry).epoch = self.epoch;
         } else {
             (*cache).used[self.target.tier as usize] -= self.target.bytes;
         }
-        (*entry).next_epoch = 0;
         (*entry).phase = READY;
         fence(Ordering::Release);
-        Ok(())
     }
 }
 

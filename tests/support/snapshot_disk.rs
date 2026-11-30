@@ -288,10 +288,9 @@ pub fn roundtrip(
         assert_eq!(entry.backing.tier, Tier::Ram as u32);
         assert_eq!(cache.used[Tier::Disk as usize], 0);
         assert_eq!(snapshot.version(), version);
-        let mut lease = movement.as_mut().take_reader().unwrap().unwrap();
+        let lease = movement.as_mut().take_reader().unwrap().unwrap();
         assert_eq!(entry.readers, 1);
-        assert_eq!(lease.epoch(), entry.epoch);
-        lease.release_after_fence().unwrap();
+        lease.release_after_fence();
         assert_eq!(entry.readers, 0);
         radix::remove(&mut *entry).unwrap();
         let new_mapping = owner.map_object(id, old_va + (1 << 32));

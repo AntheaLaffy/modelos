@@ -69,6 +69,25 @@ impl<Q: BlockQueue> Migration<Q> {
         target_handle: u64,
         step_id: u64,
     ) -> Result<()> {
+        self.begin_move(
+            memory, snapshot, entry, source, tier, within, alignment, target_handle, step_id,
+            &mut None,
+        )
+    }
+
+    unsafe fn begin_move<const O: usize, const R: usize>(
+        self: Pin<&mut Self>,
+        memory: &mut ObjectMemory<O, R>,
+        snapshot: &Snapshot,
+        entry: *mut Entry,
+        source: &mut Option<Lease>,
+        tier: Tier,
+        within: Option<Range>,
+        alignment: u64,
+        target_handle: u64,
+        step_id: u64,
+        reader: &mut Option<PrefixLease>,
+    ) -> Result<()> {
         let j = self.get_unchecked_mut();
         if j.reader.is_some() || j.metadata.is_some() {
             return Err(Error::State);
@@ -90,10 +109,12 @@ impl<Q: BlockQueue> Migration<Q> {
                 (Tier::Ram, Tier::Disk) | (Tier::Disk, Tier::Ram)
             )
             || object.location.tier == Tier::Ram && source.is_none()
+            || reader.is_some() && object.location.tier != Tier::Disk
             || source.as_ref().is_some_and(|pin| pin.object() != object.id)
         {
             return Err(Error::Invalid);
         }
+        // Retain the reader count through successful and failed readback.
         let metadata = MoveOp::begin(
             entry,
             Backing {
@@ -101,6 +122,7 @@ impl<Q: BlockQueue> Migration<Q> {
                 bytes: object.bytes,
                 tier: tier as u32,
             },
+            reader.as_ref(),
         )
         .map_err(admission)?;
         let io = Pin::new_unchecked(&mut j.io);
@@ -112,14 +134,16 @@ impl<Q: BlockQueue> Migration<Q> {
         match result {
             Ok(()) => {
                 j.metadata = Some(metadata);
+                j.reader = reader.take();
                 Ok(())
             }
             Err(error) => {
                 if j.io.status() == MoveStatus::Quarantined {
                     j.metadata = Some(metadata);
+                    j.reader = reader.take();
                     return Err(Error::Quarantined);
                 }
-                metadata.finish(false).map_err(admission)?;
+                metadata.finish(false);
                 // The original pin/source and READY entry are restored; this
                 // metadata can be retried without abandoning either ledger.
                 Err(error)
@@ -135,7 +159,7 @@ impl<Q: BlockQueue> Migration<Q> {
     /// CPU/GPU payload aliases to the disk frame. Exclude invalidation while
     /// MOVING; it can hide new lookup once the original reader returns.
     pub unsafe fn begin_for_read<const O: usize, const R: usize>(
-        mut self: Pin<&mut Self>,
+        self: Pin<&mut Self>,
         memory: &mut ObjectMemory<O, R>,
         snapshot: &Snapshot,
         reader: &mut Option<PrefixLease>,
@@ -144,44 +168,19 @@ impl<Q: BlockQueue> Migration<Q> {
         target_handle: u64,
         step_id: u64,
     ) -> Result<()> {
-        let lease = reader.as_ref().ok_or(Error::State)?;
-        let entry = lease.entry;
-        if entry.is_null() {
-            return Err(Error::Invalid);
-        }
-        if (*entry).phase != crate::memory::state::prefix::READY || (*entry).readers != 1 {
-            return Err(Error::State);
-        }
-        if (*entry).backing.tier != Tier::Disk as u32 {
-            return Err(Error::Invalid);
-        }
-        let previous = self.as_ref().get_ref();
-        if previous.reader.is_some() || previous.metadata.is_some() {
-            return Err(Error::State);
-        }
-        let held = reader.take();
-        (*entry).readers = 0;
-        let mut no_cpu_pin = None;
-        let result = self.as_mut().begin(
+        let entry = reader.as_ref().ok_or(Error::State)?.entry;
+        self.begin_move(
             memory,
             snapshot,
             entry,
-            &mut no_cpu_pin,
+            &mut None,
             Tier::Ram,
             within,
             alignment,
             target_handle,
             step_id,
-        );
-        let j = self.get_unchecked_mut();
-        if result.is_ok() || j.metadata.is_some() {
-            j.reader = held;
-        } else {
-            // An unposted admission rollback keeps the original entry epoch.
-            (*entry).readers = 1;
-            *reader = held;
-        }
-        result
+            reader,
+        )
     }
     /// Return the retained original lookup borrow; this is no model restore,
     /// GPU mapping or Request Version publication. Uncertain I/O keeps it here.
@@ -207,14 +206,8 @@ impl<Q: BlockQueue> Migration<Q> {
         if matches!(status, MoveStatus::Pending | MoveStatus::Quarantined) {
             return Ok(status);
         }
-        if let Some(metadata) = j.metadata.as_ref() {
-            metadata.finish(status == MoveStatus::Committed).map_err(admission)?;
-            j.metadata = None;
-            if let Some(reader) = j.reader.as_mut() {
-                let entry = reader.entry;
-                (*entry).readers = 1;
-                reader.epoch = (*entry).epoch;
-            }
+        if let Some(metadata) = j.metadata.take() {
+            metadata.finish(status == MoveStatus::Committed);
         }
         Ok(status)
     }

@@ -363,7 +363,6 @@ mod tests {
                 "the exact pending disk reader owns readback"
             );
             let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry;
-            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             medium.readback(&mut store, &mut memory, None, 82).unwrap();
             assert!(store.pending.as_ref().unwrap().lease.is_none());
             assert!(
@@ -393,7 +392,6 @@ mod tests {
             );
             let op = store.pending.as_mut().unwrap();
             assert_eq!(op.lease.as_ref().unwrap().entry, entry);
-            assert!(op.lease.as_ref().unwrap().epoch() > epoch);
             assert_eq!(op.source, Tier::Disk);
             assert_eq!(store.poll_restore(81), Ok(PrefixRestore::Pending(81)));
             let op = store.pending.as_mut().unwrap();

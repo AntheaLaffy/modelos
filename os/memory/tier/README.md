@@ -13,7 +13,7 @@ The public contract is `Engine`'s prefix methods; this module adds no owner
 loop, kernel, allocator namespace, cache index or runtime test export.
 
 Qwen selects an immutable append prefix from known inputs and available host
-headroom. Memory retains the sole radix, reader epochs and Snapshot pins.
+headroom. Memory retains the sole radix, counted reader leases and Snapshot pins.
 Frames use original RamBuffer Objects, Image Mapping/retirement capabilities
 and original CAB5 CopyPlan/Submission. Only the exact drained Step may publish
 a radix entry or a private consumed Version. Cached frames survive park;

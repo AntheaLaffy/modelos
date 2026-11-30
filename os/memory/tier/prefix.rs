@@ -529,12 +529,7 @@ impl Pending {
     }
 
     unsafe fn release_prefix(&mut self) -> Result<()> {
-        self.lease
-            .as_mut()
-            .ok_or(Error::State)?
-            .release_after_fence()
-            .map_err(|_| Error::Engine)?;
-        self.lease = None;
+        self.lease.take().ok_or(Error::State)?.release_after_fence();
         Ok(())
     }
 
@@ -962,7 +957,7 @@ impl Store {
         let Some(cache) = self.scopes.iter_mut().find(|cache| cache.scope == scope) else {
             return Ok(PrefixRestore::Miss);
         };
-        let Some(mut lease) =
+        let Some(lease) =
             (unsafe { index::acquire_prefix(&mut **cache, prompt) })
                 .map_err(|_| Error::Engine)?
         else {
@@ -972,7 +967,7 @@ impl Store {
         let Some(frame) = self.frames.get(slot).filter(|f| {
             ptr::eq(&f.entry, lease.entry) && f.valid && f.snapshot.is_some()
         }) else {
-            unsafe { lease.release_after_fence() }.map_err(|_| Error::Engine)?;
+            unsafe { lease.release_after_fence() };
             return Ok(PrefixRestore::Miss);
         };
         let source = if frame.entry.backing.tier == Tier::Disk as u32 {

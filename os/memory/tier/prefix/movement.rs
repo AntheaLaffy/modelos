@@ -315,7 +315,6 @@ mod tests {
                 store.start_restore(work, &[9, 10, 11], 7, 81),
                 Ok(PrefixRestore::Pending(81))
             );
-            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             store
                 .begin_readback(io.as_mut(), &mut memory, None, 82)
                 .unwrap();
@@ -332,7 +331,6 @@ mod tests {
             assert_ne!(current.location.address, original.location.address);
             let op = store.pending.as_mut().unwrap();
             assert_eq!(op.lease.as_ref().unwrap().entry, entry);
-            assert!(op.lease.as_ref().unwrap().epoch() > epoch);
             assert_eq!((*entry).readers, 1);
             assert_eq!(op.source, Tier::Disk);
             assert!(
@@ -403,7 +401,6 @@ mod tests {
             };
             store.start_restore(work, &[9, 10, 11], 7, 81).unwrap();
             let entry = store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry;
-            let epoch = store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch();
             assert_eq!(
                 store.begin_readback(
                     io.as_mut(),
@@ -418,7 +415,6 @@ mod tests {
             );
             assert!(store.moving.is_none());
             assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().entry, entry);
-            assert_eq!(store.pending.as_ref().unwrap().lease.as_ref().unwrap().epoch(), epoch);
             assert_eq!((*entry).readers, 1);
             store.cancel(81).unwrap();
             let op = store.pending.as_mut().unwrap();
