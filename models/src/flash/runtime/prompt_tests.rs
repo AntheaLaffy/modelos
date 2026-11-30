@@ -2861,7 +2861,7 @@ with patch.object(flash_image,'directory',configured):
                         } else {
                             assert_eq!(phase, super::Phase::GroupSource);
                             assert_eq!(current_nodes, 1);
-                            assert_eq!(round.missing, 0);
+                            assert!(slot.group_sources(round, round.group).unwrap().is_empty());
                             assert!(round.source.is_none());
                             assert!(round.fill.is_none(), "shared-only work owns no RAM source");
                             assert!(round.transfer.is_none());

@@ -4,27 +4,22 @@ use super::*;
 use modelos_core::model::join::Target;
 
 impl<'a> FlashSlot<'a> {
-    fn copy_target(&self, round: &PromptRound<'a>) -> Option<(usize, usize)> {
+    fn copy_ring(&self, round: &PromptRound<'a>) -> Option<usize> {
         round.source?;
-        let experts = self.model().experts().experts();
-        let (ring, count) = match round.phase {
-            Phase::GroupSource => (round.ring, round.missing),
+        match round.phase {
+            Phase::GroupSource | Phase::ScanSource => Some(round.ring),
             Phase::GroupGpu
                 if round.window.is_some() && round.group + 1 < round.summary.groups() =>
             {
-                (round.ring ^ 1, round.next_missing)
+                Some(round.ring ^ 1)
             }
-            Phase::ScanSource => (
-                round.ring,
-                (experts - round.scan_first).min(GROUP as u32) as usize,
-            ),
-            Phase::ScanCompute if round.scan_first + (GROUP as u32) < experts => (
-                round.ring ^ 1,
-                (experts - round.scan_first - GROUP as u32).min(GROUP as u32) as usize,
-            ),
-            _ => return None,
-        };
-        (count != 0).then_some((ring, count))
+            Phase::ScanCompute
+                if round.scan_first + (GROUP as u32) < self.model().experts().experts() =>
+            {
+                Some(round.ring ^ 1)
+            }
+            _ => None,
+        }
     }
 
     /// Service emits a real node only after the owner collected this exact
@@ -38,7 +33,7 @@ impl<'a> FlashSlot<'a> {
         if round.transfer.is_some() || nodes.is_empty() {
             return Ok(0);
         }
-        let Some((ring, count)) = self.copy_target(round) else {
+        let Some(ring) = self.copy_ring(round) else {
             return Ok(0);
         };
         let source = round.source.ok_or(Error::State)?;
@@ -63,6 +58,11 @@ impl<'a> FlashSlot<'a> {
         round.source = None;
         round.fill = Some(fill);
         let exact_group = round.phase == Phase::GroupSource;
+        let count = if exact_group {
+            self.group_sources(round, round.group)?.len()
+        } else {
+            fill.count()
+        };
         let stage = self.prepare_transfer(round, ring, count, exact_group, nodes)?;
         Ok(stage.nodes)
     }
@@ -124,24 +124,12 @@ impl<'a> FlashSlot<'a> {
         node(nodes, 0, op)
     }
 
-    pub(super) fn prepare_group_transfer(
-        &mut self,
-        round: &mut PromptRound<'a>,
-        nodes: &mut [Node<'static>],
-    ) -> Result<RoundStage> {
-        if round.window.is_some() || round.source.is_some() || round.fill.is_none() {
-            return Err(Error::State);
-        }
-        round.phase = Phase::GroupSource;
-        self.prepare_transfer(round, round.ring, round.missing, true, nodes)
-    }
-
     /// Collect a COPY at its fenced prefix before admitting its consumers.
     pub(super) fn finish_transfer(&mut self, round: &mut PromptRound<'a>) -> Result<bool> {
         let Some(transfer) = round.transfer else {
             // Scan can stage directly from its already-fenced source Op.
             return Ok(matches!(round.phase, Phase::ScanSource | Phase::ScanCompute)
-                || self.copy_target(round).is_none());
+                || self.copy_ring(round).is_none());
         };
         self.device.as_mut().ok_or(Error::State)?.clear_copy()?;
         // Composed groups retain their shared layer fill until final compute.
@@ -163,7 +151,7 @@ impl<'a> FlashSlot<'a> {
     fn next_native_source(
         &mut self,
         round: &PromptRound<'a>,
-    ) -> Result<Option<(PromptSource, usize)>> {
+    ) -> Result<Option<PromptSource>> {
         let sources = if round.group + 1 < round.summary.groups() {
             self.group_sources(round, round.group + 1)?
         } else {
@@ -172,14 +160,11 @@ impl<'a> FlashSlot<'a> {
         if sources.is_empty() {
             return Ok(None);
         }
-        Ok(Some((
-            unsafe {
-                self.filler.ok_or(Error::State)?.prepare_prompt_source(
-                    self.model(), round.layer, sources, round.rows,
-                )
-            }?,
-            sources.len(),
-        )))
+        Ok(Some(unsafe {
+            self.filler.ok_or(Error::State)?.prepare_prompt_source(
+                self.model(), round.layer, sources, round.rows,
+            )
+        }?))
     }
 
     pub(super) fn native_group_after_stage(
@@ -189,11 +174,12 @@ impl<'a> FlashSlot<'a> {
     ) -> Result<RoundStage> {
         // The copy Program drained, or this group has no RAM source at all.
         // Current compute reads only retained VRAM; RAM may fill the next group.
+        let missing = self.group_sources(round, round.group)?.len();
         if let Some(count) = round.staged.take() {
-            if count != round.missing {
+            if count != missing {
                 return Err(Error::State);
             }
-        } else if round.missing != 0 {
+        } else if missing != 0 {
             return Err(Error::State);
         } else if round.window.is_some() {
             if let Some(fill) = round.fill {
@@ -246,13 +232,11 @@ impl<'a> FlashSlot<'a> {
         };
         // A resident layer's fill already holds every group's misses, so
         // there is no next source to prefetch; a streaming layer prefetches.
-        let next = if round.window.is_some() {
+        round.source = if round.window.is_some() {
             self.next_native_source(round)?
         } else {
             None
         };
-        round.source = next.map(|(source, _)| source);
-        round.next_missing = next.map_or(0, |(_, count)| count);
         if round.source.is_some() && nodes.len() < 2 {
             return Err(Error::Capacity);
         }

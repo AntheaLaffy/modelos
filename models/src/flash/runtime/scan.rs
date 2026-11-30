@@ -44,10 +44,8 @@ impl<'a> FlashSlot<'a> {
         let fill = unsafe { filler.claim_prompt_source(round.source.ok_or(Error::State)?) }?;
         round.source = None;
         round.fill = Some(fill);
-        let count = (self.model().experts().experts() - round.scan_first)
-            .min(GROUP as u32) as usize;
         round.phase = Phase::ScanStage;
-        self.prepare_transfer(round, round.ring, count, false, nodes)
+        self.prepare_transfer(round, round.ring, fill.count(), false, nodes)
     }
     pub(super) fn prompt_scan_after_stage(
         &mut self,

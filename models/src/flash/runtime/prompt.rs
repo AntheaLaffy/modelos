@@ -85,12 +85,10 @@ pub(super) struct PromptRound<'a> {
     summary: Summary,
     group: usize,
     cpu: usize,
-    missing: usize,
     group_rows: Option<GroupRows>,
     source: Option<PromptSource>,
     fill: Option<PromptFill>,
     ring: usize,
-    next_missing: usize,
     transfer: Option<Transfer>,
     staged: Option<usize>,
     compute: Option<PromptCompute>,
@@ -477,12 +475,10 @@ impl<'a> FlashSlot<'a> {
             },
             group: 0,
             cpu: 0,
-            missing: 0,
             group_rows: None,
             source: Some(source),
             fill: None,
             ring: 0,
-            next_missing: 0,
             transfer: None,
             staged: None,
             compute: None,
@@ -1143,7 +1139,7 @@ impl<'a> FlashSlot<'a> {
                 modelos_core::model::join::Strategy::Scan => return Err(Error::State),
             };
             round.group_rows = Some(rows);
-            round.missing = self.group_sources(round, round.group)?.len();
+            let missing = self.group_sources(round, round.group)?.len();
             if round.staged.is_some() {
                 return self.native_group_after_stage(round, nodes);
             }
@@ -1157,7 +1153,7 @@ impl<'a> FlashSlot<'a> {
             }
             // No empty source Op or pool claim for a resident-only interval.
             // Keep the original shared Expert, even without a source peer.
-            if round.missing == 0
+            if missing == 0
                 && (round.window.is_some() || self.route_sources(round)?.gpu_sources == 0)
             {
                 if round.window.is_some() && !round.shared_issued {
@@ -1171,10 +1167,14 @@ impl<'a> FlashSlot<'a> {
             // A resident layer's fill is claimed once, at its first group;
             // every later group names its own Experts in that same fill.
             if round.window.is_none() && round.fill.is_some() {
-                if round.missing == 0 {
+                if missing == 0 {
                     return self.native_group_after_stage(round, nodes);
                 }
-                return self.prepare_group_transfer(round, nodes);
+                if round.source.is_some() {
+                    return Err(Error::State);
+                }
+                round.phase = Phase::GroupSource;
+                return self.prepare_transfer(round, round.ring, missing, true, nodes);
             }
             if let Some(source) = round.source {
                 round.fill = Some(unsafe { filler.claim_prompt_source(source) }?);
