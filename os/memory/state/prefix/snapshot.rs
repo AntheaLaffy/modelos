@@ -41,18 +41,6 @@ pub enum RetiredTransfer {
     RestoreFailed(Snapshot, Error),
 }
 
-fn pin_frame<const O: usize, const R: usize>(
-    memory: &mut ObjectMemory<O, R>,
-    object: ObjectId,
-    bytes: u64,
-) -> Result<Lease, Error> {
-    let backing = memory.get(object).map_err(Error::Storage)?;
-    if backing.location.tier != Tier::Ram || backing.bytes < bytes {
-        return Err(Error::Invalid);
-    }
-    memory.pin(object).map_err(Error::Storage)
-}
-
 impl Snapshot {
     /// Prepare the actual frame before posting SAVE. `version` names the
     /// projected prefix and `frozen` names the producing state. They share
@@ -86,21 +74,17 @@ impl Snapshot {
         {
             return Err(Error::Invalid);
         }
-        let lease = pin_frame(memory, object, frame.bytes)?;
+        let transfer = Self {
+            object,
+            owner,
+            version,
+            frame,
+            schema_bytes: schema.len(),
+        }
+        .prepare_transfer(memory, ticket, Some(frozen))
+        .map_err(|(error, _)| error)?;
         prefix[..schema.len()].copy_from_slice(schema);
-        Ok(Transfer {
-            snapshot: Snapshot {
-                object,
-                owner,
-                version,
-                frame,
-                schema_bytes: schema.len(),
-            },
-            frozen: Some(frozen),
-            lease,
-            ticket,
-            completion: None,
-        })
+        Ok(transfer)
     }
     pub fn object(&self) -> ObjectId {
         self.object
@@ -131,15 +115,31 @@ impl Snapshot {
         {
             return Err((Error::Stale, self));
         }
-        match pin_frame(memory, self.object, self.frame.bytes) {
+        self.prepare_transfer(memory, ticket, None)
+    }
+
+    fn prepare_transfer<const O: usize, const R: usize>(
+        self,
+        memory: &mut ObjectMemory<O, R>,
+        ticket: Ticket,
+        frozen: Option<Version>,
+    ) -> Result<Transfer, (Error, Self)> {
+        let lease = match memory.get(self.object) {
+            Ok(backing) if backing.location.tier == Tier::Ram && backing.bytes >= self.frame.bytes => {
+                memory.pin(self.object)
+            }
+            Ok(_) => return Err((Error::Invalid, self)),
+            Err(error) => Err(error),
+        };
+        match lease {
             Ok(lease) => Ok(Transfer {
                 snapshot: self,
-                frozen: None,
+                frozen,
                 lease,
                 ticket,
                 completion: None,
             }),
-            Err(error) => Err((error, self)),
+            Err(error) => Err((Error::Storage(error), self)),
         }
     }
     /// No free happens here. The owner first removes the original radix entry
