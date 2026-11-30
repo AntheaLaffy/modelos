@@ -87,10 +87,8 @@ mod tier {
     pub struct Resident {
         layout: [CacheChunk; MAX_CACHE_CHUNKS],
         wanted: usize,
-        wanted_slots: u32,
         vram: usize,
         active: usize,
-        slots: u32,
         chunks: [Option<RamBuffer>; MAX_CACHE_CHUNKS],
         staging: Option<RamBuffer>,
     }
@@ -99,10 +97,8 @@ mod tier {
             Self {
                 layout: [CacheChunk::EMPTY; MAX_CACHE_CHUNKS],
                 wanted: 0,
-                wanted_slots: 0,
                 vram: 0,
                 active: 0,
-                slots: 0,
                 chunks: [const { None }; MAX_CACHE_CHUNKS],
                 staging: None,
             }
@@ -110,12 +106,11 @@ mod tier {
         /// Admit the model's next chunk: consecutive slots after the last one,
         /// a 2 MiB-aligned offset past its end, within the cache's `total` slots.
         pub fn admit(&mut self, chunk: CacheChunk, total: u32) -> Result<()> {
-            let end = self
-                .wanted
-                .checked_sub(1)
-                .map_or(0, |last| self.layout[last].offset + self.layout[last].bytes);
+            let (end, first) = self.layout[..self.wanted].last().map_or((0, 0), |last| {
+                (last.offset + last.bytes, last.first + last.slots)
+            });
             if self.wanted == MAX_CACHE_CHUNKS
-                || chunk.first != self.wanted_slots
+                || chunk.first != first
                 || chunk.slots == 0
                 || chunk.bytes == 0
                 || chunk.offset < end
@@ -130,7 +125,6 @@ mod tier {
             }
             self.layout[self.wanted] = chunk;
             self.wanted += 1;
-            self.wanted_slots += chunk.slots;
             Ok(())
         }
         /// The chunks the model's layout names.
@@ -263,7 +257,6 @@ mod tier {
             }
             self.vram = vram;
             self.active = vram;
-            self.slots = self.layout[..vram].iter().map(|chunk| chunk.slots).sum();
             for c in vram..if ram { self.wanted } else { vram } {
                 let bytes = self.layout[c]
                     .bytes
@@ -278,7 +271,6 @@ mod tier {
                     break;
                 };
                 self.chunks[c] = Some(buffer);
-                self.slots += self.layout[c].slots;
                 self.active += 1;
             }
             Ok(())
@@ -315,9 +307,9 @@ mod tier {
         pub fn vram(&self) -> usize {
             self.vram
         }
-        /// The slots the placed chunks hold.
+        /// The slots the placed prefix holds; admit keeps its chunks consecutive.
         pub fn slots(&self) -> u32 {
-            self.slots
+            self.layout[..self.active].last().map_or(0, |chunk| chunk.first + chunk.slots)
         }
         /// RAM chunk `index`: its object, bytes and offset.
         pub fn chunk(&self, index: usize) -> Option<(crate::memory::ObjectId, u64, u64)> {
