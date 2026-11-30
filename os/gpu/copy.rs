@@ -279,30 +279,28 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
     ) -> Self {
         Self { gpu, pool, loan }
     }
-    fn borrow(&mut self, op: &Op<'_>) -> Result<()> {
-        if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
-            return Ok(());
-        }
+    /// Identify the independent COPY Op even if this pass needs no new loan.
+    fn borrow(&mut self, op: &Op<'_>) -> Result<bool> {
         let Op::Gpu {
             program,
             segment,
             bindings,
         } = *op
         else {
-            return Ok(());
+            return Ok(false);
         };
         let key = super::execution::Key {
             program,
             segment,
             bindings,
         };
-        let parallel = self.gpu.copy_prepared().is_some_and(|s| s.key() == key);
-        let Some(s) = (if parallel {
-            self.gpu.copy_prepared()
-        } else {
-            self.gpu.prepared()
-        }) else {
-            return Ok(());
+        let copy = self.gpu.copy_prepared().filter(|s| s.key() == key);
+        let parallel = copy.is_some();
+        if self.loan.is_some() || self.gpu.channel().engine() != Engine::Compute {
+            return Ok(parallel);
+        }
+        let Some(s) = copy.or_else(|| self.gpu.prepared()) else {
+            return Ok(parallel);
         };
         if s.requires_compute()
             || s.key() != key
@@ -312,10 +310,10 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
                 self.gpu.in_flight() != 0
             }
         {
-            return Ok(());
+            return Ok(parallel);
         }
         let Some(mut lease) = (unsafe { self.pool.and_then(|p| p.take(false)) }) else {
-            return Ok(());
+            return Ok(parallel);
         };
         let taken = lease.take().ok_or(Error::State)?;
         let attached = if parallel {
@@ -334,7 +332,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
             }
         };
         *self.loan = Some(Loan { lease, compute, parallel });
-        Ok(())
+        Ok(parallel)
     }
     fn hand_back(&mut self) -> Result<()> {
         let Some(mut loan) = self.loan.take() else {
@@ -375,25 +373,7 @@ impl<'b, 'op, 'channel> Device<'b, 'op, 'channel> {
 }
 impl Port for Device<'_, '_, '_> {
     fn post(&mut self, ticket: Ticket, op: &Op<'_>, batch: &[Work]) -> Result<Posted> {
-        self.borrow(op)?;
-        let copy = self
-            .gpu
-            .copy_prepared()
-            .is_some_and(|submission| match *op {
-                Op::Gpu {
-                    program,
-                    segment,
-                    bindings,
-                } => {
-                    submission.key()
-                        == (super::execution::Key {
-                            program,
-                            segment,
-                            bindings,
-                        })
-                }
-                _ => false,
-            });
+        let copy = self.borrow(op)?;
         let result = self.gpu.post(ticket, op, batch)?;
         if copy && result == Posted::Accepted {
             self.observe_overlap(false, ticket);
