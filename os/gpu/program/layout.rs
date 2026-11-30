@@ -54,8 +54,7 @@ pub struct StagingLayout {
 impl StagingLayout {
     /// The recorder's own capacity for `kernels` resident descriptors whose
     /// largest constant bank is `bank` bytes, and for one Program of at most
-    /// `round` launches and `copies` gather copies. Every model sizes its
-    /// arenas by this one rule, because `Sequence` is the one encoder.
+    /// `round` launches and `copies` gather copies.
     ///
     /// `Sequence` aligns CB0 and the QMD to 256; the 384-byte QMD leaves 128
     /// bytes before the next CB0, and the first CB0 is already aligned. Each
@@ -137,11 +136,10 @@ impl StagingLayout {
         Ok((Self { descriptors, push_words, kernels }, sites))
     }
 
-    /// Bound the caller-owned relocation sites for recording and retaining
-    /// this layout. Each native kernel adds one site in its descriptors.
-    /// Every other site occupies a distinct span of at least six push words
-    /// (the shortest is a semaphore acquire). Unsupported commands can still
-    /// produce a fixed-binding Program even with sufficient storage.
+    /// Bound relocation sites in an ordinary recording without QMD worker
+    /// publications. Each kernel has one site in descriptors. Pushbuffer
+    /// sites occupy at least six words each. For compositions with worker
+    /// publications, charge the exact site count from `for_composition`.
     pub fn relocation_slots(self) -> Result<usize> {
         self.kernels
             .checked_add(self.push_words / 6)

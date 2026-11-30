@@ -1772,7 +1772,12 @@ mod encoding_tests {
                 }
             }
 
-            fn storage<'a>(&'a mut self, maps: &'a [Mapping; 3], initialize: bool) -> Storage<'a> {
+            fn storage<'a>(
+                &'a mut self,
+                maps: &'a [Mapping; 3],
+                initialize: bool,
+                layout: StagingLayout,
+            ) -> Storage<'a> {
                 let op = op();
                 let [descriptor, source, commands] = maps;
                 let reports = MappedRange::new(commands, 1040, 32).unwrap();
@@ -1781,9 +1786,9 @@ mod encoding_tests {
                     timing: Some(timing),
                     descriptors: MappedRange::new(descriptor, 0, 8192).unwrap(),
                     descriptor_source: Some(MappedRange::new(source, 0, 8192).unwrap()),
-                    descriptor_bytes: &mut self.descriptor.0,
+                    descriptor_bytes: &mut self.descriptor.0[..layout.descriptors],
                     push: MappedRange::new(commands, 0, 1024).unwrap(),
-                    push_words: &mut self.commands,
+                    push_words: &mut self.commands[..layout.push_words],
                     signal: MappedRange::new(commands, 1024, 4).unwrap(),
                     signal_cpu: &self.signal,
                     value: 91,
@@ -1942,18 +1947,6 @@ mod encoding_tests {
         };
         let argument = 0x1567_u64.to_le_bytes();
 
-        let mut first = Slot::new();
-        let mut storage = first.storage(&from, initialize);
-        let capacity = StagingLayout {
-            descriptors: storage.descriptor_bytes.len(),
-            push_words: storage.push_words.len(),
-            kernels: 4,
-        }
-        .relocation_slots()
-        .unwrap();
-        let mut sites = [MaybeUninit::uninit(); 64];
-        let sites = RelocationSlot::initialize(&mut sites[..capacity]);
-        let (recording, copy) = record(&mut storage, sites, &old_workers, old_copy, fixed_copy, argument);
         let planned = StagingLayout::for_composition(
             [
                 DescriptorLayout::Native { constant0_bytes: prototype().constant0_bytes },
@@ -1968,9 +1961,19 @@ mod encoding_tests {
             1,
             initialize,
         ).unwrap();
+        let (layout, capacity) = planned;
+        let mut first = Slot::new();
+        let mut storage = first.storage(&from, initialize, layout);
+        let mut sites = [MaybeUninit::uninit(); 64];
+        let sites = RelocationSlot::initialize(&mut sites[..capacity]);
+        let (recording, copy) = record(
+            &mut storage, sites, &old_workers, old_copy, fixed_copy, argument,
+        );
         assert_eq!(recording.command_extents(), planned);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
+        let source = &mut source[..layout.descriptors];
+        let commands = &mut commands[..layout.push_words];
         let mut retained = [MaybeUninit::uninit(); 64];
         let retained = RelocationSlot::initialize(&mut retained[..capacity]);
         let key = TemplateKey {
@@ -2013,8 +2016,8 @@ mod encoding_tests {
             assert!(refused.push_words.iter().all(|&word| word == 0));
         }
         let storage = TemplateStorage {
-            descriptors: &mut source,
-            push_words: &mut commands,
+            descriptors: source,
+            push_words: commands,
             relocations: retained,
         };
         let template = match ProgramTemplate::retain(
@@ -2029,16 +2032,16 @@ mod encoding_tests {
         assert_eq!(template.recorded_copy(), Some(old_copy));
 
         let mut reused = Slot::new();
-        let mut original_slot = reused.storage(&from, initialize);
+        let mut original_slot = reused.storage(&from, initialize, layout);
         let replayed = template
             .prepare(&mut original_slot, Some(new_copy), false, &workers)
             .unwrap();
         let mut direct = Slot::new();
-        let mut direct_slot = direct.storage(&from, initialize);
+        let mut direct_slot = direct.storage(&from, initialize, layout);
         let mut direct_sites = [RelocationSlot::EMPTY; 20];
         let (direct, _) = record(
             &mut direct_slot,
-            &mut direct_sites,
+            &mut direct_sites[..capacity],
             &workers,
             new_copy,
             fixed_copy,
@@ -2052,7 +2055,7 @@ mod encoding_tests {
         assert_eq!(&original_slot.push_words[..replayed.words], direct.push_words());
 
         let mut second = Slot::new();
-        let mut target = second.storage(&to, initialize);
+        let mut target = second.storage(&to, initialize, layout);
         assert_eq!(
             template.prepare(&mut target, Some(new_copy), false, &workers),
             Err(Error::Invalid),
@@ -2095,11 +2098,11 @@ mod encoding_tests {
             .unwrap();
 
         let mut fresh = Slot::new();
-        let mut fresh_storage = fresh.storage(&to, initialize);
+        let mut fresh_storage = fresh.storage(&to, initialize, layout);
         let mut fresh_sites = [RelocationSlot::EMPTY; 20];
         let (fresh, _) = record(
             &mut fresh_storage,
-            &mut fresh_sites,
+            &mut fresh_sites[..capacity],
             &workers,
             new_copy,
             fixed_copy,
