@@ -204,15 +204,6 @@ pub struct SplitKLaunch {
     pub parameters: [u8; 224],
     pub grid: [u32; 3],
 }
-impl SplitKLaunch {
-    pub fn argument(&self, index: usize) -> Result<&[u8]> {
-        match index {
-            0 => Ok(&self.parameters[..60]),
-            1..=20 => Ok(&self.parameters[56 + 8 * index..64 + 8 * index]),
-            _ => Err(Error::Arguments),
-        }
-    }
-}
 impl WmmaGemm {
     pub fn reduction(&self) -> Result<SplitKLaunch> {
         let wmma = self.build_variant(WmmaVariant::Tile16K128TwoStage)?;

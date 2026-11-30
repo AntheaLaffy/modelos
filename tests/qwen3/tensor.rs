@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 use modelos_models::qwen3::native;
 use native::tensor::*;
+fn argument(launch: &TensorLaunch, index: usize) -> &[u8] {
+    let [at, bytes] = launch.ranges[index];
+    &launch.data[at as usize..(at + bytes) as usize]
+}
 #[test]
 fn bf16_argmax_extents_and_unpublished_parameter_failures() {
     for (rows, columns) in [(1, 1), (5, 151936), (64, 151936), (513, 257)] {
@@ -61,7 +65,7 @@ fn b1_b5_b64_follow_source_index_and_reduce_policies() {
         assert_eq!(word(&e.data, 440), rows);
         assert_eq!(word(&e.data, 208), 2);
         assert_eq!(
-            e.argument(6).unwrap(),
+            argument(&e, 6),
             (config(EMBEDDING, rows).vocab_size as u64).to_le_bytes()
         );
         let c = config(CAST_LOGITS, rows).build().unwrap();

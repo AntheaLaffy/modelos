@@ -42,15 +42,6 @@ pub struct AttentionLaunch {
     pub dynamic_shared: u32,
 }
 impl AttentionLaunch {
-    pub fn argument(&self, index: usize) -> Result<&[u8]> {
-        if index >= self.count as usize {
-            return Err(Error::Arguments);
-        }
-        let [at, len] = *self.ranges.get(index).ok_or(Error::Arguments)?;
-        self.data
-            .get(at as usize..at.checked_add(len).ok_or(Error::Bounds)? as usize)
-            .ok_or(Error::Bounds)
-    }
     fn word(&mut self, at: usize, v: u32) {
         self.data[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }

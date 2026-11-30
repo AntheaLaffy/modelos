@@ -84,15 +84,6 @@ pub struct TensorLaunch {
     pub semaphore_bytes: u64,
 }
 impl TensorLaunch {
-    pub fn argument(&self, index: usize) -> Result<&[u8]> {
-        if index >= self.count as usize {
-            return Err(Error::Arguments);
-        }
-        let [at, n] = *self.ranges.get(index).ok_or(Error::Arguments)?;
-        self.data
-            .get(at as usize..at.checked_add(n).ok_or(Error::Bounds)? as usize)
-            .ok_or(Error::Bounds)
-    }
     fn word(&mut self, at: usize, v: u32) {
         self.data[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }

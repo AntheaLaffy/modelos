@@ -48,15 +48,6 @@ pub struct HelperLaunch {
     pub dynamic_shared: u32,
 }
 impl HelperLaunch {
-    pub fn argument(&self, index: usize) -> Result<&[u8]> {
-        if index >= self.count as usize {
-            return Err(Error::Arguments);
-        }
-        let [start, size] = *self.ranges.get(index).ok_or(Error::Arguments)?;
-        self.data
-            .get(start as usize..start.checked_add(size).ok_or(Error::Bounds)? as usize)
-            .ok_or(Error::Bounds)
-    }
     fn word(&mut self, at: usize, value: u32) {
         self.data[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }

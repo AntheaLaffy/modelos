@@ -23,6 +23,16 @@ fn config(rows: u32) -> DecodeAttention {
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
 }
+fn argument(launch: &AttentionLaunch, index: usize) -> Result<&[u8], Error> {
+    if index >= launch.count as usize {
+        return Err(Error::Arguments);
+    }
+    let [at, bytes] = launch.ranges[index];
+    launch
+        .data
+        .get(at as usize..(at + bytes) as usize)
+        .ok_or(Error::Bounds)
+}
 #[test]
 fn live_batch_changes_both_stages_without_changing_compiled_tensor_strides() {
     for rows in [1, 5, 65] {
@@ -37,10 +47,10 @@ fn live_batch_changes_both_stages_without_changing_compiled_tensor_strides() {
         assert_eq!(b.dynamic_shared, 0);
         assert_eq!(word(&a.data, 112), 16384);
         assert_eq!(word(&b.data, 48), 16384);
-        assert_eq!(a.argument(26).unwrap(), c.uneven.to_le_bytes());
-        assert_eq!(b.argument(11).unwrap(), [0; 8]);
-        assert_eq!(b.argument(12).unwrap(), [0; 8]);
-        assert_eq!(a.argument(29), Err(Error::Arguments));
+        assert_eq!(argument(&a, 26).unwrap(), c.uneven.to_le_bytes());
+        assert_eq!(argument(&b, 11).unwrap(), [0; 8]);
+        assert_eq!(argument(&b, 12).unwrap(), [0; 8]);
+        assert_eq!(argument(&a, 29), Err(Error::Arguments));
     }
     let mut c = config(5);
     c.qkv = 0;

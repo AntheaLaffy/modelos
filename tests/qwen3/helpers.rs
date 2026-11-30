@@ -22,6 +22,16 @@ fn wide(p: &[u8], at: usize) -> u64 {
 fn word(p: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(p[at..at + 4].try_into().unwrap())
 }
+fn argument(launch: &HelperLaunch, index: usize) -> Result<&[u8], Error> {
+    if index >= launch.count as usize {
+        return Err(Error::Arguments);
+    }
+    let [at, bytes] = launch.ranges[index];
+    launch
+        .data
+        .get(at as usize..(at + bytes) as usize)
+        .ok_or(Error::Bounds)
+}
 #[test]
 fn uncaptured_rows_keep_argument_boundaries_and_real_work_geometry() {
     for rows in [1, 5, 65, 513] {
@@ -44,8 +54,8 @@ fn uncaptured_rows_keep_argument_boundaries_and_real_work_geometry() {
                 ADD_RMS_NORM => {
                     assert_eq!(l.count, 5);
                     assert_eq!(l.ranges, [[0, 8], [8, 8], [16, 8], [24, 4], [28, 4]]);
-                    assert_eq!(l.argument(3).unwrap(), (c.hidden_size / 16).to_le_bytes());
-                    assert_eq!(l.argument(4).unwrap(), 1e-6f32.to_le_bytes());
+                    assert_eq!(argument(&l, 3).unwrap(), (c.hidden_size / 16).to_le_bytes());
+                    assert_eq!(argument(&l, 4).unwrap(), 1e-6f32.to_le_bytes());
                     assert_eq!(l.dynamic_shared, 0);
                 }
                 QK_NORM | ROPE => {
@@ -68,7 +78,7 @@ fn uncaptured_rows_keep_argument_boundaries_and_real_work_geometry() {
                 }
                 _ => unreachable!(),
             }
-            assert_eq!(l.argument(l.count as usize), Err(Error::Arguments));
+            assert_eq!(argument(&l, l.count as usize), Err(Error::Arguments));
         }
     }
 }
@@ -159,7 +169,7 @@ for n in json.load(open(sys.argv[1]))['nodes']:
             let len: usize = f[11 + 2 * i].parse().unwrap();
             assert_eq!(l.ranges[i], [at as u32, len as u32]);
             assert_eq!(
-                l.argument(i).unwrap(),
+                argument(&l, i).unwrap(),
                 &bytes[at..at + len],
                 "kind{} call{}",
                 c.kind,
