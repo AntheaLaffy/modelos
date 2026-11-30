@@ -19,9 +19,6 @@ pub(crate) enum Source<'a, 'image> {
     Hybrid(&'a crate::qwen3_5::Model<'image>),
 }
 impl Source<'_, '_> {
-    pub(crate) fn same_qwen(&self, model: &Model<'_>) -> bool {
-        matches!(self,Self::Qwen(m) if core::ptr::eq(*m,model))
-    }
     pub(crate) fn hybrid(&self) -> bool {
         matches!(self, Self::Hybrid(_))
     }

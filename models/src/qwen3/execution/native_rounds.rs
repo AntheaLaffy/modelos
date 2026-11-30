@@ -84,8 +84,8 @@ impl<'a> NativeRounds<'a> {
             prompt,
         )
     }
-    // No public round callback. Only the same idle Native owner may update
-    // these records after its previous retained Program has actually drained.
+    // Binding retained this model and these rounds together. Only its idle
+    // Native owner updates their records after the preceding Program drains.
     pub(super) unsafe fn prepare(
         &self,
         c: &Compiler<'a>,
@@ -93,7 +93,7 @@ impl<'a> NativeRounds<'a> {
         work: &'a [Work],
         output: MappedRange<'a>,
     ) -> Result<(Forward<'a>, &'a [u32], bool)> {
-        if !c.model.same_qwen(self.model) || work.is_empty() || work.len() > self.count {
+        if work.is_empty() || work.len() > self.count {
             return Err(Error::Invalid);
         }
         let mut leading = 0;

@@ -113,10 +113,7 @@ impl<'a> Binding<'a> {
             preparation,
         )?;
         let result = (|| {
-            if binding.compiler.automatic.is_some()
-                || binding.compiler.hybrid.is_some()
-                || !core::ptr::eq(model, rounds.model)
-            {
+            if !core::ptr::eq(model, rounds.model) {
                 return Err(Error::State);
             }
             for range in [
@@ -196,8 +193,7 @@ impl<'a> Binding<'a> {
             preparation,
         )?;
         let result = (|| {
-            if binding.compiler.hybrid.is_some() || !binding.compiler.model.same_qwen(rounds.model)
-            {
+            if !core::ptr::eq(model, rounds.model) {
                 return Err(Error::State);
             }
             binding.compiler.validate_input_range(rounds.workspace)?;
@@ -644,16 +640,12 @@ impl<'a> Native<'a> {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
         }
-        let Source::Qwen(model) = self.compiler.model else {
-            unsafe { self.compiler.inputs.clear_assignments() };
-            return Err(Error::Invalid);
-        };
         let storage = &self.compiler.storage;
         let windows = storage.windows;
         let local = storage.local;
         let program = match unsafe {
             preparation.record_dense(
-                model,
+                rounds.model,
                 &forward,
                 last_rows,
                 self.compiler.registry,
