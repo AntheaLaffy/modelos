@@ -317,11 +317,12 @@ impl RecordedProgram<'_> {
         self.recording
     }
 
-    pub fn descriptors(&self) -> &[u8] {
+    #[cfg(test)]
+    pub(crate) fn descriptors(&self) -> &[u8] {
         self.descriptors
     }
 
-    pub fn push_words(&self) -> &[u32] {
+    pub(super) fn push_words(&self) -> &[u32] {
         self.push_words
     }
 
