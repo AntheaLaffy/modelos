@@ -39,10 +39,13 @@ pub fn compose<E>(
     if rows == 0 || layers.is_empty() {
         return Err(graph_error(Error::Invalid));
     }
-    let mut buffers = [(0, 0); MAX_BUFFERS];
+    let mut buffers = [None; MAX_BUFFERS];
     graph
         .visit_layout(rows, |index, offset, bytes| {
-            buffers[index] = (offset, bytes)
+            buffers[index] = arena
+                .checked_add(offset)
+                .filter(|start| start.checked_add(bytes).is_some())
+                .map(|address| (address, bytes));
         })
         .map_err(&graph_error)?;
     let mut resolved = [Resolved::default(); OPERANDS];
@@ -55,14 +58,8 @@ pub fn compose<E>(
             }
             for (r, o) in resolved.iter_mut().zip(&s.operands[..s.count as usize]) {
                 let (value, bytes) = match o.kind {
-                    Operand::BUFFER => {
-                        let (offset, bytes) = buffers[o.index as usize];
-                        let address = arena
-                            .checked_add(offset)
-                            .filter(|start| start.checked_add(bytes).is_some())
-                            .ok_or_else(|| graph_error(Error::Capacity))?;
-                        (address, bytes)
-                    }
+                    Operand::BUFFER => buffers[o.index as usize]
+                        .ok_or_else(|| graph_error(Error::Capacity))?,
                     Operand::WEIGHT => places.weight(layer, o.index).map_err(&graph_error)?,
                     Operand::STATE => places.state(o.index).map_err(&graph_error)?,
                     Operand::LIVE => places.live(layer, o.index).map_err(&graph_error)?,

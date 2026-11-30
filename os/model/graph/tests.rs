@@ -272,33 +272,22 @@ fn buffer_spans_follow_the_layout_and_fit_the_arena_address_space() {
     assert_eq!(offsets[second as usize], 512);
 
     let record = Record(RefCell::new(Vec::new()));
-    assert_eq!(
+    let emit_at = |arena, segments| {
         compose(
             &graph,
             &Fixed,
             0..1,
-            1,
+            segments,
             2,
-            u64::MAX - 260,
+            arena,
             core::convert::identity,
             |op, layer, rows, operands| record.emit(op, layer, rows, operands),
-        ),
-        Err(Error::Capacity)
-    );
+        )
+    };
+    assert_eq!(emit_at(u64::MAX - 260, 0), Ok(0));
+    assert_eq!(emit_at(u64::MAX - 260, 1), Err(Error::Capacity));
     assert!(record.0.borrow().is_empty());
-    assert_eq!(
-        compose(
-            &graph,
-            &Fixed,
-            0..1,
-            1,
-            2,
-            u64::MAX - 264,
-            core::convert::identity,
-            |op, layer, rows, operands| record.emit(op, layer, rows, operands),
-        ),
-        Ok(1)
-    );
+    assert_eq!(emit_at(u64::MAX - 264, 1), Ok(1));
     assert_eq!(record.0.borrow()[0].2[0].bytes, 8);
 }
 
