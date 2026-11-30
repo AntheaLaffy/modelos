@@ -80,8 +80,8 @@ fn read_qmd(bytes: &[u8]) -> [u32; 96] {
     q
 }
 fn write_qmd(bytes: &mut [u8], qmd: &[u32; 96]) {
-    for (raw, word) in bytes.chunks_exact_mut(4).zip(qmd) {
-        raw.copy_from_slice(&word.to_le_bytes());
+    for (raw, word) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(qmd) {
+        *raw = word.to_le_bytes();
     }
 }
 
