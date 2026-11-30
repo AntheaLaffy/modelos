@@ -631,11 +631,9 @@ impl<'a> ProgramRound<'a> {
         if matches!(self, Self::Prepared(_)) {
             with_round_devices(native, copy_pool, copy_loan, |devices| self.launch(devices))?;
         }
-        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let mut fenced = None;
-        let (retired, rejection) = match self {
+        let (proof, rejection) = match self {
             Self::Prepared(_) => return Ok(false),
-            Self::Withdrawn(step, reason) => (native.retire(Err(step.withdraw()), output), *reason),
+            Self::Withdrawn(step, reason) => (Err(step.withdraw()), *reason),
             Self::Flight(ticket) => {
                 let Some(proof) = with_round_devices(native, copy_pool, copy_loan, |devices| {
                     // The same Runtime owns this device table until retirement.
@@ -644,22 +642,22 @@ impl<'a> ProgramRound<'a> {
                 else {
                     return Ok(false);
                 };
-                #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-                {
-                    fenced = proof.as_ref().ok().map(|done| {
-                        let request = match done.batch() {
-                            [work] => Some(*work),
-                            _ => None,
-                        };
-                        (done.id(), request)
-                    });
-                }
-                let retired = native.retire(proof, output);
-                *busy_ns = ticket.device_busy_ns();
-                (retired, None)
+                (proof, None)
             }
             Self::Retired => return Err(Error::State),
         };
+        #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+        let fenced = proof.as_ref().ok().map(|done| {
+            let request = match done.batch() {
+                [work] => Some(*work),
+                _ => None,
+            };
+            (done.id(), request)
+        });
+        let retired = native.retire(proof, output);
+        if let Self::Flight(ticket) = &*self {
+            *busy_ns = ticket.device_busy_ns();
+        }
         if !native.is_idle() {
             return Err(Error::Quarantined);
         }
