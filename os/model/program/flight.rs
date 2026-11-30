@@ -247,7 +247,6 @@ impl<'a, R, const N: usize> PreparedStep<'a, R, N> {
         };
         let ticket = StepTicket {
             flight: ManuallyDrop::new(self),
-            device_count: devices.len(),
             busy_ns: 0,
         };
         if uncertain {
@@ -272,7 +271,6 @@ pub enum LaunchOutcome<'a, R, const N: usize> {
 #[must_use]
 pub struct StepTicket<'a, R, const N: usize> {
     flight: ManuallyDrop<PreparedStep<'a, R, N>>,
-    device_count: usize,
     busy_ns: u64,
 }
 
@@ -296,9 +294,6 @@ impl<R, const N: usize> StepTicket<'_, R, N> {
         &mut self,
         devices: &mut [&mut dyn Device],
     ) -> Result<Option<CompletedStep<'_>>> {
-        if devices.len() != self.device_count {
-            return Err(Error::Stale);
-        }
         let flight = &mut *self.flight;
         if !flight.step.is_drained() {
             flight.step.post_ready(devices)?;

@@ -134,13 +134,11 @@ fn charged_preparation_handoff_becomes_two_movable_binding_slots() {
         slot: 4,
         generation: 3,
     };
-    let preparation = ProgramPreparation::new(41, image, handoff).unwrap();
-    let first = preparation.slots().reserve().unwrap().unwrap();
-    let second = preparation.slots().reserve().unwrap().unwrap();
-    assert_eq!(first.identity().owner(), 41);
-    assert_eq!(second.identity().owner(), 41);
-    assert_ne!(first.identity().index(), second.identity().index());
-    assert!(preparation.slots().reserve().unwrap().is_none());
+    let preparation = ProgramPreparation::new(image, handoff).unwrap();
+    let first = preparation.slots().reserve().unwrap();
+    let second = preparation.slots().reserve().unwrap();
+    assert_ne!(first.index(), second.index());
+    assert!(preparation.slots().reserve().is_none());
     drop((first, second));
 }
 struct Scratch {
@@ -1018,7 +1016,6 @@ fn actual_image_projection(
     } else {
         Some(
             modelos_models::qwen3::execution::preparation::ProgramPreparation::new(
-                owner_id,
                 weights.object(),
                 preparation,
             )

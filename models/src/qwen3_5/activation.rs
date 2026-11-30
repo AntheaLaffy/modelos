@@ -403,7 +403,7 @@ impl<'a> port::Model<'a> for Context<'a> {
     }
     unsafe fn initialize_program_preparation(
         &self,
-        owner: u64,
+        _owner: u64,
         image: modelos_core::memory::ObjectId,
         preparation: modelos_core::model::PreparationHandoff<'a>,
     ) -> Result<()> {
@@ -411,7 +411,7 @@ impl<'a> port::Model<'a> for Context<'a> {
         if retained.is_some() {
             return Err(Error::State);
         }
-        *retained = Some(ProgramPreparation::new(owner, image, preparation)?);
+        *retained = Some(ProgramPreparation::new(image, preparation)?);
         Ok(())
     }
     unsafe fn bind_execution(

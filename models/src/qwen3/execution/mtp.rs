@@ -144,7 +144,9 @@ impl<'a> MtpRound<'a> {
                 }) << 40;
         }
         (
-            u32::from(self.phase == Phase::Decode) | (u32::from(self.verify) << 1),
+            u32::from(self.phase == Phase::Decode)
+                | (u32::from(self.verify) << 1)
+                | (u32::from(self.sampled) << 2),
             rows,
         )
     }
@@ -913,7 +915,6 @@ impl<'a> Native<'a> {
                     &recorded,
                     ports,
                     &slot,
-                    upload.destination,
                     Geometry::Hybrid(signature.0, signature.1),
                     round.sampled,
                 )?;
@@ -967,15 +968,13 @@ impl<'a> Native<'a> {
             copy_bytes: 0,
         });
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic_slot = (slot.identity().index() as usize, slot.storage());
+        let diagnostic_slot = (slot.index(), slot.storage());
         let bound = preparation.bind_program(
             program,
             slot,
-            upload.destination,
             &port_operands[..count],
             &self.compiler.storage,
             flags,
-            (&*worker.mailbox.get()).as_ref().unwrap().round.sampled,
         )?;
         let submission = bound.submission(self.compiler.mappings)?;
         self.device.prepare(submission)?;
@@ -1299,7 +1298,10 @@ mod tests {
         let mut r = round(&batch, 128, 256, 260);
         r.phase = Phase::Prefill;
         r.verify = false;
+        r.sampled = true;
+        let sampled = r.signature();
         r.sampled = false;
+        assert_ne!(r.signature(), sampled);
         r.next[0] = 55;
         assert!(!r.prime_sample(0));
         assert!(!r.second_pass(0));

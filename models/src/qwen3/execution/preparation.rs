@@ -5,12 +5,12 @@
 //! corresponding Mapping values, not references to these wrapper values, so
 //! moving this adapter does not create a self-reference.
 use crate::qwen3::{native::model, program::InputUpload, Model};
-use core::cell::{Cell, UnsafeCell};
+use core::cell::UnsafeCell;
 use modelos_core::{
     gpu::{
         self,
         program::{
-            CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, Storage,
+            CopyOperands, CopySlot, RecordedProgram, RelocationSlot, Storage,
             TemplateStorage, Timing,
         },
     },
@@ -19,7 +19,7 @@ use modelos_core::{
     model::{
         graph::{Graph, ShapeClassId},
         program::{
-            bind, install, BindingKey, BindingSlots, BoundProgram, InstalledProgram, ProgramRef,
+            bind, install, BindingSlots, BoundProgram, InstalledProgram,
             SlotLease, SlotStorage,
         },
         PreparationAlias, PreparationHandoff, PREPARATION_SLOTS,
@@ -47,9 +47,7 @@ pub struct ProgramPreparation<'a> {
     template_memory: (*mut [u8], *mut [u32], *mut [RelocationSlot]),
     slots: BindingSlots<'a>,
     aliases: [UnsafeCell<Option<SlotAliases<'a>>>; PREPARATION_SLOTS],
-    entries: UnsafeCell<[Option<InstalledProgram<'a>>; 1]>,
-    pending: UnsafeCell<Option<ProgramTemplate<'a>>>,
-    cache: Cell<Option<(Geometry, ProgramRef)>>,
+    cache: UnsafeCell<Option<(Geometry, InstalledProgram<'a>)>>,
 }
 
 /// Regions simultaneously owned by a prepared Program and its CPU peers.
@@ -111,7 +109,7 @@ impl StepStorage {
     }
 }
 impl<'a> ProgramPreparation<'a> {
-    pub fn new(owner: u64, image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
+    pub fn new(image: ObjectId, preparation: PreparationHandoff<'a>) -> Result<Self> {
         let (template, supplied_slots, worker_copy_max) = preparation.into_parts();
         let (descriptors, push, relocations) = template.into_parts();
         let (_, descriptors) = required(descriptors)?;
@@ -160,7 +158,7 @@ impl<'a> ProgramPreparation<'a> {
                 extra,
             });
         }
-        let slots = BindingSlots::new(owner, storage[0].ok_or(Error::Invalid)?, storage[1])?;
+        let slots = BindingSlots::new(storage[0].ok_or(Error::Invalid)?, storage[1])?;
         Ok(Self {
             image,
             worker_copy_max,
@@ -168,25 +166,8 @@ impl<'a> ProgramPreparation<'a> {
             template_memory,
             slots,
             aliases: aliases.map(|alias| UnsafeCell::new(alias)),
-            entries: UnsafeCell::new([None]),
-            pending: UnsafeCell::new(None),
-            cache: Cell::new(None),
+            cache: UnsafeCell::new(None),
         })
-    }
-
-    fn binding_key(
-        slot: &SlotLease<'_, 'a>,
-        metadata_destination: MappedRange<'a>,
-        sampled: bool,
-    ) -> BindingKey<'a> {
-        let storage = slot.storage();
-        BindingKey {
-            operands: [
-                Some(storage.rows),
-                Some(metadata_destination),
-                sampled.then_some(storage.readback),
-            ],
-        }
     }
 
     pub fn slots(&self) -> &BindingSlots<'a> {
@@ -196,10 +177,11 @@ impl<'a> ProgramPreparation<'a> {
     pub(super) fn worker_copy_max(&self) -> usize {
         self.worker_copy_max
     }
-    pub(super) fn cached(&self, geometry: Geometry) -> Option<ProgramRef> {
-        self.cache
-            .get()
-            .and_then(|(key, program)| (key == geometry).then_some(program))
+    /// # Safety
+    /// The owner keeps the installed recording until its last ticket retires.
+    pub(super) unsafe fn cached(&self, geometry: Geometry) -> Option<&InstalledProgram<'a>> {
+        let (shape, installed) = (&*self.cache.get()).as_ref()?;
+        (*shape == geometry).then_some(installed)
     }
 
     /// # Safety
@@ -207,10 +189,8 @@ impl<'a> ProgramPreparation<'a> {
     /// borrowing this cache. A current unbound slot lease may remain held.
     /// Device idleness alone does not discharge an accepted reader.
     pub(super) unsafe fn recycle_template(&self) {
-        *self.entries.get() = [None];
-        *self.pending.get() = None;
+        *self.cache.get() = None;
         *self.template.get() = None;
-        self.cache.set(None);
         let (descriptors, push, relocations) = self.template_memory;
         *self.template.get() = Some(TemplateStorage {
             descriptors: &mut *descriptors,
@@ -222,16 +202,13 @@ impl<'a> ProgramPreparation<'a> {
     /// Borrow one slot's stable CPU aliases while its matching lease is held.
     ///
     /// # Safety
-    /// The caller holds `slot`, is the exclusive idle owner for that slot and
+    /// The caller holds `slot` from this frame, owns its idle storage and
     /// keeps the returned aliases inside the lease's lifetime.
     unsafe fn slot_aliases<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
     ) -> Result<&'s mut SlotAliases<'a>> {
-        if !self.slots.owns(slot) {
-            return Err(Error::Stale);
-        }
-        (&mut *self.aliases[slot.identity().index() as usize].get())
+        (&mut *self.aliases[slot.index()].get())
             .as_mut()
             .ok_or(Error::State)
     }
@@ -381,14 +358,12 @@ impl<'a> ProgramPreparation<'a> {
 
     /// Retain one complete recording and publish it in the stable cache.
     ///
-    /// A retain refusal restores all three charged template aliases. An
-    /// install refusal keeps the complete template until the exclusive idle
-    /// owner recycles its arenas. Only a successful install publishes an entry.
+    /// A refusal restores the charged template aliases.
     ///
     /// # Safety
     /// The caller is the exclusive idle owner. `recorded`, the
-    /// optional COPY port, `slot` from this frame and `metadata_destination` describe the same
-    /// completed recording. No cache entry, pending template or template-alias
+    /// optional COPY port and `slot` from this frame describe the same
+    /// completed recording. No cache entry or template-alias
     /// borrow from this frame is live.
     #[allow(clippy::too_many_arguments)]
     pub(super) unsafe fn retain_and_install(
@@ -398,42 +373,22 @@ impl<'a> ProgramPreparation<'a> {
         recorded: &RecordedProgram<'_>,
         copy_slots: &[CopySlot],
         slot: &SlotLease<'_, 'a>,
-        metadata_destination: MappedRange<'a>,
         geometry: Geometry,
         sampled: bool,
-    ) -> Result<ProgramRef> {
-        if (&*self.pending.get()).is_some() {
-            return Err(Error::State);
-        }
+    ) -> Result<&InstalledProgram<'a>> {
         let key = graph
             .template_key(self.image, shape, None)
             .ok_or(Error::Invalid)?;
-        let binding = Self::binding_key(slot, metadata_destination, sampled);
         let aliases = &mut *self.template.get();
         let storage = aliases.take().ok_or(Error::State)?;
-        let template = match ProgramTemplate::retain(key, recorded, copy_slots, storage) {
-            Ok(template) => template,
+        let installed = match install(key, recorded, copy_slots, storage, slot, sampled) {
+            Ok(installed) => installed,
             Err((error, storage)) => {
                 *aliases = Some(storage);
                 return Err(retention_error(error));
             }
         };
-        match install(
-            &mut *self.entries.get(),
-            key,
-            template,
-            binding,
-            slot,
-        ) {
-            Ok(reference) => {
-                self.cache.set(Some((geometry, reference)));
-                Ok(reference)
-            }
-            Err((error, template)) => {
-                *self.pending.get() = Some(template);
-                Err(error)
-            }
-        }
+        Ok(&(&mut *self.cache.get()).insert((geometry, installed)).1)
     }
 
     /// Record and retain one fixed-geometry dense sampled Program from the
@@ -456,7 +411,7 @@ impl<'a> ProgramPreparation<'a> {
         upload: &InputUpload<'a>,
         context: &Storage<'a>,
         sampled: bool,
-    ) -> Result<ProgramRef> {
+    ) -> Result<&InstalledProgram<'a>> {
         let mut rows = 0u32;
         for (index, work) in batch.iter().enumerate() {
             rows = rows.checked_add(work.count).ok_or(Error::Capacity)?;
@@ -499,7 +454,7 @@ impl<'a> ProgramPreparation<'a> {
         let graph = Graph::parse(&architecture[..used])?.with_shape_classes(&shapes);
         // prepare_program_step retains the preceding cache until its actual
         // ticket retires. Only this now-idle owner can reuse its CPU arenas.
-        if self.cache.get().is_some() || (&*self.pending.get()).is_some() {
+        if (&*self.cache.get()).is_some() {
             self.recycle_template();
         }
         let (mut storage, relocations) =
@@ -522,7 +477,6 @@ impl<'a> ProgramPreparation<'a> {
             &recorded,
             &[copy_slot],
             slot,
-            upload.destination,
             geometry,
             sampled,
         )
@@ -537,24 +491,19 @@ impl<'a> ProgramPreparation<'a> {
     #[allow(clippy::too_many_arguments)]
     pub(crate) unsafe fn bind_program<'s>(
         &'s self,
-        program: ProgramRef,
+        program: &'s InstalledProgram<'a>,
         slot: SlotLease<'s, 'a>,
-        metadata_destination: MappedRange<'a>,
         copies: &[CopyOperands],
         context: &Storage<'a>,
         workers: &'s [&'s gpu::program::CoherentFlag<'a>],
-        sampled: bool,
     ) -> Result<BoundProgram<'s, 'a, 's>>
     where
         'a: 's,
     {
-        let binding = Self::binding_key(&slot, metadata_destination, sampled);
         let (storage, _) =
             self.slot_recording_storage(&slot, context)?;
         bind(
-            &*self.entries.get(),
             program,
-            binding,
             slot,
             storage,
             copies,

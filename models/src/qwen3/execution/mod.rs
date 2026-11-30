@@ -518,7 +518,7 @@ impl<'a> Native<'a> {
     #[allow(clippy::too_many_arguments)]
     fn bind_target_step(
         &mut self,
-        program: modelos_core::model::program::ProgramRef,
+        program: &'a modelos_core::model::program::InstalledProgram<'a>,
         slot: modelos_core::model::program::SlotLease<'a, 'a>,
         upload: qwen3::program::InputUpload<'a>,
         batch: &'a [Work],
@@ -535,16 +535,14 @@ impl<'a> Native<'a> {
         let step_layout = preparation::StepStorage::new(1, 0, 0)?;
         let (step_area, step_cpu) = unsafe { preparation.step_storage(&slot, &step_layout) }?;
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let diagnostic_slot = (slot.identity().index() as usize, slot.storage());
+        let diagnostic_slot = (slot.index(), slot.storage());
         let bound = match unsafe {
             preparation.bind_program(
                 program,
                 slot,
-                upload.destination,
                 &[metadata],
                 &self.compiler.storage,
                 &[],
-                sampled,
             )
         } {
             Ok(bound) => bound,

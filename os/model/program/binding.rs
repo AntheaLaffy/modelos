@@ -5,7 +5,10 @@ use crate::{
     gpu::{
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{CoherentFlag, CopyOperands, ProgramTemplate, Recording, Storage},
+        program::{
+            CoherentFlag, CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, Recording,
+            Storage, TemplateStorage,
+        },
     },
     memory::state::transfer::MappedRange,
     model::graph::TemplateKey,
@@ -13,60 +16,6 @@ use crate::{
     Error, Result,
 };
 use core::cell::Cell;
-
-/// One of the charged prepare slots of an Instance. An owner advances the
-/// generation when it grants that storage again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BindingSlot {
-    owner: u64,
-    index: u8,
-    generation: u64,
-}
-
-impl BindingSlot {
-    pub(crate) fn new(owner: u64, index: u8, generation: u64) -> Result<Self> {
-        if owner == 0 || index >= 2 || generation == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(Self {
-            owner,
-            index,
-            generation,
-        })
-    }
-
-    pub fn owner(self) -> u64 {
-        self.owner
-    }
-
-    pub fn index(self) -> u8 {
-        self.index
-    }
-
-    pub fn generation(self) -> u64 {
-        self.generation
-    }
-}
-
-/// The retained Mapping ranges used for the template's address operands.
-#[derive(Clone, Copy)]
-pub struct BindingKey<'a> {
-    /// Backed ports in patch order. An absent port contributes no operand.
-    pub operands: [Option<MappedRange<'a>>; 3],
-}
-
-impl PartialEq for BindingKey<'_> {
-    fn eq(&self, other: &Self) -> bool {
-        let mut other_ports = other.operands.iter().flatten().copied();
-        self.operands
-            .iter()
-            .flatten()
-            .copied()
-            .all(|a| other_ports.next().is_some_and(|b| a.same_view(b)))
-            && other_ports.next().is_none()
-    }
-}
-impl Eq for BindingKey<'_> {}
 
 /// Small writable regions separately reserved for each known preparation.
 /// A descriptor upload, when required, has independent CPU-written staging.
@@ -114,10 +63,6 @@ impl<'a> SlotStorage<'a> {
         Ok(())
     }
 
-    fn data_ports(self) -> [MappedRange<'a>; 2] {
-        [self.rows, self.readback]
-    }
-
     fn port_offset(data: MappedRange<'_>, range: MappedRange<'_>) -> Option<u64> {
         let offset = range.address().checked_sub(data.address())?;
         let expected = data.sub(offset, range.bytes()).ok()?;
@@ -129,21 +74,7 @@ impl<'a> SlotStorage<'a> {
         self.extra.is_some_and(|extra| Self::port_offset(extra, range).is_some())
     }
 
-    fn data_offset(self, range: MappedRange<'_>) -> Option<(usize, u64)> {
-        self.data_ports()
-            .into_iter()
-            .enumerate()
-            .find_map(|(index, port)| Self::port_offset(port, range).map(|offset| (index, offset)))
-    }
 
-    fn same_ranges(self, other: SlotStorage<'_>) -> bool {
-        self.descriptor_source.is_some() == other.descriptor_source.is_some()
-            && self.extra.is_some() == other.extra.is_some()
-            && self
-                .ranges()
-                .zip(other.ranges())
-                .all(|(a, b)| a.same_bytes(b))
-    }
 }
 
 struct SlotCell<'a> {
@@ -163,20 +94,15 @@ impl<'a> SlotCell<'a> {
 /// One Instance's existing charged staging. With one admitted slot, the
 /// same interface runs serially. Reserving it changes only slot metadata.
 pub struct BindingSlots<'a> {
-    owner: u64,
     first: SlotCell<'a>,
     second: Option<SlotCell<'a>>,
 }
 
 impl<'a> BindingSlots<'a> {
     pub fn new(
-        owner: u64,
         first: SlotStorage<'a>,
         second: Option<SlotStorage<'a>>,
     ) -> Result<Self> {
-        if owner == 0 {
-            return Err(Error::Invalid);
-        }
         first.validate()?;
         if let Some(second) = second {
             second.validate()?;
@@ -188,19 +114,12 @@ impl<'a> BindingSlots<'a> {
             }
         }
         Ok(Self {
-            owner,
             first: SlotCell::new(first),
             second: second.map(SlotCell::new),
         })
     }
 
-    /// Whether this lease was taken from this pool's actual slot cells.
-    pub fn owns(&self, lease: &SlotLease<'_, 'a>) -> bool {
-        core::ptr::eq(lease.slot, &self.first)
-            || self.second.as_ref().is_some_and(|slot| core::ptr::eq(lease.slot, slot))
-    }
-
-    pub fn reserve(&self) -> Result<Option<SlotLease<'_, 'a>>> {
+    pub fn reserve(&self) -> Option<SlotLease<'_, 'a>> {
         for (index, slot) in core::iter::once(&self.first)
             .chain(&self.second)
             .enumerate()
@@ -208,11 +127,10 @@ impl<'a> BindingSlots<'a> {
             if slot.held.get() {
                 continue;
             }
-            let identity = BindingSlot::new(self.owner, index as u8, next_id(0)?)?;
             slot.held.set(true);
-            return Ok(Some(SlotLease { slot, identity }));
+            return Some(SlotLease { slot, index });
         }
-        Ok(None)
+        None
     }
 }
 
@@ -221,12 +139,12 @@ impl<'a> BindingSlots<'a> {
 #[must_use]
 pub struct SlotLease<'s, 'a> {
     slot: &'s SlotCell<'a>,
-    identity: BindingSlot,
+    index: usize,
 }
 
 impl<'a> SlotLease<'_, 'a> {
-    pub fn identity(&self) -> BindingSlot {
-        self.identity
+    pub fn index(&self) -> usize {
+        self.index
     }
 
     pub fn storage(&self) -> SlotStorage<'a> {
@@ -240,91 +158,38 @@ impl Drop for SlotLease<'_, '_> {
     }
 }
 
-/// A handle to an installed Image template. A recycled cache entry gets a
-/// new identity even when the shape key is unchanged.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ProgramRef(u64);
-
 pub struct InstalledProgram<'a> {
-    reference: ProgramRef,
+    program: u64,
     template: ProgramTemplate<'a>,
-    recorded_for: BindingKey<'a>,
-    recorded_slot: SlotStorage<'a>,
-    slot_owner: u64,
+    recorded_slot: usize,
+    readback: Option<MappedRange<'a>>,
 }
 
-impl<'a> InstalledProgram<'a> {
-    fn binding_matches(
-        &self,
-        key: BindingKey<'_>,
-        areas: SlotStorage<'a>,
-        relocated: bool,
-    ) -> bool {
-        let mut expected = self.recorded_for;
-        if relocated {
-            for operand in expected.operands.iter_mut().flatten() {
-                let Some(range) = self.in_slot(*operand, areas) else {
-                    return false;
-                };
-                *operand = range;
-            }
-        }
-        expected == key
-    }
-
-    fn in_slot(&self, range: MappedRange<'a>, areas: SlotStorage<'a>) -> Option<MappedRange<'a>> {
-        if let Some((port, offset)) = self.recorded_slot.data_offset(range) {
-            return areas.data_ports()[port].sub(offset, range.bytes()).ok();
-        }
-        Some(range)
-    }
-}
-
-/// Install into the caller's stable entries. Any refusal returns the same
-/// retained template for retry or retirement and leaves the cache intact.
-/// # Safety
-/// The key, lease and Mapping ranges are the recorder's original operands.
-/// The owner retains every command, COPY operand and private buffer through use.
-pub unsafe fn install<'a>(
-    entries: &mut [Option<InstalledProgram<'a>>],
+/// Retain the recording in the owner's charged template storage.
+pub fn install<'a>(
     key: TemplateKey,
-    template: ProgramTemplate<'a>,
-    recorded_for: BindingKey<'a>,
+    recorded: &RecordedProgram<'_>,
+    copies: &[CopySlot],
+    storage: TemplateStorage<'a>,
     slot: &SlotLease<'_, 'a>,
-) -> core::result::Result<ProgramRef, (Error, ProgramTemplate<'a>)> {
-    let recorded_slot = slot.storage();
-    let validated = (|| {
-        if key != template.key() || key.image.generation == 0 {
-            return Err(Error::Invalid);
-        }
-        if entries.iter().flatten().any(|p| p.template.key() == key) {
-            return Err(Error::State);
-        }
-        let empty = entries
-            .iter()
-            .position(Option::is_none)
-            .ok_or(Error::Capacity)?;
-        Ok((empty, ProgramRef(next_id(0)?)))
-    })();
-    let (empty, reference) = match validated {
-        Ok(ready) => ready,
-        Err(error) => return Err((error, template)),
+    sampled: bool,
+) -> core::result::Result<InstalledProgram<'a>, (crate::gpu::Error, TemplateStorage<'a>)> {
+    let program = match next_id(0) {
+        Ok(program) => program,
+        Err(_) => return Err((crate::gpu::Error::Bounds, storage)),
     };
-    entries[empty] = Some(InstalledProgram {
-        reference,
-        template,
-        recorded_for,
-        recorded_slot,
-        slot_owner: slot.identity().owner(),
-    });
-    Ok(reference)
+    Ok(InstalledProgram {
+        program,
+        template: ProgramTemplate::retain(key, recorded, copies, storage)?,
+        recorded_slot: slot.index(),
+        readback: sampled.then(|| slot.storage().readback),
+    })
 }
 
 /// Materialize the template in its original slot or in an independently
-/// charged slot supported by its relocation manifest. The lease comes from
-/// the same slot pool. The key names this slot's actual ports. A slot-local rows
-/// or readback port must have the recorded offset in the acquired slot.
+/// charged slot supported by its relocation manifest.
 /// # Safety
+/// The owner uses a lease from the same preparation that recorded the template.
 /// Storage's CPU aliases are the actual exclusive views of these mapped
 /// regions. The template's private CPU buffers are independent of every
 /// writable slot and device QMD. A patched address still names a retained
@@ -334,27 +199,14 @@ pub unsafe fn install<'a>(
 /// Worker flags are supplied in the recorder's declared order; their actual
 /// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
-    entries: &'s [Option<InstalledProgram<'a>>],
-    program: ProgramRef,
-    key: BindingKey<'_>,
+    record: &'s InstalledProgram<'a>,
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
     copies: &[CopyOperands],
     workers: &'d [&'d CoherentFlag<'d>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
-    let record = entries
-        .iter()
-        .flatten()
-        .find(|p| p.reference == program)
-        .ok_or(Error::Stale)?;
-    if slot.identity().owner() != record.slot_owner {
-        return Err(Error::Stale);
-    }
     let areas = slot.storage();
-    let relocated = !areas.same_ranges(record.recorded_slot);
-    if !record.binding_matches(key, areas, relocated) {
-        return Err(Error::Stale);
-    }
+    let relocated = slot.index() != record.recorded_slot;
     let descriptor_source_matches = match (areas.descriptor_source, storage.descriptor_source) {
         (Some(area), Some(source)) => area.same_bytes(source),
         (None, None) => true,
@@ -373,20 +225,15 @@ pub unsafe fn bind<'s, 'a, 'd>(
     {
         return Err(Error::Invalid);
     }
-    // Only the recorded slot-local readback is relocated here.
-    let readback = record
-        .recorded_for
-        .operands
-        .into_iter()
-        .flatten()
-        .zip(key.operands.into_iter().flatten())
-        .find(|&(original, _)| {
-            SlotStorage::port_offset(record.recorded_slot.readback, original).is_some()
-        });
-
     let recording = record
         .template
-        .prepare(&mut storage, copies, relocated, workers, readback)
+        .prepare(
+            &mut storage,
+            copies,
+            relocated,
+            workers,
+            record.readback.map(|source| (source, areas.readback)),
+        )
         .map_err(|_| Error::Invalid)?;
     Ok(BoundProgram {
         record,
@@ -524,14 +371,10 @@ impl<'s, 'a, 'd> BoundProgram<'s, 'a, 'd> {
 
     pub fn key(&self) -> Key {
         Key {
-            program: self.record.reference.0,
+            program: self.record.program,
             segment: 0,
-            bindings: self.slot.identity().generation(),
+            bindings: self.slot.index() as u64,
         }
-    }
-
-    pub(super) fn slot(&self) -> BindingSlot {
-        self.slot.identity()
     }
 
     /// # Safety

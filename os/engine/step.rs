@@ -1034,7 +1034,7 @@ impl<'a> Gpu<'a> {
         }
         let native = self.native.as_ref().ok_or(Error::State)?;
         let slots = native.program_slots().ok_or(Error::State)?;
-        let slot = slots.reserve()?.ok_or(Error::State)?;
+        let slot = slots.reserve().ok_or(Error::State)?;
         let entries = self.capacity;
         let passes = entries
             .checked_mul(budget.passes.len())
