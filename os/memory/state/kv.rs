@@ -766,29 +766,17 @@ impl<'a> KvView<'a> {
         self.range
     }
 
-    pub fn slot(&self, position: u32) -> Result<u32> {
-        self.lease.slot(position)
-    }
-
-    pub fn page_tokens(&self) -> u32 {
-        self.lease.granule
-    }
-
-    pub fn capacity(&self) -> u32 {
-        self.lease.capacity()
-    }
-
     /// One logical page as the original kernel's slot table addresses it.
     /// Its borrowed reservation keeps every backing extent pinned.
     pub fn page(&self, index: u32) -> Result<KvPage<'a>> {
         let first = index
-            .checked_mul(self.page_tokens())
+            .checked_mul(self.lease.granule)
             .ok_or(Error::Capacity)?;
-        let first_slot = self.slot(first)?;
+        let first_slot = self.lease.slot(first)?;
         Ok(KvPage {
             lease: self.lease,
             first_slot,
-            tokens: (self.capacity() - first).min(self.page_tokens()),
+            tokens: (self.lease.capacity() - first).min(self.lease.granule),
         })
     }
 
@@ -805,7 +793,7 @@ impl<'a> KvView<'a> {
             .version()
             .checkpoint()
             .map_err(|_| Error::Stale)?;
-        let start = u64::from(index) * u64::from(self.page_tokens());
+        let start = u64::from(index) * u64::from(self.lease.granule);
         let committed = version
             .position
             .checked_sub(start)

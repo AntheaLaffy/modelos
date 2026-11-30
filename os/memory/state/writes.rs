@@ -158,25 +158,21 @@ struct CommittedRow<'a> {
     version: Version,
 }
 
+impl CommittedRow<'_> {
+    fn current_version(&self) -> Result<Version> {
+        if self.lease.writer().is_some() || self.lease.version() != self.version {
+            return Err(Error::Stale);
+        }
+        Ok(self.version)
+    }
+}
+
 /// Whole-batch publication of the actual Version for every writing Request.
 pub struct CommittedState<'a> {
     step: u64,
     rows: Vec<CommittedRow<'a>>,
 }
 
-impl CommittedState<'_> {
-    pub fn version(&self, handle: Handle) -> Result<Version> {
-        let row = self
-            .rows
-            .iter()
-            .find(|row| row.lease.handle() == handle)
-            .ok_or(Error::Stale)?;
-        if row.lease.writer().is_some() || row.lease.version() != row.version {
-            return Err(Error::Stale);
-        }
-        Ok(row.version)
-    }
-}
 
 /// Publish one canonical batch after the linked Program and all declared
 /// transfers/writers finish. Each keep entry follows the corresponding Work.
@@ -389,10 +385,8 @@ impl<'a> CommittedInputs<'a> {
             return Err(Error::Stale);
         }
         for (work, row) in output.batch().iter().zip(&state.rows) {
-            let version = row.lease.version();
-            if row.lease.writer().is_some()
-                || row.version != version
-                || row.lease.handle() != work.handle
+            let version = row.current_version()?;
+            if row.lease.handle() != work.handle
                 || row.lease.request() != work.request
                 || version.position != u64::from(work.position) + u64::from(row.kept)
                 || version.checkpoint().is_err()
@@ -446,7 +440,7 @@ impl<'a> CommittedInputs<'a> {
         if let Some(previous) = &self.previous {
             if let Some(row) = previous.output.batch().iter().position(matches) {
                 return Ok(CommittedInput {
-                    version: previous.state.version(handle)?,
+                    version: previous.state.rows[row].current_version()?,
                     token: previous.output.token(row),
                     origin: CommittedInputOrigin::Predecessor {
                         step: previous.output.id(),
