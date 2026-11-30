@@ -453,6 +453,14 @@ impl<'a, const N: usize> Step<'a, N> {
                 op: (self.first + i) as u16,
             };
             let result = devices[node.device].post(ticket, &node.op, self.batch());
+            #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
+            if matches!(result, Ok(Posted::Accepted))
+                && self.charged.is_some()
+                && matches!(node.op, Op::Gpu { .. })
+                && self.batch.iter().any(|work| work.position == 0)
+            {
+                crate::log::note(b"ROLE_ENGINE_PROGRAM compute_accepted serial=", &[(b"", ticket.step)]);
+            }
             if matches!(result, Ok(Posted::Busy)) {
                 continue;
             }
@@ -647,12 +655,9 @@ impl<'a> ProgramRound<'a> {
             Self::Retired => return Err(Error::State),
         };
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
-        let fenced = proof.as_ref().ok().map(|done| {
-            let request = match done.batch() {
-                [work] => Some(*work),
-                _ => None,
-            };
-            (done.id(), request)
+        let fenced = proof.as_ref().ok().map(|done| match done.batch() {
+            [work] => (done.id(), Some(*work)),
+            _ => (done.id(), None),
         });
         let retired = native.retire(proof, output);
         if let Self::Flight(ticket) = &*self {
@@ -672,29 +677,19 @@ impl<'a> ProgramRound<'a> {
         #[cfg(all(feature = "kernel", target_os = "none", not(test)))]
         if let (Some((serial, request)), Ok(())) = (fenced, &retired) {
             use crate::log::{fields, put, put_hex, ring};
-            // One successful compute fence per Program. Single-Request
-            // payloads retain the same identity used by Request retirement.
             let mut line = [0u8; 224];
-            let mut at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
-            at = put_hex(&mut line, at, serial);
-            at = put(&mut line, at, b" compute_submissions=1");
-            at = match request {
-                Some(work) => {
-                    at + fields(
-                        &mut line[at..],
-                        b" request=",
-                        &[
-                            (b"", u64::from(work.request)),
-                            (b" handle=", u64::from(work.handle.slot)),
-                            (b" generation=", u64::from(work.handle.generation)),
-                            (b" position=", u64::from(work.position)),
-                            (b" count=", u64::from(work.count)),
-                        ],
-                    )
-                }
-                None => put(&mut line, at, b"\n"),
-            };
-            ring::record(&line[..at]);
+            let at = put(&mut line, 0, b"ROLE_ENGINE_PROGRAM fenced serial=");
+            let at = put_hex(&mut line, at, serial);
+            let at = put(&mut line, at, b" compute_submissions=1");
+            let request = request.map(|work| [
+                (&b" request="[..], u64::from(work.request)),
+                (b" handle=", u64::from(work.handle.slot)),
+                (b" generation=", u64::from(work.handle.generation)),
+                (b" position=", u64::from(work.position)),
+                (b" count=", u64::from(work.count)),
+            ]);
+            let end = fields(&mut line[at..], b"", request.as_ref().map_or(&[], |f| f.as_slice()));
+            ring::record(&line[..at + end]);
         }
         rejection.map_or_else(|| retired.map(|()| true), Err)
     }
