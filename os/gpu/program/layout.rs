@@ -87,11 +87,7 @@ impl StagingLayout {
         if round == 0 || round > kernels {
             return Err(Error::Invalid);
         }
-        let stride = bank
-            .checked_add(255)
-            .map(|n| n & !255)
-            .and_then(|n| n.checked_add(512))
-            .ok_or(Error::Bounds)?;
+        let stride = align(bank, 256)?.checked_add(512).ok_or(Error::Bounds)?;
         let descriptors = kernels.checked_mul(stride).ok_or(Error::Bounds)?;
         let push_words = copies
             .checked_add(2)
