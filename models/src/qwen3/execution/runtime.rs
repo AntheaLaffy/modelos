@@ -232,7 +232,7 @@ impl<'a> Runtime<'a> for RuntimeSlot<'a> {
                 request.ready_tokens = useful;
                 request.max_proposals = 0;
                 let end = w.position.checked_add(rows).ok_or(Error::Capacity)?;
-                let capacity = native.compiler.inputs.reservation(*w)?.capacity();
+                let capacity = native.compiler.inputs.reservation(*w).capacity();
                 if end > capacity {
                     return Err(Error::Capacity);
                 }

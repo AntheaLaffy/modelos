@@ -802,7 +802,7 @@ impl<'a> Native<'a> {
         if self.in_place_failed {
             return Err(Error::Quarantined);
         }
-        Ok(self.compiler.inputs.reservation(work)?.version())
+        Ok(self.compiler.inputs.reservation(work).version())
     }
     fn checkpoint_view(
         &self,
@@ -812,7 +812,7 @@ impl<'a> Native<'a> {
         if !self.is_idle() {
             return Err(Error::State);
         }
-        let reservation = self.compiler.inputs.reservation(w)?;
+        let reservation = self.compiler.inputs.reservation(w);
         let prompt = match copy {
             modelos_core::model::runtime::StateCopy::Restore(_) => {
                 self.compiler.inputs.prompt(w)?
@@ -863,7 +863,7 @@ impl<'a> Native<'a> {
             .as_ref()
             .ok_or(Error::State)?
             .checkpoint(
-                self.compiler.inputs.reservation(w)?,
+                self.compiler.inputs.reservation(w),
                 self.compiler.mappings,
                 copy,
                 match copy {

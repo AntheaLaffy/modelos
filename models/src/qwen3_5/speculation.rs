@@ -11,8 +11,6 @@ pub(crate) struct Speculation {
     pub kept: [u32; 3],
     pub keep: u32,
     pub previous: u32,
-    pub staged_at: u32,
-    pub staged: u32,
 }
 impl Speculation {
     pub const EMPTY: Self = Self {
@@ -24,8 +22,6 @@ impl Speculation {
         kept: [0; 3],
         keep: 0,
         previous: 0,
-        staged_at: 0,
-        staged: 0,
     };
     pub fn cached(&self, position: u32, input: u32) -> Option<u32> {
         let offset = position.checked_sub(self.kept_at)?;

@@ -19,8 +19,6 @@ use modelos_core::{
 };
 use qwen3::native::metadata::KvAssignment;
 struct InputSlot {
-    generation: u32,
-    request: u32,
     prompt: u32,
     budget: u32,
     reservation: Option<KvReservation>,
@@ -28,8 +26,6 @@ struct InputSlot {
 }
 impl InputSlot {
     const EMPTY: Self = Self {
-        generation: 0,
-        request: 0,
         prompt: 0,
         budget: 0,
         reservation: None,
@@ -164,7 +160,7 @@ impl<'a> Inputs<'a> {
     /// Its rows are staged before publication and cannot be changed by another
     /// target, restore, release or reservation until every peer has completed.
     pub(super) unsafe fn round_tokens(&self, work: Work) -> Result<&'a [UnsafeCell<u32>]> {
-        let reservation = self.reservation(work)?;
+        let reservation = self.reservation(work);
         let end = work
             .position
             .checked_add(work.count)
@@ -199,9 +195,6 @@ impl<'a> Inputs<'a> {
         let slot = self.slots().get(i).ok_or(Error::Capacity)?;
         if slot.reservation.is_some() {
             return Err(Error::State);
-        }
-        if w.handle.generation == 0 || w.handle.generation <= slot.generation {
-            return Err(Error::Stale);
         }
         if w.position != 0
             || w.request == 0
@@ -241,8 +234,6 @@ impl<'a> Inputs<'a> {
             );
         }
         *self.slot_mut(i) = InputSlot {
-            generation: w.handle.generation,
-            request: w.request,
             prompt: w.count,
             budget,
             reservation: Some(reservation),
@@ -250,24 +241,19 @@ impl<'a> Inputs<'a> {
         };
         Ok(())
     }
-    pub(super) fn reservation(&self, w: Work) -> Result<&KvReservation> {
-        let slot = self
-            .slots()
-            .get(w.handle.slot as usize)
-            .ok_or(Error::Stale)?;
-        if slot.generation != w.handle.generation || slot.request != w.request {
-            return Err(Error::Stale);
-        }
-        slot.reservation.as_ref().ok_or(Error::Stale)
+    pub(super) fn reservation(&self, w: Work) -> &KvReservation {
+        self.slots()[w.handle.slot as usize]
+            .reservation
+            .as_ref()
+            .unwrap()
     }
     pub(super) fn prompt(&self, w: Work) -> Result<&[u32]> {
-        self.reservation(w)?;
         let i = w.handle.slot as usize;
         Ok(&self.words()
             [i * self.layout.sequence..i * self.layout.sequence + self.slots()[i].prompt as usize])
     }
     pub(super) fn consumed(&self, w: Work) -> Result<&[u32]> {
-        let r = self.reservation(w)?;
+        let r = self.reservation(w);
         let n = usize::try_from(r.version().position).map_err(|_| Error::Capacity)?;
         if n > r.capacity() as usize || n > self.layout.sequence {
             return Err(Error::State);
@@ -275,21 +261,18 @@ impl<'a> Inputs<'a> {
         let start = w.handle.slot as usize * self.layout.sequence;
         Ok(&self.words()[start..start + n])
     }
-    pub(super) fn speculation(&self, w: Work) -> Result<Speculation> {
-        self.reservation(w)?;
-        Ok(self.slots()[w.handle.slot as usize].speculation.get())
+    pub(super) fn speculation(&self, w: Work) -> Speculation {
+        self.slots()[w.handle.slot as usize].speculation.get()
     }
-    pub(super) fn set_speculation(&self, w: Work, state: Speculation) -> Result<()> {
-        self.reservation(w)?;
+    pub(super) fn set_speculation(&self, w: Work, state: Speculation) {
         self.slots()[w.handle.slot as usize].speculation.set(state);
-        Ok(())
     }
     pub(super) fn cached(&self, w: Work) -> Result<Option<u32>> {
-        let reservation = self.reservation(w)?;
+        let reservation = self.reservation(w);
         if reservation.writer().is_some() || w.count != 1 {
             return Ok(None);
         }
-        let token = self.speculation(w)?.cached(w.position, w.token);
+        let token = self.speculation(w).cached(w.position, w.token);
         if token.is_some() && reservation.version().position <= u64::from(w.position) {
             return Err(Error::Stale);
         }
@@ -298,14 +281,13 @@ impl<'a> Inputs<'a> {
     /// Stage a known decode input and its already fenced proposals into the
     /// Request's reserved token bank. Only Version.position exposes history.
     pub(super) fn stage_candidates(&self, w: Work, count: u32) -> Result<()> {
-        self.validate_work(w)?;
-        let mut state = self.speculation(w)?;
+        let state = self.speculation(w);
         let proposals = state.proposals(w.position, w.token);
         if count == 0
             || count as usize > 1 + proposals.len()
             || w.position
                 .checked_add(count)
-                .is_none_or(|end| end > self.reservation(w).unwrap().capacity())
+                .is_none_or(|end| end > self.reservation(w).capacity())
         {
             return Err(Error::Invalid);
         }
@@ -315,9 +297,7 @@ impl<'a> Inputs<'a> {
             tokens.write(w.token);
             ptr::copy_nonoverlapping(proposals.as_ptr(), tokens.add(1), count as usize - 1);
         }
-        state.staged_at = w.position;
-        state.staged = count;
-        self.set_speculation(w, state)
+        Ok(())
     }
     pub(super) fn round_rows(&self, w: Work, quantum: u32) -> Result<u32> {
         let prompt = self.prompt(w)?;
@@ -344,24 +324,7 @@ impl<'a> Inputs<'a> {
                 >= self.prompt(w)?.len(),
         )
     }
-    pub(super) fn validate_work(&self, w: Work) -> Result<()> {
-        let r = self.reservation(w)?;
-        let prompt = self.prompt(w)?;
-        let end = w.position.checked_add(w.count).ok_or(Error::Capacity)?;
-        if w.count == 0
-            || end > r.capacity()
-            || ((w.position as usize) < prompt.len() && end as usize > prompt.len())
-            || (w.position as usize >= prompt.len() && w.count != 1)
-        {
-            return Err(Error::Invalid);
-        }
-        if r.writer().is_some() || r.version().position != u64::from(w.position) {
-            return Err(Error::Stale);
-        }
-        Ok(())
-    }
     pub(super) fn release(&mut self, w: Work) -> Result<()> {
-        self.reservation(w)?;
         if self
             .assignments()
             .iter()
@@ -403,9 +366,6 @@ impl<'a> Inputs<'a> {
             || work.len() > self.layout.count
         {
             return Err(Error::State);
-        }
-        for w in work {
-            self.validate_work(*w)?;
         }
         for w in work {
             let i = w.handle.slot as usize;
@@ -457,10 +417,11 @@ impl<'a> Inputs<'a> {
         {
             return Err(Error::Invalid);
         }
-        self.reservation(w)?
+        self.reservation(w)
             .restore_after_fence(done, version)
             .map_err(kv_error)?;
-        self.set_speculation(w, Speculation::EMPTY)
+        self.set_speculation(w, Speculation::EMPTY);
+        Ok(())
     }
     /// Publish only the target's accepted input prefix, after every pass of
     /// the enclosing Step (including selected state copies) really fenced.
@@ -494,11 +455,6 @@ impl<'a> Inputs<'a> {
                         .cast::<u32>()
                         .add(w.handle.slot as usize * self.layout.sequence + w.position as usize)
                         .write(w.token);
-                } else {
-                    let staged = self.speculation(*w)?;
-                    if staged.staged_at != w.position || staged.staged != w.count {
-                        return Err(Error::Stale);
-                    }
                 }
             }
             let tokens = slice::from_raw_parts(

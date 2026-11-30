@@ -100,7 +100,6 @@ impl<'a> NativeRounds<'a> {
         let mut extend = false;
         let mut sample = false;
         for w in work {
-            c.inputs.validate_work(*w)?;
             let decode = w.position as usize >= c.inputs.prompt(*w)?.len();
             if decode {
                 if extend {
