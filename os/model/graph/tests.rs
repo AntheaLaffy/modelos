@@ -486,6 +486,28 @@ fn appended_graph_ports_connect_without_changing_facts_or_layer_segments() {
 }
 
 #[test]
+fn graph_names_round_trip_without_truncation() {
+    let mut writer = Writer::<0, 1, 1, 32>::new([]);
+    let dims = [Term::rows(), Term::constant(1), Term::constant(1)];
+    assert_eq!(
+        writer.buffer(0, "hidden\0scratch", 4, dims),
+        Err(Error::Invalid)
+    );
+    writer.buffer(0, "résidual", 4, dims).unwrap();
+    assert_eq!(
+        writer.stage("copy\0other", 0, 0, 0, 0, 0, &[buffer(0)]),
+        Err(Error::Invalid)
+    );
+    writer.stage("copy", 0, 0, 0, 0, 0, &[buffer(0)]).unwrap();
+
+    let mut bytes = [0; 512];
+    let used = writer.finish(&mut bytes).unwrap();
+    let graph = Graph::parse(&bytes[..used]).unwrap();
+    assert_eq!(graph.name(graph.buffer(0).unwrap().name), Ok("résidual"));
+    assert_eq!(graph.name(graph.stage(0).unwrap().op), Ok("copy"));
+}
+
+#[test]
 fn shape_declarations_define_passes_and_template_identity() {
     let data = toy();
     let graph = Graph::parse(&data).unwrap();

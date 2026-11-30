@@ -138,14 +138,20 @@ impl<const F: usize, const B: usize, const S: usize, const N: usize> Writer<F, B
             name_bytes: 0,
         }
     }
-    fn name(&mut self, s: &str) -> Result<u32> {
+    fn name(&mut self, name: &str) -> Result<u32> {
+        let name = name.as_bytes();
+        // An interior terminator would change the operand or operation name
+        // the graph reader sees.
+        if name.contains(&0) {
+            return Err(Error::Invalid);
+        }
         let at = self.name_bytes;
-        let end = at + s.len() + 1;
+        let end = at + name.len() + 1;
         if end > self.names.len() {
             return Err(Error::Capacity);
         }
-        self.names[at..at + s.len()].copy_from_slice(s.as_bytes());
-        self.names[at + s.len()] = 0;
+        self.names[at..end - 1].copy_from_slice(name);
+        self.names[end - 1] = 0;
         self.name_bytes = end;
         Ok(at as u32)
     }
