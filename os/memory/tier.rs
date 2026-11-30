@@ -668,15 +668,20 @@ impl RamTier {
         }
         let chunks = unsafe { &*self.pool.get() };
         let tables = unsafe { (*self.tables.get()).as_ref().map(RamBuffer::object) };
-        core::array::from_fn(|index| {
-            let buffer = if index == POOL_CHUNKS {
-                tables
-            } else {
-                chunks
-                    .get(index)
-                    .and_then(|chunk| chunk.as_ref().map(RamBuffer::object))
-            };
-            buffer.and_then(|id| objects::with_memory(|m| m.get(id)).ok())
+        // One ledger borrow for the whole shape: each lookup is a slot
+        // generation check, and taking the table once keeps a reentrant
+        // borrow from slipping between chunks.
+        objects::with_memory(|memory| {
+            core::array::from_fn(|index| {
+                let buffer = if index == POOL_CHUNKS {
+                    tables
+                } else {
+                    chunks
+                        .get(index)
+                        .and_then(|chunk| chunk.as_ref().map(RamBuffer::object))
+                };
+                buffer.and_then(|id| memory.get(id).ok())
+            })
         })
     }
     /// The slot that holds (`layer`, `expert`)'s blob now, with no read and
