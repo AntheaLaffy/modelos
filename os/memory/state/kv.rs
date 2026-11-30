@@ -747,12 +747,12 @@ impl KvReservation {
     ) -> crate::gpu::Result<KvView<'a>> {
         let end = range.address() + range.bytes();
         if range.address() != range.mapping().virtual_address()
-            || range.mapping().object_offset() != 0
             || range.mappings().any(|mapping| {
-                mapping
-                    .virtual_address()
-                    .checked_add(mapping.bytes())
-                    .is_none_or(|stop| stop > end)
+                mapping.object_offset() != 0
+                    || mapping
+                        .virtual_address()
+                        .checked_add(mapping.bytes())
+                        .is_none_or(|stop| stop > end)
             })
             || !self.extents().eq(range.mappings().map(|mapping| mapping.object()))
         {

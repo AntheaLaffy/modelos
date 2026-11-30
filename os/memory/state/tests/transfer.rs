@@ -683,7 +683,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
 
     let mut world = World::new();
     let backing =
-        KvBacking::reserve_split(&mut world.memory, &[Tier::Ram; 2], &[8192, 4096], 4096, 32, 4)
+        KvBacking::reserve_split(&mut world.memory, &[Tier::Ram; 2], &[8192; 2], 4096, 32, 4)
             .unwrap();
     let base = 4 << 30;
     let first = world.map_object_at(base, backing.extents()[0].id);
@@ -697,7 +697,21 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
         .finish(&mut world.tables, &mut world.hw)
         .ok()
         .unwrap();
-    let alias_second = world.map_object_at(alias + 4096, second.object());
+    let shifted_second = world
+        .tables
+        .map_part(
+            &mut world.memory,
+            &mut world.hw,
+            second.object(),
+            4096,
+            4096,
+            alias + 4096,
+            &quiet,
+        )
+        .unwrap()
+        .finish(&mut world.tables, &mut world.hw)
+        .ok()
+        .unwrap();
     let mut pool = KvPool::<8>::from_backing(&world.memory, backing).unwrap();
     let handle = Handle {
         slot: 0,
@@ -711,14 +725,16 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     assert!(matches!(lease.view(truncated), Err(Error::Invalid)));
     let shifted = MappedRange::over(&first, &remaining, 4096, 8192).unwrap();
     assert!(matches!(lease.view(shifted), Err(Error::Invalid)));
-    let aliases = [&shifted_first, &alias_second];
+    let aliases = [&shifted_first, &shifted_second];
     let alias_range = MappedRange::over(&shifted_first, &aliases[1..], 0, 8192).unwrap();
     assert!(matches!(lease.view(alias_range), Err(Error::Invalid)));
     assert!(matches!(lease.mapped_range(&aliases), Err(Error::Invalid)));
-    let range = MappedRange::over(&first, &remaining, 0, 12288).unwrap();
+    let later_alias = MappedRange::sparse(&first, &aliases[1..], alias + 8192 - base).unwrap();
+    assert!(matches!(lease.view(later_alias), Err(Error::Invalid)));
+    let range = MappedRange::over(&first, &remaining, 0, 16384).unwrap();
     let view = lease.view(range).unwrap();
     let range = view.range();
-    assert_eq!(range.bytes(), 12288);
+    assert_eq!(range.bytes(), 16384);
     assert_eq!(range.sub(8184, 16).unwrap().mappings().count(), 2);
     assert_eq!(lease.reserved_tokens(), 8);
     assert_eq!(lease.slot(0), Ok(1));
@@ -738,7 +754,7 @@ fn kv_view_keeps_private_slots_over_the_original_contiguous_va() {
     assert!(private.slot(0).unwrap() > lease.slot(6).unwrap());
     pool.release(&mut world.memory, private).ok().unwrap();
     pool.release(&mut world.memory, lease).ok().unwrap();
-    for mapping in [shifted_first, alias_second, first, second] {
+    for mapping in [shifted_first, shifted_second, first, second] {
         world
             .tables
             .unmap(&mut world.memory, &mut world.hw, mapping, &quiet)
