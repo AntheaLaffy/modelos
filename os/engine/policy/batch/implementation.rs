@@ -973,7 +973,7 @@ mod tests {
                     requirements: requirements.identity(),
                     budget_generation: 6,
                 },
-                requirements: Some(requirements),
+                requirements,
             }),
             unmet: Dependencies::NONE,
         };
