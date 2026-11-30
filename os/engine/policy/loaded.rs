@@ -256,7 +256,7 @@ impl Policy {
     /// The mechanism's counted state fills the ABI tables, the object runs
     /// once, and what it wrote becomes the mechanism's next table. A refusal
     /// (`INVALID`/`UNSUPPORTED` from the object) leaves both as they were.
-    pub fn place(
+    pub(crate) fn place(
         &mut self,
         placement: crate::engine::policy::Placement,
         counters: crate::engine::policy::Counters,
@@ -377,7 +377,7 @@ impl Policy {
     /// `None` leaves the mechanism's compiled-in sizing, which is what an
     /// object that answers `Plan::default()` gets too: a plan of zero rows
     /// is "no plan", never a Step that takes nothing.
-    pub fn plan(
+    pub(crate) fn plan(
         &self,
         queue: &crate::engine::policy::Queue,
         request: &crate::engine::policy::Request,
@@ -423,7 +423,7 @@ impl Policy {
     /// `None` (what the compiled-in rule answers when nothing is measured)
     /// leaves the mechanism's own choice. The record is small, so it is
     /// built on this call's stack: a route runs on activation, not per token.
-    pub fn route(&self, costs: &crate::engine::policy::Costs) -> Option<usize> {
+    pub(crate) fn route(&self, costs: &crate::engine::policy::Costs) -> Option<usize> {
         let mut tier = abi::Tier {
             bytes: costs.bytes,
             latency_ns: costs.latency_ns,
@@ -445,7 +445,11 @@ impl Policy {
     }
     /// The draft hook, after the placement one: the window the model will run
     /// next, and the lookup drafts this object picks for it.
-    pub fn draft(&mut self, table: &mut dyn crate::engine::policy::DraftTable, inputs: &Inputs) {
+    pub(crate) fn draft(
+        &mut self,
+        table: &mut dyn crate::engine::policy::DraftTable,
+        inputs: &Inputs,
+    ) {
         let outcome = table.take_outcome();
         let Some((history, mtp, widest)) = table.next_window() else {
             // A model with no next window still learns from this one; a
@@ -557,7 +561,7 @@ fn counts(counts: crate::memory::access::AccessCounts) -> abi::Counts {
 /// than an array a policy may read: the policy sees values, never the
 /// mechanism's owns them, and a row names the exact Object/version/epoch it
 /// was reported for.
-pub struct Inputs {
+pub(crate) struct Inputs {
     pub kv: Option<abi::KvRow>,
     /// Every row the model published, in its own order.
     pub states: alloc::boxed::Box<[abi::StateRow]>,
@@ -565,14 +569,14 @@ pub struct Inputs {
 
 impl Inputs {
     /// No observation.
-    pub fn none() -> Self {
+    pub(crate) fn none() -> Self {
         Self {
             kv: None,
             states: alloc::vec::Vec::new().into_boxed_slice(),
         }
     }
     /// Read what the Instance's engine kept for a between-Steps round.
-    pub fn of<E: crate::Engine>(instance: &crate::engine::objects::Instance<E>) -> Self {
+    pub(crate) fn of<E: crate::Engine>(instance: &crate::engine::objects::Instance<E>) -> Self {
         let kv = instance.kv_usage().map(|usage| {
             let (namespace, slot, generation) = object_id(usage.object);
             abi::KvRow {
@@ -618,7 +622,7 @@ impl Inputs {
 /// This is the mechanism's own bank (`model::join::Bank`) plus its current
 /// per-key source facts (`Instance::join_source`); the loader copies the
 /// facts in, runs the object, and publishes what it wrote.
-pub trait JoinTable {
+pub(crate) trait JoinTable {
     /// Layers, and entries a layer.
     fn geometry(&self) -> (u32, u32);
     /// The strategy each layer's dispatch follows now.
@@ -645,13 +649,13 @@ pub trait JoinTable {
 /// from `Engine::join_source`, which reads the model's current cache and
 /// RAM-tier views. Neither grants a policy a source: what it publishes is
 /// destinations, and a consumer still claims the real one.
-pub struct BankJoin<'a, E: crate::Engine + ?Sized> {
+pub(crate) struct BankJoin<'a, E: crate::Engine + ?Sized> {
     engine: &'a E,
     bank: crate::model::join::Bank<'a>,
 }
 
 impl<'a, E: crate::Engine + ?Sized> BankJoin<'a, E> {
-    pub fn new(engine: &'a E, bank: crate::model::join::Bank<'a>) -> Self {
+    pub(crate) fn new(engine: &'a E, bank: crate::model::join::Bank<'a>) -> Self {
         Self { engine, bank }
     }
 }
