@@ -1081,30 +1081,30 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
     /// Numerical snapshots use the original range/split mechanism; no IDs,
     /// allocations or VA grants escape this query. `preceding` accounts for
     /// original metadata/command records allocated before these targets.
-    pub(crate) fn needs_room_for_tiered_asks(
-        &self,
-        preceding: usize,
-        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
-    ) -> Result<bool> {
+    pub(crate) fn needs_room_for_tiered_asks<I>(&self, preceding: usize, asks: I) -> Result<bool>
+    where
+        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
+    {
         self.room_query(None, preceding, asks)
     }
     /// An optimistic, read-only reclaim bound. Even every other Instance's
     /// Objects may go, but the asker's accepted/staged owners and owner-zero
     /// system Objects remain. This never frees a grant, pin, map or Version.
-    pub(crate) fn needs_room_after_peers(
+    pub(crate) fn needs_room_after_peers<I>(
         &self,
         owner: u64,
         preceding: usize,
-        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
-    ) -> Result<bool> {
+        asks: I,
+    ) -> Result<bool>
+    where
+        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
+    {
         self.room_query(Some(owner_word(owner)), preceding, asks)
     }
-    fn room_query(
-        &self,
-        peers: Option<u32>,
-        preceding: usize,
-        asks: impl IntoIterator<Item = Result<(Tier, Ask)>>,
-    ) -> Result<bool> {
+    fn room_query<I>(&self, peers: Option<u32>, preceding: usize, asks: I) -> Result<bool>
+    where
+        I: IntoIterator<Item = Result<(Tier, Ask)>> + Clone,
+    {
         let peer = |entry: &Entry| {
             peers.is_some_and(|owner| entry.owner != 0 && entry.owner != owner)
                 && entry.object.is_some()
@@ -1113,41 +1113,40 @@ impl<const O: usize, const R: usize> ObjectMemory<O, R> {
         let Some(mut records) = available.checked_sub(preceding) else {
             return Ok(true);
         };
-        // Initialize the final slots directly. Returning full snapshots from
-        // a closure creates extra ledger-sized stack temporaries. Allocating
-        // scratch here could re-enter this same table on heap growth.
-        let mut snapshots = [const { MaybeUninit::<Snapshot<R>>::uninit() }; TIERS];
-        for (slot, pool) in snapshots.iter_mut().zip(&self.pools) {
-            Snapshot::initialize(slot, pool, records);
-        }
-        // SAFETY: MaybeUninit has the same layout as its value, and the loop
-        // initialized every slot in the array.
-        let snapshots = unsafe { &mut *snapshots.as_mut_ptr().cast::<[Snapshot<R>; TIERS]>() };
-        for entry in self.entries.iter().filter(|entry| peer(entry)) {
-            let object = entry.object.unwrap();
-            snapshots[object.location.tier as usize]
-                .ranges
-                .release(Range {
-                    address: object.location.address,
-                    bytes: object.bytes,
-                })?;
-        }
-        for ask in asks {
-            let (tier, ask) = ask?;
-            if ask.bytes == 0 {
-                continue;
+        // One live copy of a tier's ledger at a time: a `Snapshot<R>` is tens
+        // of kilobytes, and holding three overflowed a host test's stack. The
+        // tiers share only the Object record count, and an ask's tier alone
+        // decides which pool it takes from, so asking tier by tier reaches
+        // the same answer as asking in arrival order: the count falls once per
+        // taken ask, and a tier's free ranges depend on no other tier.
+        for tier in [Tier::Ram, Tier::Vram, Tier::Disk] {
+            let mut slot = MaybeUninit::uninit();
+            let snapshot = Snapshot::initialize(&mut slot, &self.pools[tier as usize], records);
+            for entry in self.entries.iter().filter(|entry| peer(entry)) {
+                let object = entry.object.unwrap();
+                if object.location.tier == tier {
+                    snapshot.ranges.release(Range {
+                        address: object.location.address,
+                        bytes: object.bytes,
+                    })?;
+                }
             }
-            let snapshot = &mut snapshots[tier as usize];
-            snapshot.records = records;
-            let taken = if ask.pieces {
-                state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
-            } else {
-                state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
-            };
-            match taken {
-                Ok(()) => records = snapshot.records,
-                Err(Error::NoSpace | Error::Capacity) => return Ok(true),
-                Err(error) => return Err(error),
+            for ask in asks.clone() {
+                let (ask_tier, ask) = ask?;
+                if ask_tier != tier || ask.bytes == 0 {
+                    continue;
+                }
+                snapshot.records = records;
+                let taken = if ask.pieces {
+                    state::kv::split(snapshot, ask.bytes, ask.alignment, state::kv::KV_EXTENTS)
+                } else {
+                    state::kv::Free::take(snapshot, ask.bytes, ask.alignment)
+                };
+                match taken {
+                    Ok(()) => records = snapshot.records,
+                    Err(Error::NoSpace | Error::Capacity) => return Ok(true),
+                    Err(error) => return Err(error),
+                }
             }
         }
         Ok(false)
@@ -2419,9 +2418,7 @@ mod tests {
 }
 
 pub mod state;
-pub use state::kv::{
-    KvBacking, KvPool, KvReservation, PoolSource, ReservationSource,
-};
+pub use state::kv::{KvBacking, KvPool, KvReservation, PoolSource, ReservationSource};
 /// The state layer's names, at the root a model reads them by: a model
 /// speaks of Banks, Regions and Versions, not of the module that holds them.
 pub use state::{

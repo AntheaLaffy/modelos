@@ -247,7 +247,7 @@ impl<'a> Programs<'a> {
             Self::Bound { list, .. } => list.get(index as usize).copied().ok_or(INVALID),
         }
     }
-    pub fn iter(&self) -> impl Iterator<Item = Result<Program<'a>>> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = Result<Program<'a>>> + Clone + '_ {
         (0..self.count()).map(move |i| self.program(i))
     }
     /// The Program identity a GPU Op carries.

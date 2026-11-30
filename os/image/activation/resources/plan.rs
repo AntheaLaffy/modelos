@@ -602,7 +602,7 @@ impl Requirements {
             .ok_or(Error::Capacity)
     }
 
-    fn ram_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + '_ {
+    fn ram_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
         self.ram
             .iter()
             .copied()
@@ -629,7 +629,7 @@ impl Requirements {
             )
     }
 
-    fn device_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + '_ {
+    fn device_room_asks(&self) -> impl Iterator<Item = memory::Result<(Tier, Ask)>> + Clone + '_ {
         self.device
             .iter()
             .copied()
