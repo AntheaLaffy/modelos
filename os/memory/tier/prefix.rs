@@ -1234,9 +1234,9 @@ impl Store {
         serial: &mut u64,
         shadow: bool,
     ) -> Result<bool> {
-        let charged = self.bytes();
+        let charged = op.step.is_none().then(|| self.bytes());
         let f = &mut *self.frames[op.slot];
-        if op.step.is_none() {
+        if let Some(charged) = charged {
             if !native.is_idle() {
                 return Ok(false);
             }
@@ -1248,14 +1248,12 @@ impl Store {
                 op.done = true;
                 return Ok(true);
             }
-            let more = live
-                .len()
-                .saturating_add(2)
-                .saturating_sub(f.refs.capacity());
+            let needed = live.len() + 2;
+            let more = needed.saturating_sub(f.refs.capacity());
             let can_reserve = charged
                 .checked_add((more * size_of::<&Mapping>()) as u64)
                 .is_some_and(|n| n <= self.capacity[Tier::Ram as usize]);
-            if !can_reserve || f.refs.try_reserve_exact(live.len() + 2).is_err() {
+            if !can_reserve || f.refs.try_reserve_exact(needed).is_err() {
                 if op.kind == Kind::Restore {
                     op.cancelled = true;
                     return op.finish_restore(f, Ok(()), 0);
