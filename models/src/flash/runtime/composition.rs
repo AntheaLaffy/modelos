@@ -593,7 +593,7 @@ impl<'a> Composition<'a> {
     /// # Safety
     /// The producer fenced and all previous policy/row readers drained. Keep
     /// the source and this metadata pinned through their accepted consumers.
-    pub unsafe fn import_routes(&self, rows: u32, keys: &[i32]) -> Result<()> {
+    pub(crate) unsafe fn import_routes(&self, rows: u32, keys: &[i32]) -> Result<()> {
         let count = rows
             .checked_mul(self.frame.layout.top_k)
             .ok_or(Error::Capacity)? as usize;
