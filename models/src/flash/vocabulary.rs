@@ -1985,7 +1985,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             self.mtp_prompt_sequence(p, registry, &private, batch, operands, sequence)
         })
         .map(|program| program.with_bank(p.bank))
@@ -2454,7 +2454,7 @@ impl<'image> Model<'image> {
     ) -> gpu::Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
         let program = self
-            .record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+            .record_sequence(registry, storage, key, batch, operands, |sequence| {
                 for &(source, destination, bytes) in copies {
                     let source = program::locate(operands, source, bytes)?;
                     let destination = program::locate(operands, destination, bytes)?;

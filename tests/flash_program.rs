@@ -2283,7 +2283,6 @@ fn actual() {
                     None,
                     None,
                     0,
-                    false,
                 )
                 .unwrap();
             // One recording kernel per QMD that has a nonzero grid; the template's
@@ -2342,7 +2341,6 @@ fn actual() {
                 }),
                 Some((0, 1)),
                 0,
-                false,
             )
             .unwrap();
         assert_eq!(program.recording().packets, 1);
@@ -2380,7 +2378,6 @@ fn actual() {
                 None,
                 None,
                 0,
-                false,
             )
             .unwrap();
         // Every QMD with a nonzero grid is one launched kernel: 1,948 QMDs
@@ -4049,7 +4046,6 @@ fn actual() {
                                     None,
                                     None,
                                     0,
-                                    false,
                                 )
                                 .unwrap();
                             Some((

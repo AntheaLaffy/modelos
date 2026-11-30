@@ -2200,7 +2200,6 @@ impl<'a> FlashSlot<'a> {
                 None
             },
             run_delta,
-            round.slots,
         ) {
             Ok(program) => program,
             Err(error) => {

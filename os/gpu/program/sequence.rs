@@ -198,7 +198,6 @@ fn encode_captured(
     release_address: u64,
     release_value: u32,
     progress: Option<(u64, u32)>,
-    captured_base: u64,
     constant0: Option<&[u8]>,
     rebind: impl FnOnce(&mut [u8]) -> Result<()>,
 ) -> Result<()> {
@@ -234,13 +233,7 @@ fn encode_captured(
         }
         Some(offset)
     };
-    let mut words = launch::captured_at(
-        captured,
-        release_address,
-        release_value,
-        progress,
-        captured_base,
-    )?;
+    let mut words = launch::captured(captured, release_address, release_value, progress)?;
     if let Some(bytes) = constant0 {
         let address = device_va.checked_add(bank as u64).ok_or(Error::Bounds)?;
         if address >= 1 << 57 {
@@ -519,10 +512,6 @@ pub struct Sequence<'a> {
     failed: bool,
     descriptor_upload: Option<(u64, u32)>,
     relocations: Option<RelocationTrace<'a>>,
-    /// Shift applied to every replayed QMD's constant-bank base: the
-    /// difference between the base a capture used and the base this Image
-    /// places the same ports at.
-    captured_base: u64,
 }
 impl<'a> Sequence<'a> {
     /// All storage is private, owner-charged and unposted. `signal` is one
@@ -575,7 +564,6 @@ impl<'a> Sequence<'a> {
             failed: false,
             descriptor_upload: None,
             relocations: None,
-            captured_base: 0,
         })
     }
     /// Extend this recording with an operation that can fail outside the GPU
@@ -834,11 +822,6 @@ impl<'a> Sequence<'a> {
     /// dependent run. Its code, constants and geometry are the Image's; only
     /// its chain and release are this Program's (`launch::captured`), and
     /// with `progress` it reports its ordinal there when it completes.
-    /// Shift every replayed QMD's constant-bank base by `delta` (capture base
-    /// minus this Image's base). Set once, before any packet or launch.
-    pub fn set_captured_base(&mut self, delta: u64) {
-        self.captured_base = delta;
-    }
     pub fn captured(&mut self, words: &[u32; 96], progress: Option<(u64, u32)>) -> Result<()> {
         self.captured_constants(words, progress, None, |_| Ok(()))
     }
@@ -888,7 +871,6 @@ impl<'a> Sequence<'a> {
             self.signal,
             self.run_value,
             progress,
-            self.captured_base,
             constant0,
             rebind,
         )?;
@@ -1004,24 +986,6 @@ impl<'a> Sequence<'a> {
         // boot does not hold — so the launch waits on a QMD that will never
         // fire. Measured: `seq=0`, `completed=0`, `flight=1`.
         body[10] &= 0x7f << 23;
-        // The launch's constant bank is named at `q[42]`/`q[43]` as the
-        // capture's base; this Image places the same bytes at its own base,
-        // a fixed shift. `launch::captured_at` applies it (`out[42]` /
-        // `out[43]`, bits 1344-1375 and 1376-1394) and the replay did not,
-        // so every launch read its constants from an unmapped cell.
-        if self.captured_base != 0 {
-            let lo = u64::from(body[42]) & 0xffff_ffff;
-            let hi = u64::from(body[43]) & 0x3ffff;
-            let base = (lo << 6) | (hi << 38);
-            if base != 0 {
-                let shifted = base.checked_add(self.captured_base).ok_or(Error::Bounds)?;
-                if shifted >= 1 << 57 {
-                    return Err(Error::Invalid);
-                }
-                body[42] = (shifted >> 6) as u32;
-                body[43] = (body[43] & !0x3ffff) | ((shifted >> 38) & 0x3ffff) as u32;
-            }
-        }
         for (i, word) in body.iter().enumerate() {
             self.stage[qmd + 4 * i..qmd + 4 * i + 4].copy_from_slice(&word.to_le_bytes());
         }
@@ -2266,7 +2230,6 @@ mod encoding_tests {
             op.release_address,
             1,
             None,
-            0,
             None,
             |_| Ok(()),
         )
@@ -2282,7 +2245,6 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                0,
                 Some(&constants[..2047]),
                 |_| Ok(())
             ),
@@ -2299,7 +2261,6 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                0,
                 Some(&constants),
                 |_| Ok(())
             ),
@@ -2316,7 +2277,6 @@ mod encoding_tests {
                 op.release_address,
                 1,
                 None,
-                0,
                 Some(&constants),
                 |_| Err(Error::Unsupported),
             ),

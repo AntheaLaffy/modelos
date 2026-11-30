@@ -790,7 +790,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
         encode: impl FnOnce(&mut dyn FnMut(Call<'_>) -> Result<()>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             encode(&mut |call| self.record_call(registry, sequence, call))
         })
     }
@@ -877,7 +877,6 @@ impl<'image> Model<'image> {
         rows: Option<Rows>,
         packets: Option<(u32, u32)>,
         capture_delta: u64,
-        relocate_base: bool,
     ) -> Result<Program<'a, 'image>> {
         let template = self
             .image()
@@ -911,7 +910,6 @@ impl<'image> Model<'image> {
             key,
             batch,
             operands,
-            relocate_base,
             |sequence| {
                 for &(source, destination, bytes) in copies {
                     sequence.copy(
@@ -1113,7 +1111,6 @@ impl<'image> Model<'image> {
         key: Key,
         batch: &'a [Work],
         operands: &'a [&'a Mapping],
-        relocate_base: bool,
         encode: impl FnOnce(&mut Sequence<'_>) -> Result<()>,
     ) -> Result<Program<'a, 'image>> {
         self.validate_work(batch)?;
@@ -1159,37 +1156,6 @@ impl<'image> Model<'image> {
             storage.value,
             storage.initialize_context,
         )?;
-        // The captured QMDs name the engine's ports at the base the capture
-        // used; this Image places the same ports at its own base, at equal
-        // offsets. Flash's capture base is `0x7fb300000000` and the Live
-        // ports sit at `0x7fae00000000` — a shift of `0x500000000`, the
-        // same for every role (`commit` 0x37c45000 and `out` 0x37c59200 on
-        // both sides). Without it every kernel writes a cell nothing reads
-        // and the runtime reads a cell nothing writes: `c0 = 0`, 128 zero
-        // tokens a stream (jobs …1795211047533183114, …1795213027751199135).
-        // The base shift is measured correctly (both ends read from the
-        // Image: the Live part's own `0x7fb3…` region table at +0x2fc, and
-        // the roles it maps at `0x7fae…`, delta `0x500000000`) and applying
-        // it stops round 1 fencing — measured twice, once with the field
-        // arithmetic wrong and once corrected (jobs …1795216230335259650 and
-        // …1795217493564292853, against 374 rounds unshifted). So the QMD's
-        // bank base is not the lever; the capture-era references inside the
-        // block contents are, and the base stays as captured.
-        // The shift applies to a **slot** template only. The 8-row window
-        // already publishes its pick into `out` (`w0=0x34e` measured at a
-        // window round) and shifting it moved the first non-finite value
-        // from Expert 0x11 to 0x29 while leaving the pick unchanged —
-        // evidence that its copies were the only thing moved. A slot
-        // template has no such working port (its `out` reads 0 and `tok`
-        // holds the staged input), so it is the one that needs relocating.
-        // Measured on a slot round with the shift applied (`…1795221724879426954`):
-        // `picks=0` and `bad_x=0x2a`, the same figures as with the shift off, so
-        // relocating the base is inert for the slot pick too. Off until a
-        // measurement says it helps.
-        const RELOCATE_SLOT_BASE: bool = false;
-        if relocate_base && RELOCATE_SLOT_BASE {
-            sequence.set_captured_base(capture_base(self));
-        }
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {

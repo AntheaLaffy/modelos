@@ -204,7 +204,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             self.scan_stage_sequence(p, registry, &private, batch, operands, sequence)
         })
     }
@@ -287,7 +287,7 @@ impl<'image> Model<'image> {
         let protected = [
             private[0], private[1], private[2], control[0], control[1], control[2],
         ];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             self.exchange_download(s, &cpu, registry, &private, operands, sequence)?;
             self.shared_calls(s, &protected, batch, operands, &mut |call: Call<'_>| {
                 self.record_call(registry, sequence, call)
@@ -711,7 +711,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             self.streamed_group_sequence(p, registry, &private, batch, operands, sequence)
         })
     }
@@ -762,7 +762,7 @@ impl<'image> Model<'image> {
         operands: &'a [&'a Mapping],
     ) -> Result<Program<'a, 'image>> {
         let private = [storage.descriptors, storage.push, storage.signal];
-        self.record_sequence(registry, storage, key, batch, operands, false, |sequence| {
+        self.record_sequence(registry, storage, key, batch, operands, |sequence| {
             self.mixed_group_sequence(p, registry, &private, batch, operands, sequence)
         })
     }
