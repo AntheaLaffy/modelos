@@ -48,6 +48,10 @@ impl<'a> CoherentFlag<'a> {
     pub fn range(&self) -> MappedRange<'a> {
         self.range
     }
+    pub(super) fn pending(&self) -> bool {
+        self.cpu.load(Ordering::Acquire) < self.value
+    }
+
     pub(super) fn value(&self) -> u32 {
         self.value
     }

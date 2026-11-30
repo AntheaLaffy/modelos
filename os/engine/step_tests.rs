@@ -1109,6 +1109,7 @@ mod continuation {
                     slot,
                     storage,
                     None,
+                    &[],
                 )
             }?;
             self.device

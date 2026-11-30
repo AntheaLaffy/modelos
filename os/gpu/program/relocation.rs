@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Typed locations written by the existing dense recorder as it emits commands.
-use super::{CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage};
+use super::{
+    CoherentFlag, CopyOperands, CopySlot, KernelSite, RecordedProgram, Recording, Storage,
+};
 use crate::gpu::{dma, launch, Error, Result};
 use core::mem::MaybeUninit;
 
@@ -13,6 +15,8 @@ pub(super) enum RelocationSite {
     Acquire { words: usize, value: u32 },
     Release { words: usize, value: u32 },
     Report { words: usize, end: bool },
+    WorkerPublish { qmd: usize, port: usize },
+    WorkerAcquire { words: usize, port: usize },
 }
 
 impl RelocationSite {
@@ -97,6 +101,7 @@ impl<'a> Trace<'a> {
         push_words: &[u32],
         addresses: SlotAddresses,
         recording: Recording,
+        workers: &[&CoherentFlag<'_>],
     ) -> Result<&'a [RelocationSlot]> {
         if let Some(error) = self.error {
             return Err(error);
@@ -119,6 +124,31 @@ impl<'a> Trace<'a> {
                         },
                         push_words,
                     )?;
+                }
+                RelocationSite::WorkerPublish { qmd, port } => {
+                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
+                    let words = descriptors
+                        .get(*qmd..*qmd + 384)
+                        .ok_or(Error::Bounds)?
+                        .as_chunks::<4>().0;
+                    let address = flag.range().address();
+                    if u32::from_le_bytes(words[9]) >> 16 != 11
+                        || words[24] != (address as u32).to_le_bytes()
+                        || words[25] != ((address >> 32) as u32).to_le_bytes()
+                        || words[26] != flag.value().to_le_bytes()
+                        || words[27] != [0; 4]
+                    {
+                        return Err(Error::Invalid);
+                    }
+                }
+                RelocationSite::WorkerAcquire { words, port } => {
+                    let flag = workers.get(*port).ok_or(Error::Invalid)?;
+                    let expected = launch::acquire_external_pushbuffer(
+                        flag.range().address(), flag.value(),
+                    )?;
+                    if push_words.get(*words..*words + expected.len()) != Some(&expected) {
+                        return Err(Error::Invalid);
+                    }
                 }
                 command => command.push_command(addresses, |at, expected| {
                     let end = at.checked_add(expected.len()).ok_or(Error::Bounds)?;
@@ -208,10 +238,26 @@ pub(super) fn apply(
     target: &mut Storage<'_>,
     new: SlotAddresses,
     patch: Option<(CopySlot, CopyOperands)>,
+    workers: &[&CoherentFlag<'_>],
+    relocated: bool,
 ) -> Result<Recording> {
     let old = source.addresses;
     for site in sites(source.relocations) {
         match site {
+            RelocationSite::WorkerPublish { qmd, port } => {
+                let flag = workers[port];
+                let fields = &mut target.descriptor_bytes[qmd + 24 * 4..qmd + 27 * 4];
+                fields[..8].copy_from_slice(&flag.range().address().to_le_bytes());
+                fields[8..].copy_from_slice(&flag.value().to_le_bytes());
+            }
+            RelocationSite::WorkerAcquire { words, port } => {
+                let flag = workers[port];
+                let packet = launch::acquire_external_pushbuffer(
+                    flag.range().address(), flag.value(),
+                )?;
+                target.push_words[words..words + packet.len()].copy_from_slice(&packet);
+            }
+            _ if !relocated => {}
             RelocationSite::Kernel(site) => kernel(site, new, target.descriptor_bytes)?,
             RelocationSite::Copy { slot, operands } => {
                 let operands = match patch {
@@ -239,6 +285,9 @@ pub(super) fn apply(
         }
     }
     let mut recording = source.recording();
+    if !relocated {
+        return Ok(recording);
+    }
     let root = recording
         .first_root
         .checked_sub(old.descriptors)

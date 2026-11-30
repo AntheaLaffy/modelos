@@ -840,6 +840,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 first,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 None,
+                &[],
             )
         },
         Err(Error::Stale)
@@ -855,6 +856,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 stale_slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 Some(copy),
+                &[],
             )
         },
         Err(Error::Stale)
@@ -881,6 +883,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 slot,
                 storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
                 Some(copy),
+                &[],
             )
         };
         assert!(matches!(bind, Err(Error::Invalid)));
@@ -928,6 +931,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             old,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
             Some(copy),
+            &[],
         )
     }
     .unwrap();
@@ -990,6 +994,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy_b),
+            &[],
         )
     };
     assert!(matches!(old_key, Err(Error::Stale)));
@@ -1010,6 +1015,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy),
+            &[],
         )
     };
     assert!(matches!(old_source, Err(Error::Invalid)));
@@ -1032,6 +1038,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
                 local(),
             ),
             Some(copy_b),
+            &[],
         )
     }
     .unwrap();
@@ -1115,6 +1122,7 @@ fn one_template_binds_two_charged_slots_and_each_flight_waits_for_its_release() 
             reused,
             storage(area, &mut staged.0, &mut push, &signal, windows(), local()),
             Some(copy),
+            &[],
         )
     }
     .unwrap();

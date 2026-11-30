@@ -374,7 +374,7 @@ impl<'a> ProgramPreparation<'a> {
             destination: metadata_destination.address(),
             bytes: metadata_bytes,
         };
-        bind(&*self.entries.get(), program, binding, slot, storage, Some(copy))
+        bind(&*self.entries.get(), program, binding, slot, storage, Some(copy), &[])
     }
 
 }

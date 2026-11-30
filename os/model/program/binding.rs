@@ -5,7 +5,7 @@ use crate::{
     gpu::{
         execution::{Key, Submission},
         page_tables::Mapping,
-        program::{CopyOperands, ProgramTemplate, Recording, Storage},
+        program::{CoherentFlag, CopyOperands, ProgramTemplate, Recording, Storage},
     },
     memory::{state::transfer::MappedRange, ObjectId},
     model::graph::TemplateKey,
@@ -433,6 +433,8 @@ pub unsafe fn install<'a>(
 /// Mapping with the original parameter's access rights. For relocation,
 /// all slot-local addresses in model arguments and data copies have
 /// declared patches. Remaining operands are stable in this binding domain.
+/// Worker flags are supplied in the recorder's declared order; their actual
+/// producers, consumers and Mapping owners stay live through Step drainage.
 pub unsafe fn bind<'s, 'a, 'd>(
     entries: &'s [Option<InstalledProgram<'a>>],
     program: ProgramRef,
@@ -440,6 +442,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
     slot: SlotLease<'s, 'a>,
     mut storage: Storage<'d>,
     copy: Option<CopyOperands>,
+    workers: &[&CoherentFlag<'_>],
 ) -> Result<BoundProgram<'s, 'a, 'd>> {
     let record = entries
         .iter()
@@ -478,7 +481,7 @@ pub unsafe fn bind<'s, 'a, 'd>(
 
     let recording = record
         .template
-        .prepare(&mut storage, copy, relocated)
+        .prepare(&mut storage, copy, relocated, workers)
         .map_err(|_| Error::Invalid)?;
     let bindings = slot.identity().generation();
     Ok(BoundProgram {

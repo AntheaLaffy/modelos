@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
 use super::{
-    relocation, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite, RelocationSlot,
+    relocation, CoherentFlag, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite,
+    RelocationSlot,
     Storage,
 };
 use crate::{
@@ -76,20 +77,34 @@ impl<'a> ProgramTemplate<'a> {
         storage: &mut Storage<'_>,
         copy: Option<CopyOperands>,
         relocated: bool,
+        workers: &[&CoherentFlag<'_>],
     ) -> Result<Recording> {
-        if copy.is_some() != self.copy.is_some() {
+        if copy.is_some() != self.copy.is_some() || workers.len() != self.original.worker_count {
             return Err(Error::Invalid);
+        }
+        for flag in workers {
+            if !flag.pending()
+                || [storage.descriptors, storage.push, storage.signal]
+                    .into_iter()
+                    .chain(storage.descriptor_source)
+                    .chain(storage.timing.map(|timing| timing.range()))
+                    .any(|range| range.overlaps(flag.range()))
+            {
+                return Err(Error::Invalid);
+            }
         }
         let addresses = self.original.restore(storage, relocated)?;
         let patch = self
             .copy
             .zip(copy)
             .map(|((slot, _), operands)| (slot, operands));
-        if relocated {
-            return relocation::apply(&self.original, storage, addresses, patch);
+        if !relocated {
+            if let Some((slot, operands)) = patch {
+                slot.patch(operands, storage.push_words)?;
+            }
         }
-        if let Some((slot, operands)) = patch {
-            slot.patch(operands, storage.push_words)?;
+        if relocated || !workers.is_empty() {
+            return relocation::apply(&self.original, storage, addresses, patch, workers, relocated);
         }
         Ok(self.original.recording())
     }

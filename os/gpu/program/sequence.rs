@@ -285,6 +285,7 @@ pub struct RecordedProgram<'a> {
     descriptors: &'a [u8],
     push_words: &'a [u32],
     pub(super) relocations: &'a [RelocationSlot],
+    pub(super) worker_count: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -351,6 +352,7 @@ impl RecordedProgram<'_> {
             descriptors,
             push_words,
             relocations,
+            worker_count: self.worker_count,
         })
     }
 
@@ -512,6 +514,7 @@ pub struct Sequence<'a> {
     copies: u32,
     failed: bool,
     live_worker_flags: bool,
+    workers: &'a [&'a CoherentFlag<'a>],
     descriptor_upload: Option<(u64, u32)>,
     relocations: Option<RelocationTrace<'a>>,
 }
@@ -565,6 +568,7 @@ impl<'a> Sequence<'a> {
             copies: 0,
             failed: false,
             live_worker_flags: false,
+            workers: &[],
             descriptor_upload: None,
             relocations: None,
         })
@@ -591,6 +595,22 @@ impl<'a> Sequence<'a> {
         }
         self.relocations = Some(trace);
         self
+    }
+
+    /// Declare the ordered flag ports that a later binding will supply.
+    /// Use the same flag descriptors in this recording's publishers and waits.
+    pub fn declare_worker_flags(&mut self, workers: &'a [&'a CoherentFlag<'a>]) -> Result<()> {
+        self.append(|sequence| {
+            if sequence.relocations.is_none()
+                || sequence.words != 0
+                || sequence.kernels != 0
+                || !sequence.workers.is_empty()
+            {
+                return Err(Error::Invalid);
+            }
+            sequence.workers = workers;
+            Ok(())
+        })
     }
 
     fn note_relocation(&mut self, site: RelocationSite) {
@@ -1022,21 +1042,36 @@ impl<'a> Sequence<'a> {
         }
         Ok(())
     }
+    fn worker_port(&mut self, flag: &CoherentFlag<'_>) -> Result<Option<usize>> {
+        self.check_flag(flag)?;
+        if self.workers.is_empty() {
+            self.live_worker_flags = true;
+            self.fixed_only();
+            return Ok(None);
+        }
+        self.workers
+            .iter()
+            .position(|declared| core::ptr::eq(*declared, flag))
+            .map(Some)
+            .ok_or(Error::Invalid)
+    }
+
     /// Publish a CPU-visible H flag from the current compute run's real SYS
     /// completion. The run is closed so later kernels cannot move this release
     /// past its intended producer. Only finish() can release the Step ticket.
     /// Retain this flag and all data writers/readers through actual drainage.
     pub fn publish(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
-            sequence.live_worker_flags = true;
-            sequence.fixed_only();
-            sequence.check_flag(flag)?;
+            let port = sequence.worker_port(flag)?;
             let at = usize::try_from(sequence.list.last.ok_or(Error::Invalid)?)
                 .map_err(|_| Error::Bounds)?;
             let tail = sequence.stage.get_mut(at..at + 384).ok_or(Error::Bounds)?;
             let mut q = read_qmd(tail);
             dma::secondary_release(&mut q, flag.range().address(), flag.value(), false)?;
             write_qmd(tail, &q);
+            if let Some(port) = port {
+                sequence.note_relocation(RelocationSite::WorkerPublish { qmd: at, port });
+            }
             sequence.flush(true)
         })
     }
@@ -1046,12 +1081,15 @@ impl<'a> Sequence<'a> {
     /// Producer success remains the enclosing Step's separate result.
     pub fn wait_external(&mut self, flag: &CoherentFlag<'_>) -> Result<()> {
         self.append(|sequence| {
-            sequence.live_worker_flags = true;
-            sequence.fixed_only();
-            sequence.check_flag(flag)?;
+            let port = sequence.worker_port(flag)?;
             let wait = launch::acquire_external_pushbuffer(flag.range().address(), flag.value())?;
             sequence.flush(true)?;
-            sequence.words(&wait)
+            let words = sequence.words;
+            sequence.words(&wait)?;
+            if let Some(port) = port {
+                sequence.note_relocation(RelocationSite::WorkerAcquire { words, port });
+            }
+            Ok(())
         })
     }
     /// A nonempty source plan ends in compute or an acquired copy. On any prior failure, no Recording
@@ -1077,7 +1115,7 @@ impl<'a> Sequence<'a> {
         let descriptors = &self.stage[..recording.bytes];
         let push_words = &self.push[..recording.words];
         let relocations = match self.relocations {
-            Some(trace) => trace.finish(descriptors, push_words, addresses, recording)?,
+            Some(trace) => trace.finish(descriptors, push_words, addresses, recording, self.workers)?,
             None => &[],
         };
         Ok(RecordedProgram {
@@ -1091,6 +1129,7 @@ impl<'a> Sequence<'a> {
             descriptors,
             push_words,
             relocations,
+            worker_count: self.workers.len(),
         })
     }
 
@@ -1496,11 +1535,11 @@ mod encoding_tests {
                 timing: None,
                 initialize_context: false,
             };
-            assert_eq!(template.prepare(&mut replacement, None, true), Err(Error::Unsupported));
-            assert_eq!(template.prepare(&mut replacement, None, false), Err(Error::Invalid));
+            assert_eq!(template.prepare(&mut replacement, None, true, &[]), Err(Error::Unsupported));
+            assert_eq!(template.prepare(&mut replacement, None, false, &[]), Err(Error::Invalid));
             assert_eq!(replacement.push_words[0], u32::MAX);
             replacement.signal = signal;
-            assert_eq!(template.prepare(&mut replacement, None, false), Ok(expected));
+            assert_eq!(template.prepare(&mut replacement, None, false, &[]), Ok(expected));
             assert_eq!(expected.kernels, 2);
             assert_eq!(&replacement.descriptor_bytes[..expected.bytes], recorded.descriptors());
             assert_eq!(&replacement.push_words[..expected.words], recorded.push_words());
@@ -1633,25 +1672,25 @@ mod encoding_tests {
             bytes: 8192,
         };
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false),
+            template.prepare(&mut storage, Some(operands), false, &[]),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.value = 91;
         storage.initialize_context = true;
         assert_eq!(
-            template.prepare(&mut storage, Some(operands), false),
+            template.prepare(&mut storage, Some(operands), false, &[]),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         storage.initialize_context = false;
         assert_eq!(
-            template.prepare(&mut storage, None, false),
+            template.prepare(&mut storage, None, false, &[]),
             Err(Error::Invalid)
         );
         assert_eq!(storage.push_words[0], 0xffffffff);
         let done = template
-            .prepare(&mut storage, Some(operands), false)
+            .prepare(&mut storage, Some(operands), false, &[])
             .unwrap();
         assert_eq!(template.key(), key);
         assert_eq!(
@@ -1673,7 +1712,7 @@ mod encoding_tests {
     }
 
     #[test]
-    fn relocating_a_dense_program_matches_direct_recording_in_the_second_slot() {
+    fn relocating_a_composed_program_with_workers_matches_direct_recording() {
         use crate::{
             gpu::{
                 page_tables::Mapping,
@@ -1684,7 +1723,7 @@ mod encoding_tests {
             memory::{state::transfer::MappedRange, Tier},
             model::graph::{ShapeClassId, TemplateKey},
         };
-        use core::{cell::UnsafeCell, mem::MaybeUninit};
+        use core::{cell::UnsafeCell, mem::MaybeUninit, sync::atomic::{AtomicU32, Ordering}};
 
         #[repr(align(16))]
         struct Reports([UnsafeCell<u64>; 4]);
@@ -1730,6 +1769,7 @@ mod encoding_tests {
         fn record<'a>(
             storage: &'a mut Storage<'_>,
             trace: &'a mut [RelocationSlot],
+            workers: &'a [&'a CoherentFlag<'a>],
             copy: CopyOperands,
             fixed_copy: CopyOperands,
             argument: [u8; 8],
@@ -1746,6 +1786,7 @@ mod encoding_tests {
             )
             .unwrap()
             .with_relocations(trace);
+            sequence.declare_worker_flags(workers).unwrap();
             sequence
                 .upload_descriptors(storage.descriptor_source.unwrap().address())
                 .unwrap();
@@ -1763,6 +1804,8 @@ mod encoding_tests {
             sequence
                 .kernel(&prepared, &constant, &[0x55; 1144], op.grid, op.block, 0, None)
                 .unwrap();
+            sequence.publish(workers[0]).unwrap();
+            sequence.wait_external(workers[1]).unwrap();
             let copy = sequence
                 .copy(copy.source, copy.destination, copy.bytes, None)
                 .unwrap();
@@ -1791,6 +1834,27 @@ mod encoding_tests {
             owner.map_in(Tier::Ram, 0x430000000, 8192),
             owner.map_in(Tier::Ram, 0x620000000, 4096),
         ];
+        let original_flags = owner.map_in(Tier::Ram, 0x660000000, 4096);
+        let rebound_flags = owner.map_in(Tier::Ram, 0x680000000, 4096);
+        let original_h = AtomicU32::new(0);
+        let original_x = AtomicU32::new(0);
+        let rebound_h = AtomicU32::new(0);
+        let rebound_x = AtomicU32::new(0);
+        let old_h = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 0, 4).unwrap(), &original_h, 3)
+        }.unwrap();
+        let old_x = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&original_flags, 4, 4).unwrap(), &original_x, 3)
+        }.unwrap();
+        let new_h = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 8, 4).unwrap(), &rebound_h, 9)
+        }.unwrap();
+        let new_x = unsafe {
+            CoherentFlag::after_prepare(MappedRange::new(&rebound_flags, 12, 4).unwrap(), &rebound_x, 9)
+        }.unwrap();
+        let old_workers = [&old_h, &old_x];
+        let workers = [&new_h, &new_x];
+
         let input = owner.map_in(Tier::Ram, 0x460000000, 8192);
         let destination = owner.map(0x710000000, 8192);
         let old_copy = CopyOperands {
@@ -1821,7 +1885,7 @@ mod encoding_tests {
         .unwrap();
         let mut sites = [MaybeUninit::uninit(); 64];
         let sites = RelocationSlot::initialize(&mut sites[..capacity]);
-        let (recording, copy) = record(&mut storage, sites, old_copy, fixed_copy, argument);
+        let (recording, copy) = record(&mut storage, sites, &old_workers, old_copy, fixed_copy, argument);
         let mut source = [0; 8192];
         let mut commands = [0; 256];
         let mut retained = [MaybeUninit::uninit(); 64];
@@ -1884,19 +1948,19 @@ mod encoding_tests {
         let mut second = Slot::new();
         let mut target = second.storage(&to);
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), false),
+            template.prepare(&mut target, Some(new_copy), false, &workers),
             Err(Error::Invalid),
         );
         target.value = 92;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true),
+            template.prepare(&mut target, Some(new_copy), true, &workers),
             Err(Error::Invalid),
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
         target.initialize_context = true;
         assert_eq!(
-            template.prepare(&mut target, Some(new_copy), true),
+            template.prepare(&mut target, Some(new_copy), true, &workers),
             Err(Error::Invalid)
         );
         assert_eq!(target.push_words[0], 0);
@@ -1907,11 +1971,21 @@ mod encoding_tests {
             ..new_copy
         };
         assert_eq!(
-            template.prepare(&mut target, Some(aliases_release), true),
+            template.prepare(&mut target, Some(aliases_release), true, &workers),
             Err(Error::Invalid)
         );
+        assert_eq!(
+            template.prepare(&mut target, Some(new_copy), true, &[]),
+            Err(Error::Invalid)
+        );
+        rebound_x.store(9, Ordering::Release);
+        assert_eq!(
+            template.prepare(&mut target, Some(new_copy), true, &workers),
+            Err(Error::Invalid)
+        );
+        rebound_x.store(0, Ordering::Release);
         let rebound = template
-            .prepare(&mut target, Some(new_copy), true)
+            .prepare(&mut target, Some(new_copy), true, &workers)
             .unwrap();
 
         let mut fresh = Slot::new();
@@ -1920,6 +1994,7 @@ mod encoding_tests {
         let (fresh, _) = record(
             &mut fresh_storage,
             &mut fresh_sites,
+            &workers,
             new_copy,
             fixed_copy,
             argument,
