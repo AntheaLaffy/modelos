@@ -640,9 +640,6 @@ impl<'a> Native<'a> {
             unsafe { self.compiler.inputs.clear_assignments() };
             return Err(Error::Invalid);
         }
-        let storage = &self.compiler.storage;
-        let windows = storage.windows;
-        let local = storage.local;
         let program = match unsafe {
             preparation.record_dense(
                 rounds.model,
@@ -653,9 +650,7 @@ impl<'a> Native<'a> {
                 batch,
                 self.compiler.mappings,
                 &upload,
-                windows,
-                local,
-                self.device.channel().views() > 1,
+                &self.compiler.storage,
                 sampled,
             )
         } {
@@ -681,8 +676,6 @@ impl<'a> Native<'a> {
         sampled: bool,
     ) -> Result<modelos_core::model::program::PreparedProgramStep<'a>> {
         let preparation = self.compiler.stable_preparation;
-        let windows = self.compiler.storage.windows;
-        let local = self.compiler.storage.local;
         let metadata = modelos_core::gpu::program::CopyOperands {
             source: slot.storage().rows.address(),
             destination: upload.destination.address(),
@@ -696,9 +689,7 @@ impl<'a> Native<'a> {
                 slot,
                 upload.destination,
                 &[metadata],
-                windows,
-                local,
-                self.device.channel().views() > 1,
+                &self.compiler.storage,
                 &[],
                 sampled,
             )

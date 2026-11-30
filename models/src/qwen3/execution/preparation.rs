@@ -9,8 +9,6 @@ use core::cell::{Cell, UnsafeCell};
 use modelos_core::{
     gpu::{
         self,
-        entry::DriverWindows,
-        launch::LocalStorage,
         page_tables::Mapping,
         program::{
             CopyOperands, CopySlot, ProgramTemplate, RecordedProgram, RelocationSlot, Storage,
@@ -298,14 +296,12 @@ impl<'a> ProgramPreparation<'a> {
     /// # Safety
     /// The caller holds `slot`, is the exclusive idle owner and retains the
     /// supplied context windows/local allocation through recording and every
-    /// later use of the retained template. `initialize_context` is the real
-    /// Channel view requirement, identical at recording and every binding.
+    /// later use of the retained template. Each recording carries the
+    /// Activation's context settings, including on an unshared channel.
     pub(super) unsafe fn slot_recording_storage<'s>(
         &'s self,
         slot: &SlotLease<'s, 'a>,
-        windows: DriverWindows,
-        local: LocalStorage,
-        initialize_context: bool,
+        context: &Storage<'a>,
     ) -> Result<(Storage<'s>, &'s mut [RelocationSlot])>
     where
         'a: 's,
@@ -339,9 +335,9 @@ impl<'a> ProgramPreparation<'a> {
             signal: areas.signal,
             signal_cpu,
             value: 1,
-            windows,
-            local,
-            initialize_context,
+            windows: context.windows,
+            local: context.local,
+            initialize_context: context.initialize_context,
         };
         storage.validate().map_err(retention_error)?;
         Ok((storage, aliases.relocations))
@@ -442,9 +438,7 @@ impl<'a> ProgramPreparation<'a> {
         batch: &[Work],
         operands: &[&Mapping],
         upload: &InputUpload<'a>,
-        windows: DriverWindows,
-        local: LocalStorage,
-        initialize_context: bool,
+        context: &Storage<'a>,
         sampled: bool,
     ) -> Result<ProgramRef> {
         let mut rows = 0u32;
@@ -497,7 +491,7 @@ impl<'a> ProgramPreparation<'a> {
             self.recycle_template();
         }
         let (mut storage, relocations) =
-            self.slot_recording_storage(slot, windows, local, initialize_context)?;
+            self.slot_recording_storage(slot, context)?;
         let (recorded, copy_slot) = model
             .record_native_relocatable(
                 plan,
@@ -538,9 +532,7 @@ impl<'a> ProgramPreparation<'a> {
         slot: SlotLease<'s, 'a>,
         metadata_destination: MappedRange<'a>,
         copies: &[CopyOperands],
-        windows: DriverWindows,
-        local: LocalStorage,
-        initialize_context: bool,
+        context: &Storage<'a>,
         workers: &'s [&'s gpu::program::CoherentFlag<'a>],
         sampled: bool,
     ) -> Result<BoundProgram<'s, 'a, 's>>
@@ -549,7 +541,7 @@ impl<'a> ProgramPreparation<'a> {
     {
         let binding = self.binding_key(&slot, metadata_destination, sampled)?;
         let (storage, _) =
-            self.slot_recording_storage(&slot, windows, local, initialize_context)?;
+            self.slot_recording_storage(&slot, context)?;
         bind(
             &*self.entries.get(),
             program,

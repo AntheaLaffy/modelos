@@ -799,19 +799,12 @@ impl<'a> Native<'a> {
                     .map_err(kv_error)?;
             }
         }
-        let storage = &self.compiler.storage;
-        let windows = storage.windows;
-        let local = storage.local;
         let program = match preparation.cached(Geometry::Hybrid(signature.0, signature.1)) {
             Some(program) => program,
             None => {
                 preparation.recycle_template();
-                let (mut storage, relocations) = preparation.slot_recording_storage(
-                    &slot,
-                    windows,
-                    local,
-                    self.device.channel().views() > 1,
-                )?;
+                let (mut storage, relocations) =
+                    preparation.slot_recording_storage(&slot, &self.compiler.storage)?;
                 let protected = storage.ranges();
                 let timing = storage.timing;
                 let mut sequence = storage.record(Some(relocations), flags).map_err(invalid)?;
@@ -1063,9 +1056,7 @@ impl<'a> Native<'a> {
             slot,
             upload.destination,
             &port_operands[..count],
-            windows,
-            local,
-            self.device.channel().views() > 1,
+            &self.compiler.storage,
             flags,
             (&*worker.mailbox.get()).as_ref().unwrap().round.sampled,
         )?;

@@ -301,6 +301,7 @@ unsafe fn preparation_binding<'a>(
     modelos_core::model::PreparationBinding<'a>,
     &'a [UnsafeCell<i64>],
     &'a UnsafeCell<u32>,
+    std::ops::Range<usize>,
 ) {
     use modelos_core::gpu::program::RelocationSlot;
 
@@ -310,9 +311,13 @@ unsafe fn preparation_binding<'a>(
     assert!(aligned + mapping.bytes() as usize <= address + cpu.len());
     let pointer = aligned as *mut u8;
     let mut cursor = 0u64;
+    let descriptors = preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors);
+    let push = preparation_alias::<u32>(mapping, pointer, &mut cursor, layout.template_push);
+    let end = aligned - address + cursor as usize;
+    let template_push = end - layout.template_push.bytes as usize..end;
     let template = PreparationTemplate::new(
-        preparation_alias::<u8>(mapping, pointer, &mut cursor, layout.template_descriptors),
-        preparation_alias::<u32>(mapping, pointer, &mut cursor, layout.template_push),
+        descriptors,
+        push,
         preparation_alias::<RelocationSlot>(
             mapping,
             pointer,
@@ -362,6 +367,7 @@ unsafe fn preparation_binding<'a>(
         ),
         core::slice::from_raw_parts(output, output_count),
         &*signal,
+        template_push,
     )
 }
 fn actual(counts: &[u32], sample: bool, automatic: bool, bridge: bool) {
@@ -1041,7 +1047,7 @@ fn actual_image_projection(
     .unwrap();
     let identity = ProgramBindingIdentity::new(weights.object(), domain).unwrap();
     retained.push(&preparation_mapping);
-    let (preparation, retained_tokens, retained_signal) = unsafe {
+    let (preparation, retained_tokens, retained_signal, template_push) = unsafe {
         preparation_binding(
             preparation_layout,
             &preparation_mapping,
@@ -1174,6 +1180,13 @@ fn actual_image_projection(
     } else {
         model_owner::drive(binding, image, round, retained_signal, retained_tokens);
     }
+    let setup = gpu::launch::local_pushbuffer(&local).unwrap().map(u32::to_le_bytes);
+    let windows = gpu::launch::pushbuffer_with_windows(0, 0x5800000000, 0x5000000000)
+        .unwrap().map(u32::to_le_bytes);
+    let push = &preparation_cpu[template_push];
+    assert!(push.as_chunks::<4>().0.windows(setup.len() + 8).any(|root| {
+        root[..setup.len()] == setup && root[setup.len()..] == windows[..8]
+    }), "the retained compute must program the Activation's local and shared windows");
     if !automatic {
         drop(kv_source);
         assert_eq!(kv_pool.token_stats().allocated_bytes, 0);
