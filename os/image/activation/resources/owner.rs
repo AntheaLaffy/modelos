@@ -1905,9 +1905,9 @@ impl<'c> Resources<'c> {
             code, tokens, reserved, identity, &budget, prepare, experts,
         )
         .map_err(|e| (e, None))?;
-        let admission = objects::with_memory(|memory| plan.reserve(memory, &budget))
-            .map_err(|e| (e, None))?;
-        let resource_progress = admission.activate(id).map_err(|e| (e, None))?;
+        let resource_progress =
+            objects::with_memory(|memory| plan.begin_activation(memory, &budget, id))
+                .map_err(|e| (e, None))?;
         let copy_count = local_bytes
             .div_ceil(ZERO_BYTES)
             .checked_add(kv.zero_copies().map_err(|e| (e, None))?)

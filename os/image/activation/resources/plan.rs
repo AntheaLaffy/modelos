@@ -754,14 +754,15 @@ impl ResourcePlan {
         self.state
     }
 
-    /// Seal this plan after rechecking its exact ordered geometry against the
-    /// same budget generation. This reserves no Object by itself: the real
-    /// Resources owner consumes the seal when it starts one activation.
-    pub fn reserve<const O: usize, const R: usize>(
+    /// Recheck the exact ordered geometry and budget generation, then start
+    /// this activation owner's progress. The owner still allocates and retains
+    /// the actual Objects and publishes readiness only after their fences.
+    pub fn begin_activation<const O: usize, const R: usize>(
         &self,
         memory: &memory::ObjectMemory<O, R>,
         table: &BudgetTable,
-    ) -> Result<AdmissionReservation> {
+        activation_generation: u64,
+    ) -> Result<ActivationProgress> {
         if table.generation != self.identity.budget_generation {
             return Err(Error::Stale);
         }
@@ -771,40 +772,19 @@ impl ResourcePlan {
             return Err(Error::Stale);
         }
         match current.state {
-            PlanState::Ready => Ok(AdmissionReservation {
-                plan: current.identity,
-                requirements: current.requirements,
-            }),
+            PlanState::Ready => {
+                if activation_generation == 0 {
+                    return Err(Error::Invalid);
+                }
+                Ok(ActivationProgress {
+                    activation_generation,
+                    plan: current.identity,
+                    requirements: current.requirements,
+                    stage: ActivationStage::Reserved,
+                })
+            }
             PlanState::NeedsRoom(_) | PlanState::DeferredByBudget => Err(Error::Capacity),
         }
-    }
-}
-
-/// A rechecked, allocation-free admission seal. It owns no Object, Mapping,
-/// lease or fence. Only the activation owner consumes it, once, beside the
-/// original activation generation.
-#[must_use]
-pub struct AdmissionReservation {
-    plan: ResourcePlanIdentity,
-    requirements: Requirements,
-}
-
-impl AdmissionReservation {
-    #[cfg(test)]
-    const fn plan(&self) -> ResourcePlanIdentity {
-        self.plan
-    }
-
-    pub fn activate(self, activation_generation: u64) -> Result<ActivationProgress> {
-        if activation_generation == 0 {
-            return Err(Error::Invalid);
-        }
-        Ok(ActivationProgress {
-            activation_generation,
-            plan: self.plan,
-            requirements: self.requirements,
-            stage: ActivationStage::Reserved,
-        })
     }
 }
 
@@ -1097,11 +1077,7 @@ mod tests {
         };
         let plan = resource_plan(&asks, &facts, &budget).unwrap();
         assert_eq!(plan.state(), PlanState::Ready);
-        let mut progress = plan
-            .reserve(&memory, &budget)
-            .unwrap()
-            .activate(11)
-            .unwrap();
+        let mut progress = plan.begin_activation(&memory, &budget, 11).unwrap();
         progress.mark_ready().unwrap();
         assert_eq!(
             progress.ready_facts(3, 3).expert_capacity(),
@@ -1506,7 +1482,7 @@ mod tests {
     }
 
     #[test]
-    fn reserve_rechecks_the_same_geometry_before_the_owner_publishes_a_grant() {
+    fn activation_rechecks_the_same_geometry_before_the_owner_publishes_a_grant() {
         let mut memory = memory::ObjectMemory::<8, 8>::new(47);
         memory
             .add_range(
@@ -1525,9 +1501,9 @@ mod tests {
         };
         let facts = RoomFacts::inspect(&asks, &memory).unwrap();
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let reservation = plan.reserve(&memory, &table).unwrap();
-        assert_eq!(reservation.plan(), plan.identity());
-        let mut progress = reservation.activate(33).unwrap();
+        let mut progress = plan.begin_activation(&memory, &table, 33).unwrap();
+        assert_eq!(progress.plan, plan.identity());
+        assert!(matches!(plan.begin_activation(&memory, &table, 0), Err(Error::Invalid)));
         assert_eq!(progress.stage(), ActivationStage::Reserved);
         assert!(!progress.ready_facts(9, 9).covers_requirements(&asks));
         progress.mark_ready().unwrap();
@@ -1539,11 +1515,11 @@ mod tests {
             generation: 6,
             ..table
         };
-        assert!(matches!(plan.reserve(&memory, &changed), Err(Error::Stale)));
+        assert!(matches!(plan.begin_activation(&memory, &changed, 33), Err(Error::Stale)));
         let held = memory
             .allocate(Kind::Tensor, Tier::Ram, 12 * MIB, 2 * MIB)
             .unwrap();
-        assert!(matches!(plan.reserve(&memory, &table), Err(Error::Capacity)));
+        assert!(matches!(plan.begin_activation(&memory, &table, 33), Err(Error::Capacity)));
         memory.free(held).unwrap();
     }
 
@@ -1622,7 +1598,7 @@ mod tests {
             vram_bytes: u64::MAX,
         };
         let plan = resource_plan(&asks, &facts, &table).unwrap();
-        let mut progress = plan.reserve(&memory, &table).unwrap().activate(41).unwrap();
+        let mut progress = plan.begin_activation(&memory, &table, 41).unwrap();
         progress.mark_ready().unwrap();
         let ready = progress.ready_facts(11, 11);
         assert!(ready.covers_requirements(&asks));
@@ -1783,9 +1759,9 @@ mod tests {
             vram_bytes: u64::MAX,
         };
         let facts = RoomFacts::inspect(&requested, &memory).unwrap();
-        let progress_reservation = resource_plan(&requested, &facts, &table)
+        let mut owner_progress = resource_plan(&requested, &facts, &table)
             .unwrap()
-            .reserve(&memory, &table)
+            .begin_activation(&memory, &table, 42)
             .unwrap();
         let tight = BudgetTable {
             generation: 11,
@@ -1794,9 +1770,7 @@ mod tests {
         };
         let mut tight_progress = resource_plan(&requested, &facts, &tight)
             .unwrap()
-            .reserve(&memory, &tight)
-            .unwrap()
-            .activate(41)
+            .begin_activation(&memory, &tight, 41)
             .unwrap();
         let object_id = memory
             .allocate(Kind::Program, Tier::Ram, 16 * 1024, 4096)
@@ -1808,7 +1782,6 @@ mod tests {
             tight_progress.realize_prepare(objects, &tight),
             Err(Error::Capacity)
         ));
-        let mut owner_progress = progress_reservation.activate(42).unwrap();
         owner_progress.realize_prepare(objects, &table).unwrap();
         assert_eq!(
             owner_progress.requirements.prepare().unwrap().backings[0]

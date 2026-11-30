@@ -12,7 +12,7 @@ mod prepare;
 
 pub(crate) use owner::{mapping_progress, Growth, KvLayout, ReservedState, Resources};
 pub use plan::{
-    resource_plan, ActivationProgress, AdmissionReservation, BudgetTable, Dependencies,
+    resource_plan, ActivationProgress, BudgetTable, Dependencies,
     ExpertCapacity, ReadyFacts, RequirementIdentity, Requirements, ResourceGrant, ResourcePlan,
     ResourcePlanIdentity, RoomFacts,
 };

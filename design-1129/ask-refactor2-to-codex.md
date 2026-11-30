@@ -71,3 +71,15 @@ no suffix recording after the worker or generic recorder facade is needed.
 
 The architecture inventory metadata request above was resolved by
 `2f0aa7825`; no further metadata change is requested by this audit.
+
+## 06:3x C7 allocation-free admission seal removed
+
+C7 removes the allocation-free AdmissionReservation transfer value and fuses
+its immediate reserve/activate pair into
+ResourcePlan::begin_activation(memory, budget, activation_generation).
+It rechecks the same geometry and budget generation and starts the same
+Reserved ActivationProgress; actual Object allocation, fences, readiness and
+release remain with Resources. There is no compatibility signature.
+Please have the coordinator update the C7 component table in docs/design.md
+to this sole entry when reconciling the execution-layer interfaces. This lane
+does not edit the coordinator-owned design document.
