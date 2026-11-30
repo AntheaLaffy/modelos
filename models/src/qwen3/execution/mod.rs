@@ -867,7 +867,8 @@ impl<'a> Native<'a> {
             unsafe { self.compiler.inputs.commit_work(&proof, step_batch, &[]) }
         } else {
             self.compiler.inputs.assignments().iter()
-                .try_for_each(|a| unsafe { abort_kv_for_step(&proof, a.reservation()) })
+                .try_for_each(|a| unsafe { a.reservation().discard_append_after_fence(&proof) })
+                .map_err(kv_error)
         };
         // An unknown publication/abort failure retains the actual Program,
         // immutable Step and all pins for recovery; it cannot become idle.
@@ -1045,28 +1046,5 @@ fn kv_error(error: modelos_core::memory::Error) -> Error {
         modelos_core::memory::Error::Uncertain => Error::Quarantined,
     }
 }
-/// Return an append writer only after the original Step has drained.
-/// # Safety
-/// The prepared Step covers the actual producers, readers and visibility
-/// fences for this private append. Its prior committed bytes remain intact.
-unsafe fn abort_kv_for_step(
-    drained: &modelos_core::model::program::CompletedStep<'_>,
-    reservation: &modelos_core::memory::KvReservation,
-) -> Result<()> {
-    if reservation.writer() != Some(drained.id()) {
-        return Err(Error::Stale);
-    }
-    let mut matches = drained.batch().iter().filter(|work| {
-        work.handle == reservation.handle() && work.request == reservation.request()
-    });
-    matches.next().ok_or(Error::Stale)?;
-    if matches.next().is_some() {
-        return Err(Error::Invalid);
-    }
-    reservation
-        .release_writer_after_fence(drained.id())
-        .map_err(kv_error)
-}
-
 #[cfg(test)]
 mod input_range_tests;

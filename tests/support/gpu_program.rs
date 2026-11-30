@@ -226,7 +226,7 @@ pub fn publish_kv(
     keep: u32,
 ) {
     use modelos_core::{
-        memory::state::{commit, KeptRows, StepWrites, WriteIntent, WriteKind},
+        memory::state::commit_batch,
         model::program::StepId,
         Work,
     };
@@ -238,23 +238,13 @@ pub fn publish_kv(
         count: u32::try_from(tokens.len()).unwrap(),
         token: 0,
     }];
-    let intents = [WriteIntent {
-        work: batch[0],
-        lease,
-        tokens,
-        kind: WriteKind::Private,
-    }];
     let id = StepId::reserve_after(0).unwrap();
-    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    lease.begin_write(id.get(), position, batch[0].count).unwrap();
     let (step, _) = complete_step(id.get(), &batch);
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
-    assert!(done.succeeded());
-    commit(
-        &done,
-        &mut writes,
-        &[KeptRows { handle: lease.handle(), count: keep }],
-    )
-    .unwrap();
+    let record = lease.commit_item(&done, tokens, keep).unwrap();
+    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
+    unsafe { lease.release_writer_after_fence(done.id()) }.unwrap();
 }

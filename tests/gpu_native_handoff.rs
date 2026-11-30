@@ -412,10 +412,10 @@ fn same_memory_pins_reach_existing_channel_and_device_with_original_ce_packet() 
     let (refusal, mut copy) = unsafe { model.replace_channel(copy) }.err().unwrap();
     assert_eq!(refusal, modelos_core::Error::State);
     assert_eq!(copy.put(), 3);
-    assert!(!copy.poll(prior).unwrap());
+    assert_eq!(copy.poll(prior).unwrap(), (false, !23u32));
     assert_eq!(model.channel().engine(), Role::Compute);
     unsafe { std::ptr::write_volatile(release.get(), 23) };
-    assert!(copy.poll(prior).unwrap());
+    assert_eq!(copy.poll(prior).unwrap(), (true, 23));
     let compute = unsafe { model.replace_channel(copy) }.ok().unwrap();
     assert_eq!(compute.put(), 0);
     assert_eq!(model.channel().engine(), Role::Copy);

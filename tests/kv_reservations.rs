@@ -6,9 +6,8 @@ use modelos_core::{
     engine::{CpuKernels, CpuQueue},
     memory::{
         state::{
-            abort, commit,
+            commit_batch,
             kv::{KvBacking, KvPool},
-            KeptRows, StepWrites, WriteIntent, WriteKind,
         },
         Error, ObjectMemory, Range, Tier,
     },
@@ -117,20 +116,10 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     let id = StepId::reserve_after(0).unwrap();
     let serial = id.get();
     let consumed = [10, 11, 12];
-    let intents = [WriteIntent {
-        work: work[0],
-        lease: &r,
-        tokens: &consumed,
-        kind: WriteKind::Private,
-    }];
-    let invalid = [WriteIntent {
-        work: work[0],
-        lease: &r,
-        tokens: &[10, -1, 12],
-        kind: WriteKind::Private,
-    }];
-    assert!(matches!(StepWrites::begin(&id, &invalid), Err(Error::Invalid)));
-    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    r.begin_write(serial, work[0].position, work[0].count).unwrap();
+    let unposted = Step::<1>::new(serial, &[], &work).unwrap();
+    let unposted = unsafe { unposted.retirement() }.unwrap();
+    assert!(matches!(r.commit_item(&unposted, &consumed, 2), Err(Error::Invalid)));
     assert_eq!(r.begin_write(serial + 1, 0, 3), Err(Error::Busy));
     let mut step = Step::<1>::new(serial, &nodes, &work).unwrap();
     let mut queue = CpuQueue::<1>::new();
@@ -151,25 +140,15 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
         panic!("the separate modeled Step must complete");
     };
     assert!(foreign_done.succeeded());
-    assert!(matches!(
-        commit(
-            &foreign_done,
-            &mut writes,
-            &[KeptRows { handle: r.handle(), count: 3 }],
-        ),
-        Err(Error::Stale)
-    ));
+    assert!(matches!(r.commit_item(&foreign_done, &consumed, 2), Err(Error::Stale)));
+    assert_eq!(unsafe { r.discard_append_after_fence(&foreign_done) }, Err(Error::Stale));
+    let invalid = r.commit_item(&done, &[10, -1, 12], 2).unwrap();
+    assert_eq!(unsafe { commit_batch(&invalid, 1) }, -22);
     assert_eq!(r.version(), initial);
-    let committed = commit(
-        &done,
-        &mut writes,
-        &[KeptRows {
-            handle: r.handle(),
-            count: 2,
-        }],
-    )
-    .unwrap();
-    assert_eq!(committed.version_for(r.handle(), r.request()).unwrap(), r.version());
+    assert_eq!(r.writer(), Some(serial));
+    let record = r.commit_item(&done, &consumed, 2).unwrap();
+    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
+    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
     assert_eq!(done.token(0), None);
     assert_eq!((r.version().position, r.version().history), (2, [10, 11]));
 
@@ -190,13 +169,7 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     }];
     let cancel_id = StepId::reserve_after(0).unwrap();
     let cancel_serial = cancel_id.get();
-    let cancel_intents = [WriteIntent {
-        work: cancel_work[0],
-        lease: &r,
-        tokens: &[12, 13],
-        kind: WriteKind::Private,
-    }];
-    let mut cancel_writes = StepWrites::begin(&cancel_id, &cancel_intents).unwrap();
+    r.begin_write(cancel_serial, cancel_work[0].position, cancel_work[0].count).unwrap();
     let mut step = Step::<1>::new(cancel_serial, &nodes, &cancel_work).unwrap();
     assert_eq!(step.post_ready(&mut [&mut device]), Ok(1));
     step.cancel();
@@ -210,7 +183,8 @@ fn version_publication_waits_for_explicit_step_completion_and_uses_consumed_inpu
     };
     assert!(!drained.succeeded());
     assert_eq!(drained.status(), Status::Cancelled);
-    assert_eq!(abort(&drained, &mut cancel_writes), Ok(()));
+    assert!(matches!(r.commit_item(&drained, &[12, 13], 2), Err(Error::Invalid)));
+    assert_eq!(unsafe { r.discard_append_after_fence(&drained) }, Ok(()));
     assert_eq!(r.version(), before);
     assert_eq!(r.writer(), None);
     pool.release(&mut m, r).ok().unwrap();
@@ -328,13 +302,7 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
         Some(Error::Busy)
     );
     let id = StepId::reserve_after(0).unwrap();
-    let intents = [WriteIntent {
-        work: w[0],
-        lease: &r,
-        tokens: &[9, 10, 11, 12],
-        kind: WriteKind::Private,
-    }];
-    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    r.begin_write(id.get(), w[0].position, w[0].count).unwrap();
     out.fill(0xa5);
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&v| v == 0xa5));
@@ -344,8 +312,9 @@ fn model_borrows_real_memory_reservation_and_rejects_pending_or_stale_position()
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
-    assert!(done.succeeded());
-    commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 4 }]).unwrap();
+    let record = r.commit_item(&done, &[9, 10, 11, 12], 4).unwrap();
+    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
+    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
     assert_eq!(r.version().position, 4);
     assert!(metadata.write(&mut out).is_err());
     assert!(out.iter().all(|&v| v == 0xa5));

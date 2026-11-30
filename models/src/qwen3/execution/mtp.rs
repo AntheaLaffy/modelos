@@ -1141,7 +1141,8 @@ impl<'a> Native<'a> {
                 return Err(Error::Quarantined);
             }
             for a in self.compiler.inputs.assignments() {
-                unsafe { super::abort_kv_for_step(&proof, a.reservation()) }?;
+                unsafe { a.reservation().discard_append_after_fence(&proof) }
+                    .map_err(super::kv_error)?;
             }
             self.device.clear_prepared()?;
             unsafe { worker.clear() }?;

@@ -108,7 +108,7 @@ pub unsafe fn copy_version(destination: *mut Version, source: *const Version) ->
     fence(Ordering::Release);
     0
 }
-pub(super) unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
+unsafe fn validate(items: *const Commit, count: u32) -> Result<(), i32> {
     storage(items, count as u64)?;
     let records_bytes = u64::from(count) * size_of::<Commit>() as u64;
     for i in 0..count {

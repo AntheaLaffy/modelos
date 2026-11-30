@@ -512,13 +512,15 @@ impl<'a> Inputs<'a> {
             let keep = keeps.get(i).copied().unwrap_or(w.count);
             let record = a
                 .reservation()
-                .commit_item(done.id(), tokens, keep)
+                .commit_item(done, tokens, keep)
                 .map_err(kv_error)?;
             records.add(i).write(record);
         }
-        let rc = commit_batch(records, self.assigned as u32);
-        if rc != 0 {
-            return Err(Error::Engine);
+        match commit_batch(records, self.assigned as u32) {
+            0 => {}
+            -22 => return Err(Error::Invalid),
+            -75 => return Err(Error::Capacity),
+            _ => return Err(Error::Engine),
         }
         for a in self.assignments() {
             a.reservation()

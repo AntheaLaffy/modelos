@@ -869,32 +869,40 @@ impl KvReservation {
         }));
         Ok(())
     }
-    /// Validate one item for the canonical whole-batch Commit. The caller retains
-    /// the original token view until that unsafe publication completes.
-    pub fn commit_item(&self, step: u64, tokens: &[i32], keep: u32) -> Result<Commit> {
-        let w = self.writer.get().ok_or(Error::Stale)?;
-        if w.step != step {
-            return Err(Error::Stale);
-        }
-        if tokens.len() != w.rows as usize || keep > w.rows {
+    /// Form a Commit for the exact writer after its Step has fenced. The caller
+    /// retains the token view through commit_batch, which validates the batch.
+    pub fn commit_item(&self, done: &CompletedStep<'_>, tokens: &[i32], keep: u32) -> Result<Commit> {
+        if !done.succeeded() || !done.was_accepted() {
             return Err(Error::Invalid);
         }
-        let item = Commit {
+        let w = self.writer.get().ok_or(Error::Stale)?;
+        if w.step != done.id() {
+            return Err(Error::Stale);
+        }
+        if tokens.len() != w.rows as usize {
+            return Err(Error::Invalid);
+        }
+        Ok(Commit {
             version: self.version.get(),
             tokens: tokens.as_ptr(),
             rows: w.rows,
             keep,
             position: u64::from(w.position),
-        };
-        // `validate` reports its own error class now; the caller maps it.
-        if let Err(rc) = unsafe { super::commit::validate(&item, 1) } {
-            return Err(if rc == -75 {
-                Error::Capacity
-            } else {
-                Error::Invalid
-            });
+        })
+    }
+    /// Discard a private append once the Step that owns it has drained.
+    /// # Safety
+    /// Its preceding Version's bytes remain intact. If live state was changed
+    /// in place, the owner must first prove restoration before releasing it.
+    pub unsafe fn discard_append_after_fence(&self, done: &CompletedStep<'_>) -> Result<()> {
+        let mut work = done.batch().iter().filter(|work| {
+            work.handle == self.handle() && work.request == self.request()
+        });
+        work.next().ok_or(Error::Stale)?;
+        if work.next().is_some() {
+            return Err(Error::Invalid);
         }
-        Ok(item)
+        self.release_writer_after_fence(done.id())
     }
     /// Adopt an already copied known-input prefix into a fresh private span.
     /// # Safety

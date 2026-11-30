@@ -5,7 +5,7 @@ use modelos_core::{
     image::NativeHeader,
     memory::state::transfer::{CopyPlan, Direction, MappedRange},
     memory::{state::kv::{KvBacking, KvPool}, Tier},
-    memory::state::{commit, KeptRows, StepWrites, WriteIntent, WriteKind},
+    memory::state::commit_batch,
     model::program::StepId,
     resources::Handle,
     Work,
@@ -188,13 +188,7 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
         count: 1,
         token: 13,
     }];
-    let intents = [WriteIntent {
-        work: work[0],
-        lease: &r,
-        tokens: &[13],
-        kind: WriteKind::Private,
-    }];
-    let mut writes = StepWrites::begin(&id, &intents).unwrap();
+    r.begin_write(id.get(), work[0].position, work[0].count).unwrap();
     let mut unchanged = vec![empty; 128];
     assert!(layout
         .checkpoint_regions(&schema, 1, &assignment, &mut unchanged)
@@ -204,8 +198,9 @@ fn checkpoint_uses_only_the_same_memory_committed_prefix_and_row_cell() {
     let Some(done) = (unsafe { step.retirement() }) else {
         panic!("the modeled KV writer must complete");
     };
-    assert!(done.succeeded());
-    commit(&done, &mut writes, &[KeptRows { handle: r.handle(), count: 0 }]).unwrap();
+    let record = r.commit_item(&done, &[13], 0).unwrap();
+    assert_eq!(unsafe { commit_batch(&record, 1) }, 0);
+    unsafe { r.release_writer_after_fence(done.id()) }.unwrap();
     assert_eq!(r.version().position, 3);
 }
 

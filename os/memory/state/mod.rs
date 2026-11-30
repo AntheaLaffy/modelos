@@ -7,15 +7,11 @@ mod checked;
 mod commit;
 pub mod layout;
 pub mod prefix;
-mod writes;
 
 pub use abi::{Region, SchemaWorkspace, Version};
 pub use banks::{Bank, BankError, BankRange};
 pub use commit::{commit_batch, copy_version, initialize, Commit};
 pub use kv::KvDemand;
-pub use writes::{
-    abort, commit, CommittedState, KeptRows, StepWrites, WriteIntent, WriteKind,
-};
 #[cfg(test)]
 #[path = "tests/commit.rs"]
 mod tests;
