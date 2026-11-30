@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 //! Immutable command sources and declared relocation for dense bindings.
-use super::{relocation, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSlot, Storage};
+use super::{
+    relocation, CopyOperands, CopySlot, RecordedProgram, Recording, RelocationSite, RelocationSlot,
+    Storage,
+};
 use crate::{
     gpu::{Error, Result},
     model::graph::TemplateKey,
@@ -35,6 +38,11 @@ impl<'a> ProgramTemplate<'a> {
         let validated = (|| {
             let copy = copy_slot
                 .map(|slot| {
+                    if !relocation::sites(recorded.relocations)
+                        .any(|site| matches!(site, RelocationSite::Copy(port) if port == slot))
+                    {
+                        return Err(Error::Invalid);
+                    }
                     slot.recorded_operands(recorded.push_words())
                         .map(|operands| (slot, operands))
                 })
@@ -79,14 +87,16 @@ impl<'a> ProgramTemplate<'a> {
             return Err(Error::Invalid);
         }
         self.original.restore(storage, relocated)?;
-        // COPY patching validates the original release before relocation rewrites it.
-        if let Some(((slot, _), operands)) = self.copy.zip(copy) {
+        let patch = self
+            .copy
+            .zip(copy)
+            .map(|((slot, _), operands)| (slot, operands));
+        if relocated {
+            return relocation::apply(&self.original, storage, patch);
+        }
+        if let Some((slot, operands)) = patch {
             slot.patch(operands, storage.push_words)?;
         }
-        if relocated {
-            relocation::apply(&self.original, storage)
-        } else {
-            Ok(self.original.recording())
-        }
+        Ok(self.original.recording())
     }
 }

@@ -178,12 +178,13 @@ fn kernel(view: KernelLayout, to: SlotAddresses, descriptors: &mut [u8]) -> Resu
 pub(super) fn apply(
     source: &RecordedProgram<'_>,
     target: &mut Storage<'_>,
+    patch: Option<(CopySlot, CopyOperands)>,
 ) -> Result<Recording> {
     let old = source.addresses;
     let new = SlotAddresses::for_storage(target);
     let original = source.push_words();
-    for site in source.relocations {
-        match site.0.ok_or(Error::Invalid)? {
+    for site in sites(source.relocations) {
+        match site {
             RelocationSite::Kernel(arguments) => {
                 kernel(
                     source.kernel_layout(arguments)?,
@@ -199,12 +200,15 @@ pub(super) fn apply(
                 launch::pushbuffer(new.descriptor(descriptor)?)?,
             )?,
             RelocationSite::Copy(slot) => {
-                let operands = slot.recorded_operands(target.push_words)?;
+                let operands = match patch {
+                    Some((patched, operands)) if patched == slot => operands,
+                    _ => slot.recorded_operands(original)?,
+                };
                 slot.on_signal(new.signal)?
                     .write(operands, target.push_words)?;
             }
             RelocationSite::DescriptorUpload(slot) => {
-                let recorded = slot.recorded_operands(target.push_words)?;
+                let recorded = slot.recorded_operands(original)?;
                 let bytes = u32::try_from(source.recording().bytes).map_err(|_| Error::Bounds)?;
                 if recorded
                     != (CopyOperands {

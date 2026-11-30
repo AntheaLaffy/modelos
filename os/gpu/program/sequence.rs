@@ -408,7 +408,7 @@ pub struct CopyOperands {
 
 /// One encoded CE copy/acquire in an unpublished Program. It is command
 /// metadata, never a completion or permission to reuse storage.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CopySlot {
     at: usize,
     release: u64,
@@ -1431,6 +1431,30 @@ mod encoding_tests {
             shape: ShapeClassId(1),
             vocabulary_abi: 1,
         };
+        // The private descriptor upload also encodes a valid COPY packet.
+        // It is not a patchable operand port, even when its slot and bytes match.
+        let upload = super::super::relocation::sites(recorded.relocations)
+            .find_map(|site| match site {
+                RelocationSite::DescriptorUpload(slot) => Some(slot),
+                _ => None,
+            })
+            .unwrap();
+        assert!(upload.recorded_operands(recorded.push_words()).is_ok());
+        let refused = match ProgramTemplate::retain_relocatable(
+            key,
+            &recorded,
+            Some(upload),
+            TemplateStorage {
+                descriptors: &mut saved_stage,
+                push_words: &mut saved_push,
+                relocations: &mut relocations,
+            },
+        ) {
+            Err((Error::Invalid, storage)) => storage,
+            _ => panic!("a descriptor upload is not an operand port"),
+        };
+        assert!(refused.descriptors.iter().all(|&byte| byte == 0));
+        assert!(refused.push_words.iter().all(|&word| word == 0));
         let template = ProgramTemplate::retain_relocatable(
             key,
             &recorded,
@@ -1705,6 +1729,15 @@ mod encoding_tests {
         );
         assert_eq!(target.push_words[0], 0);
         target.value = 91;
+        let aliases_release = CopyOperands {
+            source: target.signal.address(),
+            bytes: 4,
+            ..new_copy
+        };
+        assert_eq!(
+            template.prepare(&mut target, Some(aliases_release), true),
+            Err(Error::Invalid)
+        );
         let rebound = template
             .prepare(&mut target, Some(new_copy), true)
             .unwrap();
