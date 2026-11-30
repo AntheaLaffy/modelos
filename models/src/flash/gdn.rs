@@ -3,17 +3,12 @@
 //! Selected state is bound through actual retained bank owners, not a VA guess.
 use super::{
     linear::{Input, Projection, WeightId},
-    program::{self, view, Arguments as Args, Program, Registry},
+    program::{self, view, Arguments as Args},
     state, Model,
 };
 use modelos_core::memory::state::transfer::MappedRange;
 use modelos_core::{
-    gpu::{
-        self,
-        execution::Key,
-        page_tables::Mapping,
-        program::Storage,
-    },
+    gpu::{self, page_tables::Mapping},
     image::BankBinding,
     Work,
 };
@@ -46,24 +41,6 @@ fn checked_product(parts: &[u64]) -> Result<u64> {
         .try_fold(1u64, |n, &p| n.checked_mul(p).ok_or(gpu::Error::Bounds))
 }
 impl<'image> Model<'image> {
-    /// One Request's selected bank. A multi-Request Step appends independent
-    /// bank-bound Ops without host waits. Work position/Commit remain Engine's.
-    #[allow(clippy::too_many_arguments)]
-    pub fn compile_gdn<'a>(
-        &'a self,
-        p: &Gdn<'a>,
-        registry: Registry<'a>,
-        storage: Storage<'a>,
-        key: Key,
-        batch: &'a [Work],
-        operands: &'a [&'a Mapping],
-    ) -> Result<Program<'a, 'image>> {
-        let private = [storage.descriptors, storage.push, storage.signal];
-        self.record(registry, storage, key, batch, operands, |sink| {
-            self.gdn_calls(p, &private, batch, operands, sink)
-        })
-        .map(|program| program.with_bank(p.bank))
-    }
     pub(super) fn gdn_calls(
         &self,
         p: &Gdn<'_>,

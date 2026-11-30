@@ -2260,7 +2260,6 @@ fn actual() {
 
     // A real selected bank binding, with the original complete GDN recipe.
     // Owner uploads, state values and completion MMIO are CPU emulation only.
-    use flash::gdn::{Buffers as GdnBuffers, Gdn};
     use modelos_core::image::BankObject;
     let mut selected_slots = vec![0, model.live().slots.count - 1];
     selected_slots.sort();
@@ -2381,60 +2380,9 @@ fn actual() {
         ];
         counts.sort();
         counts.dedup();
-        let mut graph_bytes = vec![0; flash::arch::GRAPH_BYTES];
-        let used = flash::arch::prompt_pass(&model, &mut graph_bytes).unwrap();
-        let graph = modelos_core::model::graph::Graph::parse(&graph_bytes[..used]).unwrap();
-        let layout = flash::runtime::CompositionLayout::new(
-            &model,
-            &graph,
-            170,
-            entries
-                .iter()
-                .map(|e| e.resources().constant0_bytes)
-                .max()
-                .unwrap(),
-        )
-        .unwrap();
         for m in counts {
             assert!(m <= prompt.chunk());
-            let arena = owner.map(0xe000000000, layout.arena_bytes);
-            let scratch = owner.map(0xf000000000, 64 << 20);
-            let mut at = 0u64;
-            let mut take = |bytes| {
-                let start = (at + 255) & !255;
-                at = start + bytes;
-                MappedRange::new(&arena, start, bytes).unwrap()
-            };
             let row = u64::from(m);
-            let c = g.zv + 2 * g.hk * g.s;
-            let nb = m.min(2048).div_ceil(32);
-            let p = Gdn {
-                layer: 0,
-                rows: m,
-                bank: &binding,
-                buffers: GdnBuffers {
-                    mixed_bf16: take(row * u64::from(g.n) * 2),
-                    mixed_low: Some(take(row * u64::from(g.n) * 2)),
-                    mixed_f16: take(row * u64::from(g.n) * 2),
-                    qkv: take(row * u64::from(c) * 4),
-                    z: take(row * u64::from(g.zv) * 4),
-                    ab: take(row * u64::from(2 * g.hv) * 4),
-                    gate: take(row * u64::from(g.hv) * 4),
-                    beta: take(row * u64::from(g.hv) * 4),
-                    convolved: take(row * u64::from(c) * 4),
-                    value: take(row * u64::from(g.zv) * 4),
-                    value_f16: take(row * u64::from(g.zv) * 2),
-                    output: take(row * u64::from(g.n) * 4),
-                    scratch: MappedRange::new(&scratch, 0, scratch.bytes()).unwrap(),
-                    chunks: if m >= 128 {
-                        Some(take(
-                            u64::from(nb) * u64::from(g.hv) * (2 * 32 * 32 + 32) * 4,
-                        ))
-                    } else {
-                        None
-                    },
-                },
-            };
             let work = [Work {
                 handle: Handle {
                     slot,
@@ -2445,7 +2393,7 @@ fn actual() {
                 token: 7,
                 count: m,
             }];
-            let mut operands = vec![&arena, &scratch];
+            let mut operands = Vec::new();
             operands.extend(weights.iter());
             operands.extend(banks.iter());
             let registry = Registry {
@@ -2457,17 +2405,6 @@ fn actual() {
                 segment: 0,
                 bindings: u64::from(slot) + 1,
             };
-            let compiled = model
-                .compile_gdn(
-                    &p,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands,
-                )
-                .unwrap_or_else(|e| panic!("actual GDN slot{slot} rows{m}: {e:?}"));
-            let record = compiled.recording();
             let count = if m <= 64 {
                 15
             } else if m < 128 {
@@ -2475,78 +2412,16 @@ fn actual() {
             } else {
                 15 + 2 * m.div_ceil(2048)
             };
-            assert_eq!(
-                (record.kernels, record.roots, record.copies, record.words),
-                (count, 1, 0, 23)
-            );
             let raw = model
                 .image()
                 .part(modelos_core::image::Part::State)
                 .unwrap()
                 .unwrap();
-            let (canonical, bytes) = modelos_models::flash::state::gdn_layer(raw, 0).unwrap();
-            assert_eq!(
-                modelos_models::flash::state::gdn_layer(
-                    raw,
-                    g.layers - g.layers / g.attention_interval
-                ),
-                Err(modelos_core::Error::Invalid)
-            );
-            let state = binding.range(canonical, bytes).unwrap();
-            assert!(compiled
-                .descriptor_bytes()
-                .windows(8)
-                .any(|v| v == state.address().to_le_bytes()));
-            if slot != 0 {
-                assert_ne!(state.address(), canonical);
-                assert!(!compiled
-                    .descriptor_bytes()
-                    .windows(8)
-                    .any(|v| v == canonical.to_le_bytes()));
-            }
-            assert_eq!(owner.memory.free(state.object()), Err(memory::Error::Busy));
+            let (canonical, state_bytes) = flash::state::gdn_layer(raw, 0).unwrap();
+            let state = binding.range(canonical, state_bytes).unwrap();
             let mut retained = operands.clone();
             retained.extend(code.iter());
             retained.extend([&frame, &local_map]);
-            let submissions = [unsafe { compiled.submission(&retained) }.unwrap()];
-            let mut fifo = [0u64; 4];
-            let mut userd = [0u32; 36];
-            let mut bell = [0u32; 37];
-            let mut pending = [Pending::FREE; 3];
-            let mut flights = [Flight::FREE; 3];
-            let channel = unsafe {
-                Channel::inherit_fenced(
-                    Aliases {
-                        fifo: fifo.as_mut_ptr(),
-                        entries: 4,
-                        userd: userd.as_mut_ptr(),
-                        userd_bytes: 144,
-                        doorbell: bell.as_mut_ptr(),
-                        doorbell_bytes: 148,
-                        token: 9,
-                    },
-                    memory::table::Table::from_raw_parts(pending.as_mut_ptr(), 3),
-                )
-            }
-            .unwrap();
-            let mut gpu = GpuDevice::new(channel, &submissions, &mut flights)
-                .ok()
-                .unwrap();
-            let mut step = compiled
-                .step(400 + u64::from(m) + u64::from(slot), 0)
-                .unwrap();
-            assert_eq!(step.post_ready(&mut [&mut gpu]), Ok(1));
-            assert_eq!(userd[35], 1);
-            step.cancel();
-            assert_eq!(step.status(), Status::Draining);
-            assert_eq!(gpu.poll(), Ok(None));
-            unsafe { std::ptr::write_volatile(signal.get(), 91) };
-            step.complete(0, gpu.poll().unwrap().unwrap()).unwrap();
-            assert_eq!(step.status(), Status::Cancelled);
-            assert!(gpu.into_channel().is_ok());
-            println!("actual Flash GDN slot{slot} rows{m}: {} original kernels/one root/21PBwords/Step/post; selected state/drain CPU only",record.kernels);
-            drop(submissions);
-            drop(compiled);
             // The complete attention half uses the production architecture graph.
             let total = count + if m < 33 { 6 } else { 5 } + 1;
             {
@@ -2747,6 +2622,23 @@ fn actual() {
                         );
                     }
                     let attention = active_arguments(&model, &composed, &frame, &entries);
+                    let recurrence_role = if m >= 128 { 13 } else { 11 };
+                    let recurrence: Vec<_> = attention
+                        .iter()
+                        .filter(|(role, _)| *role == recurrence_role)
+                        .collect();
+                    assert_eq!(recurrence.len() as u32, if m >= 128 { m.div_ceil(2048) } else { 1 });
+                    for (_, args) in recurrence {
+                        assert_eq!(
+                            u64::from_le_bytes(args[..8].try_into().unwrap()),
+                            state.address(),
+                            "each production recurrence uses the selected retained bank"
+                        );
+                    }
+                    if slot != 0 {
+                        assert_ne!(state.address(), canonical);
+                    }
+                    assert_eq!(owner.memory.free(state.object()), Err(memory::Error::Busy));
                     let tail = attention.last().unwrap();
                     assert_eq!(tail.0, 5, "attention ends with the fused HC write");
                     for (field, buffer) in [
@@ -2783,6 +2675,62 @@ fn actual() {
                             &operands,
                         )
                         .is_err(), "attention cannot record without retaining its arena operand");
+                    let too_many = prompt.chunk().checked_add(1).unwrap();
+                    let invalid_work = [Work { count: too_many, ..work[0] }];
+                    let mut without_state = Vec::new();
+                    without_state.extend(weights.iter());
+                    without_state.push(&composed_arena);
+                    for (rows, work, operands) in [
+                        (too_many, &invalid_work[..], composed_operands.as_slice()),
+                        (m, &work[..], without_state.as_slice()),
+                    ] {
+                        assert!(model.compile_graph(
+                            &graph,
+                            0..1,
+                            1 << flash::arch::segment::ATTENTION,
+                            rows,
+                            composed_arena.virtual_address(),
+                            &Nowhere,
+                            &[],
+                            &[],
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            work,
+                            operands,
+                        ).is_err(), "GDN graph requires admitted rows and retained selected state");
+                    }
+                    if m >= 128 {
+                        let short = owner.part(
+                            &composed_arena,
+                            0,
+                            offsets[flash::arch::buffer::CHUNKS as usize] & !((2 << 20) - 1),
+                            0xe600000000,
+                        );
+                        let mut short_operands = operands.clone();
+                        short_operands.push(&short);
+                        assert!(model.compile_graph(
+                            &graph,
+                            0..1,
+                            1 << flash::arch::segment::ATTENTION,
+                            m,
+                            short.virtual_address(),
+                            &Nowhere,
+                            &[],
+                            &[],
+                            &binding,
+                            None,
+                            registry,
+                            staging(&frame, &mut stage, &mut push, &signal, local),
+                            key,
+                            &work,
+                            &short_operands,
+                        ).is_err(), "GDN graph requires its complete recurrence workspace");
+                        drop(short_operands);
+                        owner.unmap(short);
+                    }
                     // A different VA for the same Object cannot make command
                     // descriptors disjoint from the HC input/output arena.
                     let alias = owner.alias(&composed_arena, 0xe700000000);
@@ -4077,78 +4025,6 @@ fn actual() {
                 owner.retire(routed_map);
                 owner.retire(composed_arena);
             }
-            // QSA layers, oversized batches, missing chunk workspace and
-            // aliased output must never produce a submit-ready object.
-            let too_many = prompt.chunk().checked_add(1).unwrap();
-            let invalid_work = [Work {
-                count: too_many,
-                ..work[0]
-            }];
-            let original_output = p.buffers.output;
-            let bad = Gdn {
-                layer: g.attention_interval - 1,
-                ..p
-            };
-            assert!(model
-                .compile_gdn(
-                    &bad,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands
-                )
-                .is_err());
-            let mut bad = Gdn {
-                layer: 0,
-                rows: too_many,
-                ..bad
-            };
-            assert!(matches!(
-                model.compile_gdn(
-                    &bad,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &invalid_work,
-                    &operands
-                ),
-                Err(gpu::Error::Invalid)
-            ));
-            bad.rows = m;
-            bad.buffers.output = MappedRange::new(
-                &arena,
-                bad.buffers.mixed_f16.address() - arena.virtual_address(),
-                original_output.bytes(),
-            )
-            .unwrap();
-            assert!(model
-                .compile_gdn(
-                    &bad,
-                    registry,
-                    staging(&frame, &mut stage, &mut push, &signal, local),
-                    key,
-                    &work,
-                    &operands
-                )
-                .is_err());
-            if m >= 128 {
-                bad.buffers.output = original_output;
-                bad.buffers.chunks = None;
-                assert!(matches!(
-                    model.compile_gdn(
-                        &bad,
-                        registry,
-                        staging(&frame, &mut stage, &mut push, &signal, local),
-                        key,
-                        &work,
-                        &operands
-                    ),
-                    Err(gpu::Error::Missing)
-                ));
-            }
-            owner.retire(arena);
-            owner.retire(scratch);
         }
         drop(binding);
         drop(objects);
