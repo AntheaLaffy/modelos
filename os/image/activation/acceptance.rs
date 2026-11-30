@@ -443,6 +443,8 @@ impl Acceptance {
         if now.saturating_sub(self.started) > 120_000_000_000 {
             return Err(Error::Quarantined);
         }
+        self.bind_step = c"expert_pins";
+        resources.realize_experts()?;
         self.bind_step = c"maps";
         while self.mapped < self.map_count() {
             let slot = &mut *self.slots.add(self.mapped);
@@ -466,10 +468,7 @@ impl Acceptance {
         }
         let mut map_count = self.upstream.len() + self.map_count();
         let preparation_mappings = resources.preparation_mappings()?;
-        Self::validate_preparation_mapping_count(
-            &preparation_mappings,
-            self.prepare_mappings,
-        )?;
+        Self::validate_preparation_mapping_count(&preparation_mappings, self.prepare_mappings)?;
         for mapping in preparation_mappings.into_iter().flatten() {
             self.refs.add(map_count).write(mapping);
             map_count += 1;

@@ -3,6 +3,8 @@
 //! planner.  These values grant no Object, mapping, lease or fence by
 //! themselves: the existing activation owners remain the only mechanism
 //! that can reserve and release them.
+#[cfg(test)]
+use crate::gpu::program::StagingLayout;
 use crate::{
     gpu::program::RelocationSlot,
     memory::{
@@ -16,8 +18,6 @@ use crate::{
     },
     Error, Result,
 };
-#[cfg(test)]
-use crate::gpu::program::StagingLayout;
 
 const RAM_ROLES: usize = 7;
 const DEVICE_ROLES: usize = 3;
@@ -254,12 +254,7 @@ impl PrepareRequirements {
                     &mut vram_alignment,
                 )?,
                 push: pack_region(declared.push, RAM, &mut ram_bytes, &mut ram_alignment)?,
-                readback: pack_region(
-                    declared.readback,
-                    RAM,
-                    &mut ram_bytes,
-                    &mut ram_alignment,
-                )?,
+                readback: pack_region(declared.readback, RAM, &mut ram_bytes, &mut ram_alignment)?,
                 signal: pack_region(declared.signal, RAM, &mut ram_bytes, &mut ram_alignment)?,
                 relocations: pack_region(
                     declared.relocations,
@@ -620,12 +615,7 @@ impl Requirements {
                     .iter()
                     .flat_map(|expert| expert.requirements.backings.iter())
                     .filter(|backing| backing.tier == Tier::Ram && backing.object.is_none())
-                    .map(|backing| {
-                        Ok((
-                            Tier::Ram,
-                            Ask::from((backing.bytes, backing.alignment)),
-                        ))
-                    }),
+                    .map(|backing| Ok((Tier::Ram, Ask::from((backing.bytes, backing.alignment))))),
             )
     }
 
@@ -647,12 +637,7 @@ impl Requirements {
                     .iter()
                     .flat_map(|expert| expert.requirements.backings.iter())
                     .filter(|backing| backing.tier == Tier::Vram && backing.object.is_none())
-                    .map(|backing| {
-                        Ok((
-                            Tier::Vram,
-                            Ask::from((backing.bytes, backing.alignment)),
-                        ))
-                    }),
+                    .map(|backing| Ok((Tier::Vram, Ask::from((backing.bytes, backing.alignment))))),
             )
     }
 }
@@ -678,10 +663,7 @@ impl RoomFacts {
             false
         } else {
             memory
-                .needs_room_for_tiered_asks(
-                    0,
-                    asks.ram_room_asks().chain(asks.device_room_asks()),
-                )
+                .needs_room_for_tiered_asks(0, asks.ram_room_asks().chain(asks.device_room_asks()))
                 .map_err(|_| Error::Capacity)?
         };
         Ok(Self {
@@ -913,6 +895,39 @@ impl ActivationProgress {
         Ok(())
     }
 
+    /// Replace the cold expert demand with actual retained pool Objects.
+    /// Before first publication, the same generation acquires its exact
+    /// charged geometry, just as fixed preparation realizes its own pins.
+    pub(super) fn realize_experts<const O: usize, const R: usize>(
+        &mut self,
+        expert: ModelExpertRequirements<'static>,
+        memory: &memory::ObjectMemory<O, R>,
+        table: &BudgetTable,
+    ) -> Result<()> {
+        if self.stage != ActivationStage::Reserved {
+            return Err(Error::State);
+        }
+        if table.generation != self.plan.budget_generation {
+            return Err(Error::Stale);
+        }
+        let floor = self.requirements.experts().ok_or(Error::State)?;
+        if expert.slots < floor.slots
+            || expert.staging != floor.staging
+            || expert
+                .backings
+                .iter()
+                .any(|backing| backing.object.is_none())
+        {
+            return Err(Error::Invalid);
+        }
+        let exact = self.requirements.with_experts_in(expert, memory)?;
+        if !table.allows(&exact)? {
+            return Err(Error::Capacity);
+        }
+        self.requirements = exact;
+        Ok(())
+    }
+
     pub(crate) fn mark_ready(&mut self) -> Result<()> {
         if self.stage != ActivationStage::Reserved {
             return Err(Error::State);
@@ -993,10 +1008,10 @@ impl ReadyFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use alloc::boxed::Box;
-    use crate::memory::{Kind, Range, state::layout::StateBacking};
+    use crate::memory::{state::layout::StateBacking, Kind, Range};
     use crate::model::experts::Backing as ExpertBacking;
     use crate::model::PreparationSlotLayout;
+    use alloc::boxed::Box;
 
     const MIB: u64 = 1 << 20;
     const EMPTY: Ask = Ask {
@@ -1117,6 +1132,47 @@ mod tests {
             ),
             Err(Error::Stale)
         );
+    }
+
+    #[test]
+    fn adopted_experts_publish_only_after_exact_objects_and_budget_are_checked() {
+        use crate::model::experts::PoolGeometry;
+        use crate::memory::tier::{Sizing, POOL_BACKINGS, POOL_CHUNKS};
+        let mut memory = memory::ObjectMemory::<8, 8>::new(97);
+        memory.add_range(Tier::Ram, Range { address: 2 * MIB, bytes: 8 * MIB }).unwrap();
+        let floor = Box::leak(Box::new(PoolGeometry::new(17, 2, &Sizing {
+            stride: 4096, layers: 2, experts: 8, minimum_slots: 2,
+        }, 0).unwrap()));
+        let cold = floor.requirements();
+        let asks = requirements(17, EMPTY).with_experts_in(cold, &memory).unwrap();
+        let budget = BudgetTable { generation: 23, ram_bytes: u64::MAX, vram_bytes: 0 };
+        let plan = resource_plan(&asks, &RoomFacts::inspect(&asks, &memory).unwrap(), &budget).unwrap();
+        let mut progress = plan.begin_activation(&memory, &budget, 31).unwrap();
+        assert!(progress.ready_facts(3, 3).grant.is_none());
+        let chunk = memory.allocate(Kind::Expert, Tier::Ram, 4 * 4096, 2 * MIB).unwrap();
+        let tables = memory.allocate(Kind::Program, Tier::Ram, cold.backings[1].bytes, 4096).unwrap();
+        let mut held = [None; POOL_BACKINGS];
+        held[0] = Some(memory.get(chunk).unwrap());
+        held[POOL_CHUNKS] = Some(memory.get(tables).unwrap());
+        let actual = Box::leak(Box::new(super::super::experts::HeldExperts::read(
+            cold, |index| Ok(held[index]),
+        ).unwrap()));
+        let exact = actual.requirements();
+        assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
+            generation: budget.generation + 1, ..budget
+        }), Err(Error::Stale));
+        assert_eq!(progress.realize_experts(exact, &memory, &BudgetTable {
+            ram_bytes: exact.bytes(Tier::Ram) - 1, ..budget
+        }), Err(Error::Capacity));
+        assert!(progress.ready_facts(3, 3).grant.is_none());
+        progress.realize_experts(exact, &memory, &budget).unwrap();
+        assert!(progress.ready_facts(3, 3).grant.is_none(), "realization is not a completion fence");
+        progress.mark_ready().unwrap();
+        let ready = progress.ready_facts(3, 3);
+        assert_eq!(ready.expert_capacity().unwrap().pool_slots, 4);
+        assert!(!ready.covers_requirements(&asks), "the unnamed floor is not the adopted grant");
+        assert_eq!(ready.grant.unwrap().requirements.experts(), Some(exact));
+        assert_eq!(progress.realize_experts(exact, &memory, &budget), Err(Error::State));
     }
 
     #[test]

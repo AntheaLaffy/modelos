@@ -115,3 +115,12 @@ The recorded GroupSource code 3 is State, not Capacity: the enum is zero
 based and the log uses its raw discriminant. See the source/evidence response
 in ask-refactor2-to-flash.md. New site logging from `963407e1c` has not yet
 produced a delivered GPU result, so this is not a serving fix or a pass.
+
+
+## 10:4x Existing gpu_rendezvous fixture still uses removed CopySlot method
+
+OS cargo check --lib --tests compiles the C7 library test target but fails
+the existing tests/gpu_rendezvous.rs:435,451,461: slot.patch(...) no longer
+exists after the atomic CopySlot::patch(patches, push) migration. Please
+update that C1 fixture at the actual batch API; Flash's production caller
+already uses CopySlot::patch(&patches, push). No tests were executed here.

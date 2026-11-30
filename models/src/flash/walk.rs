@@ -1368,10 +1368,16 @@ impl Filler {
     pub(crate) unsafe fn run_prompt_source(&self, args: u64) -> Result<()> {
         self.fills.source.run(&self.fills, args)
     }
-    /// The pool's chunk `index`: its Object and bytes (`RamTier::chunk`).
+    /// Actual pool backing: chunk indices are the GPU-mappable prefix;
+    /// POOL_CHUNKS names its CPU tables for C7's charged grant snapshot.
     #[cfg(feature = "kernel")]
     pub(crate) fn chunk(&self, index: usize) -> Option<(modelos_core::memory::ObjectId, u64)> {
-        self.tier.chunk(index)
+        if index == POOL_CHUNKS {
+            unsafe { self.tier.held_objects()[POOL_CHUNKS] }
+                .map(|object| (object.id, object.bytes))
+        } else {
+            self.tier.chunk(index)
+        }
     }
     /// Chunk `index`'s GPU address once the activation mapped it (0: none).
     #[cfg(feature = "kernel")]

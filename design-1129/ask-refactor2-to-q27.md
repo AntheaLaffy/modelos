@@ -124,3 +124,28 @@ borrowed Channel until both peer drainage and AP stop acknowledgement.
 This is the existing ownership path, not a missing C2 recorder capability.
 The source model binding work remains active; this lane is fixing source
 admission against the actual claimable slots in parallel.
+
+
+## 10:4x Adopted pool realization in the C7 grant owner
+
+The production C7 path now charges and retains one adopted snapshot in its
+own metadata, keeping FlashContext.pool_geometry immutable. Resources with
+expert demand withhold Ready until Acceptance (after poll_weights drains the
+seed) reads the original adopted Objects, validates their canonical versions
+and budget, and realizes the grant before model bind. The snapshot uses actual
+chunk bytes and slot count; the fixed POOL_CHUNKS table entry is compacted
+after the held chunk prefix. Missing tables/chunk holes are errors.
+
+The existing Flash Filler::chunk / Model::ram_tier_chunk port now also returns
+the CPU tables at index POOL_CHUNKS; all original GPU residency loops remain
+0..POOL_CHUNKS and therefore do not map tables. No new Filler forwarding
+method or second persistent Model geometry is added. Please update C8's
+ram_tier_chunk contract comment to name that fixed metadata index when next
+editing the owned trait. The actual implementation is in our owned Flash
+chunk method; its existing C8 caller forwards the unchanged original tuple.
+
+This is first-adoption realization before the first published grant, using
+the declared generation and the same budget table (as realize_prepare does).
+It does not permit in-place edits to a published requirement or assert that
+later C6 growth/detach can keep an obsolete grant generation. Those later
+Step capacity generations still need their actual lifecycle publication.

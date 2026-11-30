@@ -4,6 +4,7 @@
 use super::{
     body::Placed,
     code::Code,
+    experts::HeldExperts,
     plan::{
         resource_plan, ActivationProgress, BudgetTable, PlanState, PrepareRequirements,
         ReadyFacts, RequirementIdentity, Requirements, ResourcePlan, RoomFacts, PREPARE_BACKINGS,
@@ -1402,6 +1403,7 @@ pub(crate) struct Resources<'c> {
     readback_arena: Option<RamBuffer>,
     pool: *mut Option<Pool>,
     source: *mut Option<Source>,
+    held_experts: *mut HeldExperts,
     reserved: Option<ReservedState>,
     kv_tokens: u32,
     kv_page_tokens: u32,
@@ -1681,15 +1683,7 @@ impl<'c> Resources<'c> {
             ram_bytes: u64::MAX,
             vram_bytes: u64::MAX,
         };
-        match Self::resource_plan(
-            code,
-            tokens,
-            reserved,
-            identity,
-            &budget,
-            prepare,
-            experts,
-        )?
+        match Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)?
             .state()
         {
             PlanState::Ready => Ok(None),
@@ -1755,6 +1749,12 @@ impl<'c> Resources<'c> {
             1,
             size_of::<Option<Source>>(),
             align_of::<Option<Source>>(),
+        )?;
+        let (_, end) = region(
+            end,
+            usize::from(model.expert_requirements()?.is_some()),
+            size_of::<HeldExperts>(),
+            align_of::<HeldExperts>(),
         )?;
         let metadata_alignment = align_of::<Allocation>()
             .max(align_of::<Entry>())
@@ -1901,10 +1901,8 @@ impl<'c> Resources<'c> {
         let native_bytes = state.metadata_bytes;
         let identity = Self::requirement_identity(id, experts.map(|expert| expert.generation))
             .map_err(|error| (error, None))?;
-        let plan = Self::resource_plan(
-            code, tokens, reserved, identity, &budget, prepare, experts,
-        )
-        .map_err(|e| (e, None))?;
+        let plan = Self::resource_plan(code, tokens, reserved, identity, &budget, prepare, experts)
+            .map_err(|e| (e, None))?;
         let resource_progress =
             objects::with_memory(|memory| plan.begin_activation(memory, &budget, id))
                 .map_err(|e| (e, None))?;
@@ -1947,6 +1945,7 @@ impl<'c> Resources<'c> {
             readback_arena: None,
             pool: ptr::null_mut(),
             source: ptr::null_mut(),
+            held_experts: ptr::null_mut(),
             reserved: reserved.take(),
             kv_tokens,
             kv_page_tokens: state.page_tokens,
@@ -2069,6 +2068,12 @@ impl<'c> Resources<'c> {
             size_of::<Option<Source>>(),
             align_of::<Option<Source>>(),
         )?;
+        let (held_experts, end) = region(
+            end,
+            usize::from(self.model.expert_requirements()?.is_some()),
+            size_of::<HeldExperts>(),
+            align_of::<HeldExperts>(),
+        )?;
         self.metadata = Some(
             RamBuffer::allocate(
                 4,
@@ -2091,6 +2096,9 @@ impl<'c> Resources<'c> {
         self.pool.write(None);
         self.source = base.add(source).cast();
         self.source.write(None);
+        if self.model.expert_requirements()?.is_some() {
+            self.held_experts = base.add(held_experts).cast();
+        }
         for i in 0..SLOTS {
             self.slots.add(i).write(Allocation::new());
         }
@@ -2767,7 +2775,9 @@ impl<'c> Resources<'c> {
             self.activation = Some(Fenced::of(&step)?);
             self.attach_model_views()?;
             self.commit_initial()?;
-            self.resource_progress.mark_ready()?;
+            if self.held_experts.is_null() {
+                self.resource_progress.mark_ready()?;
+            }
             self.done = true;
             return Ok(true);
         }
@@ -2793,7 +2803,9 @@ impl<'c> Resources<'c> {
         }
         self.attach_model_views()?;
         self.commit_initial()?;
-        self.resource_progress.mark_ready()?;
+        if self.held_experts.is_null() {
+            self.resource_progress.mark_ready()?;
+        }
         self.done = true;
         Ok(true)
     }
@@ -3582,6 +3594,43 @@ impl<'c> Resources<'c> {
     /// Same logical Core registry Instance, retained from the one Image reader.
     pub fn instance(&self) -> u64 {
         self.instance
+    }
+    /// Realize the adopted expert pins before the first Ready publication.
+    /// # Safety
+    /// Serialized activation owner, after weight handoff/seed drainage and
+    /// before binding execution. The model retains these pins through all
+    /// grant users and C7 retains this metadata until they retire.
+    pub(crate) unsafe fn realize_experts(&mut self) -> Result<()> {
+        if self.held_experts.is_null()
+            || self
+                .resource_progress
+                .ready_facts(self.instance, self.instance)
+                .grant
+                .is_some()
+        {
+            return Ok(());
+        }
+        if !self.done || self.failed.is_some() {
+            return Err(Error::State);
+        }
+        let floor = self.model.expert_requirements()?.ok_or(Error::State)?;
+        let actual = HeldExperts::read(floor, |index| {
+            let Some((id, bytes)) = self.model.ram_tier_chunk(index) else {
+                return Ok(None);
+            };
+            let object = objects::with_memory(|memory| memory.get(id)).map_err(|_| Error::Stale)?;
+            if object.bytes != bytes {
+                return Err(Error::Stale);
+            }
+            Ok(Some(object))
+        })?;
+        self.held_experts.write(actual);
+        let exact = (&*self.held_experts).requirements();
+        objects::with_memory(|memory| {
+            self.resource_progress
+                .realize_experts(exact, memory, &self.resource_budget)
+        })?;
+        self.resource_progress.mark_ready()
     }
     /// Snapshot readiness from this still-live owner. The returned value is
     /// not an owner; a later seal must call this owner again and compare it.

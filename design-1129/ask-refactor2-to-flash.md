@@ -145,3 +145,16 @@ same ordered-prefix calculation as assignment instead. Empty PLE sources
 still require no adopted expert tier. The existing partial-pool fixture
 checks refusal before staging or partial pins and acceptance of kept hits
 and duplicates. Only compilation checks are run by this lane.
+
+
+## 10:4x Real adopted snapshot is now owned by C7
+
+C7's charged metadata now owns the actual adopted requirement used by the
+first Ready grant. The Model's cold floor stays unchanged. C7 reads actual
+chunk Objects plus tables at the existing fixed POOL_CHUNKS index, then
+compacts the table after the held chunk prefix. It does not call naming on
+the fixed held array or assign larger Objects to shorter cold extents.
+Ready is withheld until actual versions, bytes, alignment and budget pass;
+missing table or holes refuse activation. A new Model geometry or forwarding
+Filler method is not needed. Existing Flash chunk(index) exposes that actual
+metadata entry, while GPU mapping loops still exclude POOL_CHUNKS.
