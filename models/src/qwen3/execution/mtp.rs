@@ -17,7 +17,7 @@ use core::{
 use modelos_core::{
     gpu::{
         self,
-        program::{CoherentFlag, CopyOperands, CopySlot, Sequence, WorkerCopy},
+        program::{CoherentFlag, CopyOperands, CopySlot, WorkerCopy},
     },
     memory::state::transfer::MappedRange,
     model::program::{PreparedProgramStep, RetiredStep, SlotLease, StepId},
@@ -814,28 +814,7 @@ impl<'a> Native<'a> {
                 )?;
                 let protected = storage.ranges();
                 let timing = storage.timing;
-                // Worker flags must be declared before the descriptor-upload
-                // packet. Storage::record has already emitted that packet.
-                let mut sequence = Sequence::new(
-                    &mut *storage.descriptor_bytes,
-                    storage.descriptors.address(),
-                    &mut *storage.push_words,
-                    &storage.windows,
-                    &storage.local,
-                    storage.signal.address(),
-                    storage.value,
-                    storage.initialize_context,
-                )
-                .map_err(invalid)?
-                .with_relocations(relocations);
-                if !flags.is_empty() {
-                    sequence.declare_worker_flags(flags).map_err(invalid)?;
-                }
-                if let Some(source) = storage.descriptor_source {
-                    sequence
-                        .upload_descriptors(source.address())
-                        .map_err(invalid)?;
-                }
+                let mut sequence = storage.record(Some(relocations), flags).map_err(invalid)?;
                 if let Some(timing) = timing {
                     sequence
                         .time_interval(timing.range().address())

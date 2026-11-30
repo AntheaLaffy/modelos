@@ -943,7 +943,7 @@ impl<'image> Model<'image> {
         if storage.descriptor_source.is_some() {
             return Err(gpu::Error::Unsupported);
         }
-        let mut sequence = storage.record(None)?;
+        let mut sequence = storage.record(None, &[])?;
         encode(&mut sequence)?;
         let recording = sequence.finish()?;
         Ok(Program {

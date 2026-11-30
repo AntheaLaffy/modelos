@@ -216,7 +216,7 @@ impl<'image> Model<'image> {
         storage.validate()?;
         let protected = storage.ranges();
         let timing = storage.timing;
-        let mut sequence = storage.record(None)?;
+        let mut sequence = storage.record(None, &[])?;
         if let Some(timing) = timing {
             sequence.time_interval(timing.range().address())?;
         }

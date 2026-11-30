@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! Device Program staging borrowed from charged retained Mapping owners.
 //! No model facts, allocator, upload or submission loop.
-use super::{RelocationSlot, Sequence};
+use super::{CoherentFlag, RelocationSlot, Sequence};
 use crate::gpu::{entry::DriverWindows, launch::LocalStorage, Error, Result};
 use crate::memory::state::transfer::MappedRange;
 use core::cell::UnsafeCell;
@@ -37,9 +37,11 @@ impl<'a> Storage<'a> {
     }
 
     /// Begin recording into validated, unpublished Program storage.
+    /// Declare worker flags before encoding the descriptor-upload prefix.
     pub fn record<'s>(
         &'s mut self,
         relocations: Option<&'s mut [RelocationSlot]>,
+        workers: &'s [&'s CoherentFlag<'s>],
     ) -> Result<Sequence<'s>> {
         let mut sequence = Sequence::new(
             self.descriptor_bytes,
@@ -53,6 +55,9 @@ impl<'a> Storage<'a> {
         )?;
         if let Some(relocations) = relocations {
             sequence = sequence.with_relocations(relocations);
+        }
+        if !workers.is_empty() {
+            sequence.declare_worker_flags(workers)?;
         }
         if let Some(source) = self.descriptor_source {
             sequence.upload_descriptors(source.address())?;

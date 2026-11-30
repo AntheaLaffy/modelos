@@ -267,7 +267,7 @@ impl<'image> Model<'image> {
         let protected = storage.ranges();
         let timing = storage.timing;
         let (relocations, readback) = relocations.unzip();
-        let mut sequence = storage.record(relocations)?;
+        let mut sequence = storage.record(relocations, &[])?;
         if let Some(timing) = timing {
             sequence.time_interval(timing.range().address())?;
         }

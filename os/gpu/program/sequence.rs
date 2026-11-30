@@ -1767,24 +1767,10 @@ mod encoding_tests {
             argument: [u8; 8],
             readback: MappedRange<'_>,
         ) -> (RecordedProgram<'a>, [CopySlot; 3]) {
-            let mut sequence = Sequence::new(
-                storage.descriptor_bytes,
-                storage.descriptors.address(),
-                storage.push_words,
-                &storage.windows,
-                &storage.local,
-                storage.signal.address(),
-                storage.value,
-                storage.initialize_context,
-            )
-            .unwrap()
-            .with_relocations(trace);
-            sequence.declare_worker_flags(workers).unwrap();
-            if let Some(source) = storage.descriptor_source {
-                sequence.upload_descriptors(source.address()).unwrap();
-            }
+            let timing = storage.timing.unwrap();
+            let mut sequence = storage.record(Some(trace), workers).unwrap();
             sequence
-                .time_interval(storage.timing.unwrap().range().address())
+                .time_interval(timing.range().address())
                 .unwrap();
             let op = op();
             let prepared = prototype();
