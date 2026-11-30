@@ -689,19 +689,12 @@ impl Store {
                 pass.blocked = true;
                 return Ok(pass);
             }
-            if status != MoveStatus::Committed {
-                // Aborted spill returns the same Object to RAM after its data
-                // users drain. Rebuild only its CPU owner, never a fresh frame.
-                let frame = &mut self.frames[slot];
-                if frame.entry.backing.tier == crate::memory::Tier::Ram as u32
-                    && frame.buffer.is_none()
-                {
-                    let object = frame.snapshot.as_ref().ok_or(Error::State)?.object();
-                    let buffer = super::RamBuffer::from_object(object, frame.frame.bytes)
-                        .map_err(|_| Error::Quarantined)?;
-                    frame.mapping.id = Some(object);
-                    frame.buffer = Some(buffer);
-                }
+            // A committed readback or aborted spill leaves the original
+            // Snapshot in RAM. Reattach its CPU owner before model restore
+            // can cancel or memory pressure can select it for another Move.
+            let frame = &mut self.frames[slot];
+            if frame.entry.backing.tier == crate::memory::Tier::Ram as u32 {
+                frame.backed().map_err(|_| Error::Quarantined)?;
             }
         }
         if retired && self.detaching.is_none() {
