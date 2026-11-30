@@ -2700,11 +2700,8 @@ impl<E: Engine> Instance<E> {
                     crate::engine::policy::batch::ReadyPhase::Decode
                 },
                 position: request.position,
-                known_inputs: request.position,
                 remaining_prompt: request.prompt.saturating_sub(request.position),
                 remaining_output: request.admission.output.saturating_sub(request.sequence),
-                first_deadline: request.deadline,
-                token_interval: request.admission.token_interval,
                 ready_tokens: u32::from(!prefill),
                 max_proposals: 0,
                 committed_version: crate::memory::Version::default(),

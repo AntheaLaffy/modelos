@@ -33,11 +33,8 @@ pub(crate) fn ready_batch(
                     modelos_core::engine::policy::batch::ReadyPhase::Decode
                 },
                 position: work.position,
-                known_inputs: work.position,
                 remaining_prompt: work.count.saturating_sub(work.position),
                 remaining_output: 1,
-                first_deadline: 0,
-                token_interval: 0,
                 ready_tokens: if prefill {
                     work.count.saturating_sub(work.position).min(quantum)
                 } else {

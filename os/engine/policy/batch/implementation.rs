@@ -47,11 +47,8 @@ pub struct ReadyRequest {
     pub key: RequestKey,
     pub phase: ReadyPhase,
     pub position: u32,
-    pub known_inputs: u32,
     pub remaining_prompt: u32,
     pub remaining_output: u32,
-    pub first_deadline: u64,
-    pub token_interval: u64,
     /// Useful progress of the exact next action whose pass costs are listed.
     pub ready_tokens: u32,
     /// Most proposals this action's existing verifier can consume.
