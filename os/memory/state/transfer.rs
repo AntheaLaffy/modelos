@@ -206,12 +206,12 @@ impl Pieces {
         address: u64,
         bytes: u64,
     ) -> Result<Self> {
-        va_end(address, bytes).ok_or(Error::Bounds)?;
-        let (mut at, mut left) = (address, bytes);
+        let end = va_end(address, bytes).ok_or(Error::Bounds)?;
+        let mut at = address;
         let mut pieces: Option<Self> = None;
-        while left != 0 {
+        while at < end {
             let mut found = None;
-            let mut next_start = at + left;
+            let mut next_start = end;
             for m in mappings.clone() {
                 if contains(m, at) {
                     if found.replace(m).is_some() {
@@ -223,7 +223,7 @@ impl Pieces {
             }
             let m = found.ok_or(Error::Missing)?;
             let inside = at - m.virtual_address();
-            let bytes = left.min(m.bytes() - inside);
+            let bytes = (end - at).min(m.bytes() - inside);
             // A second Mapping may start inside the piece we would skip.
             // Adjacent extents and mappings outside the region remain valid.
             if next_start < at + bytes {
@@ -234,21 +234,13 @@ impl Pieces {
                 offset: m.object_offset() + inside,
                 bytes,
             };
-            match pieces.as_mut() {
-                None => {
-                    pieces = Some(Self {
-                        items: [piece; PIECES],
-                        count: 1,
-                    })
-                }
-                Some(p) if p.count < PIECES => {
-                    p.items[p.count] = piece;
-                    p.count += 1;
-                }
-                Some(_) => return Err(Error::Bounds),
-            }
-            at += piece.bytes;
-            left -= piece.bytes;
+            let pieces = pieces.get_or_insert_with(|| Self {
+                items: [piece; PIECES],
+                count: 0,
+            });
+            *pieces.items.get_mut(pieces.count).ok_or(Error::Bounds)? = piece;
+            pieces.count += 1;
+            at += bytes;
         }
         pieces.ok_or(Error::Bounds)
     }
