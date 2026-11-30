@@ -34,6 +34,7 @@ struct Live {
 pub(crate) struct ConversationLayout {
     pub storage: Layout,
     pub capacity: u64,
+    #[cfg(test)]
     pub payload_bytes: u64,
     pub banks: u32,
     metadata_bytes: usize,
@@ -44,6 +45,7 @@ pub(crate) struct ConversationLayout {
 }
 impl ConversationLayout {
     // Source checkpoint_at saves first, then applies the six-entry policy.
+    #[cfg(test)]
     pub const SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY + 1;
     const MAX_SLOTS: usize = CheckpointPolicy::<usize>::CAPACITY - 1 + 2 * MAX_REQUESTS;
     pub fn slots(&self) -> usize {
@@ -82,6 +84,7 @@ impl ConversationLayout {
         Ok(Self {
             storage: storage.pad_to_align(),
             capacity,
+            #[cfg(test)]
             payload_bytes,
             banks,
             metadata_bytes,
