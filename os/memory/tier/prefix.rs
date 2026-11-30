@@ -897,17 +897,16 @@ impl Store {
                     * size_of::<crate::memory::Region>() as u64
                 + layout.schema_bytes as u64;
             if room.is_some_and(|room| estimate <= room) {
+                let prefix = sequence.get(..n as usize).ok_or(Error::State)?;
                 let scope = self.scope(scope)?;
-                let c = &mut *self.scopes[scope];
-                if unsafe { index::contains(c, &sequence[..n as usize]) } {
+                if unsafe { index::contains(&self.scopes[scope], prefix) } {
                     return Ok(PrefixPublish::Skipped);
                 }
                 self.frames.try_reserve(1).map_err(|_| Error::Capacity)?;
                 self.draining.try_reserve(1).map_err(|_| Error::Capacity)?;
                 let mut key = Vec::new();
-                key.try_reserve_exact(n as usize)
-                    .map_err(|_| Error::Capacity)?;
-                key.extend_from_slice(&sequence[..n as usize]);
+                key.try_reserve_exact(prefix.len()).map_err(|_| Error::Capacity)?;
+                key.extend_from_slice(prefix);
                 let mut regions = Vec::new();
                 regions
                     .try_reserve_exact(layout.space.region_capacity as usize)
