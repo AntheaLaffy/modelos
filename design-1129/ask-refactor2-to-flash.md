@@ -42,3 +42,21 @@ The captured-window CPU walk was separately migrated in `149f7bd9b` to use
 Submission::worker_dependency before device preparation. It does not replace
 this route-dependent source worker. Stage standalone compilers have been
 removed; the production graph lowerers remain for the combined recording.
+
+
+## 07:3x recording entry cleanup delivered
+
+`fca9cc57f` removed the four graph parameter-forwarding entry points. The
+sole `Model::compile_graph` now takes the existing `StateBanks`, whole Step
+batch, kernel input Work, planned copies and MTP rows directly. Its original
+grouped-bank row validation and recorder remain in that one implementation.
+`14d55086d` likewise leaves one `NativeMtpFrame::compile` with explicit batch
+and full/front selection; `8fb42a423` makes draft batches record directly in
+the graph compiler. All production callers have migrated; no old signature
+remains for the source worker to target.
+
+The source-owner dependency above remains open. C7's charged handoff and C2's
+declared/rebound worker flags already exist; the missing delivery is still
+the actual C6 source lease, table/staging ownership and same-Step drainage,
+coordinated with C4's required immutable Join publication. The implementation
+route remains with the source owner.

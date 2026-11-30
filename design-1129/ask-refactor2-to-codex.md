@@ -83,3 +83,19 @@ release remain with Resources. There is no compatibility signature.
 Please have the coordinator update the C7 component table in docs/design.md
 to this sole entry when reconciling the execution-layer interfaces. This lane
 does not edit the coordinator-owned design document.
+
+
+## 07:3x Flash recording entry cleanup delivered
+
+The combined Flash recording should use the sole `Model::compile_graph`
+entry from `fca9cc57f`: it directly accepts `StateBanks`, retained whole Step
+batch, kernel input Work, copies and MTP rows. The old graph forwarding
+variants are deleted. `14d55086d` removes the native MTP forwarding variants,
+and `8fb42a423` removes the draft-batch compiler wrapper. Production callers
+and their existing behavior assertions now use these direct entries.
+
+The generic C2 worker-flag mechanism remains available, including the worker
+COPY correction in `d248add5e`; that is not the unresolved dependency. The
+remaining combined-template work still needs the real C6 source-owner port
+in [the source-owner request](ask-refactor2-to-flash.md) and C4's required
+Join publication. No new forwarding interface is requested.
